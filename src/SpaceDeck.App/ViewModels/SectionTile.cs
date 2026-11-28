@@ -46,6 +46,7 @@ public static class Sections
         new("core_temp", "Temperature per core", true),
         new("core_load", "Load per core", false),
         new("temp", "Package temperature", true),
+        new("coolant", "Coolant temperature (liquid cooler)", true),
         new("load", "Total load", true),
         new("power", "Package power", true),
         new("vcore", "Core voltage", false),
@@ -218,6 +219,7 @@ public static class Sections
                 }
 
                 Row("temp", "Temperature", Under("core_temp", DefaultDashboard.Pick(cpu, HardwareKind.Cpu, SensorKind.Temperature, DefaultDashboard.CpuTemperatureNames, anyFallback: false)));
+                Row("coolant", "Coolant", Under("core_temp", Coolant(sensors)));
                 Row("load", "Load", Under("core_load", DefaultDashboard.Pick(cpu, HardwareKind.Cpu, SensorKind.Load, ["CPU Total"], anyFallback: false)));
                 Row("power", "Power", DefaultDashboard.Pick(cpu, HardwareKind.Cpu, SensorKind.Power, ["CPU Package", "Package"], anyFallback: false));
                 Row("vcore", "Vcore",
@@ -365,6 +367,19 @@ public static class Sections
             + (plan.Rows.Count == 0 ? Line : 0); // "nothing to show" line
         var span = (int)Math.Ceiling((height + GridLayout.GapPx) / GridLayout.RowPitchPx);
         return Math.Clamp(span, TileSpec.MinimumSize(WidgetType.Section).RowSpan, 40);
+    }
+
+    private static readonly string[] CoolantWords = ["Coolant", "Liquid", "Water"];
+
+    /// <summary>
+    /// A liquid cooler's coolant temperature (from SpaceDeck's FanControl plugin or a cooler LibreHardwareMonitor
+    /// reads): a cooler temperature named for the liquid, else the cooler's first one; null without a cooler.
+    /// </summary>
+    private static SensorItem? Coolant(IReadOnlyList<SensorItem> sensors)
+    {
+        var temperatures = sensors.Where(s => s is { HardwareKind: HardwareKind.Cooler, Kind: SensorKind.Temperature, IsHidden: false }).ToList();
+        return temperatures.FirstOrDefault(s => CoolantWords.Any(w => s.OriginalName.Contains(w, StringComparison.OrdinalIgnoreCase)))
+            ?? temperatures.FirstOrDefault(s => !s.IsAdvanced);
     }
 
     /// <summary>The sensors of the chosen (or main) CPU/GPU.</summary>
