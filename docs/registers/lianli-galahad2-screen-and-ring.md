@@ -40,6 +40,9 @@ Sources: lian-li-linux `hydroshift_lcd/protocol.rs` (`build_lcd_packet`, B_HEADE
 
 - Payload = the raw JPEG (starts FF D8, ends FF D9), 480×480. No header, no flag byte.
 - Shown within ~50 ms of the last packet. Live-verified on 0x7395 fw 1.6 with 20–56 KB JPEGs (21–56 packets).
+- **Dev PC (0x7395 fw 1.6, 2026-11-26/27, SpaceDeck):** pictures, GIFs and video at up to 30 frames a second with
+  0 dropped; frames of about 20 KB take ~3–6 ms to write. Video at JPEG quality 100 (frames of ~128 KB) flashed on
+  the screen; quality 85 fixed it. SpaceDeck caps animated frames at 72 KiB (its own budget, not a cooler limit).
 - **Not persistent:** the screen goes back to its built-in display ("LocalUI") about 20 s after the last frame,
   whatever the LCD mode. A static image must be re-sent at least every ~15 s. SpaceDeck relies on this as its
   failsafe: when SpaceDeck stops sending, the cooler shows its own screen again.
@@ -55,7 +58,7 @@ A-packet (report 0x01), payload length 19:
 
 | Payload byte | Meaning |
 |---|---|
-| 0 | Scope: 0 inner, 1 outer, 2 all. On the Vision only **outer (1) or all (2) light the ring**; inner is accepted but shows nothing (ll-control live test). L-Connect writes 0 for the Vision's ring (plugin's `Galahad2LightingEncoder`) — to check on the owner's cooler. |
+| 0 | Scope: 0 inner, 1 outer, 2 all. On the Vision only **outer (1) or all (2) light the ring**; inner is accepted but shows nothing (ll-control live test). **Dev PC (0x7395 fw 1.6, 2026-11-27): outer (1) works** — Static, Breathing and Rainbow from OpenRGB through SpaceDeck's plugin. **Inner (0) is untested here.** L-Connect writes 0 for the Vision's ring, and so does lewisgibson's Lighting build (v1.1.45, `docs/lighting.md`); on the dev PC that build never wrote the ring, because it could not match L-Connect's saved look (see `lianli-galahad2.md`, "L-Connect's saved settings"). |
 | 1 | Mode (below) |
 | 2 | Brightness 0–4 (0 = off) |
 | 3 | Speed 0–4 |
@@ -80,6 +83,7 @@ Sources: ll-control `galahad2-lcdv2.md` §SetPumpLighting / §GetPumpLightingInf
 B packet(s) (report 0x02), command 0x14. Payload: byte 0 = 0x00 (screen path; 0x01 is the fan path), bytes 1–24 =
 zero (eight unused colour slots, required), then R,G,B per LED. Length = (LEDs + 8) × 3 + 1. The ring has
 **12 LEDs** (lian-li-linux zone "Pump Head", 12). Overrides any 0x83 look until the next 0x83. No reply expected.
+**Dev PC (2026-11-27):** works — OpenRGB's Direct mode with 12 LEDs changes the ring through SpaceDeck's plugin.
 
 Sources: ll-control `galahad2-lcdv2.md` §SetLEDColors (live: ring red / green / yellow), from L-Connect's
 `Galahad2VisionDevice.cs` size formula; lian-li-linux `rgb.rs` `zones` (12).
