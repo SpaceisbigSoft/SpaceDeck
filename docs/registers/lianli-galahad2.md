@@ -78,7 +78,7 @@ the pump's own screen matched; pump 2910–2940 rpm.
 ## L-Connect's saved settings for this cooler (dev PC, 2026-11-29)
 
 L-Connect 3 keeps each device's settings in `C:\ProgramData\Lian-Li\L-Connect 3\device\<folder>\<file>.0`, each file
-a gzipped `{ DeviceID, Type, Data }`. On the dev PC (files dated 2026-10-17) this cooler's settings use the **fixed
+a gzipped `{ DeviceID, Type, Data }`. On the dev PC (L-Connect 3 v2.1.29, from its own log; files dated 2026-10-17) this cooler's settings use the **fixed
 `DeviceID` `Galahad2LCDV2`**, not a device path, and the folder name is `md5("galahad2lcdv2")` (the ID in lower case):
 `845c76a535968b0299f4cae698d38dd3`. Types saved there: `FanLEDLighting` (colours as `Color1`..`Color4`),
 `ScreenLEDLighting`, `ScreenRotation`, `ScreenConfigJson`, `ScreenBrightness`, `PumpSpeed`, `FanSpeed`. The TL
@@ -88,5 +88,5 @@ wireless settings follow the same rule: `LWireless-Controller` and `LWireless-Un
 Consequence: lewisgibson's `LConnectConfigurationReader` (148248f) matches a saved look to a controller by a hex
 instance token taken from the `DeviceID`. `Galahad2LCDV2` has none, so these settings are skipped without a log line
 and the Lighting build replays no look for the cooler. Checked by running his reader on a copy of the dev PC's
-folder: 0 looks; the same files with `DeviceID` set to the cooler's HID path: 1 look. One PC only: whether every
-L-Connect version saves the cooler this way is not known.
+folder: 0 looks; the same files with `DeviceID` set to the cooler's HID path: 1 look. One PC only, but it is the
+same L-Connect version (2.1.29) that the plugin's lighting code was written from.
