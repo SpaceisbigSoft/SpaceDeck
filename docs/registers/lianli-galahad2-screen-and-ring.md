@@ -58,7 +58,7 @@ A-packet (report 0x01), payload length 19:
 
 | Payload byte | Meaning |
 |---|---|
-| 0 | Scope: 0 inner, 1 outer, 2 all. On the Vision only **outer (1) or all (2) light the ring**; inner is accepted but shows nothing (ll-control live test). **Dev PC (0x7395 fw 1.6, 2026-11-27): outer (1) works** — Static, Breathing and Rainbow from OpenRGB through SpaceDeck's plugin. **Inner (0) is untested here.** L-Connect writes 0 for the Vision's ring, and so does lewisgibson's Lighting build (v1.1.45, `docs/lighting.md`); on the dev PC that build never wrote the ring, because it could not match L-Connect's saved look (see `lianli-galahad2.md`, "L-Connect's saved settings"). |
+| 0 | Scope: 0 inner, 1 outer, 2 all. On the Vision only **outer (1) or all (2) light the ring**; inner is accepted but shows nothing (ll-control live test). **Dev PC (0x7395 fw 1.6, 2026-11-27): outer (1) works** — Static, Breathing and Rainbow from OpenRGB through SpaceDeck's plugin. **Inner (0) works too (dev PC, 2026-11-30):** lewisgibson's Lighting build v1.1.47 writes the ring with scope 0, as L-Connect does, and replayed L-Connect's saved Rainbow (mode 1); the ring changed from the white Breathing look saved through OpenRGB. So ll-control's "inner shows nothing" does not hold for this cooler on fw 1.6. (v1.1.45 never wrote the ring here: it could not match L-Connect's saved look; v1.1.46 fixed that, see `lianli-galahad2.md`, "L-Connect's saved settings".) |
 | 1 | Mode (below) |
 | 2 | Brightness 0–4 (0 = off) |
 | 3 | Speed 0–4 |

@@ -90,3 +90,7 @@ instance token taken from the `DeviceID`. `Galahad2LCDV2` has none, so these set
 and the Lighting build replays no look for the cooler. Checked by running his reader on a copy of the dev PC's
 folder: 0 looks; the same files with `DeviceID` set to the cooler's HID path: 1 look. One PC only, but it is the
 same L-Connect version (2.1.29) that the plugin's lighting code was written from.
+
+Fixed upstream in v1.1.46 (5b9df06, 2026-11-30): the reader now matches L-Connect's model-name keys (`Galahad2LCD`,
+`Galahad2LCDV2`, `HydroShiftLCD`, `HydroShiftLCDRGB`, `HydroShiftLCDTL`) to the cooler by product id. Checked on the dev PC
+with v1.1.47: "Lighting: read 1 L-Connect controller look(s)", "lighting applied for Galahad2LCDV2 (2 writes)".
