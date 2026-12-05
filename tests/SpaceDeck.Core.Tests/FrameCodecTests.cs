@@ -54,6 +54,7 @@ public class FrameCodecTests
             new ResetMinMaxRequest(null),
             new ResetMinMaxRequest(["a"]),
             new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", null, StartedUnixMs: 5, MinMaxResetUnixMs: 6, DiskHistory: true),
+            new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", "refused", ChangesRefused: "refused"),
             new ScreenFrameRequest("lianli:/LianLi/0", [0xFF, 0xD8, 0xFF, 0xD9]),
             new CatalogMessage(new SensorCatalog(4, [new HardwareInfo("lianli:/LianLi/0", "Lian Li GA II LCD", HardwareKind.Cooler, null, "lianli", new ScreenInfo(480, 480))], [])),
         ];
@@ -103,6 +104,21 @@ public class FrameCodecTests
         Assert.Equal(withScreen, result.Catalog.Hardware[0]);
         Assert.Equal(new ScreenInfo(480, 480), result.Catalog.Hardware[0].Screen);
         Assert.Null(result.Catalog.Hardware[1].Screen);
+    }
+
+    [Fact]
+    public void CollectorStatus_FromAnOlderCollector_WithoutChangesRefused_ReadsAsAllowed()
+    {
+        // The same status as an older collector writes it: 12 fields, no ChangesRefused (key 12).
+        var current = FrameCodec.Serialize(new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", null, 5, 6, true));
+        Assert.Equal(new byte[] { 0x92, 0x07, 0x9D }, current[..3]); // union [7, array of 13]
+        Assert.Equal(0xC0, current[^1]); // ChangesRefused: nil
+        byte[] older = [0x92, 0x07, 0x9C, .. current[3..^1]];
+
+        var status = Assert.IsType<CollectorStatusMessage>(FrameCodec.Deserialize(older));
+        Assert.Null(status.ChangesRefused);
+        Assert.True(status.DiskHistory);
+        Assert.Equal(6, status.MinMaxResetUnixMs);
     }
 
     [Fact]

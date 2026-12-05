@@ -126,7 +126,10 @@ public sealed record SetConfigRequest(
 
 /// <summary>
 /// Server → client: the collector's current settings and how it's running. Sent after Hello and after every
-/// settings change. <see cref="ConfigError"/> is set when saving collector.json failed.
+/// settings change. <see cref="ConfigError"/> is set when saving collector.json failed, and in the answer to a
+/// request this client may not make. <see cref="ChangesRefused"/> (appended in 0.2, still protocol 4: older clients
+/// skip it, older collectors never send it) is per client: null when this client may change collector settings, reset
+/// min/max and send cooler screen pictures; otherwise why not, for the user (<c>docs/PROTOCOL.md</c>, Permissions).
 /// </summary>
 [MessagePackObject]
 public sealed record CollectorStatusMessage(
@@ -141,7 +144,8 @@ public sealed record CollectorStatusMessage(
     [property: Key(8)] string? ConfigError,
     [property: Key(9)] long StartedUnixMs = 0,
     [property: Key(10)] long? MinMaxResetUnixMs = null,
-    [property: Key(11)] bool DiskHistory = false) : IProtocolMessage;
+    [property: Key(11)] bool DiskHistory = false,
+    [property: Key(12)] string? ChangesRefused = null) : IProtocolMessage;
 
 /// <summary>Server → client: health of each source, so the UI can show "PawnIO missing" etc.</summary>
 [MessagePackObject]

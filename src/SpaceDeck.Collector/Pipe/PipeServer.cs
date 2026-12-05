@@ -15,6 +15,9 @@ namespace SpaceDeck.Collector.Pipe;
 /// and the account running the collector can create pipe instances. The first instance is created with
 /// FirstPipeInstance so another process can't squat on the name before us; after that a listening or connected
 /// instance always holds the name. At most <see cref="MaxSessions"/> clients are served at once; others are disconnected right away.
+/// <para>What a client may change is decided once, when it connects (<see cref="IPipeClientAccess"/>): every client
+/// may read, but only SYSTEM, an elevated administrator, the collector's own account or the user at the console may
+/// change collector settings, reset min/max or send cooler screen pictures.</para>
 /// </remarks>
 public sealed partial class PipeServer : BackgroundService
 {
@@ -25,16 +28,20 @@ public sealed partial class PipeServer : BackgroundService
     private readonly ILogger<PipeServer> _logger;
     private readonly string _pipeName;
     private readonly ScreenRelay? _screens;
+    private readonly IPipeClientAccess _access;
     private int _nextSessionId;
 
     /// <param name="screens">Takes cooler screen frames from clients; null (a replay) ignores them.</param>
-    public PipeServer(SensorHub hub, IOptions<CollectorOptions> options, ILogger<PipeServer> logger, ScreenRelay? screens = null)
+    /// <param name="access">Decides what each client may change; null = <see cref="ConsoleUserOrAdminAccess"/>.</param>
+    public PipeServer(SensorHub hub, IOptions<CollectorOptions> options, ILogger<PipeServer> logger, ScreenRelay? screens = null,
+        IPipeClientAccess? access = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _hub = hub;
         _logger = logger;
         _pipeName = options.Value.PipeName;
         _screens = screens;
+        _access = access ?? new ConsoleUserOrAdminAccess();
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -106,7 +113,7 @@ public sealed partial class PipeServer : BackgroundService
 
             full = false;
             var id = Interlocked.Increment(ref _nextSessionId);
-            var session = new ClientSession(id, server, _hub, _logger, _screens);
+            var session = new ClientSession(id, server, _hub, _logger, Decide(server), _screens);
             sessions.Add(session.RunAsync(stoppingToken));
         }
 
@@ -122,6 +129,20 @@ public sealed partial class PipeServer : BackgroundService
         catch (Exception)
         {
             // Sessions log their own failures; shutdown proceeds regardless.
+        }
+    }
+
+    /// <summary>What the client just accepted may change; a decision that fails refuses changes (it never ends the session).</summary>
+    private ClientAccess Decide(NamedPipeServerStream server)
+    {
+        try
+        {
+            return _access.Decide(server);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
+                                       or ObjectDisposedException or System.Security.SecurityException)
+        {
+            return new ClientAccess(PipeClientRules.Unidentified, "account unknown");
         }
     }
 

@@ -128,6 +128,7 @@ public sealed class PipeEndToEndTests : IAsyncLifetime
 
         Assert.False(status.ControllersEnabled);
         Assert.Null(status.ConfigError);
+        Assert.Null(status.ChangesRefused); // the test runs as the collector's own account: it may change settings
     }
 
     [Fact]
@@ -205,7 +206,7 @@ public sealed class PipeEndToEndTests : IAsyncLifetime
         return pipe;
     }
 
-    private sealed class FakeFactory : ISensorSourceFactory
+    internal sealed class FakeFactory : ISensorSourceFactory
     {
         public IReadOnlyList<ISensorSource> Create(CollectorOptions options) => [new FakeSource()];
     }
