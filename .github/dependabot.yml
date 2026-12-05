@@ -13,6 +13,10 @@ updates:
     ignore:
       # LibreHardwareMonitorLib is upgraded by hand, after testing on real hardware (docs/LHM-UPDATE.md).
       - dependency-name: LibreHardwareMonitorLib
+      # MessagePack is the collector <-> app pipe format (docs/PROTOCOL.md); a major version changes its attributes and
+      # wire handling, so it is upgraded by hand with a protocol check, not by a bot (4.0.0: UnionAttribute removed).
+      - dependency-name: MessagePack
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     directory: /    # .github/workflows
