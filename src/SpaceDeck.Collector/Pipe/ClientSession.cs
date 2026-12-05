@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.IO.Pipes;
 using System.Threading.Channels;
 using SpaceDeck.Collector.Plugins;
@@ -164,9 +163,11 @@ internal sealed partial class ClientSession
         }
     }
 
-    /// <summary>"SpaceDeck", "spacedeck-cli": the client's program, or its session number when Windows can't say.</summary>
-    private string SenderName() =>
-        _senderName ??= PluginPipeClient.ProgramNameOf(_pipe) ?? string.Create(CultureInfo.InvariantCulture, $"client {_id}");
+    /// <summary>
+    /// "SpaceDeck", "spacedeck-cli (unverified)": the client's program (<see cref="PluginPipeClient.SenderNameOf"/>), or
+    /// its session number when Windows can't say.
+    /// </summary>
+    private string SenderName() => _senderName ??= PluginPipeClient.SenderNameOf(_pipe, _id);
 
     private void OnCatalog(SensorCatalog catalog) => EnqueueControl(new CatalogMessage(catalog));
 
