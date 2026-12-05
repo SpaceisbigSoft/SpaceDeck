@@ -133,7 +133,9 @@ public partial class App : Application
         FanScale.Initialize(settings, _services.GetRequiredService<FanProfileService>());
         _services.GetRequiredService<AlertService>();
         _services.GetRequiredService<TrayReadout>();
-        _services.GetRequiredService<BackupService>(); // applies restored collector settings once connected
+        // Applies restored collector settings once connected, or says why the collector refused them.
+        _services.GetRequiredService<BackupService>().CollectorRestoreRefused += message =>
+            Dispatcher.BeginInvoke(() => MessageBox.Show(message, "SpaceDeck", MessageBoxButton.OK, MessageBoxImage.Warning));
 
         if (AppMode.IsReplay)
         {

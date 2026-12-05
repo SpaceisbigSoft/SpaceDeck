@@ -132,6 +132,14 @@ internal static class ScreenTestCommand
                 return 1;
             }
 
+            if (state.ChangesRefused is { } refused)
+            {
+                // Frames would only be dropped: the collector takes cooler screen pictures from the user at this PC's
+                // screen and from programs run as administrator only.
+                Console.Error.WriteLine(refused);
+                return 1;
+            }
+
             var fps = settings.FramesPerSecond;
             var rate = fps == 1 ? "once a second" : string.Create(CultureInfo.InvariantCulture, $"{fps} times a second");
             Console.WriteLine($"Sending a test picture to {target.Name} ({target.Id}, {screen.Width} × {screen.Height}) {rate} for {settings.Seconds} s at JPEG quality {settings.Quality}. Ctrl+C to stop.");
@@ -338,6 +346,10 @@ internal static class ScreenTestCommand
                     case SourceStatusMessage status:
                         state.ScreenStatus = status.Sources.FirstOrDefault(s => s.Source == ScreenPipeProtocol.StatusSource);
                         break;
+
+                    case CollectorStatusMessage collector:
+                        state.ChangesRefused = collector.ChangesRefused;
+                        break;
                 }
             }
         }
@@ -351,6 +363,7 @@ internal static class ScreenTestCommand
     {
         private volatile SensorCatalog _catalog = SensorCatalog.Empty;
         private volatile SourceStatusEntry? _screenStatus;
+        private volatile string? _changesRefused;
         private int _protocolVersion;
 
         public TaskCompletionSource CatalogArrived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -371,6 +384,13 @@ internal static class ScreenTestCommand
         {
             get => Volatile.Read(ref _protocolVersion);
             set => Volatile.Write(ref _protocolVersion, value);
+        }
+
+        /// <summary>Why the collector takes no screen frames from this program (it says so in its status), or null.</summary>
+        public string? ChangesRefused
+        {
+            get => _changesRefused;
+            set => _changesRefused = value;
         }
     }
 }

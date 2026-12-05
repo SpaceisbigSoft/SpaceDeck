@@ -252,21 +252,35 @@ public sealed partial class SensorStore : ObservableObject
         }
     }
 
-    /// <summary>Restarts min/max for these sensors (null = all). False when the collector can't be reached.</summary>
-    public async Task<bool> ResetMinMaxAsync(IReadOnlyList<string>? sensorIds)
+    /// <summary>
+    /// Restarts min/max for these sensors (null = all). Null when the request went out; otherwise why not, for the user:
+    /// the collector can't be reached, or it takes no changes from this app (<see cref="CollectorChangesRefused"/>).
+    /// </summary>
+    public async Task<string?> ResetMinMaxAsync(IReadOnlyList<string>? sensorIds)
     {
         ResetCalculatedMinMax(sensorIds);
+        if (CollectorChangesRefused is { } refused)
+        {
+            return refused;
+        }
 
         try
         {
             await _client.ResetMinMaxAsync(sensorIds);
-            return true;
+            return null;
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException)
         {
-            return false;
+            return "Couldn't reach the collector.";
         }
     }
+
+    /// <summary>
+    /// Why the collector takes no changes from this app (settings, min/max resets, cooler screen pictures), or null when
+    /// it does. The collector decides when the app connects: only the user at this PC's screen and programs run as
+    /// administrator may change machine-wide state (docs/PROTOCOL.md, Permissions). Older collectors never refuse.
+    /// </summary>
+    public string? CollectorChangesRefused => CollectorStatus?.ChangesRefused;
 
     partial void OnCollectorStatusChanged(CollectorStatusMessage? value) => NotifyCollectorFeatures();
 
@@ -280,6 +294,7 @@ public sealed partial class SensorStore : ObservableObject
 
     private void NotifyCollectorFeatures()
     {
+        OnPropertyChanged(nameof(CollectorChangesRefused));
         OnPropertyChanged(nameof(SupportsScreens));
         OnPropertyChanged(nameof(SupportsLongHistory));
         OnPropertyChanged(nameof(SupportsMinMaxReset));

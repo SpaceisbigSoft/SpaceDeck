@@ -57,13 +57,14 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
 
     public ObservableCollection<DashboardDocumentViewModel> Dashboards => _dashboards.Dashboards;
 
-    /// <summary>The collector is connected and takes frames.</summary>
-    internal bool CanSend => !_disposed && _store.SupportsScreens;
+    /// <summary>The collector is connected and takes frames from this app.</summary>
+    internal bool CanSend => !_disposed && _store.SupportsScreens && _store.CollectorChangesRefused is null;
 
     /// <summary>Why nothing can be sent right now (for a screen that is on), or null.</summary>
     internal string? Blocked => _disposed ? "Off"
         : _store.ConnectionState != ConnectionState.Connected ? "Waiting for the collector…"
         : _store.CollectorProtocolVersion < ProtocolInfo.ScreenVersion ? "The collector is older than this app: update it to use cooler screens."
+        : _store.CollectorChangesRefused is { } refused ? refused
         : null;
 
     internal void Save() => _settings.Save();
@@ -160,7 +161,8 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
     private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(SensorStore.Screens) or nameof(SensorStore.ConnectionState)
-            or nameof(SensorStore.CollectorProtocolVersion) or nameof(SensorStore.SupportsScreens))
+            or nameof(SensorStore.CollectorProtocolVersion) or nameof(SensorStore.SupportsScreens)
+            or nameof(SensorStore.CollectorChangesRefused))
         {
             Refresh();
         }

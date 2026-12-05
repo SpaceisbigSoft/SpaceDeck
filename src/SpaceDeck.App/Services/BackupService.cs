@@ -48,20 +48,33 @@ public sealed partial class BackupService
 
     private readonly CollectorClient _client;
 
+    /// <summary>1 from a Hello of a collector with settings (v2+) until the first collector status after it.</summary>
+    private int _awaitingStatus;
+
     public BackupService(CollectorClient client)
     {
         ArgumentNullException.ThrowIfNull(client);
         _client = client;
 
-        // After a restore, hand the backed-up collector settings to the collector once it's reachable.
+        // After a restore, hand the backed-up collector settings to the collector once it's reachable. Its first
+        // status after Hello says whether it takes changes from this app at all (ChangesRefused).
         client.HelloReceived += hello =>
+            Volatile.Write(ref _awaitingStatus, hello.ProtocolVersion >= ProtocolInfo.SettingsVersion ? 1 : 0);
+        client.CollectorStatusReceived += status =>
         {
-            if (hello.ProtocolVersion >= ProtocolInfo.SettingsVersion)
+            if (Interlocked.Exchange(ref _awaitingStatus, 0) == 1)
             {
-                _ = ApplyCollectorRestoreAsync();
+                _ = ApplyCollectorRestoreAsync(status.ChangesRefused);
             }
         };
     }
+
+    /// <summary>
+    /// The backup's collector settings weren't restored because the collector takes no changes from this app (another
+    /// Windows session, not elevated): the text for the user. Raised once, on the connection's thread; the pending
+    /// settings are dropped.
+    /// </summary>
+    public event Action<string>? CollectorRestoreRefused;
 
     /// <summary>Top-level files that make up "your setup" (logs, recordings and replay profiles are not included).</summary>
     [GeneratedRegex(@"^[A-Za-z0-9 ._-]{1,100}\.json$")]
@@ -344,8 +357,11 @@ public sealed partial class BackupService
         }
     }
 
-    /// <summary>Sends restored collector settings (poll interval, sensor groups) and saves them on the collector side.</summary>
-    private async Task ApplyCollectorRestoreAsync()
+    /// <summary>
+    /// Sends restored collector settings (poll interval, sensor groups) and saves them on the collector side; or, when
+    /// the collector takes no changes from this app (<paramref name="refused"/>), tells the user and drops them.
+    /// </summary>
+    private async Task ApplyCollectorRestoreAsync(string? refused)
     {
         var path = Path.Combine(AppSettings.Directory, CollectorRestoreFile);
         if (!File.Exists(path))
@@ -367,6 +383,14 @@ public sealed partial class BackupService
                 Persist: true);
             if (request.PollIntervalMs is not null || request.StorageEnabled is not null || request.NetworkEnabled is not null || request.ControllersEnabled is not null)
             {
+                if (refused is not null)
+                {
+                    File.Delete(path);
+                    CollectorRestoreRefused?.Invoke(
+                        $"Your setup was restored, but not the collector settings in the backup (poll interval, sensor groups): {refused} To apply them, restore the backup again while signed in at this PC, or with SpaceDeck run as administrator.");
+                    return;
+                }
+
                 await _client.SetConfigAsync(request).ConfigureAwait(false);
             }
 
