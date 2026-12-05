@@ -79,7 +79,9 @@ jobs:
 
       - name: Vulnerable packages
         # NU1901-NU1904 are only warnings in builds (Directory.Build.props), so this is where a known-vulnerable
-        # package, direct or transitive, stops the run. The command exits 0 either way; its table rows start with '>'.
+        # package, direct or transitive, is caught. The command exits 0 either way; its table rows start with '>'.
+        # High and Critical advisories stop the run; Low and Moderate ones show as a warning on the run (a new minor
+        # advisory on an LHM dependency shouldn't fail every push).
         shell: pwsh
         run: |
           $out = @(dotnet list SpaceDeck.slnx package --vulnerable --include-transitive)
@@ -87,7 +89,9 @@ jobs:
           $out | Write-Host
           if ($code -ne 0) { throw "dotnet list package failed (exit code $code)." }
           $found = @($out | Where-Object { "$_" -match '^\s*>\s' })
-          if ($found.Count -gt 0) { throw "Vulnerable packages: $($found.Count) (listed above)." }
+          $serious = @($found | Where-Object { "$_" -match '\b(High|Critical)\b' })
+          if ($serious.Count -gt 0) { throw "High or critical vulnerable packages: $($serious.Count) (listed above)." }
+          if ($found.Count -gt 0) { Write-Host "::warning::Vulnerable packages (low or moderate): $($found.Count), listed in the log." }
 
       - name: Build
         run: dotnet build SpaceDeck.slnx -c Release
