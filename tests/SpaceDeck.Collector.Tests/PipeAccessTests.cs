@@ -134,8 +134,10 @@ public sealed class PipeAccessTests : IAsyncLifetime
         await waiting;
         if (clientWritesFirst)
         {
+            // Read first: the pipe has no buffer, so a write waits for the reader.
+            var read = server.ReadAsync(new byte[1], timeout.Token);
             await client.WriteAsync(new byte[] { 1 }, timeout.Token);
-            Assert.Equal(1, await server.ReadAsync(new byte[1], timeout.Token));
+            Assert.Equal(1, await read);
         }
 
         if (PipeClientIdentity.Read(server) is not { } token)
