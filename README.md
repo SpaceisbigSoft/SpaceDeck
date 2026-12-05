@@ -126,7 +126,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Installer.ps
 GitHub Actions builds, tests and packages every push. Raising `<Version>` in `Directory.Build.props` and pushing to
 `main` publishes that version as a release (tag, MSI, FanControl plugin zip and `SHA256SUMS.txt`); the other ways to
 release are listed at the top of `.github/workflows/build.yml`. The build fails if any NuGet package, direct or
-transitive, has a known vulnerability.
+transitive, has a known high or critical vulnerability (lower ones show as a warning).
 
 **Releasing.** The FanControl plugin in a release is built from one exact commit of the fork
 [SpaceisbigSoft/SpaceDeck.FanControl.LianLi](https://github.com/SpaceisbigSoft/SpaceDeck.FanControl.LianLi), pinned
