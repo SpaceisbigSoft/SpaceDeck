@@ -153,7 +153,7 @@ public sealed class DashboardRepository
             tile.WindowSeconds = Math.Clamp(tile.WindowSeconds, 30, 3600);
             tile.Decimals = tile.Decimals is { } d ? Math.Clamp(d, 0, 4) : null;
             tile.Accent = tile.Accent is { } a ? Math.Clamp(a, 0, 5) : null;
-            tile.Media = string.IsNullOrWhiteSpace(tile.Media) ? null : tile.Media;
+            tile.Media = MediaFiles.IsLocalPath(tile.Media) ? tile.Media : null; // a network path would sign in to its server
             tile.Opacity = tile.Opacity is { } o ? ClampOpacity(o) : null;
             tile.Fit = tile.Fit is { } fit && !Enum.IsDefined(fit) ? null : tile.Fit;
             SectionBars.Normalize(tile);
@@ -164,7 +164,7 @@ public sealed class DashboardRepository
         {
             background.Opacity = ClampOpacity(background.Opacity);
             background.Fit = Enum.IsDefined(background.Fit) ? background.Fit : ImageFit.Fill;
-            doc.Background = string.IsNullOrWhiteSpace(background.Path) ? null : background;
+            doc.Background = MediaFiles.IsLocalPath(background.Path) ? background : null; // no (local) picture: no background
         }
 
         if (doc.Screen is { } screen && (screen.Width is < 1 or > DashboardScreen.MaxSide || screen.Height is < 1 or > DashboardScreen.MaxSide))

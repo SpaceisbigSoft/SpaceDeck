@@ -167,6 +167,69 @@ public class ScreenMediaTests
     public void MediaFiles_StoredCopyIn_PointsAnotherProfilesCopyAtThisOne(string? path, string? expected) =>
         Assert.Equal(expected, MediaFiles.StoredCopyIn(path, @"D:\Me\SpaceDeck\screens"));
 
+    [Theory]
+    [InlineData(@"C:\Users\me\AppData\Roaming\SpaceDeck\screens\0123456789abcdef.gif", true)]
+    [InlineData(@"d:\Videos\long.mp4", true)]
+    [InlineData("E:/Pictures", true)]
+    [InlineData(@"\\attacker\share\x.gif", false)] // a network path: Windows would sign in to that server
+    [InlineData("//attacker/share/x.gif", false)]
+    [InlineData(@"\\?\UNC\attacker\share\x.gif", false)]
+    [InlineData(@"\\?\C:\x.gif", false)]
+    [InlineData(@"\\.\pipe\x", false)]
+    [InlineData(@"C:x.gif", false)] // relative to C:'s current folder
+    [InlineData("x.gif", false)]
+    [InlineData(@"\x.gif", false)]
+    [InlineData("1:\\x.gif", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void MediaFiles_IsLocalPath_TakesOnlyFullPathsOnADrive(string? path, bool expected) =>
+        Assert.Equal(expected, MediaFiles.IsLocalPath(path));
+
+    [Fact]
+    public void MediaPathGuard_TakesNetworkPathsOutOfRestoredSettings()
+    {
+        var settings = System.Text.Json.Nodes.JsonNode.Parse("""
+            {"Theme":"Dark","CoolerScreens":[
+              {"HardwareId":"a","MediaPath":"\\\\evil\\share\\x.gif","MediaName":"x.gif","SlideshowFolder":"\\\\evil\\share"},
+              {"HardwareId":"b","MediaPath":"C:\\x.gif","MediaName":"x.gif","SlideshowFolder":"D:\\Pictures"},
+              null]}
+            """);
+
+        Assert.Equal(2, MediaPathGuard.DropFromSettings(settings));
+        var screens = settings!["CoolerScreens"]!.AsArray();
+        var first = screens[0]!.AsObject();
+        Assert.False(first.ContainsKey("MediaPath"));
+        Assert.False(first.ContainsKey("MediaName")); // the name of a file no longer chosen goes too
+        Assert.False(first.ContainsKey("SlideshowFolder"));
+        Assert.Equal("a", (string?)first["HardwareId"]);
+        Assert.Equal(@"C:\x.gif", (string?)screens[1]!["MediaPath"]); // local paths stay
+        Assert.Equal("x.gif", (string?)screens[1]!["MediaName"]);
+        Assert.Equal(@"D:\Pictures", (string?)screens[1]!["SlideshowFolder"]);
+        Assert.Equal("Dark", (string?)settings!["Theme"]);
+
+        Assert.Equal(0, MediaPathGuard.DropFromSettings(System.Text.Json.Nodes.JsonNode.Parse("""{"Theme":"Dark"}""")));
+        Assert.Equal(0, MediaPathGuard.DropFromSettings(null));
+    }
+
+    [Fact]
+    public void MediaPathGuard_TakesNetworkPathsOutOfARestoredDashboard()
+    {
+        var dashboard = System.Text.Json.Nodes.JsonNode.Parse("""
+            {"name":"x","background":{"path":"\\\\evil\\share\\b.gif","opacity":0.5},
+             "tiles":[{"type":"Image","media":"\\\\evil\\share\\a.png"},{"type":"Image","media":"C:\\a.png"},{"type":"Value"}]}
+            """);
+
+        Assert.Equal(2, MediaPathGuard.DropFromDashboard(dashboard));
+        Assert.False(dashboard!.AsObject().ContainsKey("background")); // no picture: no background
+        var tiles = dashboard!["tiles"]!.AsArray();
+        Assert.False(tiles[0]!.AsObject().ContainsKey("media"));
+        Assert.Equal(@"C:\a.png", (string?)tiles[1]!["media"]);
+
+        var local = System.Text.Json.Nodes.JsonNode.Parse("""{"name":"x","background":{"path":"C:\\b.gif"}}""");
+        Assert.Equal(0, MediaPathGuard.DropFromDashboard(local));
+        Assert.True(local!.AsObject().ContainsKey("background"));
+    }
+
     [Fact]
     public void AnimatedFiles_RememberWhatTheLastDecodeFound_ForThatVersionOfTheFile()
     {
@@ -916,9 +979,26 @@ public class ScreenMediaTests
         Assert.Null(doc.Tiles[0].Media);
         Assert.Equal(DashboardBackground.MinOpacity, doc.Tiles[0].Opacity);
 
-        var dim = DashboardRepository.Deserialize("""{"name":"x","background":{"path":"a.png","opacity":7}}""")!;
+        var dim = DashboardRepository.Deserialize("""{"name":"x","background":{"path":"C:\\a.png","opacity":7}}""")!;
         Assert.Equal(1, dim.Background?.Opacity);
         Assert.Null(DashboardRepository.Deserialize("""{"name":"x"}""")!.Screen); // ordinary dashboards stay ordinary
+    }
+
+    [Fact]
+    public void Dashboard_Deserialize_DropsPicturesThatArentOnALocalDrive()
+    {
+        // A shared or restored dashboard is untrusted: opening \\server\share\… would sign in to that server.
+        var json = """
+            {"name":"x","background":{"path":"\\\\evil\\share\\b.gif"},
+             "tiles":[{"type":"Image","media":"\\\\evil\\share\\a.png","colSpan":4,"rowSpan":4},
+                      {"type":"Image","media":"relative.png","colSpan":4,"rowSpan":4},
+                      {"type":"Image","media":"C:\\a.png","colSpan":4,"rowSpan":4}]}
+            """;
+        var doc = DashboardRepository.Deserialize(json)!;
+        Assert.Null(doc.Background);
+        Assert.Null(doc.Tiles[0].Media);
+        Assert.Null(doc.Tiles[1].Media);
+        Assert.Equal(@"C:\a.png", doc.Tiles[2].Media);
     }
 
     [Fact]
