@@ -498,7 +498,11 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
         if (_pacer is { } pacer)
         {
-            if (!_busy && pacer.ShouldSend(now, ++_frameNumber))
+            // Drawn when a GIF on it shows another frame, and every few seconds for the readings (as without a GIF).
+            var version = _renderer is { } renderer
+                ? FramePacer.ContentVersion(renderer.FramesShown, now, TimeSpan.FromSeconds(_settings.IntervalSeconds))
+                : ++_frameNumber; // nothing drawn yet
+            if (!_busy && pacer.ShouldSend(now, version))
             {
                 _ = SendFrameAsync();
             }

@@ -523,6 +523,33 @@ public class ScreenMediaTests
         Assert.True(pacer.ShouldSend(TimeSpan.FromMilliseconds(11), 1)); // after a reset the next frame goes at once
     }
 
+    [Fact]
+    public void Pacer_ADashboardWithAGif_IsSentWhenAFrameIsShown_NotOnEveryCheck()
+    {
+        // The cooler screen checks a dashboard with a GIF every 5 ms; its readings refresh every 2 s.
+        var refresh = TimeSpan.FromSeconds(2);
+        var moving = new FramePacer(30, TimeSpan.FromSeconds(5));
+        var still = new FramePacer(30, TimeSpan.FromSeconds(5));
+        var sentMoving = 0;
+        var sentStill = 0;
+        for (var ms = 0; ms < 10_000; ms += 5)
+        {
+            var now = TimeSpan.FromMilliseconds(ms);
+            if (moving.ShouldSend(now, FramePacer.ContentVersion(ms / 125, now, refresh))) // a GIF at 8 frames a second
+            {
+                sentMoving++;
+            }
+
+            if (still.ShouldSend(now, FramePacer.ContentVersion(1, now, refresh))) // its GIF shows one frame
+            {
+                sentStill++;
+            }
+        }
+
+        Assert.Equal(80, sentMoving); // each GIF frame once (the readings' refresh falls on a GIF frame here), not 300
+        Assert.Equal(5, sentStill); // 0, 2, 4, 6 and 8 s
+    }
+
     [Theory]
     [InlineData(0, 1)]
     [InlineData(24, 24)]

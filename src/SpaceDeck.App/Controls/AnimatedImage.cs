@@ -22,6 +22,13 @@ public sealed class AnimatedImage : FrameworkElement
     public static readonly DependencyProperty FitProperty = DependencyProperty.Register(
         nameof(Fit), typeof(ImageFit), typeof(AnimatedImage), new FrameworkPropertyMetadata(ImageFit.Fill, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    /// <summary>
+    /// Raised (bubbling) whenever the element shows another picture or GIF frame, so the cooler screen's offscreen
+    /// renderer knows when its picture changed.
+    /// </summary>
+    public static readonly RoutedEvent FrameShownEvent = EventManager.RegisterRoutedEvent(
+        nameof(FrameShown), RoutingStrategy.Bubble, typeof(RoutedEventHandler), typeof(AnimatedImage));
+
     /// <summary>One clock for every animated picture, so copies of a GIF (a tile and the cooler's copy of it) play in step.</summary>
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
 
@@ -52,6 +59,12 @@ public sealed class AnimatedImage : FrameworkElement
     {
         get => (ImageFit)GetValue(FitProperty);
         set => SetValue(FitProperty, value);
+    }
+
+    public event RoutedEventHandler FrameShown
+    {
+        add => AddHandler(FrameShownEvent, value);
+        remove => RemoveHandler(FrameShownEvent, value);
     }
 
     protected override void OnRender(DrawingContext drawingContext)
@@ -141,5 +154,6 @@ public sealed class AnimatedImage : FrameworkElement
         _composer.MoveTo(index);
         var canvas = _composer.Canvas;
         _bitmap.WritePixels(new Int32Rect(0, 0, canvas.Width, canvas.Height), canvas.Pixels, canvas.Stride, 0);
+        RaiseEvent(new RoutedEventArgs(FrameShownEvent, this));
     }
 }

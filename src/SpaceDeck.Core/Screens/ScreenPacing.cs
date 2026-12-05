@@ -75,6 +75,14 @@ public sealed class FramePacer
         return Max(wake, now);
     }
 
+    /// <summary>
+    /// A version for a picture drawn from live parts (a dashboard with a GIF): changes whenever one of its pictures shows
+    /// another frame (<paramref name="framesShown"/>, a count that only grows) and at least every <paramref name="refresh"/>
+    /// (for its readings).
+    /// </summary>
+    public static long ContentVersion(long framesShown, TimeSpan now, TimeSpan refresh) =>
+        framesShown + (refresh > TimeSpan.Zero ? now.Ticks / refresh.Ticks : 0);
+
     /// <summary>Forgets the last frame: the next <see cref="ShouldSend"/> sends at once.</summary>
     public void Reset() => _lastSlot = null;
 
