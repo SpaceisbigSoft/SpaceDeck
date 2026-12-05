@@ -22,6 +22,9 @@ internal interface IScreenContent : IDisposable
     /// <summary>The picture's fourth byte means nothing (video): draw it opaque.</summary>
     bool IsOpaque { get; }
 
+    /// <summary>What shows now moves (a GIF, a video, a slideshow's GIF slide), so frames go out often.</summary>
+    bool IsAnimated { get; }
+
     /// <summary>Moves to <paramref name="time"/> since playing began (only ever forward).</summary>
     void Seek(TimeSpan time);
 }
@@ -47,6 +50,8 @@ internal sealed class ClipContent : IScreenContent
     public BgraImage Picture => _composer.Canvas;
 
     public bool IsOpaque => false;
+
+    public bool IsAnimated => _clip.IsAnimated;
 
     public void Seek(TimeSpan time)
     {
@@ -110,6 +115,8 @@ internal sealed class VideoContent : IScreenContent
     public BgraImage Picture => _current ?? throw new InvalidOperationException("No frame was read.");
 
     public bool IsOpaque => true;
+
+    public bool IsAnimated => true;
 
     public void Seek(TimeSpan time)
     {
@@ -200,6 +207,8 @@ internal sealed class SlideshowContent : IScreenContent
     public BgraImage Picture => _clip?.Picture ?? Blank;
 
     public bool IsOpaque => false;
+
+    public bool IsAnimated => _clip?.IsAnimated ?? false;
 
     /// <summary>Why the last picture couldn't be shown (it is skipped: the screen shows the background), or null.</summary>
     public string? LastError { get; private set; }

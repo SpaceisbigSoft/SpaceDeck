@@ -169,10 +169,9 @@ internal sealed class ScreenMediaPlayer : IDisposable
                     ScreenCompositor.Compose(content.Picture, content.IsOpaque, upright, Playback.Fit, Playback.BackgroundRgb);
                     ScreenCompositor.Rotate(upright, Playback.Rotation, turned);
                     // A moving picture shares the animation budget (the GA II LCD flashes on large frames at 30 a
-                    // second); a still one (NextChange null) is sent rarely and may use the whole 256 KiB.
-                    picker.Configure(Playback.Quality, content.NextChange is null
-                        ? ScreenFrameRules.MaxJpegBytes
-                        : ScreenFrameBudget.ForAnimation(Playback.MaxFramesPerSecond));
+                    // second); a still one, a slideshow's still slide included, is sent rarely and may use the whole 256 KiB.
+                    picker.Configure(Playback.Quality, ScreenFrameBudget.ForContent(
+                        Playback.MaxFramesPerSecond, content.IsAnimated, content.NextChange - clock.Elapsed));
                     var jpeg = CoolerScreenRenderer.EncodeJpeg(ToBitmap(turned), picker);
                     if (jpeg is null)
                     {
