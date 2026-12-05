@@ -15,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using SpaceDeck.App.Services;
+using SpaceDeck.Core.Remote;
 
 namespace SpaceDeck.App.Remote;
 
@@ -446,7 +447,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
             return;
         }
 
-        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+        var token = RemoteTokens.New(); // only its hash is kept
         var trimmed = request.Name?.Trim() ?? "";
         var name = trimmed.Length == 0 ? $"Device at {ctx.Connection.RemoteIpAddress}" : trimmed[..Math.Min(40, trimmed.Length)];
         var paired = await _dispatcher.InvokeAsync(
@@ -458,7 +459,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
                     return false;
                 }
 
-                Settings.Devices.Add(new RemoteDevice { Name = name, Token = token, Paired = DateTimeOffset.Now, LastSeen = DateTimeOffset.Now });
+                Settings.Devices.Add(new RemoteDevice { Name = name, TokenHash = RemoteTokens.Hash(token), Paired = DateTimeOffset.Now, LastSeen = DateTimeOffset.Now });
                 Settings.Pin = RemoteSettings.NewPin(); // one PIN, one device
                 _settings.Save();
                 ResetPairingLimits();
@@ -489,7 +490,8 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
 
     /// <summary>
     /// Runs <paramref name="handler"/> only for a paired device: token in the Authorization header (or ?token= for
-    /// the event stream, which browsers can't give headers). Checked against a snapshot, without the UI thread.
+    /// the event stream, which browsers can't give headers). Its hash is checked against the stored hashes
+    /// (<see cref="RemoteTokens"/>) in a snapshot, without the UI thread.
     /// </summary>
     private async Task Authorized(HttpContext ctx, Func<HttpContext, RemoteDevice, Task> handler, bool allowQueryToken = false)
     {
@@ -500,8 +502,8 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         RemoteDevice? device = null;
         if (token.Length > 0)
         {
-            var given = Encoding.UTF8.GetBytes(token);
-            device = _devices.FirstOrDefault(d => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(d.Token), given));
+            var given = RemoteTokens.Hash(token);
+            device = _devices.FirstOrDefault(d => RemoteTokens.HashesEqual(given, d.TokenHash));
         }
 
         if (device is null)
