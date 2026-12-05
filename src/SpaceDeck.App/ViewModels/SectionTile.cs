@@ -278,7 +278,11 @@ public static class Sections
                     rows.Add(new SectionRowPlan("Used", [used], Total: available is null ? null : [used, available]));
                 }
 
-                Row("free", "Available", available);
+                if (on.Contains("free") && available is not null)
+                {
+                    // Out of the same total, so Used and Available together make one full bar.
+                    rows.Add(new SectionRowPlan("Available", [available], Total: used is null ? null : [used, available]));
+                }
                 if (on.Contains("temps"))
                 {
                     // One reading per installed module. A DDR5 module's thermal sensor also reports its fixed
