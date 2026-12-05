@@ -141,6 +141,9 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
     private readonly Func<string?>? _pickPicture;
 
+    /// <summary>A chosen picture is being copied (off the UI thread): the tile can't be saved until it is.</summary>
+    private bool _importing;
+
     public IReadOnlyList<Option<string>> FanModes => FanDisplay.Choices;
 
     /// <summary>Sections with fan rows (GPU, motherboard) offer RPM / percent / bar.</summary>
@@ -220,8 +223,9 @@ public sealed partial class TileEditorViewModel : ObservableObject
     public IReadOnlyList<Option<double>> Opacities { get; } =
         [new("100 %", 1.0), new("80 %", 0.8), new("60 %", 0.6), new("40 %", 0.4), new("20 %", 0.2)];
 
+    /// <summary>"Choose…" for a picture tile. The copy is made off the UI thread (the button is off meanwhile).</summary>
     [RelayCommand]
-    private void ChooseMedia()
+    private async Task ChooseMediaAsync()
     {
         if (_pickPicture?.Invoke() is not { } path)
         {
@@ -234,14 +238,21 @@ public sealed partial class TileEditorViewModel : ObservableObject
             return;
         }
 
+        _importing = true;
+        SaveCommand.NotifyCanExecuteChanged();
         try
         {
-            MediaPath = MediaLibrary.Import(path);
+            MediaPath = await Task.Run(() => MediaLibrary.Import(path));
             Error = null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             Error = $"Couldn't use that picture: {ex.Message}";
+        }
+        finally
+        {
+            _importing = false;
+            SaveCommand.NotifyCanExecuteChanged();
         }
     }
 
@@ -436,7 +447,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
     }
 
     // Sensors that exist in the saved tile but aren't present right now still count (they're kept on save).
-    private bool CanSave() => !NeedsSensors || Chosen.Count > 0 || (_existing?.Sensors.Any(id => !_rows.ContainsKey(id)) ?? false);
+    private bool CanSave() => !_importing && (!NeedsSensors || Chosen.Count > 0 || (_existing?.Sensors.Any(id => !_rows.ContainsKey(id)) ?? false));
 
     [RelayCommand(CanExecute = nameof(CanSave))]
     private void Save()
