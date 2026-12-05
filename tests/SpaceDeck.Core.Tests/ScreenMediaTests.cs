@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SpaceDeck.Core.Dashboards;
@@ -120,6 +121,51 @@ public class ScreenMediaTests
         var order = MediaFiles.SlideshowOrder([@"D:\s\b.png", @"D:\s\A.gif", @"D:\s\c.mp4", @"D:\s\readme.txt", @"D:\s\a2.JPG"]);
         Assert.Equal(new[] { @"D:\s\A.gif", @"D:\s\a2.JPG", @"D:\s\b.png" }, order);
     }
+
+    [Theory]
+    [InlineData("0123456789abcdef.gif", true)]
+    [InlineData("0123456789abcdef.png", true)]
+    [InlineData("0123456789abcdef.mp4", true)]
+    [InlineData("0123456789abcdef.jpeg", true)]
+    [InlineData("0123456789ABCDEF.gif", false)] // StoredName lowercases
+    [InlineData("0123456789abcdef.GIF", false)]
+    [InlineData("0123456789abcde.gif", false)] // 15 digits
+    [InlineData("0123456789abcdeg.gif", false)]
+    [InlineData("0123456789abcdef.bin", false)] // not a picture or video
+    [InlineData("0123456789abcdef.json", false)]
+    [InlineData("0123456789abcdef.gif.tmp", false)] // a copy being made
+    [InlineData("0123456789abcdef", false)]
+    [InlineData("../0123456789abcdef.gif", false)]
+    [InlineData(@"x\0123456789abcdef.gif", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void MediaFiles_IsStoredName_TakesOnlyNamesStoredNameMakes(string? name, bool expected) =>
+        Assert.Equal(expected, MediaFiles.IsStoredName(name));
+
+    [Fact]
+    public void MediaFiles_IsStoredNameOf_ChecksTheContentsHash()
+    {
+        byte[] content = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 2, 3];
+        var name = MediaFiles.StoredName(Convert.ToHexStringLower(SHA256.HashData(content)), @"C:\Pictures\Cat.GIF");
+        Assert.True(MediaFiles.IsStoredName(name));
+        Assert.True(MediaFiles.IsStoredNameOf(name, content));
+
+        byte[] changed = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 2, 4];
+        Assert.False(MediaFiles.IsStoredNameOf(name, changed)); // damaged or swapped in a backup
+        Assert.False(MediaFiles.IsStoredNameOf(name[..16] + ".bin", content)); // the right hash, but not a stored media name
+    }
+
+    [Theory]
+    [InlineData(@"C:\Users\old\AppData\Roaming\SpaceDeck\screens\0123456789abcdef.gif", @"D:\Me\SpaceDeck\screens\0123456789abcdef.gif")]
+    [InlineData(@"C:\Users\old\AppData\Roaming\SpaceDeck\Screens\0123456789abcdef.mp4", @"D:\Me\SpaceDeck\screens\0123456789abcdef.mp4")]
+    [InlineData(@"D:\Pictures\0123456789abcdef.gif", null)] // the user's own file, not a copy
+    [InlineData(@"C:\Users\old\AppData\Roaming\SpaceDeck\screens\cat.gif", null)]
+    [InlineData(@"screens\0123456789abcdef.gif", null)] // not a full path
+    [InlineData(@"D:\Slides", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void MediaFiles_StoredCopyIn_PointsAnotherProfilesCopyAtThisOne(string? path, string? expected) =>
+        Assert.Equal(expected, MediaFiles.StoredCopyIn(path, @"D:\Me\SpaceDeck\screens"));
 
     [Fact]
     public void AnimatedFiles_RememberWhatTheLastDecodeFound_ForThatVersionOfTheFile()
