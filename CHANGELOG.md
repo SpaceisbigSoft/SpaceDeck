@@ -4,6 +4,22 @@ What changed in each SpaceDeck release. The newest version is at the top. Each s
 version's [GitHub release](https://github.com/SpaceisbigSoft/SpaceDeck/releases) and what the app shows under
 About → Updates.
 
+## [Unreleased]
+
+### Added
+- Hardware sections (sidebar): fans can show as one wide bar across the row, no number, in three styles: **steps**
+  (a 10-step meter), **solid** or **accent colour with an end mark**. Edit the section → Fan speeds as. The bar is the
+  fan's speed as a share of its maximum (FanControl's calibration, or the highest speed seen). The old plain bar
+  setting now shows the steps; the small bars beside a number are "Small bar + RPM / percent".
+- The sidebar's CPU section can show the liquid cooler's coolant temperature.
+- The main window opens where it was left: position, size and maximized.
+
+### Fixed
+- The collector looks for the motherboard's Super I/O chip again (10 s, 30 s and 2 minutes after starting) when it
+  started without it, so fan, voltage and board temperature readings come back without a restart.
+- SpaceDeck's FanControl plugin includes upstream FanControl.LianLi 1.1.47 (L-Connect looks read by product id,
+  coolant check).
+
 ## [0.2.0] - 2026-11-27
 
 ### Added

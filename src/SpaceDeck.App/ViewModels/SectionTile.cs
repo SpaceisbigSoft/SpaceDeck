@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
@@ -435,7 +436,10 @@ public static class FanDisplay
 {
     public const string Rpm = "rpm";
     public const string Percent = "percent";
+    /// <summary>A wide bar of steps (a meter). Stored as "bar", the value the plain bar had before the styles came.</summary>
     public const string Bar = "bar";
+    public const string BarSolid = "bar_solid";
+    public const string BarAccent = "bar_accent";
     public const string BarRpm = "bar_rpm";
     public const string BarPercent = "bar_percent";
 
@@ -443,12 +447,17 @@ public static class FanDisplay
     [
         new("RPM (1,031 RPM)", Rpm),
         new("Percent of maximum (45 %)", Percent),
-        new("Bar", Bar),
-        new("Bar + RPM", BarRpm),
-        new("Bar + percent", BarPercent),
+        new("Bar: steps", Bar),
+        new("Bar: solid", BarSolid),
+        new("Bar: accent colour with an end mark", BarAccent),
+        new("Small bar + RPM", BarRpm),
+        new("Small bar + percent", BarPercent),
     ];
 
     public static string Normalize(string? mode) => Choices.Any(c => c.Value == mode) ? mode! : Rpm;
+
+    /// <summary>The bar-only modes, which draw one wide bar across the row instead of a number.</summary>
+    public static bool IsWideBar(string mode) => mode is Bar or BarSolid or BarAccent;
 }
 
 /// <summary>
@@ -475,11 +484,24 @@ public sealed class SectionValue : ObservableObject, IDisposable
 
     public Brush Brush => Reading.Brush;
 
-    public bool ShowBar => _mode is FanDisplay.Bar or FanDisplay.BarRpm or FanDisplay.BarPercent;
+    /// <summary>The small bar beside a number (the bar-only modes draw a wide bar across the row instead).</summary>
+    public bool ShowBar => _mode is FanDisplay.BarRpm or FanDisplay.BarPercent;
+
+    /// <summary>Bar only: the row shows one wide bar in place of the value columns.</summary>
+    public bool IsWideBar => FanDisplay.IsWideBar(_mode);
+
+    public FanBarStyle WideBarStyle => _mode switch
+    {
+        FanDisplay.BarSolid => FanBarStyle.Solid,
+        FanDisplay.BarAccent => FanBarStyle.Accent,
+        _ => FanBarStyle.Segments,
+    };
+
+    public bool IsAccentBar => _mode == FanDisplay.BarAccent;
 
     public string DisplayValue => _mode switch
     {
-        FanDisplay.Bar => "",
+        FanDisplay.Bar or FanDisplay.BarSolid or FanDisplay.BarAccent => "",
         FanDisplay.Percent or FanDisplay.BarPercent => Percent(),
         _ => Reading.DisplayValue,
     };
@@ -548,6 +570,15 @@ public sealed class SectionRow : IDisposable
         Key = key ?? label;
         IsHeading = isHeading;
         Margin = new System.Windows.Thickness(0, gapBefore ? 8 : 0, 0, 0);
+        Values = values;
+
+        // A fan shown as a bar only: one wide bar across the row, no value columns.
+        if (!isHeading && values.Count == 1 && values[0] is { IsWideBar: true } wide)
+        {
+            WideBar = wide;
+            return;
+        }
+
         // Right-aligned: one value sits in the last column, two in the last two (so temperatures line up).
         var slots = new SectionValue?[3];
         var count = Math.Min(values.Count, slots.Length);
@@ -559,7 +590,6 @@ public sealed class SectionRow : IDisposable
         V1 = slots[0];
         V2 = slots[1];
         V3 = slots[2];
-        Values = values;
     }
 
     public string Label { get; }
@@ -577,6 +607,11 @@ public sealed class SectionRow : IDisposable
     public SectionValue? V2 { get; }
 
     public SectionValue? V3 { get; }
+
+    /// <summary>The fan drawn as one wide bar across the row (bar-only modes); null otherwise.</summary>
+    public SectionValue? WideBar { get; }
+
+    public bool HasWideBar => WideBar is not null;
 
     private IReadOnlyList<SectionValue?> Values { get; }
 

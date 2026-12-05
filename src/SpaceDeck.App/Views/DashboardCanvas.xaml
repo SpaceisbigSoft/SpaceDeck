@@ -291,6 +291,25 @@
       </StackPanel>
     </DataTemplate>
 
+    <!-- A fan as one wide bar across a section row (Fan speeds as: Bar: steps / solid / accent) -->
+    <DataTemplate x:Key="SectionWideBar">
+      <Grid Background="Transparent" ToolTip="{Binding ToolTip}">
+        <c:FanBar Height="10" VerticalAlignment="Center" Value="{Binding Fraction}" Minimum="0" Maximum="1"
+                  BarStyle="{Binding WideBarStyle}" Mark="{DynamicResource Skin.TextFaint}">
+          <c:FanBar.Style>
+            <Style TargetType="c:FanBar">
+              <Setter Property="Fill" Value="{Binding Brush}" />
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding IsAccentBar}" Value="True">
+                  <Setter Property="Fill" Value="{DynamicResource Skin.Accent}" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </c:FanBar.Style>
+        </c:FanBar>
+      </Grid>
+    </DataTemplate>
+
     <!-- Hardware section (sidebar style): icon heading, hardware name, aligned rows -->
     <DataTemplate x:Key="Tile.Section">
       <Border Style="{StaticResource TileFrame}">
@@ -324,10 +343,24 @@
                             <Setter Property="Margin" Value="0,8,0,0" />
                             <Setter Property="Grid.ColumnSpan" Value="4" />
                           </DataTrigger>
+                          <DataTrigger Binding="{Binding HasWideBar}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                          </DataTrigger>
                         </Style.Triggers>
                       </Style>
                     </TextBlock.Style>
                   </TextBlock>
+                  <!-- Bar-only fan rows: the label, then a bar to the right edge; bars start in line across the section. -->
+                  <Grid Grid.ColumnSpan="4" Visibility="{Binding HasWideBar, Converter={StaticResource VisibleWhen}}">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="SectionBarLabel" />
+                      <ColumnDefinition Width="*" MinWidth="40" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="180"
+                               Margin="0,0,12,0" FontSize="{DynamicResource Skin.Size.Body}" Foreground="{DynamicResource Skin.TextMuted}" />
+                    <ContentControl Grid.Column="1" Content="{Binding WideBar}" ContentTemplate="{StaticResource SectionWideBar}"
+                                    Focusable="False" VerticalAlignment="Center" />
+                  </Grid>
                   <ContentControl Grid.Column="1" Content="{Binding V1}" ContentTemplate="{StaticResource SectionValue}" Focusable="False"
                                   Visibility="{Binding V1, Converter={StaticResource VisibleWhen}}" />
                   <ContentControl Grid.Column="2" Content="{Binding V2}" ContentTemplate="{StaticResource SectionValue}" Focusable="False"
