@@ -399,7 +399,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
         _disposed = true;
         StopDashboard();
-        StopPlayer();
+        StopPlayer(wait: true);
     }
 
     private bool CanRun => !_disposed && _settings.Enabled && _service.CanSend;
@@ -430,11 +430,12 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         }
     }
 
-    private void StopPlayer()
+    /// <summary>Stops the player; only <paramref name="wait"/> (closing) waits for its thread to end.</summary>
+    private void StopPlayer(bool wait = false)
     {
         var player = _player;
         _player = null; // reports from it are ignored from now on
-        player?.Dispose();
+        player?.Stop(wait);
     }
 
     // ---- A dashboard ------------------------------------------------------------------------------------------------
@@ -498,7 +499,11 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
         if (_pacer is { } pacer)
         {
-            if (!_busy && pacer.ShouldSend(now, ++_frameNumber))
+            // Drawn when a GIF on it shows another frame, and every few seconds for the readings (as without a GIF).
+            var version = _renderer is { } renderer
+                ? FramePacer.ContentVersion(renderer.FramesShown, now, TimeSpan.FromSeconds(_settings.IntervalSeconds))
+                : ++_frameNumber; // nothing drawn yet
+            if (!_busy && pacer.ShouldSend(now, version))
             {
                 _ = SendFrameAsync();
             }
@@ -576,9 +581,10 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             _meter.Add(_clock.Elapsed);
             Status = StatusText(jpeg.Length, _meter.FramesPerSecond(_clock.Elapsed));
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException or OperationCanceledException)
         {
-            Status = "Waiting for the collector…"; // disconnected mid-send; the store's state change stops the loop
+            // Disconnected mid-send, or the connection closed (app exit, reconnect); the store's state change stops the loop.
+            Status = "Waiting for the collector…";
         }
         catch (Exception ex)
         {

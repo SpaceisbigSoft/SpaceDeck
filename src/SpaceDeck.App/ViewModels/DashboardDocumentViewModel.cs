@@ -33,6 +33,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     private BitmapSource? _screenPreview;
 
     private DashboardScreen? _screenUse;
+    private bool _disposed;
 
     public DashboardDocumentViewModel(DashboardDocument document, DashboardServices services)
     {
@@ -175,8 +176,9 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Save();
     }
 
+    /// <summary>Dashboard menu → "Background picture or GIF…". The copy is made off the UI thread (the menu item is off meanwhile).</summary>
     [RelayCommand]
-    private void ChooseBackground()
+    private async Task ChooseBackgroundAsync()
     {
         var path = _services.Dialogs.PickOpenFile("Background picture or GIF", MediaFiles.PictureFilter);
         if (path is null)
@@ -190,11 +192,10 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return;
         }
 
+        string stored;
         try
         {
-            var stored = MediaLibrary.Import(path);
-            var old = Document.Background;
-            Document.Background = new DashboardBackground { Path = stored, Fit = old?.Fit ?? ImageFit.Fill, Opacity = old?.Opacity ?? 1 };
+            stored = await Task.Run(() => MediaLibrary.Import(path));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
@@ -202,6 +203,13 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return;
         }
 
+        if (_disposed)
+        {
+            return; // the dashboard was deleted while the file was being copied
+        }
+
+        var old = Document.Background;
+        Document.Background = new DashboardBackground { Path = stored, Fit = old?.Fit ?? ImageFit.Fill, Opacity = old?.Opacity ?? 1 };
         OnBackgroundChanged();
         Save();
     }
@@ -219,8 +227,12 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Save();
     }
 
+    /// <summary>
+    /// A GIF that animates, as its last decode found: a missing, broken or one-frame GIF doesn't. One not decoded yet
+    /// counts as animated meanwhile (the cooler screen looks again every second).
+    /// </summary>
     private static bool IsAnimatedFile(string? path) =>
-        path is not null && MediaFiles.KindOf(path) == MediaKind.Gif && (MediaCache.TryGetLoaded(path)?.IsAnimated ?? true);
+        !string.IsNullOrEmpty(path) && MediaFiles.KindOf(path) == MediaKind.Gif && (MediaCache.IsAnimated(path) ?? true);
 
     private void OnBackgroundChanged()
     {
@@ -515,6 +527,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
 
     public void Dispose()
     {
+        _disposed = true;
         foreach (var tile in Tiles)
         {
             tile.Dispose();

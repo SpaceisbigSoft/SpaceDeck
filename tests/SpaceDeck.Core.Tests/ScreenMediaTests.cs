@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SpaceDeck.Core.Dashboards;
@@ -119,6 +120,88 @@ public class ScreenMediaTests
     {
         var order = MediaFiles.SlideshowOrder([@"D:\s\b.png", @"D:\s\A.gif", @"D:\s\c.mp4", @"D:\s\readme.txt", @"D:\s\a2.JPG"]);
         Assert.Equal(new[] { @"D:\s\A.gif", @"D:\s\a2.JPG", @"D:\s\b.png" }, order);
+    }
+
+    [Theory]
+    [InlineData("0123456789abcdef.gif", true)]
+    [InlineData("0123456789abcdef.png", true)]
+    [InlineData("0123456789abcdef.mp4", true)]
+    [InlineData("0123456789abcdef.jpeg", true)]
+    [InlineData("0123456789ABCDEF.gif", false)] // StoredName lowercases
+    [InlineData("0123456789abcdef.GIF", false)]
+    [InlineData("0123456789abcde.gif", false)] // 15 digits
+    [InlineData("0123456789abcdeg.gif", false)]
+    [InlineData("0123456789abcdef.bin", false)] // not a picture or video
+    [InlineData("0123456789abcdef.json", false)]
+    [InlineData("0123456789abcdef.gif.tmp", false)] // a copy being made
+    [InlineData("0123456789abcdef", false)]
+    [InlineData("../0123456789abcdef.gif", false)]
+    [InlineData(@"x\0123456789abcdef.gif", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void MediaFiles_IsStoredName_TakesOnlyNamesStoredNameMakes(string? name, bool expected) =>
+        Assert.Equal(expected, MediaFiles.IsStoredName(name));
+
+    [Fact]
+    public void MediaFiles_IsStoredNameOf_ChecksTheContentsHash()
+    {
+        byte[] content = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 2, 3];
+        var name = MediaFiles.StoredName(Convert.ToHexStringLower(SHA256.HashData(content)), @"C:\Pictures\Cat.GIF");
+        Assert.True(MediaFiles.IsStoredName(name));
+        Assert.True(MediaFiles.IsStoredNameOf(name, content));
+
+        byte[] changed = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 2, 4];
+        Assert.False(MediaFiles.IsStoredNameOf(name, changed)); // damaged or swapped in a backup
+        Assert.False(MediaFiles.IsStoredNameOf(name[..16] + ".bin", content)); // the right hash, but not a stored media name
+    }
+
+    [Theory]
+    [InlineData(@"C:\Users\old\AppData\Roaming\SpaceDeck\screens\0123456789abcdef.gif", @"D:\Me\SpaceDeck\screens\0123456789abcdef.gif")]
+    [InlineData(@"C:\Users\old\AppData\Roaming\SpaceDeck\Screens\0123456789abcdef.mp4", @"D:\Me\SpaceDeck\screens\0123456789abcdef.mp4")]
+    [InlineData(@"D:\Pictures\0123456789abcdef.gif", null)] // the user's own file, not a copy
+    [InlineData(@"C:\Users\old\AppData\Roaming\SpaceDeck\screens\cat.gif", null)]
+    [InlineData(@"screens\0123456789abcdef.gif", null)] // not a full path
+    [InlineData(@"D:\Slides", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void MediaFiles_StoredCopyIn_PointsAnotherProfilesCopyAtThisOne(string? path, string? expected) =>
+        Assert.Equal(expected, MediaFiles.StoredCopyIn(path, @"D:\Me\SpaceDeck\screens"));
+
+    [Fact]
+    public void AnimatedFiles_RememberWhatTheLastDecodeFound_ForThatVersionOfTheFile()
+    {
+        var known = new AnimatedFiles();
+        var stamp = new DateTime(2026, 12, 5, 10, 0, 0, DateTimeKind.Utc);
+        const string Gif = @"C:\SpaceDeck\screens\0123456789abcdef.gif";
+        Assert.Null(known.Recall(Gif, stamp, 1000)); // never decoded: not known
+
+        known.Remember(Gif, stamp, 1000, animated: true);
+        Assert.True(known.Recall(Gif, stamp, 1000));
+        Assert.True(known.Recall(Gif.ToUpperInvariant(), stamp, 1000)); // Windows paths: case doesn't matter
+        Assert.Null(known.Recall(Gif, stamp.AddSeconds(1), 1000)); // the file changed: decode again
+        Assert.Null(known.Recall(Gif, stamp, 1001));
+
+        // A file that couldn't be decoded (missing: no stamp, length -1) is remembered as not animated.
+        known.Remember(@"C:\gone.gif", DateTime.MinValue, -1, animated: false);
+        Assert.False(known.Recall(@"C:\gone.gif", DateTime.MinValue, -1));
+    }
+
+    [Fact]
+    public void AnimatedFiles_StartOver_WhenFull()
+    {
+        var known = new AnimatedFiles();
+        for (var i = 0; i < AnimatedFiles.Capacity; i++)
+        {
+            known.Remember($@"D:\slides\{i}.gif", DateTime.MinValue, i, animated: true);
+        }
+
+        Assert.True(known.Recall(@"D:\slides\0.gif", DateTime.MinValue, 0));
+        known.Remember(@"D:\slides\0.gif", DateTime.MinValue, 0, animated: false); // updating one that is there keeps the rest
+        Assert.True(known.Recall(@"D:\slides\1.gif", DateTime.MinValue, 1));
+
+        known.Remember(@"D:\slides\new.gif", DateTime.MinValue, 7, animated: true);
+        Assert.Null(known.Recall(@"D:\slides\1.gif", DateTime.MinValue, 1));
+        Assert.True(known.Recall(@"D:\slides\new.gif", DateTime.MinValue, 7));
     }
 
     [Theory]
@@ -484,6 +567,33 @@ public class ScreenMediaTests
 
         pacer.Reset();
         Assert.True(pacer.ShouldSend(TimeSpan.FromMilliseconds(11), 1)); // after a reset the next frame goes at once
+    }
+
+    [Fact]
+    public void Pacer_ADashboardWithAGif_IsSentWhenAFrameIsShown_NotOnEveryCheck()
+    {
+        // The cooler screen checks a dashboard with a GIF every 5 ms; its readings refresh every 2 s.
+        var refresh = TimeSpan.FromSeconds(2);
+        var moving = new FramePacer(30, TimeSpan.FromSeconds(5));
+        var still = new FramePacer(30, TimeSpan.FromSeconds(5));
+        var sentMoving = 0;
+        var sentStill = 0;
+        for (var ms = 0; ms < 10_000; ms += 5)
+        {
+            var now = TimeSpan.FromMilliseconds(ms);
+            if (moving.ShouldSend(now, FramePacer.ContentVersion(ms / 125, now, refresh))) // a GIF at 8 frames a second
+            {
+                sentMoving++;
+            }
+
+            if (still.ShouldSend(now, FramePacer.ContentVersion(1, now, refresh))) // its GIF shows one frame
+            {
+                sentStill++;
+            }
+        }
+
+        Assert.Equal(80, sentMoving); // each GIF frame once (the readings' refresh falls on a GIF frame here), not 300
+        Assert.Equal(5, sentStill); // 0, 2, 4, 6 and 8 s
     }
 
     [Theory]

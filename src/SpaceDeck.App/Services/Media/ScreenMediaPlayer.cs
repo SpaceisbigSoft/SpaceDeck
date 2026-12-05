@@ -40,7 +40,7 @@ internal interface IScreenPlayerHost
 /// the current time, and whenever the <see cref="FramePacer"/> says so (on a change, at most the max frames a second,
 /// a still picture every 5 s) composes it at the screen's size (fill or fit), turns it, encodes a JPEG and sends it.
 /// Nothing touches the UI thread except the reports, posted to it. Each frame is drawn fresh and sent once; once
-/// disposed, nothing more is sent.
+/// stopped, nothing more is reported, and nothing more is sent once the thread sees the stop.
 /// </summary>
 internal sealed class ScreenMediaPlayer : IDisposable
 {
@@ -76,8 +76,15 @@ internal sealed class ScreenMediaPlayer : IDisposable
 
     public void Start() => _thread.Start();
 
-    /// <summary>Stops the player; returns once it has (or after half a second, when a send is stuck: it sends nothing more).</summary>
-    public void Dispose()
+    /// <summary>Stops the player; returns once it has (or after half a second, when a send is stuck: it sends nothing more). For app exit.</summary>
+    public void Dispose() => Stop(wait: true);
+
+    /// <summary>
+    /// Stops the player. Without <paramref name="wait"/> it returns at once (a settings change mustn't wait for a large
+    /// GIF or a video to finish opening): the thread ends on its own, reports nothing more, and sends nothing once it
+    /// sees the stop.
+    /// </summary>
+    public void Stop(bool wait)
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
@@ -85,7 +92,7 @@ internal sealed class ScreenMediaPlayer : IDisposable
         }
 
         _stop.Cancel();
-        if (_thread.IsAlive && _thread != Thread.CurrentThread)
+        if (wait && _thread.IsAlive && _thread != Thread.CurrentThread)
         {
             _thread.Join(TimeSpan.FromMilliseconds(500));
         }
@@ -205,6 +212,11 @@ internal sealed class ScreenMediaPlayer : IDisposable
         finally
         {
             content?.Dispose();
+
+            // WPF's imaging types (decoding, BitmapSource.Create, the JPEG encoder) gave this thread a Dispatcher with a
+            // hidden message window. Shut it down: a thread that just ends never releases them (a new player starts on
+            // every settings change). The bitmaps handed to the UI are frozen, so they don't belong to it.
+            Dispatcher.FromThread(Thread.CurrentThread)?.InvokeShutdown();
         }
     }
 

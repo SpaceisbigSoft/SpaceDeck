@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 
 namespace SpaceDeck.Core.Screens;
@@ -102,6 +103,39 @@ public static class MediaFiles
         }
 
         return AsciiLower(hashHex[..16] + extension);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="name"/> is a name <see cref="StoredName"/> gives a picture, GIF or video: 16 lowercase hex
+    /// digits, a dot and a known media extension in lowercase. Nothing else (no folders, no ".tmp" leftovers).
+    /// </summary>
+    public static bool IsStoredName(string? name) =>
+        name is { Length: >= 18 and <= 22 }
+        && name[16] == '.'
+        && name.Take(16).All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f')
+        && name.Skip(17).All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'z')
+        && KindOf(name) != MediaKind.Unknown;
+
+    /// <summary>Whether <paramref name="name"/> is the name <see cref="StoredName"/> gives <paramref name="content"/> (its hash matches).</summary>
+    public static bool IsStoredNameOf(string name, ReadOnlySpan<byte> content) =>
+        IsStoredName(name) && string.Equals(StoredName(Convert.ToHexStringLower(SHA256.HashData(content)), name), name, StringComparison.Ordinal);
+
+    /// <summary>
+    /// For a path to a copy in a SpaceDeck media folder (<c>…\screens\&lt;stored name&gt;</c>, e.g. another PC's or
+    /// user's, from a backup): the same copy in <paramref name="folder"/>. Null for any other path.
+    /// </summary>
+    public static string? StoredCopyIn(string? path, string folder)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        if (string.IsNullOrEmpty(path) || !Path.IsPathRooted(path))
+        {
+            return null;
+        }
+
+        var name = Path.GetFileName(path);
+        return IsStoredName(name) && string.Equals(Path.GetFileName(Path.GetDirectoryName(path)), "screens", StringComparison.OrdinalIgnoreCase)
+            ? Path.Combine(folder, name)
+            : null;
     }
 
     private static string AsciiLower(string text) =>

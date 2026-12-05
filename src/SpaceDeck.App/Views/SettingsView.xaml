@@ -432,7 +432,7 @@
         <StackPanel>
           <TextBlock Text="Backup &amp; restore" Style="{StaticResource SectionTitle}" />
           <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" TextTrimming="None"
-                     Text="One file with your dashboards, alert rules, sensor names and scales, calculated sensors, automation and settings (and the collector's settings). Paired network-dashboard devices and access tokens stay on this PC. Recordings aren't included." />
+                     Text="One file with your dashboards, alert rules, sensor names and scales, calculated sensors, automation and settings, the pictures, GIFs and videos they show (up to 64 MB each), and the collector's settings. Paired network-dashboard devices and access tokens stay on this PC. Recordings and slideshow folders aren't included." />
           <WrapPanel Margin="0,12,0,0">
             <Button Content="Save backup…" Margin="0,0,8,8" Command="{Binding SaveBackupCommand}" />
             <Button Content="Restore from backup…" Margin="0,0,8,8" Command="{Binding RestoreBackupCommand}" />

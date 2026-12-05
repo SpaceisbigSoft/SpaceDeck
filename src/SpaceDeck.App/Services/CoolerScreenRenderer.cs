@@ -81,7 +81,16 @@ internal sealed class CoolerScreenRenderer : IDisposable
 
         // An opaque layer under it: a JPEG has no transparency, and see-through skins would otherwise turn black.
         _outer = new Border { Child = layers, Background = Brushes.Black };
+
+        // Every picture or GIF frame shown on it (tiles and background) changes the picture.
+        _outer.AddHandler(AnimatedImage.FrameShownEvent, new RoutedEventHandler((_, _) => FramesShown++));
     }
+
+    /// <summary>
+    /// How many times a picture or GIF frame on the dashboard was shown (only grows): it changes whenever a GIF on it moves on,
+    /// so a dashboard with a GIF is drawn when its picture changed, not on every check.
+    /// </summary>
+    public long FramesShown { get; private set; }
 
     /// <summary>
     /// Draws <paramref name="dashboard"/> upright at exactly <paramref name="drawWidth"/> × <paramref name="drawHeight"/>

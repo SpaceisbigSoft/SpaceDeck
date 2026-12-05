@@ -186,6 +186,9 @@ internal static class MediaCache
     /// <summary>Least recently used first.</summary>
     private static readonly List<Entry> Entries = [];
 
+    /// <summary>What each decode found, kept after its clip is dropped from <see cref="Entries"/>.</summary>
+    private static readonly AnimatedFiles Known = new();
+
     /// <summary>The clip for <paramref name="path"/>, decoded on a worker thread the first time (a faulted task when it can't be).</summary>
     public static Task<AnimationClip> LoadAsync(string path)
     {
@@ -205,7 +208,7 @@ internal static class MediaCache
                 }
             }
 
-            var load = Task.Run(() => MediaDecoder.Load(path));
+            var load = Task.Run(() => Decode(path, stamp, length));
             Entries.Add(new Entry(path, stamp, length, load));
             if (Entries.Count > Capacity)
             {
@@ -216,14 +219,36 @@ internal static class MediaCache
         }
     }
 
-    /// <summary>The clip if it has been decoded already; null otherwise (not loaded yet, or it failed).</summary>
-    public static AnimationClip? TryGetLoaded(string path)
+    /// <summary>
+    /// Whether the picture or GIF at <paramref name="path"/> animates: what its last decode found (false when it couldn't
+    /// be decoded, e.g. a missing file), also after its clip was dropped from the cache. Null while it is being decoded
+    /// for the first time, which this starts when nothing has.
+    /// </summary>
+    public static bool? IsAnimated(string path)
     {
-        lock (Gate)
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        var (stamp, length) = Stamp(path);
+        if (Known.Recall(path, stamp, length) is { } known)
         {
-            return Entries.FirstOrDefault(e => string.Equals(e.Path, path, StringComparison.OrdinalIgnoreCase))?.Load is { IsCompletedSuccessfully: true } load
-                ? load.Result
-                : null;
+            return known;
+        }
+
+        var load = LoadAsync(path);
+        return load.IsCompleted ? load.IsCompletedSuccessfully && load.Result.IsAnimated : null;
+    }
+
+    private static AnimationClip Decode(string path, DateTime stamp, long length)
+    {
+        try
+        {
+            var clip = MediaDecoder.Load(path);
+            Known.Remember(path, stamp, length, clip.IsAnimated);
+            return clip;
+        }
+        catch (Exception)
+        {
+            Known.Remember(path, stamp, length, animated: false); // can't be shown, so it doesn't animate either
+            throw;
         }
     }
 
