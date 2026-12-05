@@ -170,6 +170,15 @@ public sealed class SensorItem : ObservableObject
 
     public float? Value { get; private set; }
 
+    private bool _hadReading;
+    private int _missedReadings;
+
+    /// <summary>
+    /// The sensor had readings but has sent none for a few updates in a row (it shows "–"). Flagged with an advisory
+    /// glyph; a sensor that never reported isn't stale.
+    /// </summary>
+    public bool IsStale => SensorAdvisories.IsStale(_hadReading, _missedReadings);
+
     public float? Min { get; private set; }
 
     public float? Max { get; private set; }
@@ -297,6 +306,15 @@ public sealed class SensorItem : ObservableObject
         }
 
         History.Add(timestampUnixMs, value);
+
+        var wasStale = IsStale;
+        var hasReading = value is { } reading && float.IsFinite(reading);
+        _hadReading |= hasReading;
+        _missedReadings = SensorAdvisories.CountMissed(_missedReadings, hasReading);
+        if (IsStale != wasStale)
+        {
+            OnPropertyChanged(nameof(IsStale));
+        }
 
         if (value != Value)
         {

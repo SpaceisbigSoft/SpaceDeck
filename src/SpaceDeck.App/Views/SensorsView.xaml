@@ -107,12 +107,26 @@
         <DataGridTemplateColumn Header="Value" Width="130" SortMemberPath="Value">
           <DataGridTemplateColumn.CellTemplate>
             <DataTemplate>
-              <!-- Warning/critical readings also get a glyph, so the state doesn't show by colour alone. -->
-              <TextBlock Style="{StaticResource Numeric}"
-                         Foreground="{Binding Level, Converter={StaticResource StatusToBrush}}"
-                         HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0"><Run
-                         Text="{Binding Level, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=before}"
-                         FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" /><Run Text="{Binding DisplayValue, Mode=OneWay}" /></TextBlock>
+              <!--
+                Warning/critical readings also get a glyph, so the state doesn't show by colour alone; a sensor that
+                stopped reporting gets the advisory glyph.
+              -->
+              <TextBlock Foreground="{Binding Level, Converter={StaticResource StatusToBrush}}"
+                         HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock" BasedOn="{StaticResource Numeric}">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding IsStale}" Value="True">
+                        <Setter Property="ToolTip" Value="No new reading for a few updates: the sensor stopped reporting." />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style><Run
+                Text="{Binding IsStale, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=before}"
+                FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" /><Run
+                Text="{Binding Level, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=before}"
+                FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" /><Run
+                Text="{Binding DisplayValue, Mode=OneWay}" /></TextBlock>
             </DataTemplate>
           </DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>

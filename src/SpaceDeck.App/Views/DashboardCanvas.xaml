@@ -42,6 +42,8 @@
                  Text="{Binding Reading.DisplayUnit, Mode=OneWay, StringFormat=' {0}'}" FontSize="{DynamicResource Skin.Size.Body}"
                  Foreground="{DynamicResource Skin.TextMuted}" /><Run
                  Text="{Binding Reading.Level, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=after}"
+                 FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Body}" /><Run
+                 Text="{Binding Reading.Sensor.IsStale, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=after}"
                  FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Body}" />
           </TextBlock>
           <c:ValueBar Value="{Binding Reading.Value, Converter={StaticResource ToDouble}}"
@@ -87,6 +89,8 @@
           <DockPanel>
             <TextBlock DockPanel.Dock="Right" Style="{StaticResource Numeric}"
                        FontSize="{DynamicResource Skin.Size.Body}" Foreground="{Binding Reading.Brush}" Margin="10,0,0,0"><Run
+                       Text="{Binding Reading.Sensor.IsStale, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=before}"
+                       FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" /><Run
                        Text="{Binding Reading.Level, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=before}"
                        FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" /><Run Text="{Binding Reading.DisplayValue, Mode=OneWay}" /></TextBlock>
             <TextBlock Text="{Binding Title}" Style="{StaticResource Body}" TextTrimming="CharacterEllipsis" />
@@ -118,6 +122,8 @@
                  Text="{Binding Reading.DisplayUnit, Mode=OneWay, StringFormat=' {0}'}" FontSize="{DynamicResource Skin.Size.Body}"
                  Foreground="{DynamicResource Skin.TextMuted}" /><Run
                  Text="{Binding Reading.Level, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=after}"
+                 FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Body}" /><Run
+                 Text="{Binding Reading.Sensor.IsStale, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=after}"
                  FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Body}" />
           </TextBlock>
           <c:ValueBar Grid.Row="2" Value="{Binding Reading.Value, Converter={StaticResource ToDouble}}"
@@ -224,6 +230,8 @@
                     <TextBlock Text="{Binding Name}" Style="{StaticResource Body}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1" Style="{StaticResource Numeric}" Margin="12,0,12,0"
                                Foreground="{Binding Brush}" VerticalAlignment="Center"><Run
+                               Text="{Binding Sensor.IsStale, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=before}"
+                               FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" /><Run
                                Text="{Binding Level, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=before}"
                                FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" /><Run Text="{Binding DisplayValue, Mode=OneWay}" /></TextBlock>
                     <c:ValueBar Grid.Column="2" VerticalAlignment="Center" Value="{Binding Value, Converter={StaticResource ToDouble}}"

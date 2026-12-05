@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
+using SpaceDeck.Core.Alerts;
 
 namespace SpaceDeck.App.Widgets;
 
@@ -18,21 +20,20 @@ public partial class FanRowView : UserControl
     {
         InitializeComponent();
 
-        // Don't keep listening to a sensor after the row leaves the screen (and resume if it comes back).
+        // Don't keep listening to the sensors after the row leaves the screen (and resume if it comes back).
         Unloaded += (_, _) =>
         {
             if (Row is { } row)
             {
-                row.Fan.PropertyChanged -= OnFanChanged;
+                Unsubscribe(row);
             }
         };
         Loaded += (_, _) =>
         {
             if (Row is { } row)
             {
-                row.Fan.PropertyChanged -= OnFanChanged;
-                row.Fan.PropertyChanged += OnFanChanged;
-                UpdateStopped();
+                Subscribe(row);
+                UpdateState();
             }
         };
     }
@@ -54,29 +55,66 @@ public partial class FanRowView : UserControl
         var view = (FanRowView)d;
         if (e.OldValue is FanRow old)
         {
-            old.Fan.PropertyChanged -= view.OnFanChanged;
+            view.Unsubscribe(old);
         }
 
         // Only while on screen: a row set on a view that is never loaded must not keep the view alive through the
         // sensor's event (Loaded subscribes later).
         if (e.NewValue is FanRow row && view.IsLoaded)
         {
-            row.Fan.PropertyChanged -= view.OnFanChanged;
-            row.Fan.PropertyChanged += view.OnFanChanged;
+            view.Subscribe(row);
         }
 
-        view.UpdateStopped();
+        view.UpdateState();
     }
 
-    private void OnFanChanged(object? sender, PropertyChangedEventArgs e)
+    private void Subscribe(FanRow row)
     {
-        if (e.PropertyName == nameof(Services.SensorItem.Value))
+        Unsubscribe(row);
+        row.Fan.PropertyChanged += OnSensorChanged;
+        if (row.Duty is { } duty)
         {
-            UpdateStopped();
+            duty.PropertyChanged += OnSensorChanged;
         }
     }
 
-    // Headers reading 0 RPM (stopped or nothing connected) fade back.
-    private void UpdateStopped() =>
-        RowGrid.Opacity = Row is { Fan.Value: 0 } ? 0.4 : 1.0;
+    private void Unsubscribe(FanRow row)
+    {
+        row.Fan.PropertyChanged -= OnSensorChanged;
+        if (row.Duty is { } duty)
+        {
+            duty.PropertyChanged -= OnSensorChanged;
+        }
+    }
+
+    private void OnSensorChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(Services.SensorItem.Value) or nameof(Services.SensorItem.IsStale))
+        {
+            UpdateState();
+        }
+    }
+
+    /// <summary>
+    /// A header at 0 rpm that isn't being driven (parked, or nothing connected) fades back. One at 0 rpm while driven
+    /// (stalled or unplugged), or one whose readings stopped, stays at full strength with an advisory glyph and a
+    /// tooltip saying why: those are the rows worth a look, so they must not be the quietest ones.
+    /// </summary>
+    private void UpdateState()
+    {
+        var row = Row;
+        string? advisory = null;
+        if (row is { Duty: { } duty } && SensorAdvisories.IsStalled(row.Fan.Value, duty.Value))
+        {
+            advisory = $"0 rpm while driven at {duty.DisplayNumber}%: the fan may be stalled or unplugged.";
+        }
+        else if (row is { Fan.IsStale: true })
+        {
+            advisory = "No new reading for a few updates: the sensor stopped reporting.";
+        }
+
+        AdvisoryGlyph.Text = advisory is null ? "" : " " + StatusGlyphs.Advisory;
+        RowGrid.ToolTip = advisory;
+        RowGrid.Opacity = advisory is null && row is { Fan.Value: 0 } ? 0.4 : 1.0;
+    }
 }
