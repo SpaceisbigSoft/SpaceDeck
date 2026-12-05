@@ -121,6 +121,43 @@ public class ScreenMediaTests
         Assert.Equal(new[] { @"D:\s\A.gif", @"D:\s\a2.JPG", @"D:\s\b.png" }, order);
     }
 
+    [Fact]
+    public void AnimatedFiles_RememberWhatTheLastDecodeFound_ForThatVersionOfTheFile()
+    {
+        var known = new AnimatedFiles();
+        var stamp = new DateTime(2026, 12, 5, 10, 0, 0, DateTimeKind.Utc);
+        const string Gif = @"C:\SpaceDeck\screens\0123456789abcdef.gif";
+        Assert.Null(known.Recall(Gif, stamp, 1000)); // never decoded: not known
+
+        known.Remember(Gif, stamp, 1000, animated: true);
+        Assert.True(known.Recall(Gif, stamp, 1000));
+        Assert.True(known.Recall(Gif.ToUpperInvariant(), stamp, 1000)); // Windows paths: case doesn't matter
+        Assert.Null(known.Recall(Gif, stamp.AddSeconds(1), 1000)); // the file changed: decode again
+        Assert.Null(known.Recall(Gif, stamp, 1001));
+
+        // A file that couldn't be decoded (missing: no stamp, length -1) is remembered as not animated.
+        known.Remember(@"C:\gone.gif", DateTime.MinValue, -1, animated: false);
+        Assert.False(known.Recall(@"C:\gone.gif", DateTime.MinValue, -1));
+    }
+
+    [Fact]
+    public void AnimatedFiles_StartOver_WhenFull()
+    {
+        var known = new AnimatedFiles();
+        for (var i = 0; i < AnimatedFiles.Capacity; i++)
+        {
+            known.Remember($@"D:\slides\{i}.gif", DateTime.MinValue, i, animated: true);
+        }
+
+        Assert.True(known.Recall(@"D:\slides\0.gif", DateTime.MinValue, 0));
+        known.Remember(@"D:\slides\0.gif", DateTime.MinValue, 0, animated: false); // updating one that is there keeps the rest
+        Assert.True(known.Recall(@"D:\slides\1.gif", DateTime.MinValue, 1));
+
+        known.Remember(@"D:\slides\new.gif", DateTime.MinValue, 7, animated: true);
+        Assert.Null(known.Recall(@"D:\slides\1.gif", DateTime.MinValue, 1));
+        Assert.True(known.Recall(@"D:\slides\new.gif", DateTime.MinValue, 7));
+    }
+
     [Theory]
     [InlineData("#000000", true, 0x000000)]
     [InlineData("#FF8800", true, 0xFF8800)]

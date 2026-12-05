@@ -219,8 +219,12 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Save();
     }
 
+    /// <summary>
+    /// A GIF that animates, as its last decode found: a missing, broken or one-frame GIF doesn't. One not decoded yet
+    /// counts as animated meanwhile (the cooler screen looks again every second).
+    /// </summary>
     private static bool IsAnimatedFile(string? path) =>
-        path is not null && MediaFiles.KindOf(path) == MediaKind.Gif && (MediaCache.TryGetLoaded(path)?.IsAnimated ?? true);
+        !string.IsNullOrEmpty(path) && MediaFiles.KindOf(path) == MediaKind.Gif && (MediaCache.IsAnimated(path) ?? true);
 
     private void OnBackgroundChanged()
     {
