@@ -628,14 +628,17 @@ public sealed class SectionRow : IDisposable
 /// <summary>The live content of a section tile.</summary>
 public sealed class SectionTile : IDisposable
 {
-    // Sidebar numbers read better without decimals for these kinds ("5,677 MHz", "62 °C", "14 %").
-    private static readonly TileSpec Whole = new() { Decimals = 0 };
-    private static readonly TileSpec Automatic = new();
+    // Sidebar numbers read better without decimals for these kinds ("5,677 MHz", "62 °C", "14 %"). Both carry the
+    // tile's colour (the editor's "Color"), so the section's numbers and fan bars take it like any other tile's values.
+    private readonly TileSpec _whole;
+    private readonly TileSpec _automatic;
 
     public SectionTile(TileSpec spec, SensorStore store)
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(store);
+        _whole = new TileSpec { Decimals = 0, Accent = spec.Accent };
+        _automatic = new TileSpec { Accent = spec.Accent };
         var plan = Sections.Plan(spec, store.Sensors, boardName: store.MotherboardName);
         var fanMode = FanDisplay.Normalize(spec.Metric);
         Glyph = plan.Kind.Glyph;
@@ -663,9 +666,9 @@ public sealed class SectionTile : IDisposable
         }
     }
 
-    private static TileSpec SpecFor(SensorKind kind) =>
+    private TileSpec SpecFor(SensorKind kind) =>
         kind is SensorKind.Temperature or SensorKind.Clock or SensorKind.Load or SensorKind.Power or SensorKind.Fan
             or SensorKind.Control or SensorKind.Level
-            ? Whole
-            : Automatic;
+            ? _whole
+            : _automatic;
 }
