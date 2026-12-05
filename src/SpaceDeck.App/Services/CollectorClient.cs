@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.IO.Pipes;
+using System.Security.Principal;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 
@@ -162,7 +163,9 @@ public sealed class CollectorClient : IDisposable
         while (!token.IsCancellationRequested)
         {
             SetState(ConnectionState.Connecting);
-            var pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            var pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.Asynchronous,
+                // Identification only: a program squatting the pipe name can't act as this user with the connection.
+                TokenImpersonationLevel.Identification);
             string? rejected = null;
             try
             {
