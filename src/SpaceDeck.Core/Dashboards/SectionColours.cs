@@ -80,6 +80,7 @@ public sealed record SectionColours(string NearMax, string TextColor, int TextAc
     /// Whether a bar of this kind (<see cref="SectionBars.KindOf"/>) changes colour near its maximum: only bars with a
     /// real 100 % (fans, load, percentages, memory used against its total, temperatures out of 100 °C). Power, clocks,
     /// voltages and the rest measure against the highest reading seen, so they would sit at "maximum" at every peak.
+    /// The app also leaves out fan speeds without a FanControl calibration, for the same reason.
     /// </summary>
     public static bool AppliesTo(string? barKind) => barKind is SectionBars.FansKey or SectionBars.LoadKey or SectionBars.PercentKey
         or SectionBars.MemoryKey or SectionBars.TemperatureKey;

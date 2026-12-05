@@ -197,7 +197,7 @@
             </ComboBox.ItemTemplate>
           </ComboBox>
           <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.TextFaint}"
-                     Text="Choose bars per row under Rows. 100 %: load and fan duty 100 %; temperature 100 °C; a fan its maximum from FanControl's calibration, or else the highest speed seen; memory used its total; power, clocks, voltages and the rest the highest seen. Near maximum colours only bars with a real 100 % (not power, clocks or voltages); alert limits colour every row." />
+                     Text="Choose bars per row under Rows. 100 %: load and fan duty 100 %; temperature 100 °C; a fan its maximum from FanControl's calibration, or else the highest speed seen; memory used its total; power, clocks, voltages and the rest the highest seen. Near maximum colours only bars with a real 100 % (not power, clocks, voltages or fans without a FanControl calibration); alert limits colour every row." />
           <TextBlock Text="Show" Style="{StaticResource Caption}" Margin="0,12,0,4" />
           <ItemsControl ItemsSource="{Binding SectionOptions}" Focusable="False">
             <ItemsControl.ItemTemplate>

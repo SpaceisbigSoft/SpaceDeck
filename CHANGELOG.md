@@ -20,8 +20,9 @@ About → Updates.
   solid and accent styles kept); the small bar is gone.
 - Hardware sections: **bars change colour near their maximum.** Edit the section → **Near maximum**: the whole bar
   turns amber from 85 % and red from 95 % (the default), only the bar's top end past 85 % and 95 % is coloured, or
-  off. This applies to bars with a real 100 % (load, fans, percentages, memory used, temperatures out of 100 °C), not
-  to power, clocks or voltages, whose 100 % is the highest reading seen. Alert limits still colour any row.
+  off. This applies to bars with a real 100 % (load, fan duty, percentages, memory used, temperatures out of 100 °C, and
+  fans with a FanControl calibration), not to power, clocks, voltages or uncalibrated fans, whose 100 % is the highest
+  reading seen. Alert limits still colour any row.
 - Hardware sections: **Number colour**: the skin's ink (default), the same colour as the row's bar, or a colour of its
   own. The tile's Color is called **Bar colour** for sections.
 - The sidebar's CPU section can show the liquid cooler's coolant temperature.

@@ -546,10 +546,10 @@ public sealed class SectionValue : ObservableObject, IDisposable
     /// <summary>
     /// How near its 100 % the bar is (<see cref="SectionColours.LevelOf"/>): Normal, Warning from 85 %, Critical from
     /// 95 %; always Normal for a value without a bar, with near-maximum Off, or for a bar measured against the highest
-    /// reading seen (<see cref="SectionColours.AppliesTo"/>).
+    /// reading seen (<see cref="HasRealMaximum"/>).
     /// </summary>
     public ValueLevel NearMaxLevel =>
-        _bar is { } bar && _colours.NearMax != SectionColours.Off && SectionColours.AppliesTo(bar.Kind)
+        _colours.NearMax != SectionColours.Off && HasRealMaximum
             ? SectionColours.LevelOf(Fraction) switch
             {
                 2 => ValueLevel.Critical,
@@ -566,7 +566,15 @@ public sealed class SectionValue : ObservableObject, IDisposable
     public ValueLevel BarLevel => Max(Reading.Level, _colours.NearMax == SectionColours.Whole ? NearMaxLevel : ValueLevel.Normal);
 
     /// <summary>The bar's top end is coloured past 85 % and 95 % (<see cref="SectionColours.Top"/>, for bars with a real 100 %).</summary>
-    public bool TopZones => _bar is { } bar && _colours.NearMax == SectionColours.Top && SectionColours.AppliesTo(bar.Kind);
+    public bool TopZones => _colours.NearMax == SectionColours.Top && HasRealMaximum;
+
+    /// <summary>
+    /// The bar's 100 % is a real maximum (<see cref="SectionColours.AppliesTo"/>), so being near it means something. A
+    /// fan's speed counts only with FanControl's calibrated maximum: without one its 100 % is the highest speed seen, and
+    /// a fan running steadily would look "at maximum" (2026-12-05, every uncalibrated board fan showed red).
+    /// </summary>
+    private bool HasRealMaximum => _bar is { } bar && SectionColours.AppliesTo(bar.Kind)
+        && (bar.Kind != SectionBars.FansKey || Kind != SensorKind.Fan || FanScale.MaxFor(Reading.Sensor).Calibrated);
 
     /// <summary>
     /// The number's colour: warning/critical when the reading passes its alert limits; otherwise as the section chose
