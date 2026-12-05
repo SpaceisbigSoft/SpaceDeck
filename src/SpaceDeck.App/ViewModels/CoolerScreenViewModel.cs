@@ -580,9 +580,10 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             _meter.Add(_clock.Elapsed);
             Status = StatusText(jpeg.Length, _meter.FramesPerSecond(_clock.Elapsed));
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException or OperationCanceledException)
         {
-            Status = "Waiting for the collector…"; // disconnected mid-send; the store's state change stops the loop
+            // Disconnected mid-send, or the connection closed (app exit, reconnect); the store's state change stops the loop.
+            Status = "Waiting for the collector…";
         }
         catch (Exception ex)
         {
