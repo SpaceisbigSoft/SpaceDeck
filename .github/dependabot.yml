@@ -17,6 +17,12 @@ updates:
       # wire handling, so it is upgraded by hand with a protocol check, not by a bot (4.0.0: UnionAttribute removed).
       - dependency-name: MessagePack
         update-types: [version-update:semver-major]
+      # The .NET runtime packages follow the app's .NET version (net10.0, LTS). Their next major (11.0) arrives with .NET
+      # 11; moving to it is a planned change of the whole runtime, not a bot bump. 10.0.x patches still come grouped.
+      - dependency-name: "System.*"
+        update-types: [version-update:semver-major]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     directory: /    # .github/workflows
