@@ -233,6 +233,18 @@ public sealed class TileSpec
     /// <summary>A section's fan numbers: "rpm" or "percent" (of the fan's maximum); null = "rpm".</summary>
     public string? FanNumbers { get; set; }
 
+    /// <summary>
+    /// How a section's bars show they are near their 100 % (<see cref="SectionColours"/>): "whole" (the whole bar),
+    /// "top" (only its top end) or "off"; null = "whole".
+    /// </summary>
+    public string? NearMax { get; set; }
+
+    /// <summary>The colour of a section's numbers: "ink", "bar" (as the row's bar) or "own" (<see cref="TextAccent"/>); null = "ink".</summary>
+    public string? TextColor { get; set; }
+
+    /// <summary>With <see cref="TextColor"/> "own": the skin's series colour (0–5) for the section's numbers.</summary>
+    public int? TextAccent { get; set; }
+
     /// <summary>The picture or GIF an <see cref="WidgetType.Image"/> tile shows (SpaceDeck's own copy).</summary>
     public string? Media { get; set; }
 
@@ -273,6 +285,9 @@ public sealed class TileSpec
         BarNumbers = BarNumbers?.ToList(),
         BarNumber = BarNumber,
         FanNumbers = FanNumbers,
+        NearMax = NearMax,
+        TextColor = TextColor,
+        TextAccent = TextAccent,
         Media = Media,
         Fit = Fit,
         Opacity = Opacity,

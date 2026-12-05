@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using SpaceDeck.Core.Dashboards;
 
 namespace SpaceDeck.App.Controls;
 
@@ -33,6 +34,22 @@ public sealed class FanBar : AnimatedValueElement
     public static readonly DependencyProperty MarkProperty = DependencyProperty.Register(
         nameof(Mark), typeof(Brush), typeof(FanBar),
         new FrameworkPropertyMetadata(Brushes.Gray, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>
+    /// Colour the bar's top end (<see cref="SectionColours.Top"/>): what lies past 85 % of the scale in
+    /// <see cref="WarningFill"/>, past 95 % in <see cref="CriticalFill"/>, lit or as track.
+    /// </summary>
+    public static readonly DependencyProperty TopZonesProperty = DependencyProperty.Register(
+        nameof(TopZones), typeof(bool), typeof(FanBar),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty WarningFillProperty = DependencyProperty.Register(
+        nameof(WarningFill), typeof(Brush), typeof(FanBar),
+        new FrameworkPropertyMetadata(Brushes.Orange, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty CriticalFillProperty = DependencyProperty.Register(
+        nameof(CriticalFill), typeof(Brush), typeof(FanBar),
+        new FrameworkPropertyMetadata(Brushes.Red, FrameworkPropertyMetadataOptions.AffectsRender));
 
     /// <summary>Most steps a meter takes (a 2 % meter).</summary>
     public const int MaxSegments = 50;
@@ -69,6 +86,24 @@ public sealed class FanBar : AnimatedValueElement
         set => SetValue(MarkProperty, value);
     }
 
+    public bool TopZones
+    {
+        get => (bool)GetValue(TopZonesProperty);
+        set => SetValue(TopZonesProperty, value);
+    }
+
+    public Brush WarningFill
+    {
+        get => (Brush)GetValue(WarningFillProperty);
+        set => SetValue(WarningFillProperty, value);
+    }
+
+    public Brush CriticalFill
+    {
+        get => (Brush)GetValue(CriticalFillProperty);
+        set => SetValue(CriticalFillProperty, value);
+    }
+
     /// <summary>Steps lit for a 0–1 fraction: none when stopped, at least one for any speed above zero.</summary>
     internal static int LitSegments(double fraction, int segments)
     {
@@ -98,12 +133,12 @@ public sealed class FanBar : AnimatedValueElement
             return;
         }
 
-        var track = fill.CloneCurrentValue();
-        track.Opacity = fill.Opacity * TrackOpacity;
-        if (track.CanFreeze)
-        {
-            track.Freeze();
-        }
+        var track = TrackOf(fill);
+        var zones = TopZones;
+        var warning = zones ? WarningFill : fill;
+        var critical = zones ? CriticalFill : fill;
+        var warningTrack = zones ? TrackOf(warning) : track;
+        var criticalTrack = zones ? TrackOf(critical) : track;
 
         var fraction = Fraction;
 
@@ -125,7 +160,14 @@ public sealed class FanBar : AnimatedValueElement
                 for (var i = 0; i < count; i++)
                 {
                     var rect = new Rect(i * (step + gap), top, step, height);
-                    dc.DrawRoundedRectangle(i < lit ? fill : track, null, rect, corner, corner);
+                    var level = zones ? SectionColours.SegmentLevel(i, count) : 0;
+                    var brush = level switch
+                    {
+                        2 => i < lit ? critical : criticalTrack,
+                        1 => i < lit ? warning : warningTrack,
+                        _ => i < lit ? fill : track,
+                    };
+                    dc.DrawRoundedRectangle(brush, null, rect, corner, corner);
                 }
 
                 break;
@@ -137,12 +179,13 @@ public sealed class FanBar : AnimatedValueElement
                 var radius = height / 2;
                 var markWidth = BarStyle == FanBarStyle.Accent ? 1.0 : 0.0;
                 var barWidth = Math.Max(0, width - (markWidth > 0 ? markWidth + SegmentGap : 0));
-                dc.DrawRoundedRectangle(track, null, new Rect(0, top, barWidth, height), radius, radius);
+                var trackRect = new Rect(0, top, barWidth, height);
+                DrawZoned(dc, trackRect, radius, barWidth, zones, track, warningTrack, criticalTrack);
                 if (!double.IsNaN(fraction) && fraction > 0)
                 {
                     // At least as wide as it is tall, so a slow fan still shows a round dot.
                     var filled = Math.Max(height, barWidth * fraction);
-                    dc.DrawRoundedRectangle(fill, null, new Rect(0, top, Math.Min(filled, barWidth), height), radius, radius);
+                    DrawZoned(dc, new Rect(0, top, Math.Min(filled, barWidth), height), radius, barWidth, zones, fill, warning, critical);
                 }
 
                 if (markWidth > 0)
@@ -154,6 +197,44 @@ public sealed class FanBar : AnimatedValueElement
                 break;
             }
         }
+    }
+
+    /// <summary>The unlit colour of a fill: the same brush, faded.</summary>
+    private static Brush TrackOf(Brush fill)
+    {
+        var track = fill.CloneCurrentValue();
+        track.Opacity = fill.Opacity * TrackOpacity;
+        if (track.CanFreeze)
+        {
+            track.Freeze();
+        }
+
+        return track;
+    }
+
+    /// <summary>
+    /// A rounded bar; with <paramref name="zones"/>, the parts past 85 % and 95 % of <paramref name="scaleWidth"/> (the
+    /// whole bar's width) in the warning and critical brushes, cut to the rounded shape.
+    /// </summary>
+    private static void DrawZoned(DrawingContext dc, Rect rect, double radius, double scaleWidth, bool zones, Brush normal, Brush warning, Brush critical)
+    {
+        var warningX = rect.Left + (scaleWidth * SectionColours.WarningAt);
+        if (!zones || rect.Right <= warningX)
+        {
+            dc.DrawRoundedRectangle(normal, null, rect, radius, radius);
+            return;
+        }
+
+        var criticalX = rect.Left + (scaleWidth * SectionColours.CriticalAt);
+        dc.PushClip(new RectangleGeometry(rect, radius, radius));
+        dc.DrawRectangle(normal, null, new Rect(rect.Left, rect.Top, warningX - rect.Left, rect.Height));
+        dc.DrawRectangle(warning, null, new Rect(warningX, rect.Top, Math.Max(0, Math.Min(rect.Right, criticalX) - warningX), rect.Height));
+        if (rect.Right > criticalX)
+        {
+            dc.DrawRectangle(critical, null, new Rect(criticalX, rect.Top, rect.Right - criticalX, rect.Height));
+        }
+
+        dc.Pop();
     }
 
     private double BarHeight => BarStyle switch
