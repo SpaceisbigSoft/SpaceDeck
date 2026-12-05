@@ -399,7 +399,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
         _disposed = true;
         StopDashboard();
-        StopPlayer();
+        StopPlayer(wait: true);
     }
 
     private bool CanRun => !_disposed && _settings.Enabled && _service.CanSend;
@@ -430,11 +430,12 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         }
     }
 
-    private void StopPlayer()
+    /// <summary>Stops the player; only <paramref name="wait"/> (closing) waits for its thread to end.</summary>
+    private void StopPlayer(bool wait = false)
     {
         var player = _player;
         _player = null; // reports from it are ignored from now on
-        player?.Dispose();
+        player?.Stop(wait);
     }
 
     // ---- A dashboard ------------------------------------------------------------------------------------------------
