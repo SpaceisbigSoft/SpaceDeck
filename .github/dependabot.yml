@@ -1,0 +1,24 @@
+# Weekly dependency updates. Minor and patch updates come as one grouped pull request per ecosystem (each pull request
+# runs CI); major updates come one by one.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /    # Directory.Packages.props (central package versions)
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      nuget-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      # LibreHardwareMonitorLib is upgraded by hand, after testing on real hardware (docs/LHM-UPDATE.md).
+      - dependency-name: LibreHardwareMonitorLib
+
+  - package-ecosystem: github-actions
+    directory: /    # .github/workflows
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
