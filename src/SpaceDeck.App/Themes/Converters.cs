@@ -29,6 +29,50 @@ public sealed class StatusToBrushConverter : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
+/// <summary>
+/// Status glyphs (Segoe Fluent Icons / MDL2 code points, drawn with the IconFont resource) so a state never shows by
+/// colour alone: a triangle for warnings, a crossed circle for critical, an "i" for advisories (a fan reading 0 rpm
+/// while driven, a sensor that stopped reporting).
+/// </summary>
+public static class StatusGlyphs
+{
+    public const string Warning = "\uE7BA";
+
+    public const string Critical = "\uEA39";
+
+    public const string Advisory = "\uE946";
+}
+
+/// <summary>
+/// A status → its glyph (<see cref="StatusGlyphs"/>), or "" when there is nothing to flag. Accepts ValueLevel,
+/// AlertLevel, RailStatus and DiagnosticState (warning/critical), and true (advisory, for flags such as IsStale).
+/// Parameter "after" puts a space before the glyph, "before" one after it, for use in a Run next to text.
+/// </summary>
+public sealed class StatusToGlyphConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        var glyph = value switch
+        {
+            ValueLevel.Warning or RailStatus.Warning or SpaceDeck.Core.Alerts.AlertLevel.Warning
+                or SpaceDeck.App.ViewModels.DiagnosticState.Warning => StatusGlyphs.Warning,
+            ValueLevel.Critical or RailStatus.Critical or SpaceDeck.Core.Alerts.AlertLevel.Critical
+                or SpaceDeck.App.ViewModels.DiagnosticState.Error => StatusGlyphs.Critical,
+            true => StatusGlyphs.Advisory,
+            _ => "",
+        };
+
+        return glyph.Length == 0 ? "" : (parameter as string) switch
+        {
+            "after" => " " + glyph,
+            "before" => glyph + " ",
+            _ => glyph,
+        };
+    }
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
 /// <summary>Series color index (int) → the skin's Skin.Series.N brush; null → the skin's ink.</summary>
 public sealed class SeriesBrushConverter : IValueConverter
 {

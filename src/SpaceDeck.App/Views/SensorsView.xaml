@@ -107,9 +107,12 @@
         <DataGridTemplateColumn Header="Value" Width="130" SortMemberPath="Value">
           <DataGridTemplateColumn.CellTemplate>
             <DataTemplate>
-              <TextBlock Text="{Binding DisplayValue}" Style="{StaticResource Numeric}"
+              <!-- Warning/critical readings also get a glyph, so the state doesn't show by colour alone. -->
+              <TextBlock Style="{StaticResource Numeric}"
                          Foreground="{Binding Level, Converter={StaticResource StatusToBrush}}"
-                         HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0" />
+                         HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0"><Run
+                         Text="{Binding Level, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=before}"
+                         FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" /><Run Text="{Binding DisplayValue, Mode=OneWay}" /></TextBlock>
             </DataTemplate>
           </DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>

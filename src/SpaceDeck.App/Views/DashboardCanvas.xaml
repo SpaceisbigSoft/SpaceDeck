@@ -40,7 +40,9 @@
                      Typography.NumeralAlignment="Tabular" Foreground="{Binding Reading.Brush}">
             <Run Text="{Binding Reading.DisplayNumber, Mode=OneWay}" FontSize="{Binding HeroSize}" FontWeight="{DynamicResource Skin.Weight.Hero}" /><Run
                  Text="{Binding Reading.DisplayUnit, Mode=OneWay, StringFormat=' {0}'}" FontSize="{DynamicResource Skin.Size.Body}"
-                 Foreground="{DynamicResource Skin.TextMuted}" />
+                 Foreground="{DynamicResource Skin.TextMuted}" /><Run
+                 Text="{Binding Reading.Level, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=after}"
+                 FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Body}" />
           </TextBlock>
           <c:ValueBar Value="{Binding Reading.Value, Converter={StaticResource ToDouble}}"
                       Minimum="{Binding Reading.ScaleMinimum}" Maximum="{Binding Reading.ScaleMaximum}"
@@ -83,8 +85,10 @@
       <Border Style="{StaticResource TileFrame}">
         <StackPanel>
           <DockPanel>
-            <TextBlock DockPanel.Dock="Right" Text="{Binding Reading.DisplayValue}" Style="{StaticResource Numeric}"
-                       FontSize="{DynamicResource Skin.Size.Body}" Foreground="{Binding Reading.Brush}" Margin="10,0,0,0" />
+            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Numeric}"
+                       FontSize="{DynamicResource Skin.Size.Body}" Foreground="{Binding Reading.Brush}" Margin="10,0,0,0"><Run
+                       Text="{Binding Reading.Level, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=before}"
+                       FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" /><Run Text="{Binding Reading.DisplayValue, Mode=OneWay}" /></TextBlock>
             <TextBlock Text="{Binding Title}" Style="{StaticResource Body}" TextTrimming="CharacterEllipsis" />
           </DockPanel>
           <c:ValueBar Margin="0,8,0,0" Value="{Binding Reading.Value, Converter={StaticResource ToDouble}}"
@@ -112,7 +116,9 @@
                      Typography.NumeralAlignment="Tabular" Foreground="{Binding Reading.Brush}">
             <Run Text="{Binding Reading.DisplayNumber, Mode=OneWay}" FontSize="{Binding CompactNumberSize}" FontWeight="{DynamicResource Skin.Weight.Hero}" /><Run
                  Text="{Binding Reading.DisplayUnit, Mode=OneWay, StringFormat=' {0}'}" FontSize="{DynamicResource Skin.Size.Body}"
-                 Foreground="{DynamicResource Skin.TextMuted}" />
+                 Foreground="{DynamicResource Skin.TextMuted}" /><Run
+                 Text="{Binding Reading.Level, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=after}"
+                 FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Body}" />
           </TextBlock>
           <c:ValueBar Grid.Row="2" Value="{Binding Reading.Value, Converter={StaticResource ToDouble}}"
                       Minimum="{Binding Reading.ScaleMinimum}" Maximum="{Binding Reading.ScaleMaximum}"
@@ -216,8 +222,10 @@
                       <ColumnDefinition Width="64" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="{Binding Name}" Style="{StaticResource Body}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="{Binding DisplayValue}" Style="{StaticResource Numeric}" Margin="12,0,12,0"
-                               Foreground="{Binding Brush}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Style="{StaticResource Numeric}" Margin="12,0,12,0"
+                               Foreground="{Binding Brush}" VerticalAlignment="Center"><Run
+                               Text="{Binding Level, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=before}"
+                               FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" /><Run Text="{Binding DisplayValue, Mode=OneWay}" /></TextBlock>
                     <c:ValueBar Grid.Column="2" VerticalAlignment="Center" Value="{Binding Value, Converter={StaticResource ToDouble}}"
                                 Minimum="{Binding ScaleMinimum}" Maximum="{Binding ScaleMaximum}"
                                 Thickness="{DynamicResource Skin.BarThickness}" Track="{DynamicResource Skin.Track}" Fill="{Binding Brush}" />

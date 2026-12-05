@@ -63,8 +63,10 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="110" />
                   </Grid.ColumnDefinitions>
-                  <TextBlock Text="{Binding Level}" FontWeight="{DynamicResource Skin.Weight.Strong}" VerticalAlignment="Center"
-                             Foreground="{Binding Level, Converter={StaticResource StatusToBrush}}" />
+                  <TextBlock FontWeight="{DynamicResource Skin.Weight.Strong}" VerticalAlignment="Center"
+                             Foreground="{Binding Level, Converter={StaticResource StatusToBrush}}"><Run
+                             Text="{Binding Level, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=before}"
+                             FontFamily="{StaticResource IconFont}" FontWeight="Normal" FontSize="{DynamicResource Skin.Size.Small}" /><Run Text="{Binding Level, Mode=OneWay}" /></TextBlock>
                   <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
                     <Run Text="{Binding Sensor.Name, Mode=OneWay}" Foreground="{DynamicResource Skin.Text}" /><Run
                          Text="{Binding Sensor.GroupName, Mode=OneWay, StringFormat='  {0}'}" Foreground="{DynamicResource Skin.TextMuted}"
@@ -194,8 +196,10 @@
                   </Grid.ColumnDefinitions>
                   <TextBlock Text="{Binding Time, Converter={StaticResource TimeText}, ConverterParameter=seconds}" Style="{StaticResource Numeric}"
                              FontSize="{DynamicResource Skin.Size.Small}" Foreground="{DynamicResource Skin.TextMuted}" VerticalAlignment="Center" />
-                  <TextBlock Grid.Column="1" Text="{Binding LevelText}" VerticalAlignment="Center"
-                             Foreground="{Binding ShownLevel, Converter={StaticResource StatusToBrush}}" />
+                  <TextBlock Grid.Column="1" VerticalAlignment="Center"
+                             Foreground="{Binding ShownLevel, Converter={StaticResource StatusToBrush}}"><Run
+                             Text="{Binding ShownLevel, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=before}"
+                             FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" /><Run Text="{Binding LevelText, Mode=OneWay}" /></TextBlock>
                   <TextBlock Grid.Column="2" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
                     <Run Text="{Binding SensorName, Mode=OneWay}" Foreground="{DynamicResource Skin.Text}" /><Run
                          Text="{Binding GroupName, Mode=OneWay, StringFormat='  {0}'}" Foreground="{DynamicResource Skin.TextMuted}"

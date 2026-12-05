@@ -26,9 +26,9 @@
   <SolidColorBrush x:Key="Skin.Grid" Color="#252321" />
   <SolidColorBrush x:Key="Skin.BandOk" Color="#2E2B28" />
 
-  <!-- Status -->
+  <!-- Status: warning is yellow, not the orange accent, so the accent never reads as an alert. -->
   <SolidColorBrush x:Key="Skin.Ok" Color="#EDEBE9" />
-  <SolidColorBrush x:Key="Skin.Warning" Color="#FB923C" />
+  <SolidColorBrush x:Key="Skin.Warning" Color="#FACC15" />
   <SolidColorBrush x:Key="Skin.Critical" Color="#F87171" />
   <SolidColorBrush x:Key="Skin.Unknown" Color="#6B655F" />
   <SolidColorBrush x:Key="Skin.Connected" Color="#EDEBE9" />

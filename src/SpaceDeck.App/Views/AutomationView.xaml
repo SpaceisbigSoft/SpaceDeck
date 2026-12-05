@@ -21,8 +21,8 @@
           <TextBlock Text="{Binding Automation.LastSwitchText}" Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Visibility="{Binding Automation.LastSwitchText, Converter={StaticResource VisibleWhen}}" />
           <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.Warning}"
-                     Visibility="{Binding FanControlMissing, Converter={StaticResource VisibleWhen}}"
-                     Text="FanControl wasn't found. Set its location in Settings; until then nothing can be switched." />
+                     Visibility="{Binding FanControlMissing, Converter={StaticResource VisibleWhen}}"><Run Text="&#xE7BA; " FontFamily="{StaticResource IconFont}" /><Run
+                     Text="FanControl wasn't found. Set its location in Settings; until then nothing can be switched." /></TextBlock>
 
           <Grid Margin="0,16,0,0">
             <Grid.ColumnDefinitions>
@@ -143,12 +143,12 @@
               <RowDefinition Height="Auto" />
               <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <TextBlock Text="Warning" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Warning}" />
+            <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource Skin.Warning}"><Run Text="&#xE7BA; " FontFamily="{StaticResource IconFont}" /><Run Text="Warning" /></TextBlock>
             <ComboBox Grid.Column="1" ItemsSource="{Binding AlertChoices}" SelectedItem="{Binding WarningChoice}"
                       AutomationProperties.Name="Profile during a warning" />
             <CheckBox Grid.Column="2" Content="Play a sound" IsChecked="{Binding WarningSound}" Margin="16,0,0,0" VerticalAlignment="Center" />
 
-            <TextBlock Grid.Row="1" Text="Critical" VerticalAlignment="Center" Margin="0,10,0,0" Foreground="{DynamicResource Skin.Critical}" />
+            <TextBlock Grid.Row="1" VerticalAlignment="Center" Margin="0,10,0,0" Foreground="{DynamicResource Skin.Critical}"><Run Text="&#xEA39; " FontFamily="{StaticResource IconFont}" /><Run Text="Critical" /></TextBlock>
             <ComboBox Grid.Row="1" Grid.Column="1" Margin="0,10,0,0" ItemsSource="{Binding CriticalChoices}" SelectedItem="{Binding CriticalChoice}"
                       AutomationProperties.Name="Profile during a critical alert" />
             <CheckBox Grid.Row="1" Grid.Column="2" Content="Play a sound" IsChecked="{Binding CriticalSound}" Margin="16,10,0,0" VerticalAlignment="Center" />

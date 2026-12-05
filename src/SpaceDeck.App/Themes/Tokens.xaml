@@ -8,6 +8,7 @@
   -->
 
   <t:StatusToBrushConverter x:Key="StatusToBrush" />
+  <t:StatusToGlyphConverter x:Key="StatusGlyph" />
   <t:ConnectionStateToBrushConverter x:Key="ConnectionStateToBrush" />
   <t:TimeTextConverter x:Key="TimeText" />
   <t:VisibleWhenConverter x:Key="VisibleWhen" />
