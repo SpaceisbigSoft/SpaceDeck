@@ -3,6 +3,7 @@ using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
+using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
 
@@ -485,7 +486,14 @@ public sealed class SectionValue : ObservableObject, IDisposable
 
     public TileReading Reading { get; }
 
+    /// <summary>The bar's colour: the tile's Color (or warning/critical), as the reading has it.</summary>
     public Brush Brush => Reading.Brush;
+
+    /// <summary>
+    /// The number's colour: the skin's ink, or warning/critical when the reading needs attention. A section's Color only
+    /// colours its bars, so a coloured section stays readable.
+    /// </summary>
+    public Brush TextBrush => Reading.Level == ValueLevel.Normal ? SkinManager.Brush("Skin.Text") : Reading.Brush;
 
     /// <summary>The row shows one wide bar (then the number, if <see cref="ShowNumber"/>) in place of the value columns.</summary>
     public bool IsBar { get; }
@@ -589,6 +597,7 @@ public sealed class SectionValue : ObservableObject, IDisposable
                 break;
             case nameof(TileReading.Brush):
                 OnPropertyChanged(nameof(Brush));
+                OnPropertyChanged(nameof(TextBrush));
                 break;
         }
     }

@@ -282,7 +282,7 @@
     <!-- One value in a section row (right-aligned in its column) -->
     <DataTemplate x:Key="SectionValue">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="10,0,0,0" ToolTip="{Binding ToolTip}">
-        <TextBlock Text="{Binding DisplayValue}" Foreground="{Binding Brush}" VerticalAlignment="Center" TextAlignment="Right"
+        <TextBlock Text="{Binding DisplayValue}" Foreground="{Binding TextBrush}" VerticalAlignment="Center" TextAlignment="Right"
                    FontSize="{DynamicResource Skin.Size.Body}" Typography.NumeralAlignment="Tabular" Margin="8,0,0,0"
                    Visibility="{Binding DisplayValue, Converter={StaticResource VisibleWhen}}" />
       </StackPanel>
@@ -312,7 +312,7 @@
             </Style>
           </c:FanBar.Style>
         </c:FanBar>
-        <TextBlock Grid.Column="1" Text="{Binding DisplayValue}" Foreground="{Binding Brush}" VerticalAlignment="Center" TextAlignment="Right"
+        <TextBlock Grid.Column="1" Text="{Binding DisplayValue}" Foreground="{Binding TextBrush}" VerticalAlignment="Center" TextAlignment="Right"
                    FontSize="{DynamicResource Skin.Size.Body}" Typography.NumeralAlignment="Tabular" Margin="10,0,0,0"
                    Visibility="{Binding ShowNumber, Converter={StaticResource VisibleWhen}}" />
       </Grid>
