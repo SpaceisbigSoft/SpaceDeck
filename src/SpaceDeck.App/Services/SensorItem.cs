@@ -113,10 +113,10 @@ public sealed class SensorItem : ObservableObject
     public SensorKind Kind { get; }
 
     /// <summary>
-    /// For the sparkline's MinimumSpanFraction: fan and pump speeds wobble by a tach step or two
-    /// (3,000 ↔ 3,060 rpm), which a tightly fitted sparkline draws as drops across the whole box.
+    /// The sparkline's minimum span for this kind of sensor: fan and pump speeds wobble by a tach step or two
+    /// (3,000 ↔ 3,060 rpm) and temperatures by half a degree, which a tightly fitted sparkline draws as big swings.
     /// </summary>
-    public double SparklineMinimumSpan => Kind == SensorKind.Fan ? 0.1 : 0;
+    public SparklineSpan SparklineSpan => SparklineScale.For(Kind);
 
     public double? Nominal { get; }
 

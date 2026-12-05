@@ -1,11 +1,15 @@
+using System.Buffers;
 using System.Windows;
 using System.Windows.Media;
 using SpaceDeck.App.Services;
+using SpaceDeck.Core.Formatting;
 
 namespace SpaceDeck.App.Controls;
 
 /// <summary>
 /// A small trend line of a sensor's recent history. Redraws when the series changes, only while on screen.
+/// For display only, the line is lightly smoothed (median of three) and its range spans at least <see cref="Span"/>,
+/// so jitter doesn't look like an event; the newest point is drawn as read.
 /// </summary>
 public sealed class Sparkline : FrameworkElement
 {
@@ -29,9 +33,9 @@ public sealed class Sparkline : FrameworkElement
         nameof(EndDot), typeof(Brush), typeof(Sparkline),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
-    public static readonly DependencyProperty MinimumSpanFractionProperty = DependencyProperty.Register(
-        nameof(MinimumSpanFraction), typeof(double), typeof(Sparkline),
-        new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty SpanProperty = DependencyProperty.Register(
+        nameof(Span), typeof(SparklineSpan), typeof(Sparkline),
+        new FrameworkPropertyMetadata(SparklineSpan.Tight, FrameworkPropertyMetadataOptions.AffectsRender));
 
     public Sparkline()
     {
@@ -73,13 +77,13 @@ public sealed class Sparkline : FrameworkElement
     }
 
     /// <summary>
-    /// The vertical range spans at least this fraction of the largest reading (0 = fit the data tightly). Fans and pumps
-    /// use 0.1, so a pump moving between 3,000 and 3,060 rpm draws as a small wiggle, not as drops across the whole box.
+    /// The smallest vertical range (default: fit the data tightly). Sensors pass <see cref="SparklineScale.For"/> of
+    /// their kind, so e.g. a pump moving between 3,000 and 3,060 rpm draws as a small wiggle, not as drops across the box.
     /// </summary>
-    public double MinimumSpanFraction
+    public SparklineSpan Span
     {
-        get => (double)GetValue(MinimumSpanFractionProperty);
-        set => SetValue(MinimumSpanFractionProperty, value);
+        get => (SparklineSpan)GetValue(SpanProperty);
+        set => SetValue(SpanProperty, value);
     }
 
     /// <summary>Optional dot at the newest point (e.g. the accent color).</summary>
@@ -110,24 +114,58 @@ public sealed class Sparkline : FrameworkElement
         {
             return;
         }
-        var (min, max) = series.Range(since);
+
+        // Copy the window out of the ring, then smooth it (display only; the series itself is never changed).
+        var capacity = series.Count;
+        var times = ArrayPool<long>.Shared.Rent(capacity);
+        var raw = ArrayPool<float>.Shared.Rent(capacity);
+        var values = ArrayPool<float>.Shared.Rent(capacity);
+        try
+        {
+            var count = 0;
+            series.ForEach((t, v) =>
+            {
+                if (t >= since && count < capacity)
+                {
+                    times[count] = t;
+                    raw[count] = v;
+                    count++;
+                }
+            });
+
+            SparklineScale.Smooth(raw.AsSpan(0, count), values.AsSpan(0, count));
+            Draw(dc, times, values, count, since, now, width, height);
+        }
+        finally
+        {
+            ArrayPool<long>.Shared.Return(times);
+            ArrayPool<float>.Shared.Return(raw);
+            ArrayPool<float>.Shared.Return(values);
+        }
+    }
+
+    private void Draw(DrawingContext dc, long[] times, float[] values, int count, long since, long now, double width, double height)
+    {
+        var min = float.NaN;
+        var max = float.NaN;
+        for (var i = 0; i < count; i++)
+        {
+            if (!float.IsNaN(values[i]))
+            {
+                min = float.IsNaN(min) ? values[i] : Math.Min(min, values[i]);
+                max = float.IsNaN(max) ? values[i] : Math.Max(max, values[i]);
+            }
+        }
+
         if (float.IsNaN(min))
         {
             return;
         }
 
-        // Flat lines sit in the middle; otherwise pad the range a little so the line never touches the edges.
-        // The padding grows with the magnitude: for huge readings "± 1" is below float/double precision, the range
-        // would stay zero and every point would land on NaN.
-        double lo = min, hi = max;
-        var minimumSpan = Math.Max(Math.Abs(lo), Math.Abs(hi)) * MinimumSpanFraction;
-        if (MinimumSpanFraction > 0 && hi - lo < minimumSpan)
-        {
-            var middle = (lo + hi) / 2;
-            lo = middle - (minimumSpan / 2);
-            hi = middle + (minimumSpan / 2);
-        }
-
+        // Widen narrow ranges to the sensor kind's minimum span; flat lines sit in the middle; then pad the range a
+        // little so the line never touches the edges. The flat padding grows with the magnitude: for huge readings
+        // "± 1" is below float/double precision, the range would stay zero and every point would land on NaN.
+        var (lo, hi) = SparklineScale.Fit(min, max, Span);
         if (hi - lo < Math.Max(1e-6, Math.Abs(hi) * 1e-9))
         {
             var flat = Math.Max(1, Math.Abs(hi) * 1e-6);
@@ -149,20 +187,16 @@ public sealed class Sparkline : FrameworkElement
         using (var ctx = geometry.Open())
         {
             var inFigure = false;
-            series.ForEach((t, v) =>
+            for (var i = 0; i < count; i++)
             {
-                if (t < since)
-                {
-                    return;
-                }
-
+                var v = values[i];
                 if (float.IsNaN(v))
                 {
                     inFigure = false; // gap
-                    return;
+                    continue;
                 }
 
-                var p = new Point(X(t), Y(v));
+                var p = new Point(X(times[i]), Y(v));
                 if (!inFigure)
                 {
                     ctx.BeginFigure(p, isFilled: false, isClosed: false);
@@ -175,7 +209,7 @@ public sealed class Sparkline : FrameworkElement
 
                 last = p;
                 hasLast = true;
-            });
+            }
         }
 
         geometry.Freeze();
