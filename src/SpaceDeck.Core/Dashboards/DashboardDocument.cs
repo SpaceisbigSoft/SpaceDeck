@@ -211,7 +211,10 @@ public sealed class TileSpec
     /// <summary>A section's bar style: "steps10", "steps5", "steps2", "solid" or "accent"; null = "steps5".</summary>
     public string? BarStyle { get; set; }
 
-    /// <summary>A section shows each bar's number after it; null = no.</summary>
+    /// <summary>A section's bars with their number after them: "fans", "load", "power"; null = none.</summary>
+    public List<string>? BarNumbers { get; set; }
+
+    /// <summary>Read only from files of early builds, where one switch put the number after every bar; saving clears it.</summary>
     public bool? BarNumber { get; set; }
 
     /// <summary>A section's fan numbers: "rpm" or "percent" (of the fan's maximum); null = "rpm".</summary>
@@ -252,6 +255,7 @@ public sealed class TileSpec
         HiddenRows = HiddenRows?.ToList(),
         Bars = Bars?.ToList(),
         BarStyle = BarStyle,
+        BarNumbers = BarNumbers?.ToList(),
         BarNumber = BarNumber,
         FanNumbers = FanNumbers,
         Media = Media,

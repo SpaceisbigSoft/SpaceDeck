@@ -2,18 +2,22 @@ namespace SpaceDeck.Core.Dashboards;
 
 /// <summary>
 /// How a section tile (<see cref="WidgetType.Section"/>) shows its fan, load and power rows: which of them are a wide
-/// bar, the bars' style, whether the number follows the bar, and whether fan numbers are RPM or a percentage of the
-/// fan's maximum. Saved in <see cref="TileSpec.Bars"/>, <see cref="TileSpec.BarStyle"/>, <see cref="TileSpec.BarNumber"/>
+/// bar, the bars' style, which bars have their number after them, and whether fan numbers are RPM or a percentage of the
+/// fan's maximum. Saved in <see cref="TileSpec.Bars"/>, <see cref="TileSpec.BarStyle"/>, <see cref="TileSpec.BarNumbers"/>
 /// and <see cref="TileSpec.FanNumbers"/>; sections saved before those existed kept one choice in
-/// <see cref="TileSpec.Metric"/> (read by <see cref="FromLegacy"/>).
+/// <see cref="TileSpec.Metric"/> (read by <see cref="FromLegacy"/>), and a few days' builds kept one number switch for
+/// every bar in <see cref="TileSpec.BarNumber"/>.
 /// </summary>
 /// <param name="Fans">Fan rows (and fan duty) as bars.</param>
 /// <param name="Load">Load rows (0–100 %) as bars.</param>
 /// <param name="Power">Power rows as bars (100 % = the highest watts seen for that sensor).</param>
 /// <param name="Style">One of <see cref="Styles"/>, for every bar in the section.</param>
-/// <param name="Number">The reading's number after its bar.</param>
 /// <param name="FanNumbers"><see cref="Rpm"/> or <see cref="Percent"/>: fan numbers, with or without bars.</param>
-public sealed record SectionBars(bool Fans, bool Load, bool Power, string Style, bool Number, string FanNumbers)
+/// <param name="FansNumber">A fan bar has its number after it.</param>
+/// <param name="LoadNumber">A load bar has its number after it.</param>
+/// <param name="PowerNumber">A power bar has its number after it.</param>
+public sealed record SectionBars(
+    bool Fans, bool Load, bool Power, string Style, string FanNumbers, bool FansNumber, bool LoadNumber, bool PowerNumber)
 {
     // Keys of TileSpec.Bars: the rows that show as bars.
     public const string FansKey = "fans";
@@ -37,7 +41,7 @@ public sealed record SectionBars(bool Fans, bool Load, bool Power, string Style,
     public static IReadOnlyList<string> Styles { get; } = [Steps10, Steps5, Steps2, Solid, Accent];
 
     /// <summary>No bars, 5 % segments when bars are switched on, no number after a bar, fans in RPM.</summary>
-    public static SectionBars Default { get; } = new(false, false, false, Steps5, false, Rpm);
+    public static SectionBars Default { get; } = new(false, false, false, Steps5, Rpm, false, false, false);
 
     /// <summary>True when fan numbers show as a percentage of the fan's maximum.</summary>
     public bool FanPercent => FanNumbers == Percent;
@@ -84,8 +88,8 @@ public sealed record SectionBars(bool Fans, bool Load, bool Power, string Style,
         "bar" => Default with { Fans = true },
         "bar_solid" => Default with { Fans = true, Style = Solid },
         "bar_accent" => Default with { Fans = true, Style = Accent },
-        "bar_rpm" => Default with { Fans = true, Number = true },
-        "bar_percent" => Default with { Fans = true, Number = true, FanNumbers = Percent },
+        "bar_rpm" => Default with { Fans = true, FansNumber = true },
+        "bar_percent" => Default with { Fans = true, FansNumber = true, FanNumbers = Percent },
         _ => Default,
     };
 
@@ -93,19 +97,23 @@ public sealed record SectionBars(bool Fans, bool Load, bool Power, string Style,
     public static SectionBars Of(TileSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        if (spec.Bars is null && spec.BarStyle is null && spec.BarNumber is null && spec.FanNumbers is null)
+        if (spec.Bars is null && spec.BarStyle is null && spec.BarNumbers is null && spec.BarNumber is null && spec.FanNumbers is null)
         {
             return FromLegacy(spec.Metric);
         }
 
         var rows = spec.Bars ?? [];
+        // One switch for every bar (BarNumber) until each kind had its own (BarNumbers).
+        var numbers = spec.BarNumbers ?? (spec.BarNumber == true ? new List<string> { FansKey, LoadKey, PowerKey } : new List<string>());
         return new SectionBars(
             rows.Contains(FansKey),
             rows.Contains(LoadKey),
             rows.Contains(PowerKey),
             NormalizeStyle(spec.BarStyle),
-            spec.BarNumber ?? false,
-            spec.FanNumbers == Percent ? Percent : Rpm);
+            spec.FanNumbers == Percent ? Percent : Rpm,
+            numbers.Contains(FansKey),
+            numbers.Contains(LoadKey),
+            numbers.Contains(PowerKey));
     }
 
     /// <summary>
@@ -125,26 +133,33 @@ public sealed record SectionBars(bool Fans, bool Load, bool Power, string Style,
     public void ApplyTo(TileSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        List<string> rows = [];
-        if (Fans)
-        {
-            rows.Add(FansKey);
-        }
-
-        if (Load)
-        {
-            rows.Add(LoadKey);
-        }
-
-        if (Power)
-        {
-            rows.Add(PowerKey);
-        }
-
-        spec.Bars = rows.Count > 0 ? rows : null;
+        spec.Bars = Keys(Fans, Load, Power);
         spec.BarStyle = NormalizeStyle(Style);
-        spec.BarNumber = Number;
+        spec.BarNumbers = Keys(FansNumber, LoadNumber, PowerNumber);
+        spec.BarNumber = null;
         spec.FanNumbers = FanNumbers == Percent ? Percent : Rpm;
         spec.Metric = null;
+    }
+
+    /// <summary>The keys of the switched-on kinds, in a fixed order; null when none is.</summary>
+    private static List<string>? Keys(bool fans, bool load, bool power)
+    {
+        List<string> keys = [];
+        if (fans)
+        {
+            keys.Add(FansKey);
+        }
+
+        if (load)
+        {
+            keys.Add(LoadKey);
+        }
+
+        if (power)
+        {
+            keys.Add(PowerKey);
+        }
+
+        return keys.Count > 0 ? keys : null;
     }
 }

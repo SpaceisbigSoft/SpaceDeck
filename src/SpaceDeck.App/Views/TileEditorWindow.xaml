@@ -172,15 +172,36 @@
           <TextBlock Text="Hardware" Style="{StaticResource Caption}" Margin="0,12,0,4" />
           <ComboBox ItemsSource="{Binding SectionHardwareOptions}" SelectedItem="{Binding SectionHardware}" DisplayMemberPath="Label"
                     AutomationProperties.Name="Section hardware" />
-          <TextBlock Text="Show as bars" Style="{StaticResource Caption}" Margin="0,12,0,4" />
-          <WrapPanel>
-            <CheckBox Content="Fans" IsChecked="{Binding BarFans}" Margin="0,2,16,2" />
-            <CheckBox Content="Load" IsChecked="{Binding BarLoad}" Margin="0,2,16,2" />
-            <CheckBox Content="Power" IsChecked="{Binding BarPower}" Margin="0,2,16,2" />
-          </WrapPanel>
+          <!-- Per kind: shown as a bar, and (for a bar) its number after it. -->
+          <Grid Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock Grid.Column="1" Text="Bar" Style="{StaticResource Caption}" Margin="0,0,16,4" />
+            <TextBlock Grid.Column="2" Text="Number after it" Style="{StaticResource Caption}" Margin="0,0,0,4" />
+            <TextBlock Grid.Row="1" Text="Fans" VerticalAlignment="Center" Margin="0,2,16,2" />
+            <CheckBox Grid.Row="1" Grid.Column="1" IsChecked="{Binding BarFans}" Margin="0,2,16,2" AutomationProperties.Name="Fans as bars" />
+            <CheckBox Grid.Row="1" Grid.Column="2" IsChecked="{Binding BarFansNumber}" IsEnabled="{Binding BarFans}" Margin="0,2,0,2"
+                      AutomationProperties.Name="Number after fan bars" />
+            <TextBlock Grid.Row="2" Text="Load" VerticalAlignment="Center" Margin="0,2,16,2" />
+            <CheckBox Grid.Row="2" Grid.Column="1" IsChecked="{Binding BarLoad}" Margin="0,2,16,2" AutomationProperties.Name="Load as bars" />
+            <CheckBox Grid.Row="2" Grid.Column="2" IsChecked="{Binding BarLoadNumber}" IsEnabled="{Binding BarLoad}" Margin="0,2,0,2"
+                      AutomationProperties.Name="Number after load bars" />
+            <TextBlock Grid.Row="3" Text="Power" VerticalAlignment="Center" Margin="0,2,16,2" />
+            <CheckBox Grid.Row="3" Grid.Column="1" IsChecked="{Binding BarPower}" Margin="0,2,16,2" AutomationProperties.Name="Power as bars" />
+            <CheckBox Grid.Row="3" Grid.Column="2" IsChecked="{Binding BarPowerNumber}" IsEnabled="{Binding BarPower}" Margin="0,2,0,2"
+                      AutomationProperties.Name="Number after power bars" />
+          </Grid>
           <TextBlock Text="Bar style" Style="{StaticResource Caption}" Margin="0,10,0,4" />
           <ComboBox ItemsSource="{Binding BarStyles}" SelectedItem="{Binding BarStyle}" DisplayMemberPath="Label" AutomationProperties.Name="Bar style" />
-          <CheckBox Content="Number after the bar" IsChecked="{Binding BarNumber}" Margin="0,10,0,0" />
           <TextBlock Text="Fan numbers as" Style="{StaticResource Caption}" Margin="0,12,0,4" />
           <ComboBox ItemsSource="{Binding FanNumberChoices}" SelectedItem="{Binding FanNumbers}" DisplayMemberPath="Label"
                     AutomationProperties.Name="Fan numbers as" />

@@ -138,7 +138,13 @@ public sealed partial class TileEditorViewModel : ObservableObject
     private Option<string> _barStyle = SectionBarChoices.Style(SectionBars.Steps5);
 
     [ObservableProperty]
-    private bool _barNumber;
+    private bool _barFansNumber;
+
+    [ObservableProperty]
+    private bool _barLoadNumber;
+
+    [ObservableProperty]
+    private bool _barPowerNumber;
 
     [ObservableProperty]
     private Option<string> _fanNumbers = SectionBarChoices.FanNumber(SectionBars.Rpm);
@@ -514,7 +520,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
         if (HasSection)
         {
-            new SectionBars(BarFans, BarLoad, BarPower, BarStyle.Value, BarNumber, FanNumbers.Value).ApplyTo(spec);
+            new SectionBars(BarFans, BarLoad, BarPower, BarStyle.Value, FanNumbers.Value, BarFansNumber, BarLoadNumber, BarPowerNumber).ApplyTo(spec);
         }
 
         if (spec.Type == WidgetType.Label && spec.Title is null && spec.Text is null)
@@ -574,7 +580,9 @@ public sealed partial class TileEditorViewModel : ObservableObject
             BarLoad = bars.Load;
             BarPower = bars.Power;
             BarStyle = SectionBarChoices.Style(bars.Style);
-            BarNumber = bars.Number;
+            BarFansNumber = bars.FansNumber;
+            BarLoadNumber = bars.LoadNumber;
+            BarPowerNumber = bars.PowerNumber;
             FanNumbers = SectionBarChoices.FanNumber(bars.FanNumbers);
             SectionOptions = SectionOptionChoice.For(Sections.Find(spec.Section) ?? Sections.Cpu, spec.Rows);
             if (spec.Hardware is { } saved && SectionHardwareOptions.All(h => h.Value != saved))

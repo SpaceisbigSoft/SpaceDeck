@@ -498,8 +498,14 @@ public sealed class SectionValue : ObservableObject, IDisposable
     /// <summary>The row shows one wide bar (then the number, if <see cref="ShowNumber"/>) in place of the value columns.</summary>
     public bool IsBar { get; }
 
-    /// <summary>The number shows: always without a bar, after the bar when the section asks for it.</summary>
-    public bool ShowNumber => !IsBar || _bars.Number;
+    /// <summary>The number shows: always without a bar, after the bar when the section asks for it for this kind.</summary>
+    public bool ShowNumber => !IsBar || Kind switch
+    {
+        SensorKind.Fan or SensorKind.Control => _bars.FansNumber,
+        SensorKind.Load => _bars.LoadNumber,
+        SensorKind.Power => _bars.PowerNumber,
+        _ => true,
+    };
 
     public FanBarStyle BarStyle => _bars.Style switch
     {
