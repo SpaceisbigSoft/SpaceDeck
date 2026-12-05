@@ -17,7 +17,7 @@ public class SectionBarsTests
     public void FromLegacy_MapsTheOldFanDisplay(string? metric, bool fans, string style, bool number, string fanNumbers)
     {
         var bars = SectionBars.FromLegacy(metric);
-        Assert.Equal(new SectionBars(fans, false, false, style, number, fanNumbers), bars);
+        Assert.Equal(SectionBars.Default with { Fans = fans, Style = style, FanNumbers = fanNumbers, FansNumber = number }, bars);
     }
 
     [Fact]
@@ -29,11 +29,32 @@ public class SectionBarsTests
             Metric = "bar_percent",
             Bars = ["load", "power", "unknown"],
             BarStyle = "steps2",
-            BarNumber = true,
+            BarNumbers = ["power", "unknown"],
             FanNumbers = "rpm",
         };
 
-        Assert.Equal(new SectionBars(false, true, true, SectionBars.Steps2, true, SectionBars.Rpm), SectionBars.Of(spec));
+        Assert.Equal(new SectionBars(false, true, true, SectionBars.Steps2, SectionBars.Rpm, false, false, true), SectionBars.Of(spec));
+    }
+
+    [Fact]
+    public void Of_AnEarlySingleNumberSwitch_PutsTheNumberAfterEveryBar()
+    {
+        var spec = new TileSpec { Type = WidgetType.Section, Bars = ["fans", "load"], BarStyle = "steps5", BarNumber = true };
+
+        Assert.Equal(new SectionBars(true, true, false, SectionBars.Steps5, SectionBars.Rpm, true, true, true), SectionBars.Of(spec));
+    }
+
+    [Fact]
+    public void ApplyTo_StoresNumbersPerKind_AndClearsTheEarlySwitch()
+    {
+        var spec = new TileSpec { Type = WidgetType.Section, BarNumber = true };
+
+        new SectionBars(true, true, true, SectionBars.Solid, SectionBars.Rpm, false, true, true).ApplyTo(spec);
+
+        Assert.Null(spec.BarNumber);
+        Assert.Equal(new List<string> { "fans", "load", "power" }, spec.Bars);
+        Assert.Equal(new List<string> { "load", "power" }, spec.BarNumbers);
+        Assert.Equal(new SectionBars(true, true, true, SectionBars.Solid, SectionBars.Rpm, false, true, true), SectionBars.Of(spec));
     }
 
     [Fact]
@@ -53,7 +74,8 @@ public class SectionBarsTests
         Assert.Null(spec.Metric);
         Assert.Equal(new List<string> { "fans" }, spec.Bars);
         Assert.Equal("accent", spec.BarStyle);
-        Assert.False(spec.BarNumber);
+        Assert.Null(spec.BarNumbers);
+        Assert.Null(spec.BarNumber);
         Assert.Equal("rpm", spec.FanNumbers);
     }
 
@@ -77,7 +99,7 @@ public class SectionBarsTests
         var tile = Assert.Single(DashboardRepository.Deserialize(json)!.Tiles);
 
         Assert.Null(tile.Metric);
-        Assert.Equal(new SectionBars(true, false, false, SectionBars.Steps5, true, SectionBars.Rpm), SectionBars.Of(tile));
+        Assert.Equal(SectionBars.Default with { Fans = true, FansNumber = true }, SectionBars.Of(tile));
     }
 
     [Fact]
@@ -96,14 +118,15 @@ public class SectionBarsTests
     [Fact]
     public void Clone_CopiesBarSettings()
     {
-        var tile = new TileSpec { Type = WidgetType.Section, Bars = ["fans"], BarStyle = "solid", BarNumber = true, FanNumbers = "percent" };
+        var tile = new TileSpec { Type = WidgetType.Section, Bars = ["fans"], BarStyle = "solid", BarNumbers = ["fans"], FanNumbers = "percent" };
 
         var copy = tile.Clone();
 
         Assert.Equal(tile.Bars, copy.Bars);
         Assert.NotSame(tile.Bars, copy.Bars);
         Assert.Equal("solid", copy.BarStyle);
-        Assert.True(copy.BarNumber);
+        Assert.Equal(tile.BarNumbers, copy.BarNumbers);
+        Assert.NotSame(tile.BarNumbers, copy.BarNumbers);
         Assert.Equal("percent", copy.FanNumbers);
     }
 
