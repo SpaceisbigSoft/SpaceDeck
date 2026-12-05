@@ -5,26 +5,31 @@
 
 .DESCRIPTION
     The cooler screen, the Lian Li cooler readings and the screen ring need SpaceDeck's FanControl plugin, which the
-    MSI doesn't install (FanControl loads its own plugins). This clones the plugin fork's branch into a temporary
-    folder (outside this repo, so its Directory.*.props and global.json don't apply), builds it as the fork's own CI
-    does - the Lighting variant named FanControl.LianLi-SpaceDeck - and writes the zip (the DLL and a read-me) to
-    OutDir. When OutDir has a SHA256SUMS.txt (Build-Installer.ps1 writes one), the zip's checksum is added to it.
-    Needs git and the .NET 9 SDK (the fork's global.json pins SDK 9).
+    MSI doesn't install (FanControl loads its own plugins). This clones the plugin fork into a temporary folder
+    (outside this repo, so its Directory.*.props and global.json don't apply), checks out the pinned commit, builds it
+    as the fork's own CI does - the Lighting variant named FanControl.LianLi-SpaceDeck - and writes the zip (the DLL
+    and a read-me) to OutDir. When OutDir has a SHA256SUMS.txt (Build-Installer.ps1 writes one), the zip's checksum is
+    added to it. Needs git and the .NET 9 SDK (the fork's global.json pins SDK 9).
 
-    The plugin's version is 2.0.<commits on the branch>, so one commit always gets one version.
+    The commit that ships is pinned in scripts\FanControlPlugin.commit (a full 40-character SHA, reviewed like any
+    other change): releases never build whatever a branch happens to point at. To ship a newer plugin, put the new
+    commit's SHA in that file (see README, Releasing).
+
+    The plugin's version is 2.0.<commits up to that commit>, so one commit always gets one version.
 
 .PARAMETER OutDir
     Where the zip goes. Default: artifacts\installer (beside the MSI).
 
-.PARAMETER Branch
-    The fork's branch to build. Default: spacedeck (what ships).
+.PARAMETER Commit
+    The fork's commit to build, as a full 40-character SHA. Default: the one in scripts\FanControlPlugin.commit
+    (what ships).
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-FanControlPlugin.ps1 -OutDir artifacts\plugin-test
 #>
 param(
     [string]$OutDir = "",
-    [string]$Branch = "spacedeck"
+    [string]$Commit = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -32,6 +37,14 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $OutDir) { $OutDir = Join-Path $repoRoot "artifacts\installer" }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $OutDir = (Resolve-Path -LiteralPath $OutDir).Path
+if (-not $Commit) {
+    # The first line that isn't blank or a # comment.
+    $pinFile = Join-Path $PSScriptRoot "FanControlPlugin.commit"
+    $Commit = Get-Content -LiteralPath $pinFile | Where-Object { $_ -notmatch '^\s*(#|$)' } | Select-Object -First 1
+    if ($Commit) { $Commit = $Commit.Trim() }
+}
+if ($Commit -notmatch '^[0-9a-fA-F]{40}$') { throw "The FanControl plugin commit must be a full 40-character SHA (got '$Commit')." }
+$Commit = $Commit.ToLowerInvariant()
 
 $temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
 $work = Join-Path $temp ("spacedeck-fancontrol-plugin-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
@@ -39,8 +52,12 @@ $clone = Join-Path $work "source"
 $built = Join-Path $work "built"
 $staging = Join-Path $work "zip"
 
-git clone --quiet --branch $Branch https://github.com/SpaceisbigSoft/SpaceDeck.FanControl.LianLi.git $clone
+git clone --quiet --no-checkout https://github.com/SpaceisbigSoft/SpaceDeck.FanControl.LianLi.git $clone
 if ($LASTEXITCODE -ne 0) { throw "Cloning the FanControl plugin failed." }
+git -C $clone checkout --quiet --detach $Commit
+if ($LASTEXITCODE -ne 0) { throw "Checking out the FanControl plugin's commit $Commit failed." }
+$head = (git -C $clone rev-parse HEAD).Trim()
+if ($LASTEXITCODE -ne 0 -or $head -ne $Commit) { throw "The FanControl plugin checkout is at '$head', not the pinned $Commit." }
 $count = (git -C $clone rev-list --count HEAD).Trim()
 $sha = (git -C $clone rev-parse --short HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or -not $count -or -not $sha) { throw "Reading the FanControl plugin's commit failed." }
@@ -59,7 +76,7 @@ try {
 New-Item -ItemType Directory -Force -Path $staging | Out-Null
 Copy-Item -LiteralPath (Join-Path $built "FanControl.LianLi-SpaceDeck.dll") -Destination $staging
 @(
-    "SpaceDeck's FanControl plugin $pluginVersion (SpaceisbigSoft/SpaceDeck.FanControl.LianLi, $Branch $sha)"
+    "SpaceDeck's FanControl plugin $pluginVersion (SpaceisbigSoft/SpaceDeck.FanControl.LianLi, commit $sha)"
     ""
     "Needed for SpaceDeck's cooler screen, Lian Li cooler readings and screen ring lighting (Lian Li GA II LCD)."
     ""
@@ -82,5 +99,6 @@ if (Test-Path -LiteralPath $sums) {
     Add-Content -LiteralPath $sums -Value "$hash  $zipName" -Encoding ascii
 }
 
+Write-Host "Plugin commit $Commit"
 Write-Host "$zip"
 Write-Host "SHA-256 $hash"
