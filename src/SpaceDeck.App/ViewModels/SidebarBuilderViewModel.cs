@@ -171,8 +171,10 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
                 HiddenRows = choice.Existing?.HiddenRows?.ToList(),
                 BarRows = choice.Existing?.BarRows?.ToList(),
                 BarNumberRows = choice.Existing?.BarNumberRows?.ToList(),
-                Accent = choice.Existing?.Accent, // its bar colour, near-maximum mode and number colour stay as set
+                Accent = choice.Existing?.Accent, // its bar colour, near-maximum mode and thresholds, and number colour stay as set
                 NearMax = choice.Existing?.NearMax,
+                NearMaxWarn = choice.Existing?.NearMaxWarn,
+                NearMaxCritical = choice.Existing?.NearMaxCritical,
                 TextColor = choice.Existing?.TextColor,
                 TextAccent = choice.Existing?.TextAccent,
                 Col = 0,

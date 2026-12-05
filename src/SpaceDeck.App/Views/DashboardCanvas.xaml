@@ -300,10 +300,12 @@
           <ColumnDefinition Width="Auto" SharedSizeGroup="SectionBarValue" />
         </Grid.ColumnDefinitions>
         <!-- Fill: the section's Color (accent style: the skin's accent); warning/critical when BarLevel says so (alert
-             limits, or near the maximum in "whole bar" mode). TopZones colours only the top end ("top" mode). -->
+             limits, or near the maximum in "whole bar" mode). TopZones colours only the top end ("top" mode),
+             past the section's WarnPercent and CriticalPercent. -->
         <c:FanBar Height="10" VerticalAlignment="Center" Value="{Binding Fraction}" Minimum="0" Maximum="1"
                   BarStyle="{Binding BarStyle}" Segments="{Binding Segments}" Mark="{DynamicResource Skin.TextFaint}"
-                  TopZones="{Binding TopZones}" WarningFill="{DynamicResource Skin.Warning}" CriticalFill="{DynamicResource Skin.Critical}">
+                  TopZones="{Binding TopZones}" WarnPercent="{Binding WarnPercent}" CriticalPercent="{Binding CriticalPercent}"
+                  WarningFill="{DynamicResource Skin.Warning}" CriticalFill="{DynamicResource Skin.Critical}">
           <c:FanBar.Style>
             <Style TargetType="c:FanBar">
               <Setter Property="Fill" Value="{Binding Brush}" />

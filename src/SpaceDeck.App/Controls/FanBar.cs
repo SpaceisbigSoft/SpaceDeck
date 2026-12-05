@@ -36,12 +36,20 @@ public sealed class FanBar : AnimatedValueElement
         new FrameworkPropertyMetadata(Brushes.Gray, FrameworkPropertyMetadataOptions.AffectsRender));
 
     /// <summary>
-    /// Colour the bar's top end (<see cref="SectionColours.Top"/>): what lies past 85 % of the scale in
-    /// <see cref="WarningFill"/>, past 95 % in <see cref="CriticalFill"/>, lit or as track.
+    /// Colour the bar's top end (<see cref="SectionColours.Top"/>): what lies past <see cref="WarnPercent"/> of the
+    /// scale in <see cref="WarningFill"/>, past <see cref="CriticalPercent"/> in <see cref="CriticalFill"/>, lit or as track.
     /// </summary>
     public static readonly DependencyProperty TopZonesProperty = DependencyProperty.Register(
         nameof(TopZones), typeof(bool), typeof(FanBar),
         new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty WarnPercentProperty = DependencyProperty.Register(
+        nameof(WarnPercent), typeof(int), typeof(FanBar),
+        new FrameworkPropertyMetadata(SectionColours.DefaultWarnPercent, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public static readonly DependencyProperty CriticalPercentProperty = DependencyProperty.Register(
+        nameof(CriticalPercent), typeof(int), typeof(FanBar),
+        new FrameworkPropertyMetadata(SectionColours.DefaultCriticalPercent, FrameworkPropertyMetadataOptions.AffectsRender));
 
     public static readonly DependencyProperty WarningFillProperty = DependencyProperty.Register(
         nameof(WarningFill), typeof(Brush), typeof(FanBar),
@@ -92,6 +100,20 @@ public sealed class FanBar : AnimatedValueElement
         set => SetValue(TopZonesProperty, value);
     }
 
+    /// <summary>With <see cref="TopZones"/>: percent of the scale from which the bar is <see cref="WarningFill"/>.</summary>
+    public int WarnPercent
+    {
+        get => (int)GetValue(WarnPercentProperty);
+        set => SetValue(WarnPercentProperty, value);
+    }
+
+    /// <summary>With <see cref="TopZones"/>: percent of the scale from which the bar is <see cref="CriticalFill"/>.</summary>
+    public int CriticalPercent
+    {
+        get => (int)GetValue(CriticalPercentProperty);
+        set => SetValue(CriticalPercentProperty, value);
+    }
+
     public Brush WarningFill
     {
         get => (Brush)GetValue(WarningFillProperty);
@@ -135,6 +157,7 @@ public sealed class FanBar : AnimatedValueElement
 
         var track = TrackOf(fill);
         var zones = TopZones;
+        var (warnPercent, criticalPercent) = SectionColours.NormalizeThresholds(WarnPercent, CriticalPercent);
         var warning = zones ? WarningFill : fill;
         var critical = zones ? CriticalFill : fill;
         var warningTrack = zones ? TrackOf(warning) : track;
@@ -160,7 +183,7 @@ public sealed class FanBar : AnimatedValueElement
                 for (var i = 0; i < count; i++)
                 {
                     var rect = new Rect(i * (step + gap), top, step, height);
-                    var level = zones ? SectionColours.SegmentLevel(i, count) : 0;
+                    var level = zones ? SectionColours.SegmentLevel(i, count, warnPercent, criticalPercent) : 0;
                     var brush = level switch
                     {
                         2 => i < lit ? critical : criticalTrack,
@@ -180,12 +203,13 @@ public sealed class FanBar : AnimatedValueElement
                 var markWidth = BarStyle == FanBarStyle.Accent ? 1.0 : 0.0;
                 var barWidth = Math.Max(0, width - (markWidth > 0 ? markWidth + SegmentGap : 0));
                 var trackRect = new Rect(0, top, barWidth, height);
-                DrawZoned(dc, trackRect, radius, barWidth, zones, track, warningTrack, criticalTrack);
+                var zoneEdges = (warnPercent / 100.0, criticalPercent / 100.0);
+                DrawZoned(dc, trackRect, radius, barWidth, zones, zoneEdges, track, warningTrack, criticalTrack);
                 if (!double.IsNaN(fraction) && fraction > 0)
                 {
                     // At least as wide as it is tall, so a slow fan still shows a round dot.
                     var filled = Math.Max(height, barWidth * fraction);
-                    DrawZoned(dc, new Rect(0, top, Math.Min(filled, barWidth), height), radius, barWidth, zones, fill, warning, critical);
+                    DrawZoned(dc, new Rect(0, top, Math.Min(filled, barWidth), height), radius, barWidth, zones, zoneEdges, fill, warning, critical);
                 }
 
                 if (markWidth > 0)
@@ -213,19 +237,20 @@ public sealed class FanBar : AnimatedValueElement
     }
 
     /// <summary>
-    /// A rounded bar; with <paramref name="zones"/>, the parts past 85 % and 95 % of <paramref name="scaleWidth"/> (the
-    /// whole bar's width) in the warning and critical brushes, cut to the rounded shape.
+    /// A rounded bar; with <paramref name="zones"/>, the parts past the <paramref name="edges"/> (shares of
+    /// <paramref name="scaleWidth"/>, the whole bar's width) in the warning and critical brushes, cut to the rounded shape.
     /// </summary>
-    private static void DrawZoned(DrawingContext dc, Rect rect, double radius, double scaleWidth, bool zones, Brush normal, Brush warning, Brush critical)
+    private static void DrawZoned(DrawingContext dc, Rect rect, double radius, double scaleWidth, bool zones, (double Warning, double Critical) edges,
+        Brush normal, Brush warning, Brush critical)
     {
-        var warningX = rect.Left + (scaleWidth * SectionColours.WarningAt);
+        var warningX = rect.Left + (scaleWidth * edges.Warning);
         if (!zones || rect.Right <= warningX)
         {
             dc.DrawRoundedRectangle(normal, null, rect, radius, radius);
             return;
         }
 
-        var criticalX = rect.Left + (scaleWidth * SectionColours.CriticalAt);
+        var criticalX = rect.Left + (scaleWidth * edges.Critical);
         dc.PushClip(new RectangleGeometry(rect, radius, radius));
         dc.DrawRectangle(normal, null, new Rect(rect.Left, rect.Top, warningX - rect.Left, rect.Height));
         dc.DrawRectangle(warning, null, new Rect(warningX, rect.Top, Math.Max(0, Math.Min(rect.Right, criticalX) - warningX), rect.Height));

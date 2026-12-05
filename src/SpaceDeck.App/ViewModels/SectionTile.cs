@@ -476,8 +476,8 @@ public static class SectionBarChoices
 
     public static IReadOnlyList<Option<string>> NearMaxModes { get; } =
     [
-        new("Whole bar turns amber, then red (85 % / 95 %)", SectionColours.Whole),
-        new("Only the top end (past 85 % / 95 %)", SectionColours.Top),
+        new("Whole bar turns amber, then red", SectionColours.Whole),
+        new("Only the top end turns amber and red", SectionColours.Top),
         new("Off (alert limits only)", SectionColours.Off),
     ];
 
@@ -544,13 +544,13 @@ public sealed class SectionValue : ObservableObject, IDisposable
     public Brush Brush => Reading.Brush;
 
     /// <summary>
-    /// How near its 100 % the bar is (<see cref="SectionColours.LevelOf"/>): Normal, Warning from 85 %, Critical from
-    /// 95 %; always Normal for a value without a bar, with near-maximum Off, or for a bar measured against the highest
-    /// reading seen (<see cref="HasRealMaximum"/>).
+    /// How near its 100 % the bar is (<see cref="SectionColours.LevelOf"/>): Normal, Warning from the section's amber
+    /// threshold (80 % by default), Critical from its red one (90 % by default); always Normal for a value without a
+    /// bar, with near-maximum Off, or for a bar measured against the highest reading seen (<see cref="HasRealMaximum"/>).
     /// </summary>
     public ValueLevel NearMaxLevel =>
         _colours.NearMax != SectionColours.Off && HasRealMaximum
-            ? SectionColours.LevelOf(Fraction) switch
+            ? SectionColours.LevelOf(Fraction, _colours.NearMaxWarn, _colours.NearMaxCritical) switch
             {
                 2 => ValueLevel.Critical,
                 1 => ValueLevel.Warning,
@@ -565,8 +565,17 @@ public sealed class SectionValue : ObservableObject, IDisposable
     /// </summary>
     public ValueLevel BarLevel => Max(Reading.Level, _colours.NearMax == SectionColours.Whole ? NearMaxLevel : ValueLevel.Normal);
 
-    /// <summary>The bar's top end is coloured past 85 % and 95 % (<see cref="SectionColours.Top"/>, for bars with a real 100 %).</summary>
+    /// <summary>
+    /// The bar's top end is coloured past <see cref="WarnPercent"/> and <see cref="CriticalPercent"/>
+    /// (<see cref="SectionColours.Top"/>, for bars with a real 100 %).
+    /// </summary>
     public bool TopZones => _colours.NearMax == SectionColours.Top && HasRealMaximum;
+
+    /// <summary>The section's amber threshold, percent of the bar (<see cref="SectionColours.NearMaxWarn"/>).</summary>
+    public int WarnPercent => _colours.NearMaxWarn;
+
+    /// <summary>The section's red threshold, percent of the bar (<see cref="SectionColours.NearMaxCritical"/>).</summary>
+    public int CriticalPercent => _colours.NearMaxCritical;
 
     /// <summary>
     /// The bar's 100 % is a real maximum (<see cref="SectionColours.AppliesTo"/>), so being near it means something. A

@@ -239,6 +239,18 @@ public sealed class TileSpec
     /// </summary>
     public string? NearMax { get; set; }
 
+    /// <summary>
+    /// With <see cref="NearMax"/>: percent of a bar's 100 % from which it shows the warning colour, 1–99; null = 80
+    /// (<see cref="SectionColours.DefaultWarnPercent"/>).
+    /// </summary>
+    public int? NearMaxWarn { get; set; }
+
+    /// <summary>
+    /// With <see cref="NearMax"/>: percent from which a bar shows the critical colour, above <see cref="NearMaxWarn"/>,
+    /// up to 100; null = 90 (<see cref="SectionColours.DefaultCriticalPercent"/>).
+    /// </summary>
+    public int? NearMaxCritical { get; set; }
+
     /// <summary>The colour of a section's numbers: "ink", "bar" (as the row's bar) or "own" (<see cref="TextAccent"/>); null = "ink".</summary>
     public string? TextColor { get; set; }
 
@@ -286,6 +298,8 @@ public sealed class TileSpec
         BarNumber = BarNumber,
         FanNumbers = FanNumbers,
         NearMax = NearMax,
+        NearMaxWarn = NearMaxWarn,
+        NearMaxCritical = NearMaxCritical,
         TextColor = TextColor,
         TextAccent = TextAccent,
         Media = Media,

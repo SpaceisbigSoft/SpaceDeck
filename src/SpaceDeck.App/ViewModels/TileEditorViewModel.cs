@@ -160,7 +160,16 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
     /// <summary>How a section's bars show they are near their maximum (<see cref="SectionColours.NearMax"/>).</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNearMaxThresholds))]
     private Option<string> _nearMax = SectionBarChoices.NearMax(null);
+
+    /// <summary>The percent of a bar from which it turns amber (<see cref="SectionColours.NearMaxWarn"/>); blank = 80.</summary>
+    [ObservableProperty]
+    private string _nearMaxWarnText = SectionColours.DefaultWarnPercent.ToString(CultureInfo.CurrentCulture);
+
+    /// <summary>The percent of a bar from which it turns red (<see cref="SectionColours.NearMaxCritical"/>); blank = 90.</summary>
+    [ObservableProperty]
+    private string _nearMaxCriticalText = SectionColours.DefaultCriticalPercent.ToString(CultureInfo.CurrentCulture);
 
     /// <summary>The colour of a section's numbers (<see cref="SectionColours.TextColor"/>).</summary>
     [ObservableProperty]
@@ -201,6 +210,9 @@ public sealed partial class TileEditorViewModel : ObservableObject
     public IReadOnlyList<Option<int?>> TextAccentOptions => [.. AccentOptions.Where(a => a.Value is not null)];
 
     public bool HasOwnTextColor => TextColor.Value == SectionColours.Own;
+
+    /// <summary>The amber and red thresholds show only while near-maximum colours are on.</summary>
+    public bool HasNearMaxThresholds => NearMax.Value != SectionColours.Off;
 
     /// <summary>A section's Color colours only its bars, so it is called "Bar colour" there.</summary>
     public string ColorCaption => HasSection ? "Bar colour" : "Color";
@@ -582,6 +594,13 @@ public sealed partial class TileEditorViewModel : ObservableObject
             return;
         }
 
+        int? nearMaxWarn = null;
+        int? nearMaxCritical = null;
+        if (HasSection && HasNearMaxThresholds && !TryNearMaxThresholds(out nearMaxWarn, out nearMaxCritical))
+        {
+            return;
+        }
+
         if (scaleMin is { } lo && scaleMax is { } hi && hi <= lo)
         {
             Error = "Scale maximum must be above the minimum.";
@@ -634,7 +653,11 @@ public sealed partial class TileEditorViewModel : ObservableObject
         {
             // Rows choose their own bars: the kind settings of older sections are cleared, the style and fan numbers kept.
             (SectionBars.Default with { Style = BarStyle.Value, FanNumbers = FanNumbers.Value }).ApplyTo(spec);
-            new SectionColours(NearMax.Value, TextColor.Value, TextAccent.Value ?? 0).ApplyTo(spec);
+            // Hidden (near maximum off), the thresholds stay as they were saved.
+            var (warn, critical) = HasNearMaxThresholds
+                ? SectionColours.NormalizeThresholds(nearMaxWarn, nearMaxCritical)
+                : SectionColours.NormalizeThresholds(_existing?.NearMaxWarn, _existing?.NearMaxCritical);
+            new SectionColours(NearMax.Value, TextColor.Value, TextAccent.Value ?? 0, warn, critical).ApplyTo(spec);
             spec.BarRows = CollectBarRows();
             spec.BarNumberRows = CollectBarNumberRows();
         }
@@ -702,6 +725,8 @@ public sealed partial class TileEditorViewModel : ObservableObject
             NearMax = SectionBarChoices.NearMax(colours.NearMax);
             TextColor = SectionBarChoices.TextColor(colours.TextColor);
             TextAccent = TextAccentOptions.FirstOrDefault(a => a.Value == colours.TextAccent) ?? TextAccentOptions[0];
+            NearMaxWarnText = colours.NearMaxWarn.ToString(CultureInfo.CurrentCulture);
+            NearMaxCriticalText = colours.NearMaxCritical.ToString(CultureInfo.CurrentCulture);
             SectionOptions = SectionOptionChoice.For(Sections.Find(spec.Section) ?? Sections.Cpu, spec.Rows);
             if (spec.Hardware is { } saved && SectionHardwareOptions.All(h => h.Value != saved))
             {
@@ -779,6 +804,44 @@ public sealed partial class TileEditorViewModel : ObservableObject
         }
 
         Error = $"{what} isn't a number.";
+        return false;
+    }
+
+    /// <summary>
+    /// Reads the near-maximum thresholds: whole percents within 1–100, blank for the default (80 / 90), red above amber.
+    /// </summary>
+    private bool TryNearMaxThresholds(out int? warn, out int? critical)
+    {
+        critical = null;
+        if (!TryPercent(NearMaxWarnText, "Amber from", out warn) || !TryPercent(NearMaxCriticalText, "Red from", out critical))
+        {
+            return false;
+        }
+
+        if ((critical ?? SectionColours.DefaultCriticalPercent) <= (warn ?? SectionColours.DefaultWarnPercent))
+        {
+            Error = "Red must start above amber.";
+            return false;
+        }
+
+        return true;
+    }
+
+    private bool TryPercent(string text, string what, out int? value)
+    {
+        value = null;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return true;
+        }
+
+        if (int.TryParse(text.Trim().TrimEnd('%').TrimEnd(), NumberStyles.Integer, CultureInfo.CurrentCulture, out var parsed) && parsed is >= 1 and <= 100)
+        {
+            value = parsed;
+            return true;
+        }
+
+        Error = $"{what} must be a whole number from 1 to 100.";
         return false;
     }
 
