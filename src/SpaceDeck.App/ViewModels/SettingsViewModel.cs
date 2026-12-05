@@ -389,11 +389,16 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool _networkEnabled;
     private bool _controllersEnabled;
 
-    /// <summary>The connected collector reports and saves its settings (protocol v2+).</summary>
-    public bool CollectorSupportsSettings => _store.CollectorStatus is not null;
+    /// <summary>The connected collector reports and saves its settings (protocol v2+) and takes changes from this app.</summary>
+    public bool CollectorSupportsSettings => _store.CollectorStatus is { ChangesRefused: null };
 
-    /// <summary>"Running as a Windows service · settings in C:\ProgramData\…" or a hint when the collector is older.</summary>
-    public string CollectorModeText => _store.CollectorStatus is { } s
+    /// <summary>
+    /// "Running as a Windows service · settings in C:\ProgramData\…", why the collector takes no changes from this app,
+    /// or a hint when the collector is older.
+    /// </summary>
+    public string CollectorModeText => _store.CollectorStatus is { ChangesRefused: { } refused }
+        ? refused
+        : _store.CollectorStatus is { } s
         ? $"{(s.IsService ? "Running as a Windows service" : "Running in a terminal (not as a service)")}{(s.IsElevated ? "" : " · not as administrator")} · settings saved to {s.ConfigPath}"
         : _store.ConnectionState == ConnectionState.Connected && _store.CollectorProtocolVersion >= ProtocolInfo.SettingsVersion
             ? "Reading collector settings…"
@@ -438,6 +443,15 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private async Task SendGroupChangeAsync(SetConfigRequest request)
     {
+        if (_store.CollectorChangesRefused is { } refused)
+        {
+            // The switches are disabled then; should one change anyway, put it back once its own update is done.
+            await Task.Yield();
+            OnCollectorStatus(_store.CollectorStatus);
+            PollStatus = refused;
+            return;
+        }
+
         try
         {
             await _client.SetConfigAsync(request);
@@ -476,6 +490,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     [RelayCommand]
     private async Task ApplyPollIntervalAsync()
     {
+        if (_store.CollectorChangesRefused is { } refused)
+        {
+            PollStatus = refused;
+            return;
+        }
+
         try
         {
             // Persist: the collector saves it to collector.json, so it survives restarts (older collectors ignore the flag).

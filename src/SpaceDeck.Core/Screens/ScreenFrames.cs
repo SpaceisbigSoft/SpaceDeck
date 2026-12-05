@@ -36,8 +36,9 @@ public static class ScreenFrameRules
 
     /// <summary>
     /// Null if <paramref name="jpeg"/> may go to a screen of <paramref name="screen"/>'s size; otherwise why not (for
-    /// counters and logs). Checks the size limit, the SOI/EOI markers and the frame header's width and height only: the
-    /// collector never decodes a picture.
+    /// counters and logs). Checks the size limit, the SOI/EOI markers and the structure up to the first scan
+    /// (<see cref="TryReadSize"/>: one baseline or progressive frame header with the screen's width and height, then a
+    /// scan) only: the collector never decodes a picture.
     /// </summary>
     public static string? Validate(ReadOnlySpan<byte> jpeg, ScreenInfo screen)
     {
@@ -54,7 +55,7 @@ public static class ScreenFrameRules
 
         if (!TryReadSize(jpeg, out var width, out var height))
         {
-            return "the JPEG has no readable frame header";
+            return "the JPEG isn't a baseline or progressive JPEG (one frame header with 1 or 3 components, then a scan)";
         }
 
         return width == screen.Width && height == screen.Height
@@ -63,9 +64,11 @@ public static class ScreenFrameRules
     }
 
     /// <summary>
-    /// Reads the width and height from the first frame header (SOF0–SOF15, not DHT/JPG/DAC), walking the marker segments
-    /// from SOI. False for anything that isn't a well-formed run of segments up to a frame header (a scan before it
-    /// included). Never reads outside <paramref name="jpeg"/>.
+    /// Reads the width and height from the frame header, walking the marker segments from SOI up to the first scan
+    /// (SOS). True only for what the docs promise and the cooler decodes: exactly one frame header before the scan, and
+    /// it is baseline (SOF0) or progressive (SOF2) with 1 (grey) or 3 (colour) components. Lossless, hierarchical,
+    /// extended and arithmetic-coded frames (the other SOFn) are refused, as is anything that isn't a well-formed run of
+    /// segments, a scan before the frame header, or no scan at all. Never reads outside <paramref name="jpeg"/>.
     /// </summary>
     public static bool TryReadSize(ReadOnlySpan<byte> jpeg, out int width, out int height)
     {
@@ -76,6 +79,9 @@ public static class ScreenFrameRules
             return false;
         }
 
+        var frameWidth = 0;
+        var frameHeight = 0;
+        var frame = false;
         var i = 2;
         while (i < jpeg.Length)
         {
@@ -100,9 +106,21 @@ public static class ScreenFrameRules
                 continue; // TEM and RSTn stand alone (no length)
             }
 
-            if (marker is 0x00 or 0xD8 or 0xD9 or 0xDA)
+            if (marker == 0xDA)
             {
-                return false; // a stuffed byte, a second SOI, EOI or a scan before any frame header
+                if (!frame)
+                {
+                    return false; // a scan before any frame header
+                }
+
+                width = frameWidth;
+                height = frameHeight;
+                return true;
+            }
+
+            if (marker is 0x00 or 0xD8 or 0xD9)
+            {
+                return false; // a stuffed byte, a second SOI, or EOI before the scan
             }
 
             if (i + 2 > jpeg.Length)
@@ -118,15 +136,21 @@ public static class ScreenFrameRules
 
             if (marker is >= 0xC0 and <= 0xCF && marker is not (0xC4 or 0xC8 or 0xCC))
             {
-                // Lf(2) P(1) Y(2) X(2) Nf(1)…
-                if (length < 8)
+                // A frame header (SOFn). Only one, and only SOF0 or SOF2. Lf(2) P(1) Y(2) X(2) Nf(1), then 3 bytes per component.
+                if (frame || marker is not (0xC0 or 0xC2) || length < 8)
                 {
                     return false;
                 }
 
-                height = (jpeg[i + 3] << 8) | jpeg[i + 4];
-                width = (jpeg[i + 5] << 8) | jpeg[i + 6];
-                return true;
+                var components = jpeg[i + 7];
+                if (components is not (1 or 3) || length != 8 + (3 * components))
+                {
+                    return false;
+                }
+
+                frameHeight = (jpeg[i + 3] << 8) | jpeg[i + 4];
+                frameWidth = (jpeg[i + 5] << 8) | jpeg[i + 6];
+                frame = true;
             }
 
             i += length;

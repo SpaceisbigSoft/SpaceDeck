@@ -21,6 +21,10 @@ namespace SpaceDeck.Collector.Pipe;
 /// answers outstanding (further requests wait until one is sent, so answers can't pile up), all clients together at
 /// most <see cref="MaxPendingHistoryTotal"/> (so 32 clients can't hold gigabytes of answers), and a client that stops reading is dropped after <see cref="WriteTimeout"/> instead of
 /// queueing answers in memory forever.</para>
+/// <para>Changes to machine-wide state (settings, min/max, cooler screen pictures) are taken only from a client
+/// <see cref="ClientAccess"/> allows, decided when it connected. Every collector status the client gets says whether it
+/// may (<see cref="CollectorStatusMessage.ChangesRefused"/>), and a refused request is answered with that status, its
+/// <see cref="CollectorStatusMessage.ConfigError"/> set to the reason (at most one such answer waits at a time).</para>
 /// </remarks>
 internal sealed partial class ClientSession
 {
@@ -58,6 +62,7 @@ internal sealed partial class ClientSession
     private readonly SensorHub _hub;
     private readonly ILogger _logger;
     private readonly ScreenRelay? _screens;
+    private readonly ClientAccess _access;
     private readonly Channel<IProtocolMessage> _control = Channel.CreateUnbounded<IProtocolMessage>(new UnboundedChannelOptions { SingleReader = true });
     private readonly SemaphoreSlim _wake = new(0);
     private ValuesMessage? _latestValues;
@@ -76,20 +81,28 @@ internal sealed partial class ClientSession
     /// <summary>The client program's name for the screen status line, looked up at its first screen frame. Read loop only.</summary>
     private string? _senderName;
 
+    /// <summary>The refusal answer queued and not yet written; null when none waits. Bounds what a refused client can queue.</summary>
+    private CollectorStatusMessage? _queuedRefusal;
+
+    /// <summary>The first refused request was logged (later ones aren't). Read loop only.</summary>
+    private bool _refusalLogged;
+
+    /// <param name="access">What this client may change, decided when it connected.</param>
     /// <param name="screens">Where cooler screen frames go; null = none (a replay), and frames are ignored.</param>
-    public ClientSession(int id, NamedPipeServerStream pipe, SensorHub hub, ILogger logger, ScreenRelay? screens = null)
+    public ClientSession(int id, NamedPipeServerStream pipe, SensorHub hub, ILogger logger, ClientAccess access, ScreenRelay? screens = null)
     {
         _id = id;
         _pipe = pipe;
         _hub = hub;
         _logger = logger;
+        _access = access;
         _screens = screens;
     }
 
     public async Task RunAsync(CancellationToken stoppingToken)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        LogConnected(_logger, _id);
+        LogConnected(_logger, _id, _access.Client, _access.ChangesRefused is null ? "may" : "may not");
 
         // Hello first, then subscribe, then the snapshot: anything published in between is queued after Hello,
         // and the snapshot is never older than what a subscription delivered.
@@ -104,7 +117,7 @@ internal sealed partial class ClientSession
             var (catalog, values, statuses) = _hub.Snapshot();
             if (_hub.CollectorStatus is { } collectorStatus)
             {
-                EnqueueControl(collectorStatus);
+                EnqueueControl(ForThisClient(collectorStatus));
             }
 
             EnqueueControl(new SourceStatusMessage(statuses));
@@ -159,7 +172,34 @@ internal sealed partial class ClientSession
 
     private void OnStatus(SourceStatusEntry[] statuses) => EnqueueControl(new SourceStatusMessage(statuses));
 
-    private void OnCollectorStatus(CollectorStatusMessage status) => EnqueueControl(status);
+    private void OnCollectorStatus(CollectorStatusMessage status) => EnqueueControl(ForThisClient(status));
+
+    /// <summary>The status as this client gets it: with why it may not change anything, when it may not.</summary>
+    private CollectorStatusMessage ForThisClient(CollectorStatusMessage status) =>
+        _access.ChangesRefused is { } refused ? status with { ChangesRefused = refused } : status;
+
+    /// <summary>
+    /// A settings change or min/max reset from a client that may not make it: not applied. The client gets the current
+    /// status with the reason as <see cref="CollectorStatusMessage.ConfigError"/> (the app shows it and puts its switches
+    /// back), unless such an answer is still waiting to be written. The first one per session is logged.
+    /// </summary>
+    private void RefuseChange(string request)
+    {
+        if (!_refusalLogged)
+        {
+            _refusalLogged = true;
+            LogChangeRefused(_logger, _id, request, _access.Client);
+        }
+
+        if (_hub.CollectorStatus is { } status)
+        {
+            var answer = ForThisClient(status) with { ConfigError = _access.ChangesRefused };
+            if (Interlocked.CompareExchange(ref _queuedRefusal, answer, null) is null)
+            {
+                EnqueueControl(answer);
+            }
+        }
+    }
 
     private void OnValues(ValuesMessage values)
     {
@@ -216,6 +256,10 @@ internal sealed partial class ClientSession
                     _historySlots.Release();
                     ReturnGlobalHistorySlot();
                 }
+                else if (message is CollectorStatusMessage written)
+                {
+                    Interlocked.CompareExchange(ref _queuedRefusal, null, written); // the next refusal may be answered
+                }
             }
 
             var values = Interlocked.Exchange(ref _latestValues, null);
@@ -251,6 +295,19 @@ internal sealed partial class ClientSession
             {
                 case null:
                     return; // client disconnected
+
+                case SetConfigRequest when _access.ChangesRefused is not null:
+                    RefuseChange(nameof(SetConfigRequest));
+                    break;
+
+                case ResetMinMaxRequest when _access.ChangesRefused is not null:
+                    RefuseChange(nameof(ResetMinMaxRequest));
+                    break;
+
+                case ScreenFrameRequest when _access.ChangesRefused is not null:
+                    // The app doesn't send while refused (it shows why instead); counted as dropped, never answered.
+                    _screens?.RefuseNotAllowed();
+                    break;
 
                 case HistoryRequest request:
                     // Asking faster than the answers are sent: wait for a slot instead of queueing more answers in
@@ -370,8 +427,11 @@ internal sealed partial class ClientSession
     [LoggerMessage(Level = LogLevel.Warning, Message = "Client {Id}: history query failed.")]
     private static partial void LogHistoryFailed(ILogger logger, Exception ex, int id);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Client {Id} connected.")]
-    private static partial void LogConnected(ILogger logger, int id);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {Id} connected ({Client}; {May} change settings, min/max and cooler screens).")]
+    private static partial void LogConnected(ILogger logger, int id, string client, string may);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Client {Id} ({Client}) may not change settings, min/max or cooler screens; refused its {Request} (further refusals of this client are not logged).")]
+    private static partial void LogChangeRefused(ILogger logger, int id, string request, string client);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Client {Id} disconnected.")]
     private static partial void LogDisconnected(ILogger logger, int id);

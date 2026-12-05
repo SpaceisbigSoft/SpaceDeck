@@ -114,7 +114,7 @@ public sealed partial class SensorsViewModel : ObservableObject
             return;
         }
 
-        ResetMessage = await _store.ResetMinMaxAsync(ids) ? null : "Couldn't reach the collector.";
+        ResetMessage = await _store.ResetMinMaxAsync(ids);
     }
 
     partial void OnSearchTextChanged(string value) => Refresh();

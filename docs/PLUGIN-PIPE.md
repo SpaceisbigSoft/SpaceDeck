@@ -9,12 +9,19 @@ fans and pumps; FanControl, through the plugin, does all fan control.
 
 - Pipe `\\.\pipe\SpaceDeck.Plugins`, hosted by the collector (the `SpaceDeckCollector` service, LocalSystem). The
   plugin is the client and may run in FanControl.exe (the user's session) or FanControl.Service.exe (LocalSystem).
-- ACL as the app pipe (`PipeServer`): Authenticated Users read/write; SYSTEM, Administrators and the collector's own
-  account full control. First instance created with `FirstPipeInstance`; at most 2 instances (FanControl's app and
-  service can overlap briefly while control moves between them).
+- ACL: SYSTEM, Administrators and the collector's own account only (FanControl always runs elevated or as its
+  service), so Windows refuses everyone else before the collector looks at them. Created with `FirstPipeInstance`
+  whenever the collector holds no instance; at most 2 instances (FanControl's app and service can overlap briefly while
+  control moves between them). An instance whose wait for a client fails is kept until the next one listens, and when
+  both are connected the collector creates the next listener the moment one closes, so the name is never left free
+  for another process to take.
 - **The collector checks the client** before reading anything: `GetNamedPipeClientProcessId`, then the process image
   must be `FanControl.exe` or `FanControl.Service.exe` in a folder that passes the same "no untrusted writer" rule as
-  FanControl auto-detection (`FanControlLocator`). Anything else is disconnected and logged once. In the service,
+  FanControl auto-detection (`FanControlLocator`), **and** the client's token (read by impersonating it, or from its
+  process) must be SYSTEM (`FanControl.Service.exe`) or an elevated administrator (`FanControl.exe` requires elevation).
+  The image path alone doesn't prove the process is FanControl: another program of the user could start the real
+  `FanControl.exe` unelevated and get into it. Anything else is disconnected and logged once (per reason; each kind of
+  log line — create, connect, rejected, failed — has its own room for 1000 reasons). In the service,
   "this user" in that rule is SYSTEM: the exe and its folder must be owned by SYSTEM, Administrators or
   TrustedInstaller and writable by no one else (e.g. under Program Files). A portable FanControl unzipped into a user's
   own folder (Desktop, Downloads) is owned by that user and is turned away.
@@ -93,4 +100,4 @@ before `hello`, and `values` before the first `catalog`, disconnect the client.
 - One client feeds the source at a time: a new connection replaces the old one (the newest is the live FanControl).
   It takes over when its first valid catalog arrives, and the older connection is closed then.
 - Read timeout 30 s with no complete line disconnects (the plugin sends `values` every second).
-- Nothing received is ever used for anything but display, history and alerts.
+- Nothing received is ever used for anything but display, history, alerts and the app's automation rules.

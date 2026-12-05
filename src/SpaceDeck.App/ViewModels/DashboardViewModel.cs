@@ -306,9 +306,9 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
 
         var ids = Selected.Document.Tiles.SelectMany(t => t.Sensors).Distinct(StringComparer.Ordinal).ToList();
-        if (ids.Count > 0 && !await _services.Store.ResetMinMaxAsync(ids))
+        if (ids.Count > 0 && await _services.Store.ResetMinMaxAsync(ids) is { } problem)
         {
-            _services.Dialogs.ShowError("Couldn't reach the collector.");
+            _services.Dialogs.ShowError(problem);
         }
     }
 

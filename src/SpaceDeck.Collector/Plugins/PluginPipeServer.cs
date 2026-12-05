@@ -9,11 +9,13 @@ namespace SpaceDeck.Collector.Plugins;
 /// readings, which feed <see cref="PluginBridgeSource"/>. Readings only: nothing received is ever acted on.
 /// </summary>
 /// <remarks>
-/// <para>Access is the app pipe's (<see cref="PipeServer.CreateServer"/>): any signed-in user may connect, so the client
-/// process is checked (<see cref="IPluginClientVerifier"/>) before a byte is read, and everything it sends is checked by
+/// <para>Access (<see cref="PipeServer.CreateServer"/> without Authenticated Users): only SYSTEM, administrators and the
+/// collector's own account may connect, as FanControl runs as a service or elevated. The client process is checked
+/// (<see cref="IPluginClientVerifier"/>: image and token) before a byte is read, and everything it sends is checked by
 /// <see cref="PluginPipeSession"/>. At most <see cref="MaxInstances"/> instances exist: FanControl's app and service can
 /// overlap briefly while control moves between them; the newest connection with a valid catalog feeds the source and the
-/// older one is closed.</para>
+/// older one is closed. The name is never left without an instance of ours for longer than it takes to create the next
+/// one (<see cref="PipeInstances"/>).</para>
 /// <para>A client is also cut off for lines over 64 KiB, <see cref="ReadTimeout"/> without a line, or more lines than the
 /// rate limit allows. Every rejection reason is logged once; nothing a client does can throw into the host.</para>
 /// </remarks>
@@ -44,12 +46,14 @@ public sealed partial class PluginPipeServer : BackgroundService
 
     /// <summary>Guards <see cref="_current"/>, the bridge's feeding connection with it, and <see cref="_loggedReasons"/>.</summary>
     private readonly Lock _gate = new();
-    private readonly HashSet<string> _loggedReasons = new(StringComparer.Ordinal);
+
+    /// <summary>Reasons logged so far, per kind (create, connect, rejected, failed), so one kind can't use up another's room.</summary>
+    private readonly Dictionary<string, HashSet<string>> _loggedReasons = new(StringComparer.Ordinal);
     private Connection? _current;
     private long _nextConnectionId;
 
     /// <summary>Pipe instances of ours that exist (listening or connected).</summary>
-    private int _instances;
+    private readonly PipeInstances _instances = new();
 
     /// <param name="pipeName">Tests pass a unique name; the collector uses <see cref="PluginPipeProtocol.PipeName"/>.</param>
     /// <param name="timeProvider">Clock for the rate limit.</param>
@@ -78,6 +82,10 @@ public sealed partial class PluginPipeServer : BackgroundService
     {
         var connections = new List<Task>();
         var started = false;
+
+        // An instance whose wait for a client failed (e.g. a client that left before it was connected). It is closed
+        // only once the next listening instance exists, so a failure never leaves the name without an instance of ours.
+        NamedPipeServerStream? failed = null;
         LogListening(_logger, _pipeName);
 
         while (!stoppingToken.IsCancellationRequested)
@@ -85,10 +93,10 @@ public sealed partial class PluginPipeServer : BackgroundService
             NamedPipeServerStream server;
 
             // FirstPipeInstance whenever we hold no instance at all, so another process can't have taken the name in a gap.
-            var first = Volatile.Read(ref _instances) == 0;
+            var first = _instances.Count == 0;
             try
             {
-                server = PipeServer.CreateServer(_pipeName, first, MaxInstances);
+                server = PipeServer.CreateServer(_pipeName, first, MaxInstances, authenticatedUsers: false);
             }
             catch (UnauthorizedAccessException ex) when (!started)
             {
@@ -97,14 +105,24 @@ public sealed partial class PluginPipeServer : BackgroundService
             }
             catch (Exception ex)
             {
-                // Usually both instances are connected (FanControl's app and service overlapping) until the older one is
+                if (failed is not null && _instances.Count >= MaxInstances)
+                {
+                    // Every instance is taken: the failed one and a connected one, which holds the name. The failed one
+                    // makes room for the next listener.
+                    await _instances.CloseAsync(failed).ConfigureAwait(false);
+                    failed = null;
+                    continue;
+                }
+
+                // Usually all instances are connected (FanControl's app and service overlapping) until the older one is
                 // replaced or times out: expected, so it isn't logged. Anything else is logged once.
-                if (Volatile.Read(ref _instances) < MaxInstances && FirstTime("create", ex.Message))
+                if (_instances.Count < MaxInstances && FirstTime("create", ex.Message))
                 {
                     LogCreateFailed(_logger, ex);
                 }
 
-                if (!await DelayAsync(TimeSpan.FromMilliseconds(500), stoppingToken).ConfigureAwait(false))
+                // Back the moment an instance is closed (so the name is held again at once), or after a moment.
+                if (!await _instances.WaitForCloseAsync(TimeSpan.FromMilliseconds(500), stoppingToken).ConfigureAwait(false))
                 {
                     break;
                 }
@@ -113,17 +131,22 @@ public sealed partial class PluginPipeServer : BackgroundService
             }
 
             started = true;
-            Interlocked.Increment(ref _instances);
+            _instances.Created();
+            if (failed is not null)
+            {
+                await _instances.CloseAsync(failed).ConfigureAwait(false);
+                failed = null;
+            }
+
             try
             {
                 await server.WaitForConnectionAsync(stoppingToken).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                await server.DisposeAsync().ConfigureAwait(false);
-                Interlocked.Decrement(ref _instances);
                 if (stoppingToken.IsCancellationRequested)
                 {
+                    await _instances.CloseAsync(server).ConfigureAwait(false);
                     break;
                 }
 
@@ -132,7 +155,10 @@ public sealed partial class PluginPipeServer : BackgroundService
                     LogCreateFailed(_logger, ex);
                 }
 
-                if (!await DelayAsync(TimeSpan.FromMilliseconds(500), stoppingToken).ConfigureAwait(false))
+                // Kept (it still holds the name) until the next listener exists; a short pause so a persistent error
+                // can't spin.
+                failed = server;
+                if (!await DelayAsync(TimeSpan.FromMilliseconds(100), stoppingToken).ConfigureAwait(false))
                 {
                     break;
                 }
@@ -145,6 +171,11 @@ public sealed partial class PluginPipeServer : BackgroundService
             connections.Add(Task.Run(() => ServeAsync(id, server, stoppingToken), CancellationToken.None));
         }
 
+        if (failed is not null)
+        {
+            await _instances.CloseAsync(failed).ConfigureAwait(false);
+        }
+
         try
         {
             await Task.WhenAll(connections).ConfigureAwait(false);
@@ -153,6 +184,12 @@ public sealed partial class PluginPipeServer : BackgroundService
         {
             // Connections log their own failures; shutdown proceeds regardless.
         }
+    }
+
+    public override void Dispose()
+    {
+        _instances.Dispose();
+        base.Dispose();
     }
 
     /// <summary>Waits; false if the service is stopping.</summary>
@@ -216,16 +253,7 @@ public sealed partial class PluginPipeServer : BackgroundService
                 _bridge.Disconnect(id);
             }
 
-            try
-            {
-                await pipe.DisposeAsync().ConfigureAwait(false);
-            }
-            catch (Exception)
-            {
-                // A broken pipe can fail to flush on close; it is gone either way.
-            }
-
-            Interlocked.Decrement(ref _instances);
+            await _instances.CloseAsync(pipe).ConfigureAwait(false);
         }
     }
 
@@ -363,7 +391,13 @@ public sealed partial class PluginPipeServer : BackgroundService
     {
         lock (_gate)
         {
-            return _loggedReasons.Count < MaxLoggedReasons && _loggedReasons.Add(kind + "|" + reason);
+            if (!_loggedReasons.TryGetValue(kind, out var reasons))
+            {
+                reasons = new HashSet<string>(StringComparer.Ordinal);
+                _loggedReasons.Add(kind, reasons);
+            }
+
+            return reasons.Count < MaxLoggedReasons && reasons.Add(reason);
         }
     }
 
