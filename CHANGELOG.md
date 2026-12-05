@@ -18,10 +18,19 @@ About → Updates.
   tile's Color applies to its bars; numbers keep the skin's ink. The GPU section lists load, VRAM, power and fan last.
   Sections that showed fans as a bar or as a small bar beside the number keep that look as bars (5 % segments, the
   solid and accent styles kept); the small bar is gone.
+- Hardware sections: **bars change colour near their maximum.** Edit the section → **Near maximum**: the whole bar
+  turns amber from 85 % and red from 95 % (the default), only the bar's top end past 85 % and 95 % is coloured, or
+  off. This applies to bars with a real 100 % (load, fans, percentages, memory used, temperatures out of 100 °C), not
+  to power, clocks or voltages, whose 100 % is the highest reading seen. Alert limits still colour any row.
+- Hardware sections: **Number colour**: the skin's ink (default), the same colour as the row's bar, or a colour of its
+  own. The tile's Color is called **Bar colour** for sections.
 - The sidebar's CPU section can show the liquid cooler's coolant temperature.
 - The main window opens where it was left: position, size and maximized.
 
 ### Fixed
+- Rebuilding the sidebar (Sidebar builder) kept each section's rows and bars but dropped its Color; it now keeps the bar
+  colour and the new colour settings.
+- An accent-style bar now turns amber or red past its alert limits like the other bar styles.
 - The collector looks for the motherboard's Super I/O chip again (10 s, 30 s and 2 minutes after starting) when it
   started without it, so fan, voltage and board temperature readings come back without a restart.
 - SpaceDeck's FanControl plugin includes upstream FanControl.LianLi 1.1.47 (L-Connect looks read by product id,

@@ -171,6 +171,10 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
                 HiddenRows = choice.Existing?.HiddenRows?.ToList(),
                 BarRows = choice.Existing?.BarRows?.ToList(),
                 BarNumberRows = choice.Existing?.BarNumberRows?.ToList(),
+                Accent = choice.Existing?.Accent, // its bar colour, near-maximum mode and number colour stay as set
+                NearMax = choice.Existing?.NearMax,
+                TextColor = choice.Existing?.TextColor,
+                TextAccent = choice.Existing?.TextAccent,
                 Col = 0,
                 Row = row,
                 ColSpan = columns,

@@ -299,14 +299,23 @@
           <ColumnDefinition Width="*" />
           <ColumnDefinition Width="Auto" SharedSizeGroup="SectionBarValue" />
         </Grid.ColumnDefinitions>
+        <!-- Fill: the section's Color (accent style: the skin's accent); warning/critical when BarLevel says so (alert
+             limits, or near the maximum in "whole bar" mode). TopZones colours only the top end ("top" mode). -->
         <c:FanBar Height="10" VerticalAlignment="Center" Value="{Binding Fraction}" Minimum="0" Maximum="1"
-                  BarStyle="{Binding BarStyle}" Segments="{Binding Segments}" Mark="{DynamicResource Skin.TextFaint}">
+                  BarStyle="{Binding BarStyle}" Segments="{Binding Segments}" Mark="{DynamicResource Skin.TextFaint}"
+                  TopZones="{Binding TopZones}" WarningFill="{DynamicResource Skin.Warning}" CriticalFill="{DynamicResource Skin.Critical}">
           <c:FanBar.Style>
             <Style TargetType="c:FanBar">
               <Setter Property="Fill" Value="{Binding Brush}" />
               <Style.Triggers>
                 <DataTrigger Binding="{Binding IsAccentBar}" Value="True">
                   <Setter Property="Fill" Value="{DynamicResource Skin.Accent}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding BarLevel}" Value="Warning">
+                  <Setter Property="Fill" Value="{DynamicResource Skin.Warning}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding BarLevel}" Value="Critical">
+                  <Setter Property="Fill" Value="{DynamicResource Skin.Critical}" />
                 </DataTrigger>
               </Style.Triggers>
             </Style>

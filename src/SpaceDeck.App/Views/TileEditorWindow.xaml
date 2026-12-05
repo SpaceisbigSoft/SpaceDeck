@@ -177,8 +177,27 @@
           <TextBlock Text="Fan numbers as" Style="{StaticResource Caption}" Margin="0,12,0,4" />
           <ComboBox ItemsSource="{Binding FanNumberChoices}" SelectedItem="{Binding FanNumbers}" DisplayMemberPath="Label"
                     AutomationProperties.Name="Fan numbers as" />
+          <TextBlock Text="Near maximum" Style="{StaticResource Caption}" Margin="0,12,0,4" />
+          <ComboBox ItemsSource="{Binding NearMaxChoices}" SelectedItem="{Binding NearMax}" DisplayMemberPath="Label"
+                    AutomationProperties.Name="Near maximum" />
+          <TextBlock Text="Number colour" Style="{StaticResource Caption}" Margin="0,12,0,4" />
+          <ComboBox ItemsSource="{Binding TextColorChoices}" SelectedItem="{Binding TextColor}" DisplayMemberPath="Label"
+                    AutomationProperties.Name="Number colour" />
+          <ComboBox ItemsSource="{Binding TextAccentOptions}" SelectedItem="{Binding TextAccent}" Margin="0,6,0,0"
+                    AutomationProperties.Name="Number colour of its own"
+                    Visibility="{Binding HasOwnTextColor, Converter={StaticResource VisibleWhen}}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Orientation="Horizontal">
+                  <Rectangle Width="14" Height="3" VerticalAlignment="Center" Margin="0,0,8,0"
+                             Fill="{Binding Value, Converter={StaticResource SeriesBrush}}" />
+                  <TextBlock Text="{Binding Label}" />
+                </StackPanel>
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
           <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.TextFaint}"
-                     Text="Choose bars per row under Rows. 100 %: load and fan duty 100 %; temperature 100 °C; a fan its maximum from FanControl's calibration, or else the highest speed seen; memory used its total; power, clocks, voltages and the rest the highest seen." />
+                     Text="Choose bars per row under Rows. 100 %: load and fan duty 100 %; temperature 100 °C; a fan its maximum from FanControl's calibration, or else the highest speed seen; memory used its total; power, clocks, voltages and the rest the highest seen. Near maximum colours only bars with a real 100 % (not power, clocks or voltages); alert limits colour every row." />
           <TextBlock Text="Show" Style="{StaticResource Caption}" Margin="0,12,0,4" />
           <ItemsControl ItemsSource="{Binding SectionOptions}" Focusable="False">
             <ItemsControl.ItemTemplate>
@@ -293,7 +312,7 @@
                      TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0" Foreground="{DynamicResource Skin.TextFaint}" />
         </StackPanel>
 
-        <TextBlock Text="Color" Style="{StaticResource Caption}" Margin="0,12,0,4" />
+        <TextBlock Text="{Binding ColorCaption}" Style="{StaticResource Caption}" Margin="0,12,0,4" />
         <ComboBox ItemsSource="{Binding AccentOptions}" SelectedItem="{Binding Accent}">
           <ComboBox.ItemTemplate>
             <DataTemplate>
