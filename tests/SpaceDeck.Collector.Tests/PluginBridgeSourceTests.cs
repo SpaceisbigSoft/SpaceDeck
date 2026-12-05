@@ -1,3 +1,4 @@
+using SpaceDeck.Collector.Pipe;
 using SpaceDeck.Collector.Plugins;
 using SpaceDeck.Collector.Polling;
 using SpaceDeck.Core.Model;
@@ -275,9 +276,11 @@ public class PluginBridgeSourceTests
     [Fact]
     public void Verifier_RejectsUnknownOrOtherPrograms()
     {
+        // A SYSTEM token, so only the program decides here (the token rules are tested in PipeAccessTests).
         var verifier = new FanControlClientVerifier();
-        Assert.NotNull(verifier.Check(1234, null));
-        Assert.NotNull(verifier.Check(1234, Environment.ProcessPath));
+        var system = new PipeClientToken(PipeClientRules.LocalSystemSid, false, 0);
+        Assert.NotNull(verifier.Check(1234, null, system));
+        Assert.NotNull(verifier.Check(1234, Environment.ProcessPath, system));
     }
 }
 
