@@ -205,6 +205,11 @@ internal sealed class ScreenMediaPlayer : IDisposable
         finally
         {
             content?.Dispose();
+
+            // WPF's imaging types (decoding, BitmapSource.Create, the JPEG encoder) gave this thread a Dispatcher with a
+            // hidden message window. Shut it down: a thread that just ends never releases them (a new player starts on
+            // every settings change). The bitmaps handed to the UI are frozen, so they don't belong to it.
+            Dispatcher.FromThread(Thread.CurrentThread)?.InvokeShutdown();
         }
     }
 
