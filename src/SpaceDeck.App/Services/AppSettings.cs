@@ -92,6 +92,9 @@ public sealed class AppSettings
     /// <summary>Highest RPM seen per fan sensor id (100 % for fans FanControl hasn't calibrated).</summary>
     public Dictionary<string, float> FanMaxRpm { get; set; } = new();
 
+    /// <summary>Highest watts seen per power sensor id (100 % of a power bar in a section).</summary>
+    public Dictionary<string, float> PowerMaxWatts { get; set; } = new();
+
     /// <summary>The screen-edge sidebar (off by default).</summary>
     public SidebarSettings Sidebar { get; set; } = new();
 
@@ -180,6 +183,7 @@ public sealed class AppSettings
                 loaded.Remote ??= new();
                 loaded.Sidebar ??= new();
                 loaded.FanMaxRpm ??= new();
+                loaded.PowerMaxWatts ??= new();
                 loaded.Sidebar.Opacity = Math.Clamp(loaded.Sidebar.Opacity, SidebarSettings.MinOpacity, 1);
                 loaded.Sidebar.Columns = Math.Clamp(loaded.Sidebar.Columns, SidebarSettings.MinColumns, SidebarSettings.MaxColumns);
                 loaded.Remote.Devices = [.. (loaded.Remote.Devices ?? []).Where(d => d is not null && !string.IsNullOrEmpty(d.Token))];

@@ -1,0 +1,185 @@
+using SpaceDeck.Core.Dashboards;
+
+namespace SpaceDeck.Core.Tests;
+
+public class SectionBarsTests
+{
+    [Theory]
+    [InlineData(null, false, "steps5", false, "rpm")]
+    [InlineData("rpm", false, "steps5", false, "rpm")]
+    [InlineData("percent", false, "steps5", false, "percent")]
+    [InlineData("bar", true, "steps5", false, "rpm")]
+    [InlineData("bar_solid", true, "solid", false, "rpm")]
+    [InlineData("bar_accent", true, "accent", false, "rpm")]
+    [InlineData("bar_rpm", true, "steps5", true, "rpm")]
+    [InlineData("bar_percent", true, "steps5", true, "percent")]
+    [InlineData("something new", false, "steps5", false, "rpm")]
+    public void FromLegacy_MapsTheOldFanDisplay(string? metric, bool fans, string style, bool number, string fanNumbers)
+    {
+        var bars = SectionBars.FromLegacy(metric);
+        Assert.Equal(new SectionBars(fans, false, false, style, number, fanNumbers), bars);
+    }
+
+    [Fact]
+    public void Of_UsesTheNewSettingsOverTheOldMetric()
+    {
+        var spec = new TileSpec
+        {
+            Type = WidgetType.Section,
+            Metric = "bar_percent",
+            Bars = ["load", "power", "unknown"],
+            BarStyle = "steps2",
+            BarNumber = true,
+            FanNumbers = "rpm",
+        };
+
+        Assert.Equal(new SectionBars(false, true, true, SectionBars.Steps2, true, SectionBars.Rpm), SectionBars.Of(spec));
+    }
+
+    [Fact]
+    public void Of_FillsMissingSettingsWithDefaults()
+    {
+        var spec = new TileSpec { Type = WidgetType.Section, BarStyle = "rainbow" };
+        Assert.Equal(SectionBars.Default, SectionBars.Of(spec));
+    }
+
+    [Fact]
+    public void Normalize_MovesAnOldSectionsMetricIntoTheBarSettings()
+    {
+        var spec = new TileSpec { Type = WidgetType.Section, Section = "gpu", Metric = "bar_accent" };
+
+        SectionBars.Normalize(spec);
+
+        Assert.Null(spec.Metric);
+        Assert.Equal(new List<string> { "fans" }, spec.Bars);
+        Assert.Equal("accent", spec.BarStyle);
+        Assert.False(spec.BarNumber);
+        Assert.Equal("rpm", spec.FanNumbers);
+    }
+
+    [Fact]
+    public void Normalize_LeavesOtherTilesAlone()
+    {
+        var spec = new TileSpec { Type = WidgetType.CoreMap, Metric = "temperature" };
+
+        SectionBars.Normalize(spec);
+
+        Assert.Equal("temperature", spec.Metric);
+        Assert.Null(spec.Bars);
+        Assert.Null(spec.BarStyle);
+    }
+
+    [Fact]
+    public void Deserialize_MigratesAnOldSection()
+    {
+        const string json = """{ "tiles": [ { "type": "Section", "section": "motherboard", "metric": "bar_rpm" } ] }""";
+
+        var tile = Assert.Single(DashboardRepository.Deserialize(json)!.Tiles);
+
+        Assert.Null(tile.Metric);
+        Assert.Equal(new SectionBars(true, false, false, SectionBars.Steps5, true, SectionBars.Rpm), SectionBars.Of(tile));
+    }
+
+    [Fact]
+    public void ApplyTo_WithoutBars_StoresNoRows()
+    {
+        var spec = new TileSpec { Type = WidgetType.Section };
+
+        (SectionBars.Default with { FanNumbers = SectionBars.Percent }).ApplyTo(spec);
+
+        Assert.Null(spec.Bars);
+        Assert.Equal(SectionBars.Steps5, spec.BarStyle);
+        Assert.Equal(SectionBars.Percent, spec.FanNumbers);
+        Assert.Equal(SectionBars.Default with { FanNumbers = SectionBars.Percent }, SectionBars.Of(spec));
+    }
+
+    [Fact]
+    public void Clone_CopiesBarSettings()
+    {
+        var tile = new TileSpec { Type = WidgetType.Section, Bars = ["fans"], BarStyle = "solid", BarNumber = true, FanNumbers = "percent" };
+
+        var copy = tile.Clone();
+
+        Assert.Equal(tile.Bars, copy.Bars);
+        Assert.NotSame(tile.Bars, copy.Bars);
+        Assert.Equal("solid", copy.BarStyle);
+        Assert.True(copy.BarNumber);
+        Assert.Equal("percent", copy.FanNumbers);
+    }
+
+    [Theory]
+    [InlineData("steps10", 10)]
+    [InlineData("steps5", 20)]
+    [InlineData("steps2", 50)]
+    [InlineData(null, 20)]
+    [InlineData("solid", null)]
+    [InlineData("accent", null)]
+    public void StepsOf_GivesTheSegmentCount(string? style, int? expected) => Assert.Equal(expected, SectionBars.StepsOf(style));
+
+    [Theory]
+    [InlineData(0.0, 0.0)]
+    [InlineData(-0.5, 0.0)]
+    [InlineData(double.NaN, 0.0)]
+    [InlineData(0.009, 0.0)]
+    [InlineData(0.01, 0.02)]
+    [InlineData(0.371, 0.38)]
+    [InlineData(0.369, 0.36)]
+    [InlineData(0.5, 0.5)]
+    [InlineData(0.995, 1.0)]
+    [InlineData(1.0, 1.0)]
+    [InlineData(3.0, 1.0)]
+    public void RoundToStep_MovesInTwoPercentSteps(double fraction, double expected) =>
+        Assert.Equal(expected, SectionBars.RoundToStep(fraction), 9);
+}
+
+public class HighestSeenTests
+{
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(0f, false)]
+    [InlineData(-12f, false)]
+    [InlineData(float.NaN, false)]
+    [InlineData(float.PositiveInfinity, false)]
+    [InlineData(65535f, false)]
+    [InlineData(250f, true)]
+    public void IsUsable_IgnoresZeroNegativeNaNAndGlitches(float? value, bool expected) =>
+        Assert.Equal(expected, HighestSeen.IsUsable(value, 30_000));
+
+    [Fact]
+    public void Raise_KeepsTheHighestUsableReading()
+    {
+        var highest = new Dictionary<string, float>();
+
+        Assert.True(HighestSeen.Raise(highest, "cpu", 120, 5_000));
+        Assert.False(HighestSeen.Raise(highest, "cpu", 80, 5_000));
+        Assert.False(HighestSeen.Raise(highest, "cpu", float.NaN, 5_000));
+        Assert.False(HighestSeen.Raise(highest, "cpu", 0, 5_000));
+        Assert.False(HighestSeen.Raise(highest, "cpu", 9_999, 5_000));
+        Assert.True(HighestSeen.Raise(highest, "cpu", 180, 5_000));
+        Assert.False(HighestSeen.Raise(highest, "gpu", null, 5_000));
+
+        Assert.Equal(180f, highest["cpu"]);
+        Assert.False(highest.ContainsKey("gpu"));
+    }
+
+    [Theory]
+    [InlineData(0f, null, null)]
+    [InlineData(200f, null, 200f)]
+    [InlineData(200f, 250f, 250f)]
+    [InlineData(300f, 250f, 300f)]
+    [InlineData(0f, 65535f, null)]
+    [InlineData(float.NaN, 90f, 90f)]
+    public void Max_TakesTheLargerUsableOfLearnedAndSession(float learned, float? session, float? expected) =>
+        Assert.Equal(expected, HighestSeen.Max(learned, session, 30_000));
+
+    [Theory]
+    [InlineData(50.0, 100.0, 0.5)]
+    [InlineData(150.0, 100.0, 1.0)]
+    [InlineData(-5.0, 100.0, 0.0)]
+    [InlineData(null, 100.0, 0.0)]
+    [InlineData(50.0, null, 0.0)]
+    [InlineData(50.0, 0.0, 0.0)]
+    [InlineData(double.NaN, 100.0, 0.0)]
+    public void Fraction_IsAShareOfTheMaximum(double? value, double? max, double expected) =>
+        Assert.Equal(expected, HighestSeen.Fraction(value, max), 9);
+}
