@@ -169,11 +169,14 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
                 Title = choice.Existing?.Title,
                 Labels = choice.Existing?.Labels is { } labels ? new Dictionary<string, string>(labels, StringComparer.Ordinal) : null,
                 HiddenRows = choice.Existing?.HiddenRows?.ToList(),
+                BarRows = choice.Existing?.BarRows?.ToList(),
+                BarNumberRows = choice.Existing?.BarNumberRows?.ToList(),
                 Col = 0,
                 Row = row,
                 ColSpan = columns,
             };
-            // An updated section keeps its bars (set in its editor); the fan numbers are the builder's choice.
+            // An updated section keeps its bars (its bar rows and style, or an older section's kind settings, set in its
+            // editor); the fan numbers are the builder's choice.
             var bars = choice.Existing is { } existing ? SectionBars.Of(existing) : SectionBars.Default;
             (bars with { FanNumbers = FanNumbers.Value }).ApplyTo(spec);
             spec.RowSpan = Sections.FitRowSpan(Sections.Plan(spec, _store.Sensors), showTitle: true);

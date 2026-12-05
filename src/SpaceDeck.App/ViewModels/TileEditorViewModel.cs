@@ -20,7 +20,10 @@ public sealed record WidgetChoice(WidgetType Type, string Name, string Descripti
 /// <summary>A labelled option for combo boxes (null value = "automatic").</summary>
 public sealed record Option<T>(string Label, T Value);
 
-/// <summary>A section row's name in the tile editor: the automatic name and the user's (blank = automatic).</summary>
+/// <summary>
+/// A section row in the tile editor: shown or hidden, the automatic name and the user's (blank = automatic), and
+/// whether it shows as a bar with or without its number after it.
+/// </summary>
 public sealed partial class RowNameChoice : ObservableObject
 {
     [ObservableProperty]
@@ -29,14 +32,38 @@ public sealed partial class RowNameChoice : ObservableObject
     [ObservableProperty]
     private bool _isShown = true;
 
-    public RowNameChoice(string automatic, string custom, bool isShown)
+    [ObservableProperty]
+    private bool _isBar;
+
+    [ObservableProperty]
+    private bool _showNumber;
+
+    /// <param name="barHint">Why the row can't be a bar (the tooltip of its disabled Bar tick); null when it can.</param>
+    public RowNameChoice(string automatic, string custom, bool isShown, string? barHint = null, bool isBar = false, bool showNumber = false)
     {
         Automatic = automatic;
+        BarHint = barHint;
         Custom = custom;
         IsShown = isShown;
+        IsBar = barHint is null && isBar;
+        ShowNumber = showNumber; // after IsBar, whose tick also ticks the number
     }
 
     public string Automatic { get; }
+
+    /// <summary>Why the row can't be a bar (more than one value, or a heading); null when it can.</summary>
+    public string? BarHint { get; }
+
+    public bool CanBeBar => BarHint is null;
+
+    // A row whose bar is newly ticked starts with its number after the bar.
+    partial void OnIsBarChanged(bool value)
+    {
+        if (value)
+        {
+            ShowNumber = true;
+        }
+    }
 }
 
 /// <summary>A sensor row in the tile editor's picker.</summary>
@@ -126,25 +153,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
     private IReadOnlyList<RowNameChoice> _rowNames = [];
 
     [ObservableProperty]
-    private bool _barFans;
-
-    [ObservableProperty]
-    private bool _barLoad;
-
-    [ObservableProperty]
-    private bool _barPower;
-
-    [ObservableProperty]
     private Option<string> _barStyle = SectionBarChoices.Style(SectionBars.Steps5);
-
-    [ObservableProperty]
-    private bool _barFansNumber;
-
-    [ObservableProperty]
-    private bool _barLoadNumber;
-
-    [ObservableProperty]
-    private bool _barPowerNumber;
 
     [ObservableProperty]
     private Option<string> _fanNumbers = SectionBarChoices.FanNumber(SectionBars.Rpm);
@@ -173,6 +182,12 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
     /// <summary>Rows switched off (hidden), kept while options change.</summary>
     private readonly HashSet<string> _hiddenEdits = new(StringComparer.Ordinal);
+
+    /// <summary>Rows shown as a bar, kept while options change.</summary>
+    private readonly HashSet<string> _barEdits = new(StringComparer.Ordinal);
+
+    /// <summary>Bar rows with their number after the bar, kept while options change.</summary>
+    private readonly HashSet<string> _barNumberEdits = new(StringComparer.Ordinal);
 
     /// <param name="pickPicture">Asks for a picture or GIF file (an open-file dialog); null offers none.</param>
     public TileEditorViewModel(SensorStore store, TileSpec? existing, Func<string?>? pickPicture = null)
@@ -300,7 +315,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
         RefreshRowNames();
     }
 
-    /// <summary>Lists the rows the section would show now, so each can be renamed.</summary>
+    /// <summary>Lists the rows the section would show now, so each can be hidden, renamed or made a bar.</summary>
     private void RefreshRowNames()
     {
         RememberRowEdits();
@@ -318,25 +333,44 @@ public sealed partial class TileEditorViewModel : ObservableObject
             Hardware = SectionHardware?.Value,
             Rows = SectionOptions.Where(o => o.IsChecked).Select(o => o.Key).ToList(),
         };
+        // Rows that share an automatic name (each drive's "Temperature") share their choices.
         RowNames = [.. Sections.Plan(preview, _store.Sensors, includeHidden: true).Rows
-            .Select(r => r.Key)
-            .Distinct(StringComparer.Ordinal)
-            .Select(key => new RowNameChoice(key, _labelEdits.GetValueOrDefault(key, ""), !_hiddenEdits.Contains(key)))];
+            .GroupBy(r => r.Key, StringComparer.Ordinal)
+            .Select(rows => new RowNameChoice(rows.Key, _labelEdits.GetValueOrDefault(rows.Key, ""), !_hiddenEdits.Contains(rows.Key),
+                BarHint(rows), _barEdits.Contains(rows.Key), _barNumberEdits.Contains(rows.Key)))];
     }
+
+    /// <summary>Why rows can't be a bar (only a row with one value can); null when they can.</summary>
+    private static string? BarHint(IEnumerable<SectionRowPlan> rows) =>
+        rows.Any(r => r.IsHeading) ? "Headings have no value to show as a bar"
+        : rows.All(r => r.Values.Count(v => v is not null) == 1) ? null
+        : "Rows with more than one value show numbers";
 
     private void RememberRowEdits()
     {
         foreach (var row in RowNames)
         {
             _labelEdits[row.Automatic] = row.Custom;
-            if (row.IsShown)
+            Remember(_hiddenEdits, row.Automatic, !row.IsShown);
+
+            // A row that can't be a bar right now (another column switched on) keeps its earlier choice.
+            if (row.CanBeBar)
             {
-                _hiddenEdits.Remove(row.Automatic);
+                Remember(_barEdits, row.Automatic, row.IsBar);
+                Remember(_barNumberEdits, row.Automatic, row.IsBar && row.ShowNumber);
             }
-            else
-            {
-                _hiddenEdits.Add(row.Automatic);
-            }
+        }
+    }
+
+    private static void Remember(HashSet<string> set, string key, bool on)
+    {
+        if (on)
+        {
+            set.Add(key);
+        }
+        else
+        {
+            set.Remove(key);
         }
     }
 
@@ -344,6 +378,47 @@ public sealed partial class TileEditorViewModel : ObservableObject
     {
         RememberRowEdits();
         return _hiddenEdits.Count > 0 ? _hiddenEdits.Order(StringComparer.Ordinal).ToList() : null;
+    }
+
+    /// <summary>Every row shown as a bar (an empty list rather than null, so the rows decide and not the old kind settings).</summary>
+    private List<string> CollectBarRows()
+    {
+        RememberRowEdits();
+        return [.. _barEdits.Order(StringComparer.Ordinal)];
+    }
+
+    private List<string>? CollectBarNumberRows()
+    {
+        RememberRowEdits();
+        var rows = _barNumberEdits.Where(_barEdits.Contains).Order(StringComparer.Ordinal).ToList();
+        return rows.Count > 0 ? rows : null;
+    }
+
+    /// <summary>
+    /// The saved section's bar rows: its own list, or for a section saved before rows chose for themselves, the rows
+    /// its kind settings showed as bars (so it looks the same in the editor as on screen).
+    /// </summary>
+    private void LoadBarRows(TileSpec spec)
+    {
+        if (spec.BarRows is { } barRows)
+        {
+            _barEdits.UnionWith(barRows);
+            _barNumberEdits.UnionWith(spec.BarNumberRows ?? []);
+            return;
+        }
+
+        foreach (var row in Sections.Plan(spec, _store.Sensors, includeHidden: true).Rows)
+        {
+            if (!row.IsHeading && row.Values.OfType<SensorItem>().ToList() is [var value]
+                && SectionBars.RowBar(spec, row.Key, value.Kind, row.Total is not null) is { } bar)
+            {
+                _barEdits.Add(row.Key);
+                if (bar.ShowNumber)
+                {
+                    _barNumberEdits.Add(row.Key);
+                }
+            }
+        }
     }
 
     private Dictionary<string, string>? CollectLabels()
@@ -520,7 +595,10 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
         if (HasSection)
         {
-            new SectionBars(BarFans, BarLoad, BarPower, BarStyle.Value, FanNumbers.Value, BarFansNumber, BarLoadNumber, BarPowerNumber).ApplyTo(spec);
+            // Rows choose their own bars: the kind settings of older sections are cleared, the style and fan numbers kept.
+            (SectionBars.Default with { Style = BarStyle.Value, FanNumbers = FanNumbers.Value }).ApplyTo(spec);
+            spec.BarRows = CollectBarRows();
+            spec.BarNumberRows = CollectBarNumberRows();
         }
 
         if (spec.Type == WidgetType.Label && spec.Title is null && spec.Text is null)
@@ -561,6 +639,9 @@ public sealed partial class TileEditorViewModel : ObservableObject
         MediaOpacity = Opacities.MinBy(o => Math.Abs(o.Value - (spec.Opacity ?? 1))) ?? Opacities[0];
         if (spec.Type == WidgetType.Section)
         {
+            // Setting Widget above listed the default section's rows; drop them so remembering their edits can't
+            // overwrite the saved ones below.
+            RowNames = [];
             foreach (var key in spec.HiddenRows ?? Enumerable.Empty<string>())
             {
                 _hiddenEdits.Add(key);
@@ -574,15 +655,10 @@ public sealed partial class TileEditorViewModel : ObservableObject
                 }
             }
 
+            LoadBarRows(spec);
             SectionKind = SectionKinds.FirstOrDefault(k => k.Value == spec.Section) ?? SectionKinds[0];
             var bars = SectionBars.Of(spec);
-            BarFans = bars.Fans;
-            BarLoad = bars.Load;
-            BarPower = bars.Power;
             BarStyle = SectionBarChoices.Style(bars.Style);
-            BarFansNumber = bars.FansNumber;
-            BarLoadNumber = bars.LoadNumber;
-            BarPowerNumber = bars.PowerNumber;
             FanNumbers = SectionBarChoices.FanNumber(bars.FanNumbers);
             SectionOptions = SectionOptionChoice.For(Sections.Find(spec.Section) ?? Sections.Cpu, spec.Rows);
             if (spec.Hardware is { } saved && SectionHardwareOptions.All(h => h.Value != saved))

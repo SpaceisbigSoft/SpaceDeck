@@ -289,8 +289,8 @@
     </DataTemplate>
 
     <!--
-      A fan, load or power reading as one wide bar across a section row (the section's Bar style), then its number when
-      "Number after the bar" is on. The numbers sit in one right-aligned column down the section (SectionBarValue), in
+      A row's only reading as one wide bar across a section row (the section's Bar style), then its number when the row's
+      "Number" is ticked. The numbers sit in one right-aligned column down the section (SectionBarValue), in
       the same font and colour as the section's other values.
     -->
     <DataTemplate x:Key="SectionWideBar">

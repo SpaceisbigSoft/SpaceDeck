@@ -5,6 +5,7 @@ using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.ViewModels;
@@ -22,7 +23,9 @@ public sealed record SectionKind(string Key, string Title, string Glyph, IReadOn
 /// <remarks>Values fill the rightmost columns; a null keeps its column empty so the others stay aligned.</remarks>
 /// <param name="GapBefore">A little space above the row (where the E-cores start after the P-cores).</param>
 /// <param name="DefaultLabel">The automatic name (what <see cref="TileSpec.Labels"/> renames are keyed on).</param>
-public sealed record SectionRowPlan(string Label, IReadOnlyList<SensorItem?> Values, bool IsHeading = false, bool GapBefore = false, string? DefaultLabel = null)
+/// <param name="Total">For a memory-used row: the sensors whose sum is the memory's total (the bar's 100 %); else null.</param>
+public sealed record SectionRowPlan(string Label, IReadOnlyList<SensorItem?> Values, bool IsHeading = false, bool GapBefore = false,
+    string? DefaultLabel = null, IReadOnlyList<SensorItem>? Total = null)
 {
     public string Key => DefaultLabel ?? Label;
 }
@@ -236,11 +239,21 @@ public static class Sections
                 name = gpu.FirstOrDefault()?.GroupName;
                 Row("temp", "Temperature", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, DefaultDashboard.GpuTemperatureNames));
                 Row("hotspot", "Hot spot", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, ["GPU Hot Spot"], anyFallback: false));
-                Row("load", "Load", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Load, ["GPU Core", "D3D 3D"]));
                 Row("core_clock", "Core clock", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Clock, ["GPU Core"]));
                 Row("mem_clock", "Memory clock", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Clock, ["GPU Memory"], anyFallback: false));
-                Row("vram", "VRAM used",
-                    DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.SmallData, ["GPU Memory Used", "D3D Dedicated Memory Used"], anyFallback: false));
+                // Load, VRAM, power and fan together at the end: the rows most often shown as bars.
+                Row("load", "Load", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Load, ["GPU Core", "D3D 3D"]));
+                var vram = DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.SmallData, ["GPU Memory Used", "D3D Dedicated Memory Used"], anyFallback: false);
+                // Its total is the matching "... Total" sensor of the same card ("GPU Memory Total", "D3D Dedicated Memory Total").
+                var vramTotal = vram is null
+                    ? null
+                    : gpu.FirstOrDefault(s => s.HardwareId == vram.HardwareId && s.Kind == SensorKind.SmallData
+                        && s.OriginalName == vram.OriginalName.Replace("Used", "Total", StringComparison.Ordinal));
+                if (on.Contains("vram") && vram is not null)
+                {
+                    rows.Add(new SectionRowPlan("VRAM used", [vram], Total: vramTotal is null ? null : [vramTotal]));
+                }
+
                 Row("power", "Power", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Power, ["GPU Package", "GPU Power", "GPU Core"]));
                 Row("fan", "Fan",
                     gpu.FirstOrDefault(s => s.Kind == SensorKind.Fan)
@@ -257,8 +270,15 @@ public static class Sections
                 name = MemoryModules.PartNumbers(installed)
                     ?? memory.Select(s => s.GroupName).FirstOrDefault(n => IsModuleName(n) && !n.StartsWith("Memory module", StringComparison.Ordinal));
                 Row("load", "Load", physical.FirstOrDefault(s => s.Kind == SensorKind.Load));
-                Row("used", "Used", physical.FirstOrDefault(s => s.Kind == SensorKind.Data && s.OriginalName.Contains("Used", StringComparison.OrdinalIgnoreCase)));
-                Row("free", "Available", physical.FirstOrDefault(s => s.Kind == SensorKind.Data && s.OriginalName.Contains("Available", StringComparison.OrdinalIgnoreCase)));
+                var used = physical.FirstOrDefault(s => s.Kind == SensorKind.Data && s.OriginalName.Contains("Used", StringComparison.OrdinalIgnoreCase));
+                var available = physical.FirstOrDefault(s => s.Kind == SensorKind.Data && s.OriginalName.Contains("Available", StringComparison.OrdinalIgnoreCase));
+                if (on.Contains("used") && used is not null)
+                {
+                    // 100 % = all of it: used + available.
+                    rows.Add(new SectionRowPlan("Used", [used], Total: available is null ? null : [used, available]));
+                }
+
+                Row("free", "Available", available);
                 if (on.Contains("temps"))
                 {
                     // One reading per installed module. A DDR5 module's thermal sensor also reports its fixed
@@ -458,28 +478,30 @@ public static class SectionBarChoices
 }
 
 /// <summary>
-/// One value in a section row. Fan, load and power readings can show as one wide bar, with or without the number after
-/// it (the section's <see cref="SectionBars"/>); fan numbers show as RPM or as a percentage of the fan's maximum
-/// (FanControl's calibration, or the highest RPM seen).
+/// One value in a section row. A row's only value can show as one wide bar, with or without the number after it (the
+/// row's <see cref="SectionRowBar"/>, in the section's bar style); fan numbers show as RPM or as a percentage of the
+/// fan's maximum (FanControl's calibration, or the highest RPM seen).
 /// </summary>
 public sealed class SectionValue : ObservableObject, IDisposable
 {
     private readonly SectionBars _bars;
 
-    public SectionValue(TileReading reading, SectionBars bars)
+    /// <summary>The value's bar (and what its 100 % is); null when it shows as a number.</summary>
+    private readonly SectionRowBar? _bar;
+
+    /// <summary>A memory-used value's total (the bar's 100 %): the sum of these sensors; null for other values.</summary>
+    private readonly IReadOnlyList<SensorItem>? _total;
+
+    /// <param name="bars">The section's bar style and fan numbers.</param>
+    /// <param name="bar">The value's bar (<see cref="SectionBars.RowBar"/>); null for a number.</param>
+    public SectionValue(TileReading reading, SectionBars bars, SectionRowBar? bar = null, IReadOnlyList<SensorItem>? total = null)
     {
         ArgumentNullException.ThrowIfNull(reading);
         ArgumentNullException.ThrowIfNull(bars);
         Reading = reading;
         _bars = bars;
-        // Fan duty (a GPU without a tachometer) counts as a fan; load is a percentage; power scales to the highest seen.
-        IsBar = Kind switch
-        {
-            SensorKind.Fan or SensorKind.Control => bars.Fans,
-            SensorKind.Load => bars.Load,
-            SensorKind.Power => bars.Power,
-            _ => false,
-        };
+        _bar = bar;
+        _total = total;
         reading.PropertyChanged += OnReadingChanged;
         Observe();
     }
@@ -496,16 +518,10 @@ public sealed class SectionValue : ObservableObject, IDisposable
     public Brush TextBrush => Reading.Level == ValueLevel.Normal ? SkinManager.Brush("Skin.Text") : Reading.Brush;
 
     /// <summary>The row shows one wide bar (then the number, if <see cref="ShowNumber"/>) in place of the value columns.</summary>
-    public bool IsBar { get; }
+    public bool IsBar => _bar is not null;
 
-    /// <summary>The number shows: always without a bar, after the bar when the section asks for it for this kind.</summary>
-    public bool ShowNumber => !IsBar || Kind switch
-    {
-        SensorKind.Fan or SensorKind.Control => _bars.FansNumber,
-        SensorKind.Load => _bars.LoadNumber,
-        SensorKind.Power => _bars.PowerNumber,
-        _ => true,
-    };
+    /// <summary>The number shows: always without a bar, after the bar when the row asks for it.</summary>
+    public bool ShowNumber => _bar is not { } bar || bar.ShowNumber;
 
     public FanBarStyle BarStyle => _bars.Style switch
     {
@@ -522,17 +538,21 @@ public sealed class SectionValue : ObservableObject, IDisposable
     public string DisplayValue => Kind == SensorKind.Fan && _bars.FanPercent ? Percent() : Reading.DisplayValue;
 
     /// <summary>
-    /// The bar's fill (0–1): a fan's speed as a share of its maximum, load and fan duty out of 100 %, power as a share
-    /// of the highest seen. Solid and accent bars move in 2 % steps; a segmented bar rounds to its own steps.
+    /// The bar's fill (0–1), by what its 100 % is (<see cref="SectionBars.KindOf"/>): a fan's speed as a share of its
+    /// maximum; power, clocks, voltages and the rest as a share of the highest seen; memory used as a share of its
+    /// total; load, fan duty and other percentages out of 100 %; a temperature out of 100 °C (the reading is in °C
+    /// whatever unit the app shows). Solid and accent bars move in 2 % steps; a segmented bar rounds to its own steps.
     /// </summary>
     public double Fraction
     {
         get
         {
-            var fraction = Kind switch
+            var fraction = _bar?.Kind switch
             {
-                SensorKind.Fan => HighestSeen.Fraction(Reading.Value, FanScale.MaxFor(Reading.Sensor).MaxRpm),
-                SensorKind.Power => HighestSeen.Fraction(Reading.Value, PowerScale.MaxFor(Reading.Sensor)),
+                SectionBars.FansKey when Kind == SensorKind.Fan => HighestSeen.Fraction(Reading.Value, FanScale.MaxFor(Reading.Sensor).MaxRpm),
+                SectionBars.PowerKey => HighestSeen.Fraction(Reading.Value, PowerScale.MaxFor(Reading.Sensor)),
+                SectionBars.MemoryKey => HighestSeen.Fraction(Reading.Value, TotalValue()),
+                SectionBars.HighestKey => HighestSeen.Fraction(Reading.Value, BarPeakScale.MaxFor(Reading.Sensor)),
                 _ => HighestSeen.Fraction(Reading.Value, 100),
             };
             return BarStyle == FanBarStyle.Segments ? fraction : SectionBars.RoundToStep(fraction);
@@ -557,10 +577,16 @@ public sealed class SectionValue : ObservableObject, IDisposable
                     return PowerScale.MaxFor(Reading.Sensor) is { } watts
                         ? $"{Reading.DisplayValue} of {watts:N0} W max (highest seen)"
                         : Reading.DisplayValue;
-
-                default:
-                    return Reading.DisplayValue;
             }
+
+            return _bar?.Kind switch
+            {
+                SectionBars.MemoryKey when TotalValue() is { } total => $"{Reading.DisplayValue} of {UnitFormatter.Format(Kind, (float)total)}",
+                SectionBars.HighestKey when BarPeakScale.MaxFor(Reading.Sensor) is { } max =>
+                    $"{Reading.DisplayValue} of {UnitFormatter.Format(Kind, max)} max (highest seen)",
+                SectionBars.TemperatureKey => $"{Reading.DisplayValue} (the bar runs 0–100 °C)",
+                _ => Reading.DisplayValue,
+            };
         }
     }
 
@@ -568,7 +594,29 @@ public sealed class SectionValue : ObservableObject, IDisposable
 
     private SensorKind Kind => Reading.Sensor.Kind;
 
-    /// <summary>Remembers a new highest RPM or watts (the 100 % of fan and power bars).</summary>
+    /// <summary>The memory's total now (the sum of <see cref="_total"/>), or null while any part is unknown.</summary>
+    private double? TotalValue()
+    {
+        if (_total is null)
+        {
+            return null;
+        }
+
+        double sum = 0;
+        foreach (var sensor in _total)
+        {
+            if (sensor.Value is not { } value)
+            {
+                return null;
+            }
+
+            sum += value;
+        }
+
+        return sum;
+    }
+
+    /// <summary>Remembers a new highest RPM, watts or (for a bar without a fixed top) reading: the 100 % of those bars.</summary>
     private void Observe()
     {
         switch (Kind)
@@ -579,6 +627,11 @@ public sealed class SectionValue : ObservableObject, IDisposable
             case SensorKind.Power:
                 PowerScale.Observe(Reading.Sensor);
                 break;
+        }
+
+        if (_bar?.Kind == SectionBars.HighestKey)
+        {
+            BarPeakScale.Observe(Reading.Sensor);
         }
     }
 
@@ -656,7 +709,7 @@ public sealed class SectionRow : IDisposable
 
     public SectionValue? V3 { get; }
 
-    /// <summary>The reading drawn as one wide bar across the row (a fan, load or power row with bars on); null otherwise.</summary>
+    /// <summary>The reading drawn as one wide bar across the row (a one-value row chosen as a bar); null otherwise.</summary>
     public SectionValue? WideBar { get; }
 
     public bool HasWideBar => WideBar is not null;
@@ -692,7 +745,8 @@ public sealed class SectionTile : IDisposable
         Glyph = plan.Kind.Glyph;
         HardwareName = plan.HardwareName;
         Rows = [.. plan.Rows.Select(r => new SectionRow(r.Label, r.IsHeading,
-            [.. r.Values.Select(s => s is null ? null : new SectionValue(new TileReading(s, SpecFor(s.Kind), store.Display), bars))], r.GapBefore, r.Key))];
+            [.. r.Values.Select(s => s is null ? null : new SectionValue(new TileReading(s, SpecFor(s.Kind), store.Display), bars, BarOf(spec, r, s), r.Total))],
+            r.GapBefore, r.Key))];
         IsEmpty = Rows.Count == 0;
     }
 
@@ -713,6 +767,12 @@ public sealed class SectionTile : IDisposable
             row.Dispose();
         }
     }
+
+    /// <summary>A value's bar: only a row with one value can be one (<see cref="SectionBars.RowBar"/>).</summary>
+    private static SectionRowBar? BarOf(TileSpec spec, SectionRowPlan row, SensorItem value) =>
+        !row.IsHeading && row.Values.Count(v => v is not null) == 1
+            ? SectionBars.RowBar(spec, row.Key, value.Kind, row.Total is not null)
+            : null;
 
     private TileSpec SpecFor(SensorKind kind) =>
         kind is SensorKind.Temperature or SensorKind.Clock or SensorKind.Load or SensorKind.Power or SensorKind.Fan

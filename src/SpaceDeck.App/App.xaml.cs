@@ -132,6 +132,7 @@ public partial class App : Application
         // Alerts and the tray readout watch the store from the first reading on, whichever page is open.
         FanScale.Initialize(settings, _services.GetRequiredService<FanProfileService>());
         PowerScale.Initialize(settings);
+        BarPeakScale.Initialize(settings);
         _services.GetRequiredService<AlertService>();
         _services.GetRequiredService<TrayReadout>();
         _services.GetRequiredService<BackupService>(); // applies restored collector settings once connected

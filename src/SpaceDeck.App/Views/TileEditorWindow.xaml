@@ -13,7 +13,7 @@
       <ColumnDefinition Width="28" />
       <ColumnDefinition Width="*" />
       <ColumnDefinition Width="28" />
-      <ColumnDefinition Width="250" />
+      <ColumnDefinition Width="310" />
     </Grid.ColumnDefinitions>
     <Grid.RowDefinitions>
       <RowDefinition Height="*" />
@@ -172,41 +172,13 @@
           <TextBlock Text="Hardware" Style="{StaticResource Caption}" Margin="0,12,0,4" />
           <ComboBox ItemsSource="{Binding SectionHardwareOptions}" SelectedItem="{Binding SectionHardware}" DisplayMemberPath="Label"
                     AutomationProperties.Name="Section hardware" />
-          <!-- Per kind: shown as a bar, and (for a bar) its number after it. -->
-          <Grid Margin="0,12,0,0">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="Auto" />
-              <ColumnDefinition Width="Auto" />
-              <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <Grid.RowDefinitions>
-              <RowDefinition Height="Auto" />
-              <RowDefinition Height="Auto" />
-              <RowDefinition Height="Auto" />
-              <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-            <TextBlock Grid.Column="1" Text="Bar" Style="{StaticResource Caption}" Margin="0,0,16,4" />
-            <TextBlock Grid.Column="2" Text="Number after it" Style="{StaticResource Caption}" Margin="0,0,0,4" />
-            <TextBlock Grid.Row="1" Text="Fans" VerticalAlignment="Center" Margin="0,2,16,2" />
-            <CheckBox Grid.Row="1" Grid.Column="1" IsChecked="{Binding BarFans}" Margin="0,2,16,2" AutomationProperties.Name="Fans as bars" />
-            <CheckBox Grid.Row="1" Grid.Column="2" IsChecked="{Binding BarFansNumber}" IsEnabled="{Binding BarFans}" Margin="0,2,0,2"
-                      AutomationProperties.Name="Number after fan bars" />
-            <TextBlock Grid.Row="2" Text="Load" VerticalAlignment="Center" Margin="0,2,16,2" />
-            <CheckBox Grid.Row="2" Grid.Column="1" IsChecked="{Binding BarLoad}" Margin="0,2,16,2" AutomationProperties.Name="Load as bars" />
-            <CheckBox Grid.Row="2" Grid.Column="2" IsChecked="{Binding BarLoadNumber}" IsEnabled="{Binding BarLoad}" Margin="0,2,0,2"
-                      AutomationProperties.Name="Number after load bars" />
-            <TextBlock Grid.Row="3" Text="Power" VerticalAlignment="Center" Margin="0,2,16,2" />
-            <CheckBox Grid.Row="3" Grid.Column="1" IsChecked="{Binding BarPower}" Margin="0,2,16,2" AutomationProperties.Name="Power as bars" />
-            <CheckBox Grid.Row="3" Grid.Column="2" IsChecked="{Binding BarPowerNumber}" IsEnabled="{Binding BarPower}" Margin="0,2,0,2"
-                      AutomationProperties.Name="Number after power bars" />
-          </Grid>
-          <TextBlock Text="Bar style" Style="{StaticResource Caption}" Margin="0,10,0,4" />
+          <TextBlock Text="Bar style" Style="{StaticResource Caption}" Margin="0,12,0,4" />
           <ComboBox ItemsSource="{Binding BarStyles}" SelectedItem="{Binding BarStyle}" DisplayMemberPath="Label" AutomationProperties.Name="Bar style" />
           <TextBlock Text="Fan numbers as" Style="{StaticResource Caption}" Margin="0,12,0,4" />
           <ComboBox ItemsSource="{Binding FanNumberChoices}" SelectedItem="{Binding FanNumbers}" DisplayMemberPath="Label"
                     AutomationProperties.Name="Fan numbers as" />
           <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.TextFaint}"
-                     Text="Bars apply to the rows this section has. 100 %: load 100 %; power the highest seen; a fan its maximum from FanControl's calibration, or else the highest speed seen." />
+                     Text="Choose bars per row under Rows. 100 %: load and fan duty 100 %; temperature 100 °C; a fan its maximum from FanControl's calibration, or else the highest speed seen; memory used its total; power, clocks, voltages and the rest the highest seen." />
           <TextBlock Text="Show" Style="{StaticResource Caption}" Margin="0,12,0,4" />
           <ItemsControl ItemsSource="{Binding SectionOptions}" Focusable="False">
             <ItemsControl.ItemTemplate>
@@ -218,6 +190,19 @@
           <TextBlock Text="The tile's height adjusts to its rows when you save." Style="{StaticResource Caption}" Margin="0,6,0,0"
                      TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.TextFaint}" />
           <TextBlock Text="Rows (untick to hide; blank name = automatic)" Style="{StaticResource Caption}" Margin="0,14,0,4" />
+          <!-- Same columns as the rows below: show, automatic name, new name, Bar, Number (after the bar). -->
+          <Grid Margin="0,0,0,2">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="104" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="32" />
+              <ColumnDefinition Width="50" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="3" Text="Bar" Style="{StaticResource Caption}" HorizontalAlignment="Center" />
+            <TextBlock Grid.Column="4" Text="Number" Style="{StaticResource Caption}" HorizontalAlignment="Center"
+                       ToolTip="The number after the bar" />
+          </Grid>
           <ItemsControl ItemsSource="{Binding RowNames}" Focusable="False">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
@@ -226,6 +211,8 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="104" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="32" />
+                    <ColumnDefinition Width="50" />
                   </Grid.ColumnDefinitions>
                   <CheckBox IsChecked="{Binding IsShown}" VerticalAlignment="Center" Margin="0,0,4,0" MinWidth="0"
                             AutomationProperties.Name="{Binding Automatic, StringFormat='Show {0}'}" />
@@ -233,6 +220,12 @@
                              Foreground="{DynamicResource Skin.TextMuted}" ToolTip="{Binding Automatic}" />
                   <TextBox Grid.Column="2" Text="{Binding Custom, UpdateSourceTrigger=PropertyChanged}" Padding="6,3"
                            AutomationProperties.Name="{Binding Automatic, StringFormat='New name for {0}'}" />
+                  <CheckBox Grid.Column="3" IsChecked="{Binding IsBar}" IsEnabled="{Binding CanBeBar}" HorizontalAlignment="Center"
+                            VerticalAlignment="Center" MinWidth="0" ToolTip="{Binding BarHint}" ToolTipService.ShowOnDisabled="True"
+                            AutomationProperties.Name="{Binding Automatic, StringFormat='{}{0} as a bar'}" />
+                  <CheckBox Grid.Column="4" IsChecked="{Binding ShowNumber}" IsEnabled="{Binding IsBar}" HorizontalAlignment="Center"
+                            VerticalAlignment="Center" MinWidth="0"
+                            AutomationProperties.Name="{Binding Automatic, StringFormat='Number after the {0} bar'}" />
                 </Grid>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
