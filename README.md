@@ -124,7 +124,24 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Installer.ps
 ```
 
 GitHub Actions builds, tests and packages every push. Raising `<Version>` in `Directory.Build.props` and pushing to
-`main` publishes that version as a release (tag, MSI and `SHA256SUMS.txt`).
+`main` publishes that version as a release (tag, MSI, FanControl plugin zip and `SHA256SUMS.txt`); the other ways to
+release are listed at the top of `.github/workflows/build.yml`. The build fails if any NuGet package, direct or
+transitive, has a known high or critical vulnerability (lower ones show as a warning).
+
+**Releasing.** The FanControl plugin in a release is built from one exact commit of the fork
+[SpaceisbigSoft/SpaceDeck.FanControl.LianLi](https://github.com/SpaceisbigSoft/SpaceDeck.FanControl.LianLi), pinned
+in `scripts/FanControlPlugin.commit`, never from whatever its `spacedeck` branch points at. To ship a newer plugin:
+
+1. Get the full SHA of the fork's commit, e.g. the branch head:
+   `git ls-remote https://github.com/SpaceisbigSoft/SpaceDeck.FanControl.LianLi refs/heads/spacedeck`
+2. Review what changed since the pinned commit (`compare/<old>...<new>` on the fork), then put the new 40-character
+   SHA in `scripts/FanControlPlugin.commit` and merge it with a pull request (its CI run builds the plugin from it).
+3. Optionally build it on a PC first: `.\scripts\Build-FanControlPlugin.ps1 -OutDir artifacts\plugin-test`
+   (`-Commit <sha>` builds another commit without changing the file).
+
+The build and plugin jobs have a read-only token; only the `publish` job, which builds nothing and checks the MSI
+against the build job's checksum, creates the tag and release. Report security problems as described in
+[SECURITY.md](SECURITY.md).
 
 <details>
 <summary>Repository layout</summary>

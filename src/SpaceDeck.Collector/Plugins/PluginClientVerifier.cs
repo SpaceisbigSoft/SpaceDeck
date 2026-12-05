@@ -1,5 +1,5 @@
 using System.IO.Pipes;
-using System.Runtime.InteropServices;
+using SpaceDeck.Collector.Pipe;
 using SpaceDeck.Integrations.FanControl;
 
 namespace SpaceDeck.Collector.Plugins;
@@ -10,13 +10,17 @@ public interface IPluginClientVerifier
     /// <summary>Null if the client is accepted; otherwise why not, for the log (identical reasons are logged once).</summary>
     /// <param name="processId">The client's process id (<c>GetNamedPipeClientProcessId</c>).</param>
     /// <param name="imagePath">Its full image path, or null if the process couldn't be opened.</param>
-    string? Check(int processId, string? imagePath);
+    /// <param name="token">The client's token (<see cref="PipeClientIdentity"/>), or null if it couldn't be read.</param>
+    string? Check(int processId, string? imagePath, PipeClientToken? token);
 }
 
 /// <summary>
 /// Production rule: the client must be FanControl.exe or FanControl.Service.exe, in a folder that passes FanControl
 /// auto-detection's "no untrusted writer" rule (<see cref="FanControlLocator.UntrustedReason"/>). Anything another
 /// account could have put there might be a look-alike feeding forged readings (which drive alerts and automation).
+/// The image alone doesn't prove the process is what it says (another program of the user could start the real
+/// FanControl.exe unelevated and get into it), so the client's token must also be SYSTEM (FanControl's service) or an
+/// elevated administrator (FanControl's app requires elevation): <see cref="PipeClientRules.FanControlRefusal"/>.
 /// </summary>
 public sealed class FanControlClientVerifier : IPluginClientVerifier
 {
@@ -24,7 +28,7 @@ public sealed class FanControlClientVerifier : IPluginClientVerifier
 
     public const string ServiceExeName = "FanControl.Service.exe";
 
-    public string? Check(int processId, string? imagePath)
+    public string? Check(int processId, string? imagePath, PipeClientToken? token)
     {
         // Reasons leave the process id out: they are logged once each, and every reconnect has a new id.
         if (string.IsNullOrEmpty(imagePath))
@@ -35,6 +39,11 @@ public sealed class FanControlClientVerifier : IPluginClientVerifier
         if (!IsFanControlImage(imagePath))
         {
             return $"{imagePath} isn't FanControl";
+        }
+
+        if (PipeClientRules.FanControlRefusal(token) is { } notElevated)
+        {
+            return $"{imagePath}: {notElevated}";
         }
 
         return FanControlLocator.UntrustedReason(imagePath);
@@ -57,22 +66,21 @@ public sealed class FanControlClientVerifier : IPluginClientVerifier
 }
 
 /// <summary>
-/// The client check of the collector's FanControl pipes (plugin pipe and screen pipe): which process connected, then
-/// <see cref="IPluginClientVerifier"/> on its image. Run before a byte is read from or written to the client.
+/// The client check of the collector's FanControl pipes (plugin pipe and screen pipe): which process connected and
+/// its token, then <see cref="IPluginClientVerifier"/> on its image and token. Run before a byte is read from or written
+/// to the client.
 /// </summary>
 internal static class PluginPipeClient
 {
     /// <summary>Null if the client process is accepted; otherwise why not.</summary>
     public static string? Check(NamedPipeServerStream pipe, IPluginClientVerifier verifier, out int processId)
     {
-        processId = 0;
-        if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out var pid))
+        if (!PipeClientIdentity.TryGetProcessId(pipe, out processId))
         {
             return "couldn't tell which process connected";
         }
 
-        processId = (int)pid;
-        return verifier.Check(processId, FanControlLocator.TryGetImagePath(processId));
+        return verifier.Check(processId, FanControlLocator.TryGetImagePath(processId), PipeClientIdentity.Read(pipe));
     }
 
     /// <summary>
@@ -82,12 +90,8 @@ internal static class PluginPipeClient
     public static string? ProgramNameOf(NamedPipeServerStream pipe)
     {
         ArgumentNullException.ThrowIfNull(pipe);
-        return GetNamedPipeClientProcessId(pipe.SafePipeHandle, out var pid) && FanControlLocator.TryGetImagePath((int)pid) is { } path
+        return PipeClientIdentity.TryGetProcessId(pipe, out var pid) && FanControlLocator.TryGetImagePath(pid) is { } path
             ? Path.GetFileNameWithoutExtension(path)
             : null;
     }
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetNamedPipeClientProcessId(SafeHandle pipe, out uint clientProcessId);
 }

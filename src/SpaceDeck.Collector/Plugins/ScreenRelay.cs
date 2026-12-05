@@ -106,6 +106,13 @@ public sealed partial class ScreenRelay
         }
     }
 
+    /// <summary>
+    /// A frame from an app client that may not drive cooler screens (<c>ClientAccess</c>: not the user at the
+    /// console, not an administrator): dropped and counted; logged once. It never reaches the gate, so it can't hold a
+    /// screen either.
+    /// </summary>
+    public void RefuseNotAllowed() => Refuse("a frame from a program that may not drive cooler screens (not the user at this PC's screen, not run as administrator)");
+
     /// <summary>App client <paramref name="senderId"/> disconnected: the screens it sent to are free for the next sender.</summary>
     public void ReleaseSender(long senderId) => _gate.Forget(senderId);
 

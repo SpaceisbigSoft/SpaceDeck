@@ -12,7 +12,8 @@ namespace SpaceDeck.App.Services;
 
 /// <summary>
 /// Backup and restore of everything you set up: dashboards, alert rules, sensor renames/scales, calculated sensors,
-/// automation and app settings (one .zip), plus the collector's settings when they can be read.
+/// automation and app settings (one .zip), the pictures, GIFs and videos they show (SpaceDeck's copies in
+/// <c>screens\</c>), plus the collector's settings when they can be read.
 /// </summary>
 /// <remarks>
 /// <para>Secrets stay on this PC: paired network-dashboard devices, the pairing PIN and the ntfy access token are
@@ -20,8 +21,11 @@ namespace SpaceDeck.App.Services;
 /// restored ntfy server is still this PC's server). Settings that decide what SpaceDeck runs or links to
 /// (FanControl's location, the update feed) are this PC's too: a restore keeps the current values, so a backup from
 /// someone else can't point FanControl's location at another program.</para>
-/// <para>A backup is untrusted input: only known JSON file names (no folders but <c>dashboards/</c>), at most
-/// <see cref="MaxEntries"/> files, and sizes checked while decompressing, not just from the zip's own headers.</para>
+/// <para>A backup is untrusted input: only known JSON file names (no folders but <c>dashboards/</c>) and media copies
+/// named by their content's hash (<c>screens/</c>, the hash checked), at most <see cref="MaxEntries"/> files, and sizes
+/// checked while decompressing, not just from the zip's own headers.</para>
+/// <para>Media copies are kept by content, so a restore only adds the ones missing here, and points the restored
+/// settings and dashboards at this PC's copies (the backup's paths name its own user's folder).</para>
 /// <para>Restoring replaces files the running app holds in memory, so it's done at the next start: the backup is
 /// staged as <c>restore-pending.zip</c>, the app restarts, and the new instance waits for the old one to exit before
 /// applying it. The previous files are kept in <c>before-restore\&lt;time&gt;</c>.</para>
@@ -41,6 +45,15 @@ public sealed partial class BackupService
     private const long MaxTotalBytes = 100L * 1024 * 1024;
     private const int MaxEntries = 2000;
 
+    /// <summary>The media library's folder (<c>MediaLibrary.Folder</c>), in the profile and in the backup.</summary>
+    private const string MediaFolder = "screens";
+
+    /// <summary>A picture, GIF or video larger than this isn't backed up (a long video: choose it again after a restore).</summary>
+    private const long MaxMediaBytes = 64L * 1024 * 1024;
+
+    /// <summary>All pictures, GIFs and videos of a backup together (smaller ones first when there are more).</summary>
+    private const long MaxMediaTotalBytes = 256L * 1024 * 1024;
+
     /// <summary>Top-level settings.json keys a restore never takes from the backup (see the remarks).</summary>
     private static readonly string[] MachineLocalKeys = ["FanControlExePath", "UpdateFeedUrl"];
 
@@ -48,20 +61,33 @@ public sealed partial class BackupService
 
     private readonly CollectorClient _client;
 
+    /// <summary>1 from a Hello of a collector with settings (v2+) until the first collector status after it.</summary>
+    private int _awaitingStatus;
+
     public BackupService(CollectorClient client)
     {
         ArgumentNullException.ThrowIfNull(client);
         _client = client;
 
-        // After a restore, hand the backed-up collector settings to the collector once it's reachable.
+        // After a restore, hand the backed-up collector settings to the collector once it's reachable. Its first
+        // status after Hello says whether it takes changes from this app at all (ChangesRefused).
         client.HelloReceived += hello =>
+            Volatile.Write(ref _awaitingStatus, hello.ProtocolVersion >= ProtocolInfo.SettingsVersion ? 1 : 0);
+        client.CollectorStatusReceived += status =>
         {
-            if (hello.ProtocolVersion >= ProtocolInfo.SettingsVersion)
+            if (Interlocked.Exchange(ref _awaitingStatus, 0) == 1)
             {
-                _ = ApplyCollectorRestoreAsync();
+                _ = ApplyCollectorRestoreAsync(status.ChangesRefused);
             }
         };
     }
+
+    /// <summary>
+    /// The backup's collector settings weren't restored because the collector takes no changes from this app (another
+    /// Windows session, not elevated): the text for the user. Raised once, on the connection's thread; the pending
+    /// settings are dropped.
+    /// </summary>
+    public event Action<string>? CollectorRestoreRefused;
 
     /// <summary>Top-level files that make up "your setup" (logs, recordings and replay profiles are not included).</summary>
     [GeneratedRegex(@"^[A-Za-z0-9 ._-]{1,100}\.json$")]
@@ -96,6 +122,7 @@ public sealed partial class BackupService
                     machine = Environment.MachineName,
                 }, Indented));
 
+                var texts = new List<string>();
                 foreach (var file in SetupFiles(dir))
                 {
                     var name = Path.GetRelativePath(dir, file).Replace('\\', '/');
@@ -106,6 +133,14 @@ public sealed partial class BackupService
                     }
 
                     Write(zip, name, text);
+                    texts.Add(text);
+                    count++;
+                }
+
+                foreach (var file in MediaToBackUp(dir, texts))
+                {
+                    // Already compressed (PNG, JPEG, GIF, video): stored as they are.
+                    zip.CreateEntryFromFile(file, MediaFolder + "/" + Path.GetFileName(file), CompressionLevel.NoCompression);
                     count++;
                 }
 
@@ -162,6 +197,7 @@ public sealed partial class BackupService
             }
 
             long total = 0;
+            long mediaTotal = 0;
             var files = 0;
             var hasSettings = false;
             foreach (var entry in zip.Entries)
@@ -174,6 +210,19 @@ public sealed partial class BackupService
                 if (!IsAllowed(entry.FullName))
                 {
                     throw new InvalidDataException($"The backup contains an unexpected file ({entry.FullName}); it won't be restored.");
+                }
+
+                if (IsMediaEntry(entry.FullName))
+                {
+                    // ReadMedia stops at MaxMediaBytes and checks the content against its name.
+                    mediaTotal += ReadMedia(entry).Length;
+                    if (mediaTotal > MaxMediaTotalBytes)
+                    {
+                        throw new InvalidDataException("The backup is unexpectedly large; it won't be restored.");
+                    }
+
+                    files++;
+                    continue;
                 }
 
                 // ReadEntry also stops at MaxEntryBytes, whatever the entry's header claims.
@@ -257,10 +306,30 @@ public sealed partial class BackupService
                 moved.Add((file, target));
             }
 
+            var mediaFolder = Path.Combine(dir, MediaFolder);
             using (var zip = ZipFile.OpenRead(pending))
             {
-                foreach (var entry in zip.Entries.Where(e => !e.FullName.EndsWith('/') && e.FullName != ManifestEntry))
+                // Pictures first, so the settings and dashboards can be pointed at them.
+                foreach (var entry in zip.Entries.Where(e => !e.FullName.EndsWith('/') && e.FullName != ManifestEntry)
+                             .OrderBy(e => IsMediaEntry(e.FullName) ? 0 : 1))
                 {
+                    if (IsMediaEntry(entry.FullName))
+                    {
+                        var media = Path.Combine(mediaFolder, entry.Name);
+                        if (!File.Exists(media)) // the same name holds the same content: nothing to do
+                        {
+                            var content = ReadMedia(entry);
+                            Directory.CreateDirectory(mediaFolder);
+                            var temp = media + ".tmp";
+                            written.Add(temp);
+                            written.Add(media);
+                            File.WriteAllBytes(temp, content);
+                            File.Move(temp, media, overwrite: true);
+                        }
+
+                        continue;
+                    }
+
                     var text = ReadEntry(entry);
                     if (entry.FullName == CollectorEntry)
                     {
@@ -275,6 +344,7 @@ public sealed partial class BackupService
                         text = WithSecretsFrom(text, currentSettings);
                     }
 
+                    text = WithLocalMediaPaths(text, mediaFolder);
                     var target = Path.Combine(dir, entry.FullName.Replace('/', Path.DirectorySeparatorChar));
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                     written.Add(target);
@@ -344,8 +414,11 @@ public sealed partial class BackupService
         }
     }
 
-    /// <summary>Sends restored collector settings (poll interval, sensor groups) and saves them on the collector side.</summary>
-    private async Task ApplyCollectorRestoreAsync()
+    /// <summary>
+    /// Sends restored collector settings (poll interval, sensor groups) and saves them on the collector side; or, when
+    /// the collector takes no changes from this app (<paramref name="refused"/>), tells the user and drops them.
+    /// </summary>
+    private async Task ApplyCollectorRestoreAsync(string? refused)
     {
         var path = Path.Combine(AppSettings.Directory, CollectorRestoreFile);
         if (!File.Exists(path))
@@ -367,6 +440,14 @@ public sealed partial class BackupService
                 Persist: true);
             if (request.PollIntervalMs is not null || request.StorageEnabled is not null || request.NetworkEnabled is not null || request.ControllersEnabled is not null)
             {
+                if (refused is not null)
+                {
+                    File.Delete(path);
+                    CollectorRestoreRefused?.Invoke(
+                        $"Your setup was restored, but not the collector settings in the backup (poll interval, sensor groups): {refused} To apply them, restore the backup again while signed in at this PC, or with SpaceDeck run as administrator.");
+                    return;
+                }
+
                 await _client.SetConfigAsync(request).ConfigureAwait(false);
             }
 
@@ -440,8 +521,113 @@ public sealed partial class BackupService
         {
             [var name] => IsSafeJsonName(name) && !name.Equals(CollectorRestoreFile, StringComparison.OrdinalIgnoreCase),
             ["dashboards", var name] => IsSafeJsonName(name),
+            [MediaFolder, var name] => SpaceDeck.Core.Screens.MediaFiles.IsStoredName(name),
             _ => false,
         };
+    }
+
+    /// <summary>A picture, GIF or video (an entry <see cref="IsAllowed"/> let through).</summary>
+    private static bool IsMediaEntry(string entry) => entry.StartsWith(MediaFolder + "/", StringComparison.Ordinal);
+
+    /// <summary>
+    /// The copies in <c>screens\</c> the setup uses (named in <paramref name="setupTexts"/>: settings or a dashboard),
+    /// smallest first while they fit in <see cref="MaxMediaTotalBytes"/>. One over <see cref="MaxMediaBytes"/> stays out.
+    /// </summary>
+    private static List<string> MediaToBackUp(string dir, List<string> setupTexts)
+    {
+        var chosen = new List<string>();
+        var folder = Path.Combine(dir, MediaFolder);
+        if (!Directory.Exists(folder))
+        {
+            return chosen;
+        }
+
+        long total = 0;
+        var used = new DirectoryInfo(folder).EnumerateFiles()
+            .Where(f => SpaceDeck.Core.Screens.MediaFiles.IsStoredName(f.Name) && f.Length <= MaxMediaBytes
+                        && setupTexts.Exists(t => t.Contains(f.Name, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(f => f.Length)
+            .ThenBy(f => f.Name, StringComparer.Ordinal);
+        foreach (var file in used)
+        {
+            if (total + file.Length > MaxMediaTotalBytes)
+            {
+                break;
+            }
+
+            total += file.Length;
+            chosen.Add(file.FullName);
+        }
+
+        return chosen;
+    }
+
+    /// <summary>
+    /// Restored settings or a dashboard with every path to a media copy (any user's <c>…\screens\&lt;hash&gt;.gif</c>)
+    /// pointed at this profile's copy in <paramref name="mediaFolder"/>, when that copy is there. Unchanged otherwise.
+    /// </summary>
+    internal static string WithLocalMediaPaths(string json, string mediaFolder)
+    {
+        if (!json.Contains(MediaFolder, StringComparison.OrdinalIgnoreCase))
+        {
+            return json; // names no media copy: kept exactly as it was
+        }
+
+        JsonNode? root;
+        try
+        {
+            root = JsonNode.Parse(json);
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
+        {
+            return json; // valid JSON (checked), just not one JsonNode takes, e.g. a duplicate key: restored as it is
+        }
+
+        return root is not null && Relink(root) ? root.ToJsonString(Indented) : json;
+
+        bool Relink(JsonNode node)
+        {
+            var changed = false;
+            if (node is JsonObject obj)
+            {
+                foreach (var (key, value) in obj.ToList())
+                {
+                    if (Local(value) is { } local)
+                    {
+                        obj[key] = local;
+                        changed = true;
+                    }
+                    else if (value is not null)
+                    {
+                        changed |= Relink(value);
+                    }
+                }
+            }
+            else if (node is JsonArray array)
+            {
+                for (var i = 0; i < array.Count; i++)
+                {
+                    if (Local(array[i]) is { } local)
+                    {
+                        array[i] = local;
+                        changed = true;
+                    }
+                    else if (array[i] is { } item)
+                    {
+                        changed |= Relink(item);
+                    }
+                }
+            }
+
+            return changed;
+        }
+
+        string? Local(JsonNode? node) =>
+            node is JsonValue value && value.TryGetValue<string>(out var path)
+            && SpaceDeck.Core.Screens.MediaFiles.StoredCopyIn(path, mediaFolder) is { } local
+            && !string.Equals(local, path, StringComparison.OrdinalIgnoreCase) && File.Exists(local)
+                ? local
+                : null;
     }
 
     private static string? ReadCollectorConfig()
@@ -601,6 +787,36 @@ public sealed partial class BackupService
         }
 
         return text.ToString();
+    }
+
+    /// <summary>
+    /// Reads a picture, GIF or video, stopping past <see cref="MaxMediaBytes"/>, and checks its content matches its name
+    /// (the content's hash): a damaged or swapped file is refused.
+    /// </summary>
+    private static byte[] ReadMedia(ZipArchiveEntry entry)
+    {
+        if (entry.Length > MaxMediaBytes)
+        {
+            throw new InvalidDataException("A file in the backup is unexpectedly large.");
+        }
+
+        using var source = entry.Open();
+        using var bytes = new MemoryStream();
+        var buffer = new byte[81920];
+        int read;
+        while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            bytes.Write(buffer, 0, read);
+            if (bytes.Length > MaxMediaBytes)
+            {
+                throw new InvalidDataException("A file in the backup is unexpectedly large.");
+            }
+        }
+
+        var content = bytes.ToArray();
+        return SpaceDeck.Core.Screens.MediaFiles.IsStoredNameOf(entry.Name, content)
+            ? content
+            : throw new InvalidDataException($"A picture in the backup ({entry.FullName}) is damaged; it won't be restored.");
     }
 }
 

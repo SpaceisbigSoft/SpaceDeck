@@ -1,6 +1,7 @@
 using System.IO.Pipes;
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
+using SpaceDeck.Collector.Pipe;
 using SpaceDeck.Collector.Plugins;
 using SpaceDeck.Core.Model;
 
@@ -53,6 +54,12 @@ public sealed class PluginPipeEndToEndTests : IAsyncLifetime
         }
 
         Assert.Equal(Environment.ProcessId, _verifier.LastProcessId);
+        using (var me = System.Security.Principal.WindowsIdentity.GetCurrent())
+        {
+            // The verifier is handed the client's own token (impersonated, or its process's).
+            Assert.Equal(me.User?.Value, _verifier.LastToken?.UserSid);
+        }
+
         Assert.Equal(SourceStatus.Ok, _bridge.Status);
         Assert.Equal(new[] { "lianli:/LianLi/0/coolant/temp", "lianli:/LianLi/0/ch1/fan" }, _bridge.Catalog.Sensors.Select(s => s.Id).ToArray());
         Assert.Equal(HardwareKind.Cooler, Assert.Single(_bridge.Catalog.Hardware).Kind);
@@ -184,8 +191,12 @@ public sealed class PluginPipeEndToEndTests : IAsyncLifetime
 
         public int LastProcessId => Volatile.Read(ref _lastProcessId);
 
-        public string? Check(int processId, string? imagePath)
+        /// <summary>The token the server read for the last client (null: none read, or no client yet).</summary>
+        public PipeClientToken? LastToken { get; private set; }
+
+        public string? Check(int processId, string? imagePath, PipeClientToken? token)
         {
+            LastToken = token;
             Volatile.Write(ref _lastProcessId, processId);
             return Accept && processId == Environment.ProcessId ? null : "test verifier rejects this client";
         }

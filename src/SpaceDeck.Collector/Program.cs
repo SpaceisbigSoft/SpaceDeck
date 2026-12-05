@@ -14,6 +14,10 @@ using SpaceDeck.Sources.Lhm.SystemChecks;
 // Demo/replay mode (no admin, no hardware access; the app starts this itself for Diagnostics → Open replay):
 //   SpaceDeck.Collector.exe --replay recording.sdrec --pipe SpaceDeck-replay [--parent-pid 1234]
 
+// First, before anything can load LHM: vendor DLLs are looked for in the program folder and System32 only, never on PATH
+// (a user-writable PATH folder would otherwise run its DLL as LocalSystem). Logged once the logger exists.
+var dllSearchProblem = DllSearch.RestrictToProgramAndSystemFolders();
+
 var builder = Host.CreateApplicationBuilder(args);
 var switchMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
 {
@@ -171,6 +175,11 @@ if (dataDirectoryUsable)
 
 using var host = builder.Build();
 var startupLogger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("SpaceDeck.Collector.Startup");
+if (dllSearchProblem is not null)
+{
+    DllSearchLog.LogNotRestricted(startupLogger, dllSearchProblem);
+}
+
 if (dataDirectoryProblem is not null)
 {
     DataDirectorySecurity.LogUnsafe(startupLogger, CollectorConfigFile.DataDirectory, dataDirectoryProblem);

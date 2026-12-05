@@ -44,8 +44,10 @@ Settings can list "Cooler screens".
 A new app-pipe request `ScreenFrame { HardwareId, Jpeg }` (protocol version bump, `docs/PROTOCOL.md`):
 
 - `HardwareId`: a hardware id the collector has from the plugin with a `screen` (e.g. `lianli:/LianLi/0`).
-- `Jpeg`: 1 byte – 256 KiB, starts `FF D8`, ends `FF D9`, the screen's size (the collector checks the markers and
-  the size field only; it does not decode).
+- `Jpeg`: 1 byte – 256 KiB, starts `FF D8`, ends `FF D9`, and up to its first scan is what the cooler decodes: exactly
+  one frame header, baseline (SOF0) or progressive (SOF2), with 1 or 3 components and the screen's size, then a scan
+  (SOS). Lossless, hierarchical, extended and arithmetic-coded JPEGs are refused. The collector checks the markers and
+  these segment headers only; it does not decode.
 - **Frame size the app aims for** (`ScreenFrameBudget`, app side only; the collector still allows 256 KiB): moving
   pictures (GIF, video, slideshow, a dashboard with a GIF) share 72 KiB × 30 = 2,160 KiB a second, i.e. 72 KiB per
   frame at 30 a second, 90 KiB at 24, the full 256 KiB at 8 or fewer. The GA II LCD flashed with 128 KB frames at 30 a
@@ -75,20 +77,26 @@ A new app-pipe request `ScreenFrame { HardwareId, Jpeg }` (protocol version bump
   app) holds the screen.
 - The collector keeps only the newest frame per screen and forwards each frame once. It never forwards a frame older
   than 5 s (so a frame that waited for the plugin to reconnect is dropped, not shown late).
-- Who may send: the same clients that may use the app pipe today (Authenticated Users). A frame can only change the
-  picture; see "Admin-only collector settings" in the plan for tightening later.
+- Who may send: only an app-pipe client that may change machine-wide state (`docs/PROTOCOL.md`, Permissions): SYSTEM, an
+  elevated administrator, the collector's own account, or the user signed in at the PC's screen (active console
+  session). Decided once when the client connects. Frames from anyone else (another signed-in user, a Remote Desktop
+  session) are dropped and counted as dropped, never reach the "one sender per screen" rule, so they can't hold a
+  screen either; the app knows up front (`ChangesRefused` in its collector status) and shows the reason for a screen
+  that is on instead of sending, and `spacedeck-cli screen-test` prints it and stops.
 
 ## 3. Collector → plugin: `\\.\pipe\SpaceDeck.Screen`
 
 ### Transport
 
 - Hosted by the collector (the `SpaceDeckCollector` service). ACL and instance rules as `SpaceDeck.Plugins`
-  (Authenticated Users read/write, `FirstPipeInstance`, at most 2 instances).
+  (SYSTEM, Administrators and the collector's own account only; `FirstPipeInstance` whenever the collector holds no
+  instance; at most 2 instances; a failed or closed instance is replaced without leaving the name free).
 - The plugin connects from its own background thread (as `SpaceDeckPublisher` does: 250 ms connect timeout, backoff
   1 → 30 s while the collector is away), **read-only** at the identification impersonation level, and checks that
   the server is the `SpaceDeckCollector` service process before reading anything.
 - The collector checks the client exactly as on the plugin pipe (`FanControl.exe` / `FanControl.Service.exe` in a
-  folder no untrusted account can write to); anything else is disconnected and logged once.
+  folder no untrusted account can write to, running as SYSTEM or elevated); anything else is disconnected and logged
+  once.
 - One client at a time: a new connection replaces the old one (the newest is the live FanControl).
 
 ### Framing (binary, collector → plugin only)

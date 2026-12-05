@@ -13,14 +13,29 @@ public class ScreenTests
 
     private static readonly ScreenInfo Screen480 = new(480, 480);
 
-    /// <summary>SOI, an APP0, a baseline frame header for 480×480 (one component), EOI.</summary>
+    /// <summary>SOI, an APP0, a baseline frame header for 480×480 (one component), a scan header and a scan byte, EOI.</summary>
     private static readonly byte[] MinimalJpeg480 =
     [
         0xFF, 0xD8,
         0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00,
         0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x01, 0xE0, 0x01, 0xE0, 0x01, 0x01, 0x11, 0x00,
+        0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00, 0x42,
         0xFF, 0xD9,
     ];
+
+    /// <summary>SOI, a frame header of the given type for 480×480 with <paramref name="components"/> components, a scan, EOI.</summary>
+    private static byte[] Jpeg480(byte sof, int components = 1)
+    {
+        var length = 8 + (3 * components);
+        var jpeg = new List<byte> { 0xFF, 0xD8, 0xFF, sof, 0x00, (byte)length, 0x08, 0x01, 0xE0, 0x01, 0xE0, (byte)components };
+        for (var c = 1; c <= components; c++)
+        {
+            jpeg.AddRange([(byte)c, 0x11, 0x00]);
+        }
+
+        jpeg.AddRange([0xFF, 0xDA, 0x00, 0x02, 0x42, 0xFF, 0xD9]);
+        return [.. jpeg];
+    }
 
     private static PluginHardware? CatalogHardware(string hardwareJson)
     {
@@ -111,7 +126,9 @@ public class ScreenTests
         byte[] progressive =
         [
             0xFF, 0xD8, 0xFF, 0xFF, 0xE1, 0x00, 0x05, 1, 2, 3, 0xFF, 0xD0,
-            0xFF, 0xC2, 0x00, 0x0B, 0x08, 0x01, 0x40, 0x00, 0xF0, 0x01, 0x01, 0x11, 0x00, 0xFF, 0xD9,
+            0xFF, 0xC2, 0x00, 0x0B, 0x08, 0x01, 0x40, 0x00, 0xF0, 0x01, 0x01, 0x11, 0x00,
+            0xFF, 0xC4, 0x00, 0x02, // a (here empty) table between the frame header and the scan
+            0xFF, 0xDA, 0x00, 0x02, 0x42, 0xFF, 0xD9,
         ];
         Assert.True(ScreenFrameRules.TryReadSize(progressive, out var width, out var height));
         Assert.Equal(240, width);
@@ -125,9 +142,51 @@ public class ScreenTests
     [InlineData(new byte[] { 0xFF, 0xD8, 0x12, 0x34, 0xFF, 0xD9 })] // not a marker
     [InlineData(new byte[] { 0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x05, 0x08, 0x01, 0xE0, 0xFF, 0xD9 })] // frame header too short
     [InlineData(new byte[] { 0xFF, 0xD8, 0xFF, 0xC4, 0x00, 0x02, 0xFF })] // ends in fill bytes
+    [InlineData(new byte[] { 0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x01, 0xE0, 0x01, 0xE0, 0x01, 0x01, 0x11, 0x00, 0xFF, 0xD9 })] // no scan
+    [InlineData(new byte[] { 0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0C, 0x08, 0x01, 0xE0, 0x01, 0xE0, 0x01, 0x01, 0x11, 0x00, 0x00, 0xFF, 0xDA, 0x00, 0x02, 0xFF, 0xD9 })] // length doesn't fit the components
     public void TryReadSize_RejectsMalformedSegments(byte[] jpeg)
     {
         Assert.False(ScreenFrameRules.TryReadSize(jpeg, out _, out _));
+    }
+
+    [Theory]
+    [InlineData(0xC0, 1)]
+    [InlineData(0xC0, 3)]
+    [InlineData(0xC2, 3)]
+    public void TryReadSize_AcceptsBaselineAndProgressive_GreyOrColour(byte sof, int components)
+    {
+        Assert.True(ScreenFrameRules.TryReadSize(Jpeg480(sof, components), out var width, out var height));
+        Assert.Equal((480, 480), (width, height));
+        Assert.Null(ScreenFrameRules.Validate(Jpeg480(sof, components), Screen480));
+    }
+
+    [Theory]
+    [InlineData(0xC1, 3)] // extended sequential
+    [InlineData(0xC3, 1)] // lossless
+    [InlineData(0xC5, 3)] // hierarchical
+    [InlineData(0xC6, 3)]
+    [InlineData(0xC7, 3)]
+    [InlineData(0xC9, 3)] // arithmetic coding
+    [InlineData(0xCA, 3)]
+    [InlineData(0xCB, 3)]
+    [InlineData(0xCD, 3)]
+    [InlineData(0xCE, 3)]
+    [InlineData(0xCF, 3)]
+    [InlineData(0xC0, 2)] // neither grey nor colour
+    [InlineData(0xC0, 4)] // CMYK
+    public void TryReadSize_RefusesFrameTypesTheCoolerDoesntDecode(byte sof, int components)
+    {
+        Assert.False(ScreenFrameRules.TryReadSize(Jpeg480(sof, components), out _, out _));
+        Assert.NotNull(ScreenFrameRules.Validate(Jpeg480(sof, components), Screen480));
+    }
+
+    [Fact]
+    public void TryReadSize_RefusesASecondFrameHeader()
+    {
+        var single = Jpeg480(0xC0);
+        var header = single[2..15]; // FF C0, length 11, P, Y, X, Nf = 1, one component
+        byte[] twice = [0xFF, 0xD8, .. header, .. header, .. single[15..]];
+        Assert.False(ScreenFrameRules.TryReadSize(twice, out _, out _));
     }
 
     // ---- Rate limit: token buckets ------------------------------------------------------------------------------------

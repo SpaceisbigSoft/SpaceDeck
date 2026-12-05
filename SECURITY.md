@@ -1,0 +1,27 @@
+# Security policy
+
+## Reporting a vulnerability
+
+Please report security problems privately: on this repository's **Security** tab, choose
+**Report a vulnerability** (GitHub Security Advisories). Don't open a public issue for them.
+
+Say what is affected, how to reproduce it and what an attacker could do with it. You'll get an answer as soon as
+possible; fixes ship in a new release, and the advisory is published once the release is out.
+
+## Supported versions
+
+Only the latest release gets security fixes. Update first (About → Updates) and check the problem is still there.
+
+## Scope
+
+- The collector service (`SpaceDeckCollector`). It runs as **LocalSystem** and serves named pipes to local users and
+  FanControl plugins, so anything that lets another user or process misuse it matters most.
+- `spacedeck-cli`
+- The SpaceDeck app, including its network dashboard
+- The installer (MSI) and the update check / download
+- SpaceDeck's FanControl plugin, the fork
+  [SpaceisbigSoft/SpaceDeck.FanControl.LianLi](https://github.com/SpaceisbigSoft/SpaceDeck.FanControl.LianLi)
+  (branch `spacedeck`)
+
+Problems in LibreHardwareMonitor, PawnIO, FanControl or the upstream Lian Li plugin belong to those projects; if one
+affects SpaceDeck, a report here is still welcome.

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO.Pipes;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -21,6 +22,13 @@ using SpaceDeck.Sources.Lhm.SystemChecks;
 //   spacedeck-cli diff <before.json> <after.json>   (compare hardware reports, e.g. across an LHM update)
 //   spacedeck-cli lianli-listen [--seconds 30] [--out file] [--query]   (Lian Li cooler test; doesn't need admin)
 //   spacedeck-cli screen-test --hardware lianli:/LianLi/0 [--seconds 30] [--fps 1] [--quality 85] [--pipe name] [--no-verify]   (cooler screen test)
+
+// First, before anything can load LHM: vendor DLLs come from the program folder and System32 only, never from PATH or
+// the folder the (elevated) CLI was started in.
+if (DllSearch.RestrictToProgramAndSystemFolders() is { } dllSearchProblem)
+{
+    Console.Error.WriteLine(dllSearchProblem);
+}
 
 Console.OutputEncoding = Encoding.UTF8;
 
@@ -389,7 +397,7 @@ static async Task<int> ConnectCommandAsync(string pipeName, HashSet<SensorKind>?
         cts.Cancel();
     };
 
-    await using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+    await using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
     try
     {
         await pipe.ConnectAsync(3000, cts.Token).ConfigureAwait(false);

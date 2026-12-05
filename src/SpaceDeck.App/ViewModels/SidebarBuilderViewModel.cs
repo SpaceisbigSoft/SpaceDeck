@@ -81,9 +81,10 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
     private bool _saveAsNew;
 
     [ObservableProperty]
-    private Option<string> _fanMode = FanDisplay.Choices[0];
+    private Option<string> _fanNumbers = SectionBarChoices.FanNumber(SectionBars.Rpm);
 
-    public IReadOnlyList<Option<string>> FanModes => FanDisplay.Choices;
+    /// <summary>Fan numbers for every section: RPM or percent of the fan's maximum (bars are set per section, in its editor).</summary>
+    public IReadOnlyList<Option<string>> FanNumberChoices => SectionBarChoices.FanNumbers;
 
     /// <param name="existing">The sidebar dashboard to update (its sections come pre-ticked), or null to make a new one.</param>
     public SidebarBuilderViewModel(SensorStore store, int columns, DashboardDocument? existing = null)
@@ -112,8 +113,11 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
         {
             Name = existing.Name;
             IncludeClock = existing.Tiles.Any(t => t.Type == WidgetType.Clock);
-            var savedMode = sections.FirstOrDefault(t => t.Section is "gpu" or "motherboard")?.Metric;
-            FanMode = FanDisplay.Choices.FirstOrDefault(c => c.Value == savedMode) ?? FanDisplay.Choices[0];
+            if (sections.FirstOrDefault(t => t.Section is "gpu" or "motherboard") is { } fanSection)
+            {
+                FanNumbers = SectionBarChoices.FanNumber(SectionBars.Of(fanSection).FanNumbers);
+            }
+
             columns = sections.Select(t => t.ColSpan).DefaultIfEmpty(columns).Max();
         }
 
@@ -163,13 +167,18 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
                 Hardware = choice.Candidate.HardwareId,
                 Rows = [.. choice.Options.Where(o => o.IsChecked).Select(o => o.Key)],
                 Title = choice.Existing?.Title,
-                Metric = FanMode.Value,
                 Labels = choice.Existing?.Labels is { } labels ? new Dictionary<string, string>(labels, StringComparer.Ordinal) : null,
                 HiddenRows = choice.Existing?.HiddenRows?.ToList(),
+                BarRows = choice.Existing?.BarRows?.ToList(),
+                BarNumberRows = choice.Existing?.BarNumberRows?.ToList(),
                 Col = 0,
                 Row = row,
                 ColSpan = columns,
             };
+            // An updated section keeps its bars (its bar rows and style, or an older section's kind settings, set in its
+            // editor); the fan numbers are the builder's choice.
+            var bars = choice.Existing is { } existing ? SectionBars.Of(existing) : SectionBars.Default;
+            (bars with { FanNumbers = FanNumbers.Value }).ApplyTo(spec);
             spec.RowSpan = Sections.FitRowSpan(Sections.Plan(spec, _store.Sensors), showTitle: true);
             doc.Tiles.Add(spec);
             row += spec.RowSpan;

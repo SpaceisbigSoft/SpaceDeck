@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Pipes;
+using System.Security.Principal;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Screens;
@@ -56,7 +57,7 @@ internal static class ScreenTestCommand
             cts.Cancel();
         };
 
-        await using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
         try
         {
             await pipe.ConnectAsync(3000, cts.Token).ConfigureAwait(false);
@@ -129,6 +130,14 @@ internal static class ScreenTestCommand
                 Console.Error.WriteLine(screens.Count == 0
                     ? noScreens
                     : $"'{hardwareId}' has no screen. Hardware with a screen:{Environment.NewLine}{list}");
+                return 1;
+            }
+
+            if (state.ChangesRefused is { } refused)
+            {
+                // Frames would only be dropped: the collector takes cooler screen pictures from the user at this PC's
+                // screen and from programs run as administrator only.
+                Console.Error.WriteLine(refused);
                 return 1;
             }
 
@@ -338,6 +347,10 @@ internal static class ScreenTestCommand
                     case SourceStatusMessage status:
                         state.ScreenStatus = status.Sources.FirstOrDefault(s => s.Source == ScreenPipeProtocol.StatusSource);
                         break;
+
+                    case CollectorStatusMessage collector:
+                        state.ChangesRefused = collector.ChangesRefused;
+                        break;
                 }
             }
         }
@@ -351,6 +364,7 @@ internal static class ScreenTestCommand
     {
         private volatile SensorCatalog _catalog = SensorCatalog.Empty;
         private volatile SourceStatusEntry? _screenStatus;
+        private volatile string? _changesRefused;
         private int _protocolVersion;
 
         public TaskCompletionSource CatalogArrived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -371,6 +385,13 @@ internal static class ScreenTestCommand
         {
             get => Volatile.Read(ref _protocolVersion);
             set => Volatile.Write(ref _protocolVersion, value);
+        }
+
+        /// <summary>Why the collector takes no screen frames from this program (it says so in its status), or null.</summary>
+        public string? ChangesRefused
+        {
+            get => _changesRefused;
+            set => _changesRefused = value;
         }
     }
 }

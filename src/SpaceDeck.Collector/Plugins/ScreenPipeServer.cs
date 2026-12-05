@@ -9,9 +9,10 @@ namespace SpaceDeck.Collector.Plugins;
 /// reads cooler screen frames, which it sends to the cooler. Collector → plugin only; nothing the client sends is accepted.
 /// </summary>
 /// <remarks>
-/// <para>Access and instances as the plugin pipe (<see cref="PluginPipeServer"/>): the app pipe's ACL, FirstPipeInstance,
-/// at most <see cref="MaxInstances"/> instances, and the same client check (<see cref="PluginPipeClient"/>, FanControl in
-/// a folder no untrusted account can write to) before a byte is written. One client at a time: a newly verified connection
+/// <para>Access and instances as the plugin pipe (<see cref="PluginPipeServer"/>): SYSTEM, administrators and the
+/// collector's own account only, FirstPipeInstance, at most <see cref="MaxInstances"/> instances, and the same client check
+/// (<see cref="PluginPipeClient"/>: FanControl in a folder no untrusted account can write to, running as SYSTEM or
+/// elevated) before a byte is written. One client at a time: a newly verified connection
 /// replaces the older one (the newest is the live FanControl).</para>
 /// <para>Frames come from <see cref="ScreenRelay.Mailbox"/>: each is written once, the newest per screen, never one older
 /// than 5 s, and paced by <see cref="ScreenPipePacer"/>: written the moment a token is there, at most 30 a second in all
@@ -35,10 +36,14 @@ public sealed partial class ScreenPipeServer : BackgroundService
 
     /// <summary>Guards <see cref="_current"/> and <see cref="_loggedReasons"/>.</summary>
     private readonly Lock _gate = new();
-    private readonly HashSet<string> _loggedReasons = new(StringComparer.Ordinal);
+
+    /// <summary>Reasons logged so far, per kind (create, connect, rejected, failed), so one kind can't use up another's room.</summary>
+    private readonly Dictionary<string, HashSet<string>> _loggedReasons = new(StringComparer.Ordinal);
     private Connection? _current;
     private long _nextConnectionId;
-    private int _instances;
+
+    /// <summary>Pipe instances of ours that exist (listening or connected).</summary>
+    private readonly PipeInstances _instances = new();
 
     /// <param name="pipeName">Tests pass a unique name; the collector uses <see cref="ScreenPipeProtocol.PipeName"/>.</param>
     public ScreenPipeServer(ScreenRelay relay, IPluginClientVerifier verifier, ILogger<ScreenPipeServer> logger,
@@ -86,15 +91,21 @@ public sealed partial class ScreenPipeServer : BackgroundService
     {
         var connections = new List<Task>();
         var started = false;
+
+        // An instance whose wait for a client failed (e.g. a client that left before it was connected). It is closed
+        // only once the next listening instance exists, so a failure never leaves the name without an instance of ours.
+        NamedPipeServerStream? failed = null;
         LogListening(_logger, _pipeName);
 
         while (!stoppingToken.IsCancellationRequested)
         {
             NamedPipeServerStream server;
-            var first = Volatile.Read(ref _instances) == 0;
+
+            // FirstPipeInstance whenever we hold no instance at all, so another process can't have taken the name in a gap.
+            var first = _instances.Count == 0;
             try
             {
-                server = PipeServer.CreateServer(_pipeName, first, MaxInstances);
+                server = PipeServer.CreateServer(_pipeName, first, MaxInstances, authenticatedUsers: false);
             }
             catch (UnauthorizedAccessException ex) when (!started)
             {
@@ -103,12 +114,24 @@ public sealed partial class ScreenPipeServer : BackgroundService
             }
             catch (Exception ex)
             {
-                if (Volatile.Read(ref _instances) < MaxInstances && FirstTime("create", ex.Message))
+                if (failed is not null && _instances.Count >= MaxInstances)
+                {
+                    // Every instance is taken: the failed one and a connected one, which holds the name. The failed one
+                    // makes room for the next listener.
+                    await _instances.CloseAsync(failed).ConfigureAwait(false);
+                    failed = null;
+                    continue;
+                }
+
+                // Usually all instances are connected (FanControl's app and service overlapping) until the older one is
+                // replaced or times out: expected, so it isn't logged. Anything else is logged once.
+                if (_instances.Count < MaxInstances && FirstTime("create", ex.Message))
                 {
                     LogCreateFailed(_logger, ex);
                 }
 
-                if (!await DelayAsync(TimeSpan.FromMilliseconds(500), stoppingToken).ConfigureAwait(false))
+                // Back the moment an instance is closed (so the name is held again at once), or after a moment.
+                if (!await _instances.WaitForCloseAsync(TimeSpan.FromMilliseconds(500), stoppingToken).ConfigureAwait(false))
                 {
                     break;
                 }
@@ -117,17 +140,22 @@ public sealed partial class ScreenPipeServer : BackgroundService
             }
 
             started = true;
-            Interlocked.Increment(ref _instances);
+            _instances.Created();
+            if (failed is not null)
+            {
+                await _instances.CloseAsync(failed).ConfigureAwait(false);
+                failed = null;
+            }
+
             try
             {
                 await server.WaitForConnectionAsync(stoppingToken).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                await server.DisposeAsync().ConfigureAwait(false);
-                Interlocked.Decrement(ref _instances);
                 if (stoppingToken.IsCancellationRequested)
                 {
+                    await _instances.CloseAsync(server).ConfigureAwait(false);
                     break;
                 }
 
@@ -136,7 +164,10 @@ public sealed partial class ScreenPipeServer : BackgroundService
                     LogCreateFailed(_logger, ex);
                 }
 
-                if (!await DelayAsync(TimeSpan.FromMilliseconds(500), stoppingToken).ConfigureAwait(false))
+                // Kept (it still holds the name) until the next listener exists; a short pause so a persistent error
+                // can't spin.
+                failed = server;
+                if (!await DelayAsync(TimeSpan.FromMilliseconds(100), stoppingToken).ConfigureAwait(false))
                 {
                     break;
                 }
@@ -149,6 +180,11 @@ public sealed partial class ScreenPipeServer : BackgroundService
             connections.Add(Task.Run(() => ServeAsync(id, server, stoppingToken), CancellationToken.None));
         }
 
+        if (failed is not null)
+        {
+            await _instances.CloseAsync(failed).ConfigureAwait(false);
+        }
+
         try
         {
             await Task.WhenAll(connections).ConfigureAwait(false);
@@ -157,6 +193,12 @@ public sealed partial class ScreenPipeServer : BackgroundService
         {
             // Connections log their own failures; shutdown proceeds regardless.
         }
+    }
+
+    public override void Dispose()
+    {
+        _instances.Dispose();
+        base.Dispose();
     }
 
     private static async Task<bool> DelayAsync(TimeSpan delay, CancellationToken stoppingToken)
@@ -219,16 +261,7 @@ public sealed partial class ScreenPipeServer : BackgroundService
                 }
             }
 
-            try
-            {
-                await pipe.DisposeAsync().ConfigureAwait(false);
-            }
-            catch (Exception)
-            {
-                // A broken pipe can fail to flush on close; it is gone either way.
-            }
-
-            Interlocked.Decrement(ref _instances);
+            await _instances.CloseAsync(pipe).ConfigureAwait(false);
         }
     }
 
@@ -354,7 +387,13 @@ public sealed partial class ScreenPipeServer : BackgroundService
     {
         lock (_gate)
         {
-            return _loggedReasons.Count < MaxLoggedReasons && _loggedReasons.Add(kind + "|" + reason);
+            if (!_loggedReasons.TryGetValue(kind, out var reasons))
+            {
+                reasons = new HashSet<string>(StringComparer.Ordinal);
+                _loggedReasons.Add(kind, reasons);
+            }
+
+            return reasons.Count < MaxLoggedReasons && reasons.Add(reason);
         }
     }
 

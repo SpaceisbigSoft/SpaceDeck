@@ -61,9 +61,10 @@
         <TextBlock Text="Width" VerticalAlignment="Center" />
       </DockPanel>
       <DockPanel Margin="0,8,0,0">
-        <ComboBox DockPanel.Dock="Right" Width="200" ItemsSource="{Binding FanModes}" SelectedItem="{Binding FanMode}" DisplayMemberPath="Label"
-                  AutomationProperties.Name="Fan speeds as" ToolTip="100 % = the fan's maximum from FanControl's calibration, or else the highest speed seen" />
-        <TextBlock Text="Fan speeds as" VerticalAlignment="Center" />
+        <ComboBox DockPanel.Dock="Right" Width="200" ItemsSource="{Binding FanNumberChoices}" SelectedItem="{Binding FanNumbers}" DisplayMemberPath="Label"
+                  AutomationProperties.Name="Fan numbers as"
+                  ToolTip="100 % = the fan's maximum from FanControl's calibration, or else the highest speed seen. Bars: edit a section and tick Bar beside its rows." />
+        <TextBlock Text="Fan numbers as" VerticalAlignment="Center" />
       </DockPanel>
       <DockPanel Margin="0,8,0,0">
         <TextBox DockPanel.Dock="Right" Width="200" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Padding="8,5"

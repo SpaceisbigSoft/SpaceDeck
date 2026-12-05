@@ -4,6 +4,29 @@ What changed in each SpaceDeck release. The newest version is at the top. Each s
 version's [GitHub release](https://github.com/SpaceisbigSoft/SpaceDeck/releases) and what the app shows under
 About → Updates.
 
+## [Unreleased]
+
+### Added
+- Hardware sections (sidebar): **any row can show as a bar**, one wide bar from the row's name to the right edge,
+  optionally with the number after it (numbers line up in one column down the section). Edit the section: under Rows,
+  tick **Bar** for each row you want as a bar and **Number** for its number after the bar (a newly ticked bar starts
+  with its number; rows with more than one value, like a core's clock and temperature, show numbers). Bar style
+  (segments of 10 %, 5 % or 2 %, solid, or accent colour with an end mark) and Fan numbers as (RPM or percent of
+  maximum) apply to the whole section. What a full bar means: load, fan duty and other percentages 100 %; a temperature 100 °C; a fan its
+  maximum (FanControl's calibration, or the highest speed seen); memory used its total (VRAM, or all of the RAM); power,
+  clocks, voltages and everything else the highest reading seen for that sensor (remembered across restarts). The
+  tile's Color applies to its bars; numbers keep the skin's ink. The GPU section lists load, VRAM, power and fan last.
+  Sections that showed fans as a bar or as a small bar beside the number keep that look as bars (5 % segments, the
+  solid and accent styles kept); the small bar is gone.
+- The sidebar's CPU section can show the liquid cooler's coolant temperature.
+- The main window opens where it was left: position, size and maximized.
+
+### Fixed
+- The collector looks for the motherboard's Super I/O chip again (10 s, 30 s and 2 minutes after starting) when it
+  started without it, so fan, voltage and board temperature readings come back without a restart.
+- SpaceDeck's FanControl plugin includes upstream FanControl.LianLi 1.1.47 (L-Connect looks read by product id,
+  coolant check).
+
 ## [0.2.0] - 2026-11-27
 
 ### Added

@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Pipes;
 using Microsoft.Extensions.Logging.Abstractions;
+using SpaceDeck.Collector.Pipe;
 using SpaceDeck.Collector.Plugins;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.PluginPipe;
@@ -331,8 +332,12 @@ public sealed class ScreenPipeTests : IAsyncLifetime
 
         public int LastProcessId => Volatile.Read(ref _lastProcessId);
 
-        public string? Check(int processId, string? imagePath)
+        /// <summary>The token the server read for the last client (null: none read, or no client yet).</summary>
+        public PipeClientToken? LastToken { get; private set; }
+
+        public string? Check(int processId, string? imagePath, PipeClientToken? token)
         {
+            LastToken = token;
             Volatile.Write(ref _lastProcessId, processId);
             return Accept && processId == Environment.ProcessId ? null : "test verifier rejects this client";
         }
