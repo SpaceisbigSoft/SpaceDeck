@@ -232,7 +232,7 @@ internal sealed class SlideshowContent : IScreenContent
             return new ClipContent(MediaCache.LoadAsync(path).GetAwaiter().GetResult());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidDataException or ArgumentException
-                                       or System.Runtime.InteropServices.COMException or FileFormatException)
+                                       or System.Runtime.InteropServices.COMException or FileFormatException or OverflowException or OutOfMemoryException)
         {
             LastError = $"{Path.GetFileName(path)}: {ex.Message}";
             return null;
