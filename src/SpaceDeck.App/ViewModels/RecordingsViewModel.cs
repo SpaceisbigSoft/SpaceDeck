@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Replay;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -143,12 +144,14 @@ public sealed partial class RecordingsViewModel : ObservableObject
 
     private static RecordingRow Describe(RecordingSummary summary, TemperatureUnit unit)
     {
-        var hottest = summary.Sensors
-            .Where(s => s.Kind == SensorKind.Temperature && s.Max is not null)
-            .OrderByDescending(s => s.Max)
-            .Take(3)
+        // Sensors that never changed (limits such as "Critical High Limit 85 °C") aren't peaks.
+        var temperatures = summary.Sensors.Where(s => s.Kind == SensorKind.Temperature && s.Max is not null).ToList();
+        var hottest = RecordingPeaks.Highest(temperatures, s => s.Min, s => s.Max, 3)
             .Select(s => $"{s.Name} {FormatValue(s.Kind, s.Max, unit)}");
         var highlights = string.Join(" · ", hottest);
+        var peaks = highlights.Length > 0 ? $"Peaks: {highlights}"
+            : temperatures.Count > 0 ? "No temperature changes recorded"
+            : "No temperatures recorded";
 
         var crossed = summary.Sensors.Where(s => s.WarningSeconds + s.CriticalSeconds > 0).ToList();
         var alerts = crossed.Count == 0
@@ -157,7 +160,7 @@ public sealed partial class RecordingsViewModel : ObservableObject
               + (crossed.Any(s => s.CriticalSeconds > 0) ? $" (critical for {RecordingService.Format(TimeSpan.FromSeconds(crossed.Max(s => s.CriticalSeconds)))})" : "");
 
         var when = $"{summary.Start.LocalDateTime:g} · {RecordingService.Format(summary.Duration)}{(summary.Automatic ? " · automatic" : "")}";
-        return new RecordingRow(summary, summary.Name, when, highlights.Length == 0 ? "No temperatures recorded" : $"Peaks: {highlights}", alerts, crossed.Count > 0);
+        return new RecordingRow(summary, summary.Name, when, peaks, alerts, crossed.Count > 0);
     }
 }
 
