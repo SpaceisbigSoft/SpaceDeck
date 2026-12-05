@@ -456,6 +456,131 @@ public class ScreenMediaTests
         Assert.Equal(1, composer.Index);
     }
 
+    [Fact]
+    public void Gif_Composer_MatchesThePixelByPixelReference_OnEveryFrame()
+    {
+        // Frames of every disposal, with transparent holes, partly or wholly off the canvas, and two "restore to previous"
+        // in a row: the row-by-row composer must give exactly the canvas the per-pixel one did.
+        var seed = 0x2545F491u;
+        byte Next()
+        {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            return (byte)seed;
+        }
+
+        AnimationFrame Noise(int left, int top, int width, int height, GifDisposal disposal)
+        {
+            var pixels = new byte[width * height * 4];
+            for (var i = 0; i < pixels.Length; i += 4)
+            {
+                pixels[i] = Next();
+                pixels[i + 1] = Next();
+                pixels[i + 2] = Next();
+                pixels[i + 3] = Next() % 3 == 0 ? (byte)0 : Next(); // about a third transparent, in runs and alone
+            }
+
+            return new AnimationFrame(left, top, width, height, pixels, TimeSpan.FromMilliseconds(100), disposal);
+        }
+
+        var clip = new AnimationClip(9, 7,
+        [
+            Noise(0, 0, 9, 7, GifDisposal.Keep),
+            Noise(2, 1, 4, 3, GifDisposal.Previous),
+            Noise(-2, -1, 5, 4, GifDisposal.Background),
+            Noise(6, 4, 6, 6, GifDisposal.Previous),
+            Noise(1, 2, 7, 3, GifDisposal.Previous),
+            Noise(20, 20, 2, 2, GifDisposal.Previous), // off the canvas
+            Noise(3, 0, 3, 7, GifDisposal.None),
+            Noise(0, 3, 9, 2, GifDisposal.Background),
+            Noise(-3, -3, 15, 13, GifDisposal.Keep),
+            Noise(4, 4, 1, 1, GifDisposal.Previous),
+        ]);
+
+        var composer = new GifComposer(clip);
+        var reference = new ReferenceComposer(clip);
+        for (var pass = 0; pass < 2; pass++) // the second pass starts over, as a loop does
+        {
+            for (var i = 0; i < clip.Frames.Count; i++)
+            {
+                composer.MoveTo(i);
+                reference.MoveTo(i);
+                Assert.Equal(reference.Canvas, composer.Canvas.Pixels);
+            }
+        }
+
+        composer.MoveTo(3); // a jump forward composes the frames in between
+        reference.MoveTo(3);
+        Assert.Equal(reference.Canvas, composer.Canvas.Pixels);
+    }
+
+    /// <summary>The composer as it was first written (a pixel at a time, the whole canvas saved), kept as the reference.</summary>
+    private sealed class ReferenceComposer(AnimationClip clip)
+    {
+        private byte[]? _saved;
+        private int _index = -1;
+
+        public byte[] Canvas { get; } = new byte[clip.Width * clip.Height * 4];
+
+        public void MoveTo(int index)
+        {
+            if (index < _index)
+            {
+                Array.Clear(Canvas);
+                _saved = null;
+                _index = -1;
+            }
+
+            while (_index < index)
+            {
+                if (_index >= 0)
+                {
+                    var done = clip.Frames[_index];
+                    if (done.Disposal == GifDisposal.Background)
+                    {
+                        ForEachPixel(done, (canvas, _) => Array.Clear(Canvas, canvas, 4));
+                    }
+                    else if (done.Disposal == GifDisposal.Previous && _saved is not null)
+                    {
+                        Buffer.BlockCopy(_saved, 0, Canvas, 0, Canvas.Length);
+                        _saved = null;
+                    }
+                }
+
+                _index++;
+                var frame = clip.Frames[_index];
+                if (frame.Disposal == GifDisposal.Previous)
+                {
+                    _saved = (byte[])Canvas.Clone();
+                }
+
+                ForEachPixel(frame, (canvas, source) =>
+                {
+                    if (frame.Pixels[source + 3] != 0)
+                    {
+                        Buffer.BlockCopy(frame.Pixels, source, Canvas, canvas, 4);
+                    }
+                });
+            }
+        }
+
+        private void ForEachPixel(AnimationFrame frame, Action<int, int> action)
+        {
+            var x0 = Math.Max(0, frame.Left);
+            var y0 = Math.Max(0, frame.Top);
+            var x1 = Math.Min(clip.Width, frame.Left + frame.Width);
+            var y1 = Math.Min(clip.Height, frame.Top + frame.Height);
+            for (var y = y0; y < y1; y++)
+            {
+                for (var x = x0; x < x1; x++)
+                {
+                    action((y * clip.Width * 4) + (x * 4), (((y - frame.Top) * frame.Width) + (x - frame.Left)) * 4);
+                }
+            }
+        }
+    }
+
     [Theory]
     [InlineData(0, 100)]
     [InlineData(1, 100)]

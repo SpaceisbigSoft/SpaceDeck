@@ -102,10 +102,21 @@ public sealed class AnimationClip
 /// changed, with transparent holes and disposal methods) come out whole. Forward only; going back starts over from
 /// the first frame. Not thread-safe: one composer per player.
 /// </summary>
+/// <remarks>
+/// Works a row at a time on the part of a frame that lies on the canvas, copying runs of opaque pixels in one go: this
+/// runs for every frame of every GIF showing (UI thread and player thread), on canvases up to 2048 × 2048.
+/// </remarks>
 public sealed class GifComposer
 {
     private readonly AnimationClip _clip;
-    private byte[]? _saved;
+
+    /// <summary>
+    /// The canvas under the frame being drawn, for a "restore to previous" frame: only that frame's rectangle, because
+    /// drawing it changes nothing else. Kept between frames and grown when a larger one needs it.
+    /// </summary>
+    private byte[] _saved = [];
+
+    private bool _hasSaved;
 
     public GifComposer(AnimationClip clip)
     {
@@ -139,7 +150,7 @@ public sealed class GifComposer
     public void Reset()
     {
         Array.Clear(Canvas.Pixels);
-        _saved = null;
+        _hasSaved = false;
         Index = -1;
     }
 
@@ -154,7 +165,7 @@ public sealed class GifComposer
         var frame = _clip.Frames[Index];
         if (frame.Disposal == GifDisposal.Previous)
         {
-            _saved = (byte[])Canvas.Pixels.Clone();
+            Save(frame);
         }
 
         Draw(frame);
@@ -165,39 +176,122 @@ public sealed class GifComposer
         switch (frame.Disposal)
         {
             case GifDisposal.Background:
-                ForEachPixel(frame, (canvas, _) => Array.Clear(Canvas.Pixels, canvas, 4));
+                Clear(frame);
                 break;
-            case GifDisposal.Previous when _saved is not null:
-                Buffer.BlockCopy(_saved, 0, Canvas.Pixels, 0, Canvas.Pixels.Length);
-                _saved = null;
+            case GifDisposal.Previous when _hasSaved:
+                Restore(frame);
+                _hasSaved = false;
                 break;
         }
     }
 
     /// <summary>Opaque pixels replace the canvas; transparent ones (alpha 0) leave it showing.</summary>
-    private void Draw(AnimationFrame frame) => ForEachPixel(frame, (canvas, source) =>
+    private void Draw(AnimationFrame frame)
     {
-        if (frame.Pixels[source + 3] != 0)
+        if (!TryClip(frame, out var area))
         {
-            Buffer.BlockCopy(frame.Pixels, source, Canvas.Pixels, canvas, 4);
+            return;
         }
-    });
 
-    /// <summary>Calls <paramref name="action"/>(canvas offset, frame offset) for the frame's pixels that lie on the canvas.</summary>
-    private void ForEachPixel(AnimationFrame frame, Action<int, int> action)
-    {
-        var x0 = Math.Max(0, frame.Left);
-        var y0 = Math.Max(0, frame.Top);
-        var x1 = Math.Min(Canvas.Width, frame.Left + frame.Width);
-        var y1 = Math.Min(Canvas.Height, frame.Top + frame.Height);
-        for (var y = y0; y < y1; y++)
+        var canvas = Canvas.Pixels.AsSpan();
+        var source = frame.Pixels.AsSpan();
+        for (var y = area.Top; y < area.Bottom; y++)
         {
-            for (var x = x0; x < x1; x++)
+            var canvasRow = canvas.Slice(CanvasOffset(area.Left, y), area.RowBytes);
+            var sourceRow = source.Slice(FrameOffset(frame, area.Left, y), area.RowBytes);
+            var x = 0;
+            while (x < area.RowBytes)
             {
-                action((y * Canvas.Stride) + (x * 4), (((y - frame.Top) * frame.Width) + (x - frame.Left)) * 4);
+                while (x < area.RowBytes && sourceRow[x + 3] == 0)
+                {
+                    x += 4;
+                }
+
+                var start = x;
+                while (x < area.RowBytes && sourceRow[x + 3] != 0)
+                {
+                    x += 4;
+                }
+
+                if (x > start)
+                {
+                    sourceRow[start..x].CopyTo(canvasRow[start..]);
+                }
             }
         }
     }
+
+    /// <summary>The frame's rectangle goes back to transparent.</summary>
+    private void Clear(AnimationFrame frame)
+    {
+        if (!TryClip(frame, out var area))
+        {
+            return;
+        }
+
+        var canvas = Canvas.Pixels.AsSpan();
+        for (var y = area.Top; y < area.Bottom; y++)
+        {
+            canvas.Slice(CanvasOffset(area.Left, y), area.RowBytes).Clear();
+        }
+    }
+
+    /// <summary>Keeps the canvas under the frame's rectangle in <see cref="_saved"/>, row after row.</summary>
+    private void Save(AnimationFrame frame)
+    {
+        _hasSaved = true;
+        if (!TryClip(frame, out var area))
+        {
+            return;
+        }
+
+        var size = area.RowBytes * (area.Bottom - area.Top);
+        if (_saved.Length < size)
+        {
+            _saved = new byte[size];
+        }
+
+        var canvas = Canvas.Pixels.AsSpan();
+        var saved = _saved.AsSpan();
+        for (var y = area.Top; y < area.Bottom; y++)
+        {
+            canvas.Slice(CanvasOffset(area.Left, y), area.RowBytes).CopyTo(saved.Slice((y - area.Top) * area.RowBytes));
+        }
+    }
+
+    /// <summary>Puts back what <see cref="Save"/> kept for the same frame.</summary>
+    private void Restore(AnimationFrame frame)
+    {
+        if (!TryClip(frame, out var area))
+        {
+            return;
+        }
+
+        var canvas = Canvas.Pixels.AsSpan();
+        var saved = _saved.AsSpan();
+        for (var y = area.Top; y < area.Bottom; y++)
+        {
+            saved.Slice((y - area.Top) * area.RowBytes, area.RowBytes).CopyTo(canvas.Slice(CanvasOffset(area.Left, y)));
+        }
+    }
+
+    /// <summary>The part of the frame that lies on the canvas, in canvas pixels; false when none does.</summary>
+    private bool TryClip(AnimationFrame frame, out ClipArea area)
+    {
+        var left = Math.Max(0, frame.Left);
+        var top = Math.Max(0, frame.Top);
+        var right = (int)Math.Min(Canvas.Width, (long)frame.Left + frame.Width);
+        var bottom = (int)Math.Min(Canvas.Height, (long)frame.Top + frame.Height);
+        area = new ClipArea(left, top, bottom, (right - left) * 4);
+        return right > left && bottom > top;
+    }
+
+    private int CanvasOffset(int x, int y) => (y * Canvas.Stride) + (x * 4);
+
+    private static int FrameOffset(AnimationFrame frame, int x, int y) => (((y - frame.Top) * frame.Width) + (x - frame.Left)) * 4;
+
+    /// <summary>Columns <see cref="Left"/> on (<see cref="RowBytes"/> bytes a row) of rows <see cref="Top"/> to <see cref="Bottom"/> (exclusive).</summary>
+    private readonly record struct ClipArea(int Left, int Top, int Bottom, int RowBytes);
 }
 
 /// <summary>Which frame of a looping animation shows when.</summary>
