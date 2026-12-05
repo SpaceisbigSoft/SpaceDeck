@@ -205,13 +205,26 @@ public sealed class TileSpec
     /// <summary>A section's hidden rows, by automatic name (e.g. "System Fan #4").</summary>
     public List<string>? HiddenRows { get; set; }
 
-    /// <summary>A section's rows shown as a wide bar: "fans", "load", "power" (<see cref="SectionBars"/>); null = none.</summary>
+    /// <summary>
+    /// A section's rows shown as a wide bar, by automatic name like <see cref="HiddenRows"/>. When set, it decides alone
+    /// (<see cref="SectionBars.RowBar"/>); null = a section saved before rows chose for themselves, which goes by
+    /// <see cref="Bars"/> and <see cref="BarNumbers"/>.
+    /// </summary>
+    public List<string>? BarRows { get; set; }
+
+    /// <summary>Of <see cref="BarRows"/>, the rows with their number after the bar; null = none.</summary>
+    public List<string>? BarNumberRows { get; set; }
+
+    /// <summary>
+    /// Read from sections saved before <see cref="BarRows"/>: the kinds of row shown as a wide bar, "fans", "load",
+    /// "power", "memory" (<see cref="SectionBars"/>); null = none. Saving from the tile editor clears it.
+    /// </summary>
     public List<string>? Bars { get; set; }
 
     /// <summary>A section's bar style: "steps10", "steps5", "steps2", "solid" or "accent"; null = "steps5".</summary>
     public string? BarStyle { get; set; }
 
-    /// <summary>A section's bars with their number after them: "fans", "load", "power"; null = none.</summary>
+    /// <summary>With <see cref="Bars"/>: the kinds of bar with their number after them, "fans", "load", "power", "memory"; null = none.</summary>
     public List<string>? BarNumbers { get; set; }
 
     /// <summary>Read only from files of early builds, where one switch put the number after every bar; saving clears it.</summary>
@@ -253,6 +266,8 @@ public sealed class TileSpec
         Rows = Rows?.ToList(),
         Labels = Labels is null ? null : new Dictionary<string, string>(Labels, StringComparer.Ordinal),
         HiddenRows = HiddenRows?.ToList(),
+        BarRows = BarRows?.ToList(),
+        BarNumberRows = BarNumberRows?.ToList(),
         Bars = Bars?.ToList(),
         BarStyle = BarStyle,
         BarNumbers = BarNumbers?.ToList(),

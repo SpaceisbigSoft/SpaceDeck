@@ -1,4 +1,5 @@
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.Core.Tests;
 
@@ -33,7 +34,7 @@ public class SectionBarsTests
             FanNumbers = "rpm",
         };
 
-        Assert.Equal(new SectionBars(false, true, true, SectionBars.Steps2, SectionBars.Rpm, false, false, true), SectionBars.Of(spec));
+        Assert.Equal(new SectionBars(false, true, true, false, SectionBars.Steps2, SectionBars.Rpm, false, false, true, false), SectionBars.Of(spec));
     }
 
     [Fact]
@@ -41,7 +42,7 @@ public class SectionBarsTests
     {
         var spec = new TileSpec { Type = WidgetType.Section, Bars = ["fans", "load"], BarStyle = "steps5", BarNumber = true };
 
-        Assert.Equal(new SectionBars(true, true, false, SectionBars.Steps5, SectionBars.Rpm, true, true, true), SectionBars.Of(spec));
+        Assert.Equal(new SectionBars(true, true, false, false, SectionBars.Steps5, SectionBars.Rpm, true, true, true, true), SectionBars.Of(spec));
     }
 
     [Fact]
@@ -49,12 +50,12 @@ public class SectionBarsTests
     {
         var spec = new TileSpec { Type = WidgetType.Section, BarNumber = true };
 
-        new SectionBars(true, true, true, SectionBars.Solid, SectionBars.Rpm, false, true, true).ApplyTo(spec);
+        new SectionBars(true, true, true, true, SectionBars.Solid, SectionBars.Rpm, false, true, true, false).ApplyTo(spec);
 
         Assert.Null(spec.BarNumber);
-        Assert.Equal(new List<string> { "fans", "load", "power" }, spec.Bars);
+        Assert.Equal(new List<string> { "fans", "load", "power", "memory" }, spec.Bars);
         Assert.Equal(new List<string> { "load", "power" }, spec.BarNumbers);
-        Assert.Equal(new SectionBars(true, true, true, SectionBars.Solid, SectionBars.Rpm, false, true, true), SectionBars.Of(spec));
+        Assert.Equal(new SectionBars(true, true, true, true, SectionBars.Solid, SectionBars.Rpm, false, true, true, false), SectionBars.Of(spec));
     }
 
     [Fact]
@@ -118,9 +119,23 @@ public class SectionBarsTests
     [Fact]
     public void Clone_CopiesBarSettings()
     {
-        var tile = new TileSpec { Type = WidgetType.Section, Bars = ["fans"], BarStyle = "solid", BarNumbers = ["fans"], FanNumbers = "percent" };
+        var tile = new TileSpec
+        {
+            Type = WidgetType.Section,
+            Bars = ["fans"],
+            BarStyle = "solid",
+            BarNumbers = ["fans"],
+            FanNumbers = "percent",
+            BarRows = ["Load", "Fan"],
+            BarNumberRows = ["Fan"],
+        };
 
         var copy = tile.Clone();
+
+        Assert.Equal(tile.BarRows, copy.BarRows);
+        Assert.NotSame(tile.BarRows, copy.BarRows);
+        Assert.Equal(tile.BarNumberRows, copy.BarNumberRows);
+        Assert.NotSame(tile.BarNumberRows, copy.BarNumberRows);
 
         Assert.Equal(tile.Bars, copy.Bars);
         Assert.NotSame(tile.Bars, copy.Bars);
@@ -128,6 +143,92 @@ public class SectionBarsTests
         Assert.Equal(tile.BarNumbers, copy.BarNumbers);
         Assert.NotSame(tile.BarNumbers, copy.BarNumbers);
         Assert.Equal("percent", copy.FanNumbers);
+    }
+
+    [Theory]
+    [InlineData(SensorKind.Fan, false, "fans")]
+    [InlineData(SensorKind.Control, false, "fans")]
+    [InlineData(SensorKind.Load, false, "load")]
+    [InlineData(SensorKind.Power, false, "power")]
+    [InlineData(SensorKind.SmallData, true, "memory")]
+    [InlineData(SensorKind.Data, true, "memory")]
+    [InlineData(SensorKind.Data, false, "highest")]
+    [InlineData(SensorKind.Temperature, false, "temperature")]
+    [InlineData(SensorKind.Level, false, "percent")]
+    [InlineData(SensorKind.Clock, false, "highest")]
+    [InlineData(SensorKind.Voltage, false, "highest")]
+    [InlineData(SensorKind.Throughput, false, "highest")]
+    public void KindOf_SaysWhatABarCountsAsFull(SensorKind kind, bool hasTotal, string expected) =>
+        Assert.Equal(expected, SectionBars.KindOf(kind, hasTotal));
+
+    [Fact]
+    public void RowBar_WithBarRows_EachRowChoosesForItself()
+    {
+        var spec = new TileSpec
+        {
+            Type = WidgetType.Section,
+            Bars = ["fans"], // left over from before: BarRows decides
+            BarNumbers = ["fans"],
+            BarRows = ["Core clock", "Temperature", "Fan"],
+            BarNumberRows = ["Core clock", "Load"],
+        };
+
+        Assert.Equal(new SectionRowBar("highest", true), SectionBars.RowBar(spec, "Core clock", SensorKind.Clock, hasTotal: false));
+        Assert.Equal(new SectionRowBar("temperature", false), SectionBars.RowBar(spec, "Temperature", SensorKind.Temperature, hasTotal: false));
+        Assert.Equal(new SectionRowBar("fans", false), SectionBars.RowBar(spec, "Fan", SensorKind.Fan, hasTotal: false));
+        Assert.Null(SectionBars.RowBar(spec, "Load", SensorKind.Load, hasTotal: false)); // a number without its bar is just a number
+        Assert.Null(SectionBars.RowBar(spec, "Power", SensorKind.Power, hasTotal: false));
+    }
+
+    [Fact]
+    public void RowBar_EmptyBarRows_ShowsNoBars()
+    {
+        var spec = new TileSpec { Type = WidgetType.Section, Bars = ["fans", "load"], BarRows = [] };
+
+        Assert.Null(SectionBars.RowBar(spec, "Fan", SensorKind.Fan, hasTotal: false));
+        Assert.Null(SectionBars.RowBar(spec, "Load", SensorKind.Load, hasTotal: false));
+    }
+
+    [Fact]
+    public void RowBar_WithoutBarRows_FallsBackToTheKindSettings()
+    {
+        var spec = new TileSpec
+        {
+            Type = WidgetType.Section,
+            Bars = ["fans", "power", "memory"],
+            BarStyle = "steps5",
+            BarNumbers = ["power"],
+        };
+
+        Assert.Equal(new SectionRowBar("fans", false), SectionBars.RowBar(spec, "Fan", SensorKind.Fan, hasTotal: false));
+        Assert.Equal(new SectionRowBar("fans", false), SectionBars.RowBar(spec, "Fan", SensorKind.Control, hasTotal: false));
+        Assert.Equal(new SectionRowBar("power", true), SectionBars.RowBar(spec, "Power", SensorKind.Power, hasTotal: false));
+        Assert.Equal(new SectionRowBar("memory", false), SectionBars.RowBar(spec, "VRAM used", SensorKind.SmallData, hasTotal: true));
+        Assert.Null(SectionBars.RowBar(spec, "VRAM used", SensorKind.SmallData, hasTotal: false));
+        Assert.Null(SectionBars.RowBar(spec, "Load", SensorKind.Load, hasTotal: false));
+        Assert.Null(SectionBars.RowBar(spec, "Core clock", SensorKind.Clock, hasTotal: false));
+        Assert.Null(SectionBars.RowBar(spec, "Temperature", SensorKind.Temperature, hasTotal: false));
+    }
+
+    [Fact]
+    public void RowBar_OldMetric_StillShowsFanBars()
+    {
+        var spec = new TileSpec { Type = WidgetType.Section, Metric = "bar_rpm" };
+
+        Assert.Equal(new SectionRowBar("fans", true), SectionBars.RowBar(spec, "System Fan #1", SensorKind.Fan, hasTotal: false));
+        Assert.Null(SectionBars.RowBar(spec, "Temperature", SensorKind.Temperature, hasTotal: false));
+    }
+
+    [Fact]
+    public void Deserialize_KeepsBarRows()
+    {
+        const string json = """{ "tiles": [ { "type": "Section", "section": "gpu", "barStyle": "solid", "barRows": [ "Load" ], "barNumberRows": [ "Load" ] } ] }""";
+
+        var tile = Assert.Single(DashboardRepository.Deserialize(json)!.Tiles);
+
+        Assert.Equal(new List<string> { "Load" }, tile.BarRows);
+        Assert.Equal(new SectionRowBar("load", true), SectionBars.RowBar(tile, "Load", SensorKind.Load, hasTotal: false));
+        Assert.Null(tile.Bars);
     }
 
     [Theory]

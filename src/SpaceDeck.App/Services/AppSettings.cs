@@ -95,6 +95,12 @@ public sealed class AppSettings
     /// <summary>Highest watts seen per power sensor id (100 % of a power bar in a section).</summary>
     public Dictionary<string, float> PowerMaxWatts { get; set; } = new();
 
+    /// <summary>
+    /// Highest reading seen per sensor id for the other section bars without a fixed top (clocks, voltages, memory
+    /// without a known total…): their 100 %.
+    /// </summary>
+    public Dictionary<string, float> BarPeaks { get; set; } = new();
+
     /// <summary>The screen-edge sidebar (off by default).</summary>
     public SidebarSettings Sidebar { get; set; } = new();
 
@@ -184,6 +190,7 @@ public sealed class AppSettings
                 loaded.Sidebar ??= new();
                 loaded.FanMaxRpm ??= new();
                 loaded.PowerMaxWatts ??= new();
+                loaded.BarPeaks ??= new();
                 loaded.Sidebar.Opacity = Math.Clamp(loaded.Sidebar.Opacity, SidebarSettings.MinOpacity, 1);
                 loaded.Sidebar.Columns = Math.Clamp(loaded.Sidebar.Columns, SidebarSettings.MinColumns, SidebarSettings.MaxColumns);
                 loaded.Remote.Devices = [.. (loaded.Remote.Devices ?? []).Where(d => d is not null && !string.IsNullOrEmpty(d.Token))];
