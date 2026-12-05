@@ -13,18 +13,18 @@ public static class FanScale
 
     private static readonly TimeSpan ReloadAfter = TimeSpan.FromMinutes(2);
     private static readonly Lock Gate = new();
+    private static readonly HighestSeenScale Seen = new(settings => settings.FanMaxRpm, MaxPlausibleRpm);
     private static AppSettings? _settings;
     private static FanProfileService? _fans;
     private static IReadOnlyDictionary<string, FanCalibration> _calibrations = new Dictionary<string, FanCalibration>();
     private static DateTime _loadedUtc = DateTime.MinValue;
-    private static DateTime _savedUtc = DateTime.MinValue;
-    private static bool _dirty;
 
     /// <summary>Call once at startup.</summary>
     public static void Initialize(AppSettings settings, FanProfileService fans)
     {
         _settings = settings;
         _fans = fans;
+        Seen.Initialize(settings);
     }
 
     /// <summary>The RPM shown as 100 % for this fan, and where it came from; null max when nothing is known yet.</summary>
@@ -45,38 +45,12 @@ public static class FanScale
 
             // The session max counts only when plausible (same bound as Observe): one glitched 65535 RPM reading would
             // otherwise squash the bar for the rest of the session.
-            var learned = _settings?.FanMaxRpm.GetValueOrDefault(fan.Id) ?? 0;
-            var sessionMax = fan.Max is { } m && float.IsFinite(m) && m <= MaxPlausibleRpm ? m : 0;
-            var seen = Math.Max(learned, sessionMax);
-            return (seen > 0 ? (float?)seen : null, false);
+            return (Seen.MaxFor(fan), false);
         }
     }
 
     /// <summary>Remembers a new highest RPM for a fan without a calibration (saved now and then).</summary>
-    public static void Observe(SensorItem fan)
-    {
-        ArgumentNullException.ThrowIfNull(fan);
-        if (_settings is null || fan.Value is not { } rpm || !float.IsFinite(rpm) || rpm <= 0 || rpm > MaxPlausibleRpm)
-        {
-            return;
-        }
-
-        lock (Gate)
-        {
-            if (rpm > _settings.FanMaxRpm.GetValueOrDefault(fan.Id))
-            {
-                _settings.FanMaxRpm[fan.Id] = rpm;
-                _dirty = true;
-            }
-
-            if (_dirty && DateTime.UtcNow - _savedUtc > TimeSpan.FromMinutes(1))
-            {
-                _dirty = false;
-                _savedUtc = DateTime.UtcNow;
-                _settings.Save();
-            }
-        }
-    }
+    public static void Observe(SensorItem fan) => Seen.Observe(fan);
 
     private static void ReloadIfStale()
     {

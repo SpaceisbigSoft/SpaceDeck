@@ -156,6 +156,7 @@ public sealed class DashboardRepository
             tile.Media = string.IsNullOrWhiteSpace(tile.Media) ? null : tile.Media;
             tile.Opacity = tile.Opacity is { } o ? ClampOpacity(o) : null;
             tile.Fit = tile.Fit is { } fit && !Enum.IsDefined(fit) ? null : tile.Fit;
+            SectionBars.Normalize(tile);
             GridLayout.Clamp(tile);
         }
 

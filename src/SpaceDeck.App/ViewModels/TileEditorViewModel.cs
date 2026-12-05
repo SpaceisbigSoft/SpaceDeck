@@ -61,7 +61,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
     private readonly Dictionary<string, SensorPickRow> _rows;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsMultiSensor), nameof(NeedsSensors), nameof(IsLabel), nameof(HasTimeWindow), nameof(HasScale), nameof(HasNumberSettings), nameof(SensorHint), nameof(HasTemplate), nameof(HasMetric), nameof(HasSection), nameof(HasFanMode), nameof(IsImage))]
+    [NotifyPropertyChangedFor(nameof(IsMultiSensor), nameof(NeedsSensors), nameof(IsLabel), nameof(HasTimeWindow), nameof(HasScale), nameof(HasNumberSettings), nameof(SensorHint), nameof(HasTemplate), nameof(HasMetric), nameof(HasSection), nameof(IsImage))]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     private WidgetChoice _widget = null!;
 
@@ -126,7 +126,22 @@ public sealed partial class TileEditorViewModel : ObservableObject
     private IReadOnlyList<RowNameChoice> _rowNames = [];
 
     [ObservableProperty]
-    private Option<string> _fanMode = FanDisplay.Choices[0];
+    private bool _barFans;
+
+    [ObservableProperty]
+    private bool _barLoad;
+
+    [ObservableProperty]
+    private bool _barPower;
+
+    [ObservableProperty]
+    private Option<string> _barStyle = SectionBarChoices.Style(SectionBars.Steps5);
+
+    [ObservableProperty]
+    private bool _barNumber;
+
+    [ObservableProperty]
+    private Option<string> _fanNumbers = SectionBarChoices.FanNumber(SectionBars.Rpm);
 
     /// <summary>A picture tile's file (SpaceDeck's own copy), or null.</summary>
     [ObservableProperty]
@@ -144,10 +159,11 @@ public sealed partial class TileEditorViewModel : ObservableObject
     /// <summary>A chosen picture is being copied (off the UI thread): the tile can't be saved until it is.</summary>
     private bool _importing;
 
-    public IReadOnlyList<Option<string>> FanModes => FanDisplay.Choices;
+    /// <summary>A section's bar styles (one for every bar in the section).</summary>
+    public IReadOnlyList<Option<string>> BarStyles => SectionBarChoices.Styles;
 
-    /// <summary>Sections with fan rows (GPU, motherboard) offer RPM / percent / bar.</summary>
-    public bool HasFanMode => HasSection && SectionKind?.Value is "gpu" or "motherboard";
+    /// <summary>A section's fan numbers: RPM or percent of the fan's maximum (with or without bars).</summary>
+    public IReadOnlyList<Option<string>> FanNumberChoices => SectionBarChoices.FanNumbers;
 
     /// <summary>Row renames typed so far, kept while options change (automatic name → custom name).</summary>
     private readonly Dictionary<string, string> _labelEdits = new(StringComparer.Ordinal);
@@ -275,7 +291,6 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
         SectionHardwareOptions = options;
         SectionHardware = options[0];
-        OnPropertyChanged(nameof(HasFanMode));
     }
 
     partial void OnSectionHardwareChanged(Option<string?>? value) => RefreshRowNames();
@@ -478,7 +493,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
             Type = Widget.Type,
             Title = !ShowTitle ? "" : string.IsNullOrWhiteSpace(TitleText) ? null : TitleText.Trim(),
             Text = (IsLabel || HasTemplate) && !string.IsNullOrWhiteSpace(LabelText) ? LabelText.Trim() : null,
-            Metric = HasMetric ? Metric.Value : HasSection ? FanMode.Value : null,
+            Metric = HasMetric ? Metric.Value : null,
             Section = HasSection ? SectionKind.Value : null,
             Hardware = HasSection ? SectionHardware?.Value : null,
             Rows = HasSection ? SectionOptions.Where(o => o.IsChecked).Select(o => o.Key).ToList() : null,
@@ -506,6 +521,11 @@ public sealed partial class TileEditorViewModel : ObservableObject
             {
                 spec.Sensors = [spec.Sensors[0]];
             }
+        }
+
+        if (HasSection)
+        {
+            new SectionBars(BarFans, BarLoad, BarPower, BarStyle.Value, BarNumber, FanNumbers.Value).ApplyTo(spec);
         }
 
         if (spec.Type == WidgetType.Label && spec.Title is null && spec.Text is null)
@@ -560,7 +580,13 @@ public sealed partial class TileEditorViewModel : ObservableObject
             }
 
             SectionKind = SectionKinds.FirstOrDefault(k => k.Value == spec.Section) ?? SectionKinds[0];
-            FanMode = FanDisplay.Choices.FirstOrDefault(c => c.Value == spec.Metric) ?? FanDisplay.Choices[0];
+            var bars = SectionBars.Of(spec);
+            BarFans = bars.Fans;
+            BarLoad = bars.Load;
+            BarPower = bars.Power;
+            BarStyle = SectionBarChoices.Style(bars.Style);
+            BarNumber = bars.Number;
+            FanNumbers = SectionBarChoices.FanNumber(bars.FanNumbers);
             SectionOptions = SectionOptionChoice.For(Sections.Find(spec.Section) ?? Sections.Cpu, spec.Rows);
             if (spec.Hardware is { } saved && SectionHardwareOptions.All(h => h.Value != saved))
             {

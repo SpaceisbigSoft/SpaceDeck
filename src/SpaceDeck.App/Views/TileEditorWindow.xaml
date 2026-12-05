@@ -172,12 +172,20 @@
           <TextBlock Text="Hardware" Style="{StaticResource Caption}" Margin="0,12,0,4" />
           <ComboBox ItemsSource="{Binding SectionHardwareOptions}" SelectedItem="{Binding SectionHardware}" DisplayMemberPath="Label"
                     AutomationProperties.Name="Section hardware" />
-          <StackPanel Visibility="{Binding HasFanMode, Converter={StaticResource VisibleWhen}}">
-            <TextBlock Text="Fan speeds as" Style="{StaticResource Caption}" Margin="0,12,0,4" />
-            <ComboBox ItemsSource="{Binding FanModes}" SelectedItem="{Binding FanMode}" DisplayMemberPath="Label" AutomationProperties.Name="Fan speeds as" />
-            <TextBlock Text="100 % is the fan's maximum from FanControl's calibration, or else the highest speed seen." Style="{StaticResource Caption}"
-                       Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.TextFaint}" />
-          </StackPanel>
+          <TextBlock Text="Show as bars" Style="{StaticResource Caption}" Margin="0,12,0,4" />
+          <WrapPanel>
+            <CheckBox Content="Fans" IsChecked="{Binding BarFans}" Margin="0,2,16,2" />
+            <CheckBox Content="Load" IsChecked="{Binding BarLoad}" Margin="0,2,16,2" />
+            <CheckBox Content="Power" IsChecked="{Binding BarPower}" Margin="0,2,16,2" />
+          </WrapPanel>
+          <TextBlock Text="Bar style" Style="{StaticResource Caption}" Margin="0,10,0,4" />
+          <ComboBox ItemsSource="{Binding BarStyles}" SelectedItem="{Binding BarStyle}" DisplayMemberPath="Label" AutomationProperties.Name="Bar style" />
+          <CheckBox Content="Number after the bar" IsChecked="{Binding BarNumber}" Margin="0,10,0,0" />
+          <TextBlock Text="Fan numbers as" Style="{StaticResource Caption}" Margin="0,12,0,4" />
+          <ComboBox ItemsSource="{Binding FanNumberChoices}" SelectedItem="{Binding FanNumbers}" DisplayMemberPath="Label"
+                    AutomationProperties.Name="Fan numbers as" />
+          <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.TextFaint}"
+                     Text="Bars apply to the rows this section has. 100 %: load 100 %; power the highest seen; a fan its maximum from FanControl's calibration, or else the highest speed seen." />
           <TextBlock Text="Show" Style="{StaticResource Caption}" Margin="0,12,0,4" />
           <ItemsControl ItemsSource="{Binding SectionOptions}" Focusable="False">
             <ItemsControl.ItemTemplate>

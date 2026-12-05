@@ -431,88 +431,97 @@ public static class Sections
     }
 }
 
-/// <summary>How fan speeds show in a section (<see cref="TileSpec.Metric"/>).</summary>
-public static class FanDisplay
+/// <summary>The choices for a section's bars in the tile editor and the sidebar builder (<see cref="SectionBars"/>).</summary>
+public static class SectionBarChoices
 {
-    public const string Rpm = "rpm";
-    public const string Percent = "percent";
-    /// <summary>A wide bar of steps (a meter). Stored as "bar", the value the plain bar had before the styles came.</summary>
-    public const string Bar = "bar";
-    public const string BarSolid = "bar_solid";
-    public const string BarAccent = "bar_accent";
-    public const string BarRpm = "bar_rpm";
-    public const string BarPercent = "bar_percent";
-
-    public static IReadOnlyList<Option<string>> Choices { get; } =
+    public static IReadOnlyList<Option<string>> Styles { get; } =
     [
-        new("RPM (1,031 RPM)", Rpm),
-        new("Percent of maximum (45 %)", Percent),
-        new("Bar: steps", Bar),
-        new("Bar: solid", BarSolid),
-        new("Bar: accent colour with an end mark", BarAccent),
-        new("Small bar + RPM", BarRpm),
-        new("Small bar + percent", BarPercent),
+        new("Segments, 10 % (10 steps)", SectionBars.Steps10),
+        new("Segments, 5 % (20 steps)", SectionBars.Steps5),
+        new("Segments, 2 % (50 steps)", SectionBars.Steps2),
+        new("Solid (moves in 2 % steps)", SectionBars.Solid),
+        new("Accent colour with an end mark", SectionBars.Accent),
     ];
 
-    public static string Normalize(string? mode) => Choices.Any(c => c.Value == mode) ? mode! : Rpm;
+    public static IReadOnlyList<Option<string>> FanNumbers { get; } =
+    [
+        new("RPM (1,031 RPM)", SectionBars.Rpm),
+        new("Percent of maximum (45 %)", SectionBars.Percent),
+    ];
 
-    /// <summary>The bar-only modes, which draw one wide bar across the row instead of a number.</summary>
-    public static bool IsWideBar(string mode) => mode is Bar or BarSolid or BarAccent;
+    /// <summary>The style choice for a key (unknown keys get the default, 5 % segments).</summary>
+    public static Option<string> Style(string? key) => Styles.First(o => o.Value == SectionBars.NormalizeStyle(key));
+
+    /// <summary>The fan-number choice for a key (anything but "percent" is RPM).</summary>
+    public static Option<string> FanNumber(string? key) => key == SectionBars.Percent ? FanNumbers[1] : FanNumbers[0];
 }
 
 /// <summary>
-/// One value in a section row. Fans can show as RPM, a percentage of their maximum (FanControl's calibration, or the
-/// highest RPM seen), a bar, or a bar with either number.
+/// One value in a section row. Fan, load and power readings can show as one wide bar, with or without the number after
+/// it (the section's <see cref="SectionBars"/>); fan numbers show as RPM or as a percentage of the fan's maximum
+/// (FanControl's calibration, or the highest RPM seen).
 /// </summary>
 public sealed class SectionValue : ObservableObject, IDisposable
 {
-    private readonly string _mode;
+    private readonly SectionBars _bars;
 
-    public SectionValue(TileReading reading, string fanMode)
+    public SectionValue(TileReading reading, SectionBars bars)
     {
         ArgumentNullException.ThrowIfNull(reading);
+        ArgumentNullException.ThrowIfNull(bars);
         Reading = reading;
-        _mode = IsFan(reading) ? FanDisplay.Normalize(fanMode) : FanDisplay.Rpm;
-        reading.PropertyChanged += OnReadingChanged;
-        if (IsFan(reading))
+        _bars = bars;
+        // Fan duty (a GPU without a tachometer) counts as a fan; load is a percentage; power scales to the highest seen.
+        IsBar = Kind switch
         {
-            FanScale.Observe(reading.Sensor);
-        }
+            SensorKind.Fan or SensorKind.Control => bars.Fans,
+            SensorKind.Load => bars.Load,
+            SensorKind.Power => bars.Power,
+            _ => false,
+        };
+        reading.PropertyChanged += OnReadingChanged;
+        Observe();
     }
 
     public TileReading Reading { get; }
 
     public Brush Brush => Reading.Brush;
 
-    /// <summary>The small bar beside a number (the bar-only modes draw a wide bar across the row instead).</summary>
-    public bool ShowBar => _mode is FanDisplay.BarRpm or FanDisplay.BarPercent;
+    /// <summary>The row shows one wide bar (then the number, if <see cref="ShowNumber"/>) in place of the value columns.</summary>
+    public bool IsBar { get; }
 
-    /// <summary>Bar only: the row shows one wide bar in place of the value columns.</summary>
-    public bool IsWideBar => FanDisplay.IsWideBar(_mode);
+    /// <summary>The number shows: always without a bar, after the bar when the section asks for it.</summary>
+    public bool ShowNumber => !IsBar || _bars.Number;
 
-    public FanBarStyle WideBarStyle => _mode switch
+    public FanBarStyle BarStyle => _bars.Style switch
     {
-        FanDisplay.BarSolid => FanBarStyle.Solid,
-        FanDisplay.BarAccent => FanBarStyle.Accent,
+        SectionBars.Solid => FanBarStyle.Solid,
+        SectionBars.Accent => FanBarStyle.Accent,
         _ => FanBarStyle.Segments,
     };
 
-    public bool IsAccentBar => _mode == FanDisplay.BarAccent;
+    /// <summary>Steps of a segmented bar (10, 20 or 50); the solid and accent bars ignore it.</summary>
+    public int Segments => SectionBars.StepsOf(_bars.Style) ?? 10;
 
-    public string DisplayValue => _mode switch
-    {
-        FanDisplay.Bar or FanDisplay.BarSolid or FanDisplay.BarAccent => "",
-        FanDisplay.Percent or FanDisplay.BarPercent => Percent(),
-        _ => Reading.DisplayValue,
-    };
+    public bool IsAccentBar => _bars.Style == SectionBars.Accent;
 
-    /// <summary>Speed as a share of the fan's maximum (0–1), for the bar.</summary>
+    public string DisplayValue => Kind == SensorKind.Fan && _bars.FanPercent ? Percent() : Reading.DisplayValue;
+
+    /// <summary>
+    /// The bar's fill (0–1): a fan's speed as a share of its maximum, load and fan duty out of 100 %, power as a share
+    /// of the highest seen. Solid and accent bars move in 2 % steps; a segmented bar rounds to its own steps.
+    /// </summary>
     public double Fraction
     {
         get
         {
-            var (max, _) = FanScale.MaxFor(Reading.Sensor);
-            return Reading.Value is { } rpm && float.IsFinite(rpm) && max is > 0 ? Math.Clamp(rpm / max.Value, 0, 1) : 0;
+            var fraction = Kind switch
+            {
+                SensorKind.Fan => HighestSeen.Fraction(Reading.Value, FanScale.MaxFor(Reading.Sensor).MaxRpm),
+                SensorKind.Power => HighestSeen.Fraction(Reading.Value, PowerScale.MaxFor(Reading.Sensor)),
+                _ => HighestSeen.Fraction(Reading.Value, 100),
+            };
+            return BarStyle == FanBarStyle.Segments ? fraction : SectionBars.RoundToStep(fraction);
         }
     }
 
@@ -520,16 +529,44 @@ public sealed class SectionValue : ObservableObject, IDisposable
     {
         get
         {
-            var (max, calibrated) = FanScale.MaxFor(Reading.Sensor);
-            return max is null
-                ? Reading.DisplayValue
-                : $"{Reading.DisplayValue} of {max.Value:N0} RPM max ({(calibrated ? "FanControl calibration" : "highest seen")})";
+            switch (Kind)
+            {
+                case SensorKind.Fan:
+                {
+                    var (max, calibrated) = FanScale.MaxFor(Reading.Sensor);
+                    return max is null
+                        ? Reading.DisplayValue
+                        : $"{Reading.DisplayValue} of {max.Value:N0} RPM max ({(calibrated ? "FanControl calibration" : "highest seen")})";
+                }
+
+                case SensorKind.Power when IsBar:
+                    return PowerScale.MaxFor(Reading.Sensor) is { } watts
+                        ? $"{Reading.DisplayValue} of {watts:N0} W max (highest seen)"
+                        : Reading.DisplayValue;
+
+                default:
+                    return Reading.DisplayValue;
+            }
         }
     }
 
     public void Dispose() => Reading.PropertyChanged -= OnReadingChanged;
 
-    private static bool IsFan(TileReading reading) => reading.Sensor.Kind == SensorKind.Fan;
+    private SensorKind Kind => Reading.Sensor.Kind;
+
+    /// <summary>Remembers a new highest RPM or watts (the 100 % of fan and power bars).</summary>
+    private void Observe()
+    {
+        switch (Kind)
+        {
+            case SensorKind.Fan:
+                FanScale.Observe(Reading.Sensor);
+                break;
+            case SensorKind.Power:
+                PowerScale.Observe(Reading.Sensor);
+                break;
+        }
+    }
 
     private string Percent()
     {
@@ -545,11 +582,7 @@ public sealed class SectionValue : ObservableObject, IDisposable
         switch (e.PropertyName)
         {
             case nameof(TileReading.DisplayValue):
-                if (IsFan(Reading))
-                {
-                    FanScale.Observe(Reading.Sensor);
-                }
-
+                Observe();
                 OnPropertyChanged(nameof(DisplayValue));
                 OnPropertyChanged(nameof(Fraction));
                 OnPropertyChanged(nameof(ToolTip));
@@ -572,10 +605,10 @@ public sealed class SectionRow : IDisposable
         Margin = new System.Windows.Thickness(0, gapBefore ? 8 : 0, 0, 0);
         Values = values;
 
-        // A fan shown as a bar only: one wide bar across the row, no value columns.
-        if (!isHeading && values.Count == 1 && values[0] is { IsWideBar: true } wide)
+        // A row whose only reading shows as a bar: the label, one wide bar and (if chosen) the number, no value columns.
+        if (!isHeading && values.OfType<SectionValue>().ToList() is [{ IsBar: true } bar])
         {
-            WideBar = wide;
+            WideBar = bar;
             return;
         }
 
@@ -608,7 +641,7 @@ public sealed class SectionRow : IDisposable
 
     public SectionValue? V3 { get; }
 
-    /// <summary>The fan drawn as one wide bar across the row (bar-only modes); null otherwise.</summary>
+    /// <summary>The reading drawn as one wide bar across the row (a fan, load or power row with bars on); null otherwise.</summary>
     public SectionValue? WideBar { get; }
 
     public bool HasWideBar => WideBar is not null;
@@ -629,7 +662,7 @@ public sealed class SectionRow : IDisposable
 public sealed class SectionTile : IDisposable
 {
     // Sidebar numbers read better without decimals for these kinds ("5,677 MHz", "62 °C", "14 %"). Both carry the
-    // tile's colour (the editor's "Color"), so the section's numbers and fan bars take it like any other tile's values.
+    // tile's colour (the editor's "Color"), so the section's numbers and bars take it like any other tile's values.
     private readonly TileSpec _whole;
     private readonly TileSpec _automatic;
 
@@ -640,11 +673,11 @@ public sealed class SectionTile : IDisposable
         _whole = new TileSpec { Decimals = 0, Accent = spec.Accent };
         _automatic = new TileSpec { Accent = spec.Accent };
         var plan = Sections.Plan(spec, store.Sensors, boardName: store.MotherboardName);
-        var fanMode = FanDisplay.Normalize(spec.Metric);
+        var bars = SectionBars.Of(spec);
         Glyph = plan.Kind.Glyph;
         HardwareName = plan.HardwareName;
         Rows = [.. plan.Rows.Select(r => new SectionRow(r.Label, r.IsHeading,
-            [.. r.Values.Select(s => s is null ? null : new SectionValue(new TileReading(s, SpecFor(s.Kind), store.Display), fanMode))], r.GapBefore, r.Key))];
+            [.. r.Values.Select(s => s is null ? null : new SectionValue(new TileReading(s, SpecFor(s.Kind), store.Display), bars))], r.GapBefore, r.Key))];
         IsEmpty = Rows.Count == 0;
     }
 

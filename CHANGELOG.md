@@ -7,10 +7,14 @@ About → Updates.
 ## [Unreleased]
 
 ### Added
-- Hardware sections (sidebar): fans can show as one wide bar across the row, no number, in three styles: **steps**
-  (a 10-step meter), **solid** or **accent colour with an end mark**. Edit the section → Fan speeds as. The bar is the
-  fan's speed as a share of its maximum (FanControl's calibration, or the highest speed seen). The old plain bar
-  setting now shows the steps; the small bars beside a number are "Small bar + RPM / percent".
+- Hardware sections (sidebar): **fans, load and power can show as bars**, one wide bar from the row's name to the
+  right edge, optionally with the number after it (numbers line up in one column down the section). Edit the section:
+  Show as bars (Fans, Load, Power), Bar style (segments of 10 %, 5 % or 2 %, solid, or accent colour with an end
+  mark), Number after the bar, and Fan numbers as (RPM or percent of maximum). Load bars run 0–100 %; power bars count
+  the highest watts seen for that sensor as 100 % (remembered across restarts); fan bars use the fan's maximum
+  (FanControl's calibration, or the highest speed seen). The tile's Color applies to its bars and numbers. Sections
+  that showed fans as a bar or as a small bar beside the number keep that look as bars (5 % segments, the solid and
+  accent styles kept); the small bar is gone.
 - The sidebar's CPU section can show the liquid cooler's coolant temperature.
 - The main window opens where it was left: position, size and maximized.
 

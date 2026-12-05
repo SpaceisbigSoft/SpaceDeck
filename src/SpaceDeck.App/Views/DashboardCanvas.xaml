@@ -279,23 +279,28 @@
       </Border>
     </DataTemplate>
 
-    <!-- One value in a section row: text, or a fan's bar (with or without its number) -->
+    <!-- One value in a section row (right-aligned in its column) -->
     <DataTemplate x:Key="SectionValue">
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="10,0,0,0" ToolTip="{Binding ToolTip}">
-        <c:ValueBar Width="64" VerticalAlignment="Center" Value="{Binding Fraction}" Minimum="0" Maximum="1"
-                    Thickness="{DynamicResource Skin.BarThickness}" Track="{DynamicResource Skin.Track}" Fill="{Binding Brush}"
-                    Visibility="{Binding ShowBar, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}" />
         <TextBlock Text="{Binding DisplayValue}" Foreground="{Binding Brush}" VerticalAlignment="Center" TextAlignment="Right"
                    FontSize="{DynamicResource Skin.Size.Body}" Typography.NumeralAlignment="Tabular" Margin="8,0,0,0"
                    Visibility="{Binding DisplayValue, Converter={StaticResource VisibleWhen}}" />
       </StackPanel>
     </DataTemplate>
 
-    <!-- A fan as one wide bar across a section row (Fan speeds as: Bar: steps / solid / accent) -->
+    <!--
+      A fan, load or power reading as one wide bar across a section row (the section's Bar style), then its number when
+      "Number after the bar" is on. The numbers sit in one right-aligned column down the section (SectionBarValue), in
+      the same font and colour as the section's other values.
+    -->
     <DataTemplate x:Key="SectionWideBar">
       <Grid Background="Transparent" ToolTip="{Binding ToolTip}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" SharedSizeGroup="SectionBarValue" />
+        </Grid.ColumnDefinitions>
         <c:FanBar Height="10" VerticalAlignment="Center" Value="{Binding Fraction}" Minimum="0" Maximum="1"
-                  BarStyle="{Binding WideBarStyle}" Mark="{DynamicResource Skin.TextFaint}">
+                  BarStyle="{Binding BarStyle}" Segments="{Binding Segments}" Mark="{DynamicResource Skin.TextFaint}">
           <c:FanBar.Style>
             <Style TargetType="c:FanBar">
               <Setter Property="Fill" Value="{Binding Brush}" />
@@ -307,6 +312,9 @@
             </Style>
           </c:FanBar.Style>
         </c:FanBar>
+        <TextBlock Grid.Column="1" Text="{Binding DisplayValue}" Foreground="{Binding Brush}" VerticalAlignment="Center" TextAlignment="Right"
+                   FontSize="{DynamicResource Skin.Size.Body}" Typography.NumeralAlignment="Tabular" Margin="10,0,0,0"
+                   Visibility="{Binding ShowNumber, Converter={StaticResource VisibleWhen}}" />
       </Grid>
     </DataTemplate>
 
@@ -350,7 +358,7 @@
                       </Style>
                     </TextBlock.Style>
                   </TextBlock>
-                  <!-- Bar-only fan rows: the label, then a bar to the right edge; bars start in line across the section. -->
+                  <!-- Bar rows: the label, then a bar to the number column (or the right edge); bars start in line across the section. -->
                   <Grid Grid.ColumnSpan="4" Visibility="{Binding HasWideBar, Converter={StaticResource VisibleWhen}}">
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="Auto" SharedSizeGroup="SectionBarLabel" />
@@ -359,7 +367,7 @@
                     <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="180"
                                Margin="0,0,12,0" FontSize="{DynamicResource Skin.Size.Body}" Foreground="{DynamicResource Skin.TextMuted}" />
                     <ContentControl Grid.Column="1" Content="{Binding WideBar}" ContentTemplate="{StaticResource SectionWideBar}"
-                                    Focusable="False" VerticalAlignment="Center" />
+                                    Focusable="False" VerticalAlignment="Center" HorizontalContentAlignment="Stretch" />
                   </Grid>
                   <ContentControl Grid.Column="1" Content="{Binding V1}" ContentTemplate="{StaticResource SectionValue}" Focusable="False"
                                   Visibility="{Binding V1, Converter={StaticResource VisibleWhen}}" />

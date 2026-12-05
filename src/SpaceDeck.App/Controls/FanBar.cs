@@ -6,7 +6,7 @@ namespace SpaceDeck.App.Controls;
 /// <summary>How a <see cref="FanBar"/> is drawn.</summary>
 public enum FanBarStyle
 {
-    /// <summary>A meter of separate steps (10 by default); the unlit steps show the scale.</summary>
+    /// <summary>A meter of separate steps (<see cref="FanBar.Segments"/>); the unlit steps show the scale.</summary>
     Segments,
 
     /// <summary>One rounded bar over a rounded track.</summary>
@@ -17,8 +17,8 @@ public enum FanBarStyle
 }
 
 /// <summary>
-/// A bar that fills the width it is given: a fan's speed as a share of its maximum in a section row. The empty part
-/// (track, unlit steps) is drawn from the fill brush at low opacity, so it shows on every skin.
+/// A bar that fills the width it is given: a section row's fan speed, load or power as a share of its maximum. The
+/// empty part (track, unlit steps) is drawn from the fill brush at low opacity, so it shows on every skin.
 /// </summary>
 public sealed class FanBar : AnimatedValueElement
 {
@@ -28,11 +28,14 @@ public sealed class FanBar : AnimatedValueElement
 
     public static readonly DependencyProperty SegmentsProperty = DependencyProperty.Register(
         nameof(Segments), typeof(int), typeof(FanBar),
-        new FrameworkPropertyMetadata(10, FrameworkPropertyMetadataOptions.AffectsRender), v => v is int n && n is >= 2 and <= 40);
+        new FrameworkPropertyMetadata(10, FrameworkPropertyMetadataOptions.AffectsRender), v => v is int n && n is >= 2 and <= MaxSegments);
 
     public static readonly DependencyProperty MarkProperty = DependencyProperty.Register(
         nameof(Mark), typeof(Brush), typeof(FanBar),
         new FrameworkPropertyMetadata(Brushes.Gray, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>Most steps a meter takes (a 2 % meter).</summary>
+    public const int MaxSegments = 50;
 
     /// <summary>Opacity of the fill brush used for the empty part.</summary>
     private const double TrackOpacity = 0.25;
@@ -40,12 +43,19 @@ public sealed class FanBar : AnimatedValueElement
     /// <summary>Gap between steps, in device-independent pixels.</summary>
     private const double SegmentGap = 2;
 
+    /// <summary>
+    /// Above this many steps they are drawn closer (1 px gap) and square, so a 50-step meter in a narrow sidebar still
+    /// shows its steps instead of rounded slivers.
+    /// </summary>
+    private const int FineSegments = 20;
+
     public FanBarStyle BarStyle
     {
         get => (FanBarStyle)GetValue(BarStyleProperty);
         set => SetValue(BarStyleProperty, value);
     }
 
+    /// <summary>Steps in the meter (2–50, <see cref="FanBarStyle.Segments"/> only).</summary>
     public int Segments
     {
         get => (int)GetValue(SegmentsProperty);
@@ -102,7 +112,10 @@ public sealed class FanBar : AnimatedValueElement
             case FanBarStyle.Segments:
             {
                 var count = Segments;
-                var step = (width - (SegmentGap * (count - 1))) / count;
+                var fine = count > FineSegments;
+                var gap = fine ? 1 : SegmentGap;
+                var corner = fine ? 0 : 1;
+                var step = (width - (gap * (count - 1))) / count;
                 if (step < 1)
                 {
                     goto case FanBarStyle.Solid; // too narrow for steps: draw it solid
@@ -111,8 +124,8 @@ public sealed class FanBar : AnimatedValueElement
                 var lit = LitSegments(fraction, count);
                 for (var i = 0; i < count; i++)
                 {
-                    var rect = new Rect(i * (step + SegmentGap), top, step, height);
-                    dc.DrawRoundedRectangle(i < lit ? fill : track, null, rect, 1, 1);
+                    var rect = new Rect(i * (step + gap), top, step, height);
+                    dc.DrawRoundedRectangle(i < lit ? fill : track, null, rect, corner, corner);
                 }
 
                 break;

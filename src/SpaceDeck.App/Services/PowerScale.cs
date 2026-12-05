@@ -1,0 +1,22 @@
+namespace SpaceDeck.App.Services;
+
+/// <summary>
+/// What "100 %" means for a power bar in a section (CPU package, GPU power): the highest watts SpaceDeck has seen for
+/// that sensor (remembered across restarts in settings.json, <see cref="AppSettings.PowerMaxWatts"/>).
+/// </summary>
+public static class PowerScale
+{
+    /// <summary>Readings above this are sensor glitches, not a real CPU or GPU.</summary>
+    internal const float MaxPlausibleWatts = 5_000;
+
+    private static readonly HighestSeenScale Seen = new(settings => settings.PowerMaxWatts, MaxPlausibleWatts);
+
+    /// <summary>Call once at startup.</summary>
+    public static void Initialize(AppSettings settings) => Seen.Initialize(settings);
+
+    /// <summary>The watts shown as 100 % for this sensor; null when nothing is known yet.</summary>
+    public static float? MaxFor(SensorItem power) => Seen.MaxFor(power);
+
+    /// <summary>Remembers a new highest reading for the sensor (saved now and then).</summary>
+    public static void Observe(SensorItem power) => Seen.Observe(power);
+}
