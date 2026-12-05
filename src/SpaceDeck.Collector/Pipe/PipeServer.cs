@@ -125,15 +125,24 @@ public sealed partial class PipeServer : BackgroundService
         }
     }
 
-    /// <summary>Creates one instance of a collector pipe with the access described on the class (the plugin pipe uses it too, with fewer instances).</summary>
+    /// <summary>
+    /// Creates one instance of a collector pipe with the access described on the class. The FanControl pipes (plugin
+    /// and screen) use it with fewer instances and <paramref name="authenticatedUsers"/> false: only SYSTEM,
+    /// administrators and the collector's own account may connect (FanControl runs elevated or as a service), so the
+    /// kernel turns everyone else away before the collector looks at them.
+    /// </summary>
     internal static NamedPipeServerStream CreateServer(string pipeName, bool firstInstance,
-        int maxInstances = NamedPipeServerStream.MaxAllowedServerInstances)
+        int maxInstances = NamedPipeServerStream.MaxAllowedServerInstances, bool authenticatedUsers = true)
     {
         var security = new PipeSecurity();
-        security.AddAccessRule(new PipeAccessRule(
-            new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null),
-            PipeAccessRights.ReadWrite,
-            AccessControlType.Allow));
+        if (authenticatedUsers)
+        {
+            security.AddAccessRule(new PipeAccessRule(
+                new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null),
+                PipeAccessRights.ReadWrite,
+                AccessControlType.Allow));
+        }
+
         security.AddAccessRule(new PipeAccessRule(
             new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
             PipeAccessRights.FullControl,
