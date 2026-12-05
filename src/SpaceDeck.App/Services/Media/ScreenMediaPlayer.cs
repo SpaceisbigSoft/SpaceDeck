@@ -126,7 +126,7 @@ internal sealed class ScreenMediaPlayer : IDisposable
         }
 
         return MediaFiles.KindOf(playback.MediaPath) == MediaKind.Video
-            ? new VideoContent(playback.MediaPath)
+            ? new VideoContent(playback.MediaPath, Math.Max(playback.Width, playback.Height))
             : new ClipContent(MediaCache.LoadAsync(playback.MediaPath).GetAwaiter().GetResult());
     }
 

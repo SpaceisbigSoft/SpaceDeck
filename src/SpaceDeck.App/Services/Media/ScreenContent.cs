@@ -87,10 +87,12 @@ internal sealed class VideoContent : IScreenContent
     private TimeSpan _frameTime = DefaultFrameTime;
     private bool _haveFirst;
 
+    /// <param name="path">The video file.</param>
+    /// <param name="screenSide">The longer side of the screen, in pixels: a larger video is decoded smaller.</param>
     /// <exception cref="IOException">Windows can't play the file, or it has no frames.</exception>
-    public VideoContent(string path)
+    public VideoContent(string path, int screenSide)
     {
-        _reader = new VideoFileReader(path);
+        _reader = new VideoFileReader(path, screenSide);
         try
         {
             if (!ReadNext())

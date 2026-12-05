@@ -254,6 +254,19 @@ public class ScreenMediaTests
     public void DrawSize_SwapsForAQuarterTurn(int rotation, int width, int height) =>
         Assert.Equal((width, height), ScreenGeometry.DrawSize(480, 272, rotation));
 
+    [Theory]
+    [InlineData(3840, 2160, 480, 1706, 960)] // 4K: shorter side to twice the screen, aspect kept, even
+    [InlineData(1920, 1080, 480, 1706, 960)]
+    [InlineData(2160, 3840, 480, 960, 1706)] // portrait
+    [InlineData(8192, 8192, 480, 960, 960)]
+    [InlineData(1280, 720, 480, 1280, 720)] // small enough already: never enlarged
+    [InlineData(960, 960, 480, 960, 960)]
+    [InlineData(1921, 1081, 480, 1706, 960)]
+    [InlineData(1920, 1080, 0, 1920, 1080)] // no screen size: as it is
+    [InlineData(0, 1080, 480, 0, 1080)]
+    public void VideoDecodeSize_ShrinksToTwiceTheScreen(int width, int height, int screenSide, int expectedWidth, int expectedHeight) =>
+        Assert.Equal((expectedWidth, expectedHeight), ScreenGeometry.VideoDecodeSize(width, height, screenSide));
+
     [Fact]
     public void Rotate_TurnsClockwise_LikeWpf()
     {
