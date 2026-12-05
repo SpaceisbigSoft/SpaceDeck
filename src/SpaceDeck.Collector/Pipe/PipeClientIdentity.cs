@@ -165,6 +165,13 @@ internal static class PipeClientIdentity
     /// <summary>The thread token while impersonating the client, opened as ourselves; zero if Windows refused.</summary>
     private static IntPtr ImpersonationToken(NamedPipeServerStream pipe)
     {
+        // Bind both P/Invokes before impersonating (normally fails with ERROR_NO_TOKEN): finding a library while
+        // impersonating at the identification level can fail.
+        if (OpenThreadToken(GetCurrentThread(), TokenQuery, openAsSelf: true, out var unexpected))
+        {
+            CloseHandle(unexpected);
+        }
+
         var token = IntPtr.Zero;
         try
         {
