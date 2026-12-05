@@ -474,6 +474,26 @@ public static class SectionBarChoices
         new("Percent of maximum (45 %)", SectionBars.Percent),
     ];
 
+    public static IReadOnlyList<Option<string>> NearMaxModes { get; } =
+    [
+        new("Whole bar turns amber, then red (85 % / 95 %)", SectionColours.Whole),
+        new("Only the top end (past 85 % / 95 %)", SectionColours.Top),
+        new("Off (alert limits only)", SectionColours.Off),
+    ];
+
+    public static IReadOnlyList<Option<string>> TextColors { get; } =
+    [
+        new("Ink (default)", SectionColours.Ink),
+        new("Same as the bar", SectionColours.SameAsBar),
+        new("A colour of its own", SectionColours.Own),
+    ];
+
+    /// <summary>The near-maximum choice for a key (unknown keys get the default, the whole bar).</summary>
+    public static Option<string> NearMax(string? key) => NearMaxModes.First(o => o.Value == SectionColours.NormalizeNearMax(key));
+
+    /// <summary>The number-colour choice for a key (unknown keys get ink).</summary>
+    public static Option<string> TextColor(string? key) => TextColors.First(o => o.Value == SectionColours.NormalizeTextColor(key));
+
     /// <summary>The style choice for a key (unknown keys get the default, 5 % segments).</summary>
     public static Option<string> Style(string? key) => Styles.First(o => o.Value == SectionBars.NormalizeStyle(key));
 
@@ -490,6 +510,11 @@ public sealed class SectionValue : ObservableObject, IDisposable
 {
     private readonly SectionBars _bars;
 
+    private readonly SectionColours _colours;
+
+    /// <summary>The last <see cref="NearMaxLevel"/> announced, so the colours are re-read only when it changes.</summary>
+    private ValueLevel _nearMax;
+
     /// <summary>The value's bar (and what its 100 % is); null when it shows as a number.</summary>
     private readonly SectionRowBar? _bar;
 
@@ -498,16 +523,19 @@ public sealed class SectionValue : ObservableObject, IDisposable
 
     /// <param name="bars">The section's bar style and fan numbers.</param>
     /// <param name="bar">The value's bar (<see cref="SectionBars.RowBar"/>); null for a number.</param>
-    public SectionValue(TileReading reading, SectionBars bars, SectionRowBar? bar = null, IReadOnlyList<SensorItem>? total = null)
+    /// <param name="colours">The section's near-maximum mode and number colour; null = <see cref="SectionColours.Default"/>.</param>
+    public SectionValue(TileReading reading, SectionBars bars, SectionRowBar? bar = null, IReadOnlyList<SensorItem>? total = null, SectionColours? colours = null)
     {
         ArgumentNullException.ThrowIfNull(reading);
         ArgumentNullException.ThrowIfNull(bars);
         Reading = reading;
         _bars = bars;
+        _colours = colours ?? SectionColours.Default;
         _bar = bar;
         _total = total;
         reading.PropertyChanged += OnReadingChanged;
         Observe();
+        _nearMax = NearMaxLevel;
     }
 
     public TileReading Reading { get; }
@@ -516,10 +544,69 @@ public sealed class SectionValue : ObservableObject, IDisposable
     public Brush Brush => Reading.Brush;
 
     /// <summary>
-    /// The number's colour: the skin's ink, or warning/critical when the reading needs attention. A section's Color only
-    /// colours its bars, so a coloured section stays readable.
+    /// How near its 100 % the bar is (<see cref="SectionColours.LevelOf"/>): Normal, Warning from 85 %, Critical from
+    /// 95 %; always Normal for a value without a bar, with near-maximum Off, or for a bar measured against the highest
+    /// reading seen (<see cref="HasRealMaximum"/>).
     /// </summary>
-    public Brush TextBrush => Reading.Level == ValueLevel.Normal ? SkinManager.Brush("Skin.Text") : Reading.Brush;
+    public ValueLevel NearMaxLevel =>
+        _colours.NearMax != SectionColours.Off && HasRealMaximum
+            ? SectionColours.LevelOf(Fraction) switch
+            {
+                2 => ValueLevel.Critical,
+                1 => ValueLevel.Warning,
+                _ => ValueLevel.Normal,
+            }
+            : ValueLevel.Normal;
+
+    /// <summary>
+    /// The colour level of the whole bar: the reading's alert level, raised to <see cref="NearMaxLevel"/> when the whole
+    /// bar shows it (<see cref="SectionColours.Whole"/>). The view colours the bar warning/critical from it, over the
+    /// section's Color and the accent style's colour.
+    /// </summary>
+    public ValueLevel BarLevel => Max(Reading.Level, _colours.NearMax == SectionColours.Whole ? NearMaxLevel : ValueLevel.Normal);
+
+    /// <summary>The bar's top end is coloured past 85 % and 95 % (<see cref="SectionColours.Top"/>, for bars with a real 100 %).</summary>
+    public bool TopZones => _colours.NearMax == SectionColours.Top && HasRealMaximum;
+
+    /// <summary>
+    /// The bar's 100 % is a real maximum (<see cref="SectionColours.AppliesTo"/>), so being near it means something. A
+    /// fan's speed counts only with FanControl's calibrated maximum: without one its 100 % is the highest speed seen, and
+    /// a fan running steadily would look "at maximum" (2026-12-05, every uncalibrated board fan showed red).
+    /// </summary>
+    private bool HasRealMaximum => _bar is { } bar && SectionColours.AppliesTo(bar.Kind)
+        && (bar.Kind != SectionBars.FansKey || Kind != SensorKind.Fan || FanScale.MaxFor(Reading.Sensor).Calibrated);
+
+    /// <summary>
+    /// The number's colour: warning/critical when the reading passes its alert limits; otherwise as the section chose
+    /// (<see cref="SectionColours.TextColor"/>): the skin's ink (default, so a coloured section stays readable), the
+    /// colour of the row's bar (with near-maximum colours in either mode; for a row without a bar the section's Color),
+    /// or a colour of its own.
+    /// </summary>
+    public Brush TextBrush
+    {
+        get
+        {
+            if (Reading.Level != ValueLevel.Normal)
+            {
+                return Reading.Brush;
+            }
+
+            switch (_colours.TextColor)
+            {
+                case SectionColours.SameAsBar:
+                    return NearMaxLevel switch
+                    {
+                        ValueLevel.Critical => SkinManager.Brush("Skin.Critical"),
+                        ValueLevel.Warning => SkinManager.Brush("Skin.Warning"),
+                        _ => IsAccentBar && IsBar ? SkinManager.Brush("Skin.Accent") : Reading.Brush,
+                    };
+                case SectionColours.Own:
+                    return SkinManager.Brush($"Skin.Series.{_colours.TextAccent}");
+                default:
+                    return SkinManager.Brush("Skin.Text");
+            }
+        }
+    }
 
     /// <summary>The row shows one wide bar (then the number, if <see cref="ShowNumber"/>) in place of the value columns.</summary>
     public bool IsBar => _bar is not null;
@@ -639,6 +726,27 @@ public sealed class SectionValue : ObservableObject, IDisposable
         }
     }
 
+    private void UpdateNearMax()
+    {
+        var level = NearMaxLevel;
+        if (level != _nearMax)
+        {
+            _nearMax = level;
+            OnPropertyChanged(nameof(NearMaxLevel));
+            OnPropertyChanged(nameof(BarLevel));
+            OnPropertyChanged(nameof(TextBrush));
+        }
+    }
+
+    private static ValueLevel Max(ValueLevel a, ValueLevel b) => Rank(a) >= Rank(b) ? a : b;
+
+    private static int Rank(ValueLevel level) => level switch
+    {
+        ValueLevel.Critical => 2,
+        ValueLevel.Warning => 1,
+        _ => 0,
+    };
+
     private string Percent()
     {
         var (max, _) = FanScale.MaxFor(Reading.Sensor);
@@ -657,9 +765,14 @@ public sealed class SectionValue : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(DisplayValue));
                 OnPropertyChanged(nameof(Fraction));
                 OnPropertyChanged(nameof(ToolTip));
+                UpdateNearMax();
                 break;
             case nameof(TileReading.Brush):
                 OnPropertyChanged(nameof(Brush));
+                OnPropertyChanged(nameof(TextBrush));
+                break;
+            case nameof(TileReading.Level):
+                OnPropertyChanged(nameof(BarLevel));
                 OnPropertyChanged(nameof(TextBrush));
                 break;
         }
@@ -746,10 +859,11 @@ public sealed class SectionTile : IDisposable
         _automatic = new TileSpec { Accent = spec.Accent };
         var plan = Sections.Plan(spec, store.Sensors, boardName: store.MotherboardName);
         var bars = SectionBars.Of(spec);
+        var colours = SectionColours.Of(spec);
         Glyph = plan.Kind.Glyph;
         HardwareName = plan.HardwareName;
         Rows = [.. plan.Rows.Select(r => new SectionRow(r.Label, r.IsHeading,
-            [.. r.Values.Select(s => s is null ? null : new SectionValue(new TileReading(s, SpecFor(s.Kind), store.Display), bars, BarOf(spec, r, s), r.Total))],
+            [.. r.Values.Select(s => s is null ? null : new SectionValue(new TileReading(s, SpecFor(s.Kind), store.Display), bars, BarOf(spec, r, s), r.Total, colours))],
             r.GapBefore, r.Key))];
         IsEmpty = Rows.Count == 0;
     }

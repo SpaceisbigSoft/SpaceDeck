@@ -88,7 +88,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
     private readonly Dictionary<string, SensorPickRow> _rows;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsMultiSensor), nameof(NeedsSensors), nameof(IsLabel), nameof(HasTimeWindow), nameof(HasScale), nameof(HasNumberSettings), nameof(SensorHint), nameof(HasTemplate), nameof(HasMetric), nameof(HasSection), nameof(IsImage))]
+    [NotifyPropertyChangedFor(nameof(IsMultiSensor), nameof(NeedsSensors), nameof(IsLabel), nameof(HasTimeWindow), nameof(HasScale), nameof(HasNumberSettings), nameof(SensorHint), nameof(HasTemplate), nameof(HasMetric), nameof(HasSection), nameof(IsImage), nameof(ColorCaption))]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     private WidgetChoice _widget = null!;
 
@@ -158,6 +158,19 @@ public sealed partial class TileEditorViewModel : ObservableObject
     [ObservableProperty]
     private Option<string> _fanNumbers = SectionBarChoices.FanNumber(SectionBars.Rpm);
 
+    /// <summary>How a section's bars show they are near their maximum (<see cref="SectionColours.NearMax"/>).</summary>
+    [ObservableProperty]
+    private Option<string> _nearMax = SectionBarChoices.NearMax(null);
+
+    /// <summary>The colour of a section's numbers (<see cref="SectionColours.TextColor"/>).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasOwnTextColor))]
+    private Option<string> _textColor = SectionBarChoices.TextColor(null);
+
+    /// <summary>With "a colour of its own": which one (<see cref="SectionColours.TextAccent"/>).</summary>
+    [ObservableProperty]
+    private Option<int?> _textAccent = null!;
+
     /// <summary>A picture tile's file (SpaceDeck's own copy), or null.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(MediaText))]
@@ -179,6 +192,18 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
     /// <summary>A section's fan numbers: RPM or percent of the fan's maximum (with or without bars).</summary>
     public IReadOnlyList<Option<string>> FanNumberChoices => SectionBarChoices.FanNumbers;
+
+    public IReadOnlyList<Option<string>> NearMaxChoices => SectionBarChoices.NearMaxModes;
+
+    public IReadOnlyList<Option<string>> TextColorChoices => SectionBarChoices.TextColors;
+
+    /// <summary>The colours a section's numbers can have of their own (the skin's six series colours).</summary>
+    public IReadOnlyList<Option<int?>> TextAccentOptions => [.. AccentOptions.Where(a => a.Value is not null)];
+
+    public bool HasOwnTextColor => TextColor.Value == SectionColours.Own;
+
+    /// <summary>A section's Color colours only its bars, so it is called "Bar colour" there.</summary>
+    public string ColorCaption => HasSection ? "Bar colour" : "Color";
 
     /// <summary>Row renames typed so far, kept while options change (automatic name → custom name).</summary>
     private readonly Dictionary<string, string> _labelEdits = new(StringComparer.Ordinal);
@@ -213,6 +238,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
         Window = Windows[1];
         Decimals = DecimalOptions[0];
         Accent = AccentOptions[0];
+        TextAccent = TextAccentOptions[0];
         Metric = Metrics[0];
         SectionKind = SectionKinds[0];
 
@@ -608,6 +634,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
         {
             // Rows choose their own bars: the kind settings of older sections are cleared, the style and fan numbers kept.
             (SectionBars.Default with { Style = BarStyle.Value, FanNumbers = FanNumbers.Value }).ApplyTo(spec);
+            new SectionColours(NearMax.Value, TextColor.Value, TextAccent.Value ?? 0).ApplyTo(spec);
             spec.BarRows = CollectBarRows();
             spec.BarNumberRows = CollectBarNumberRows();
         }
@@ -671,6 +698,10 @@ public sealed partial class TileEditorViewModel : ObservableObject
             var bars = SectionBars.Of(spec);
             BarStyle = SectionBarChoices.Style(bars.Style);
             FanNumbers = SectionBarChoices.FanNumber(bars.FanNumbers);
+            var colours = SectionColours.Of(spec);
+            NearMax = SectionBarChoices.NearMax(colours.NearMax);
+            TextColor = SectionBarChoices.TextColor(colours.TextColor);
+            TextAccent = TextAccentOptions.FirstOrDefault(a => a.Value == colours.TextAccent) ?? TextAccentOptions[0];
             SectionOptions = SectionOptionChoice.For(Sections.Find(spec.Section) ?? Sections.Cpu, spec.Rows);
             if (spec.Hardware is { } saved && SectionHardwareOptions.All(h => h.Value != saved))
             {
