@@ -23,7 +23,9 @@ fans and pumps; FanControl, through the plugin, does all fan control.
   `FanControl.exe` unelevated and get into it. Anything else is disconnected and logged once (per reason; each kind of
   log line — create, connect, rejected, failed — has its own room for 1000 reasons). In the service,
   "this user" in that rule is SYSTEM: the exe and its folder must be owned by SYSTEM, Administrators or
-  TrustedInstaller and writable by no one else (e.g. under Program Files). A portable FanControl unzipped into a user's
+  TrustedInstaller and writable by no one else (e.g. under Program Files), and no one else may move or rename any
+  folder above it (a `C:\Tools\FanControl` whose `C:\Tools` inherits "Authenticated Users: Modify" from `C:\` is
+  turned away: renaming `C:\Tools` would let another account put its own exe there). A portable FanControl unzipped into a user's
   own folder (Desktop, Downloads) is owned by that user and is turned away.
 - **The plugin checks the server**: it connects with the lowest impersonation level (identification) and checks with
   `GetNamedPipeServerProcessId` that the server is the `SpaceDeckCollector` service process.

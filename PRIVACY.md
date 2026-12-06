@@ -17,6 +17,7 @@ turn on one of the optional features below, and each of those only talks to the 
 | Feature | Where it connects | What is sent |
 |---|---|---|
 | **Network dashboard** (Settings) | Only browsers on your own home network (private addresses); requests from the internet are refused | Your dashboards and live readings, to devices you paired with the PIN |
+| **Sensor data for other programs** (Settings → Network dashboard) | Same as the network dashboard | Hardware names and every sensor's live reading (`/data.json`, `/metrics`), to programs with a paired token; with "Allow these without pairing", to any device on your home network |
 | **Phone notifications via ntfy** (Settings) | The ntfy server you set (ntfy.sh by default) | The alert's title and text (sensor name, value, limit) to your topic. On the public server anyone who knows the topic name can read it, so the default topic is long and random |
 | **Update check** (About) | The release page (GitHub) | A plain request for the latest version, with "SpaceDeck/version" as the user agent; nothing about you or your PC |
 | **Download and install** (About, only when you click it) | GitHub release downloads | Plain requests for the installer and its checksum file, with the same user agent; nothing about you or your PC |

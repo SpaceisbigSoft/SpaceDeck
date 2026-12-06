@@ -8,7 +8,9 @@ namespace SpaceDeck.App.Services.Media;
 /// Reads a video file's frames with Media Foundation's Source Reader: Windows' own media stack, so whatever Windows
 /// plays works (MP4/H.264, MOV, WMV, AVI; HEVC, VP9 or AV1 where their Store extensions are installed) and nothing is
 /// shipped. Frames come as 32-bit RGB (the reader's built-in YUV → RGB conversion), synchronously, on the calling
-/// thread; audio is never read. One thread only (the cooler screen player's), which is a plain MTA thread.
+/// thread; audio is never read. One thread only (the cooler screen player's), which is a plain MTA thread. A video
+/// larger than the screen needs is scaled down by the reader's own video processor
+/// (<see cref="ScreenGeometry.VideoDecodeSize"/>), so a 4K video isn't copied and composed at full size.
 /// </summary>
 /// <remarks>
 /// Chosen over WPF's MediaPlayer + VideoDrawing + RenderTargetBitmap, which needs the UI thread (or a second
@@ -37,6 +39,7 @@ internal sealed class VideoFileReader : IDisposable
     private const int MaxSide = 8192;
 
     private static readonly Guid MfSourceReaderEnableVideoProcessing = new("fb394f3d-ccf1-42ee-bbb3-f9b845d5681d");
+    private static readonly Guid MfSourceReaderEnableAdvancedVideoProcessing = new("0f81da2c-b537-4672-a8b2-a681b17307a3");
     private static readonly Guid MfMtMajorType = new("48eba18e-f8c9-4687-bf11-0a74c9f96a8f");
     private static readonly Guid MfMtSubtype = new("f7e34c9a-42e8-4714-b74b-cb29d72c35e5");
     private static readonly Guid MfMtFrameSize = new("1652c33d-d6b2-4012-b834-72030849a37d");
@@ -52,43 +55,34 @@ internal sealed class VideoFileReader : IDisposable
     private int _height;
     private int _stride;
 
+    /// <param name="path">The video file.</param>
+    /// <param name="screenSide">The longer side of the screen it is shown on, in pixels (0: decode at the video's own size).</param>
     /// <exception cref="IOException">Media Foundation can't open the file, or it has no video Windows can decode.</exception>
-    public VideoFileReader(string path)
+    public VideoFileReader(string path, int screenSide)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         try
         {
             Check(Startup.Value, "start Media Foundation");
-            Check(MFCreateAttributes(out var attributes, 1), "create the reader's attributes");
-            IMFSourceReader reader;
-            try
-            {
-                var key = MfSourceReaderEnableVideoProcessing;
-                Check(attributes.SetUINT32(ref key, 1), "enable video processing");
-                Check(MFCreateSourceReaderFromURL(path, attributes, out reader), "open the video");
-                _reader = reader;
-            }
-            finally
-            {
-                Marshal.ReleaseComObject(attributes);
-            }
 
-            Check(reader.SetStreamSelection(AllStreams, 0), "deselect the streams");
-            Check(reader.SetStreamSelection(FirstVideoStream, 1), "select the video stream");
-            Check(MFCreateMediaType(out var type), "create a media type");
-            try
+            // A video larger than the screen needs is opened again with advanced video processing, which can also
+            // resize. Where that can't give RGB at the smaller size, it is opened a third time and decoded at its own
+            // size with the plain YUV → RGB conversion, as every video smaller than that is.
+            var reader = Open(path, advanced: false);
+            if (SmallerSize(reader, screenSide) is { } smaller)
             {
-                var major = MfMtMajorType;
-                var video = MfMediaTypeVideo;
-                var subtype = MfMtSubtype;
-                var rgb32 = MfVideoFormatRgb32;
-                Check(type.SetGUID(ref major, ref video), "set the major type");
-                Check(type.SetGUID(ref subtype, ref rgb32), "set the subtype");
-                Check(reader.SetCurrentMediaType(FirstVideoStream, IntPtr.Zero, type), "decode the video to RGB");
+                Dispose();
+                reader = Open(path, advanced: true);
+                if (SetOutput(reader, smaller) < 0)
+                {
+                    Dispose();
+                    reader = Open(path, advanced: false);
+                    Check(SetOutput(reader, null), "decode the video to RGB");
+                }
             }
-            finally
+            else
             {
-                Marshal.ReleaseComObject(type);
+                Check(SetOutput(reader, null), "decode the video to RGB");
             }
 
             ReadFormat(reader);
@@ -194,6 +188,88 @@ internal sealed class VideoFileReader : IDisposable
         {
             _reader = null;
             Marshal.ReleaseComObject(reader);
+        }
+    }
+
+    /// <summary>Opens the file with only its first video stream selected; <see cref="_reader"/> holds it from then on.</summary>
+    private IMFSourceReader Open(string path, bool advanced)
+    {
+        Check(MFCreateAttributes(out var attributes, 1), "create the reader's attributes");
+        IMFSourceReader reader;
+        try
+        {
+            var key = advanced ? MfSourceReaderEnableAdvancedVideoProcessing : MfSourceReaderEnableVideoProcessing;
+            Check(attributes.SetUINT32(ref key, 1), "enable video processing");
+            Check(MFCreateSourceReaderFromURL(path, attributes, out reader), "open the video");
+            _reader = reader;
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(attributes);
+        }
+
+        Check(reader.SetStreamSelection(AllStreams, 0), "deselect the streams");
+        Check(reader.SetStreamSelection(FirstVideoStream, 1), "select the video stream");
+        return reader;
+    }
+
+    /// <summary>
+    /// The size to decode at when the video is larger than <paramref name="screenSide"/> needs
+    /// (<see cref="ScreenGeometry.VideoDecodeSize"/>), from the stream's own type (before an output type is set); null
+    /// when it isn't larger or doesn't say.
+    /// </summary>
+    private static (int Width, int Height)? SmallerSize(IMFSourceReader reader, int screenSide)
+    {
+        if (reader.GetCurrentMediaType(FirstVideoStream, out var native) < 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var sizeKey = MfMtFrameSize;
+            if (native.GetUINT64(ref sizeKey, out var size) < 0)
+            {
+                return null;
+            }
+
+            var width = (int)(size >> 32);
+            var height = (int)(size & 0xFFFFFFFF);
+            var smaller = ScreenGeometry.VideoDecodeSize(width, height, screenSide);
+            return smaller.Width < width ? smaller : null;
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(native);
+        }
+    }
+
+    /// <summary>
+    /// Asks the reader for RGB32 frames, at <paramref name="size"/> when given (else the video's own size); returns the
+    /// HRESULT (negative when the reader can't).
+    /// </summary>
+    private static int SetOutput(IMFSourceReader reader, (int Width, int Height)? size)
+    {
+        Check(MFCreateMediaType(out var type), "create a media type");
+        try
+        {
+            var major = MfMtMajorType;
+            var video = MfMediaTypeVideo;
+            var subtype = MfMtSubtype;
+            var rgb32 = MfVideoFormatRgb32;
+            Check(type.SetGUID(ref major, ref video), "set the major type");
+            Check(type.SetGUID(ref subtype, ref rgb32), "set the subtype");
+            if (size is { } wanted)
+            {
+                var sizeKey = MfMtFrameSize;
+                Check(type.SetUINT64(ref sizeKey, ((ulong)(uint)wanted.Width << 32) | (uint)wanted.Height), "set the frame size");
+            }
+
+            return reader.SetCurrentMediaType(FirstVideoStream, IntPtr.Zero, type);
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(type);
         }
     }
 
@@ -452,7 +528,7 @@ internal sealed class VideoFileReader : IDisposable
         int SetUINT32(ref Guid key, uint value);
 
         [PreserveSig]
-        int SetUINT64();
+        int SetUINT64(ref Guid key, ulong value);
 
         [PreserveSig]
         int SetDouble();

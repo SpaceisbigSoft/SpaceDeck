@@ -40,7 +40,11 @@
                      Typography.NumeralAlignment="Tabular" Foreground="{Binding Reading.Brush}">
             <Run Text="{Binding Reading.DisplayNumber, Mode=OneWay}" FontSize="{Binding HeroSize}" FontWeight="{DynamicResource Skin.Weight.Hero}" /><Run
                  Text="{Binding Reading.DisplayUnit, Mode=OneWay, StringFormat=' {0}'}" FontSize="{DynamicResource Skin.Size.Body}"
-                 Foreground="{DynamicResource Skin.TextMuted}" />
+                 Foreground="{DynamicResource Skin.TextMuted}" /><Run
+                 Text="{Binding Reading.Level, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=after}"
+                 FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Body}" /><Run
+                 Text="{Binding Reading.Sensor.IsStale, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=after}"
+                 FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Body}" />
           </TextBlock>
           <c:ValueBar Value="{Binding Reading.Value, Converter={StaticResource ToDouble}}"
                       Minimum="{Binding Reading.ScaleMinimum}" Maximum="{Binding Reading.ScaleMaximum}"
@@ -83,8 +87,12 @@
       <Border Style="{StaticResource TileFrame}">
         <StackPanel>
           <DockPanel>
-            <TextBlock DockPanel.Dock="Right" Text="{Binding Reading.DisplayValue}" Style="{StaticResource Numeric}"
-                       FontSize="{DynamicResource Skin.Size.Body}" Foreground="{Binding Reading.Brush}" Margin="10,0,0,0" />
+            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Numeric}"
+                       FontSize="{DynamicResource Skin.Size.Body}" Foreground="{Binding Reading.Brush}" Margin="10,0,0,0"><Run
+                       Text="{Binding Reading.Sensor.IsStale, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=before}"
+                       FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" /><Run
+                       Text="{Binding Reading.Level, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=before}"
+                       FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" /><Run Text="{Binding Reading.DisplayValue, Mode=OneWay}" /></TextBlock>
             <TextBlock Text="{Binding Title}" Style="{StaticResource Body}" TextTrimming="CharacterEllipsis" />
           </DockPanel>
           <c:ValueBar Margin="0,8,0,0" Value="{Binding Reading.Value, Converter={StaticResource ToDouble}}"
@@ -112,7 +120,11 @@
                      Typography.NumeralAlignment="Tabular" Foreground="{Binding Reading.Brush}">
             <Run Text="{Binding Reading.DisplayNumber, Mode=OneWay}" FontSize="{Binding CompactNumberSize}" FontWeight="{DynamicResource Skin.Weight.Hero}" /><Run
                  Text="{Binding Reading.DisplayUnit, Mode=OneWay, StringFormat=' {0}'}" FontSize="{DynamicResource Skin.Size.Body}"
-                 Foreground="{DynamicResource Skin.TextMuted}" />
+                 Foreground="{DynamicResource Skin.TextMuted}" /><Run
+                 Text="{Binding Reading.Level, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=after}"
+                 FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Body}" /><Run
+                 Text="{Binding Reading.Sensor.IsStale, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=after}"
+                 FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Body}" />
           </TextBlock>
           <c:ValueBar Grid.Row="2" Value="{Binding Reading.Value, Converter={StaticResource ToDouble}}"
                       Minimum="{Binding Reading.ScaleMinimum}" Maximum="{Binding Reading.ScaleMaximum}"
@@ -121,7 +133,7 @@
                      Visibility="{Binding ShowMinMax, Converter={StaticResource VisibleWhen}}" />
           <c:Sparkline Grid.Row="4" Margin="0,10,0,0" MinHeight="20"
                        Series="{Binding Reading.History}" WindowSeconds="{Binding WindowSeconds}"
-                       MinimumSpanFraction="{Binding Reading.SparklineMinimumSpan, Mode=OneWay}"
+                       Span="{Binding Reading.SparklineSpan, Mode=OneWay}"
                        Stroke="{DynamicResource Skin.Line}" EndDot="{DynamicResource Skin.Accent}" />
         </Grid>
       </Border>
@@ -216,8 +228,12 @@
                       <ColumnDefinition Width="64" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="{Binding Name}" Style="{StaticResource Body}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="{Binding DisplayValue}" Style="{StaticResource Numeric}" Margin="12,0,12,0"
-                               Foreground="{Binding Brush}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Style="{StaticResource Numeric}" Margin="12,0,12,0"
+                               Foreground="{Binding Brush}" VerticalAlignment="Center"><Run
+                               Text="{Binding Sensor.IsStale, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=before}"
+                               FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" /><Run
+                               Text="{Binding Level, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=before}"
+                               FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" /><Run Text="{Binding DisplayValue, Mode=OneWay}" /></TextBlock>
                     <c:ValueBar Grid.Column="2" VerticalAlignment="Center" Value="{Binding Value, Converter={StaticResource ToDouble}}"
                                 Minimum="{Binding ScaleMinimum}" Maximum="{Binding ScaleMaximum}"
                                 Thickness="{DynamicResource Skin.BarThickness}" Track="{DynamicResource Skin.Track}" Fill="{Binding Brush}" />
@@ -300,22 +316,30 @@
           <ColumnDefinition Width="Auto" SharedSizeGroup="SectionBarValue" />
         </Grid.ColumnDefinitions>
         <!-- Fill: the section's Color (accent style: the skin's accent); warning/critical when BarLevel says so (alert
-             limits, or near the maximum in "whole bar" mode). TopZones colours only the top end ("top" mode). -->
+             limits, or near the maximum in "whole bar" mode). TopZones colours only the top end ("top" mode),
+             past the section's WarnPercent and CriticalPercent. Marker style: line, low-high band and marker instead. -->
         <c:FanBar Height="10" VerticalAlignment="Center" Value="{Binding Fraction}" Minimum="0" Maximum="1"
                   BarStyle="{Binding BarStyle}" Segments="{Binding Segments}" Mark="{DynamicResource Skin.TextFaint}"
-                  TopZones="{Binding TopZones}" WarningFill="{DynamicResource Skin.Warning}" CriticalFill="{DynamicResource Skin.Critical}">
+                  TopZones="{Binding TopZones}" WarnPercent="{Binding WarnPercent}" CriticalPercent="{Binding CriticalPercent}"
+                  WarningFill="{DynamicResource Skin.Warning}" CriticalFill="{DynamicResource Skin.Critical}"
+                  LowFraction="{Binding LowFraction}" HighFraction="{Binding HighFraction}"
+                  Track="{DynamicResource Skin.Track}" Band="{DynamicResource Skin.BandOk}">
           <c:FanBar.Style>
             <Style TargetType="c:FanBar">
               <Setter Property="Fill" Value="{Binding Brush}" />
+              <!-- Marker style: the Voltages page's marker colour; warning/critical with the bar. -->
+              <Setter Property="MarkerBrush" Value="{DynamicResource Skin.Fill}" />
               <Style.Triggers>
                 <DataTrigger Binding="{Binding IsAccentBar}" Value="True">
                   <Setter Property="Fill" Value="{DynamicResource Skin.Accent}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding BarLevel}" Value="Warning">
                   <Setter Property="Fill" Value="{DynamicResource Skin.Warning}" />
+                  <Setter Property="MarkerBrush" Value="{DynamicResource Skin.Warning}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding BarLevel}" Value="Critical">
                   <Setter Property="Fill" Value="{DynamicResource Skin.Critical}" />
+                  <Setter Property="MarkerBrush" Value="{DynamicResource Skin.Critical}" />
                 </DataTrigger>
               </Style.Triggers>
             </Style>

@@ -180,6 +180,23 @@
           <TextBlock Text="Near maximum" Style="{StaticResource Caption}" Margin="0,12,0,4" />
           <ComboBox ItemsSource="{Binding NearMaxChoices}" SelectedItem="{Binding NearMax}" DisplayMemberPath="Label"
                     AutomationProperties.Name="Near maximum" />
+          <Grid Margin="0,6,0,0" Visibility="{Binding HasNearMaxThresholds, Converter={StaticResource VisibleWhen}}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="24" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock Text="Amber from (%)" Style="{StaticResource Caption}" Margin="0,0,0,4" />
+            <TextBlock Grid.Column="2" Text="Red from (%)" Style="{StaticResource Caption}" Margin="0,0,0,4" />
+            <TextBox Grid.Row="1" Text="{Binding NearMaxWarnText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5"
+                     AutomationProperties.Name="Amber from percent" ToolTip="Percent of the bar from which it turns amber (blank = 80)" />
+            <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding NearMaxCriticalText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5"
+                     AutomationProperties.Name="Red from percent" ToolTip="Percent of the bar from which it turns red (blank = 90)" />
+          </Grid>
           <TextBlock Text="Number colour" Style="{StaticResource Caption}" Margin="0,12,0,4" />
           <ComboBox ItemsSource="{Binding TextColorChoices}" SelectedItem="{Binding TextColor}" DisplayMemberPath="Label"
                     AutomationProperties.Name="Number colour" />

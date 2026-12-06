@@ -20,6 +20,32 @@ public class ScreenFrameBudgetTests
     }
 
     [Fact]
+    public void Content_ThatDoesNotMoveOrChangesRarely_GetsTheWholeFrame()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(1), ScreenFrameBudget.StillFor);
+
+        // A still picture, and a slideshow's still slide (its slide end is always known, seconds away).
+        Assert.Equal(ScreenFrameRules.MaxJpegBytes, ScreenFrameBudget.ForContent(30, animated: false, untilNextChange: null));
+        Assert.Equal(ScreenFrameRules.MaxJpegBytes, ScreenFrameBudget.ForContent(30, animated: false, TimeSpan.FromSeconds(8)));
+        Assert.Equal(ScreenFrameRules.MaxJpegBytes, ScreenFrameBudget.ForContent(30, animated: false, TimeSpan.FromMilliseconds(200))); // the slide's last moment
+
+        // An animation whose next frame is a second or more away is sent no faster than once a second.
+        Assert.Equal(ScreenFrameRules.MaxJpegBytes, ScreenFrameBudget.ForContent(30, animated: true, TimeSpan.FromSeconds(1)));
+        Assert.Equal(ScreenFrameRules.MaxJpegBytes, ScreenFrameBudget.ForContent(30, animated: true, untilNextChange: null));
+    }
+
+    [Theory]
+    [InlineData(30, 72 * 1024)]
+    [InlineData(24, 90 * 1024)]
+    [InlineData(8, 256 * 1024)]
+    public void Content_ThatMovesSoon_SharesTheAnimationBudget(int framesPerSecond, int expected)
+    {
+        Assert.Equal(expected, ScreenFrameBudget.ForContent(framesPerSecond, animated: true, TimeSpan.FromMilliseconds(100)));
+        Assert.Equal(expected, ScreenFrameBudget.ForContent(framesPerSecond, animated: true, TimeSpan.FromMilliseconds(999)));
+        Assert.Equal(expected, ScreenFrameBudget.ForContent(framesPerSecond, animated: true, TimeSpan.FromMilliseconds(-5))); // already due
+    }
+
+    [Fact]
     public void Picker_StepsDownUntilTheFrameFits_AndStartsTheNextFrameThere()
     {
         var picker = new JpegQualityPicker(85, 70_000);

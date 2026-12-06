@@ -11,7 +11,11 @@ namespace SpaceDeck.Integrations.FanControl;
 /// <param name="ExePath">Full path to FanControl.exe.</param>
 /// <param name="IsRunning">True if a FanControl process is running.</param>
 /// <param name="FoundBy">How the install was found (running process, configured path, known location).</param>
-public sealed record FanControlInstall(string ExePath, bool IsRunning, string FoundBy)
+/// <param name="IsConfigured">
+/// The user set this path (Settings, <c>--exe</c>): used as-is. Otherwise it was found automatically and passed
+/// <see cref="FanControlLocator.UntrustedReason"/>, which <see cref="FanControlSwitcher"/> checks again before running it.
+/// </param>
+public sealed record FanControlInstall(string ExePath, bool IsRunning, string FoundBy, bool IsConfigured = false)
 {
     public string Directory => Path.GetDirectoryName(ExePath)!;
 }
@@ -44,6 +48,14 @@ public static class FanControlLocator
         | GenericAll | GenericWrite;
 
     /// <summary>
+    /// Rights on a folder above the exe's folder that let an account move the exe's folder away (and put its own in its
+    /// place): delete or rename the folder itself, delete or rename its subfolders, change its permissions or owner.
+    /// Creating new subfolders (as Authenticated Users may in a drive root) is fine: it can't replace one that exists.
+    /// </summary>
+    private const FileSystemRights MoveRights = FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles
+        | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership | GenericAll;
+
+    /// <summary>
     /// Finds FanControl. Order: a path the user configured, the running process, then common install folders.
     /// Returns null if it can't be found.
     /// </summary>
@@ -64,7 +76,7 @@ public static class FanControlLocator
 
         if (!string.IsNullOrWhiteSpace(configuredExePath) && File.Exists(configuredExePath))
         {
-            return new FanControlInstall(Path.GetFullPath(configuredExePath), anyRunning, "configured path");
+            return new FanControlInstall(Path.GetFullPath(configuredExePath), anyRunning, "configured path", IsConfigured: true);
         }
 
         if (running is not null)
@@ -144,9 +156,12 @@ public static class FanControlLocator
 
     /// <summary>
     /// Null if the exe and its folder are owned by this user, SYSTEM, Administrators or TrustedInstaller and no other
-    /// account can modify them (<see cref="FirstUntrustedWriter"/>); otherwise why not, for the user. Anything that can't
-    /// be read counts as untrusted. Public so the collector applies the same rule to the FanControl that connects to its
-    /// plugin pipe (there "this user" is the service account, SYSTEM).
+    /// account can modify them (<see cref="FirstUntrustedWriter"/>), and every folder above them up to the drive root is
+    /// owned by one of those and can't be moved away by another account (<see cref="FirstUntrustedMover"/>: renaming
+    /// <c>C:\Tools</c> and recreating <c>C:\Tools\FanControl\FanControl.exe</c> replaces the exe as surely as writing to it);
+    /// otherwise why not, for the user. Anything that can't be read counts as untrusted. Public so the collector applies
+    /// the same rule to the FanControl that connects to its plugin pipe (there "this user" is the service account,
+    /// SYSTEM), and to the programs it names as screen senders.
     /// </summary>
     public static string? UntrustedReason(string exePath)
     {
@@ -161,7 +176,13 @@ public static class FanControlLocator
                 return $"{exePath}: couldn't check its folder";
             }
 
-            var problem = Untrusted(file.GetAccessControl(), user, "the exe") ?? Untrusted(folder.GetAccessControl(), user, "its folder");
+            var problem = Untrusted(file.GetAccessControl(), user, "the exe", moveOnly: false)
+                ?? Untrusted(folder.GetAccessControl(), user, "its folder", moveOnly: false);
+            for (var above = folder.Parent; problem is null && above is not null; above = above.Parent)
+            {
+                problem = Untrusted(above.GetAccessControl(), user, above.FullName, moveOnly: true);
+            }
+
             return problem is null ? null : $"{exePath}: {problem}, so another account could replace it";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -169,12 +190,17 @@ public static class FanControlLocator
             return $"{exePath}: couldn't read its permissions";
         }
 
-        static string? Untrusted(FileSystemSecurity acl, string? user, string what)
+        static string? Untrusted(FileSystemSecurity acl, string? user, string what, bool moveOnly)
         {
             var owner = (acl.GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier)?.Value;
             if (!IsTrustedSid(owner, user))
             {
                 return $"{what} is owned by {AccountName(owner)}";
+            }
+
+            if (moveOnly)
+            {
+                return FirstUntrustedMover(Entries(acl), user) is { } mover ? $"{AccountName(mover)} can move or rename {what}" : null;
             }
 
             return FirstUntrustedWriter(Entries(acl), user) is { } writer ? $"{AccountName(writer)} can change {what}" : null;
@@ -192,14 +218,24 @@ public static class FanControlLocator
     /// none. Inherit-only entries don't apply to the object itself and are skipped. Deny entries are ignored, so they
     /// never make an object pass.
     /// </summary>
-    internal static string? FirstUntrustedWriter(IEnumerable<AclEntry> entries, string? userSid)
+    internal static string? FirstUntrustedWriter(IEnumerable<AclEntry> entries, string? userSid) =>
+        FirstUntrusted(entries, userSid, ModifyRights);
+
+    /// <summary>
+    /// Like <see cref="FirstUntrustedWriter"/> for a folder above the exe's folder: the first other account that may
+    /// move a folder on the way to the exe (<see cref="MoveRights"/>); null if none.
+    /// </summary>
+    internal static string? FirstUntrustedMover(IEnumerable<AclEntry> entries, string? userSid) =>
+        FirstUntrusted(entries, userSid, MoveRights);
+
+    private static string? FirstUntrusted(IEnumerable<AclEntry> entries, string? userSid, FileSystemRights rights)
     {
         ArgumentNullException.ThrowIfNull(entries);
         foreach (var entry in entries)
         {
             if (entry.IsAllow
                 && !entry.IsInheritOnly
-                && (entry.Rights & ModifyRights) != 0
+                && (entry.Rights & rights) != 0
                 && entry.Sid != OwnerRightsSid
                 && !IsTrustedSid(entry.Sid, userSid))
             {

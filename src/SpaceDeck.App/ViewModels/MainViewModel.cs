@@ -3,6 +3,7 @@ using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
+using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Screens;
@@ -21,7 +22,12 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly SensorStore _store;
     private readonly AppSettings _settings;
     private readonly FanProfileService _fans;
+    private readonly AlertService _alerts;
+    private readonly AutomationService _automation;
     private Action? _bannerAction;
+
+    /// <summary>A collector or sensor-source problem is in the notice bar; it outranks alert and automation notices.</summary>
+    private bool _systemBanner;
     private bool _suppressProfileSwitch;
 
     /// <summary>False while the main window is hidden (see <see cref="SetWindowShown"/>).</summary>
@@ -40,7 +46,14 @@ public sealed partial class MainViewModel : ObservableObject
     private string? _bannerActionText;
 
     [ObservableProperty]
-    private bool _bannerIsError;
+    private NoticeSeverity _bannerSeverity;
+
+    /// <summary>Count of active alerts for the Alerts nav item's badge; null when none.</summary>
+    [ObservableProperty]
+    private string? _alertsBadge;
+
+    [ObservableProperty]
+    private AlertLevel _alertsBadgeLevel;
 
     [ObservableProperty]
     private string _connectionText = "Connecting…";
@@ -64,6 +77,7 @@ public sealed partial class MainViewModel : ObservableObject
         FansViewModel fansPage,
         HistoryViewModel history,
         RecordingsViewModel recordings,
+        StabilityViewModel stability,
         AlertsViewModel alerts,
         AutomationViewModel automation,
         SettingsViewModel settingsPage,
@@ -76,6 +90,8 @@ public sealed partial class MainViewModel : ObservableObject
         _store = store;
         _settings = settings;
         _fans = fans;
+        _alerts = alerts.Alerts;
+        _automation = automation.Automation;
 
         NavItems =
         [
@@ -85,6 +101,7 @@ public sealed partial class MainViewModel : ObservableObject
             new NavItem("fans", "Fans & pump", "\uE9CA", fansPage),
             new NavItem("history", "History", "\uE81C", history),
             new NavItem("recordings", "Recordings", "\uE7C8", recordings),
+            new NavItem("stability", "Stability", "\uE9F9", stability),
             new NavItem("alerts", "Alerts", "\uE7BA", alerts),
             new NavItem("automation", "Automation", "\uE916", automation),
             new NavItem("settings", "Settings", "\uE713", settingsPage),
@@ -112,6 +129,15 @@ public sealed partial class MainViewModel : ObservableObject
         store.CatalogApplied += UpdateConnectionText;
         fans.ProfileSwitched += OnProfileSwitched;
         tray.NotificationClicked += () => SelectedNav = NavItems.First(n => n.Key == "alerts");
+        _alerts.Active.CollectionChanged += (_, _) => UpdateNotices();
+        _automation.Evaluated += UpdateNotices; // every check: a pause starts, ends or moves
+
+        // The notice bar's and badge's colours come from converters reading the skin: re-run them on a skin change.
+        SpaceDeck.App.Themes.SkinManager.SkinChanged += () =>
+        {
+            OnPropertyChanged(nameof(BannerSeverity));
+            OnPropertyChanged(nameof(AlertsBadgeLevel));
+        };
         RefreshFanProfiles();
         UpdateBanner();
     }
@@ -344,7 +370,8 @@ public sealed partial class MainViewModel : ObservableObject
         var problem = _store.SourceStatuses.FirstOrDefault(s => s.Status != SourceStatus.Ok && s.Source != ScreenPipeProtocol.StatusSource);
         if (problem is null)
         {
-            ShowBanner = false;
+            _systemBanner = false;
+            UpdateNotices();
             return;
         }
 
@@ -361,11 +388,52 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void SetBanner(string text, string? actionText, Action? action, bool isError)
     {
+        _systemBanner = true;
+        ShowNotice(text, actionText, action, isError ? NoticeSeverity.Critical : NoticeSeverity.Info);
+    }
+
+    private void ShowNotice(string text, string? actionText, Action? action, NoticeSeverity severity)
+    {
         BannerText = text;
         BannerActionText = actionText;
         _bannerAction = action;
-        BannerIsError = isError;
+        BannerSeverity = severity;
         ShowBanner = true;
+    }
+
+    /// <summary>
+    /// The Alerts badge, and the notice bar when no collector or sensor problem holds it: active alerts first, then
+    /// paused automation rules (AppNotices).
+    /// </summary>
+    private void UpdateNotices()
+    {
+        var active = _alerts.Active.Select(a => (Sensor: a.Sensor.Name, a.Level)).ToList();
+        var level = active.Count == 0 ? AlertLevel.Normal : active.Max(a => a.Level);
+        AlertsBadge = active.Count == 0 ? null : active.Count.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        AlertsBadgeLevel = level;
+
+        if (_systemBanner)
+        {
+            return;
+        }
+
+        var settings = _automation.Settings;
+        var rulesInUse = settings.Enabled && settings.Rules.Any(r => r.Enabled);
+        var until = _automation.HoldUntil is { } hold && hold != DateTimeOffset.MaxValue ? Appearance.Time(hold.LocalDateTime) : null;
+        var notice = AppNotices.First(
+            AppNotices.ForAlerts(active),
+            AppNotices.ForPausedAutomation(_automation.IsHolding, rulesInUse, until));
+        if (notice is null)
+        {
+            ShowBanner = false;
+            return;
+        }
+
+        // Alert notices are Warning/Critical ("View" opens Alerts); the paused-rules notice is Info ("Resume").
+        Action action = notice.Severity == NoticeSeverity.Info
+            ? new Action(_automation.Resume)
+            : new Action(() => SelectedNav = NavItems.First(n => n.Key == "alerts"));
+        ShowNotice(notice.Text, notice.ActionText, action, notice.Severity);
     }
 
     private void StartService()

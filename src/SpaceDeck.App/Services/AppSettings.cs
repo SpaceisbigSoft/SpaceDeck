@@ -5,6 +5,7 @@ using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Automation;
 using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Remote;
 using SpaceDeck.Core.Screens;
 
 namespace SpaceDeck.App.Services;
@@ -91,6 +92,18 @@ public sealed class AppSettings
 
     /// <summary>Highest RPM seen per fan sensor id (100 % for fans FanControl hasn't calibrated).</summary>
     public Dictionary<string, float> FanMaxRpm { get; set; } = new();
+
+    /// <summary>
+    /// Per fan sensor id: its highest 10-second average RPM while its duty sat at 100 % (100 % for fans FanControl hasn't
+    /// calibrated; wins over <see cref="FanMaxRpm"/>).
+    /// </summary>
+    public Dictionary<string, float> FanFullRpm { get; set; } = new();
+
+    /// <summary>
+    /// Version of how <see cref="FanMaxRpm"/> is learned. 0 = before 2026-12-05 (single readings counted, so one glitch
+    /// could stick): those values are dropped once and learned again.
+    /// </summary>
+    public int PeakLearning { get; set; }
 
     /// <summary>Highest watts seen per power sensor id (100 % of a power bar in a section).</summary>
     public Dictionary<string, float> PowerMaxWatts { get; set; } = new();
@@ -189,11 +202,21 @@ public sealed class AppSettings
                 loaded.Remote ??= new();
                 loaded.Sidebar ??= new();
                 loaded.FanMaxRpm ??= new();
+                loaded.FanFullRpm ??= new();
+                if (loaded.PeakLearning < 1)
+                {
+                    // Fan maxima learned from single readings could hold a glitch (one at ~3,600 RPM left a ~1,790 RPM fan
+                    // half full): learn them again from held levels. Power and other peaks are kept (resettable per section).
+                    loaded.FanMaxRpm.Clear();
+                    loaded.PeakLearning = 1;
+                }
                 loaded.PowerMaxWatts ??= new();
                 loaded.BarPeaks ??= new();
                 loaded.Sidebar.Opacity = Math.Clamp(loaded.Sidebar.Opacity, SidebarSettings.MinOpacity, 1);
                 loaded.Sidebar.Columns = Math.Clamp(loaded.Sidebar.Columns, SidebarSettings.MinColumns, SidebarSettings.MaxColumns);
-                loaded.Remote.Devices = [.. (loaded.Remote.Devices ?? []).Where(d => d is not null && !string.IsNullOrEmpty(d.Token))];
+                loaded.Remote.Devices = [.. (loaded.Remote.Devices ?? []).Where(d => d is not null)];
+                var tokensHashed = HashPlainTokens(loaded.Remote.Devices);
+                loaded.Remote.Devices = [.. loaded.Remote.Devices.Where(d => RemoteTokens.IsHash(d.TokenHash))];
                 if (loaded.Remote.Pin is not { Length: 6 } pin || !pin.All(char.IsAsciiDigit))
                 {
                     loaded.Remote.Pin = RemoteSettings.NewPin(); // hand-edited: an empty or short PIN must never pair
@@ -205,6 +228,11 @@ public sealed class AppSettings
                 loaded.QuietFrom ??= "23:00";
                 loaded.QuietTo ??= "07:00";
                 loaded.CoolerScreens = CoolerScreenSettings.Clean(loaded.CoolerScreens);
+                if (tokensHashed)
+                {
+                    loaded.Save(); // the plain tokens leave the file now, not at the next unrelated save
+                }
+
                 return loaded;
             }
         }
@@ -244,6 +272,29 @@ public sealed class AppSettings
     }
 
     private static readonly Lock SaveLock = new();
+
+    /// <summary>
+    /// Settings from before tokens were hashed: each device's plain <see cref="RemoteDevice.Token"/> becomes its
+    /// <see cref="RemoteDevice.TokenHash"/> (the browser keeps working, it still sends the same token) and is cleared.
+    /// True if any was.
+    /// </summary>
+    private static bool HashPlainTokens(List<RemoteDevice> devices)
+    {
+        var any = false;
+        foreach (var device in devices)
+        {
+            if (device.Token is null)
+            {
+                continue;
+            }
+
+            device.TokenHash = RemoteTokens.StoredHash(device.TokenHash, device.Token) ?? "";
+            device.Token = null;
+            any = true;
+        }
+
+        return any;
+    }
 
     private static void KeepCorruptCopy()
     {
@@ -368,6 +419,21 @@ public sealed class RemoteSettings
     /// <summary>Paired devices may switch the fan profile.</summary>
     public bool AllowControl { get; set; }
 
+    /// <summary>Also serve <c>/data.json</c> in LibreHardwareMonitor's web-server format (Home Assistant, Stream Deck, ESP32 tools).</summary>
+    public bool ServeLhmJson { get; set; }
+
+    /// <summary>Also serve <c>/metrics</c> in Prometheus' text format (Prometheus, Grafana).</summary>
+    public bool ServePrometheus { get; set; }
+
+    /// <summary>
+    /// <c>/data.json</c> and <c>/metrics</c> answer any home-network client without a paired device's token (for tools
+    /// that can't send one). Read-only sensor readings, but readable by anyone on the network. Never taken from a backup.
+    /// </summary>
+    public bool DataWithoutPairing { get; set; }
+
+    /// <summary>A second port serving only <c>/data.json</c> and <c>/metrics</c> (LibreHardwareMonitor's is 8085); 0 = none.</summary>
+    public int DataPort { get; set; }
+
     /// <summary>Shown in SpaceDeck; typed on a new device to pair it.</summary>
     public string Pin { get; set; } = NewPin();
 
@@ -377,12 +443,23 @@ public sealed class RemoteSettings
         System.Security.Cryptography.RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
 }
 
-/// <summary>A browser that paired with the PIN; it sends <see cref="Token"/> with every request.</summary>
+/// <summary>A browser that paired with the PIN; it sends its token with every request.</summary>
 public sealed class RemoteDevice
 {
     public string Name { get; set; } = "";
 
-    public string Token { get; set; } = "";
+    /// <summary>
+    /// The SHA-256 of the device's token (<see cref="RemoteTokens.Hash"/>); the token itself is never stored, so a copy of
+    /// settings.json can't be used to reach the dashboard.
+    /// </summary>
+    public string TokenHash { get; set; } = "";
+
+    /// <summary>
+    /// The token in plain text, as older versions of SpaceDeck kept it. Only ever read: <see cref="AppSettings.Load"/>
+    /// moves it into <see cref="TokenHash"/> (the device stays paired) and clears it, and null isn't written.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Token { get; set; }
 
     public DateTimeOffset Paired { get; set; }
 

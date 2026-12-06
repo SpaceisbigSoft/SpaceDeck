@@ -466,6 +466,7 @@ public static class SectionBarChoices
         new("Segments, 2 % (50 steps)", SectionBars.Steps2),
         new("Solid (moves in 2 % steps)", SectionBars.Solid),
         new("Accent colour with an end mark", SectionBars.Accent),
+        new("Marker with low–high band", SectionBars.Marker),
     ];
 
     public static IReadOnlyList<Option<string>> FanNumbers { get; } =
@@ -476,8 +477,8 @@ public static class SectionBarChoices
 
     public static IReadOnlyList<Option<string>> NearMaxModes { get; } =
     [
-        new("Whole bar turns amber, then red (85 % / 95 %)", SectionColours.Whole),
-        new("Only the top end (past 85 % / 95 %)", SectionColours.Top),
+        new("Whole bar turns amber, then red", SectionColours.Whole),
+        new("Only the top end turns amber and red", SectionColours.Top),
         new("Off (alert limits only)", SectionColours.Off),
     ];
 
@@ -544,13 +545,13 @@ public sealed class SectionValue : ObservableObject, IDisposable
     public Brush Brush => Reading.Brush;
 
     /// <summary>
-    /// How near its 100 % the bar is (<see cref="SectionColours.LevelOf"/>): Normal, Warning from 85 %, Critical from
-    /// 95 %; always Normal for a value without a bar, with near-maximum Off, or for a bar measured against the highest
-    /// reading seen (<see cref="HasRealMaximum"/>).
+    /// How near its 100 % the bar is (<see cref="SectionColours.LevelOf"/>): Normal, Warning from the section's amber
+    /// threshold (80 % by default), Critical from its red one (90 % by default); always Normal for a value without a
+    /// bar, with near-maximum Off, or for a clock, voltage or other bar measured against its highest reading (<see cref="HasRealMaximum"/>).
     /// </summary>
     public ValueLevel NearMaxLevel =>
         _colours.NearMax != SectionColours.Off && HasRealMaximum
-            ? SectionColours.LevelOf(Fraction) switch
+            ? SectionColours.LevelOf(Fraction, _colours.NearMaxWarn, _colours.NearMaxCritical) switch
             {
                 2 => ValueLevel.Critical,
                 1 => ValueLevel.Warning,
@@ -565,16 +566,25 @@ public sealed class SectionValue : ObservableObject, IDisposable
     /// </summary>
     public ValueLevel BarLevel => Max(Reading.Level, _colours.NearMax == SectionColours.Whole ? NearMaxLevel : ValueLevel.Normal);
 
-    /// <summary>The bar's top end is coloured past 85 % and 95 % (<see cref="SectionColours.Top"/>, for bars with a real 100 %).</summary>
+    /// <summary>
+    /// The bar's top end is coloured past <see cref="WarnPercent"/> and <see cref="CriticalPercent"/>
+    /// (<see cref="SectionColours.Top"/>, for bars with a real 100 %).
+    /// </summary>
     public bool TopZones => _colours.NearMax == SectionColours.Top && HasRealMaximum;
 
+    /// <summary>The section's amber threshold, percent of the bar (<see cref="SectionColours.NearMaxWarn"/>).</summary>
+    public int WarnPercent => _colours.NearMaxWarn;
+
+    /// <summary>The section's red threshold, percent of the bar (<see cref="SectionColours.NearMaxCritical"/>).</summary>
+    public int CriticalPercent => _colours.NearMaxCritical;
+
     /// <summary>
-    /// The bar's 100 % is a real maximum (<see cref="SectionColours.AppliesTo"/>), so being near it means something. A
+    /// The bar's 100 % is a real maximum, or power's held peak (<see cref="SectionColours.AppliesTo"/>), so being near it means something. A
     /// fan's speed counts only with FanControl's calibrated maximum: without one its 100 % is the highest speed seen, and
     /// a fan running steadily would look "at maximum" (2026-12-05, every uncalibrated board fan showed red).
     /// </summary>
     private bool HasRealMaximum => _bar is { } bar && SectionColours.AppliesTo(bar.Kind)
-        && (bar.Kind != SectionBars.FansKey || Kind != SensorKind.Fan || FanScale.MaxFor(Reading.Sensor).Calibrated);
+        && (bar.Kind != SectionBars.FansKey || Kind != SensorKind.Fan || FanScale.MaxFor(Reading.Sensor).Source == FanMaxSource.Calibration);
 
     /// <summary>
     /// The number's colour: warning/critical when the reading passes its alert limits; otherwise as the section chose
@@ -608,6 +618,9 @@ public sealed class SectionValue : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>The value's 100 % is learned from its readings (a fan's speed, power, a bar without a fixed top).</summary>
+    public bool HasLearnedMaximum => Kind is SensorKind.Fan or SensorKind.Power || _bar?.Kind == SectionBars.HighestKey;
+
     /// <summary>The row shows one wide bar (then the number, if <see cref="ShowNumber"/>) in place of the value columns.</summary>
     public bool IsBar => _bar is not null;
 
@@ -618,6 +631,7 @@ public sealed class SectionValue : ObservableObject, IDisposable
     {
         SectionBars.Solid => FanBarStyle.Solid,
         SectionBars.Accent => FanBarStyle.Accent,
+        SectionBars.Marker => FanBarStyle.Marker,
         _ => FanBarStyle.Segments,
     };
 
@@ -638,16 +652,37 @@ public sealed class SectionValue : ObservableObject, IDisposable
     {
         get
         {
-            var fraction = _bar?.Kind switch
-            {
-                SectionBars.FansKey when Kind == SensorKind.Fan => HighestSeen.Fraction(Reading.Value, FanScale.MaxFor(Reading.Sensor).MaxRpm),
-                SectionBars.PowerKey => HighestSeen.Fraction(Reading.Value, PowerScale.MaxFor(Reading.Sensor)),
-                SectionBars.MemoryKey => HighestSeen.Fraction(Reading.Value, TotalValue()),
-                SectionBars.HighestKey => HighestSeen.Fraction(Reading.Value, BarPeakScale.MaxFor(Reading.Sensor)),
-                _ => HighestSeen.Fraction(Reading.Value, 100),
-            };
+            var share = _bar?.Kind == SectionBars.FansKey && Kind == SensorKind.Fan ? FanShare() : ShareOf(Reading.Value);
+            var fraction = double.IsNaN(share) ? 0 : share;
             return BarStyle == FanBarStyle.Segments ? fraction : SectionBars.RoundToStep(fraction);
         }
+    }
+
+    /// <summary>
+    /// The marker style's band, low end: the lowest reading since the collector started or its min/max was last reset,
+    /// on the bar's own scale (<see cref="Fraction"/>); NaN when unknown (no band is drawn).
+    /// </summary>
+    public double LowFraction => SectionBars.Band(ShareOf(Reading.Sensor.Min), ShareOf(Reading.Sensor.Max)).Low;
+
+    /// <summary>The marker style's band, high end: the highest reading since then (see <see cref="LowFraction"/>).</summary>
+    public double HighFraction => SectionBars.Band(ShareOf(Reading.Sensor.Min), ShareOf(Reading.Sensor.Max)).High;
+
+    /// <summary>
+    /// A reading as a 0–1 share of the bar's 100 % (<see cref="SectionBars.KindOf"/>): a fan's maximum, the highest
+    /// watts or reading seen, memory's total, 100 for load, duty and percentages, 100 °C for temperatures. NaN without a
+    /// reading or a known 100 %.
+    /// </summary>
+    private double ShareOf(double? value)
+    {
+        double? max = _bar?.Kind switch
+        {
+            SectionBars.FansKey when Kind == SensorKind.Fan => FanScale.MaxFor(Reading.Sensor).MaxRpm,
+            SectionBars.PowerKey => PowerScale.MaxFor(Reading.Sensor),
+            SectionBars.MemoryKey => TotalValue(),
+            SectionBars.HighestKey => BarPeakScale.MaxFor(Reading.Sensor),
+            _ => 100,
+        };
+        return value is { } v && double.IsFinite(v) && max is { } m && double.IsFinite(m) && m > 0 ? Math.Clamp(v / m, 0, 1) : double.NaN;
     }
 
     public string ToolTip
@@ -658,15 +693,19 @@ public sealed class SectionValue : ObservableObject, IDisposable
             {
                 case SensorKind.Fan:
                 {
-                    var (max, calibrated) = FanScale.MaxFor(Reading.Sensor);
-                    return max is null
-                        ? Reading.DisplayValue
-                        : $"{Reading.DisplayValue} of {max.Value:N0} RPM max ({(calibrated ? "FanControl calibration" : "highest seen")})";
+                    var (max, source) = FanScale.MaxFor(Reading.Sensor);
+                    var from = source switch
+                    {
+                        FanMaxSource.Calibration => "FanControl calibration",
+                        FanMaxSource.FullDuty => "its speed at 100 % duty",
+                        _ => "highest held for a few seconds",
+                    };
+                    return max is null ? Reading.DisplayValue : $"{Reading.DisplayValue} of {max.Value:N0} RPM max ({from})";
                 }
 
                 case SensorKind.Power when IsBar:
                     return PowerScale.MaxFor(Reading.Sensor) is { } watts
-                        ? $"{Reading.DisplayValue} of {watts:N0} W max (highest seen)"
+                        ? $"{Reading.DisplayValue} of {watts:N0} W max (highest held for a few seconds)"
                         : Reading.DisplayValue;
             }
 
@@ -674,7 +713,7 @@ public sealed class SectionValue : ObservableObject, IDisposable
             {
                 SectionBars.MemoryKey when TotalValue() is { } total => $"{Reading.DisplayValue} of {UnitFormatter.Format(Kind, (float)total)}",
                 SectionBars.HighestKey when BarPeakScale.MaxFor(Reading.Sensor) is { } max =>
-                    $"{Reading.DisplayValue} of {UnitFormatter.Format(Kind, max)} max (highest seen)",
+                    $"{Reading.DisplayValue} of {UnitFormatter.Format(Kind, max)} max (highest held for a few seconds)",
                 SectionBars.TemperatureKey => $"{Reading.DisplayValue} (the bar runs 0–100 °C)",
                 _ => Reading.DisplayValue,
             };
@@ -747,11 +786,21 @@ public sealed class SectionValue : ObservableObject, IDisposable
         _ => 0,
     };
 
+    /// <summary>
+    /// The fan's speed as a 0–1 share of its 100 % (<see cref="FanScale.MaxFor"/>); from <see cref="FanScale.FullShare"/>
+    /// up it is full, as a steady fan wobbles a few percent around its full speed.
+    /// </summary>
+    private double FanShare()
+    {
+        var share = HighestSeen.Fraction(Reading.Value, FanScale.MaxFor(Reading.Sensor).MaxRpm);
+        return share >= FanScale.FullShare ? 1 : share;
+    }
+
     private string Percent()
     {
         var (max, _) = FanScale.MaxFor(Reading.Sensor);
         return Reading.Value is not { } rpm || !float.IsFinite(rpm) ? "–"
-            : max is > 0 ? string.Create(System.Globalization.CultureInfo.CurrentCulture, $"{Math.Clamp(rpm / max.Value * 100, 0, 100):0} %")
+            : max is > 0 ? string.Create(System.Globalization.CultureInfo.CurrentCulture, $"{FanShare() * 100:0} %")
             : rpm <= 0 ? "0 %" // stopped (or nothing connected): 0 % whatever the maximum
             : Reading.DisplayValue; // spinning but no maximum known yet: RPM rather than a made-up percentage
     }
@@ -764,6 +813,12 @@ public sealed class SectionValue : ObservableObject, IDisposable
                 Observe();
                 OnPropertyChanged(nameof(DisplayValue));
                 OnPropertyChanged(nameof(Fraction));
+                if (BarStyle == FanBarStyle.Marker)
+                {
+                    OnPropertyChanged(nameof(LowFraction));
+                    OnPropertyChanged(nameof(HighFraction));
+                }
+
                 OnPropertyChanged(nameof(ToolTip));
                 UpdateNearMax();
                 break;
@@ -831,7 +886,8 @@ public sealed class SectionRow : IDisposable
 
     public bool HasWideBar => WideBar is not null;
 
-    private IReadOnlyList<SectionValue?> Values { get; }
+    /// <summary>The row's values in order (null for an empty column).</summary>
+    public IReadOnlyList<SectionValue?> Values { get; }
 
     public void Dispose()
     {
@@ -877,6 +933,19 @@ public sealed class SectionTile : IDisposable
 
     /// <summary>No rows switched on, or this PC doesn't report them.</summary>
     public bool IsEmpty { get; }
+
+    /// <summary>The sensors of this section whose bar's 100 % is learned (fans, power, bars without a fixed top).</summary>
+    public IReadOnlyList<string> LearnedSensorIds() =>
+        [.. Rows.SelectMany(r => r.Values).OfType<SectionValue>().Where(v => v.HasLearnedMaximum).Select(v => v.Reading.Sensor.Id).Distinct()];
+
+    /// <summary>Forgets the learned 100 % of these sensors; the bars learn it again from the next held readings.</summary>
+    public void ResetLearnedMaximums(IReadOnlyList<string> sensorIds)
+    {
+        ArgumentNullException.ThrowIfNull(sensorIds);
+        FanScale.Reset(sensorIds);
+        PowerScale.Reset(sensorIds);
+        BarPeakScale.Reset(sensorIds);
+    }
 
     public void Dispose()
     {

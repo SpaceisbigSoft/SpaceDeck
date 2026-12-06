@@ -19,4 +19,7 @@ public static class PowerScale
 
     /// <summary>Remembers a new highest reading for the sensor (saved now and then).</summary>
     public static void Observe(SensorItem power) => Seen.Observe(power);
+
+    /// <summary>Forgets the learned highest of these sensors.</summary>
+    public static void Reset(IEnumerable<string> sensorIds) => Seen.Reset(sensorIds);
 }

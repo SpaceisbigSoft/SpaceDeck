@@ -11,9 +11,13 @@
       <ColumnDefinition Width="60" />
       <ColumnDefinition Width="{Binding BandWidth, ElementName=Root}" />
     </Grid.ColumnDefinitions>
-    <TextBlock Text="{Binding Sensor.Name, ElementName=Root}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+    <!-- Out-of-tolerance rails also get a glyph after the name, so the state doesn't show by colour alone. -->
+    <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                FontFamily="{DynamicResource Skin.Font.Body}" FontSize="{DynamicResource Skin.Size.Body}"
-               Foreground="{DynamicResource Skin.TextMuted}" />
+               Foreground="{DynamicResource Skin.TextMuted}"><Run Text="{Binding Sensor.Name, ElementName=Root, Mode=OneWay}" /><Run
+               Text="{Binding Sensor.Level, ElementName=Root, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=after}"
+               FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}"
+               Foreground="{Binding Sensor.Level, ElementName=Root, Converter={StaticResource StatusToBrush}}" /></TextBlock>
     <TextBlock Grid.Column="1" Text="{Binding Sensor.DisplayValue, ElementName=Root}" VerticalAlignment="Center"
                HorizontalAlignment="Right" Margin="12,0,0,0"
                FontFamily="{DynamicResource Skin.Font.Mono}" FontSize="{DynamicResource Skin.Size.Body}"

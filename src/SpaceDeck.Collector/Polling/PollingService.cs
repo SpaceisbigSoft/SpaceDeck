@@ -67,6 +67,7 @@ public sealed partial class PollingService : BackgroundService
             StorageEnabled = o.StorageEnabled,
             NetworkEnabled = o.NetworkEnabled,
             ControllersEnabled = o.ControllersEnabled,
+            GpuReader = o.GpuReader,
             PipeName = o.PipeName,
             ReplayFile = o.ReplayFile,
         };

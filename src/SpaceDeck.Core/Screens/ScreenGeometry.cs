@@ -62,6 +62,27 @@ public static class ScreenGeometry
         CoolerScreenSettings.NormalizeRotation(rotation) is 90 or 270 ? (screenHeight, screenWidth) : (screenWidth, screenHeight);
 
     /// <summary>
+    /// The size to decode a <paramref name="sourceWidth"/> × <paramref name="sourceHeight"/> video at for a screen whose
+    /// longer side is <paramref name="screenSide"/>: shrunk (never enlarged, aspect kept) until its shorter side is at
+    /// most twice the screen side, which is enough for both fill and fit and leaves the compositor a 2:1 area average
+    /// for the last step. Rounded to even sizes, as video processors want. Unchanged when a size isn't positive.
+    /// </summary>
+    public static (int Width, int Height) VideoDecodeSize(int sourceWidth, int sourceHeight, int screenSide)
+    {
+        var limit = 2L * screenSide;
+        var shorter = Math.Min(sourceWidth, sourceHeight);
+        if (sourceWidth < 1 || sourceHeight < 1 || screenSide < 1 || shorter <= limit)
+        {
+            return (sourceWidth, sourceHeight);
+        }
+
+        var scale = limit / (double)shorter;
+        return (Even(sourceWidth * scale), Even(sourceHeight * scale));
+
+        static int Even(double side) => Math.Max(2, (int)Math.Round(side / 2) * 2);
+    }
+
+    /// <summary>
     /// Where pixel (<paramref name="x"/>, <paramref name="y"/>) of an upright <paramref name="width"/> ×
     /// <paramref name="height"/> picture lands once it is turned clockwise by <paramref name="rotation"/> (the turned
     /// picture is height × width for 90 and 270). Same direction as WPF's RotateTransform.

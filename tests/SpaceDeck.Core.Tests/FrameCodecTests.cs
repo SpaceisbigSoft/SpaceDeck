@@ -57,6 +57,7 @@ public class FrameCodecTests
             new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", "refused", ChangesRefused: "refused"),
             new ScreenFrameRequest("lianli:/LianLi/0", [0xFF, 0xD8, 0xFF, 0xD9]),
             new CatalogMessage(new SensorCatalog(4, [new HardwareInfo("lianli:/LianLi/0", "Lian Li GA II LCD", HardwareKind.Cooler, null, "lianli", new ScreenInfo(480, 480))], [])),
+            SampleStability(),
         ];
 
         using var stream = new MemoryStream();
@@ -76,6 +77,71 @@ public class FrameCodecTests
         }
 
         Assert.Null(await FrameCodec.ReadAsync(stream));
+    }
+
+    private static StabilityMessage SampleStability() => new(
+        BootUnixMs: 1_000,
+        LogbookFromUnixMs: 500,
+        WheaThisBoot: 1,
+        WheaInLogbook: 2,
+        LastWheaUnixMs: 1_500,
+        LastUnexpectedShutdownUnixMs: 900,
+        WheaPerDay: [new WheaDayCount("2026-12-04", 1, 1)],
+        RecentWhea: [new WheaEventInfo(1_500, 19, false, "Processor Core", "Corrected Machine Check", "Cache Hierarchy Error", "APIC ID 4", 42)],
+        CrashReports:
+        [
+            new CrashReport("20261204-211602-12345", 900, 880, "Blue screen 0x0000009F DRIVER_POWER_STATE_FAILURE", 0x9F, "DRIVER_POWER_STATE_FAILURE",
+                "A driver didn't finish a power change.", [3, ulong.MaxValue, 0, 1], ["a", "", "", "d"], false, true, @"C:\Windows\Minidump\x.dmp",
+                null, 1, 300, [new CrashSensorPeak("id", "CPU Package", "CPU", SensorKind.Temperature, 80f, 75f, 83f, 79f, 870)], null, 950),
+        ],
+        Problem: null,
+        Scanning: false);
+
+    [Fact]
+    public async Task Stability_SurvivesRoundTrip_AndAnOlderReaderSkipsIt()
+    {
+        using var stream = new MemoryStream();
+        await FrameCodec.WriteAsync(stream, SampleStability());
+        stream.Position = 0;
+
+        var result = Assert.IsType<StabilityMessage>(await FrameCodec.ReadAsync(stream));
+        var report = Assert.Single(result.CrashReports);
+        Assert.Equal(ulong.MaxValue, report.BugCheckParameters[1]);
+        Assert.Equal(83f, Assert.Single(report.Sensors).Max);
+        Assert.Equal("Cache Hierarchy Error", Assert.Single(result.RecentWhea).ErrorType);
+
+        // Union key 10: a reader that doesn't know it (an older app) gets UnknownMessage and carries on.
+        Assert.Equal(new byte[] { 0x92, 0x0A }, FrameCodec.Serialize(SampleStability())[..2]);
+    }
+
+    [Fact]
+    public async Task Write_SyncFrames_ReadBackLikeAsyncOnes()
+    {
+        IProtocolMessage[] messages =
+        [
+            new SourceStatusMessage([new SourceStatusEntry("lhm", SourceStatus.Ok, null)]),
+            new CatalogMessage(SampleCatalog()),
+            new ValuesMessage(3, 1, 1_761_177_600_000, [61.5f, null], [40f, null], [70f, null]),
+        ];
+
+        using var sync = new MemoryStream();
+        using var viaAsync = new MemoryStream();
+        foreach (var message in messages)
+        {
+            FrameCodec.Write(sync, message);
+            await FrameCodec.WriteAsync(viaAsync, message);
+        }
+
+        Assert.Equal(viaAsync.ToArray(), sync.ToArray());
+        sync.Position = 0;
+        foreach (var expected in messages)
+        {
+            var actual = await FrameCodec.ReadAsync(sync);
+            Assert.NotNull(actual);
+            Assert.Equal(FrameCodec.Serialize(expected), FrameCodec.Serialize(actual));
+        }
+
+        Assert.Null(await FrameCodec.ReadAsync(sync));
     }
 
     [Fact]

@@ -4,7 +4,8 @@
 
   Installs, for all users:
     C:\Program Files\SpaceDeck\            the app (SpaceDeck.exe) with its own .NET runtime
-    C:\Program Files\SpaceDeck\Collector\  the collector service (SpaceDeckCollector, LocalSystem, automatic) + spacedeck-cli
+    C:\Program Files\SpaceDeck\Collector\  the collector service (SpaceDeckCollector, LocalSystem, automatic), its GPU reader
+                                          (SpaceDeck.GpuHost.exe, started by the service) + spacedeck-cli
     Start menu shortcut "SpaceDeck"
 
   Not installed: the PawnIO driver (users get it from pawnio.eu; the finish page says so when it's missing).

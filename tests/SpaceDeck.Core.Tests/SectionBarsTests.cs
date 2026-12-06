@@ -306,4 +306,44 @@ public class HighestSeenTests
     [InlineData(double.NaN, 100.0, 0.0)]
     public void Fraction_IsAShareOfTheMaximum(double? value, double? max, double expected) =>
         Assert.Equal(expected, HighestSeen.Fraction(value, max), 9);
+
+    [Theory]
+    [InlineData("marker", "marker")]
+    [InlineData("accent", "accent")]
+    [InlineData("Marker", "steps5")]
+    [InlineData(null, "steps5")]
+    public void NormalizeStyle_KnowsTheMarkerStyle(string? style, string expected) =>
+        Assert.Equal(expected, SectionBars.NormalizeStyle(style));
+
+    [Theory]
+    [InlineData("marker", null)]
+    [InlineData("solid", null)]
+    [InlineData("steps10", 10)]
+    [InlineData("steps2", 50)]
+    public void StepsOf_MarkerHasNoSteps(string style, int? expected) => Assert.Equal(expected, SectionBars.StepsOf(style));
+
+    [Fact]
+    public void Styles_AppendsMarkerLast() => Assert.Equal("marker", SectionBars.Styles[^1]);
+
+    [Theory]
+    [InlineData(0.2, 0.7, 0.2, 0.7)]
+    [InlineData(0.7, 0.2, 0.2, 0.7)]
+    [InlineData(-0.5, 1.5, 0, 1)]
+    public void Band_IsOrderedAndKeptWithinTheBar(double low, double high, double expectedLow, double expectedHigh)
+    {
+        var (l, h) = SectionBars.Band(low, high);
+        Assert.Equal(expectedLow, l, 6);
+        Assert.Equal(expectedHigh, h, 6);
+    }
+
+    [Theory]
+    [InlineData(double.NaN, 0.5)]
+    [InlineData(0.5, double.NaN)]
+    [InlineData(0.1, double.PositiveInfinity)]
+    public void Band_UnknownEnd_HasNoBand(double low, double high)
+    {
+        var (l, h) = SectionBars.Band(low, high);
+        Assert.True(double.IsNaN(l));
+        Assert.True(double.IsNaN(h));
+    }
 }

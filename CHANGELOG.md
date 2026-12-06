@@ -28,6 +28,18 @@ About → Updates.
 - The sidebar's CPU section can show the liquid cooler's coolant temperature.
 - The main window opens where it was left: position, size and maximized.
 
+- Section bars: **Marker with low–high band** style (like the Voltages page): a line, a band from the lowest to the
+  highest reading since the collector started or min/max was last reset, and a marker at the current reading.
+- Section bars: right-click a section → **Reset learned maximums** to learn its fans', power's and other bars' 100 %
+  again (FanControl calibrations stay).
+
+### Changed
+- Power bars in sections now turn amber and red near their recorded peak, like load.
+- A bar's learned 100 % (fans without a FanControl calibration, power, clocks…) counts only a level held for about
+  5 seconds, so one misread can no longer stick as the maximum; fan maximums learned the old way are learned again once.
+- Fans without a FanControl calibration take their 100 % from their speed while FanControl holds them at 100 % duty, and
+  a fan within 3 % of its 100 % shows full (fans at full speed read 96–98 % before).
+
 ### Fixed
 - Rebuilding the sidebar (Sidebar builder) kept each section's rows and bars but dropped its Color; it now keeps the bar
   colour and the new colour settings.

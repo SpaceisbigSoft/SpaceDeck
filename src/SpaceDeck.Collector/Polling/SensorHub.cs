@@ -1,3 +1,4 @@
+using SpaceDeck.Collector.Stability;
 using SpaceDeck.Collector.Storage;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
@@ -18,6 +19,7 @@ public sealed class SensorHub
     private readonly Lock _configLock = new();
     private SetConfigRequest? _pendingConfig;
     private CollectorStatusMessage? _collectorStatus;
+    private StabilityMessage? _stability;
     private int _pollIntervalMs;
 
     // Min/max resets waiting for the poll thread, merged: "all sensors", or a set of ids (bounded, so a client
@@ -26,10 +28,12 @@ public sealed class SensorHub
     private readonly HashSet<string> _pendingResetIds = new(StringComparer.Ordinal);
     private bool _pendingResetAll;
 
-    public SensorHub(int historyCapacity, int pollIntervalMs, DiskHistory? disk = null)
+    /// <param name="crashRing">The crash recorder (null when off): fed the catalog and values like the disk history.</param>
+    public SensorHub(int historyCapacity, int pollIntervalMs, DiskHistory? disk = null, CrashRingRecorder? crashRing = null)
     {
         History = new HistoryStore(historyCapacity);
         Disk = disk;
+        CrashRing = crashRing;
         _pollIntervalMs = CollectorOptions.ClampInterval(pollIntervalMs);
     }
 
@@ -37,6 +41,9 @@ public sealed class SensorHub
 
     /// <summary>Long history on disk (null when disabled or unavailable).</summary>
     public DiskHistory? Disk { get; }
+
+    /// <summary>The last minutes of readings, kept so they survive a crash (null when off).</summary>
+    public CrashRingRecorder? CrashRing { get; }
 
     /// <summary>Queues a min/max reset (null = all sensors); the poll thread applies it on its next read.</summary>
     public void RequestResetMinMax(string[]? sensorIds)
@@ -92,6 +99,21 @@ public sealed class SensorHub
 
     /// <summary>The collector's settings changed (or were first published).</summary>
     public event Action<CollectorStatusMessage>? CollectorStatusChanged;
+
+    /// <summary>The stability logbook or the crash reports changed. Raised on the stability monitor's thread.</summary>
+    public event Action<StabilityMessage>? StabilityChanged;
+
+    /// <summary>The latest stability logbook and crash reports, or null before the first (and in a replay).</summary>
+    public StabilityMessage? Stability
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _stability;
+            }
+        }
+    }
 
     /// <summary>Current settings/run mode, or null before the poll thread has started.</summary>
     public CollectorStatusMessage? CollectorStatus
@@ -175,6 +197,8 @@ public sealed class SensorHub
         {
             // Disk history is best effort (a damaged file included); polling must go on.
         }
+
+        CrashRing?.SetSensors(catalog); // queues only; the recorder's timer writes
         Raise(CatalogChanged, catalog);
     }
 
@@ -199,6 +223,8 @@ public sealed class SensorHub
         {
             // Disk history is best effort (a damaged file included); polling must go on.
         }
+
+        CrashRing?.Append(values.TimestampUnixMs, values.Values);
         Raise(ValuesPublished, values);
     }
 
@@ -210,6 +236,16 @@ public sealed class SensorHub
         }
 
         Raise(CollectorStatusChanged, status);
+    }
+
+    internal void PublishStability(StabilityMessage stability)
+    {
+        lock (_lock)
+        {
+            _stability = stability;
+        }
+
+        Raise(StabilityChanged, stability);
     }
 
     internal void PublishStatus(SourceStatusEntry[] statuses)

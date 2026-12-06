@@ -22,6 +22,9 @@ internal interface IScreenContent : IDisposable
     /// <summary>The picture's fourth byte means nothing (video): draw it opaque.</summary>
     bool IsOpaque { get; }
 
+    /// <summary>What shows now moves (a GIF, a video, a slideshow's GIF slide), so frames go out often.</summary>
+    bool IsAnimated { get; }
+
     /// <summary>Moves to <paramref name="time"/> since playing began (only ever forward).</summary>
     void Seek(TimeSpan time);
 }
@@ -47,6 +50,8 @@ internal sealed class ClipContent : IScreenContent
     public BgraImage Picture => _composer.Canvas;
 
     public bool IsOpaque => false;
+
+    public bool IsAnimated => _clip.IsAnimated;
 
     public void Seek(TimeSpan time)
     {
@@ -82,10 +87,12 @@ internal sealed class VideoContent : IScreenContent
     private TimeSpan _frameTime = DefaultFrameTime;
     private bool _haveFirst;
 
+    /// <param name="path">The video file.</param>
+    /// <param name="screenSide">The longer side of the screen, in pixels: a larger video is decoded smaller.</param>
     /// <exception cref="IOException">Windows can't play the file, or it has no frames.</exception>
-    public VideoContent(string path)
+    public VideoContent(string path, int screenSide)
     {
-        _reader = new VideoFileReader(path);
+        _reader = new VideoFileReader(path, screenSide);
         try
         {
             if (!ReadNext())
@@ -110,6 +117,8 @@ internal sealed class VideoContent : IScreenContent
     public BgraImage Picture => _current ?? throw new InvalidOperationException("No frame was read.");
 
     public bool IsOpaque => true;
+
+    public bool IsAnimated => true;
 
     public void Seek(TimeSpan time)
     {
@@ -201,6 +210,8 @@ internal sealed class SlideshowContent : IScreenContent
 
     public bool IsOpaque => false;
 
+    public bool IsAnimated => _clip?.IsAnimated ?? false;
+
     /// <summary>Why the last picture couldn't be shown (it is skipped: the screen shows the background), or null.</summary>
     public string? LastError { get; private set; }
 
@@ -232,7 +243,7 @@ internal sealed class SlideshowContent : IScreenContent
             return new ClipContent(MediaCache.LoadAsync(path).GetAwaiter().GetResult());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or InvalidDataException or ArgumentException
-                                       or System.Runtime.InteropServices.COMException or FileFormatException)
+                                       or System.Runtime.InteropServices.COMException or FileFormatException or OverflowException or OutOfMemoryException)
         {
             LastError = $"{Path.GetFileName(path)}: {ex.Message}";
             return null;

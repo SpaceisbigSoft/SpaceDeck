@@ -7,7 +7,7 @@ using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.Themes;
 
-/// <summary>RailStatus or ValueLevel → skin status brush (Ok/Warning/Critical/Unknown).</summary>
+/// <summary>RailStatus, ValueLevel, AlertLevel, DiagnosticState or NoticeSeverity → skin status brush (Ok/Warning/Critical/Unknown).</summary>
 public sealed class StatusToBrushConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value switch
@@ -23,8 +23,61 @@ public sealed class StatusToBrushConverter : IValueConverter
         SpaceDeck.App.ViewModels.DiagnosticState.Info => SkinManager.Brush("Skin.TextMuted"),
         SpaceDeck.App.ViewModels.DiagnosticState.Warning => SkinManager.Brush("Skin.Warning"),
         SpaceDeck.App.ViewModels.DiagnosticState.Error => SkinManager.Brush("Skin.Critical"),
+        SpaceDeck.Core.Alerts.NoticeSeverity.Info => SkinManager.Brush("Skin.TextMuted"),
+        SpaceDeck.Core.Alerts.NoticeSeverity.Warning => SkinManager.Brush("Skin.Warning"),
+        SpaceDeck.Core.Alerts.NoticeSeverity.Critical => SkinManager.Brush("Skin.Critical"),
         _ => SkinManager.Brush("Skin.Unknown"),
     };
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
+/// <summary>
+/// Status glyphs (Segoe Fluent Icons / MDL2 code points, drawn with the IconFont resource) so a state never shows by
+/// colour alone: a triangle for warnings, a crossed circle for critical, an "i" for advisories (a fan reading 0 rpm
+/// while driven, a sensor that stopped reporting).
+/// </summary>
+public static class StatusGlyphs
+{
+    public const string Warning = "\uE7BA";
+
+    public const string Critical = "\uEA39";
+
+    public const string Advisory = "\uE946";
+
+    /// <summary>
+    /// What a glyph Run shows when there is nothing to flag: one space, not "". WPF draws an empty Run set in the icon
+    /// font as two missing-glyph boxes (seen on the PC 2026-12-05); a space draws as a space.
+    /// </summary>
+    public const string None = " ";
+}
+
+/// <summary>
+/// A status → its glyph (<see cref="StatusGlyphs"/>), or <see cref="StatusGlyphs.None"/> when there is nothing to flag. Accepts ValueLevel,
+/// AlertLevel, RailStatus, DiagnosticState and NoticeSeverity, and true (advisory, for flags such as IsStale).
+/// Parameter "after" puts a space before the glyph, "before" one after it, for use in a Run next to text.
+/// </summary>
+public sealed class StatusToGlyphConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        var glyph = value switch
+        {
+            ValueLevel.Warning or RailStatus.Warning or SpaceDeck.Core.Alerts.AlertLevel.Warning
+                or SpaceDeck.App.ViewModels.DiagnosticState.Warning or SpaceDeck.Core.Alerts.NoticeSeverity.Warning => StatusGlyphs.Warning,
+            ValueLevel.Critical or RailStatus.Critical or SpaceDeck.Core.Alerts.AlertLevel.Critical
+                or SpaceDeck.App.ViewModels.DiagnosticState.Error or SpaceDeck.Core.Alerts.NoticeSeverity.Critical => StatusGlyphs.Critical,
+            true or SpaceDeck.Core.Alerts.NoticeSeverity.Info => StatusGlyphs.Advisory,
+            _ => "",
+        };
+
+        return glyph.Length == 0 ? StatusGlyphs.None : (parameter as string) switch
+        {
+            "after" => " " + glyph,
+            "before" => glyph + " ",
+            _ => glyph,
+        };
+    }
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }

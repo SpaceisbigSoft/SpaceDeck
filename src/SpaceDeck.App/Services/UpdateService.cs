@@ -22,7 +22,10 @@ namespace SpaceDeck.App.Services;
 /// </summary>
 public sealed partial class UpdateService : ObservableObject
 {
-    /// <summary>The public release feed. "UpdateFeedUrl" in settings.json overrides it (for testing).</summary>
+    /// <summary>
+    /// The public release feed. "UpdateFeedUrl" in settings.json overrides it (for testing); whatever feed is used, the
+    /// installer and its checksums are only ever downloaded from <see cref="UpdateDownloadPolicy.Repository"/>'s releases.
+    /// </summary>
     public const string DefaultFeedUrl = "https://api.github.com/repos/SpaceisbigSoft/SpaceDeck/releases/latest";
 
     private static readonly TimeSpan CheckEvery = TimeSpan.FromHours(20);
@@ -58,6 +61,11 @@ public sealed partial class UpdateService : ObservableObject
     public string FeedUrl => string.IsNullOrWhiteSpace(_settings.UpdateFeedUrl) ? DefaultFeedUrl : _settings.UpdateFeedUrl.Trim();
 
     public bool HasFeed => FeedUrl.Length > 0;
+
+    /// <summary>Said after a check's result while settings.json overrides the feed, so a changed feed doesn't go unnoticed.</summary>
+    private string FeedNote => string.IsNullOrWhiteSpace(_settings.UpdateFeedUrl)
+        ? ""
+        : $" (Update feed changed in settings.json to {FeedUrl}; installers still come only from {UpdateDownloadPolicy.Repository} on GitHub.)";
 
     public static Version CurrentVersion => typeof(UpdateService).Assembly.GetName().Version is { } v
         ? new Version(v.Major, v.Minor, Math.Max(v.Build, 0))
@@ -204,7 +212,7 @@ public sealed partial class UpdateService : ObservableObject
             if (release.Version > CurrentVersion)
             {
                 Available = release;
-                Status = $"SpaceDeck {release.Version} is available (you have {CurrentVersion}).";
+                Status = $"SpaceDeck {release.Version} is available (you have {CurrentVersion}).{FeedNote}";
                 if (notify)
                 {
                     _tray.Notify("SpaceDeck update available", $"Version {release.Version} is out. Open About to see what's new and install it.", critical: false);
@@ -213,7 +221,7 @@ public sealed partial class UpdateService : ObservableObject
             else
             {
                 Available = null;
-                Status = $"You're up to date ({CurrentVersion}). Checked {DateTime.Now.ToString("g", CultureInfo.CurrentCulture)}.";
+                Status = $"You're up to date ({CurrentVersion}). Checked {DateTime.Now.ToString("g", CultureInfo.CurrentCulture)}.{FeedNote}";
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or IOException or InvalidOperationException)

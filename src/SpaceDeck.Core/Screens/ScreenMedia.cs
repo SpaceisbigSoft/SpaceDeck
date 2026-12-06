@@ -138,6 +138,15 @@ public static class MediaFiles
             : null;
     }
 
+    /// <summary>
+    /// Whether <paramref name="path"/> is a full path on a drive letter (<c>C:\…</c>): the only media paths taken from
+    /// a dashboard file or a restored backup. A network path (<c>\\server\share\…</c>, <c>\\?\UNC\…</c>), a device
+    /// path or a relative one is refused: opening a file on a network path makes Windows sign in to that server with
+    /// the user's account, so a crafted backup or shared dashboard could send the user's sign-in hash to its author.
+    /// </summary>
+    public static bool IsLocalPath(string? path) =>
+        path is { Length: >= 3 } && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '\\' or '/';
+
     private static string AsciiLower(string text) =>
         new string(text.Select(c => c is >= 'A' and <= 'Z' ? (char)(c + ('a' - 'A')) : c).ToArray());
 

@@ -15,27 +15,29 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using SpaceDeck.App.Services;
+using SpaceDeck.Core.Export;
+using SpaceDeck.Core.Remote;
 
 namespace SpaceDeck.App.Remote;
 
 /// <summary>
 /// The network dashboard: a small web server (Kestrel) that shows the saved dashboards, live, in any browser on the
 /// home network — a Steam Deck, a phone, another PC. Off by default; a device pairs once with the PIN shown in
-/// Settings and then sends its token. Values are pushed every reading over Server-Sent Events.
+/// Settings and then sends its token. Values are pushed every reading over Server-Sent Events. Optionally it also
+/// serves read-only sensor data for other programs: /data.json (LibreHardwareMonitor's format) and /metrics
+/// (Prometheus), on its own port too if set.
 /// </summary>
 /// <remarks>
 /// Hardening: only private/link-local/loopback clients, Host must be an IP or this PC's name (DNS rebinding), small
-/// request bodies, a cap on connections and live streams, PIN attempts limited per client and overall (too many
-/// failures lock pairing until "New PIN"; a successful pairing resets the counts), pairing only accepts JSON (a web page can't send that
+/// request bodies, a cap on connections and live streams, PIN attempts limited per client and overall
+/// (<see cref="PairingLimiter"/>: one client can't use up the overall limit, so it can't lock out the others; too many
+/// failures from several clients lock pairing until "New PIN"; a new PIN resets the counts), pairing only accepts JSON (a web page can't send that
 /// cross-site without a CORS preflight, which this server never answers), and the PIN changes after each successful
 /// pairing. Responses forbid framing and sniffing, and the page's CSP only lets it talk to this server. Request
 /// handlers never wait on the UI thread for authorization.
 /// </remarks>
 public sealed partial class RemoteServer : ObservableObject, IDisposable
 {
-    private const int MaxFailuresPerClient = 5;
-    private const int MaxFailuresTotal = 20;
-
     /// <summary>Kestrel connection cap: plenty for a few phones and tablets, bounded against floods.</summary>
     private const int MaxConnections = 100;
 
@@ -58,13 +60,14 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Lock _clientsLock = new();
     private readonly List<(RemoteDevice Device, Channel<string> Channel)> _clients = [];
-    private readonly Lock _pairLock = new();
-    private readonly Dictionary<string, (int Failures, DateTime Until)> _pairFailures = new(StringComparer.Ordinal);
-    private int _totalFailures;
+    private readonly PairingLimiter _pairing = new();
     private volatile IReadOnlyList<RemoteDevice> _devices = [];
     private volatile IReadOnlySet<string> _hostNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     private DateTime _lastSwitchUtc; // UI thread only
     private WebApplication? _app;
+
+    /// <summary>The extra port that serves only /data.json and /metrics while running; 0 = none.</summary>
+    private volatile int _dataPort;
 
     [ObservableProperty]
     private bool _isRunning;
@@ -133,6 +136,8 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
                 return;
             }
 
+            var port = Math.Clamp(Settings.Port, 1024, 65535);
+            var dataPort = Settings.DataPort is >= 1024 and <= 65535 && Settings.DataPort != port ? Settings.DataPort : 0;
             WebApplication? app = null;
             try
             {
@@ -145,14 +150,21 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
                 builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(2));
                 builder.WebHost.ConfigureKestrel(o =>
                 {
-                    o.ListenAnyIP(Math.Clamp(Settings.Port, 1024, 65535));
+                    o.ListenAnyIP(port);
+                    if (dataPort != 0)
+                    {
+                        o.ListenAnyIP(dataPort);
+                    }
+
                     o.Limits.MaxRequestBodySize = 8 * 1024;
                     o.Limits.MaxConcurrentConnections = MaxConnections;
                 });
                 _hostNames = HostNames();
                 app = builder.Build();
                 app.Use(Guard);
+                app.Use(DataPortOnly);
                 Map(app);
+                _dataPort = dataPort;
                 await app.StartAsync();
                 _app = app;
                 IsRunning = true;
@@ -160,7 +172,9 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
             }
             catch (Exception ex) when (ex is IOException or SocketException or InvalidOperationException or UnauthorizedAccessException)
             {
-                Status = $"Couldn't start on port {Settings.Port}: {ex.Message}";
+                Status = dataPort == 0
+                    ? $"Couldn't start on port {Settings.Port}: {ex.Message}"
+                    : $"Couldn't start on ports {Settings.Port} and {dataPort}: {ex.Message}";
                 if (app is not null)
                 {
                     await app.DisposeAsync();
@@ -174,7 +188,8 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     }
 
     private string RunningStatus =>
-        $"Running on port {Settings.Port}. Windows may ask to allow SpaceDeck through the firewall: allow it on private networks.";
+        (_dataPort == 0 ? $"Running on port {Settings.Port}." : $"Running on port {Settings.Port}, and on port {_dataPort} for /data.json and /metrics.")
+        + " Windows may ask to allow SpaceDeck through the firewall: allow it on private networks.";
 
     /// <summary>A new PIN (paired devices stay paired); also unlocks pairing after too many wrong PINs.</summary>
     public void NewPin()
@@ -188,11 +203,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     /// <summary>A new PIN makes earlier wrong guesses meaningless, so the counters start over. UI thread.</summary>
     private void ResetPairingLimits()
     {
-        lock (_pairLock)
-        {
-            _pairFailures.Clear();
-            _totalFailures = 0;
-        }
+        _pairing.Reset();
 
         if (PairingLocked)
         {
@@ -283,7 +294,24 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         app.MapGet("/api/history", ctx => Authorized(ctx, HistoryAsync));
         app.MapGet("/api/stream", ctx => Authorized(ctx, StreamAsync, allowQueryToken: true));
         app.MapPost("/api/profile", ctx => Authorized(ctx, ProfileAsync));
+        app.MapGet("/data.json", ctx => DataAuthorized(ctx, Settings.ServeLhmJson, LhmJsonAsync));
+        app.MapGet("/metrics", ctx => DataAuthorized(ctx, Settings.ServePrometheus, MetricsAsync));
     }
+
+    /// <summary>The extra data port (like LibreHardwareMonitor's 8085) serves the integration endpoints only.</summary>
+    private Task DataPortOnly(HttpContext ctx, Func<Task> next)
+    {
+        if (_dataPort != 0 && ctx.Connection.LocalPort == _dataPort && !IsDataPath(ctx.Request.Path))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+            return Task.CompletedTask;
+        }
+
+        return next();
+    }
+
+    private static bool IsDataPath(PathString path) =>
+        path.Equals("/data.json", StringComparison.OrdinalIgnoreCase) || path.Equals("/metrics", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Home-network clients only, and a Host that is an IP address or one of this PC's own names (blocks DNS
@@ -366,27 +394,6 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         await stream.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
     }
 
-    /// <summary>Rate-limit key: the IPv4 address, or the /64 network of an IPv6 address (one LAN host owns many).</summary>
-    private static string ClientKey(IPAddress? address)
-    {
-        if (address is null)
-        {
-            return "?";
-        }
-
-        if (address.IsIPv4MappedToIPv6)
-        {
-            address = address.MapToIPv4();
-        }
-
-        if (address.AddressFamily == AddressFamily.InterNetworkV6)
-        {
-            return Convert.ToHexString(address.GetAddressBytes(), 0, 8);
-        }
-
-        return address.ToString();
-    }
-
     private async Task PairAsync(HttpContext ctx)
     {
         // JSON only: a cross-site form or no-cors fetch can't send it, so other web pages can't burn PIN attempts.
@@ -396,27 +403,15 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
             return;
         }
 
-        var key = ClientKey(ctx.Connection.RemoteIpAddress);
-
         // Count the attempt before reading anything, so parallel requests can't all slip past the limit.
-        lock (_pairLock)
+        switch (_pairing.TryAttempt(PairingLimiter.PeerKey(ctx.Connection.RemoteIpAddress)))
         {
-            var now = DateTime.UtcNow;
-            (int Failures, DateTime Until) entry = _pairFailures.TryGetValue(key, out var f) && now < f.Until ? f : (0, now);
-            if (PairingLockedNow())
-            {
+            case PairingVerdict.PeerWaiting:
+                ctx.Response.StatusCode = StatusCodes.Status429TooManyRequests; // the page says "wait a minute"
+                return;
+            case PairingVerdict.PeerRefused or PairingVerdict.Locked:
                 ctx.Response.StatusCode = StatusCodes.Status423Locked; // until "New PIN" on the PC: waiting won't help
                 return;
-            }
-
-            if (entry.Failures >= MaxFailuresPerClient)
-            {
-                ctx.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-                return;
-            }
-
-            _pairFailures[key] = (entry.Failures + 1, now.AddMinutes(1));
-            _totalFailures++;
         }
 
         PairRequest? request;
@@ -433,7 +428,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         if (request?.Pin is not { } given || pin.Length == 0
             || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given.Trim()), Encoding.UTF8.GetBytes(pin)))
         {
-            if (PairingLockedNow())
+            if (_pairing.IsLocked)
             {
                 _ = _dispatcher.BeginInvoke(() =>
                 {
@@ -446,7 +441,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
             return;
         }
 
-        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+        var token = RemoteTokens.New(); // only its hash is kept
         var trimmed = request.Name?.Trim() ?? "";
         var name = trimmed.Length == 0 ? $"Device at {ctx.Connection.RemoteIpAddress}" : trimmed[..Math.Min(40, trimmed.Length)];
         var paired = await _dispatcher.InvokeAsync(
@@ -458,7 +453,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
                     return false;
                 }
 
-                Settings.Devices.Add(new RemoteDevice { Name = name, Token = token, Paired = DateTimeOffset.Now, LastSeen = DateTimeOffset.Now });
+                Settings.Devices.Add(new RemoteDevice { Name = name, TokenHash = RemoteTokens.Hash(token), Paired = DateTimeOffset.Now, LastSeen = DateTimeOffset.Now });
                 Settings.Pin = RemoteSettings.NewPin(); // one PIN, one device
                 _settings.Save();
                 ResetPairingLimits();
@@ -479,17 +474,10 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         await ctx.Response.WriteAsync(JsonSerializer.Serialize(new { token }), ctx.RequestAborted);
     }
 
-    private bool PairingLockedNow()
-    {
-        lock (_pairLock)
-        {
-            return _totalFailures >= MaxFailuresTotal;
-        }
-    }
-
     /// <summary>
     /// Runs <paramref name="handler"/> only for a paired device: token in the Authorization header (or ?token= for
-    /// the event stream, which browsers can't give headers). Checked against a snapshot, without the UI thread.
+    /// the event stream, which browsers can't give headers). Its hash is checked against the stored hashes
+    /// (<see cref="RemoteTokens"/>) in a snapshot, without the UI thread.
     /// </summary>
     private async Task Authorized(HttpContext ctx, Func<HttpContext, RemoteDevice, Task> handler, bool allowQueryToken = false)
     {
@@ -497,19 +485,62 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         var token = header.StartsWith("Bearer ", StringComparison.Ordinal) ? header[7..]
             : allowQueryToken ? ctx.Request.Query["token"].ToString()
             : "";
-        RemoteDevice? device = null;
-        if (token.Length > 0)
-        {
-            var given = Encoding.UTF8.GetBytes(token);
-            device = _devices.FirstOrDefault(d => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(d.Token), given));
-        }
-
-        if (device is null)
+        if (DeviceFor(token) is not { } device)
         {
             ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return;
         }
 
+        MarkSeen(device);
+        await handler(ctx, device);
+    }
+
+    /// <summary>
+    /// The integration endpoints: not found while their setting is off. Otherwise any home-network client (Guard has
+    /// checked that) when "without pairing" is on, else only with a paired device's token: as a bearer token, or as
+    /// the password of HTTP Basic auth (Home Assistant's integration can only send a user name and password).
+    /// </summary>
+    private async Task DataAuthorized(HttpContext ctx, bool enabled, Func<HttpContext, Task> handler)
+    {
+        if (!enabled)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        if (!Settings.DataWithoutPairing)
+        {
+            if (DeviceFor(EndpointAuth.TokenFrom(ctx.Request.Headers.Authorization.ToString())) is not { } device)
+            {
+                ctx.Response.Headers.WWWAuthenticate = "Basic realm=\"SpaceDeck\", charset=\"UTF-8\"";
+                ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+
+            MarkSeen(device);
+        }
+
+        await handler(ctx);
+    }
+
+    /// <summary>
+    /// The paired device with this token, or null: its hash is compared in constant time against the stored hashes
+    /// (<see cref="RemoteTokens"/>) in a snapshot.
+    /// </summary>
+    private RemoteDevice? DeviceFor(string? token)
+    {
+        if (string.IsNullOrEmpty(token))
+        {
+            return null;
+        }
+
+        var given = RemoteTokens.Hash(token);
+        return _devices.FirstOrDefault(d => RemoteTokens.HashesEqual(given, d.TokenHash));
+    }
+
+    /// <summary>Updates "last seen" in Settings at most every 10 minutes (pollers ask every few seconds).</summary>
+    private void MarkSeen(RemoteDevice device)
+    {
         if (device.LastSeen is not { } seen || DateTimeOffset.Now - seen > TimeSpan.FromMinutes(10))
         {
             _ = _dispatcher.BeginInvoke(() =>
@@ -519,8 +550,27 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
                 DevicesChanged?.Invoke();
             });
         }
+    }
 
-        await handler(ctx, device);
+    /// <summary>/data.json: LibreHardwareMonitor's web-server tree (<see cref="LhmJson"/>).</summary>
+    private async Task LhmJsonAsync(HttpContext ctx)
+    {
+        var (snapshot, unit) = await _dispatcher.InvokeAsync(
+            () => (RemoteSnapshot.Export(_store), _store.TemperatureUnit), DispatcherPriority.Normal, ctx.RequestAborted);
+        var json = LhmJson.Build(Environment.MachineName, snapshot.Hardware, snapshot.Sensors, unit);
+        ctx.Response.ContentType = "application/json; charset=utf-8";
+        ctx.Response.Headers.CacheControl = "no-store";
+        await ctx.Response.WriteAsync(json, ctx.RequestAborted);
+    }
+
+    /// <summary>/metrics: Prometheus' text format (<see cref="PrometheusText"/>).</summary>
+    private async Task MetricsAsync(HttpContext ctx)
+    {
+        var snapshot = await _dispatcher.InvokeAsync(() => RemoteSnapshot.Export(_store), DispatcherPriority.Normal, ctx.RequestAborted);
+        var text = PrometheusText.Build(snapshot.Hardware, snapshot.Sensors);
+        ctx.Response.ContentType = PrometheusText.ContentType;
+        ctx.Response.Headers.CacheControl = "no-store";
+        await ctx.Response.WriteAsync(text, ctx.RequestAborted);
     }
 
     private async Task StateAsync(HttpContext ctx, RemoteDevice device)

@@ -19,4 +19,12 @@ public sealed record LhmOptions
     /// <summary>Off by default: SMART polling can wake sleeping HDDs.</summary>
     public bool Storage { get; init; }
     public bool Network { get; init; }
+
+    /// <summary>
+    /// List and read GPUs only: the GPU reader process (<c>docs/GPU-READER.md</c>), which keeps NVIDIA's NVML out of the
+    /// collector. Opens the GPU group whatever <see cref="Gpu"/> says, and the CPU group too, because LHM adds Intel's
+    /// integrated GPU only when that group is open; the CPU's own sensors are neither read nor listed (the collector
+    /// reads them). The other groups follow their own settings, so turn them off.
+    /// </summary>
+    public bool GpusOnly { get; init; }
 }

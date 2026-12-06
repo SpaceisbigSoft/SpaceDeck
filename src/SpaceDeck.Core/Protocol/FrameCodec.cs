@@ -37,6 +37,22 @@ public static class FrameCodec
     }
 
     /// <summary>
+    /// Writes one frame synchronously, as one write (header and payload together): for a writer that must stay on its
+    /// own thread, such as the GPU reader process (<c>docs/GPU-READER.md</c>), whose frames are small.
+    /// </summary>
+    public static void Write(Stream stream, IProtocolMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+
+        var payload = Serialize(message);
+        var frame = new byte[4 + payload.Length];
+        BinaryPrimitives.WriteInt32LittleEndian(frame, payload.Length);
+        payload.CopyTo(frame, 4);
+        stream.Write(frame);
+        stream.Flush();
+    }
+
+    /// <summary>
     /// Reads one frame. Returns null on a clean end of stream (peer disconnected between frames), and
     /// <see cref="UnknownMessage.Instance"/> for a message type this version doesn't know (a newer peer), which
     /// readers should skip.

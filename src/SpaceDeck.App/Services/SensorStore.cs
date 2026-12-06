@@ -55,6 +55,10 @@ public sealed partial class SensorStore : ObservableObject
     [ObservableProperty]
     private CollectorStatusMessage? _collectorStatus;
 
+    /// <summary>The collector's stability logbook and crash reports; null until it sends them (an older collector never does).</summary>
+    [ObservableProperty]
+    private StabilityMessage? _stability;
+
     /// <summary>Protocol version the collector reported in Hello (0 before connecting).</summary>
     [ObservableProperty]
     private int _collectorProtocolVersion;
@@ -95,10 +99,12 @@ public sealed partial class SensorStore : ObservableObject
         {
             CollectorProtocolVersion = hello.ProtocolVersion;
             CollectorStatus = null; // a newer one follows (or never, from an older collector)
+            Stability = null; // likewise
             ServerVersion = hello.ServerVersion;
             PollIntervalMs = hello.PollIntervalMs;
         });
         client.StatusReceived += statuses => Post(() => SourceStatuses = statuses);
+        client.StabilityReceived += stability => Post(() => Stability = stability);
         client.CatalogReceived += catalog => Post(() => ApplyCatalog(catalog));
         client.ValuesReceived += OnValues;
         Themes.SkinManager.SkinChanged += () =>
@@ -311,6 +317,9 @@ public sealed partial class SensorStore : ObservableObject
     /// <summary>The motherboard's name from the catalog (board profiles are keyed by it), or null.</summary>
     public string? MotherboardName { get; private set; }
 
+    /// <summary>The hardware in the latest catalog, in catalog order (the network dashboard's /data.json tree).</summary>
+    public IReadOnlyList<HardwareInfo> Hardware { get; private set; } = [];
+
     public SensorCustomizationService Customizations => _customizations;
 
     /// <summary>Sensors by their stable collector id (dashboards reference sensors this way).</summary>
@@ -439,6 +448,7 @@ public sealed partial class SensorStore : ObservableObject
 
         _calcItems = []; // Sensors was cleared
         BuildCalculated();
+        Hardware = catalog.Hardware;
         HardwareCount = catalog.Hardware.Count;
         Screens = [.. catalog.Hardware
             .Where(h => h.Screen is { IsValid: true })

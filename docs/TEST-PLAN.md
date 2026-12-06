@@ -19,6 +19,13 @@ Work through the sections in order; tick each box or note what happened. Use the
 - [x] Stop the service: banner "collector service is stopped" with **Start service**; clicking it (UAC) brings data back.
 - [x] Sleep the PC for a few minutes and wake it: values resume, no error dialogs, no stuck "Connecting…".
 - [x] Reboot: service starts by itself; app (if "start with Windows" is on) starts in the tray and is live.
+- [ ] GPU reader ([GPU-READER.md](GPU-READER.md)): Task Manager → Details shows `SpaceDeck.GpuHost.exe` (SYSTEM) beside the
+      collector; GPU tiles live with the same sensors as before. End `SpaceDeck.GpuHost.exe` (elevated Task Manager): the
+      collector keeps running, GPU tiles go blank, the log says "GPU reader crashed (exit code …), restarting in 1 s.",
+      and they come back within a few seconds. End it 5 times within 10 minutes: an error line says it isn't started
+      again, Diagnostics shows "Sensor source: gpu" with the reason; restarting the service brings the GPU back.
+- [ ] `"GpuReader": "InCollector"` and `"Off"` in `collector.json` (then restart the service): no `SpaceDeck.GpuHost.exe`;
+      GPU sensors read by the collector, or none.
 
 ## D. Every page, every skin
 For each of the 16 skins (Settings → Display), visit every page once. Skins: Monochrome, Monochrome dark, Fluent (light and dark),
@@ -48,6 +55,15 @@ Dark HUD, Nord, Dracula, Gruvbox, Cyberpunk, Synthwave, Red Team, OLED black, Pa
 ## G. Network dashboard
 - [ ] Phone/Steam Deck pairs with the PIN, shows dashboards live; profile switch works when allowed.
 - [ ] Turning the feature off stops the page within a few seconds.
+- [ ] Sensor data for other programs: with both boxes off, `http://<ip>:8187/data.json` and `/metrics` answer 404.
+      Turn on `/data.json`: without a token → 401 and the browser asks for a login; pair with the README's `Invoke-RestMethod` line, then
+      `curl.exe -u x:<token> http://<ip>:8187/data.json` returns the tree (values like `45.0 °C`, `"SensorId":"/intelcpu/0/temperature/0"`);
+      °F in Settings shows `°F`. Turn on `/metrics`: `curl.exe -H "Authorization: Bearer <token>" …/metrics` lists
+      `spacedeck_sensor_value` lines (temperatures in °C even with °F on, loads as 0–1). "Allow these without pairing":
+      both answer without a token; the dashboard's `/api/state` still answers 401.
+- [ ] Data port 8085 → Apply: `http://<ip>:8085/data.json` works, `http://<ip>:8085/` is 404, the status names both
+      ports. Home Assistant's Libre Hardware Monitor integration (host = PC's IP, port 8085, password = token) adds one
+      device per component with values; Remove the paired device → it stops getting data.
 
 ## H. Replay, backup, updates (Phase 18)
 - [ ] Record a 1-minute replay; open it; loops; separate window/profile; closing leaves no extra SpaceDeck.Collector process.
