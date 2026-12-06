@@ -466,6 +466,7 @@ public static class SectionBarChoices
         new("Segments, 2 % (50 steps)", SectionBars.Steps2),
         new("Solid (moves in 2 % steps)", SectionBars.Solid),
         new("Accent colour with an end mark", SectionBars.Accent),
+        new("Marker with low–high band", SectionBars.Marker),
     ];
 
     public static IReadOnlyList<Option<string>> FanNumbers { get; } =
@@ -627,6 +628,7 @@ public sealed class SectionValue : ObservableObject, IDisposable
     {
         SectionBars.Solid => FanBarStyle.Solid,
         SectionBars.Accent => FanBarStyle.Accent,
+        SectionBars.Marker => FanBarStyle.Marker,
         _ => FanBarStyle.Segments,
     };
 
@@ -647,16 +649,37 @@ public sealed class SectionValue : ObservableObject, IDisposable
     {
         get
         {
-            var fraction = _bar?.Kind switch
-            {
-                SectionBars.FansKey when Kind == SensorKind.Fan => HighestSeen.Fraction(Reading.Value, FanScale.MaxFor(Reading.Sensor).MaxRpm),
-                SectionBars.PowerKey => HighestSeen.Fraction(Reading.Value, PowerScale.MaxFor(Reading.Sensor)),
-                SectionBars.MemoryKey => HighestSeen.Fraction(Reading.Value, TotalValue()),
-                SectionBars.HighestKey => HighestSeen.Fraction(Reading.Value, BarPeakScale.MaxFor(Reading.Sensor)),
-                _ => HighestSeen.Fraction(Reading.Value, 100),
-            };
+            var share = ShareOf(Reading.Value);
+            var fraction = double.IsNaN(share) ? 0 : share;
             return BarStyle == FanBarStyle.Segments ? fraction : SectionBars.RoundToStep(fraction);
         }
+    }
+
+    /// <summary>
+    /// The marker style's band, low end: the lowest reading since the collector started or its min/max was last reset,
+    /// on the bar's own scale (<see cref="Fraction"/>); NaN when unknown (no band is drawn).
+    /// </summary>
+    public double LowFraction => SectionBars.Band(ShareOf(Reading.Sensor.Min), ShareOf(Reading.Sensor.Max)).Low;
+
+    /// <summary>The marker style's band, high end: the highest reading since then (see <see cref="LowFraction"/>).</summary>
+    public double HighFraction => SectionBars.Band(ShareOf(Reading.Sensor.Min), ShareOf(Reading.Sensor.Max)).High;
+
+    /// <summary>
+    /// A reading as a 0–1 share of the bar's 100 % (<see cref="SectionBars.KindOf"/>): a fan's maximum, the highest
+    /// watts or reading seen, memory's total, 100 for load, duty and percentages, 100 °C for temperatures. NaN without a
+    /// reading or a known 100 %.
+    /// </summary>
+    private double ShareOf(double? value)
+    {
+        double? max = _bar?.Kind switch
+        {
+            SectionBars.FansKey when Kind == SensorKind.Fan => FanScale.MaxFor(Reading.Sensor).MaxRpm,
+            SectionBars.PowerKey => PowerScale.MaxFor(Reading.Sensor),
+            SectionBars.MemoryKey => TotalValue(),
+            SectionBars.HighestKey => BarPeakScale.MaxFor(Reading.Sensor),
+            _ => 100,
+        };
+        return value is { } v && double.IsFinite(v) && max is { } m && double.IsFinite(m) && m > 0 ? Math.Clamp(v / m, 0, 1) : double.NaN;
     }
 
     public string ToolTip
@@ -773,6 +796,12 @@ public sealed class SectionValue : ObservableObject, IDisposable
                 Observe();
                 OnPropertyChanged(nameof(DisplayValue));
                 OnPropertyChanged(nameof(Fraction));
+                if (BarStyle == FanBarStyle.Marker)
+                {
+                    OnPropertyChanged(nameof(LowFraction));
+                    OnPropertyChanged(nameof(HighFraction));
+                }
+
                 OnPropertyChanged(nameof(ToolTip));
                 UpdateNearMax();
                 break;

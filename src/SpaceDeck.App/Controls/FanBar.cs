@@ -15,6 +15,13 @@ public enum FanBarStyle
 
     /// <summary>A rounded bar in the accent colour with a small mark at the end of the scale.</summary>
     Accent,
+
+    /// <summary>
+    /// A thin line (<see cref="AnimatedValueElement.Track"/>; the other styles draw their track from the fill), a band from <see cref="FanBar.LowFraction"/> to
+    /// <see cref="FanBar.HighFraction"/> (<see cref="FanBar.Band"/>) and a marker at the reading
+    /// (<see cref="FanBar.MarkerBrush"/>): the Voltages page's look.
+    /// </summary>
+    Marker,
 }
 
 /// <summary>
@@ -58,6 +65,26 @@ public sealed class FanBar : AnimatedValueElement
     public static readonly DependencyProperty CriticalFillProperty = DependencyProperty.Register(
         nameof(CriticalFill), typeof(Brush), typeof(FanBar),
         new FrameworkPropertyMetadata(Brushes.Red, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>With <see cref="FanBarStyle.Marker"/>: the band's low end as a 0–1 share; NaN = no band.</summary>
+    public static readonly DependencyProperty LowFractionProperty = DependencyProperty.Register(
+        nameof(LowFraction), typeof(double), typeof(FanBar),
+        new FrameworkPropertyMetadata(double.NaN, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>With <see cref="FanBarStyle.Marker"/>: the band's high end as a 0–1 share; NaN = no band.</summary>
+    public static readonly DependencyProperty HighFractionProperty = DependencyProperty.Register(
+        nameof(HighFraction), typeof(double), typeof(FanBar),
+        new FrameworkPropertyMetadata(double.NaN, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>With <see cref="FanBarStyle.Marker"/>: the low–high band.</summary>
+    public static readonly DependencyProperty BandProperty = DependencyProperty.Register(
+        nameof(Band), typeof(Brush), typeof(FanBar),
+        new FrameworkPropertyMetadata(Brushes.LightGray, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>With <see cref="FanBarStyle.Marker"/>: the marker at the reading (the view sets it to the warning or critical colour when the bar is).</summary>
+    public static readonly DependencyProperty MarkerBrushProperty = DependencyProperty.Register(
+        nameof(MarkerBrush), typeof(Brush), typeof(FanBar),
+        new FrameworkPropertyMetadata(Brushes.Black, FrameworkPropertyMetadataOptions.AffectsRender));
 
     /// <summary>Most steps a meter takes (a 2 % meter).</summary>
     public const int MaxSegments = 50;
@@ -126,6 +153,30 @@ public sealed class FanBar : AnimatedValueElement
         set => SetValue(CriticalFillProperty, value);
     }
 
+    public double LowFraction
+    {
+        get => (double)GetValue(LowFractionProperty);
+        set => SetValue(LowFractionProperty, value);
+    }
+
+    public double HighFraction
+    {
+        get => (double)GetValue(HighFractionProperty);
+        set => SetValue(HighFractionProperty, value);
+    }
+
+    public Brush Band
+    {
+        get => (Brush)GetValue(BandProperty);
+        set => SetValue(BandProperty, value);
+    }
+
+    public Brush MarkerBrush
+    {
+        get => (Brush)GetValue(MarkerBrushProperty);
+        set => SetValue(MarkerBrushProperty, value);
+    }
+
     /// <summary>Steps lit for a 0–1 fraction: none when stopped, at least one for any speed above zero.</summary>
     internal static int LitSegments(double fraction, int segments)
     {
@@ -147,6 +198,12 @@ public sealed class FanBar : AnimatedValueElement
         var top = (ActualHeight - height) / 2;
         if (width <= 0 || height <= 0)
         {
+            return;
+        }
+
+        if (BarStyle == FanBarStyle.Marker)
+        {
+            RenderMarker(dc, width, top, height);
             return;
         }
 
@@ -223,6 +280,55 @@ public sealed class FanBar : AnimatedValueElement
         }
     }
 
+    /// <summary>
+    /// The marker style: a 2 px line across the bar, the low–high band (6 px; with <see cref="TopZones"/> the part past
+    /// the section's thresholds in the warning and critical colours) and a 3 px marker the bar's full height. Edges are
+    /// snapped to whole pixels so the thin parts stay sharp.
+    /// </summary>
+    private void RenderMarker(DrawingContext dc, double width, double top, double height)
+    {
+        var mid = Math.Round(top + (height / 2));
+        dc.DrawRectangle(Track, null, new Rect(0, mid - 1, width, 2));
+
+        var (low, high) = SectionBars.Band(LowFraction, HighFraction);
+        if (!double.IsNaN(low))
+        {
+            var left = Math.Round(low * width);
+            var right = Math.Max(left + 1, Math.Round(high * width)); // a band that hasn't moved yet still shows as a sliver
+            var band = new Rect(left, mid - 3, Math.Min(right, width) - left, 6);
+            if (TopZones)
+            {
+                var (warnPercent, criticalPercent) = SectionColours.NormalizeThresholds(WarnPercent, CriticalPercent);
+                var warnX = Math.Round(width * warnPercent / 100.0);
+                var criticalX = Math.Round(width * criticalPercent / 100.0);
+                DrawSpan(dc, Band, band, band.Left, Math.Min(band.Right, warnX));
+                DrawSpan(dc, WarningFill, band, Math.Max(band.Left, warnX), Math.Min(band.Right, criticalX));
+                DrawSpan(dc, CriticalFill, band, Math.Max(band.Left, criticalX), band.Right);
+            }
+            else
+            {
+                dc.DrawRectangle(Band, null, band);
+            }
+        }
+
+        var fraction = Fraction;
+        if (!double.IsNaN(fraction))
+        {
+            const double markerWidth = 3;
+            var x = Math.Round(Math.Clamp(fraction, 0, 1) * (width - markerWidth));
+            dc.DrawRectangle(MarkerBrush, null, new Rect(x, top, markerWidth, height));
+        }
+    }
+
+    /// <summary>The part of <paramref name="band"/> from <paramref name="from"/> to <paramref name="to"/> (x), if any.</summary>
+    private static void DrawSpan(DrawingContext dc, Brush brush, Rect band, double from, double to)
+    {
+        if (to > from)
+        {
+            dc.DrawRectangle(brush, null, new Rect(from, band.Top, to - from, band.Height));
+        }
+    }
+
     /// <summary>The unlit colour of a fill: the same brush, faded.</summary>
     private static Brush TrackOf(Brush fill)
     {
@@ -266,6 +372,7 @@ public sealed class FanBar : AnimatedValueElement
     {
         FanBarStyle.Segments => 7,
         FanBarStyle.Solid => 5,
+        FanBarStyle.Marker => 10,
         _ => 4,
     };
 }

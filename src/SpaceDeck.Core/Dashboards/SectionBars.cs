@@ -43,14 +43,20 @@ public sealed record SectionBars(
     public const string Solid = "solid";
     public const string Accent = "accent";
 
+    /// <summary>
+    /// A thin line with a marker at the reading and a band from the lowest to the highest reading since the collector
+    /// started or its min/max was last reset (the Voltages page's look).
+    /// </summary>
+    public const string Marker = "marker";
+
     // Fan numbers.
     public const string Rpm = "rpm";
     public const string Percent = "percent";
 
-    /// <summary>The solid and accent bars move in steps of this share (2 %), like a 50-step meter without the gaps.</summary>
+    /// <summary>The solid, accent and marker bars move in steps of this share (2 %), like a 50-step meter without the gaps.</summary>
     public const double SolidStep = 0.02;
 
-    public static IReadOnlyList<string> Styles { get; } = [Steps10, Steps5, Steps2, Solid, Accent];
+    public static IReadOnlyList<string> Styles { get; } = [Steps10, Steps5, Steps2, Solid, Accent, Marker];
 
     /// <summary>No bars, 5 % segments when bars are switched on, no number after a bar, fans in RPM.</summary>
     public static SectionBars Default { get; } = new(false, false, false, false, Steps5, Rpm, false, false, false, false);
@@ -61,7 +67,7 @@ public sealed record SectionBars(
     /// <summary>A known style key; anything else (null, a typo, a newer version's style) is <see cref="Steps5"/>.</summary>
     public static string NormalizeStyle(string? style) => style is not null && Styles.Contains(style) ? style : Steps5;
 
-    /// <summary>Steps in a segmented bar (10, 20 or 50); null for the solid and accent bars.</summary>
+    /// <summary>Steps in a segmented bar (10, 20 or 50); null for the solid, accent and marker bars.</summary>
     public static int? StepsOf(string? style) => NormalizeStyle(style) switch
     {
         Steps10 => 10,
@@ -69,6 +75,22 @@ public sealed record SectionBars(
         Steps2 => 50,
         _ => null,
     };
+
+    /// <summary>
+    /// A marker bar's low–high band as 0–1 shares of the bar, in order and kept within the bar; (NaN, NaN) when either
+    /// end is unknown (NaN or infinite), so no band is drawn.
+    /// </summary>
+    public static (double Low, double High) Band(double low, double high)
+    {
+        if (!double.IsFinite(low) || !double.IsFinite(high))
+        {
+            return (double.NaN, double.NaN);
+        }
+
+        var a = Math.Clamp(low, 0, 1);
+        var b = Math.Clamp(high, 0, 1);
+        return a <= b ? (a, b) : (b, a);
+    }
 
     /// <summary>
     /// A 0–1 fraction rounded to the nearest <paramref name="step"/> (halves round up), so a solid bar moves in even
