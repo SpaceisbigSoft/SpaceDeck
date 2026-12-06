@@ -597,7 +597,11 @@ public class ScreenMediaTests
         private byte[]? _saved;
         private int _index = -1;
 
-        public byte[] Canvas { get; } = new byte[clip.Width * clip.Height * 4];
+        // Sized on first use, not in an initializer: a primary-constructor parameter that is both captured and used in an
+        // initializer is warning CS9124.
+        public byte[] Canvas => _canvas ??= new byte[clip.Width * clip.Height * 4];
+
+        private byte[]? _canvas;
 
         public void MoveTo(int index)
         {
