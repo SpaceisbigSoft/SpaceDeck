@@ -7,10 +7,12 @@
     Produces two folders, the input for the installer (Phase 11):
 
       <OutDir>\App        SpaceDeck.exe (the app) with its own .NET runtime, WPF and ASP.NET Core
-      <OutDir>\Collector  SpaceDeck.Collector.exe (the service) and spacedeck-cli.exe, sharing one .NET runtime
+      <OutDir>\Collector  SpaceDeck.Collector.exe (the service), SpaceDeck.GpuHost.exe (its GPU reader) and
+                          spacedeck-cli.exe, sharing one .NET runtime
 
-    The CLI shares the collector's folder: both use the same libraries (Core + LibreHardwareMonitor), so every file
-    they have in common is identical. Debug symbols are embedded in the DLLs (stack traces keep line numbers) and only
+    The GPU reader and the CLI share the collector's folder: they use the same libraries (Core + LibreHardwareMonitor),
+    so every file they have in common is identical, and the collector starts the GPU reader from its own folder
+    (docs/GPU-READER.md). Debug symbols are embedded in the DLLs (stack traces keep line numbers) and only
     English resources ship.
 
 .PARAMETER Version
@@ -49,6 +51,7 @@ if (Test-Path -LiteralPath $OutDir) { Remove-Item -LiteralPath $OutDir -Recurse 
 $targets = @(
     @{ Project = "src/SpaceDeck.App/SpaceDeck.App.csproj";             Dest = "App" },
     @{ Project = "src/SpaceDeck.Collector/SpaceDeck.Collector.csproj"; Dest = "Collector" },
+    @{ Project = "src/SpaceDeck.GpuHost/SpaceDeck.GpuHost.csproj";     Dest = "Collector" },
     @{ Project = "src/SpaceDeck.Cli/SpaceDeck.Cli.csproj";             Dest = "Collector" }
 )
 

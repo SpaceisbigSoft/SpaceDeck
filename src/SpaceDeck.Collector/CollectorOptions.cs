@@ -40,6 +40,13 @@ public sealed class CollectorOptions
     /// </summary>
     public bool ControllersEnabled { get; set; }
 
+    /// <summary>
+    /// Where GPUs are read (<c>docs/GPU-READER.md</c>). Default <see cref="GpuReaderMode.SeparateProcess"/>: a crash in a
+    /// vendor library (NVIDIA's NVML) then ends the GPU reader, which the collector restarts, instead of the collector.
+    /// Set in collector.json only (<c>"GpuReader": "InCollector"</c> or <c>"Off"</c>); the app doesn't change it.
+    /// </summary>
+    public GpuReaderMode GpuReader { get; set; } = GpuReaderMode.SeparateProcess;
+
     /// <summary>Named-pipe name. Change only for testing or running two collectors side by side.</summary>
     public string PipeName { get; set; } = Core.Protocol.ProtocolInfo.PipeName;
 
@@ -63,4 +70,17 @@ public sealed class CollectorOptions
         var samples = (long)Math.Max(HistorySeconds, 60) * 1000 / ClampInterval(PollIntervalMs);
         return (int)Math.Clamp(samples, 60, 86_400);
     }
+}
+
+/// <summary>Where the collector reads GPUs (LibreHardwareMonitor's GPU group: NVIDIA, AMD and Intel together).</summary>
+public enum GpuReaderMode
+{
+    /// <summary>In the GPU reader child process (<c>SpaceDeck.GpuHost.exe</c>), restarted after a crash. The default.</summary>
+    SeparateProcess,
+
+    /// <summary>In the collector itself, as earlier versions did: a crash in a vendor library ends the collector.</summary>
+    InCollector,
+
+    /// <summary>Not at all: no GPU sensors, and no vendor GPU library is loaded.</summary>
+    Off,
 }

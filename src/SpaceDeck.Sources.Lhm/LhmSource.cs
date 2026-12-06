@@ -45,6 +45,9 @@ public sealed class LhmSource : ISensorSource
 
     public string Name => LhmMapping.SourceName;
 
+    /// <summary>The hardware groups this source opens.</summary>
+    public LhmOptions Options => _options;
+
     public SourceStatus Status { get; private set; } = SourceStatus.NotOpened;
 
     public string? StatusMessage { get; private set; }
@@ -87,8 +90,8 @@ public sealed class LhmSource : ISensorSource
         {
             computer = new Computer
             {
-                IsCpuEnabled = _options.Cpu,
-                IsGpuEnabled = _options.Gpu,
+                IsCpuEnabled = _options.Cpu || _options.GpusOnly,
+                IsGpuEnabled = _options.Gpu || _options.GpusOnly,
                 IsMotherboardEnabled = _options.Motherboard,
                 IsMemoryEnabled = _options.Memory,
                 IsControllerEnabled = _options.Controller,
@@ -105,7 +108,7 @@ public sealed class LhmSource : ISensorSource
             _openedAt = Stopwatch.GetTimestamp();
 
             // Prime values so the first Read isn't all nulls.
-            UpdateAll(computer.Hardware);
+            UpdateAll(Roots(computer));
             RebuildCatalog();
         }
         catch (Exception ex)
@@ -144,7 +147,7 @@ public sealed class LhmSource : ISensorSource
                 RedetectMotherboard(_computer);
             }
 
-            UpdateAll(_computer.Hardware);
+            UpdateAll(Roots(_computer));
             if (_updateFailed)
             {
                 _updateFailed = false;
@@ -244,6 +247,12 @@ public sealed class LhmSource : ISensorSource
                 : $"The motherboard's Super I/O chip is missing; looked again ({_superIoSchedule.Attempts}), will look once more later.";
     }
 
+    /// <summary>The top-level hardware this source reads and lists: all of it, or only the GPUs (<see cref="LhmOptions.GpusOnly"/>).</summary>
+    private IEnumerable<IHardware> Roots(Computer computer) =>
+        _options.GpusOnly
+            ? computer.Hardware.Where(h => LhmMapping.ToHardwareKind(h.HardwareType) == HardwareKind.Gpu)
+            : computer.Hardware;
+
     private void OnHardwareChanged(IHardware hardware) => _catalogDirty = true;
 
     private void OnSensorChanged(ISensor sensor) => _catalogDirty = true;
@@ -301,7 +310,7 @@ public sealed class LhmSource : ISensorSource
             }
         }
 
-        foreach (var hw in _computer!.Hardware)
+        foreach (var hw in Roots(_computer!))
         {
             Walk(hw, null);
         }
@@ -317,7 +326,7 @@ public sealed class LhmSource : ISensorSource
             }
         }
 
-        foreach (var hw in _computer!.Hardware)
+        foreach (var hw in Roots(_computer!))
         {
             Collect(hw);
         }

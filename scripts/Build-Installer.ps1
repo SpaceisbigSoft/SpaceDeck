@@ -30,7 +30,7 @@ if ($numeric -notmatch '^\d+\.\d+\.\d+$') { throw "Version must start with major
 if (-not $SkipPublish) {
     & (Join-Path $PSScriptRoot "Publish-Release.ps1") -Version $Version -OutDir $publishDir
 }
-foreach ($exe in @("App\SpaceDeck.exe", "Collector\SpaceDeck.Collector.exe", "Collector\spacedeck-cli.exe")) {
+foreach ($exe in @("App\SpaceDeck.exe", "Collector\SpaceDeck.Collector.exe", "Collector\SpaceDeck.GpuHost.exe", "Collector\spacedeck-cli.exe")) {
     if (-not (Test-Path -LiteralPath (Join-Path $publishDir $exe))) { throw "Missing $exe in $publishDir; run without -SkipPublish." }
 }
 

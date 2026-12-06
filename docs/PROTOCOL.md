@@ -107,6 +107,7 @@ Optional file `%ProgramData%\SpaceDeck\collector.json`:
     "StorageEnabled": false,
     "NetworkEnabled": false,
     "ControllersEnabled": false,
+    "GpuReader": "SeparateProcess",
     "DiskHistoryEnabled": true,
     "DiskRawHours": 24,
     "DiskMinuteDays": 7,
@@ -119,6 +120,7 @@ Optional file `%ProgramData%\SpaceDeck\collector.json`:
 ```
 
 - `ControllersEnabled` stays **false** on machines where FanControl (or its plugins) owns USB fan/AIO controllers.
+- `GpuReader` says where GPUs are read: `SeparateProcess` (default) in the GPU reader child process, which the collector restarts after a crash in a GPU driver library such as NVIDIA's NVML; `InCollector` in the collector itself (such a crash then ends the collector); `Off` not at all. File only (the app doesn't change it); takes effect when the collector restarts. See [GPU-READER.md](GPU-READER.md).
 - The app's Settings page edits `PollIntervalMs` and the three sensor groups through `SetConfigRequest(Persist: true)`; the collector rewrites the file atomically.
 - A file the collector can't read or bind (a syntax error, a duplicate key, `"PollIntervalMs": "fast"`) is ignored: the service starts on its defaults and logs the error. (A bad `Logging:LogLevel` value still stops it.)
 - Logs: `%ProgramData%\SpaceDeck\logs\collector-yyyyMMdd.log`, kept 7 days, at most 20 MB per day and 100 MB in total.
