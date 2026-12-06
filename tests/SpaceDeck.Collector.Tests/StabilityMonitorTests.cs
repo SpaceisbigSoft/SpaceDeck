@@ -155,7 +155,7 @@ public sealed class StabilityMonitorTests : IDisposable
     public void AnUnreadableLog_IsReported_NotThrown()
     {
         var hub = new SensorHub(10, 1000);
-        using var monitor = Monitor(hub, new FakeLog { Failure = new EventLogException("Access is denied.") }, []);
+        using var monitor = Monitor(hub, new FakeLog { Failure = new UnauthorizedAccessException("Access is denied.") }, []);
 
         monitor.Initialize();
 
