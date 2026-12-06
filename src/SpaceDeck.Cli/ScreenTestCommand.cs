@@ -270,9 +270,12 @@ internal static class ScreenTestCommand
         return (sent, clock.Elapsed);
     }
 
-    /// <summary>Whether this program is among the senders in the collector's status line ("SpaceDeck, spacedeck-cli").</summary>
+    /// <summary>
+    /// Whether this program is among the senders in the collector's status line ("SpaceDeck, spacedeck-cli (unverified)").
+    /// Only decides whether to print a hint: a look-alike of the same name can at worst hide it.
+    /// </summary>
     private static bool HoldsScreen(string? senders) =>
-        senders is not null && senders.Split(", ").Contains(OwnName, StringComparer.OrdinalIgnoreCase);
+        senders is not null && senders.Split(", ").Any(sender => ScreenSenderNames.IsProgram(sender, OwnName));
 
     /// <summary>Waits until <paramref name="due"/> on <paramref name="clock"/>: sleeps most of the way, spins the rest.</summary>
     private static async Task WaitUntilAsync(Stopwatch clock, TimeSpan due, CancellationToken token)

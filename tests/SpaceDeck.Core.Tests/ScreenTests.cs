@@ -945,6 +945,44 @@ public class ScreenTests
         Assert.Throws<ArgumentException>(() => BaselineJpegEncoder.Encode([], 0, 0, 85));
     }
 
+    [Fact]
+    public void SenderNames_ShowAnInstalledProgramBare_AndAnyOtherAsUnverified()
+    {
+        Assert.Equal("SpaceDeck", ScreenSenderNames.Describe(@"C:\Program Files\SpaceDeck\SpaceDeck.exe", installed: true, 3));
+        Assert.Equal("SpaceDeck (unverified)", ScreenSenderNames.Describe(@"C:\Users\Someone\Downloads\SpaceDeck.exe", installed: false, 3));
+        Assert.Equal("spacedeck-cli (unverified)", ScreenSenderNames.Describe("/tmp/spacedeck-cli", installed: false, 3));
+        Assert.Equal("client 3", ScreenSenderNames.Describe(null, installed: true, 3));
+        Assert.Equal("client 4", ScreenSenderNames.Describe("", installed: false, 4));
+    }
+
+    [Theory]
+    [InlineData("C:\\x\\Space\u202EkceDeck.exe")] // a right-to-left override
+    [InlineData("C:\\x\\Space\u200BDeck.exe")] // a zero-width space
+    [InlineData("C:\\x\\Space\tDeck.exe")] // a control character
+    [InlineData("C:\\x\\SpaceDeck, spacedeck-cli.exe")] // would read as two senders
+    [InlineData("C:\\x\\SpaceDeck · 9 refused.exe")] // would read as more of the status line
+    [InlineData("C:\\x\\evil (verified).exe")] // would fake a suffix
+    [InlineData("C:\\x\\.exe")] // no name at all
+    [InlineData("C:\\x\\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.exe")] // 65 characters
+    public void SenderNames_ReplaceANameThatIsNotPlainText_WithTheClientNumber(string imagePath)
+    {
+        Assert.Equal("client 7", ScreenSenderNames.Describe(imagePath, installed: true, 7));
+    }
+
+    [Fact]
+    public void SenderNames_RecogniseAProgram_VerifiedOrNot_AndRoundTripThroughTheStatusLine()
+    {
+        Assert.True(ScreenSenderNames.IsProgram("spacedeck-cli", "spacedeck-cli"));
+        Assert.True(ScreenSenderNames.IsProgram("SpaceDeck-CLI (unverified)", "spacedeck-cli"));
+        Assert.False(ScreenSenderNames.IsProgram("SpaceDeck", "spacedeck-cli"));
+        Assert.False(ScreenSenderNames.IsProgram("client 3", "spacedeck-cli"));
+
+        var senders = string.Join(", ", ScreenSenderNames.Describe(@"C:\a\SpaceDeck.exe", true, 1), ScreenSenderNames.Describe(@"C:\b\spacedeck-cli.exe", false, 2));
+        var counts = ScreenPipeCounts.TryFind(new ScreenPipeCounts(5, 0, 30, 2, senders).Format());
+        Assert.NotNull(counts);
+        Assert.Equal("SpaceDeck, spacedeck-cli (unverified)", counts.Sender);
+    }
+
     private sealed class ManualClock : TimeProvider
     {
         private long _ticks;

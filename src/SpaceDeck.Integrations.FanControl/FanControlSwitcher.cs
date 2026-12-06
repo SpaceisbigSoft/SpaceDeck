@@ -40,6 +40,34 @@ public static class FanControlSwitcher
             return new SwitchResult(SwitchOutcome.Failed, $"Config file not found: {config.FullPath}");
         }
 
+        // Hold the exe open while it is checked and started: without delete sharing, neither it nor any folder above it
+        // can be renamed or replaced until Windows has started it.
+        FileStream held;
+        try
+        {
+            held = new FileStream(install.ExePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new SwitchResult(SwitchOutcome.Failed, $"Couldn't open FanControl: {ex.Message}");
+        }
+
+        using (held)
+        {
+            // An install found automatically may have been found hours ago (automation and the phone switch long after
+            // the picker looked): check it again now, so a folder moved away since then can't put another exe in its place.
+            if (!install.IsConfigured && FanControlLocator.UntrustedReason(install.ExePath) is { } untrusted)
+            {
+                return new SwitchResult(SwitchOutcome.Failed,
+                    $"FanControl wasn't run: {untrusted}. Set its location yourself (Settings, or --exe) if you trust it.");
+            }
+
+            return Start(install, config);
+        }
+    }
+
+    private static SwitchResult Start(FanControlInstall install, FanControlConfig config)
+    {
         var wasRunning = FanControlLocator.IsRunning();
 
         // The FanControl wiki uses a bare file name with "Start in" set to the folder holding the exe and configs.

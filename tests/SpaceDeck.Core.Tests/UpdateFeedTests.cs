@@ -73,6 +73,50 @@ public class UpdateFeedTests
     }
 
     [Theory]
+    [InlineData("https://github.com/someone/SpaceDeck/releases/download/v0.2.0/SpaceDeck-0.2.0-x64.msi")]          // another owner
+    [InlineData("https://github.com/SpaceisbigSoft/SpaceDeck-fork/releases/download/v0.2.0/SpaceDeck-0.2.0-x64.msi")] // another repository
+    [InlineData("https://github.com/SpaceisbigSoft/SpaceDeck/releases/download/v0.1.0/SpaceDeck-0.2.0-x64.msi")]    // another release's tag
+    [InlineData("https://github.com/SpaceisbigSoft/SpaceDeck/releases/download/v0.2.0/Other.msi")]                  // another file's link
+    [InlineData("https://github.com/SpaceisbigSoft/SpaceDeck/releases/download/v0.2.0/SpaceDeck-0.2.0-x64.msi?x=1")] // a query
+    [InlineData("https://github.com/SpaceisbigSoft/SpaceDeck/releases/download/v0.2.0/../../../../x/y/releases/download/v0.2.0/SpaceDeck-0.2.0-x64.msi")]
+    [InlineData("https://objects.githubusercontent.com/SpaceisbigSoft/SpaceDeck/releases/download/v0.2.0/SpaceDeck-0.2.0-x64.msi")] // not the link GitHub gives
+    public void Assets_outside_this_release_of_SpaceDecks_repository_are_dropped(string address)
+    {
+        var asset = $$"""{ "name": "SpaceDeck-0.2.0-x64.msi", "size": 1, "browser_download_url": "{{address}}" }""";
+        var release = Parse(Release(asset + "," + SumsAsset));
+        Assert.NotNull(release);
+        Assert.Null(release.Installer);
+        Assert.False(release.CanInstall);
+    }
+
+    [Fact]
+    public void Release_file_addresses_compare_the_owner_without_case_and_the_tag_and_name_exactly()
+    {
+        const string Name = "SpaceDeck-0.2.0-x64.msi";
+        Assert.True(UpdateDownloadPolicy.IsReleaseFileAddress(
+            new Uri($"https://github.com/spaceisbigsoft/spacedeck/releases/download/v0.2.0/{Name}"), "v0.2.0", Name));
+        Assert.False(UpdateDownloadPolicy.IsReleaseFileAddress(
+            new Uri($"https://github.com/SpaceisbigSoft/SpaceDeck/releases/download/V0.2.0/{Name}"), "v0.2.0", Name));
+        Assert.False(UpdateDownloadPolicy.IsReleaseFileAddress(
+            new Uri($"https://github.com/SpaceisbigSoft/SpaceDeck/releases/download/v0.2.0/{Name}#x"), "v0.2.0", Name));
+    }
+
+    [Theory]
+    [InlineData("https://github.com/SpaceisbigSoft/SpaceDeck/releases/tag/v0.2.0", true)]
+    [InlineData("https://github.com/someone/SpaceDeck/releases/tag/v0.2.0", false)]
+    [InlineData("https://github.com/SpaceisbigSoft/SpaceDeck-fork/releases/tag/v0.2.0", false)]
+    [InlineData("https://evil.example/SpaceisbigSoft/SpaceDeck/releases/tag/v0.2.0", false)]
+    [InlineData("http://github.com/SpaceisbigSoft/SpaceDeck/releases/tag/v0.2.0", false)]
+    public void Only_SpaceDecks_own_release_page_is_linked(string page, bool kept)
+    {
+        var json = Release(MsiAsset + "," + SumsAsset).Replace(
+            "https://github.com/SpaceisbigSoft/SpaceDeck/releases/tag/v0.2.0", page, StringComparison.Ordinal);
+        var release = Parse(json);
+        Assert.NotNull(release);
+        Assert.Equal(kept ? page : "", release.Url);
+    }
+
+    [Theory]
     [InlineData("SpaceDeck-0.2.0-x64.msi", true)]
     [InlineData("SpaceDeck-0.2.0-beta.1-x64.msi", true)]
     [InlineData("..\\SpaceDeck-0.2.0-x64.msi", false)]

@@ -72,7 +72,10 @@ A new app-pipe request `ScreenFrame { HardwareId, Jpeg }` (protocol version bump
 - Diagnostics shows the pipe's status line, e.g. `Screen pipe connected · 1200 frames sent · 4 dropped · 29.8 frames/s
   · 40 refused (another sender) · from SpaceDeck`: frames written to the plugin and dropped since the collector started,
   frames a second written over the last 5 s, then (when there are any) frames refused because another client held the
-  screen and the programs sending now. `spacedeck-cli screen-test --hardware <id> --fps <1–30> --quality <30–100>` reads
+  screen and the programs sending now. A program's name is its exe's file name, which any program can choose, so it is
+  shown bare only when the exe is in a folder that only administrators can change (an installed copy); any other is
+  shown as e.g. `spacedeck-cli (unverified)`, and a name that isn't plain printable text is shown as `client N`.
+  `spacedeck-cli screen-test --hardware <id> --fps <1–30> --quality <30–100>` reads
   it back to measure what the path carries, and warns once when its frames are refused because another sender (the
   app) holds the screen.
 - The collector keeps only the newest frame per screen and forwards each frame once. It never forwards a frame older

@@ -153,4 +153,72 @@ public class FanControlLocatorTests
         Assert.False(FanControlLocator.IsTrustedSid(null, Me));
         Assert.False(FanControlLocator.IsTrustedSid(Users, null));
     }
+
+    [Fact]
+    public void DriveRoot_LetsUsersCreateFolders_ButNotMoveThem_SoItPassesAsAFolderAbove()
+    {
+        // icacls C:\ (default): Authenticated Users may create folders in the root itself and modify what is below it.
+        Entry[] acl =
+        [
+            new(TrustedInstaller, FileSystemRights.FullControl, true, false),
+            new(LocalSystem, FileSystemRights.FullControl, true, false),
+            new(Administrators, FileSystemRights.FullControl, true, false),
+            new(Users, ReadExecute, true, false),
+            new(AuthenticatedUsers, FileSystemRights.AppendData, true, false), // create folders
+            new(AuthenticatedUsers, FileSystemRights.Modify | FileSystemRights.Synchronize, true, true), // children only
+        ];
+
+        Assert.Null(FanControlLocator.FirstUntrustedMover(acl, Me));
+        Assert.Equal(AuthenticatedUsers, FanControlLocator.FirstUntrustedWriter(acl, Me)); // but not as the exe's own folder
+    }
+
+    [Fact]
+    public void FolderAbove_WithInheritedAuthenticatedUsersModify_IsRejected()
+    {
+        // C:\Tools, created by a user in the drive root: whoever can rename it can put another FanControl in its place.
+        Entry[] acl =
+        [
+            new(Administrators, FileSystemRights.FullControl, true, false),
+            new(LocalSystem, FileSystemRights.FullControl, true, false),
+            new(Users, ReadExecute, true, false),
+            new(AuthenticatedUsers, FileSystemRights.Modify | FileSystemRights.Synchronize, true, false),
+        ];
+
+        Assert.Equal(AuthenticatedUsers, FanControlLocator.FirstUntrustedMover(acl, Me));
+    }
+
+    [Theory]
+    [InlineData(FileSystemRights.Delete)]
+    [InlineData(FileSystemRights.DeleteSubdirectoriesAndFiles)]
+    [InlineData(FileSystemRights.ChangePermissions)]
+    [InlineData(FileSystemRights.TakeOwnership)]
+    [InlineData((FileSystemRights)0x10000000)] // GENERIC_ALL
+    public void AnyMoveRight_OnAFolderAbove_ForOthers_IsRejected(FileSystemRights rights)
+    {
+        Assert.Equal("S-1-1-0", FanControlLocator.FirstUntrustedMover([new Entry("S-1-1-0", rights, true, false)], Me));
+    }
+
+    [Theory]
+    [InlineData(FileSystemRights.WriteData)] // create files
+    [InlineData(FileSystemRights.AppendData)] // create folders
+    [InlineData(FileSystemRights.WriteAttributes)]
+    public void CreatingNewEntries_InAFolderAbove_IsFine(FileSystemRights rights)
+    {
+        Assert.Null(FanControlLocator.FirstUntrustedMover([new Entry("S-1-1-0", rights, true, false)], Me));
+    }
+
+    [Fact]
+    public void FolderAbove_RulesKeepTheTrustedSids_DenyAndInheritOnlyExceptions()
+    {
+        Entry[] acl =
+        [
+            new(Me, FileSystemRights.FullControl, true, false),
+            new(LocalSystem, FileSystemRights.FullControl, true, false),
+            new(AuthenticatedUsers, FileSystemRights.Modify, false, false), // deny
+            new(AuthenticatedUsers, FileSystemRights.Modify, true, true), // inherit-only
+            new("S-1-3-4", FileSystemRights.FullControl, true, false), // OWNER RIGHTS
+        ];
+
+        Assert.Null(FanControlLocator.FirstUntrustedMover(acl, Me));
+    }
 }

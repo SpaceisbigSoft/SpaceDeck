@@ -26,7 +26,9 @@ public static partial class ReleaseFeed
 
     /// <summary>
     /// Reads a GitHub "release" object. Drafts and pre-releases are ignored (null), as are tags without a version.
-    /// Assets are kept only when their download address passes <see cref="UpdateDownloadPolicy.IsAllowedAddress"/>.
+    /// Assets are kept only when their download address is that file of this release's tag in SpaceDeck's own repository
+    /// (<see cref="UpdateDownloadPolicy.IsReleaseFileAddress"/>), whatever feed the answer came from; the release page
+    /// link only when it is a page of that repository.
     /// </summary>
     public static ReleaseInfo? Parse(ReadOnlySpan<byte> json)
     {
@@ -46,9 +48,9 @@ public static partial class ReleaseFeed
         }
 
         var url = GetString(root, "html_url");
-        if (url is null || !Uri.TryCreate(url, UriKind.Absolute, out var link) || link.Scheme != Uri.UriSchemeHttps)
+        if (url is null || !Uri.TryCreate(url, UriKind.Absolute, out var link) || !UpdateDownloadPolicy.IsRepositoryPage(link))
         {
-            url = ""; // only https links are opened
+            url = ""; // only SpaceDeck's own GitHub pages are opened
         }
 
         var title = GetString(root, "name") is { Length: > 0 } name ? name : $"SpaceDeck {version}";
@@ -67,7 +69,7 @@ public static partial class ReleaseFeed
                     || GetString(item, "name") is not { Length: > 0 } assetName
                     || GetString(item, "browser_download_url") is not { } address
                     || !Uri.TryCreate(address, UriKind.Absolute, out var assetUrl)
-                    || !UpdateDownloadPolicy.IsAllowedAddress(assetUrl))
+                    || !UpdateDownloadPolicy.IsReleaseFileAddress(assetUrl, tag, assetName))
                 {
                     continue;
                 }
@@ -136,6 +138,15 @@ public static partial class UpdateDownloadPolicy
     /// <summary>Upper bound for the checksum file.</summary>
     public const int MaxChecksumBytes = 64 * 1024;
 
+    /// <summary>
+    /// The one GitHub repository (owner/name) SpaceDeck downloads updates from. Pinned in code, not taken from the feed:
+    /// the feed address is a per-user setting, so whatever can write that setting could otherwise point "Download and
+    /// install" at any GitHub repository's installer and checksum file.
+    /// </summary>
+    public const string Repository = "SpaceisbigSoft/SpaceDeck";
+
+    private const string GitHubHost = "github.com";
+
     // github.com serves the download link and redirects to one of its file hosts.
     private static readonly string[] AllowedHosts =
     [
@@ -152,6 +163,41 @@ public static partial class UpdateDownloadPolicy
         && address.IsDefaultPort
         && string.IsNullOrEmpty(address.UserInfo)
         && AllowedHosts.Contains(address.IdnHost, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// True when <paramref name="address"/> is GitHub's download link for file <paramref name="name"/> of release
+    /// <paramref name="tag"/> in <see cref="Repository"/>:
+    /// <c>https://github.com/SpaceisbigSoft/SpaceDeck/releases/download/&lt;tag&gt;/&lt;name&gt;</c>, nothing else (no query).
+    /// Tying the file to the release's own tag means a feed can't pair a made-up version with another release's files.
+    /// Owner and repository compare without case, as GitHub's addresses do; tag and file name exactly.
+    /// </summary>
+    public static bool IsReleaseFileAddress(Uri address, string tag, string name)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        ArgumentNullException.ThrowIfNull(tag);
+        ArgumentNullException.ThrowIfNull(name);
+        if (!IsAllowedAddress(address)
+            || !address.IdnHost.Equals(GitHubHost, StringComparison.OrdinalIgnoreCase)
+            || address.Query.Length > 0
+            || address.Fragment.Length > 0)
+        {
+            return false;
+        }
+
+        var prefix = $"/{Repository}/releases/download/";
+        var path = address.AbsolutePath;
+        return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            && path[prefix.Length..].Equals($"{Uri.EscapeDataString(tag)}/{Uri.EscapeDataString(name)}", StringComparison.Ordinal);
+    }
+
+    /// <summary>True for an https page of <see cref="Repository"/> on github.com (the release page the feed links to).</summary>
+    public static bool IsRepositoryPage(Uri address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        return IsAllowedAddress(address)
+            && address.IdnHost.Equals(GitHubHost, StringComparison.OrdinalIgnoreCase)
+            && address.AbsolutePath.StartsWith($"/{Repository}/", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>"SpaceDeck-0.2.0-x64.msi": a plain file name the updater can save without any path in it.</summary>
     public static bool IsInstallerName(string name) => InstallerNameRegex().IsMatch(name);

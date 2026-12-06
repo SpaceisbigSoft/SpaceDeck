@@ -5,6 +5,7 @@ using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Automation;
 using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Remote;
 using SpaceDeck.Core.Screens;
 
 namespace SpaceDeck.App.Services;
@@ -193,7 +194,9 @@ public sealed class AppSettings
                 loaded.BarPeaks ??= new();
                 loaded.Sidebar.Opacity = Math.Clamp(loaded.Sidebar.Opacity, SidebarSettings.MinOpacity, 1);
                 loaded.Sidebar.Columns = Math.Clamp(loaded.Sidebar.Columns, SidebarSettings.MinColumns, SidebarSettings.MaxColumns);
-                loaded.Remote.Devices = [.. (loaded.Remote.Devices ?? []).Where(d => d is not null && !string.IsNullOrEmpty(d.Token))];
+                loaded.Remote.Devices = [.. (loaded.Remote.Devices ?? []).Where(d => d is not null)];
+                var tokensHashed = HashPlainTokens(loaded.Remote.Devices);
+                loaded.Remote.Devices = [.. loaded.Remote.Devices.Where(d => RemoteTokens.IsHash(d.TokenHash))];
                 if (loaded.Remote.Pin is not { Length: 6 } pin || !pin.All(char.IsAsciiDigit))
                 {
                     loaded.Remote.Pin = RemoteSettings.NewPin(); // hand-edited: an empty or short PIN must never pair
@@ -205,6 +208,11 @@ public sealed class AppSettings
                 loaded.QuietFrom ??= "23:00";
                 loaded.QuietTo ??= "07:00";
                 loaded.CoolerScreens = CoolerScreenSettings.Clean(loaded.CoolerScreens);
+                if (tokensHashed)
+                {
+                    loaded.Save(); // the plain tokens leave the file now, not at the next unrelated save
+                }
+
                 return loaded;
             }
         }
@@ -244,6 +252,29 @@ public sealed class AppSettings
     }
 
     private static readonly Lock SaveLock = new();
+
+    /// <summary>
+    /// Settings from before tokens were hashed: each device's plain <see cref="RemoteDevice.Token"/> becomes its
+    /// <see cref="RemoteDevice.TokenHash"/> (the browser keeps working, it still sends the same token) and is cleared.
+    /// True if any was.
+    /// </summary>
+    private static bool HashPlainTokens(List<RemoteDevice> devices)
+    {
+        var any = false;
+        foreach (var device in devices)
+        {
+            if (device.Token is null)
+            {
+                continue;
+            }
+
+            device.TokenHash = RemoteTokens.StoredHash(device.TokenHash, device.Token) ?? "";
+            device.Token = null;
+            any = true;
+        }
+
+        return any;
+    }
 
     private static void KeepCorruptCopy()
     {
@@ -377,12 +408,23 @@ public sealed class RemoteSettings
         System.Security.Cryptography.RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
 }
 
-/// <summary>A browser that paired with the PIN; it sends <see cref="Token"/> with every request.</summary>
+/// <summary>A browser that paired with the PIN; it sends its token with every request.</summary>
 public sealed class RemoteDevice
 {
     public string Name { get; set; } = "";
 
-    public string Token { get; set; } = "";
+    /// <summary>
+    /// The SHA-256 of the device's token (<see cref="RemoteTokens.Hash"/>); the token itself is never stored, so a copy of
+    /// settings.json can't be used to reach the dashboard.
+    /// </summary>
+    public string TokenHash { get; set; } = "";
+
+    /// <summary>
+    /// The token in plain text, as older versions of SpaceDeck kept it. Only ever read: <see cref="AppSettings.Load"/>
+    /// moves it into <see cref="TokenHash"/> (the device stays paired) and clears it, and null isn't written.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Token { get; set; }
 
     public DateTimeOffset Paired { get; set; }
 

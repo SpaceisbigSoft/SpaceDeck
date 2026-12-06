@@ -1,5 +1,6 @@
 using System.IO.Pipes;
 using SpaceDeck.Collector.Pipe;
+using SpaceDeck.Core.Screens;
 using SpaceDeck.Integrations.FanControl;
 
 namespace SpaceDeck.Collector.Plugins;
@@ -84,14 +85,18 @@ internal static class PluginPipeClient
     }
 
     /// <summary>
-    /// The client's program name (its image's file name without the extension, e.g. <c>spacedeck-cli</c>), or null if
-    /// Windows can't tell which process connected or open it. For the screen status line only, never for a decision.
+    /// The name to show for app-pipe client <paramref name="clientId"/> as a screen sender (<see cref="ScreenSenderNames"/>):
+    /// its program's name (e.g. <c>spacedeck-cli</c>), marked unverified unless its exe passes the same "no untrusted
+    /// writer" rule as FanControl (<see cref="FanControlLocator.UntrustedReason"/>; network paths never do), or "client N"
+    /// if Windows can't tell which process connected or open it. For the screen status line only, never for a decision.
     /// </summary>
-    public static string? ProgramNameOf(NamedPipeServerStream pipe)
+    public static string SenderNameOf(NamedPipeServerStream pipe, long clientId)
     {
         ArgumentNullException.ThrowIfNull(pipe);
-        return PipeClientIdentity.TryGetProcessId(pipe, out var pid) && FanControlLocator.TryGetImagePath(pid) is { } path
-            ? Path.GetFileNameWithoutExtension(path)
-            : null;
+        var path = PipeClientIdentity.TryGetProcessId(pipe, out var pid) ? FanControlLocator.TryGetImagePath(pid) : null;
+        var installed = path is not null
+            && !path.StartsWith(@"\\", StringComparison.Ordinal)
+            && FanControlLocator.UntrustedReason(path) is null;
+        return ScreenSenderNames.Describe(path, installed, clientId);
     }
 }
