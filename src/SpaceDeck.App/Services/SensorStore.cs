@@ -311,6 +311,9 @@ public sealed partial class SensorStore : ObservableObject
     /// <summary>The motherboard's name from the catalog (board profiles are keyed by it), or null.</summary>
     public string? MotherboardName { get; private set; }
 
+    /// <summary>The hardware in the latest catalog, in catalog order (the network dashboard's /data.json tree).</summary>
+    public IReadOnlyList<HardwareInfo> Hardware { get; private set; } = [];
+
     public SensorCustomizationService Customizations => _customizations;
 
     /// <summary>Sensors by their stable collector id (dashboards reference sensors this way).</summary>
@@ -439,6 +442,7 @@ public sealed partial class SensorStore : ObservableObject
 
         _calcItems = []; // Sensors was cleared
         BuildCalculated();
+        Hardware = catalog.Hardware;
         HardwareCount = catalog.Hardware.Count;
         Screens = [.. catalog.Hardware
             .Where(h => h.Screen is { IsValid: true })

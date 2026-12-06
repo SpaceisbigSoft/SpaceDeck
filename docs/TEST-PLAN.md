@@ -55,6 +55,15 @@ Dark HUD, Nord, Dracula, Gruvbox, Cyberpunk, Synthwave, Red Team, OLED black, Pa
 ## G. Network dashboard
 - [ ] Phone/Steam Deck pairs with the PIN, shows dashboards live; profile switch works when allowed.
 - [ ] Turning the feature off stops the page within a few seconds.
+- [ ] Sensor data for other programs: with both boxes off, `http://<ip>:8187/data.json` and `/metrics` answer 404.
+      Turn on `/data.json`: without a token → 401 and the browser asks for a login; pair with the README's `Invoke-RestMethod` line, then
+      `curl.exe -u x:<token> http://<ip>:8187/data.json` returns the tree (values like `45.0 °C`, `"SensorId":"/intelcpu/0/temperature/0"`);
+      °F in Settings shows `°F`. Turn on `/metrics`: `curl.exe -H "Authorization: Bearer <token>" …/metrics` lists
+      `spacedeck_sensor_value` lines (temperatures in °C even with °F on, loads as 0–1). "Allow these without pairing":
+      both answer without a token; the dashboard's `/api/state` still answers 401.
+- [ ] Data port 8085 → Apply: `http://<ip>:8085/data.json` works, `http://<ip>:8085/` is 404, the status names both
+      ports. Home Assistant's Libre Hardware Monitor integration (host = PC's IP, port 8085, password = token) adds one
+      device per component with values; Remove the paired device → it stops getting data.
 
 ## H. Replay, backup, updates (Phase 18)
 - [ ] Record a 1-minute replay; open it; loops; separate window/profile; closing leaves no extra SpaceDeck.Collector process.

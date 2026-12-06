@@ -57,6 +57,9 @@ public sealed partial class BackupService
     /// <summary>Top-level settings.json keys a restore never takes from the backup (see the remarks).</summary>
     private static readonly string[] MachineLocalKeys = ["FanControlExePath", "UpdateFeedUrl"];
 
+    /// <summary>Network dashboard settings that grant access: always this PC's own, never the backup's.</summary>
+    private static readonly string[] RemoteAccessKeys = ["Devices", "Pin", "DataWithoutPairing"];
+
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     private readonly CollectorClient _client;
@@ -731,11 +734,14 @@ public sealed partial class BackupService
         }
 
         // Secrets never come from the backup, whether or not this PC has any yet (a fresh install is the usual time to
-        // restore): a crafted backup's paired devices or PIN would let its author use the network dashboard.
+        // restore): a crafted backup's paired devices or PIN would let its author use the network dashboard, and its
+        // "data without pairing" would let anyone on the network read this PC's sensors.
         if (restored["Remote"] is JsonObject restoredRemote)
         {
-            restoredRemote.Remove("Devices");
-            restoredRemote.Remove("Pin");
+            foreach (var key in RemoteAccessKeys)
+            {
+                restoredRemote.Remove(key);
+            }
         }
 
         if (restored["Ntfy"] is JsonObject restoredNtfy)
@@ -751,7 +757,7 @@ public sealed partial class BackupService
                 restored["Remote"] = remote;
             }
 
-            foreach (var key in new[] { "Devices", "Pin" })
+            foreach (var key in RemoteAccessKeys)
             {
                 if (currentRemote[key] is { } value)
                 {
