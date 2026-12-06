@@ -7,7 +7,7 @@ using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.Themes;
 
-/// <summary>RailStatus or ValueLevel → skin status brush (Ok/Warning/Critical/Unknown).</summary>
+/// <summary>RailStatus, ValueLevel, AlertLevel, DiagnosticState or NoticeSeverity → skin status brush (Ok/Warning/Critical/Unknown).</summary>
 public sealed class StatusToBrushConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value switch
@@ -23,6 +23,9 @@ public sealed class StatusToBrushConverter : IValueConverter
         SpaceDeck.App.ViewModels.DiagnosticState.Info => SkinManager.Brush("Skin.TextMuted"),
         SpaceDeck.App.ViewModels.DiagnosticState.Warning => SkinManager.Brush("Skin.Warning"),
         SpaceDeck.App.ViewModels.DiagnosticState.Error => SkinManager.Brush("Skin.Critical"),
+        SpaceDeck.Core.Alerts.NoticeSeverity.Info => SkinManager.Brush("Skin.TextMuted"),
+        SpaceDeck.Core.Alerts.NoticeSeverity.Warning => SkinManager.Brush("Skin.Warning"),
+        SpaceDeck.Core.Alerts.NoticeSeverity.Critical => SkinManager.Brush("Skin.Critical"),
         _ => SkinManager.Brush("Skin.Unknown"),
     };
 
@@ -45,7 +48,7 @@ public static class StatusGlyphs
 
 /// <summary>
 /// A status → its glyph (<see cref="StatusGlyphs"/>), or "" when there is nothing to flag. Accepts ValueLevel,
-/// AlertLevel, RailStatus and DiagnosticState (warning/critical), and true (advisory, for flags such as IsStale).
+/// AlertLevel, RailStatus, DiagnosticState and NoticeSeverity, and true (advisory, for flags such as IsStale).
 /// Parameter "after" puts a space before the glyph, "before" one after it, for use in a Run next to text.
 /// </summary>
 public sealed class StatusToGlyphConverter : IValueConverter
@@ -55,10 +58,10 @@ public sealed class StatusToGlyphConverter : IValueConverter
         var glyph = value switch
         {
             ValueLevel.Warning or RailStatus.Warning or SpaceDeck.Core.Alerts.AlertLevel.Warning
-                or SpaceDeck.App.ViewModels.DiagnosticState.Warning => StatusGlyphs.Warning,
+                or SpaceDeck.App.ViewModels.DiagnosticState.Warning or SpaceDeck.Core.Alerts.NoticeSeverity.Warning => StatusGlyphs.Warning,
             ValueLevel.Critical or RailStatus.Critical or SpaceDeck.Core.Alerts.AlertLevel.Critical
-                or SpaceDeck.App.ViewModels.DiagnosticState.Error => StatusGlyphs.Critical,
-            true => StatusGlyphs.Advisory,
+                or SpaceDeck.App.ViewModels.DiagnosticState.Error or SpaceDeck.Core.Alerts.NoticeSeverity.Critical => StatusGlyphs.Critical,
+            true or SpaceDeck.Core.Alerts.NoticeSeverity.Info => StatusGlyphs.Advisory,
             _ => "",
         };
 

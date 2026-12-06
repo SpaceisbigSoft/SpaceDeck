@@ -82,6 +82,9 @@ public sealed partial class AutomationService : ObservableObject
 
     public AutomationSettings Settings => _settings.Automation;
 
+    /// <summary>End of the current pause of the rules (MaxValue = until resumed), or null (see IsHolding).</summary>
+    public DateTimeOffset? HoldUntil => _engine.HoldUntil;
+
     /// <summary>Ids of rules whose condition holds right now.</summary>
     public IReadOnlySet<string> ActiveRules => _engine.ActiveRules;
 
