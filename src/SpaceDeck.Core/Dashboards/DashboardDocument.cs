@@ -221,7 +221,7 @@ public sealed class TileSpec
     /// </summary>
     public List<string>? Bars { get; set; }
 
-    /// <summary>A section's bar style: "steps10", "steps5", "steps2", "solid" or "accent"; null = "steps5".</summary>
+    /// <summary>A section's bar style: "steps10", "steps5", "steps2", "solid", "accent" or "marker"; null = "steps5".</summary>
     public string? BarStyle { get; set; }
 
     /// <summary>With <see cref="Bars"/>: the kinds of bar with their number after them, "fans", "load", "power", "memory"; null = none.</summary>

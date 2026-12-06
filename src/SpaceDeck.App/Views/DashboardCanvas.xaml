@@ -317,23 +317,29 @@
         </Grid.ColumnDefinitions>
         <!-- Fill: the section's Color (accent style: the skin's accent); warning/critical when BarLevel says so (alert
              limits, or near the maximum in "whole bar" mode). TopZones colours only the top end ("top" mode),
-             past the section's WarnPercent and CriticalPercent. -->
+             past the section's WarnPercent and CriticalPercent. Marker style: line, low-high band and marker instead. -->
         <c:FanBar Height="10" VerticalAlignment="Center" Value="{Binding Fraction}" Minimum="0" Maximum="1"
                   BarStyle="{Binding BarStyle}" Segments="{Binding Segments}" Mark="{DynamicResource Skin.TextFaint}"
                   TopZones="{Binding TopZones}" WarnPercent="{Binding WarnPercent}" CriticalPercent="{Binding CriticalPercent}"
-                  WarningFill="{DynamicResource Skin.Warning}" CriticalFill="{DynamicResource Skin.Critical}">
+                  WarningFill="{DynamicResource Skin.Warning}" CriticalFill="{DynamicResource Skin.Critical}"
+                  LowFraction="{Binding LowFraction}" HighFraction="{Binding HighFraction}"
+                  Track="{DynamicResource Skin.Track}" Band="{DynamicResource Skin.BandOk}">
           <c:FanBar.Style>
             <Style TargetType="c:FanBar">
               <Setter Property="Fill" Value="{Binding Brush}" />
+              <!-- Marker style: the Voltages page's marker colour; warning/critical with the bar. -->
+              <Setter Property="MarkerBrush" Value="{DynamicResource Skin.Fill}" />
               <Style.Triggers>
                 <DataTrigger Binding="{Binding IsAccentBar}" Value="True">
                   <Setter Property="Fill" Value="{DynamicResource Skin.Accent}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding BarLevel}" Value="Warning">
                   <Setter Property="Fill" Value="{DynamicResource Skin.Warning}" />
+                  <Setter Property="MarkerBrush" Value="{DynamicResource Skin.Warning}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding BarLevel}" Value="Critical">
                   <Setter Property="Fill" Value="{DynamicResource Skin.Critical}" />
+                  <Setter Property="MarkerBrush" Value="{DynamicResource Skin.Critical}" />
                 </DataTrigger>
               </Style.Triggers>
             </Style>
