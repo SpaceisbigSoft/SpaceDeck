@@ -11,6 +11,22 @@ public static class ScreenFrameBudget
     /// <summary>Bytes a second an animated screen may use: 72 KiB × 30.</summary>
     public const int MaxBytesPerSecond = 72 * 1024 * 30;
 
+    /// <summary>A frame whose picture holds for at least this long counts as still: the next one is not coming soon.</summary>
+    public static readonly TimeSpan StillFor = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// The largest frame, in bytes, for what a screen shows now. A picture that doesn't move (a still picture, or a
+    /// slideshow's still slide, sent once and then only as a keep-alive) or whose next change is at least
+    /// <see cref="StillFor"/> away may use the whole <see cref="ScreenFrameRules.MaxJpegBytes"/>; anything else shares
+    /// the animation budget (<see cref="ForAnimation"/>). The send rate decides, not whether a next change is known: a
+    /// slideshow always knows when its slide ends.
+    /// </summary>
+    /// <param name="framesPerSecond">The most frames a second the screen is sent.</param>
+    /// <param name="animated">The content moves (a GIF of more than one frame, a video, a slideshow's GIF slide).</param>
+    /// <param name="untilNextChange">How long until the picture changes next; null when it never does.</param>
+    public static int ForContent(int framesPerSecond, bool animated, TimeSpan? untilNextChange) =>
+        !animated || untilNextChange is not { } wait || wait >= StillFor ? ScreenFrameRules.MaxJpegBytes : ForAnimation(framesPerSecond);
+
     /// <summary>The largest frame, in bytes, for an animation sent at up to <paramref name="framesPerSecond"/> (1–30, clamped).</summary>
     public static int ForAnimation(int framesPerSecond)
     {

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.ViewModels;
+using SpaceDeck.Core.Layout;
 
 namespace SpaceDeck.App;
 
@@ -87,7 +88,7 @@ public partial class MainWindow : Window
         }
     }
 
-    // The saved place and size, if it's still on a screen (monitors change); otherwise the XAML default (centred).
+    // The saved place and size, if it's still on a monitor (monitors change); otherwise the XAML default (centred).
     private void RestorePlacement()
     {
         if (_settings.MainWindowPlacement is not { } placement)
@@ -101,8 +102,7 @@ public partial class MainWindow : Window
             placement.Top,
             Math.Clamp(placement.Width, MinWidth, Math.Max(MinWidth, screen.Width)),
             Math.Clamp(placement.Height, MinHeight, Math.Max(MinHeight, screen.Height)));
-        var visible = Rect.Intersect(screen, saved);
-        if (!visible.IsEmpty && visible.Width >= 80 && visible.Height >= 80)
+        if (WindowPlacementRules.IsOnAMonitor(new SpaceDeck.Core.Screens.PixelRect(saved.Left, saved.Top, saved.Width, saved.Height), MonitorWorkAreas()))
         {
             WindowStartupLocation = WindowStartupLocation.Manual;
             Left = saved.Left;
@@ -118,7 +118,24 @@ public partial class MainWindow : Window
         }
     }
 
-    // Normal bounds (RestoreBounds while maximized); nothing while minimized or before the window first shows.
+    /// <summary>
+    /// Each monitor's work area in the units of a window's <see cref="Window.Left"/> and <see cref="Window.Top"/> there:
+    /// SpaceDeck is per-monitor DPI aware, so a window on a monitor counts its physical pixels divided by that monitor's
+    /// scale.
+    /// </summary>
+    private static IEnumerable<SpaceDeck.Core.Screens.PixelRect> MonitorWorkAreas()
+    {
+        foreach (var monitor in Monitors.All())
+        {
+            var scale = Monitors.ScaleOf(monitor);
+            var area = monitor.WorkArea;
+            yield return new SpaceDeck.Core.Screens.PixelRect(area.Left / scale, area.Top / scale, area.Width / scale, area.Height / scale);
+        }
+    }
+
+    // The normal bounds, from Windows' own record of them (RestoreBounds reads GetWindowPlacement), so a move or resize
+    // reported during a maximize, before WindowState says Maximized, can't store the maximized rectangle as the normal
+    // one. Nothing while minimized or before the window first shows.
     private void RememberPlacement()
     {
         if (!IsLoaded || WindowState == WindowState.Minimized)
@@ -126,7 +143,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
+        var bounds = RestoreBounds;
         if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0)
         {
             return;

@@ -167,6 +167,69 @@ public class ScreenMediaTests
     public void MediaFiles_StoredCopyIn_PointsAnotherProfilesCopyAtThisOne(string? path, string? expected) =>
         Assert.Equal(expected, MediaFiles.StoredCopyIn(path, @"D:\Me\SpaceDeck\screens"));
 
+    [Theory]
+    [InlineData(@"C:\Users\me\AppData\Roaming\SpaceDeck\screens\0123456789abcdef.gif", true)]
+    [InlineData(@"d:\Videos\long.mp4", true)]
+    [InlineData("E:/Pictures", true)]
+    [InlineData(@"\\attacker\share\x.gif", false)] // a network path: Windows would sign in to that server
+    [InlineData("//attacker/share/x.gif", false)]
+    [InlineData(@"\\?\UNC\attacker\share\x.gif", false)]
+    [InlineData(@"\\?\C:\x.gif", false)]
+    [InlineData(@"\\.\pipe\x", false)]
+    [InlineData(@"C:x.gif", false)] // relative to C:'s current folder
+    [InlineData("x.gif", false)]
+    [InlineData(@"\x.gif", false)]
+    [InlineData("1:\\x.gif", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void MediaFiles_IsLocalPath_TakesOnlyFullPathsOnADrive(string? path, bool expected) =>
+        Assert.Equal(expected, MediaFiles.IsLocalPath(path));
+
+    [Fact]
+    public void MediaPathGuard_TakesNetworkPathsOutOfRestoredSettings()
+    {
+        var settings = System.Text.Json.Nodes.JsonNode.Parse("""
+            {"Theme":"Dark","CoolerScreens":[
+              {"HardwareId":"a","MediaPath":"\\\\evil\\share\\x.gif","MediaName":"x.gif","SlideshowFolder":"\\\\evil\\share"},
+              {"HardwareId":"b","MediaPath":"C:\\x.gif","MediaName":"x.gif","SlideshowFolder":"D:\\Pictures"},
+              null]}
+            """);
+
+        Assert.Equal(2, MediaPathGuard.DropFromSettings(settings));
+        var screens = settings!["CoolerScreens"]!.AsArray();
+        var first = screens[0]!.AsObject();
+        Assert.False(first.ContainsKey("MediaPath"));
+        Assert.False(first.ContainsKey("MediaName")); // the name of a file no longer chosen goes too
+        Assert.False(first.ContainsKey("SlideshowFolder"));
+        Assert.Equal("a", (string?)first["HardwareId"]);
+        Assert.Equal(@"C:\x.gif", (string?)screens[1]!["MediaPath"]); // local paths stay
+        Assert.Equal("x.gif", (string?)screens[1]!["MediaName"]);
+        Assert.Equal(@"D:\Pictures", (string?)screens[1]!["SlideshowFolder"]);
+        Assert.Equal("Dark", (string?)settings!["Theme"]);
+
+        Assert.Equal(0, MediaPathGuard.DropFromSettings(System.Text.Json.Nodes.JsonNode.Parse("""{"Theme":"Dark"}""")));
+        Assert.Equal(0, MediaPathGuard.DropFromSettings(null));
+    }
+
+    [Fact]
+    public void MediaPathGuard_TakesNetworkPathsOutOfARestoredDashboard()
+    {
+        var dashboard = System.Text.Json.Nodes.JsonNode.Parse("""
+            {"name":"x","background":{"path":"\\\\evil\\share\\b.gif","opacity":0.5},
+             "tiles":[{"type":"Image","media":"\\\\evil\\share\\a.png"},{"type":"Image","media":"C:\\a.png"},{"type":"Value"}]}
+            """);
+
+        Assert.Equal(2, MediaPathGuard.DropFromDashboard(dashboard));
+        Assert.False(dashboard!.AsObject().ContainsKey("background")); // no picture: no background
+        var tiles = dashboard!["tiles"]!.AsArray();
+        Assert.False(tiles[0]!.AsObject().ContainsKey("media"));
+        Assert.Equal(@"C:\a.png", (string?)tiles[1]!["media"]);
+
+        var local = System.Text.Json.Nodes.JsonNode.Parse("""{"name":"x","background":{"path":"C:\\b.gif"}}""");
+        Assert.Equal(0, MediaPathGuard.DropFromDashboard(local));
+        Assert.True(local!.AsObject().ContainsKey("background"));
+    }
+
     [Fact]
     public void AnimatedFiles_RememberWhatTheLastDecodeFound_ForThatVersionOfTheFile()
     {
@@ -253,6 +316,19 @@ public class ScreenMediaTests
     [InlineData(-90, 272, 480)]
     public void DrawSize_SwapsForAQuarterTurn(int rotation, int width, int height) =>
         Assert.Equal((width, height), ScreenGeometry.DrawSize(480, 272, rotation));
+
+    [Theory]
+    [InlineData(3840, 2160, 480, 1706, 960)] // 4K: shorter side to twice the screen, aspect kept, even
+    [InlineData(1920, 1080, 480, 1706, 960)]
+    [InlineData(2160, 3840, 480, 960, 1706)] // portrait
+    [InlineData(8192, 8192, 480, 960, 960)]
+    [InlineData(1280, 720, 480, 1280, 720)] // small enough already: never enlarged
+    [InlineData(960, 960, 480, 960, 960)]
+    [InlineData(1921, 1081, 480, 1706, 960)]
+    [InlineData(1920, 1080, 0, 1920, 1080)] // no screen size: as it is
+    [InlineData(0, 1080, 480, 0, 1080)]
+    public void VideoDecodeSize_ShrinksToTwiceTheScreen(int width, int height, int screenSide, int expectedWidth, int expectedHeight) =>
+        Assert.Equal((expectedWidth, expectedHeight), ScreenGeometry.VideoDecodeSize(width, height, screenSide));
 
     [Fact]
     public void Rotate_TurnsClockwise_LikeWpf()
@@ -454,6 +530,131 @@ public class ScreenMediaTests
         Assert.Equal(Clear, Pixel(composer.Canvas, 1, 1));
         composer.MoveTo(99);
         Assert.Equal(1, composer.Index);
+    }
+
+    [Fact]
+    public void Gif_Composer_MatchesThePixelByPixelReference_OnEveryFrame()
+    {
+        // Frames of every disposal, with transparent holes, partly or wholly off the canvas, and two "restore to previous"
+        // in a row: the row-by-row composer must give exactly the canvas the per-pixel one did.
+        var seed = 0x2545F491u;
+        byte Next()
+        {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            return (byte)seed;
+        }
+
+        AnimationFrame Noise(int left, int top, int width, int height, GifDisposal disposal)
+        {
+            var pixels = new byte[width * height * 4];
+            for (var i = 0; i < pixels.Length; i += 4)
+            {
+                pixels[i] = Next();
+                pixels[i + 1] = Next();
+                pixels[i + 2] = Next();
+                pixels[i + 3] = Next() % 3 == 0 ? (byte)0 : Next(); // about a third transparent, in runs and alone
+            }
+
+            return new AnimationFrame(left, top, width, height, pixels, TimeSpan.FromMilliseconds(100), disposal);
+        }
+
+        var clip = new AnimationClip(9, 7,
+        [
+            Noise(0, 0, 9, 7, GifDisposal.Keep),
+            Noise(2, 1, 4, 3, GifDisposal.Previous),
+            Noise(-2, -1, 5, 4, GifDisposal.Background),
+            Noise(6, 4, 6, 6, GifDisposal.Previous),
+            Noise(1, 2, 7, 3, GifDisposal.Previous),
+            Noise(20, 20, 2, 2, GifDisposal.Previous), // off the canvas
+            Noise(3, 0, 3, 7, GifDisposal.None),
+            Noise(0, 3, 9, 2, GifDisposal.Background),
+            Noise(-3, -3, 15, 13, GifDisposal.Keep),
+            Noise(4, 4, 1, 1, GifDisposal.Previous),
+        ]);
+
+        var composer = new GifComposer(clip);
+        var reference = new ReferenceComposer(clip);
+        for (var pass = 0; pass < 2; pass++) // the second pass starts over, as a loop does
+        {
+            for (var i = 0; i < clip.Frames.Count; i++)
+            {
+                composer.MoveTo(i);
+                reference.MoveTo(i);
+                Assert.Equal(reference.Canvas, composer.Canvas.Pixels);
+            }
+        }
+
+        composer.MoveTo(3); // a jump forward composes the frames in between
+        reference.MoveTo(3);
+        Assert.Equal(reference.Canvas, composer.Canvas.Pixels);
+    }
+
+    /// <summary>The composer as it was first written (a pixel at a time, the whole canvas saved), kept as the reference.</summary>
+    private sealed class ReferenceComposer(AnimationClip clip)
+    {
+        private byte[]? _saved;
+        private int _index = -1;
+
+        public byte[] Canvas { get; } = new byte[clip.Width * clip.Height * 4];
+
+        public void MoveTo(int index)
+        {
+            if (index < _index)
+            {
+                Array.Clear(Canvas);
+                _saved = null;
+                _index = -1;
+            }
+
+            while (_index < index)
+            {
+                if (_index >= 0)
+                {
+                    var done = clip.Frames[_index];
+                    if (done.Disposal == GifDisposal.Background)
+                    {
+                        ForEachPixel(done, (canvas, _) => Array.Clear(Canvas, canvas, 4));
+                    }
+                    else if (done.Disposal == GifDisposal.Previous && _saved is not null)
+                    {
+                        Buffer.BlockCopy(_saved, 0, Canvas, 0, Canvas.Length);
+                        _saved = null;
+                    }
+                }
+
+                _index++;
+                var frame = clip.Frames[_index];
+                if (frame.Disposal == GifDisposal.Previous)
+                {
+                    _saved = (byte[])Canvas.Clone();
+                }
+
+                ForEachPixel(frame, (canvas, source) =>
+                {
+                    if (frame.Pixels[source + 3] != 0)
+                    {
+                        Buffer.BlockCopy(frame.Pixels, source, Canvas, canvas, 4);
+                    }
+                });
+            }
+        }
+
+        private void ForEachPixel(AnimationFrame frame, Action<int, int> action)
+        {
+            var x0 = Math.Max(0, frame.Left);
+            var y0 = Math.Max(0, frame.Top);
+            var x1 = Math.Min(clip.Width, frame.Left + frame.Width);
+            var y1 = Math.Min(clip.Height, frame.Top + frame.Height);
+            for (var y = y0; y < y1; y++)
+            {
+                for (var x = x0; x < x1; x++)
+                {
+                    action((y * clip.Width * 4) + (x * 4), (((y - frame.Top) * frame.Width) + (x - frame.Left)) * 4);
+                }
+            }
+        }
     }
 
     [Theory]
@@ -778,9 +979,26 @@ public class ScreenMediaTests
         Assert.Null(doc.Tiles[0].Media);
         Assert.Equal(DashboardBackground.MinOpacity, doc.Tiles[0].Opacity);
 
-        var dim = DashboardRepository.Deserialize("""{"name":"x","background":{"path":"a.png","opacity":7}}""")!;
+        var dim = DashboardRepository.Deserialize("""{"name":"x","background":{"path":"C:\\a.png","opacity":7}}""")!;
         Assert.Equal(1, dim.Background?.Opacity);
         Assert.Null(DashboardRepository.Deserialize("""{"name":"x"}""")!.Screen); // ordinary dashboards stay ordinary
+    }
+
+    [Fact]
+    public void Dashboard_Deserialize_DropsPicturesThatArentOnALocalDrive()
+    {
+        // A shared or restored dashboard is untrusted: opening \\server\share\… would sign in to that server.
+        var json = """
+            {"name":"x","background":{"path":"\\\\evil\\share\\b.gif"},
+             "tiles":[{"type":"Image","media":"\\\\evil\\share\\a.png","colSpan":4,"rowSpan":4},
+                      {"type":"Image","media":"relative.png","colSpan":4,"rowSpan":4},
+                      {"type":"Image","media":"C:\\a.png","colSpan":4,"rowSpan":4}]}
+            """;
+        var doc = DashboardRepository.Deserialize(json)!;
+        Assert.Null(doc.Background);
+        Assert.Null(doc.Tiles[0].Media);
+        Assert.Null(doc.Tiles[1].Media);
+        Assert.Equal(@"C:\a.png", doc.Tiles[2].Media);
     }
 
     [Fact]

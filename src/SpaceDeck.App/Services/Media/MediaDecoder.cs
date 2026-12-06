@@ -32,16 +32,20 @@ internal static class MediaDecoder
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
+
+        // No cache: a frame's pixels are decoded only when they are copied out, so the sizes (cheap to read) are checked
+        // first and a huge or hostile file is refused before it takes memory. The stream stays open until every pixel
+        // has been copied out below.
+        var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None);
         if (decoder.Frames.Count == 0)
         {
             throw new InvalidDataException("The file holds no picture.");
         }
 
-        return decoder is GifBitmapDecoder && decoder.Frames.Count > 1 ? LoadGif(decoder) : LoadStill(decoder.Frames[0]);
+        return decoder is GifBitmapDecoder && decoder.Frames.Count > 1 ? LoadGif(decoder) : LoadStill(decoder.Frames[0], path);
     }
 
-    private static AnimationClip LoadStill(BitmapFrame frame)
+    private static AnimationClip LoadStill(BitmapFrame frame, string path)
     {
         BitmapSource source = frame;
 
@@ -53,6 +57,14 @@ internal static class MediaDecoder
             8 => 270,
             _ => 0,
         };
+
+        // A large picture is shrunk while it is decoded (a JPEG decodes straight to a fraction of its size), so a
+        // 100-megapixel photo never takes its full size in memory.
+        if (Math.Max(frame.PixelWidth, frame.PixelHeight) > MaxPictureSide)
+        {
+            source = DecodeShrunk(path, wide: frame.PixelWidth >= frame.PixelHeight);
+        }
+
         if (turn != 0)
         {
             source = new TransformedBitmap(source, new RotateTransform(turn));
@@ -69,6 +81,28 @@ internal static class MediaDecoder
         return AnimationClip.Still(new BgraImage(width, height, pixels));
     }
 
+    /// <summary>The picture at <paramref name="path"/>, decoded to <see cref="MaxPictureSide"/> on its longer stored side (before any EXIF turn).</summary>
+    private static BitmapImage DecodeShrunk(string path, bool wide)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var image = new BitmapImage();
+        image.BeginInit();
+        image.CacheOption = BitmapCacheOption.OnLoad; // decoded in EndInit, so the stream can close
+        image.CreateOptions = BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreColorProfile;
+        if (wide)
+        {
+            image.DecodePixelWidth = MaxPictureSide; // the other side follows the aspect ratio
+        }
+        else
+        {
+            image.DecodePixelHeight = MaxPictureSide;
+        }
+
+        image.StreamSource = stream;
+        image.EndInit();
+        return image;
+    }
+
     private static AnimationClip LoadGif(BitmapDecoder decoder)
     {
         BitmapMetadata? global = null;
@@ -81,24 +115,35 @@ internal static class MediaDecoder
             // No container metadata (WIC throws a variety of exceptions for that): the size comes from the frames.
         }
 
+        // Every size is checked before any pixel is decoded: first the logical screen, then each frame's own size.
+        if (Query(global, "/logscrdesc/Width", 0) > MaxGifSide || Query(global, "/logscrdesc/Height", 0) > MaxGifSide)
+        {
+            throw TooLarge();
+        }
+
         var frames = new List<AnimationFrame>();
         long bytes = 0;
         var right = 1;
         var bottom = 1;
         foreach (var frame in decoder.Frames)
         {
+            if (frame.PixelWidth > MaxGifSide || frame.PixelHeight > MaxGifSide)
+            {
+                throw TooLarge();
+            }
+
+            bytes += (long)frame.PixelWidth * frame.PixelHeight * 4;
+            if (frames.Count >= MaxGifFrames || bytes > MaxGifBytes)
+            {
+                break;
+            }
+
             var metadata = MetadataOf(frame);
             var left = Query(metadata, "/imgdesc/Left", 0);
             var top = Query(metadata, "/imgdesc/Top", 0);
             var disposal = Query(metadata, "/grctlext/Disposal", 0);
             var delay = AnimationTimeline.GifDelay(Query(metadata, "/grctlext/Delay", 10));
             var pixels = Pixels(frame, out var width, out var height);
-            bytes += pixels.Length;
-            if (frames.Count >= MaxGifFrames || bytes > MaxGifBytes)
-            {
-                break;
-            }
-
             frames.Add(new AnimationFrame(left, top, width, height, pixels, delay, disposal is >= 0 and <= 3 ? (GifDisposal)disposal : GifDisposal.None));
             right = Math.Max(right, left + width);
             bottom = Math.Max(bottom, top + height);
@@ -118,11 +163,13 @@ internal static class MediaDecoder
 
         if (canvasWidth > MaxGifSide || canvasHeight > MaxGifSide)
         {
-            throw new InvalidDataException($"The GIF is larger than {MaxGifSide} × {MaxGifSide} pixels.");
+            throw TooLarge();
         }
 
         return new AnimationClip(canvasWidth, canvasHeight, frames);
     }
+
+    private static InvalidDataException TooLarge() => new($"The GIF is larger than {MaxGifSide} × {MaxGifSide} pixels.");
 
     /// <summary>The picture as BGRA bytes (straight alpha).</summary>
     private static byte[] Pixels(BitmapSource source, out int width, out int height)

@@ -307,6 +307,7 @@ public sealed partial class BackupService
             }
 
             var mediaFolder = Path.Combine(dir, MediaFolder);
+            var networkPaths = 0;
             using (var zip = ZipFile.OpenRead(pending))
             {
                 // Pictures first, so the settings and dashboards can be pointed at them.
@@ -345,6 +346,7 @@ public sealed partial class BackupService
                     }
 
                     text = WithLocalMediaPaths(text, mediaFolder);
+                    text = WithoutNetworkMediaPaths(text, entry.FullName, ref networkPaths);
                     var target = Path.Combine(dir, entry.FullName.Replace('/', Path.DirectorySeparatorChar));
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                     written.Add(target);
@@ -353,7 +355,10 @@ public sealed partial class BackupService
             }
 
             File.Delete(pending);
-            return $"Restored your setup from the backup. Your previous files are in {keep}.";
+            var restored = $"Restored your setup from the backup. Your previous files are in {keep}.";
+            return networkPaths == 0
+                ? restored
+                : $"{restored} {networkPaths} picture, video or folder location(s) in it were on another computer and were left out: choose them again.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException
                                        or ArgumentException or NotSupportedException)
@@ -628,6 +633,39 @@ public sealed partial class BackupService
             && !string.Equals(local, path, StringComparison.OrdinalIgnoreCase) && File.Exists(local)
                 ? local
                 : null;
+    }
+
+    /// <summary>
+    /// Restored settings or a dashboard (<paramref name="entry"/>, its name in the backup) without the media paths that
+    /// aren't on a local drive (<see cref="SpaceDeck.Core.Screens.MediaPathGuard"/>), adding how many were taken out to
+    /// <paramref name="dropped"/>. Any other file, or one without such paths, is returned unchanged.
+    /// </summary>
+    internal static string WithoutNetworkMediaPaths(string json, string entry, ref int dropped)
+    {
+        var settings = entry.Equals("settings.json", StringComparison.OrdinalIgnoreCase);
+        if (!settings && !entry.StartsWith("dashboards/", StringComparison.Ordinal))
+        {
+            return json;
+        }
+
+        try
+        {
+            var root = JsonNode.Parse(json);
+            var count = settings ? SpaceDeck.Core.Screens.MediaPathGuard.DropFromSettings(root) : SpaceDeck.Core.Screens.MediaPathGuard.DropFromDashboard(root);
+            if (count == 0 || root is null)
+            {
+                return json;
+            }
+
+            dropped += count;
+            return root.ToJsonString(Indented);
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
+        {
+            // Valid JSON (checked), just not one JsonNode takes, e.g. a duplicate key: restored as it is. Loading a
+            // dashboard checks its paths again; settings.json was already read this way (WithSecretsFrom).
+            return json;
+        }
     }
 
     private static string? ReadCollectorConfig()
