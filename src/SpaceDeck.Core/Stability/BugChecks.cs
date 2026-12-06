@@ -48,11 +48,23 @@ public static class BugChecks
         [0x1E0] = ("ATTEMPTED_SWITCH_FROM_DPC", "A driver did something illegal while handling an interrupt. A driver."),
     };
 
+    /// <summary>
+    /// The "_M" form of a stop code: Windows sets bit 0x10000000 on some codes (0x1000007E is 0x7E,
+    /// SYSTEM_THREAD_EXCEPTION_NOT_HANDLED_M); the meaning and parameters are those of the plain code.
+    /// </summary>
+    private const uint MFlag = 0x10000000;
+
     /// <summary>The stop code's name ("WHEA_UNCORRECTABLE_ERROR"), or null when it isn't a known one.</summary>
-    public static string? Name(uint code) => Known.TryGetValue(code, out var entry) ? entry.Name : null;
+    public static string? Name(uint code) =>
+        Known.TryGetValue(code, out var entry) ? entry.Name
+        : (code & MFlag) != 0 && Known.TryGetValue(code & ~MFlag, out var plain) ? plain.Name + "_M"
+        : null;
 
     /// <summary>What the stop code usually means, in plain English, or null when it isn't a known one.</summary>
-    public static string? Meaning(uint code) => Known.TryGetValue(code, out var entry) ? entry.Meaning : null;
+    public static string? Meaning(uint code) =>
+        Known.TryGetValue(code, out var entry) ? entry.Meaning
+        : (code & MFlag) != 0 && Known.TryGetValue(code & ~MFlag, out var plain) ? plain.Meaning
+        : null;
 
     /// <summary>"0x0000009F" (the way Windows writes stop codes).</summary>
     public static string Hex(uint code) => string.Create(CultureInfo.InvariantCulture, $"0x{code:X8}");
@@ -74,7 +86,7 @@ public static class BugChecks
         }
 
         string[] notes = ["", "", "", ""];
-        switch (code)
+        switch (Known.ContainsKey(code) ? code : code & ~MFlag)
         {
             case 0x124:
                 notes[0] = $"Error source: {StabilityEvents.ErrorSourceName(p[0])}";

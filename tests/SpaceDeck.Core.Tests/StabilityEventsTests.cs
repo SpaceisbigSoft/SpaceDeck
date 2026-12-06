@@ -323,6 +323,7 @@ public class StabilityEventsTests
     [InlineData(0xD1u, "DRIVER_IRQL_NOT_LESS_OR_EQUAL")]
     [InlineData(0xEFu, "CRITICAL_PROCESS_DIED")]
     [InlineData(0x101u, "CLOCK_WATCHDOG_TIMEOUT")]
+    [InlineData(0x1000007Eu, "SYSTEM_THREAD_EXCEPTION_NOT_HANDLED_M")]
     public void BugChecks_NameTheCommonCodes(uint code, string name)
     {
         Assert.Equal(name, BugChecks.Name(code));
