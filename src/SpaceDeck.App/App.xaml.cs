@@ -309,15 +309,40 @@ public partial class App : Application
         }
     }
 
+    /// <summary>An error box is open: further errors are only logged (the box's message loop keeps rendering, so an error
+    /// in drawing would otherwise open a new box at every repaint — 2026-12-05, a stack of them).</summary>
+    private static bool _errorShowing;
+
+    private static string? _lastErrorShown;
+    private static DateTime _lastErrorShownUtc = DateTime.MinValue;
+
     private static void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         var path = LogCrash(e.Exception);
-        MessageBox.Show(
-            $"Something went wrong:\n\n{e.Exception.Message}\n\nDetails were saved to {path}. SpaceDeck will keep running.",
-            "SpaceDeck",
-            MessageBoxButton.OK,
-            MessageBoxImage.Warning);
         e.Handled = true;
+
+        // One box at a time, and the same error at most once a minute; every one is still in the log.
+        var message = e.Exception.Message;
+        if (_errorShowing || (message == _lastErrorShown && DateTime.UtcNow - _lastErrorShownUtc < TimeSpan.FromMinutes(1)))
+        {
+            return;
+        }
+
+        _errorShowing = true;
+        try
+        {
+            MessageBox.Show(
+                $"Something went wrong:\n\n{message}\n\nDetails were saved to {path}. SpaceDeck will keep running.",
+                "SpaceDeck",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _errorShowing = false;
+            _lastErrorShown = message;
+            _lastErrorShownUtc = DateTime.UtcNow;
+        }
     }
 
     private static string LogCrash(Exception exception)

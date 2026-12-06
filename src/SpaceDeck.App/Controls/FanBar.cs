@@ -293,9 +293,12 @@ public sealed class FanBar : AnimatedValueElement
         var (low, high) = SectionBars.Band(LowFraction, HighFraction);
         if (!double.IsNaN(low))
         {
-            var left = Math.Round(low * width);
-            var right = Math.Max(left + 1, Math.Round(high * width)); // a band that hasn't moved yet still shows as a sliver
-            var band = new Rect(left, mid - 3, Math.Min(right, width) - left, 6);
+            // Edges rounded to whole pixels but kept inside the bar: a fractional width (99.6) would round a band at the
+            // top end past it and give a negative width, which WPF refuses (2026-12-05: an error box at every repaint).
+            var edge = Math.Floor(width);
+            var left = Math.Min(Math.Round(low * width), Math.Max(0, edge - 1));
+            var right = Math.Clamp(Math.Round(high * width), left + 1, Math.Max(left + 1, edge)); // a band that hasn't moved yet still shows as a sliver
+            var band = new Rect(left, mid - 3, right - left, 6);
             if (TopZones)
             {
                 var (warnPercent, criticalPercent) = SectionColours.NormalizeThresholds(WarnPercent, CriticalPercent);
@@ -315,7 +318,7 @@ public sealed class FanBar : AnimatedValueElement
         if (!double.IsNaN(fraction))
         {
             const double markerWidth = 3;
-            var x = Math.Round(Math.Clamp(fraction, 0, 1) * (width - markerWidth));
+            var x = Math.Round(Math.Clamp(fraction, 0, 1) * Math.Max(0, width - markerWidth));
             dc.DrawRectangle(MarkerBrush, null, new Rect(x, top, markerWidth, height));
         }
     }
