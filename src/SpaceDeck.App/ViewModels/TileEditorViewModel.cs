@@ -654,10 +654,10 @@ public sealed partial class TileEditorViewModel : ObservableObject
             // Rows choose their own bars: the kind settings of older sections are cleared, the style and fan numbers kept.
             (SectionBars.Default with { Style = BarStyle.Value, FanNumbers = FanNumbers.Value }).ApplyTo(spec);
             // Hidden (near maximum off), the thresholds stay as they were saved.
-            var (warn, critical) = HasNearMaxThresholds
+            var (nearWarn, nearCritical) = HasNearMaxThresholds
                 ? SectionColours.NormalizeThresholds(nearMaxWarn, nearMaxCritical)
                 : SectionColours.NormalizeThresholds(_existing?.NearMaxWarn, _existing?.NearMaxCritical);
-            new SectionColours(NearMax.Value, TextColor.Value, TextAccent.Value ?? 0, warn, critical).ApplyTo(spec);
+            new SectionColours(NearMax.Value, TextColor.Value, TextAccent.Value ?? 0, nearWarn, nearCritical).ApplyTo(spec);
             spec.BarRows = CollectBarRows();
             spec.BarNumberRows = CollectBarNumberRows();
         }
