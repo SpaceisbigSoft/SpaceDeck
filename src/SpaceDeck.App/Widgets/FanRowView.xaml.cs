@@ -113,7 +113,7 @@ public partial class FanRowView : UserControl
             advisory = "No new reading for a few updates: the sensor stopped reporting.";
         }
 
-        AdvisoryGlyph.Text = advisory is null ? "" : " " + StatusGlyphs.Advisory;
+        AdvisoryGlyph.Text = advisory is null ? StatusGlyphs.None : " " + StatusGlyphs.Advisory;
         RowGrid.ToolTip = advisory;
         RowGrid.Opacity = advisory is null && row is { Fan.Value: 0 } ? 0.4 : 1.0;
     }

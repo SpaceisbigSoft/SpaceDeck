@@ -44,10 +44,16 @@ public static class StatusGlyphs
     public const string Critical = "\uEA39";
 
     public const string Advisory = "\uE946";
+
+    /// <summary>
+    /// What a glyph Run shows when there is nothing to flag: one space, not "". WPF draws an empty Run set in the icon
+    /// font as two missing-glyph boxes (seen on the PC 2026-12-05); a space draws as a space.
+    /// </summary>
+    public const string None = " ";
 }
 
 /// <summary>
-/// A status → its glyph (<see cref="StatusGlyphs"/>), or "" when there is nothing to flag. Accepts ValueLevel,
+/// A status → its glyph (<see cref="StatusGlyphs"/>), or <see cref="StatusGlyphs.None"/> when there is nothing to flag. Accepts ValueLevel,
 /// AlertLevel, RailStatus, DiagnosticState and NoticeSeverity, and true (advisory, for flags such as IsStale).
 /// Parameter "after" puts a space before the glyph, "before" one after it, for use in a Run next to text.
 /// </summary>
@@ -65,7 +71,7 @@ public sealed class StatusToGlyphConverter : IValueConverter
             _ => "",
         };
 
-        return glyph.Length == 0 ? "" : (parameter as string) switch
+        return glyph.Length == 0 ? StatusGlyphs.None : (parameter as string) switch
         {
             "after" => " " + glyph,
             "before" => glyph + " ",
