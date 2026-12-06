@@ -20,6 +20,10 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
     [ObservableProperty]
     private string _portText = "";
 
+    /// <summary>The extra data port as typed; empty = none.</summary>
+    [ObservableProperty]
+    private string _dataPortText = "";
+
     [ObservableProperty]
     private string? _ntfyStatus;
 
@@ -33,6 +37,7 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
         _ntfy = ntfy;
         _settings = settings;
         PortText = settings.Remote.Port.ToString(CultureInfo.InvariantCulture);
+        DataPortText = DataPortString(settings.Remote.DataPort);
         server.DevicesChanged += RefreshDevices;
         server.PropertyChanged += (_, e) =>
         {
@@ -72,6 +77,80 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
         }
     }
 
+    /// <summary>/data.json in LibreHardwareMonitor's format. Takes effect at once (the server checks it per request).</summary>
+    public bool ServeLhmJson
+    {
+        get => _settings.Remote.ServeLhmJson;
+        set
+        {
+            _settings.Remote.ServeLhmJson = value;
+            _settings.Save();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(DataAddressText));
+            OnPropertyChanged(nameof(HasDataEndpoints));
+        }
+    }
+
+    /// <summary>/metrics for Prometheus. Takes effect at once.</summary>
+    public bool ServePrometheus
+    {
+        get => _settings.Remote.ServePrometheus;
+        set
+        {
+            _settings.Remote.ServePrometheus = value;
+            _settings.Save();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(DataAddressText));
+            OnPropertyChanged(nameof(HasDataEndpoints));
+        }
+    }
+
+    /// <summary>The data endpoints answer without a paired token. Takes effect at once.</summary>
+    public bool DataWithoutPairing
+    {
+        get => _settings.Remote.DataWithoutPairing;
+        set
+        {
+            _settings.Remote.DataWithoutPairing = value;
+            _settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
+    public bool HasDataEndpoints => _settings.Remote.ServeLhmJson || _settings.Remote.ServePrometheus;
+
+    /// <summary>"http://192.168.1.20:8085/data.json" lines for the endpoints that are on (the data port if set).</summary>
+    public string DataAddressText
+    {
+        get
+        {
+            var remote = _settings.Remote;
+            var address = _server.Addresses.FirstOrDefault();
+            if (address is null)
+            {
+                return "No network connection found.";
+            }
+
+            if (remote.DataPort is >= 1024 and <= 65535 && remote.DataPort != remote.Port) // as the server decides
+            {
+                address = address[..address.LastIndexOf(':')] + ":" + remote.DataPort.ToString(CultureInfo.InvariantCulture);
+            }
+
+            var lines = new List<string>();
+            if (remote.ServeLhmJson)
+            {
+                lines.Add(address + "/data.json");
+            }
+
+            if (remote.ServePrometheus)
+            {
+                lines.Add(address + "/metrics");
+            }
+
+            return string.Join(Environment.NewLine, lines);
+        }
+    }
+
     public string Pin => _settings.Remote.Pin;
 
     /// <summary>"http://192.168.1.20:8187" lines.</summary>
@@ -93,8 +172,35 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
         _settings.Remote.Port = port;
         _settings.Save();
         OnPropertyChanged(nameof(AddressText));
+        OnPropertyChanged(nameof(DataAddressText));
         await ApplyAsync();
     }
+
+    /// <summary>Empty or 0 turns the extra port off; otherwise 1024–65535 and not the dashboard's own port.</summary>
+    [RelayCommand]
+    private async Task ApplyDataPortAsync()
+    {
+        var text = DataPortText.Trim();
+        var port = 0;
+        if (text.Length > 0
+            && (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out port)
+                || (port != 0 && (port is < 1024 or > 65535 || port == _settings.Remote.Port))))
+        {
+            DataPortText = DataPortString(_settings.Remote.DataPort);
+            return;
+        }
+
+        _settings.Remote.DataPort = port;
+        _settings.Save();
+        DataPortText = DataPortString(port);
+        OnPropertyChanged(nameof(DataAddressText));
+        if (Enabled)
+        {
+            await ApplyAsync();
+        }
+    }
+
+    private static string DataPortString(int port) => port == 0 ? "" : port.ToString(CultureInfo.InvariantCulture);
 
     [RelayCommand]
     private void NewPin() => _server.NewPin();
@@ -193,6 +299,7 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
         {
             IsApplying = false;
             OnPropertyChanged(nameof(AddressText));
+            OnPropertyChanged(nameof(DataAddressText));
         }
     }
 

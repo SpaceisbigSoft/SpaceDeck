@@ -368,6 +368,21 @@ public sealed class RemoteSettings
     /// <summary>Paired devices may switch the fan profile.</summary>
     public bool AllowControl { get; set; }
 
+    /// <summary>Also serve <c>/data.json</c> in LibreHardwareMonitor's web-server format (Home Assistant, Stream Deck, ESP32 tools).</summary>
+    public bool ServeLhmJson { get; set; }
+
+    /// <summary>Also serve <c>/metrics</c> in Prometheus' text format (Prometheus, Grafana).</summary>
+    public bool ServePrometheus { get; set; }
+
+    /// <summary>
+    /// <c>/data.json</c> and <c>/metrics</c> answer any home-network client without a paired device's token (for tools
+    /// that can't send one). Read-only sensor readings, but readable by anyone on the network. Never taken from a backup.
+    /// </summary>
+    public bool DataWithoutPairing { get; set; }
+
+    /// <summary>A second port serving only <c>/data.json</c> and <c>/metrics</c> (LibreHardwareMonitor's is 8085); 0 = none.</summary>
+    public int DataPort { get; set; }
+
     /// <summary>Shown in SpaceDeck; typed on a new device to pair it.</summary>
     public string Pin { get; set; } = NewPin();
 

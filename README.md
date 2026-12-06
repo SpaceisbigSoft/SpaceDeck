@@ -35,6 +35,9 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
   [OpenRGB](https://openrgb.org) set the cooler's screen ring.
 - **Phone and tablet dashboard:** view your dashboards live in a browser on your home network (phone, tablet, Steam
   Deck), paired with a PIN.
+- **Sensor data for other programs:** optional `/data.json` in LibreHardwareMonitor's web-server format (Home
+  Assistant's Libre Hardware Monitor integration, Stream Deck plugins, ESP32 displays) and `/metrics` for Prometheus
+  and Grafana. See [below](#sensor-data-for-other-programs).
 - **16 skins**, °C/°F, 12/24-hour clock, backup and restore, and no telemetry.
 
 <p>
@@ -75,6 +78,35 @@ your data in `%AppData%\SpaceDeck` and `%ProgramData%\SpaceDeck`.
 > - **Not a safety device:** readings can be wrong and alerts can be late. Keep your BIOS fan and thermal protections on.
 > - **Unsigned installer:** the installer isn't code-signed yet, so Windows SmartScreen may ask you to confirm
 >   ("More info" → "Run anyway").
+
+### Sensor data for other programs
+
+Settings → Network dashboard → *Sensor data for other programs* (both off by default, and only while the network
+dashboard is on):
+
+- **`/data.json`**: the same tree LibreHardwareMonitor's remote web server serves (hardware → "Temperatures", "Fans"…
+  → sensors, values like `45.0 °C`, LHM's own sensor ids), so tools written for LHM work unchanged. In Home Assistant,
+  add the **Libre Hardware Monitor** integration with this PC's IP address and the port.
+- **`/metrics`**: Prometheus text format, one gauge per sensor in base units (°C, volts, watts, hertz, bytes, percentages
+  as 0–1 ratios), e.g.
+  `spacedeck_sensor_value{id="lhm:/intelcpu/0/temperature/0",hardware="…",name="CPU Package",type="temperature",unit="celsius"} 45`.
+- **Port:** the dashboard's port (8187), and optionally a second port that serves only these two, such as 8085 (the
+  port LibreHardwareMonitor and its clients use; pick another if LibreHardwareMonitor itself runs on this PC).
+- **Access:** home-network addresses only, like the dashboard. Use this PC's IP address or its name in the URL
+  (other host names are refused). By default a program must send a paired device's token. Get one by pairing it like a
+  browser, from any PC on the network, with the PIN shown in Settings:
+
+  ```powershell
+  Invoke-RestMethod -Method Post -ContentType application/json -Body '{"pin":"123456","name":"Home Assistant"}' http://192.168.1.20:8187/api/pair
+  ```
+
+  It answers with a token, and the program appears under *Paired devices*, where *Remove* revokes it. Home Assistant: enter the
+  token as the **password** (any user name). Prometheus: `authorization: { credentials: <token> }` (bearer), or
+  `basic_auth` with the token as the password.
+- **Allow these without pairing** is for programs that can send neither. Then anyone on your home network (and anyone
+  on a café or hotel network you allowed SpaceDeck on) can read every sensor reading. It's read-only: nothing can be
+  changed through these endpoints, and the dashboard and fan profile switching still need pairing. A restored backup
+  never turns it on.
 
 ## How it works
 

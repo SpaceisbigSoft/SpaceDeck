@@ -7,6 +7,7 @@ using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Export;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 
@@ -18,6 +19,9 @@ namespace SpaceDeck.App.Remote;
 /// </summary>
 internal static class RemoteSnapshot
 {
+    /// <summary>The hardware id <see cref="SensorStore"/> gives calculated sensors.</summary>
+    private const string CalculatedHardwareId = "calc";
+
     private static readonly JsonSerializerOptions TileOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -182,6 +186,25 @@ internal static class RemoteSnapshot
         }
 
         return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    /// <summary>
+    /// The hardware and every sensor's current reading for <c>/data.json</c> and <c>/metrics</c>, as the user names them.
+    /// Hidden sensors are included (an integration should see what the hardware reports, as with LHM itself);
+    /// calculated sensors go under a "Calculated" hardware.
+    /// </summary>
+    public static (IReadOnlyList<HardwareInfo> Hardware, IReadOnlyList<ExportSensor> Sensors) Export(SensorStore store)
+    {
+        var sensors = store.Sensors
+            .Select(s => new ExportSensor(s.Id, s.HardwareId, s.Name, s.Kind, s.Unit, s.Value, s.Min, s.Max))
+            .ToList();
+        var hardware = store.Hardware.ToList();
+        if (sensors.Any(s => s.HardwareId == CalculatedHardwareId) && hardware.All(h => h.Id != CalculatedHardwareId))
+        {
+            hardware.Add(new HardwareInfo(CalculatedHardwareId, "Calculated", HardwareKind.Other, null, CalculatedHardwareId));
+        }
+
+        return (hardware, sensors);
     }
 
     /// <summary>Things a tile shows that the desktop works out from live sensors: core cells, throughput, fan duty.</summary>
