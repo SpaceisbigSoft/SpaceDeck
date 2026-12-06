@@ -65,7 +65,7 @@ public static class SkinManager
 
     /// <summary>
     /// WPF's Fluent theme colours checked checkboxes, sliders, radio buttons and AccentButtonStyle with the
-    /// <em>Windows</em> accent: its brushes point (via its SystemAccentColor* resources) at these SystemColors keys.
+    /// Windows accent: its brushes point (via its SystemAccentColor* resources) at these SystemColors keys.
     /// Defining the keys at application level makes those lookups find the skin's accent instead.
     /// </summary>
     private static readonly ResourceKey[] FluentAccentColorKeys =
