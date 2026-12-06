@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using Microsoft.Win32;
+using SpaceDeck.Core.Formatting;
 
 namespace SpaceDeck.App.Themes;
 
@@ -62,6 +63,49 @@ public static class SkinManager
         SkinChanged?.Invoke();
     }
 
+    /// <summary>
+    /// WPF's Fluent theme colours checked checkboxes, sliders, radio buttons and AccentButtonStyle with the
+    /// Windows accent: its brushes point (via its SystemAccentColor* resources) at these SystemColors keys.
+    /// Defining the keys at application level makes those lookups find the skin's accent instead.
+    /// </summary>
+    private static readonly ResourceKey[] FluentAccentColorKeys =
+    [
+        SystemColors.AccentColorKey,
+        SystemColors.AccentColorLight1Key,
+        SystemColors.AccentColorLight2Key,
+        SystemColors.AccentColorLight3Key,
+        SystemColors.AccentColorDark1Key,
+        SystemColors.AccentColorDark2Key,
+        SystemColors.AccentColorDark3Key,
+    ];
+
+    /// <summary>
+    /// The Fluent accent brushes the app's stock controls use, set directly as well (with Fluent's own opacities), so
+    /// they follow the skin even where a template looks a brush up by name. Names from PresentationFramework.Fluent's
+    /// theme dictionaries; an unknown name is just an unused resource.
+    /// </summary>
+    private static readonly (string Key, double Opacity)[] FluentAccentBrushes =
+    [
+        ("AccentFillColorDefaultBrush", 1),
+        ("AccentFillColorSecondaryBrush", 0.9),
+        ("AccentFillColorTertiaryBrush", 0.8),
+        ("AccentTextFillColorPrimaryBrush", 1),
+        ("AccentButtonBackground", 1),
+        ("CheckBoxCheckBackgroundFillChecked", 1),
+        ("CheckBoxCheckBackgroundFillCheckedPointerOver", 0.9),
+        ("CheckBoxCheckBackgroundStrokeChecked", 1),
+        ("RadioButtonOuterEllipseCheckedFill", 1),
+        ("SliderThumbBackground", 1),
+        ("ToggleButtonBackgroundChecked", 1),
+    ];
+
+    /// <summary>Fluent brushes for text and glyphs drawn on an accent fill (button text, check marks).</summary>
+    private static readonly string[] FluentOnAccentBrushes =
+    [
+        "TextOnAccentFillColorPrimaryBrush",
+        "AccentButtonForeground",
+    ];
+
     private static void ApplyAccent()
     {
         var resources = Application.Current?.Resources;
@@ -78,6 +122,46 @@ public static class SkinManager
             brush.Freeze();
             resources["Skin.Accent"] = brush;
         }
+
+        ApplyFluentAccent(resources);
+    }
+
+    /// <summary>Points WPF's Fluent accent resources at the effective accent (the override, else the skin's own).</summary>
+    private static void ApplyFluentAccent(ResourceDictionary resources)
+    {
+        var accent = AccentOverride ?? (SkinAccent as SolidColorBrush)?.Color;
+        if (accent is not { } color)
+        {
+            return;
+        }
+
+        // The skin's own text-on-accent colour fits its own accent; for a user-picked accent pick black or white.
+        var onAccent = AccentOverride is null && _current?["Skin.OnAccent"] is SolidColorBrush skinOnAccent
+            ? skinOnAccent.Color
+            : ColorContrast.PrefersDarkText(color.R, color.G, color.B) ? Colors.Black : Colors.White;
+
+        foreach (var key in FluentAccentColorKeys)
+        {
+            resources[key] = color;
+        }
+
+        resources[SystemColors.AccentColorBrushKey] = Frozen(color, 1);
+        foreach (var (key, opacity) in FluentAccentBrushes)
+        {
+            resources[key] = Frozen(color, opacity);
+        }
+
+        foreach (var key in FluentOnAccentBrushes)
+        {
+            resources[key] = Frozen(onAccent, 1);
+        }
+    }
+
+    private static SolidColorBrush Frozen(Color color, double opacity)
+    {
+        var brush = new SolidColorBrush(color) { Opacity = opacity };
+        brush.Freeze();
+        return brush;
     }
 
     public static void Apply(string? id)

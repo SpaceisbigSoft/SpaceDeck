@@ -54,7 +54,33 @@
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
           <ListBox.ItemTemplate>
             <DataTemplate>
-              <TextBlock Text="{Binding Title}" FontSize="14" />
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="{Binding Title}" FontSize="14" />
+                <!-- Badge on Alerts: glyph + count of active alerts, in the highest alert's colour. -->
+                <StackPanel Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center"
+                            TextElement.FontSize="{DynamicResource Skin.Size.Small}"
+                            TextElement.Foreground="{Binding DataContext.AlertsBadgeLevel, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource StatusToBrush}}">
+                  <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                      <Setter Property="Visibility" Value="Collapsed" />
+                      <Style.Triggers>
+                        <MultiDataTrigger>
+                          <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding Key}" Value="alerts" />
+                            <Condition Binding="{Binding DataContext.AlertsBadge, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource VisibleWhen}}"
+                                       Value="Visible" />
+                          </MultiDataTrigger.Conditions>
+                          <Setter Property="Visibility" Value="Visible" />
+                        </MultiDataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </StackPanel.Style>
+                  <TextBlock Text="{Binding DataContext.AlertsBadgeLevel, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource StatusGlyph}}"
+                             FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,4,0" />
+                  <TextBlock Text="{Binding DataContext.AlertsBadge, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                             FontFamily="{DynamicResource Skin.Font.Mono}" VerticalAlignment="Center" />
+                </StackPanel>
+              </StackPanel>
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
@@ -69,7 +95,7 @@
         <RowDefinition Height="*" />
       </Grid.RowDefinitions>
 
-      <!-- Header: page title + fan profile picker (accent = the one interactive control here). -->
+      <!-- Header: page title + fan profile picker (ink, not the accent: orange-ish accents read as a warning). -->
       <Grid Grid.Row="0" Margin="40,26,40,14">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
@@ -87,7 +113,7 @@
           <Grid Width="190">
             <ComboBox ItemsSource="{Binding FanProfiles}" SelectedItem="{Binding SelectedFanProfile}"
                       IsEnabled="{Binding FanControlAvailable}" DropDownOpened="FanProfiles_DropDownOpened"
-                      Foreground="{DynamicResource Skin.Accent}" FontWeight="{DynamicResource Skin.Weight.Strong}"
+                      Foreground="{DynamicResource Skin.Text}" FontWeight="{DynamicResource Skin.Weight.Strong}"
                       AutomationProperties.Name="Fan profile"
                       ToolTip="Switches FanControl to this saved configuration. FanControl stays in control of the fans. (FanControl doesn't report its active config, so this shows the last one SpaceDeck switched to.)" />
             <!-- Hint until a profile has been chosen from SpaceDeck. -->
@@ -98,25 +124,33 @@
         </StackPanel>
       </Grid>
 
-      <!-- Problem banner (collector offline, PawnIO missing…): accent rule + text, no box. -->
-      <Border Grid.Row="1" Margin="40,0,40,12" Padding="0,10,0,10" BorderThickness="0,1,0,1"
-              BorderBrush="{DynamicResource Skin.Rule}"
+      <!--
+        Notice bar (InfoBar-style), one message at a time on every page: collector or sensor-source problems first,
+        then active alerts, then paused automation rules (MainViewModel.UpdateNotices). Severity glyph + text + action.
+      -->
+      <Border Grid.Row="1" Margin="40,0,40,12" Padding="12,8" BorderThickness="1" CornerRadius="4"
+              Background="{DynamicResource Skin.Hover}"
               Visibility="{Binding ShowBanner, Converter={StaticResource VisibleWhen}}">
+        <Border.Style>
+          <Style TargetType="Border">
+            <Setter Property="BorderBrush" Value="{DynamicResource Skin.Rule}" />
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding BannerSeverity}" Value="Warning">
+                <Setter Property="BorderBrush" Value="{DynamicResource Skin.Warning}" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding BannerSeverity}" Value="Critical">
+                <Setter Property="BorderBrush" Value="{DynamicResource Skin.Critical}" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </Border.Style>
         <DockPanel>
           <Button DockPanel.Dock="Right" Content="{Binding BannerActionText}" Command="{Binding BannerActionCommand}"
-                  Margin="16,0,0,0" Visibility="{Binding BannerActionText, Converter={StaticResource VisibleWhen}}" />
-          <Border Width="12" Height="2" VerticalAlignment="Center" Margin="0,0,12,0">
-            <Border.Style>
-              <Style TargetType="Border">
-                <Setter Property="Background" Value="{DynamicResource Skin.TextFaint}" />
-                <Style.Triggers>
-                  <DataTrigger Binding="{Binding BannerIsError}" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource Skin.Critical}" />
-                  </DataTrigger>
-                </Style.Triggers>
-              </Style>
-            </Border.Style>
-          </Border>
+                  Margin="16,0,0,0" VerticalAlignment="Center"
+                  Visibility="{Binding BannerActionText, Converter={StaticResource VisibleWhen}}" />
+          <TextBlock Text="{Binding BannerSeverity, Converter={StaticResource StatusGlyph}}" FontFamily="{StaticResource IconFont}"
+                     FontSize="16" VerticalAlignment="Center" Margin="0,0,12,0"
+                     Foreground="{Binding BannerSeverity, Converter={StaticResource StatusToBrush}}" />
           <TextBlock Text="{Binding BannerText}" TextWrapping="Wrap" VerticalAlignment="Center" Style="{StaticResource Body}" />
         </DockPanel>
       </Border>

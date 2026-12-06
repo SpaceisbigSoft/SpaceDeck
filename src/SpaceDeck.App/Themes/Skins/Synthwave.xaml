@@ -20,7 +20,7 @@
   <SolidColorBrush x:Key="Skin.OnAccent" Color="#1A1029" />
 
   <!-- ── Data marks ──────────────────────────────────────────────── -->
-  <SolidColorBrush x:Key="Skin.Track" Color="#31214F" />
+  <SolidColorBrush x:Key="Skin.Track" Color="#716589" />
   <SolidColorBrush x:Key="Skin.Fill" Color="#FF7EDB" />
   <SolidColorBrush x:Key="Skin.Line" Color="#FF7EDB" />
   <SolidColorBrush x:Key="Skin.Grid" Color="#3B2A5C" />

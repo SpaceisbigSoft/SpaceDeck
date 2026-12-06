@@ -4,7 +4,7 @@
   <ScrollViewer VerticalScrollBarVisibility="Auto">
     <StackPanel MaxWidth="760" HorizontalAlignment="Left" Margin="0,0,18,0">
 
-      <!-- Display -->
+      <!-- Display: every control is the same width, so their left edges line up. -->
       <Border Style="{StaticResource Section}" Margin="0,0,0,28">
         <StackPanel>
           <TextBlock Text="Display" Style="{StaticResource SectionTitle}" />
@@ -23,11 +23,11 @@
             <TextBlock Text="Look" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
           </DockPanel>
           <DockPanel Margin="0,12,0,0">
-            <ComboBox DockPanel.Dock="Right" Width="160" ItemsSource="{Binding TemperatureUnits}" SelectedItem="{Binding TemperatureUnit}" />
+            <ComboBox DockPanel.Dock="Right" Width="280" ItemsSource="{Binding TemperatureUnits}" SelectedItem="{Binding TemperatureUnit}" />
             <TextBlock Text="Temperature unit" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
           </DockPanel>
           <DockPanel Margin="0,12,0,0">
-            <ComboBox DockPanel.Dock="Right" Width="200" ItemsSource="{Binding Accents}" SelectedItem="{Binding Accent}" AutomationProperties.Name="Accent color">
+            <ComboBox DockPanel.Dock="Right" Width="280" ItemsSource="{Binding Accents}" SelectedItem="{Binding Accent}" AutomationProperties.Name="Accent color">
               <ComboBox.ItemTemplate>
                 <DataTemplate>
                   <StackPanel Orientation="Horizontal">
@@ -40,12 +40,12 @@
             <TextBlock Text="Accent color" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
           </DockPanel>
           <DockPanel Margin="0,12,0,0">
-            <ComboBox DockPanel.Dock="Right" Width="160" ItemsSource="{Binding Scales}" SelectedItem="{Binding Scale}" DisplayMemberPath="Label"
+            <ComboBox DockPanel.Dock="Right" Width="280" ItemsSource="{Binding Scales}" SelectedItem="{Binding Scale}" DisplayMemberPath="Label"
                       AutomationProperties.Name="Text and layout size" />
             <TextBlock Text="Text and layout size" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
           </DockPanel>
           <DockPanel Margin="0,12,0,0">
-            <ComboBox DockPanel.Dock="Right" Width="160" ItemsSource="{Binding ClockFormats}" SelectedItem="{Binding ClockFormat}" DisplayMemberPath="Label"
+            <ComboBox DockPanel.Dock="Right" Width="280" ItemsSource="{Binding ClockFormats}" SelectedItem="{Binding ClockFormat}" DisplayMemberPath="Label"
                       AutomationProperties.Name="Clock" />
             <TextBlock Text="Clock" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
           </DockPanel>
@@ -273,7 +273,7 @@
           <StackPanel Visibility="{Binding Server.IsRunning, Converter={StaticResource VisibleWhen}}" Margin="0,12,0,0">
             <TextBlock Text="On the other device, open:" Foreground="{DynamicResource Skin.Text}" />
             <TextBox Text="{Binding AddressText, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent" Padding="0,4"
-                     FontFamily="{DynamicResource Skin.Font.Mono}" FontSize="16" Foreground="{DynamicResource Skin.Accent}" TextWrapping="Wrap" />
+                     FontFamily="{DynamicResource Skin.Font.Mono}" FontSize="16" Foreground="{DynamicResource Skin.Text}" TextWrapping="Wrap" />
             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
               <TextBlock Text="PIN" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" Margin="0,0,10,0" />
               <TextBox Text="{Binding Pin, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent"
@@ -355,8 +355,8 @@
                          Loaded="NtfyTokenBox_Loaded" LostFocus="NtfyTokenBox_LostFocus" />
           </Grid>
           <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.Warning}"
-                     Text="The server is an http:// address, so the access token is sent unencrypted. Use https:// unless the server is on your home network."
-                     Visibility="{Binding NtfyTokenSentInClear, Converter={StaticResource VisibleWhen}}" />
+                     Visibility="{Binding NtfyTokenSentInClear, Converter={StaticResource VisibleWhen}}"><Run Text="&#xE7BA; " FontFamily="{StaticResource IconFont}" /><Run
+                     Text="The server is an http:// address, so the access token is sent unencrypted. Use https:// unless the server is on your home network." /></TextBlock>
           <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Text="Keep the long random topic: on the public ntfy.sh server anyone who knows a topic can read it. The access token is only for protected or self-hosted servers." />
           <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
@@ -420,8 +420,8 @@
                     IsEnabled="{Binding CollectorSupportsSettings}" />
           <CheckBox Content="USB fan and AIO controllers" IsChecked="{Binding ControllersEnabled}" Margin="0,8,0,0"
                     IsEnabled="{Binding CollectorSupportsSettings}" />
-          <TextBlock Style="{StaticResource Caption}" Margin="24,4,0,0" TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.Warning}"
-                     Text="Leave off while FanControl (or its plugins, like FanControl.LianLi) controls a USB device: two programs talking to one controller can interfere." />
+          <TextBlock Style="{StaticResource Caption}" Margin="24,4,0,0" TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.Warning}"><Run Text="&#xE7BA; " FontFamily="{StaticResource IconFont}" /><Run
+                     Text="Leave off while FanControl (or its plugins, like FanControl.LianLi) controls a USB device: two programs talking to one controller can interfere." /></TextBlock>
           <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Text="Changes are saved and the collector reopens the hardware; dashboards keep their tiles." />
 

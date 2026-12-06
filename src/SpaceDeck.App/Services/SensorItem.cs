@@ -113,10 +113,10 @@ public sealed class SensorItem : ObservableObject
     public SensorKind Kind { get; }
 
     /// <summary>
-    /// For the sparkline's MinimumSpanFraction: fan and pump speeds wobble by a tach step or two
-    /// (3,000 ↔ 3,060 rpm), which a tightly fitted sparkline draws as drops across the whole box.
+    /// The sparkline's minimum span for this kind of sensor: fan and pump speeds wobble by a tach step or two
+    /// (3,000 ↔ 3,060 rpm) and temperatures by half a degree, which a tightly fitted sparkline draws as big swings.
     /// </summary>
-    public double SparklineMinimumSpan => Kind == SensorKind.Fan ? 0.1 : 0;
+    public SparklineSpan SparklineSpan => SparklineScale.For(Kind);
 
     public double? Nominal { get; }
 
@@ -169,6 +169,15 @@ public sealed class SensorItem : ObservableObject
     }
 
     public float? Value { get; private set; }
+
+    private bool _hadReading;
+    private int _missedReadings;
+
+    /// <summary>
+    /// The sensor had readings but has sent none for a few updates in a row (it shows "–"). Flagged with an advisory
+    /// glyph; a sensor that never reported isn't stale.
+    /// </summary>
+    public bool IsStale => SensorAdvisories.IsStale(_hadReading, _missedReadings);
 
     public float? Min { get; private set; }
 
@@ -297,6 +306,15 @@ public sealed class SensorItem : ObservableObject
         }
 
         History.Add(timestampUnixMs, value);
+
+        var wasStale = IsStale;
+        var hasReading = value is { } reading && float.IsFinite(reading);
+        _hadReading |= hasReading;
+        _missedReadings = SensorAdvisories.CountMissed(_missedReadings, hasReading);
+        if (IsStale != wasStale)
+        {
+            OnPropertyChanged(nameof(IsStale));
+        }
 
         if (value != Value)
         {

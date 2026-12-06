@@ -11,9 +11,12 @@
       <ColumnDefinition Width="{Binding BarWidth, ElementName=Root}" />
       <ColumnDefinition Width="52" />
     </Grid.ColumnDefinitions>
-    <TextBlock Text="{Binding Row.Name, ElementName=Root}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+    <!-- Advisory glyph after the name (set in code): 0 rpm while driven, or no new readings. -->
+    <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                FontFamily="{DynamicResource Skin.Font.Body}" FontSize="{DynamicResource Skin.Size.Body}"
-               Foreground="{DynamicResource Skin.TextMuted}" />
+               Foreground="{DynamicResource Skin.TextMuted}"><Run Text="{Binding Row.Name, ElementName=Root, Mode=OneWay}" /><Run
+               x:Name="AdvisoryGlyph" FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}"
+               Foreground="{DynamicResource Skin.Text}" /></TextBlock>
     <TextBlock Grid.Column="1" Text="{Binding Row.Fan.DisplayNumber, ElementName=Root}" VerticalAlignment="Center"
                HorizontalAlignment="Right" Margin="12,0,0,0" MinWidth="48" TextAlignment="Right"
                FontFamily="{DynamicResource Skin.Font.Mono}" FontSize="{DynamicResource Skin.Size.Body}"

@@ -1,0 +1,61 @@
+namespace SpaceDeck.Core.Alerts;
+
+/// <summary>How a notice in the app-wide notice bar is marked (glyph and colour).</summary>
+public enum NoticeSeverity
+{
+    Info,
+    Warning,
+    Critical,
+}
+
+/// <summary>One message for the app-wide notice bar.</summary>
+/// <param name="ActionText">The bar's button ("View", "Resume"), or null for none.</param>
+public sealed record AppNotice(NoticeSeverity Severity, string Text, string? ActionText);
+
+/// <summary>
+/// The app state notices the notice bar shows when the collector is fine: active alerts, then paused automation.
+/// Only state, never confirmations of something the user just did. Collector and sensor-source problems come first and
+/// are decided by the app (they need service queries).
+/// </summary>
+public static class AppNotices
+{
+    /// <summary>Active alerts as one notice ("CPU Package: critical alert", "3 alerts active, 1 critical"); null when none.</summary>
+    public static AppNotice? ForAlerts(IReadOnlyList<(string Sensor, AlertLevel Level)> active)
+    {
+        ArgumentNullException.ThrowIfNull(active);
+        var alerts = active.Where(a => a.Level != AlertLevel.Normal).ToList();
+        if (alerts.Count == 0)
+        {
+            return null;
+        }
+
+        var critical = alerts.Count(a => a.Level == AlertLevel.Critical);
+        var severity = critical > 0 ? NoticeSeverity.Critical : NoticeSeverity.Warning;
+        if (alerts.Count == 1)
+        {
+            var only = alerts[0];
+            return new(severity, $"{only.Sensor}: {(only.Level == AlertLevel.Critical ? "critical" : "warning")} alert.", "View");
+        }
+
+        var text = critical == 0 ? $"{alerts.Count} alerts active (warnings)."
+            : critical == alerts.Count ? $"{alerts.Count} alerts active, all critical."
+            : $"{alerts.Count} alerts active, {critical} critical.";
+        return new(severity, text, "View");
+    }
+
+    /// <summary>
+    /// Automation rules paused (after a profile was picked by hand, or a cancelled administrator prompt), when rules
+    /// are in use; null otherwise. <paramref name="until"/>: the formatted end time, or null for "until resumed".
+    /// </summary>
+    public static AppNotice? ForPausedAutomation(bool holding, bool rulesInUse, string? until) =>
+        holding && rulesInUse
+            ? new(NoticeSeverity.Info, until is null ? "Automation rules are paused until you resume them." : $"Automation rules are paused until {until}.", "Resume")
+            : null;
+
+    /// <summary>The first notice that is set, in priority order (most important first); null when none.</summary>
+    public static AppNotice? First(params AppNotice?[] notices)
+    {
+        ArgumentNullException.ThrowIfNull(notices);
+        return notices.FirstOrDefault(n => n is not null);
+    }
+}
