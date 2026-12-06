@@ -1,0 +1,111 @@
+using SpaceDeck.Collector.Stability;
+using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Stability;
+
+namespace SpaceDeck.Collector.Tests;
+
+public sealed class CrashRingRecorderTests : IDisposable
+{
+    // 2026-12-04 21:10:00 UTC
+    private const long T0 = 1_796_418_600_000;
+
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "spacedeck-ring-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_dir))
+        {
+            Directory.Delete(_dir, recursive: true);
+        }
+    }
+
+    internal static SensorCatalog Catalog(int version, params (string Id, SensorKind Kind)[] sensors) => new(
+        version,
+        [new HardwareInfo("lhm:/cpu/0", "AMD Ryzen 9 7950X", HardwareKind.Cpu, null, "lhm")],
+        [.. sensors.Select(s => new SensorInfo(s.Id, "lhm:/cpu/0", s.Id.ToUpperInvariant(), s.Kind, "", "lhm", null))]);
+
+    private static CrashRingData ReadFile(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return CrashRing.Read(stream);
+    }
+
+    [Fact]
+    public void KeepsRecordedKindsOnly_AtMostOneSampleASecond()
+    {
+        using (var recorder = new CrashRingRecorder(_dir, startTimer: false))
+        {
+            recorder.SetSensors(Catalog(1, ("temp", SensorKind.Temperature), ("net", SensorKind.Throughput), ("power", SensorKind.Power)));
+            recorder.Append(T0, [50f, 1e6f, 100f]);
+            recorder.Append(T0 + 500, [99f, 1e6f, 999f]); // too soon after the last one
+            recorder.Append(T0 + 1000, [51f, 1e6f, null]);
+            recorder.Append(T0 + 2000, [52f, 1e6f]); // doesn't match the catalog: ignored
+            recorder.Flush();
+            Assert.Null(recorder.LastError);
+        }
+
+        var data = ReadFile(Path.Combine(_dir, "current.sdr"));
+        Assert.Equal(new[] { "temp", "power" }, data.Sensors.Select(s => s.Id));
+        Assert.Equal("AMD Ryzen 9 7950X", data.Sensors[0].Hardware);
+        Assert.Equal(new[] { T0, T0 + 1000 }, data.Rows.Select(r => r.TimeUnixMs));
+        Assert.Equal(51f, data.Rows[1].Values[0]);
+        Assert.True(float.IsNaN(data.Rows[1].Values[1]));
+    }
+
+    [Fact]
+    public void ACatalogChange_KeepsTheEarlierMinutes_AndTheNextStartMovesBothAside()
+    {
+        using (var recorder = new CrashRingRecorder(_dir, startTimer: false))
+        {
+            Assert.Empty(recorder.LastRunFiles);
+            recorder.SetSensors(Catalog(1, ("temp", SensorKind.Temperature)));
+            recorder.Append(T0, [50f]);
+            recorder.Flush();
+            recorder.SetSensors(Catalog(2, ("temp", SensorKind.Temperature), ("fan", SensorKind.Fan)));
+            recorder.Append(T0 + 1000, [51f, 1200f]);
+        } // Dispose writes what was queued
+
+        using var next = new CrashRingRecorder(_dir, startTimer: false);
+
+        Assert.Equal(new[] { "last-run-previous.sdr", "last-run.sdr" }, next.LastRunFiles.Select(p => Path.GetFileName(p) ?? ""));
+        Assert.False(File.Exists(Path.Combine(_dir, "current.sdr")));
+        Assert.Equal(new[] { T0 }, ReadFile(next.LastRunFiles[0]).Rows.Select(r => r.TimeUnixMs));
+        Assert.Equal(new[] { T0 + 1000 }, ReadFile(next.LastRunFiles[1]).Rows.Select(r => r.TimeUnixMs));
+    }
+
+    [Fact]
+    public void WrapsAround_KeepingTheNewestSlots()
+    {
+        using (var recorder = new CrashRingRecorder(_dir, startTimer: false))
+        {
+            recorder.SetSensors(Catalog(1, ("temp", SensorKind.Temperature)));
+            for (var i = 0; i < CrashRingRecorder.Slots + 5; i++)
+            {
+                recorder.Append(T0 + (i * 1000L), [i]);
+                if (i % 100 == 0)
+                {
+                    recorder.Flush();
+                }
+            }
+
+            recorder.Flush();
+        }
+
+        var data = ReadFile(Path.Combine(_dir, "current.sdr"));
+        Assert.Equal(CrashRingRecorder.Slots, data.Rows.Count);
+        Assert.Equal(T0 + 5000, data.Rows[0].TimeUnixMs);
+        Assert.Equal(CrashRingRecorder.Slots + 4f, data.Rows[^1].Values[0]);
+    }
+
+    [Fact]
+    public void AStartWithoutARun_LeavesNoStaleLastRun()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(Path.Combine(_dir, "last-run.sdr"), "old");
+
+        using var recorder = new CrashRingRecorder(_dir, startTimer: false);
+
+        Assert.Empty(recorder.LastRunFiles);
+        Assert.False(File.Exists(Path.Combine(_dir, "last-run.sdr")));
+    }
+}

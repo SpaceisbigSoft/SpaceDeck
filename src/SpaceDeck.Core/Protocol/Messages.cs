@@ -21,6 +21,7 @@ namespace SpaceDeck.Core.Protocol;
 [Union(7, typeof(CollectorStatusMessage))]
 [Union(8, typeof(ResetMinMaxRequest))]
 [Union(9, typeof(ScreenFrameRequest))]
+[Union(10, typeof(StabilityMessage))]
 public interface IProtocolMessage;
 
 public static class ProtocolInfo
@@ -158,3 +159,121 @@ public sealed record SourceStatusEntry(
     [property: Key(0)] string Source,
     [property: Key(1)] SourceStatus Status,
     [property: Key(2)] string? Message);
+
+/// <summary>
+/// Server → client: the stability logbook (WHEA hardware errors from the Windows System log) and the crash reports the
+/// collector made after unexpected shutdowns. Sent after Hello once the collector has it, and again when it changes (a
+/// new WHEA event, a report completed), at most every few seconds. Appended in 0.2 within protocol 4: older clients
+/// skip the unknown message, older collectors never send it (<c>docs/PROTOCOL.md</c>).
+/// </summary>
+/// <param name="BootUnixMs">When Windows last started.</param>
+/// <param name="LogbookFromUnixMs">How far back the logbook reaches: 30 days, or less when the System log is younger or
+/// holds more WHEA events than the collector reads.</param>
+/// <param name="WheaThisBoot">WHEA events since Windows started.</param>
+/// <param name="WheaInLogbook">WHEA events since <paramref name="LogbookFromUnixMs"/>.</param>
+/// <param name="LastWheaUnixMs">The newest WHEA event, or null when there is none in the logbook.</param>
+/// <param name="LastUnexpectedShutdownUnixMs">When Windows logged the newest unexpected shutdown (Kernel-Power 41, at the
+/// start after it), or null when there is none in the logbook.</param>
+/// <param name="WheaPerDay">WHEA events per local day, newest day first; days without events are left out.</param>
+/// <param name="RecentWhea">The newest WHEA events, newest first (at most 200).</param>
+/// <param name="CrashReports">Crash reports, newest first (at most 20).</param>
+/// <param name="Problem">Why the System log couldn't be read (null when it could), for the user.</param>
+/// <param name="Scanning">True until the first read of the System log has finished.</param>
+[MessagePackObject]
+public sealed record StabilityMessage(
+    [property: Key(0)] long BootUnixMs,
+    [property: Key(1)] long LogbookFromUnixMs,
+    [property: Key(2)] int WheaThisBoot,
+    [property: Key(3)] int WheaInLogbook,
+    [property: Key(4)] long? LastWheaUnixMs,
+    [property: Key(5)] long? LastUnexpectedShutdownUnixMs,
+    [property: Key(6)] WheaDayCount[] WheaPerDay,
+    [property: Key(7)] WheaEventInfo[] RecentWhea,
+    [property: Key(8)] CrashReport[] CrashReports,
+    [property: Key(9)] string? Problem,
+    [property: Key(10)] bool Scanning) : IProtocolMessage;
+
+/// <summary>WHEA events on one local day.</summary>
+/// <param name="Day">The local date, <c>yyyy-MM-dd</c>.</param>
+[MessagePackObject]
+public sealed record WheaDayCount(
+    [property: Key(0)] string Day,
+    [property: Key(1)] int Corrected,
+    [property: Key(2)] int Fatal);
+
+/// <summary>One WHEA-Logger event, decoded.</summary>
+/// <param name="Component">"Processor Core", "PCI Express Root Port", "Memory"… (the event's own words where Windows gives them).</param>
+/// <param name="ErrorSource">"Corrected Machine Check", "Advanced Error Reporting (PCI Express)"…</param>
+/// <param name="ErrorType">"Cache Hierarchy Error", "Internal parity error"… when the event says; null otherwise.</param>
+/// <param name="Details">The device or processor it came from ("PCI\VEN_10DE&amp;DEV_2684…", "APIC ID 4"), when known.</param>
+/// <param name="RecordId">The System log's record number (unique per event).</param>
+[MessagePackObject]
+public sealed record WheaEventInfo(
+    [property: Key(0)] long TimeUnixMs,
+    [property: Key(1)] int EventId,
+    [property: Key(2)] bool IsFatal,
+    [property: Key(3)] string Component,
+    [property: Key(4)] string ErrorSource,
+    [property: Key(5)] string? ErrorType,
+    [property: Key(6)] string? Details,
+    [property: Key(7)] long RecordId);
+
+/// <summary>
+/// What the collector found out about one unexpected shutdown. Stored as JSON in
+/// <c>%ProgramData%\SpaceDeck\crash-reports</c> and sent in <see cref="StabilityMessage"/>.
+/// </summary>
+/// <param name="Id">Unique per Kernel-Power 41 event: <c>yyyyMMdd-HHmmss-recordId</c> (UTC).</param>
+/// <param name="LoggedUnixMs">When Windows logged the unexpected shutdown (Kernel-Power 41, early in the next start).</param>
+/// <param name="LastReadingUnixMs">The last sensor reading SpaceDeck saved before the crash: the crash came within a few
+/// seconds after it. Null when there are no readings from before the crash.</param>
+/// <param name="Cause">One line for the user: the blue screen, a held power button, or a sudden power loss.</param>
+/// <param name="BugCheckCode">The stop code; 0 when Windows recorded none (power loss, reset, held power button).</param>
+/// <param name="BugCheckName">E.g. "WHEA_UNCORRECTABLE_ERROR", when the code is a known one.</param>
+/// <param name="BugCheckMeaning">The stop code in plain English, when known.</param>
+/// <param name="BugCheckParameters">The four stop code parameters (all 0 without a blue screen).</param>
+/// <param name="ParameterNotes">What each parameter means for this code ("" where unknown); four entries.</param>
+/// <param name="PowerButtonHeld">The power button was held to force the PC off (Kernel-Power 41 PowerButtonTimestamp).</param>
+/// <param name="DumpWritten">A memory dump was found; false when none was; null while Windows may still write it.</param>
+/// <param name="DumpPath">The dump file, when known.</param>
+/// <param name="ShutdownText">Windows' own words from event 6008 ("The previous system shutdown at … was unexpected.").</param>
+/// <param name="WheaNearby">WHEA events from an hour before the crash until shortly after the next start (a fatal one is
+/// logged at the start after it).</param>
+/// <param name="SensorWindowSeconds">The span <paramref name="Sensors"/> summarize, ending at <paramref name="LastReadingUnixMs"/>.</param>
+/// <param name="Sensors">Last value, min, max and average of temperatures, power, voltages, clocks, loads and fans over
+/// that span; empty when SpaceDeck has no readings from before the crash.</param>
+/// <param name="SensorNote">Why <paramref name="Sensors"/> is empty, for the user.</param>
+/// <param name="CreatedUnixMs">When the report was (last) written.</param>
+[MessagePackObject]
+public sealed record CrashReport(
+    [property: Key(0)] string Id,
+    [property: Key(1)] long LoggedUnixMs,
+    [property: Key(2)] long? LastReadingUnixMs,
+    [property: Key(3)] string Cause,
+    [property: Key(4)] uint BugCheckCode,
+    [property: Key(5)] string? BugCheckName,
+    [property: Key(6)] string? BugCheckMeaning,
+    [property: Key(7)] ulong[] BugCheckParameters,
+    [property: Key(8)] string[] ParameterNotes,
+    [property: Key(9)] bool PowerButtonHeld,
+    [property: Key(10)] bool? DumpWritten,
+    [property: Key(11)] string? DumpPath,
+    [property: Key(12)] string? ShutdownText,
+    [property: Key(13)] int WheaNearby,
+    [property: Key(14)] int SensorWindowSeconds,
+    [property: Key(15)] CrashSensorPeak[] Sensors,
+    [property: Key(16)] string? SensorNote,
+    [property: Key(17)] long CreatedUnixMs);
+
+/// <summary>One sensor over the minutes before a crash (values in the sensor's canonical unit, see <see cref="SensorKind"/>).</summary>
+/// <param name="MaxAtUnixMs">When <paramref name="Max"/> was read.</param>
+[MessagePackObject]
+public sealed record CrashSensorPeak(
+    [property: Key(0)] string Id,
+    [property: Key(1)] string Name,
+    [property: Key(2)] string Hardware,
+    [property: Key(3)] SensorKind Kind,
+    [property: Key(4)] float? Last,
+    [property: Key(5)] float? Min,
+    [property: Key(6)] float? Max,
+    [property: Key(7)] float? Average,
+    [property: Key(8)] long? MaxAtUnixMs);

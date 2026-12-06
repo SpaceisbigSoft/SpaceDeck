@@ -20,6 +20,8 @@ namespace SpaceDeck.Collector.Pipe;
 /// answers outstanding (further requests wait until one is sent, so answers can't pile up), all clients together at
 /// most <see cref="MaxPendingHistoryTotal"/> (so 32 clients can't hold gigabytes of answers), and a client that stops reading is dropped after <see cref="WriteTimeout"/> instead of
 /// queueing answers in memory forever.</para>
+/// <para>The stability logbook (<see cref="StabilityMessage"/>) goes out on the control lane too: after the catalog when
+/// connecting, then whenever the stability monitor publishes (at most every few seconds).</para>
 /// <para>Changes to machine-wide state (settings, min/max, cooler screen pictures) are taken only from a client
 /// <see cref="ClientAccess"/> allows, decided when it connected. Every collector status the client gets says whether it
 /// may (<see cref="CollectorStatusMessage.ChangesRefused"/>), and a refused request is answered with that status, its
@@ -110,6 +112,7 @@ internal sealed partial class ClientSession
         _hub.ValuesPublished += OnValues;
         _hub.StatusChanged += OnStatus;
         _hub.CollectorStatusChanged += OnCollectorStatus;
+        _hub.StabilityChanged += OnStability;
 
         try
         {
@@ -121,6 +124,12 @@ internal sealed partial class ClientSession
 
             EnqueueControl(new SourceStatusMessage(statuses));
             EnqueueControl(new CatalogMessage(catalog));
+            if (_hub.Stability is { } stability)
+            {
+                // May also arrive through the event (published meanwhile); a second copy only repeats the same state.
+                EnqueueControl(stability);
+            }
+
             if (values is not null)
             {
                 OnValues(values);
@@ -154,6 +163,7 @@ internal sealed partial class ClientSession
             _hub.ValuesPublished -= OnValues;
             _hub.StatusChanged -= OnStatus;
             _hub.CollectorStatusChanged -= OnCollectorStatus;
+            _hub.StabilityChanged -= OnStability;
             ReleaseAllGlobalHistorySlots(); // answers that will never be sent
             _screens?.ReleaseSender(_id); // the screens it sent to are free for the next sender
             await _pipe.DisposeAsync().ConfigureAwait(false);
@@ -174,6 +184,8 @@ internal sealed partial class ClientSession
     private void OnStatus(SourceStatusEntry[] statuses) => EnqueueControl(new SourceStatusMessage(statuses));
 
     private void OnCollectorStatus(CollectorStatusMessage status) => EnqueueControl(ForThisClient(status));
+
+    private void OnStability(StabilityMessage stability) => EnqueueControl(stability);
 
     /// <summary>The status as this client gets it: with why it may not change anything, when it may not.</summary>
     private CollectorStatusMessage ForThisClient(CollectorStatusMessage status) =>
