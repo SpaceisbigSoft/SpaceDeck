@@ -28,6 +28,12 @@ public sealed class CollectorOptions
     /// <summary>Size cap for the history folder, in MB (oldest files are deleted first).</summary>
     public int DiskHistoryMaxMB { get; set; } = 1024;
 
+    /// <summary>
+    /// Keep the last minutes of readings in a small file written through to the disk every 2 s
+    /// (<c>%ProgramData%\SpaceDeck\crash-reports\ring</c>), so a crash report can show what the PC was doing before it died.
+    /// </summary>
+    public bool CrashRecorderEnabled { get; set; } = true;
+
     /// <summary>Include drives (SMART polling can wake sleeping HDDs).</summary>
     public bool StorageEnabled { get; set; }
 

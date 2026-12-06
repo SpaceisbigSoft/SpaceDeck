@@ -43,8 +43,9 @@ Union keys and field keys are wire format: **append only, never renumber.** Bump
 | 7 | `CollectorStatusMessage(PollIntervalMs, StorageEnabled, NetworkEnabled, ControllersEnabled, HistorySeconds, IsService, IsElevated, ConfigPath, ConfigError?, StartedUnixMs, MinMaxResetUnixMs?, DiskHistory, ChangesRefused?)` | server → client | After Hello, after every applied `SetConfigRequest` and after a min/max reset. `ConfigError` is set when saving `collector.json` failed, and in the answer to a refused request (see [Permissions](#permissions)). `ChangesRefused` (key 12) is per client: null when this client may change settings, reset min/max and send cooler screen pictures, otherwise why not, in words for the user. *(v2; `StartedUnixMs`, `MinMaxResetUnixMs`, `DiskHistory` v3; `ChangesRefused` appended in 0.2 within v4)* |
 | 8 | `ResetMinMaxRequest(SensorIds[]?)` | client → server | Restart min/max for these sensors (null = all; that also sets `MinMaxResetUnixMs`). Requests arriving between two polls are merged (at most 10,000 ids). *(v3)* |
 | 9 | `ScreenFrameRequest(HardwareId, Jpeg)` | client → server | One picture for a cooler screen (`docs/SCREEN-PIPE.md`). `HardwareId` is a catalog hardware id with a `Screen` (from SpaceDeck's FanControl plugin, e.g. `lianli:/LianLi/0`); `Jpeg` is 1 byte – 256 KiB, starts `FF D8`, ends `FF D9`, has exactly one frame header before its first scan, baseline (SOF0) or progressive (SOF2) with 1 or 3 components and the screen's width and height, and then a scan (SOS) (the collector checks only those, it never decodes). Only from a client that may change things ([Permissions](#permissions)); others' frames are dropped and counted. At most 30 frames a second per screen; the collector keeps only the newest per screen, passes each on once to `\\.\pipe\SpaceDeck.Screen`, and drops one it couldn't pass on within 5 s. Frames that don't qualify are dropped and counted, never answered. *(v4)* |
+| 10 | `StabilityMessage(BootUnixMs, LogbookFromUnixMs, WheaThisBoot, WheaInLogbook, LastWheaUnixMs?, LastUnexpectedShutdownUnixMs?, WheaPerDay[], RecentWhea[], CrashReports[], Problem?, Scanning)` | server → client | The stability logbook and crash reports ([below](#stability-logbook-and-crash-reports)). After the catalog when the collector has one (first with `Scanning = true` while it reads the System log), then whenever it changes, at most every 5 s. Never sent by a replay collector. *(appended in 0.2 within v4)* |
 
-**Versions:** v1 = keys 0–6. v2 adds key 7 and the `ControllersEnabled`/`Persist` fields on key 5. v3 adds key 8 and the long-history fields. v4 adds key 9 and `HardwareInfo.Screen`. `CollectorStatusMessage.ChangesRefused` (key 12) was appended later without a version bump, as it changes nothing for either side: older clients skip the extra field, and an older collector never sends it (null, as when allowed) and takes changes from everyone. The app compares `HelloMessage.ProtocolVersion` with its own and warns on the Diagnostics page. Since v3, `FrameCodec.ReadAsync` returns `UnknownMessage` for a frame it can't decode (unknown union key from a newer peer) and readers skip it, so mismatched versions no longer drop the connection. (A v2 app still can't read v3-only messages, but the server never sends key 8.)
+**Versions:** v1 = keys 0–6. v2 adds key 7 and the `ControllersEnabled`/`Persist` fields on key 5. v3 adds key 8 and the long-history fields. v4 adds key 9 and `HardwareInfo.Screen`. `CollectorStatusMessage.ChangesRefused` (key 12) was appended later without a version bump, as it changes nothing for either side: older clients skip the extra field, and an older collector never sends it (null, as when allowed) and takes changes from everyone. `StabilityMessage` (key 10) was likewise added without a bump: it only goes from the collector to clients and asks nothing of them, an older client reads it as `UnknownMessage` and skips it, and an older collector simply never sends it (the app's Stability page then says the collector hasn't sent a logbook). A bump would only make the app warn about an older collector that is otherwise fully compatible. The app compares `HelloMessage.ProtocolVersion` with its own and warns on the Diagnostics page. Since v3, `FrameCodec.ReadAsync` returns `UnknownMessage` for a frame it can't decode (unknown union key from a newer peer) and readers skip it, so mismatched versions no longer drop the connection. (A v2 app still can't read v3-only messages, but the server never sends key 8.)
 
 ## Disk history (v3)
 
@@ -67,6 +68,48 @@ The collector decides once per connection, when it is accepted, from the client'
 A client that may not change things learns it up front: every `CollectorStatusMessage` it gets carries `ChangesRefused` (the reason, for the user). The app then disables the sensor-group switches and the poll interval, shows the reason in Settings, under the min/max reset and for a cooler screen that is on, and doesn't send. If it sends anyway, a refused `SetConfigRequest` or `ResetMinMaxRequest` is not applied and is answered with the current `CollectorStatusMessage` whose `ConfigError` is the reason (at most one such answer waits to be written per client; the first refusal per connection is logged); a refused `ScreenFrameRequest` is dropped and counted, never answered. A restored backup's collector settings are sent only when the collector takes changes from the app; otherwise the app says why and drops them.
 
 **Data folder:** `%ProgramData%` lets every user create files, so at start the service (and `Install-Collector.ps1`) gives `%ProgramData%\SpaceDeck` a protected ACL — SYSTEM and Administrators full control, Users read — and takes out of use anything inside that is a link (junction, symlink) or not owned by SYSTEM, Administrators or TrustedInstaller (links are deleted — only the link, never its target; files and folders are renamed to `*.untrusted`, never deleted; a `collector.json` written by a normal user ends up as `collector.json.untrusted`). Entries owned by SYSTEM, Administrators or TrustedInstaller are never touched, and every change is logged as a warning. A folder set aside as `*.untrusted` is locked at every start (its owner can still read it but no longer write to it or change its ACL, and the data folder's ACL no longer propagates into it), and links inside it are removed too, so re-applying the ACL can never reach a hard link's target. `Install-Collector.ps1` first makes Administrators the owner of entries owned by the admin running it (e.g. history from an elevated test run), so they aren't set aside. If the folder itself is a link or owned by someone else, the service doesn't use it: no `collector.json`, no logs, no disk history, and `Persist` reports a `ConfigError`. Run `Install-Collector.ps1` again (it makes Administrators the owner) and restart the service; don't delete the folder, it holds the history.
+
+### Stability logbook and crash reports
+
+The collector (not a replay) reads Windows' System log on its own thread pool work, never on the poll thread
+(`src/SpaceDeck.Collector/Stability`; decoding in `src/SpaceDeck.Core/Stability`, unit-tested with sample events):
+
+- **WHEA logbook.** `Microsoft-Windows-WHEA-Logger` events of the last 30 days at start (newest first, at most 2,000;
+  more and `LogbookFromUnixMs` starts at the oldest one read), then live through an `EventLogWatcher`. An event seen both
+  ways counts once (by record id). Each becomes a `WheaEventInfo(TimeUnixMs, EventId, IsFatal, Component, ErrorSource,
+  ErrorType?, Details?, RecordId)`: level 1–2 is fatal, 3 corrected; component, error source and error type come from the
+  event's message where Windows gives them in English ("Reported by component: Processor Core", "Error Type: Cache
+  Hierarchy Error"), else from the event id and the numeric `ErrorSource` (`WHEA_ERROR_SOURCE_TYPE`). `Details` is the
+  PCIe device ("Primary Device Name") or the processor's APIC id and MCA bank. Counts: `WheaThisBoot` (since Windows
+  started), `WheaInLogbook`, `WheaPerDay` (`WheaDayCount(Day "yyyy-MM-dd" local, Corrected, Fatal)`, newest first, days
+  without events left out); `RecentWhea` holds the newest 200. `LogbookFromUnixMs` is 30 days back, or the oldest event
+  still in the System log when that's younger. "N hours clean" (the app) is the time since the newest of
+  `LastWheaUnixMs`, `LastUnexpectedShutdownUnixMs` and `LogbookFromUnixMs`.
+- **Crash reports.** For every Kernel-Power 41 of the last 30 days without a full report, the collector matches the
+  BugCheck 1001 (`Microsoft-Windows-WER-SystemErrorReporting`) and EventLog 6008 logged around the same start (10 min
+  before to 30 min after, before the next 41) and writes a `CrashReport` to
+  `%ProgramData%\SpaceDeck\crash-reports\crash-<yyyyMMdd-HHmmss>-<record id>.json` (UTC time of the 41; indented JSON,
+  enums by name). The stop code and its four parameters come from the 41 (`BugcheckCode` is decimal there), or from 1001
+  when the 41 has none; known codes get a name, a plain-English meaning and notes per parameter (`BugChecks`). A
+  non-zero `PowerButtonTimestamp` (or `LongPowerButtonPressDetected`) means the power button was held; code 0 without it
+  means power loss or a hard reset. The dump is the file 1001 names, else a `%SystemRoot%\Minidump\*.dmp` or
+  `MEMORY.DMP` written between the last reading and 30 min after the start; `DumpWritten` stays null while Windows may
+  still log 1001 (the report of this start is looked at again every minute for 15 minutes after the collector starts).
+  `WheaNearby` counts WHEA events from an hour before the crash to 10 min after the start (a fatal one is logged then).
+  `StabilityMessage.CrashReports` carries the newest 20; older files stay on disk.
+- **Crash recorder.** `Sensors` in a report come from `%ProgramData%\SpaceDeck\crash-reports\ring`: a fixed-size ring
+  (`current.sdr`, 720 slots, at most one sample a second, temperatures, power, voltages, currents, clocks, loads, fans,
+  flow and controls only) that a timer writes through to the disk (`FileOptions.WriteThrough`, unbuffered) every 2 s, so it
+  survives a blue screen or power cut, which the disk history (written into the Windows file cache) doesn't. Format:
+  `"SDR1"`, Int32 slots, Int32 sensors, per sensor id/name/hardware (BinaryWriter strings) and Int32 kind, then slots of
+  Int64 ms + Float32 per sensor + the same Int64 again (a slot whose two times differ was cut off and is skipped). A
+  catalog change moves it to `previous.sdr`; at start both are moved to `last-run.sdr` / `last-run-previous.sdr`. A
+  report of the start right after the crash summarizes the 5 minutes before the last reading (last, min, max with its
+  time, average per sensor, at most 400) — only when that reading is before the 41, at most 24 h before it, with no
+  clean stop (EventLog 6006) in between; otherwise `SensorNote` says why there are none. A report written once keeps its
+  readings when the collector restarts.
+- **Problems.** A log that can't be read (access, a missing channel) is logged once per kind and sent as `Problem`; the
+  collector carries on. Recorder write errors are logged once per distinct message; the recorder retries with a new file.
 
 ### Ordering guarantees
 
@@ -110,7 +153,8 @@ Optional file `%ProgramData%\SpaceDeck\collector.json`:
     "DiskHistoryEnabled": true,
     "DiskRawHours": 24,
     "DiskMinuteDays": 7,
-    "DiskHistoryMaxMB": 1024
+    "DiskHistoryMaxMB": 1024,
+    "CrashRecorderEnabled": true
   },
   "Logging": {
     "LogLevel": { "Default": "Information" }
@@ -118,6 +162,7 @@ Optional file `%ProgramData%\SpaceDeck\collector.json`:
 }
 ```
 
+- `CrashRecorderEnabled` keeps the last minutes of readings for crash reports (a few hundred bytes written through to the disk every 2 s); off, reports still show what Windows logged, without readings.
 - `ControllersEnabled` stays **false** on machines where FanControl (or its plugins) owns USB fan/AIO controllers.
 - The app's Settings page edits `PollIntervalMs` and the three sensor groups through `SetConfigRequest(Persist: true)`; the collector rewrites the file atomically.
 - A file the collector can't read or bind (a syntax error, a duplicate key, `"PollIntervalMs": "fast"`) is ignored: the service starts on its defaults and logs the error. (A bad `Logging:LogLevel` value still stops it.)

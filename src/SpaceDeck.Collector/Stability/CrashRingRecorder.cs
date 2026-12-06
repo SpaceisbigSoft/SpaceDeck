@@ -1,0 +1,287 @@
+using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Stability;
+
+namespace SpaceDeck.Collector.Stability;
+
+/// <summary>
+/// The crash recorder: the last minutes of temperatures, power, voltages, clocks, loads and fans in a small fixed-size
+/// file (<see cref="CrashRing"/>) written through to the disk every <see cref="FlushInterval"/>, so they survive a blue
+/// screen or a power cut. Disk history doesn't: it writes into the Windows file cache, which a crash loses.
+/// </summary>
+/// <remarks>
+/// <para>The poll thread only queues samples (<see cref="SetSensors"/>, <see cref="Append"/>: no disk I/O there); a
+/// timer writes them. At most one sample a second is kept, <see cref="Slots"/> of them (12 minutes at the default 1 s
+/// interval, longer at slower ones).</para>
+/// <para>Files: <c>current.sdr</c> is being written; when the catalog changes it becomes <c>previous.sdr</c> and a new
+/// one starts, so a sensor-group change doesn't throw away the minutes before it. At start both are moved to
+/// <c>last-run*.sdr</c>: those hold what the collector saw before this start, read by <see cref="StabilityMonitor"/>
+/// for a crash report.</para>
+/// </remarks>
+public sealed class CrashRingRecorder : IDisposable
+{
+    /// <summary>12 minutes at one sample a second.</summary>
+    public const int Slots = 720;
+
+    /// <summary>How much a crash can lose; also how often the disk is written to (a few hundred bytes each time).</summary>
+    public static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(2);
+
+    /// <summary>Samples closer together than this are skipped (fast poll intervals would only shorten the window).</summary>
+    private const long MinSpacingMs = 900;
+
+    private const string CurrentName = "current.sdr";
+    private const string PreviousName = "previous.sdr";
+
+    private readonly string _directory;
+
+    // Poll thread → writer handoff.
+    private readonly Lock _pendingLock = new();
+    private readonly List<(Layout Layout, long Time, float[] Values)> _pending = [];
+    private Layout? _layout;
+    private long? _lastQueuedUnixMs;
+
+    // Writer side (timer, Dispose).
+    private readonly Lock _ioLock = new();
+    private readonly Timer? _timer;
+    private Layout? _fileLayout;
+    private FileStream? _stream;
+    private long _nextSlot;
+    private bool _disposed;
+
+    /// <param name="directory">Where the files go; created when missing.</param>
+    /// <param name="startTimer">False in tests, which call <see cref="Flush"/> themselves.</param>
+    /// <exception cref="IOException">The folder can't be created.</exception>
+    /// <exception cref="UnauthorizedAccessException">The folder can't be created.</exception>
+    public CrashRingRecorder(string directory, bool startTimer = true)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(directory);
+        _directory = directory;
+        Directory.CreateDirectory(directory);
+        LastRunFiles = RotateLastRun();
+        if (startTimer)
+        {
+            _timer = new Timer(_ => Flush(), null, FlushInterval, FlushInterval);
+        }
+    }
+
+    /// <summary>The files from before this start (oldest layout first); empty when there are none.</summary>
+    public IReadOnlyList<string> LastRunFiles { get; }
+
+    /// <summary>The last write problem, or null while writing works.</summary>
+    public string? LastError { get; private set; }
+
+    /// <summary>The catalog changed: samples from now on use its recorded sensors.</summary>
+    public void SetSensors(SensorCatalog catalog)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        var hardware = catalog.Hardware.GroupBy(h => h.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Name, StringComparer.Ordinal);
+        var sensors = new List<CrashRingSensor>();
+        var indices = new List<int>();
+        for (var i = 0; i < catalog.Sensors.Count && sensors.Count < CrashRing.MaxSensors; i++)
+        {
+            var s = catalog.Sensors[i];
+            if (CrashRing.IsRecorded(s.Kind))
+            {
+                sensors.Add(new CrashRingSensor(s.Id, s.Name, hardware.GetValueOrDefault(s.HardwareId, ""), s.Kind));
+                indices.Add(i);
+            }
+        }
+
+        var layout = new Layout(catalog.Sensors.Count, [.. indices], CrashRing.Header(sensors, Slots));
+        lock (_pendingLock)
+        {
+            _layout = sensors.Count == 0 ? null : layout;
+        }
+    }
+
+    /// <summary>Queues one sample (values in catalog order); at most one a second is kept.</summary>
+    public void Append(long timestampUnixMs, IReadOnlyList<float?> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        lock (_pendingLock)
+        {
+            if (_layout is not { } layout || values.Count != layout.CatalogCount
+                || (_lastQueuedUnixMs is { } last && timestampUnixMs - last < MinSpacingMs && timestampUnixMs >= last))
+            {
+                return;
+            }
+
+            var picked = new float[layout.Indices.Length];
+            for (var i = 0; i < picked.Length; i++)
+            {
+                picked[i] = values[layout.Indices[i]] ?? float.NaN;
+            }
+
+            _lastQueuedUnixMs = timestampUnixMs;
+            if (_pending.Count >= Slots)
+            {
+                _pending.RemoveAt(0); // the writer is stuck (disk gone): keep the newest minutes only
+            }
+
+            _pending.Add((layout, timestampUnixMs, picked));
+        }
+    }
+
+    /// <summary>Writes the queued samples through to the disk. Runs on the timer; never throws.</summary>
+    public void Flush()
+    {
+        // A slow disk must not pile up timer callbacks: a flush still running takes the next one's samples too.
+        if (!_ioLock.TryEnter())
+        {
+            return;
+        }
+
+        try
+        {
+            FlushLocked();
+        }
+        finally
+        {
+            _ioLock.Exit();
+        }
+    }
+
+    /// <summary>Writes what is still queued and closes the file.</summary>
+    public void Dispose()
+    {
+        _timer?.Dispose();
+        lock (_ioLock) // waits for a timer flush still running
+        {
+            FlushLocked();
+            _disposed = true;
+            CloseFile();
+        }
+    }
+
+    /// <summary>Holding <see cref="_ioLock"/>: writes the queued samples.</summary>
+    private void FlushLocked()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        List<(Layout Layout, long Time, float[] Values)> batch;
+        lock (_pendingLock)
+        {
+            if (_pending.Count == 0)
+            {
+                return;
+            }
+
+            batch = [.. _pending];
+            _pending.Clear();
+        }
+
+        try
+        {
+            foreach (var (layout, time, values) in batch)
+            {
+                if (!ReferenceEquals(layout, _fileLayout))
+                {
+                    StartFile(layout);
+                }
+
+                WriteSlot(layout, time, values);
+            }
+
+            LastError = null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException or NotSupportedException or ArgumentException)
+        {
+            // Disk full, folder gone…: drop the file and start a new one with the next samples. (A timer callback that
+            // throws would end the service.)
+            LastError = ex.Message;
+            CloseFile();
+        }
+    }
+
+    /// <summary>Moves the previous run's files aside for the crash report (replacing older ones).</summary>
+    private string[] RotateLastRun()
+    {
+        var moved = new List<string>();
+        foreach (var (sourceName, targetName) in new[] { (PreviousName, "last-run-previous.sdr"), (CurrentName, "last-run.sdr") })
+        {
+            var source = Path.Combine(_directory, sourceName);
+            var target = Path.Combine(_directory, targetName);
+            try
+            {
+                if (File.Exists(source))
+                {
+                    File.Move(source, target, overwrite: true);
+                    moved.Add(target);
+                }
+                else if (File.Exists(target))
+                {
+                    File.Delete(target); // from an older run: not what came before this start
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                LastError = ex.Message;
+            }
+        }
+
+        return [.. moved];
+    }
+
+    private void StartFile(Layout layout)
+    {
+        // A file of an earlier layout in this run becomes previous.sdr; one closed after a write error is started over.
+        var keepAsPrevious = _fileLayout is not null;
+        CloseFile();
+        var current = Path.Combine(_directory, CurrentName);
+        if (keepAsPrevious && File.Exists(current))
+        {
+            File.Move(current, Path.Combine(_directory, PreviousName), overwrite: true);
+        }
+
+        // Written through, unbuffered: each slot reaches the disk when written, not when Windows' cache gets to it.
+        _stream = new FileStream(current, FileMode.Create, FileAccess.ReadWrite, FileShare.Read | FileShare.Delete, bufferSize: 0, FileOptions.WriteThrough);
+        _stream.Write(layout.Header);
+        _stream.SetLength(layout.Header.Length + ((long)Slots * layout.SlotSize)); // zeros: empty slots
+        _stream.Flush(flushToDisk: true);
+        _fileLayout = layout;
+        _nextSlot = 0;
+    }
+
+    private void WriteSlot(Layout layout, long time, float[] values)
+    {
+        if (_stream is not { } stream)
+        {
+            return; // StartFile always opens one first
+        }
+
+        var slot = new byte[layout.SlotSize];
+        CrashRing.WriteSlot(slot, time, values);
+        stream.Position = layout.Header.Length + ((_nextSlot % Slots) * layout.SlotSize);
+        stream.Write(slot);
+        _nextSlot++;
+    }
+
+    private void CloseFile()
+    {
+        try
+        {
+            _stream?.Dispose();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LastError = ex.Message;
+        }
+
+        _stream = null;
+        _fileLayout = null;
+    }
+
+    /// <summary>One catalog's recorded sensors: where they are in a values frame and the file header for them.</summary>
+    private sealed class Layout(int catalogCount, int[] indices, byte[] header)
+    {
+        public int CatalogCount { get; } = catalogCount;
+
+        public int[] Indices { get; } = indices;
+
+        public byte[] Header { get; } = header;
+
+        public int SlotSize { get; } = CrashRing.SlotSize(indices.Length);
+    }
+}

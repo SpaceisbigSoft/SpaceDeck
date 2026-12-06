@@ -5,6 +5,7 @@ using SpaceDeck.Collector.Logging;
 using SpaceDeck.Collector.Pipe;
 using SpaceDeck.Collector.Plugins;
 using SpaceDeck.Collector.Polling;
+using SpaceDeck.Collector.Stability;
 using SpaceDeck.Collector.Storage;
 using SpaceDeck.Sources.Lhm.SystemChecks;
 
@@ -119,8 +120,26 @@ if (collectorOptions.DiskHistoryEnabled && !isReplay && dataDirectoryUsable)
     }
 }
 
+// Crash reports and the crash recorder (docs/PROTOCOL.md, Stability): the recorder moves the previous run's readings
+// aside before it writes anything, so they are still there for a report when this start follows a crash.
+var crashReportDirectory = !isReplay && dataDirectoryUsable ? Path.Combine(dataDirectory, "crash-reports") : null;
+CrashRingRecorder? crashRing = null;
+string? crashRingProblem = null;
+if (collectorOptions.CrashRecorderEnabled && crashReportDirectory is not null)
+{
+    try
+    {
+        crashRing = new CrashRingRecorder(Path.Combine(crashReportDirectory, "ring"));
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    {
+        crashRingProblem = ex.Message;
+        Console.Error.WriteLine($"Crash recorder disabled: {ex.Message}");
+    }
+}
+
 var persistBlockedReason = dataDirectoryProblem is null ? null : $"Settings can't be saved: {dataDirectoryProblem}";
-builder.Services.AddSingleton(new SensorHub(collectorOptions.HistoryCapacity(), collectorOptions.PollIntervalMs, disk));
+builder.Services.AddSingleton(new SensorHub(collectorOptions.HistoryCapacity(), collectorOptions.PollIntervalMs, disk, crashRing));
 
 // Readings from SpaceDeck's FanControl plugin (docs/PLUGIN-PIPE.md). One bridge source for the collector's lifetime,
 // shared by the plugin pipe server (which feeds it) and the source factory (which hands the same instance to every
@@ -154,6 +173,17 @@ builder.Services.AddHostedService(sp => new PollingService(
     persistBlockedReason: persistBlockedReason,
     extraStatuses: sp.GetService<ScreenRelay>() is { } screens ? screens.StatusEntries : null));
 builder.Services.AddHostedService<PipeServer>();
+
+// WHEA logbook and crash reports from the System log; off the poll thread. A replay plays a recording: not this PC.
+if (!isReplay)
+{
+    builder.Services.AddHostedService(sp => new StabilityMonitor(
+        sp.GetRequiredService<SensorHub>(),
+        new WindowsStabilityEventLog(),
+        crashReportDirectory,
+        crashRing?.LastRunFiles ?? [],
+        sp.GetRequiredService<ILogger<StabilityMonitor>>()));
+}
 if (parentProcessId is { } parentPid)
 {
     builder.Services.AddHostedService(sp => new ParentProcessWatcher(parentPid, sp.GetRequiredService<IHostApplicationLifetime>()));
@@ -195,8 +225,14 @@ if (configProblem is not null)
     CollectorConfigFile.LogIgnored(startupLogger, CollectorConfigFile.DefaultPath, configProblem);
 }
 
+if (crashRingProblem is not null)
+{
+    CrashRecorderLog.LogDisabled(startupLogger, crashRingProblem);
+}
+
 await host.RunAsync();
 disk?.Dispose(); // writes the last minute and closes files
+crashRing?.Dispose(); // writes the last queued readings
 
 // Instances passed to AddProvider aren't disposed by the host; flush queued log lines ourselves.
 fileLogger?.Dispose();
