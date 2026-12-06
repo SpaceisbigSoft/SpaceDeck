@@ -63,6 +63,9 @@ public sealed class CollectorClient : IDisposable
 
     public event Action<CollectorStatusMessage>? CollectorStatusReceived;
 
+    /// <summary>The stability logbook and crash reports (from a collector that sends them; older ones never do).</summary>
+    public event Action<StabilityMessage>? StabilityReceived;
+
     /// <summary>
     /// Why the last connection was refused (another program answered on the pipe, see <see cref="PipeServerIdentity"/>);
     /// null while connected or when nothing answered. Raised only when it changes, so a squatter is reported once.
@@ -238,6 +241,9 @@ public sealed class CollectorClient : IDisposable
                     break;
                 case CollectorStatusMessage collectorStatus:
                     CollectorStatusReceived?.Invoke(collectorStatus);
+                    break;
+                case StabilityMessage stability:
+                    StabilityReceived?.Invoke(stability);
                     break;
                 case HistoryResponse history:
                     if (_pendingHistory.TryRemove(history.RequestId, out var tcs))

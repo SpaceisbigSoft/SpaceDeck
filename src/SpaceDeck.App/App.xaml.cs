@@ -111,6 +111,7 @@ public partial class App : Application
         services.AddSingleton<SidebarSettingsViewModel>();
         services.AddSingleton<RecordingService>();
         services.AddSingleton<RecordingsViewModel>();
+        services.AddSingleton<StabilityViewModel>();
         services.AddSingleton<AutomationService>();
         services.AddSingleton<AutomationViewModel>();
         services.AddSingleton<AlertsViewModel>();
