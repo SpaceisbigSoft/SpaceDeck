@@ -79,6 +79,36 @@ public class FrameCodecTests
     }
 
     [Fact]
+    public async Task Write_SyncFrames_ReadBackLikeAsyncOnes()
+    {
+        IProtocolMessage[] messages =
+        [
+            new SourceStatusMessage([new SourceStatusEntry("lhm", SourceStatus.Ok, null)]),
+            new CatalogMessage(SampleCatalog()),
+            new ValuesMessage(3, 1, 1_761_177_600_000, [61.5f, null], [40f, null], [70f, null]),
+        ];
+
+        using var sync = new MemoryStream();
+        using var viaAsync = new MemoryStream();
+        foreach (var message in messages)
+        {
+            FrameCodec.Write(sync, message);
+            await FrameCodec.WriteAsync(viaAsync, message);
+        }
+
+        Assert.Equal(viaAsync.ToArray(), sync.ToArray());
+        sync.Position = 0;
+        foreach (var expected in messages)
+        {
+            var actual = await FrameCodec.ReadAsync(sync);
+            Assert.NotNull(actual);
+            Assert.Equal(FrameCodec.Serialize(expected), FrameCodec.Serialize(actual));
+        }
+
+        Assert.Null(await FrameCodec.ReadAsync(sync));
+    }
+
+    [Fact]
     public async Task Catalog_SurvivesRoundTripFieldByField()
     {
         using var stream = new MemoryStream();

@@ -4,7 +4,8 @@
     Publishes the SpaceDeck collector and installs (or updates) it as a Windows Service.
 
 .DESCRIPTION
-    Builds src/SpaceDeck.Collector and src/SpaceDeck.Cli, publishes both to "C:\Program Files\SpaceDeck\Collector",
+    Builds src/SpaceDeck.Collector, its GPU reader (src/SpaceDeck.GpuHost) and src/SpaceDeck.Cli, publishes them to
+    "C:\Program Files\SpaceDeck\Collector",
     and registers the "SpaceDeckCollector" service (automatic start, LocalSystem).
     Safe to re-run after code changes: it stops the service, republishes, and starts it again.
 
@@ -30,9 +31,11 @@ param(
 $ErrorActionPreference = "Stop"
 $serviceName = "SpaceDeckCollector"
 $repoRoot = Split-Path -Parent $PSScriptRoot
-# The CLI shares the collector's folder, as in the MSI (scripts\Publish-Release.ps1): both use the same libraries.
+# The GPU reader and the CLI share the collector's folder, as in the MSI (scripts\Publish-Release.ps1): they use the
+# same libraries, and the collector starts the GPU reader from its own folder (docs/GPU-READER.md).
 $projects = @(
     (Join-Path $repoRoot "src\SpaceDeck.Collector\SpaceDeck.Collector.csproj"),
+    (Join-Path $repoRoot "src\SpaceDeck.GpuHost\SpaceDeck.GpuHost.csproj"),
     (Join-Path $repoRoot "src\SpaceDeck.Cli\SpaceDeck.Cli.csproj")
 )
 $InstallDir = [System.IO.Path]::GetFullPath($InstallDir)

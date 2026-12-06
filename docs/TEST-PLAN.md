@@ -19,6 +19,13 @@ Work through the sections in order; tick each box or note what happened. Use the
 - [x] Stop the service: banner "collector service is stopped" with **Start service**; clicking it (UAC) brings data back.
 - [x] Sleep the PC for a few minutes and wake it: values resume, no error dialogs, no stuck "Connecting…".
 - [x] Reboot: service starts by itself; app (if "start with Windows" is on) starts in the tray and is live.
+- [ ] GPU reader ([GPU-READER.md](GPU-READER.md)): Task Manager → Details shows `SpaceDeck.GpuHost.exe` (SYSTEM) beside the
+      collector; GPU tiles live with the same sensors as before. End `SpaceDeck.GpuHost.exe` (elevated Task Manager): the
+      collector keeps running, GPU tiles go blank, the log says "GPU reader crashed (exit code …), restarting in 1 s.",
+      and they come back within a few seconds. End it 5 times within 10 minutes: an error line says it isn't started
+      again, Diagnostics shows "Sensor source: gpu" with the reason; restarting the service brings the GPU back.
+- [ ] `"GpuReader": "InCollector"` and `"Off"` in `collector.json` (then restart the service): no `SpaceDeck.GpuHost.exe`;
+      GPU sensors read by the collector, or none.
 
 ## D. Every page, every skin
 For each of the 16 skins (Settings → Display), visit every page once. Skins: Monochrome, Monochrome dark, Fluent (light and dark),

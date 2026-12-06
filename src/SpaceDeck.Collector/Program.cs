@@ -144,7 +144,7 @@ if (!isReplay)
         sp.GetRequiredService<ILogger<ScreenPipeServer>>()));
 }
 
-builder.Services.AddSingleton<ISensorSourceFactory>(sp => new DefaultSensorSourceFactory(sp.GetService<PluginBridgeSource>()));
+builder.Services.AddSingleton<ISensorSourceFactory>(sp => new DefaultSensorSourceFactory(sp.GetService<PluginBridgeSource>(), sp.GetRequiredService<ILoggerFactory>()));
 builder.Services.AddHostedService(sp => new PollingService(
     sp.GetRequiredService<SensorHub>(),
     sp.GetRequiredService<ISensorSourceFactory>(),

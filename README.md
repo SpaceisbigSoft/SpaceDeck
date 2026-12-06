@@ -152,6 +152,7 @@ against the build job's checksum, creates the tag and release. Report security p
 | `src/SpaceDeck.Sources.Lhm` | LibreHardwareMonitor source, PawnIO and elevation checks |
 | `src/SpaceDeck.Integrations.FanControl` | Finds FanControl, lists and switches its configs |
 | `src/SpaceDeck.Collector` | Windows service: polls sensors, keeps history, serves the app |
+| `src/SpaceDeck.GpuHost` | GPU reader: the collector's child process that reads the GPUs, so a GPU driver library crash can't end the service ([docs/GPU-READER.md](docs/GPU-READER.md)) |
 | `src/SpaceDeck.App` | WPF app: dashboards, sidebar, sensors, history, alerts, automation, settings, network dashboard |
 | `src/SpaceDeck.Cli` | `spacedeck-cli` diagnostics tool |
 | `tests/` | xUnit tests (Core; collector history and pipe end-to-end) |
