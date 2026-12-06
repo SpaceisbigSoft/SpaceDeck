@@ -6,6 +6,8 @@ About → Updates.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-05
+
 ### Added
 - Hardware sections (sidebar): **any row can show as a bar**, one wide bar from the row's name to the right edge,
   optionally with the number after it (numbers line up in one column down the section). Edit the section: under Rows,
@@ -13,41 +15,56 @@ About → Updates.
   with its number; rows with more than one value, like a core's clock and temperature, show numbers). Bar style
   (segments of 10 %, 5 % or 2 %, solid, or accent colour with an end mark) and Fan numbers as (RPM or percent of
   maximum) apply to the whole section. What a full bar means: load, fan duty and other percentages 100 %; a temperature 100 °C; a fan its
-  maximum (FanControl's calibration, or the highest speed seen); memory used its total (VRAM, or all of the RAM); power,
-  clocks, voltages and everything else the highest reading seen for that sensor (remembered across restarts). The
+  maximum (FanControl's calibration, its speed at 100 % duty, or its highest held speed); memory used its total (VRAM, or all of the RAM); power,
+  clocks, voltages and everything else the highest level it has held for a few seconds (remembered across restarts). The
   tile's Color applies to its bars; numbers keep the skin's ink. The GPU section lists load, VRAM, power and fan last.
   Sections that showed fans as a bar or as a small bar beside the number keep that look as bars (5 % segments, the
   solid and accent styles kept); the small bar is gone.
 - Hardware sections: **bars change colour near their maximum.** Edit the section → **Near maximum**: the whole bar
-  turns amber from 85 % and red from 95 % (the default), only the bar's top end past 85 % and 95 % is coloured, or
-  off. This applies to bars with a real 100 % (load, fan duty, percentages, memory used, temperatures out of 100 °C, and
-  fans with a FanControl calibration), not to power, clocks, voltages or uncalibrated fans, whose 100 % is the highest
-  reading seen. Alert limits still colour any row.
+  turns amber and then red (from 80 % and 90 % by default, adjustable per section), only the bar's top end past those
+  points is coloured, or off. This applies to load, fan duty, percentages, memory used, temperatures (out of 100 °C),
+  power (against its recorded peak) and fans with a FanControl calibration. Alert limits still colour any row.
 - Hardware sections: **Number colour**: the skin's ink (default), the same colour as the row's bar, or a colour of its
   own. The tile's Color is called **Bar colour** for sections.
+- Hardware sections: **Marker with low–high band** bar style (like the Voltages page): a line, a band from the lowest
+  to the highest reading since the collector started or min/max was last reset, and a marker at the current reading.
+- Hardware sections: right-click → **Reset learned maximums** to learn the fans', power's and other bars' 100 % again
+  (FanControl calibrations stay).
+- **Stability page**: crash reports (what the sensors showed in the minutes before an unexpected restart, with the
+  Windows stop code) and a WHEA log of hardware errors Windows recorded.
+- **Notice bar** across the app for a stopped collector, active alerts and paused automation; a count on Alerts.
+- Network dashboard: optional **/data.json** (LibreHardwareMonitor-compatible) and **/metrics** (Prometheus)
+  endpoints. They need a paired device's token unless you allow them without pairing (Settings); that choice isn't
+  restored from backups.
 - The sidebar's CPU section can show the liquid cooler's coolant temperature.
-- The main window opens where it was left: position, size and maximized.
-
-- Section bars: **Marker with low–high band** style (like the Voltages page): a line, a band from the lowest to the
-  highest reading since the collector started or min/max was last reset, and a marker at the current reading.
-- Section bars: right-click a section → **Reset learned maximums** to learn its fans', power's and other bars' 100 %
-  again (FanControl calibrations stay).
+- The main window opens where it was left: position, size and maximized (only onto a monitor that is there).
 
 ### Changed
-- Power bars in sections now turn amber and red near their recorded peak, like load.
-- A bar's learned 100 % (fans without a FanControl calibration, power, clocks…) counts only a level held for about
-  5 seconds, so one misread can no longer stick as the maximum; fan maximums learned the old way are learned again once.
-- Fans without a FanControl calibration take their 100 % from their speed while FanControl holds them at 100 % duty, and
-  a fan within 3 % of its 100 % shows full (fans at full speed read 96–98 % before).
+- GPUs are read in a separate helper process that restarts itself if the graphics driver hangs or crashes, so a GPU
+  problem no longer takes the collector with it.
+- A bar's learned 100 % counts only a level held for about 5 seconds, so one misread can't stick as the maximum (fan
+  maximums learned the old way are learned again once). Fans without a FanControl calibration take their 100 % from
+  their speed while FanControl holds them at 100 % duty, and a fan within 3 % of its 100 % shows full.
+- Look: buttons and boxes use the skin's accent, not the Windows one; warnings are amber with a symbol; stalled fans
+  and sensors that stopped updating get a small symbol instead of being dimmed; calmer sparklines; tidier settings.
+- Security: the collector takes machine-wide changes only from the signed-in console user or an elevated program;
+  FanControl's pipes have their own permissions and check who connects; DLLs load only from safe folders; paired
+  devices' tokens are stored as hashes and one device can no longer lock pairing for the others; updates download
+  only from SpaceDeck's own releases; FanControl's path is checked again right before it is run; backups and dashboard
+  files only bring back pictures and videos on local drives.
+- SpaceDeck's FanControl plugin: security fixes (L-Connect's files read only when owned by SYSTEM or an
+  administrator, stricter cooler commands, OpenRGB server hardening) and upstream FanControl.LianLi 1.1.47.
 
 ### Fixed
-- Rebuilding the sidebar (Sidebar builder) kept each section's rows and bars but dropped its Color; it now keeps the bar
-  colour and the new colour settings.
-- An accent-style bar now turns amber or red past its alert limits like the other bar styles.
 - The collector looks for the motherboard's Super I/O chip again (10 s, 30 s and 2 minutes after starting) when it
   started without it, so fan, voltage and board temperature readings come back without a restart.
-- SpaceDeck's FanControl plugin includes upstream FanControl.LianLi 1.1.47 (L-Connect looks read by product id,
-  coolant check).
+- Recordings: sensors that never changed are left out of "Peaks".
+- Cooler screen: still slides get the still-picture quality; large videos decode faster; broken, missing or oversized
+  pictures and GIFs are skipped; settings changes no longer wait for the video; backups include the pictures and
+  videos your dashboards and cooler screen use.
+- The Sidebar builder kept each section's rows but dropped its Color; an accent-style bar now turns amber or red past
+  its alert limits.
+- A drawing error no longer opens a new error box at every repaint.
 
 ## [0.2.0] - 2026-11-27
 
