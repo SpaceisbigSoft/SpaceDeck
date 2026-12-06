@@ -20,7 +20,7 @@
   <SolidColorBrush x:Key="Skin.OnAccent" Color="#161514" />
 
   <!-- ── Data marks ──────────────────────────────────────────────── -->
-  <SolidColorBrush x:Key="Skin.Track" Color="#2E2B28" />
+  <SolidColorBrush x:Key="Skin.Track" Color="#676562" />
   <SolidColorBrush x:Key="Skin.Fill" Color="#EDEBE9" />
   <SolidColorBrush x:Key="Skin.Line" Color="#EDEBE9" />
   <SolidColorBrush x:Key="Skin.Grid" Color="#252321" />
@@ -59,8 +59,9 @@
   <sys:Double x:Key="Skin.Size.Tiny">11</sys:Double>
 
   <!-- ── Cards (tiles and page sections) ─────────────────────────── -->
+  <!-- A quiet grey hairline on top, not ink: the data stays the brightest thing on the page. -->
   <SolidColorBrush x:Key="Skin.Card.Background" Color="Transparent" />
-  <SolidColorBrush x:Key="Skin.Card.Border" Color="#EDEBE9" />
+  <SolidColorBrush x:Key="Skin.Card.Border" Color="#3D3935" />
   <Thickness x:Key="Skin.Card.BorderThickness">0,1,0,0</Thickness>
   <Thickness x:Key="Skin.Card.Padding">0,12,0,0</Thickness>
   <CornerRadius x:Key="Skin.Card.Radius">0</CornerRadius>
