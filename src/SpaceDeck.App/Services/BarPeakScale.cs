@@ -20,6 +20,9 @@ public static class BarPeakScale
     /// <summary>Remembers a new highest reading for the sensor (saved now and then).</summary>
     public static void Observe(SensorItem sensor) => Seen.Observe(sensor);
 
+    /// <summary>Forgets the learned highest of these sensors.</summary>
+    public static void Reset(IEnumerable<string> sensorIds) => Seen.Reset(sensorIds);
+
     /// <summary>Readings above these are sensor glitches (a misread register), never a new highest.</summary>
     internal static float MaxPlausible(SensorKind kind) => kind switch
     {

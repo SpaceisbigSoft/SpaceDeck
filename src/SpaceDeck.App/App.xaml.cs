@@ -131,7 +131,8 @@ public partial class App : Application
 
         // Build the UI first (the store subscribes to the client), then start connecting.
         // Alerts and the tray readout watch the store from the first reading on, whichever page is open.
-        FanScale.Initialize(settings, _services.GetRequiredService<FanProfileService>());
+        var sensorStore = _services.GetRequiredService<SensorStore>();
+        FanScale.Initialize(settings, _services.GetRequiredService<FanProfileService>(), id => sensorStore.SensorsById.GetValueOrDefault(id));
         PowerScale.Initialize(settings);
         BarPeakScale.Initialize(settings);
         _services.GetRequiredService<AlertService>();

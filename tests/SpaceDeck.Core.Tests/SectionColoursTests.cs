@@ -218,10 +218,10 @@ public class SectionColoursTests
     [InlineData(SectionBars.PercentKey, true)]
     [InlineData(SectionBars.MemoryKey, true)]
     [InlineData(SectionBars.TemperatureKey, true)]
-    [InlineData(SectionBars.PowerKey, false)]
+    [InlineData(SectionBars.PowerKey, true)]
     [InlineData(SectionBars.HighestKey, false)]
     [InlineData(null, false)]
-    public void AppliesTo_OnlyBarsWithARealMaximum(string? kind, bool expected) =>
+    public void AppliesTo_BarsWithARealMaximumAndPower(string? kind, bool expected) =>
         Assert.Equal(expected, SectionColours.AppliesTo(kind));
 
     [Fact]

@@ -93,6 +93,18 @@ public sealed class AppSettings
     /// <summary>Highest RPM seen per fan sensor id (100 % for fans FanControl hasn't calibrated).</summary>
     public Dictionary<string, float> FanMaxRpm { get; set; } = new();
 
+    /// <summary>
+    /// Per fan sensor id: its highest 10-second average RPM while its duty sat at 100 % (100 % for fans FanControl hasn't
+    /// calibrated; wins over <see cref="FanMaxRpm"/>).
+    /// </summary>
+    public Dictionary<string, float> FanFullRpm { get; set; } = new();
+
+    /// <summary>
+    /// Version of how <see cref="FanMaxRpm"/> is learned. 0 = before 2026-12-05 (single readings counted, so one glitch
+    /// could stick): those values are dropped once and learned again.
+    /// </summary>
+    public int PeakLearning { get; set; }
+
     /// <summary>Highest watts seen per power sensor id (100 % of a power bar in a section).</summary>
     public Dictionary<string, float> PowerMaxWatts { get; set; } = new();
 
@@ -190,6 +202,14 @@ public sealed class AppSettings
                 loaded.Remote ??= new();
                 loaded.Sidebar ??= new();
                 loaded.FanMaxRpm ??= new();
+                loaded.FanFullRpm ??= new();
+                if (loaded.PeakLearning < 1)
+                {
+                    // Fan maxima learned from single readings could hold a glitch (one at ~3,600 RPM left a ~1,790 RPM fan
+                    // half full): learn them again from held levels. Power and other peaks are kept (resettable per section).
+                    loaded.FanMaxRpm.Clear();
+                    loaded.PeakLearning = 1;
+                }
                 loaded.PowerMaxWatts ??= new();
                 loaded.BarPeaks ??= new();
                 loaded.Sidebar.Opacity = Math.Clamp(loaded.Sidebar.Opacity, SidebarSettings.MinOpacity, 1);

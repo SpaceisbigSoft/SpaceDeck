@@ -7,7 +7,7 @@ namespace SpaceDeck.App.Views;
 
 /// <summary>
 /// Right-click items for a dashboard tile, shared by the dashboard page, dashboard windows and the sidebar: hide the
-/// clicked section row, show hidden rows again, edit the tile.
+/// clicked section row, show hidden rows again, reset a section's learned bar maximums, edit the tile.
 /// </summary>
 public static class SectionRowMenu
 {
@@ -89,6 +89,17 @@ public static class SectionRowMenu
             }
 
             items.Add(show);
+        }
+
+        if (tile.Section is { } section && section.LearnedSensorIds() is { Count: > 0 } learned)
+        {
+            var reset = new MenuItem
+            {
+                Header = "Reset learned maximums",
+                ToolTip = "Learn the bars' 100 % again: fans' full speed, power's and other bars' highest held level. FanControl calibrations stay.",
+            };
+            reset.Click += (_, _) => section.ResetLearnedMaximums(learned);
+            items.Add(reset);
         }
 
         var edit = new MenuItem { Header = tile.Type == Core.Dashboards.WidgetType.Section ? "Edit this section…" : "Edit this tile…" };
