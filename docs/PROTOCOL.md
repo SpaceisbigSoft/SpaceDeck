@@ -189,13 +189,19 @@ and keeps its settings in `%AppData%\SpaceDeck\replay-profiles\<file name>`.
 
 ## Slow, stuck and interrupted polls
 
-Everything is read on one thread, so one device can hold up all the others. The collector's log says which:
+LibreHardwareMonitor (`lhm`) is read on its own thread, one device after another, so one slow device holds up the
+other `lhm` devices but not the poll: the GPU reader, the cooler, history and clients go on every interval. A poll waits
+up to 1 s for the `lhm` read it started; a read still running after 3 s makes the `lhm` values null until it returns,
+and no new one starts before then. The collector's log says which device:
 
 - `Slow poll: 6843 ms. lhm.update 6790 [DIMM #1 3388, DIMM #3 3394], gpu.read 41. Wait before it: 1004 of 1000 ms. …` after a poll
   over 2 s (or twice the interval), or when the wait before it ran over by 2 s (the whole PC stood still). Steps under
   20 ms and devices under 200 ms are left out. At most 20 lines an hour, then one with the number left out.
-- `Poll stuck for 30 s in lhm.update (DIMM #1).` while a read hasn't returned (at 5 s, 30 s, then every 10 min), and
+- `Poll stuck for 30 s in lhm.update (DIMM #1).` while a poll step hasn't returned (at 5 s, 30 s, then every 10 min), and
   `Poll running again after …` when it has.
+- `Hardware read stuck for 2 s in lhm.update (Intel Core i9-14900K); … Thread: Ready, CPU 812 ms, priority 8, cores 0x20
+  (group 0).` when an `lhm` read runs over 2 s (then every 10 min), with Windows' state of the reading thread (`Ready`:
+  waiting for a core; `Wait (…)`: a driver or lock) and the cores it may run on; `Hardware read returned after …` when it has.
 
 A device whose read fails is blank until it works again, is logged once, and is named in the `lhm` status after three
 failures in a row; the others are read as usual. After sleep or hibernation nothing is read for 5 s and `Values` are

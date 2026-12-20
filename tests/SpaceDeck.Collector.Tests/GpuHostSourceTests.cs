@@ -96,7 +96,7 @@ public sealed class GpuHostSourceTests : IDisposable
         var sources = new DefaultSensorSourceFactory(gpuHostPath: BrokenReader()).Create(new CollectorOptions());
 
         Assert.Collection(sources,
-            s => Assert.False(Assert.IsType<LhmSource>(s).Options.Gpu),
+            s => Assert.False(Assert.IsType<LhmSource>(Assert.IsType<HardwareThreadSource>(s).Inner).Options.Gpu),
             s => Assert.IsType<GpuHostSource>(s));
         DisposeAll(sources);
     }
@@ -108,7 +108,7 @@ public sealed class GpuHostSourceTests : IDisposable
 
         var sources = new DefaultSensorSourceFactory(gpuHostPath: missing).Create(new CollectorOptions());
 
-        Assert.True(Assert.IsType<LhmSource>(Assert.Single(sources)).Options.Gpu);
+        Assert.True(Assert.IsType<LhmSource>(Assert.IsType<HardwareThreadSource>(Assert.Single(sources)).Inner).Options.Gpu);
         DisposeAll(sources);
     }
 
@@ -119,7 +119,7 @@ public sealed class GpuHostSourceTests : IDisposable
     {
         var sources = new DefaultSensorSourceFactory(gpuHostPath: BrokenReader()).Create(new CollectorOptions { GpuReader = mode });
 
-        Assert.Equal(gpuInCollector, Assert.IsType<LhmSource>(Assert.Single(sources)).Options.Gpu);
+        Assert.Equal(gpuInCollector, Assert.IsType<LhmSource>(Assert.IsType<HardwareThreadSource>(Assert.Single(sources)).Inner).Options.Gpu);
         DisposeAll(sources);
     }
 

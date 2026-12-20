@@ -7,8 +7,8 @@ using SpaceDeck.Core.Protocol;
 namespace SpaceDeck.Collector.Polling;
 
 /// <summary>
-/// Reads every source on one dedicated thread (LibreHardwareMonitor is not thread-safe) and publishes
-/// catalog, values and status to the <see cref="SensorHub"/>.
+/// Reads every source on one dedicated thread (LibreHardwareMonitor is not thread-safe; it runs on its own thread
+/// through <see cref="HardwareThreadSource"/>) and publishes catalog, values and status to the <see cref="SensorHub"/>.
 /// </summary>
 public sealed partial class PollingService : BackgroundService
 {

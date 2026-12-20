@@ -1,0 +1,215 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using SpaceDeck.Collector.Polling;
+using SpaceDeck.Core.Model;
+
+namespace SpaceDeck.Collector.Tests;
+
+public sealed class HardwareThreadSourceTests : IDisposable
+{
+    private readonly ManualTimeProvider _time = new();
+    private readonly BlockingSource _inner = new();
+    private readonly HardwareThreadSource _source;
+
+    public HardwareThreadSourceTests()
+    {
+        _source = new HardwareThreadSource(_inner, NullLogger.Instance, _time, wait: TimeSpan.FromMilliseconds(200), hold: TimeSpan.FromSeconds(3));
+        _source.Open();
+    }
+
+    public void Dispose()
+    {
+        _inner.Gate.Set();
+        _source.Dispose();
+    }
+
+    private float?[] Values()
+    {
+        var into = new SensorReading[_source.Catalog.Sensors.Count];
+        _source.Read(into);
+        return [.. into.Select(r => r.Value)];
+    }
+
+    [Fact]
+    public void AQuickRead_IsPublishedInTheSamePoll()
+    {
+        Assert.Equal([1f], Values()); // primed by Open
+
+        _inner.Next = 2;
+        _source.Update();
+
+        Assert.False(_source.TryRefreshCatalog());
+        Assert.Equal([2f], Values());
+    }
+
+    [Fact]
+    public void AStuckRead_DoesntHoldThePoll_ShowsOldValues_ThenBlank_AndIsNotStartedTwice()
+    {
+        _inner.Gate.Reset();
+        _inner.Next = 2;
+
+        _source.Update(); // returns after the wait, not when the read does
+        Assert.Equal([1f], Values());
+
+        _time.Advance(TimeSpan.FromSeconds(3));
+        _source.Update();
+        _source.Update();
+        Assert.Equal([null], Values());
+        Assert.True(_source.IsLate);
+        Assert.Equal(1, _inner.Updates);
+
+        _inner.Gate.Set();
+        Assert.True(SpinWait.SpinUntil(() => !_source.IsLate, TimeSpan.FromSeconds(5))); // the read has returned
+        _inner.Next = 3;
+        _source.Update(); // takes the late read, then starts a new one
+        Assert.Equal([3f], Values());
+        Assert.Equal(2, _inner.Updates);
+    }
+
+    [Fact]
+    public void EveryCall_RunsOnOneThread_NotThePollThread()
+    {
+        _source.Update();
+        _source.OnResumed();
+        _source.Update();
+        _source.Dispose();
+
+        var thread = Assert.Single(_inner.Threads.Distinct());
+        Assert.NotEqual(Environment.CurrentManagedThreadId, thread);
+        Assert.True(_inner.Disposed);
+    }
+
+    [Fact]
+    public void ANewCatalog_ComesWithItsReadings_WhenThePollAsks()
+    {
+        _inner.Sensors = 2;
+        _inner.Next = 5;
+        _source.Update();
+
+        Assert.Single(_source.Catalog.Sensors);
+        Assert.Equal([1f], Values()); // the old catalog's readings until the poll takes the new one
+        Assert.True(_source.TryRefreshCatalog());
+        Assert.Equal(2, _source.Catalog.Sensors.Count);
+        Assert.Equal([5f, 5f], Values());
+    }
+
+    [Fact]
+    public void AFailingUpdate_IsThrownToThePoll_Once()
+    {
+        _inner.Fail = true;
+        Assert.Throws<InvalidOperationException>(() => _source.Update());
+
+        _inner.Fail = false;
+        _inner.Next = 3;
+        _source.Update();
+        Assert.Equal([3f], Values());
+    }
+
+    [Fact]
+    public void NotOpened_DisposesInPlace()
+    {
+        var inner = new BlockingSource();
+        var source = new HardwareThreadSource(inner, NullLogger.Instance);
+
+        source.Update();
+        source.Dispose();
+
+        Assert.Equal(0, inner.Updates);
+        Assert.True(inner.Disposed);
+    }
+
+    [Fact]
+    public void ThreadProbe_NeverThrows()
+    {
+        Assert.Equal("thread state unknown", ThreadProbe.Describe(0));
+        Assert.NotNull(ThreadProbe.Describe(int.MaxValue));
+    }
+
+    /// <summary>One value per sensor, the same for all; Update waits for <see cref="Gate"/>.</summary>
+    private sealed class BlockingSource : ISensorSource
+    {
+        private SensorCatalog _catalog = SensorCatalog.Empty;
+        private float _value = 1;
+        private int _version;
+
+        public ManualResetEventSlim Gate { get; } = new(true);
+
+        public volatile int Sensors = 1;
+
+        public volatile bool Fail;
+
+        public float Next { get; set; } = 1;
+
+        public int Updates;
+
+        public List<int> Threads { get; } = [];
+
+        public bool Disposed { get; private set; }
+
+        public string Name => "fake";
+
+        public SourceStatus Status => SourceStatus.Ok;
+
+        public string? StatusMessage => null;
+
+        public SensorCatalog Catalog => _catalog;
+
+        public void Open()
+        {
+            Record();
+            Rebuild();
+        }
+
+        public void Update()
+        {
+            Record();
+            Interlocked.Increment(ref Updates);
+            Gate.Wait();
+            if (Fail)
+            {
+                throw new InvalidOperationException("device gone");
+            }
+
+            _value = Next;
+        }
+
+        public bool TryRefreshCatalog()
+        {
+            Record();
+            if (_catalog.Sensors.Count == Sensors)
+            {
+                return false;
+            }
+
+            Rebuild();
+            return true;
+        }
+
+        public void Read(Span<SensorReading> into)
+        {
+            Record();
+            for (var i = 0; i < into.Length; i++)
+            {
+                into[i] = new SensorReading(_value, null, null);
+            }
+        }
+
+        public void OnResumed() => Record();
+
+        public void Dispose()
+        {
+            Record();
+            Disposed = true;
+        }
+
+        private void Record()
+        {
+            lock (Threads)
+            {
+                Threads.Add(Environment.CurrentManagedThreadId);
+            }
+        }
+
+        private void Rebuild() => _catalog = new SensorCatalog(++_version, [new HardwareInfo("h", "H", HardwareKind.Cpu, null, Name)],
+            [.. Enumerable.Range(0, Sensors).Select(i => new SensorInfo($"fake/{i}", "h", $"S{i}", SensorKind.Temperature, "°C", Name, null))]);
+    }
+}
