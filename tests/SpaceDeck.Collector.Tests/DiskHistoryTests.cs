@@ -255,8 +255,15 @@ public sealed class DiskHistoryTests : IDisposable
             disk.SetSensors(["a"]);
             disk.Append(T0, [3]);
             Assert.Equal(new[] { 1f }, disk.Read(HistoryTier.Hour, ["a"], 0, T0 + Day).Values.Select(r => r[0]));
+            Assert.Contains("backfill", disk.TakeNotice(), StringComparison.Ordinal); // slow polls meanwhile are explained
+            Assert.Null(disk.TakeNotice());
             disk.Append(T0 + Minute, [3]);
             Assert.Equal(new[] { 1f, 2f }, disk.Read(HistoryTier.Hour, ["a"], 0, T0 + Day).Values.Select(r => r[0]));
+            Assert.Contains("backfill", disk.TakeNotice(), StringComparison.Ordinal);
+            disk.Append(T0 + (2 * Minute), [3]);
+            Assert.Equal("Hour history: backfill done.", disk.TakeNotice());
+            disk.Append(T0 + (3 * Minute), [3]);
+            Assert.Null(disk.TakeNotice());
         }
     }
 
@@ -279,6 +286,7 @@ public sealed class DiskHistoryTests : IDisposable
             disk.SetSensors(["b", "a"]);
             disk.Append(T0 + (3 * Hour), [9, 5]);
             var hours = disk.Read(HistoryTier.Hour, ["a", "b"], 0, T0 + Day);
+            Assert.Null(disk.TakeNotice()); // the hour that just ended: no backfill
             Assert.Equal(new[] { T0, T0 + Hour, T0 + (2 * Hour) }, hours.Times);
             Assert.Equal(new[] { 5f, 120f }, new[] { hours.Min![2][0], hours.Max![2][0] }); // both catalogs' minutes
         }

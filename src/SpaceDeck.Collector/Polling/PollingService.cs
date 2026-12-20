@@ -392,6 +392,11 @@ public sealed partial class PollingService : BackgroundService
         }
 
         _hub.PublishValues(new ValuesMessage(_catalogVersion, ++_sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), values, min, max), _trace);
+        if (_hub.Disk?.TakeNotice() is { } diskNotice)
+        {
+            LogSourceNotice(_logger, HistoryStatusSource, diskNotice);
+        }
+
         _trace.Begin("status");
         PublishStatus();
     }
