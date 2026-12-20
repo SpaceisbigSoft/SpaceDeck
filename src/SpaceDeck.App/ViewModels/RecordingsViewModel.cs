@@ -7,7 +7,9 @@ using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Replay;
+using SpaceDeck.Core.Stability;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -34,6 +36,14 @@ public sealed partial class RecordingsViewModel : ObservableObject
         _store = store;
         _dialogs = dialogs;
         recorder.RecordingsChanged += Refresh;
+        store.PropertyChanged += (_, e) =>
+        {
+            // The crash reports tell why a recording was cut off.
+            if (e.PropertyName == nameof(SensorStore.Stability) && Items.Any(i => i.Summary.InProgress))
+            {
+                Refresh();
+            }
+        };
         Refresh();
     }
 
@@ -47,9 +57,9 @@ public sealed partial class RecordingsViewModel : ObservableObject
     public void Refresh()
     {
         Items.Clear();
-        foreach (var summary in RecordingService.List())
+        foreach (var summary in _recorder.List())
         {
-            Items.Add(Describe(summary, _store.TemperatureUnit));
+            Items.Add(Describe(summary, _store.TemperatureUnit, _store.Stability?.CrashReports ?? []));
         }
 
         OnPropertyChanged(nameof(HasNoItems));
@@ -142,10 +152,10 @@ public sealed partial class RecordingsViewModel : ObservableObject
     internal static string FormatValue(SensorKind kind, double? value, TemperatureUnit unit) =>
         value is { } v ? UnitFormatter.Format(kind, (float)v, unit) : "–";
 
-    private static RecordingRow Describe(RecordingSummary summary, TemperatureUnit unit)
+    private static RecordingRow Describe(RecordingSummary summary, TemperatureUnit unit, IReadOnlyList<CrashReport> crashes)
     {
-        // Sensors that never changed (limits such as "Critical High Limit 85 °C") aren't peaks.
-        var temperatures = summary.Sensors.Where(s => s.Kind == SensorKind.Temperature && s.Max is not null).ToList();
+        // Fixed limits and headroom ("Distance to TjMax"), and sensors that never changed, aren't peaks.
+        var temperatures = summary.Sensors.Where(s => s.Kind == SensorKind.Temperature && s.Max is not null && TemperatureNames.IsRealTemperature(s.KnownName)).ToList();
         var hottest = RecordingPeaks.Highest(temperatures, s => s.Min, s => s.Max, 3)
             .Select(s => $"{s.Name} {FormatValue(s.Kind, s.Max, unit)}");
         var highlights = string.Join(" · ", hottest);
@@ -159,9 +169,14 @@ public sealed partial class RecordingsViewModel : ObservableObject
             : $"{crossed.Count} sensor{(crossed.Count == 1 ? "" : "s")} past limits"
               + (crossed.Any(s => s.CriticalSeconds > 0) ? $" (critical for {RecordingService.Format(TimeSpan.FromSeconds(crossed.Max(s => s.CriticalSeconds)))})" : "");
 
-        var when = $"{summary.Start.LocalDateTime:g} · {RecordingService.Format(summary.Duration)}{(summary.Automatic ? " · automatic" : "")}";
+        var when = $"{summary.Start.LocalDateTime:g} · {RecordingService.Format(summary.Duration)}{(summary.Automatic ? " · automatic" : "")}{Ending(summary, crashes)}";
         return new RecordingRow(summary, summary.Name, when, peaks, alerts, crossed.Count > 0);
     }
+
+    private static string Ending(RecordingSummary summary, IReadOnlyList<CrashReport> crashes) =>
+        !summary.InProgress ? ""
+        : CrashReports.EndedInCrash(crashes, summary.End.ToUnixTimeMilliseconds()) ? " · ended by a PC crash, see Stability"
+        : " · ended unexpectedly";
 }
 
 /// <summary>One sensor's line in a recording summary.</summary>
