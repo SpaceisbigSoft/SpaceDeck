@@ -262,7 +262,7 @@ public sealed class DialogService
         state.Open = true;
         _settings.Save();
 
-        var window = new DashboardWindow(state, _settings.Save, dashboard, AllDashboards);
+        var window = new DashboardWindow(state, _settings.Save, dashboard, AllDashboards, _store);
         window.Closed += (_, _) => _dashboardWindows.Remove(window);
         _dashboardWindows.Add(window);
         window.Show();

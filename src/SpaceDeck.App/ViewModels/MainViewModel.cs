@@ -27,8 +27,11 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly AutomationService _automation;
     private Action? _bannerAction;
 
-    /// <summary>A collector or sensor-source problem is in the notice bar; it outranks alert and automation notices.</summary>
-    private bool _systemBanner;
+    /// <summary>The collector or sensor-source problem to show, or null. It outranks alert and automation notices.</summary>
+    private (string Text, string? ActionText, Action? Action, NoticeSeverity Severity)? _systemNotice;
+
+    /// <summary><see cref="_systemNotice"/> is only information about a working collector: active alerts go first.</summary>
+    private bool _alertsFirst;
     private bool _suppressProfileSwitch;
 
     /// <summary>False while the main window is hidden (see <see cref="SetWindowShown"/>).</summary>
@@ -127,7 +130,11 @@ public sealed partial class MainViewModel : ObservableObject
         history.IsPageVisible = SelectedNav?.Page == history;
 
         store.PropertyChanged += OnStorePropertyChanged;
-        store.CatalogApplied += UpdateConnectionText;
+        store.CatalogApplied += () =>
+        {
+            UpdateConnectionText();
+            UpdateBanner(); // whether the Lian Li plugin matters depends on the hardware
+        };
         fans.ProfileSwitched += OnProfileSwitched;
         tray.NotificationClicked += () => SelectedNav = NavItems.First(n => n.Key == "alerts");
         _alerts.Active.CollectionChanged += (_, _) => UpdateNotices();
@@ -312,12 +319,17 @@ public sealed partial class MainViewModel : ObservableObject
             UpdateBanner();
             UpdateConnectionText();
         }
+        else if (e.PropertyName == nameof(SensorStore.IsStale))
+        {
+            UpdateConnectionText();
+        }
     }
 
     private void UpdateConnectionText()
     {
         ConnectionText = _store.ConnectionState switch
         {
+            ConnectionState.Connected when _store.IsStale => "No data",
             ConnectionState.Connected when AppMode.IsReplay => $"Replay · {_store.Sensors.Count} sensors",
             ConnectionState.Connected => $"Live · {_store.Sensors.Count} sensors",
             ConnectionState.Connecting => "Connecting…",
@@ -392,15 +404,15 @@ public sealed partial class MainViewModel : ObservableObject
                     : $"The collector service is newer than this app (protocol {collectorProtocol}, app {ProtocolInfo.Version}). Update SpaceDeck so everything works.",
                 "Details",
                 () => SelectedNav = NavItems.First(n => n.Key == "diagnostics"),
-                isError: false);
+                isError: false,
+                alertsFirst: true);
             return;
         }
 
-        // The cooler screen pipe isn't a sensor source: its state is in Diagnostics, not a banner.
-        var problem = _store.SourceStatuses.FirstOrDefault(s => s.Status != SourceStatus.Ok && s.Source != ScreenPipeProtocol.StatusSource);
+        var problem = AppNotices.SourceProblem(_store.SourceStatuses, _store.Hardware);
         if (problem is null)
         {
-            _systemBanner = false;
+            _systemNotice = null;
             UpdateNotices();
             return;
         }
@@ -411,15 +423,16 @@ public sealed partial class MainViewModel : ObservableObject
                 SetBanner(problem.Message ?? "The PawnIO driver isn't installed, so motherboard and CPU sensors are missing.", "Get PawnIO", () => CollectorServiceStatus.OpenUrl(PawnIoUrl), isError: true);
                 break;
             default:
-                SetBanner(problem.Message ?? $"Sensor source '{problem.Source}': {problem.Status}.", null, null, isError: problem.Status == SourceStatus.Error);
+                SetBanner(problem.Message ?? $"Sensor source '{problem.Source}': {problem.Status}.", null, null, isError: problem.Status == SourceStatus.Error, alertsFirst: problem.Status != SourceStatus.Error);
                 break;
         }
     }
 
-    private void SetBanner(string text, string? actionText, Action? action, bool isError)
+    private void SetBanner(string text, string? actionText, Action? action, bool isError, bool alertsFirst = false)
     {
-        _systemBanner = true;
-        ShowNotice(text, actionText, action, isError ? NoticeSeverity.Critical : NoticeSeverity.Info);
+        _systemNotice = (text, actionText, action, isError ? NoticeSeverity.Critical : NoticeSeverity.Info);
+        _alertsFirst = alertsFirst;
+        UpdateNotices();
     }
 
     private void ShowNotice(string text, string? actionText, Action? action, NoticeSeverity severity)
@@ -432,8 +445,8 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>
-    /// The Alerts badge, and the notice bar when no collector or sensor problem holds it: active alerts first, then
-    /// paused automation rules (AppNotices).
+    /// The Alerts badge, and the notice bar: a collector or sensor problem first, then active alerts, then paused
+    /// automation rules (AppNotices). An information-only problem goes behind active alerts.
     /// </summary>
     private void UpdateNotices()
     {
@@ -442,8 +455,9 @@ public sealed partial class MainViewModel : ObservableObject
         AlertsBadge = active.Count == 0 ? null : active.Count.ToString(System.Globalization.CultureInfo.CurrentCulture);
         AlertsBadgeLevel = level;
 
-        if (_systemBanner)
+        if (_systemNotice is { } system && !(_alertsFirst && active.Count > 0))
         {
+            ShowNotice(system.Text, system.ActionText, system.Action, system.Severity);
             return;
         }
 
@@ -470,7 +484,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (!CollectorServiceStatus.TryStart(out var error))
         {
-            BannerText = $"Couldn't start the collector: {error}";
+            SetBanner($"Couldn't start the collector: {error}", "Start service", StartService, isError: true);
         }
     }
 }

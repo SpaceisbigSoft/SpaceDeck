@@ -183,7 +183,6 @@ public sealed class Sparkline : FrameworkElement
 
         var geometry = new StreamGeometry();
         Point last = default;
-        var hasLast = false;
         using (var ctx = geometry.Open())
         {
             var inFigure = false;
@@ -208,7 +207,6 @@ public sealed class Sparkline : FrameworkElement
                 }
 
                 last = p;
-                hasLast = true;
             }
         }
 
@@ -217,7 +215,8 @@ public sealed class Sparkline : FrameworkElement
         pen.Freeze();
         dc.DrawGeometry(null, pen, geometry);
 
-        if (hasLast && EndDot is { } dot)
+        // Only at a current reading: after a sensor stopped, a dot on its last one would look live.
+        if (!float.IsNaN(values[count - 1]) && EndDot is { } dot)
         {
             dc.DrawEllipse(dot, null, last, StrokeThickness + 1.5, StrokeThickness + 1.5);
         }

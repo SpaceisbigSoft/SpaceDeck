@@ -24,11 +24,29 @@ public sealed class TrayReadout
         store.ValuesApplied += OnValues;
         store.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(SensorStore.ConnectionState) && store.ConnectionState != ConnectionState.Connected)
+            if (e.PropertyName is nameof(SensorStore.ConnectionState) or nameof(SensorStore.IsStale))
             {
-                _tray.SetTooltip("SpaceDeck — collector offline");
+                ShowNoData();
             }
         };
+    }
+
+    /// <summary>
+    /// Replaces the readings once they are too old, or says the collector is offline while there never were any. A quick
+    /// reconnect changes nothing.
+    /// </summary>
+    private void ShowNoData()
+    {
+        _lastUpdate = 0; // the next readings show at once
+        var offline = _store.ConnectionState != ConnectionState.Connected;
+        if (_store.IsStale)
+        {
+            _tray.SetTooltip($"{(offline ? "SpaceDeck — collector offline" : "SpaceDeck")}\n{_store.StaleText}");
+        }
+        else if (offline && _store.LastUpdate is null)
+        {
+            _tray.SetTooltip("SpaceDeck — collector offline");
+        }
     }
 
     private void FindSensors()
@@ -45,6 +63,11 @@ public sealed class TrayReadout
 
     private void OnValues(long timestampUnixMs)
     {
+        if (_store.ConnectionState != ConnectionState.Connected)
+        {
+            return; // one last frame after a disconnect
+        }
+
         // A timestamp going backwards (a replay looping, the clock set back) updates at once instead of freezing the
         // tooltip until time catches up with the last one.
         var elapsed = timestampUnixMs - _lastUpdate;

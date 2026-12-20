@@ -104,13 +104,13 @@ public partial class FanRowView : UserControl
     {
         var row = Row;
         string? advisory = null;
-        if (row is { Duty: { } duty } && SensorAdvisories.IsStalled(row.Fan.Value, duty.Value))
-        {
-            advisory = $"0 rpm while driven at {duty.DisplayNumber}%: the fan may be stalled or unplugged.";
-        }
-        else if (row is { Fan.IsStale: true })
+        if (row is { Fan.IsStale: true } or { Duty.IsStale: true }) // first: a stall needs both readings to be current
         {
             advisory = "No new reading for a few updates: the sensor stopped reporting.";
+        }
+        else if (row is { Duty: { } duty } && SensorAdvisories.IsStalled(row.Fan.Value, duty.Value))
+        {
+            advisory = $"0 rpm while driven at {duty.DisplayNumber}%: the fan may be stalled or unplugged.";
         }
 
         AdvisoryGlyph.Text = advisory is null ? StatusGlyphs.None : " " + StatusGlyphs.Advisory;

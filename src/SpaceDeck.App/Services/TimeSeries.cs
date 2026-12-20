@@ -59,18 +59,51 @@ public sealed class TimeSeries
         Changed?.Invoke();
     }
 
-    /// <summary>Replaces the contents with history from the collector (oldest first), keeping any newer live samples.</summary>
+    /// <summary>Marks that readings stopped: a missing sample right after the newest, so no line is drawn across the pause.</summary>
+    public void AddGap()
+    {
+        if (_count > 0 && !float.IsNaN(_values[(_head - 1 + _values.Length) % _values.Length]))
+        {
+            Add(LastTime + 1, null);
+        }
+    }
+
+    /// <summary>Takes over another series' samples (the same sensor in a new catalog).</summary>
+    public void CopyFrom(TimeSeries other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        _head = 0;
+        _count = 0;
+        other.ForEach(Push);
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Merges history from the collector (oldest first): it replaces the samples in its own time span; older ones (a
+    /// restarted collector remembers nothing from before) and newer live ones stay.
+    /// </summary>
     public void Backfill(long[] times, float?[] values)
     {
         ArgumentNullException.ThrowIfNull(times);
         ArgumentNullException.ThrowIfNull(values);
 
+        // A reply with fewer values than timestamps is cut to the pairs it has.
+        var available = Math.Min(times.Length, values.Length);
+        if (available == 0)
+        {
+            return;
+        }
+
         // Keep live samples newer than the backfill so nothing is lost while the request was in flight.
-        var newestBackfill = times.Length > 0 ? times[^1] : long.MinValue;
+        var older = new List<(long, float)>();
         var live = new List<(long, float)>();
         ForEach((t, v) =>
         {
-            if (t > newestBackfill)
+            if (t < times[0])
+            {
+                older.Add((t, v));
+            }
+            else if (t > times[available - 1])
             {
                 live.Add((t, v));
             }
@@ -78,23 +111,21 @@ public sealed class TimeSeries
 
         _head = 0;
         _count = 0;
-        // Keep the newest samples that fit (a reply with fewer values than timestamps is cut to the pairs it has).
-        var available = Math.Min(times.Length, values.Length);
+        foreach (var (t, v) in older)
+        {
+            Push(t, v);
+        }
+
+        // Keep the newest samples that fit.
         var start = Math.Max(0, available - _times.Length);
         for (var i = start; i < available; i++)
         {
-            _times[_head] = times[i];
-            _values[_head] = Sanitize(values[i]);
-            _head = (_head + 1) % _times.Length;
-            _count = Math.Min(_count + 1, _times.Length);
+            Push(times[i], Sanitize(values[i]));
         }
 
         foreach (var (t, v) in live)
         {
-            _times[_head] = t;
-            _values[_head] = v;
-            _head = (_head + 1) % _times.Length;
-            _count = Math.Min(_count + 1, _times.Length);
+            Push(t, v);
         }
 
         Changed?.Invoke();
@@ -142,6 +173,14 @@ public sealed class TimeSeries
             max = float.IsNaN(max) ? v : Math.Max(max, v);
         });
         return (min, max);
+    }
+
+    private void Push(long time, float value)
+    {
+        _times[_head] = time;
+        _values[_head] = value;
+        _head = (_head + 1) % _times.Length;
+        _count = Math.Min(_count + 1, _times.Length);
     }
 
     private static float Sanitize(float? value) => value is { } v && float.IsFinite(v) ? v : float.NaN;

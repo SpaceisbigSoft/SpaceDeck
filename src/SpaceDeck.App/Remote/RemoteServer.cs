@@ -90,6 +90,13 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         _dispatcher = Dispatcher.CurrentDispatcher;
         store.ValuesApplied += OnValues;
         store.CatalogApplied += Reload;
+        store.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SensorStore.IsStale) && store.IsStale)
+            {
+                OnValues(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); // blank on the phones too
+            }
+        };
         Themes.SkinManager.SkinChanged += Reload;
         RefreshDevices();
     }

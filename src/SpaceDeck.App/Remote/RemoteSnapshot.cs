@@ -38,6 +38,8 @@ internal static class RemoteSnapshot
             var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             w.WriteNumber("serverNowMs", now);
             w.WriteNumber("bootMs", now - Environment.TickCount64);
+            w.WriteNumber("pollMs", store.PollIntervalMs);
+            WriteSince(w, store);
             w.WriteBoolean("controls", remote.AllowControl);
             w.WriteString("clock", Appearance.ClockFormat);
 
@@ -96,7 +98,16 @@ internal static class RemoteSnapshot
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
-    /// <summary>One frame per reading: id → [value, text, level, min text, max text].</summary>
+    /// <summary>"since": when the readings stopped (Unix ms); left out while they come in.</summary>
+    private static void WriteSince(Utf8JsonWriter w, SensorStore store)
+    {
+        if (store.StaleSince is { } since)
+        {
+            w.WriteNumber("since", since.ToUnixTimeMilliseconds());
+        }
+    }
+
+    /// <summary>One frame per reading: id → [value, text, level, min text, max text]. One more without values when the readings stop.</summary>
     public static string Values(SensorStore store, long timestampUnixMs)
     {
         using var buffer = new MemoryStream();
@@ -104,6 +115,7 @@ internal static class RemoteSnapshot
         {
             w.WriteStartObject();
             w.WriteNumber("t", timestampUnixMs);
+            WriteSince(w, store);
             w.WriteStartObject("v");
             foreach (var s in store.Sensors)
             {

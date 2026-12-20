@@ -40,7 +40,7 @@ public partial class SidebarWindow : Window
     private SectionRow? _menuRow;
     private readonly List<Control> _tileItems = [];
 
-    public SidebarWindow(SidebarSettings settings, Action save, Func<IReadOnlyList<DashboardDocumentViewModel>> dashboards, Action turnOff)
+    public SidebarWindow(SidebarSettings settings, Action save, Func<IReadOnlyList<DashboardDocumentViewModel>> dashboards, Action turnOff, SensorStore store)
     {
         ArgumentNullException.ThrowIfNull(settings);
         _settings = settings;
@@ -48,6 +48,7 @@ public partial class SidebarWindow : Window
         _dashboards = dashboards;
         _turnOff = turnOff;
         InitializeComponent();
+        NoData.DataContext = store;
         Appearance.Attach(this);
         GlassEffect.Attach(this);
         Opacity = ClampOpacity(settings.Opacity);
@@ -95,7 +96,7 @@ public partial class SidebarWindow : Window
         var right = _settings.Edge == SidebarEdge.Right;
         var columns = Math.Clamp(_settings.Columns, SidebarSettings.MinColumns, SidebarSettings.MaxColumns); // the widths the menus offer; a hand-edited value can't fill the screen
         // The UI-size scale applies inside the canvas's margin (WPF subtracts the margin before the layout transform).
-        var widthDip = (((columns * GridLayout.ColumnPitchPx) - GridLayout.GapPx + ScrollbarRoom) * Appearance.Scale) + DashCanvas.Margin.Left + 1;
+        var widthDip = (((columns * GridLayout.ColumnPitchPx) - GridLayout.GapPx + ScrollbarRoom) * Appearance.Scale) + Root.Margin.Left + 1;
         var widthPx = (int)Math.Ceiling(widthDip * Monitors.ScaleOf(monitor));
 
         PixelRect rect;
