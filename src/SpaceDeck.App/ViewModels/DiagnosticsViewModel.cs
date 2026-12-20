@@ -55,6 +55,9 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     /// <summary>The GPU reader's source name (<c>GpuHostSource.SourceName</c> in the collector).</summary>
     private const string GpuSourceName = "gpu";
 
+    /// <summary>The collector's restart-loop entry (<c>PollingService.RestartLoopStatusSource</c>): not a sensor source.</summary>
+    private const string RestartLoopSourceName = "collector";
+
     /// <summary>ERROR_CANCELLED: the user declined the UAC prompt.</summary>
     private const int ErrorCancelled = 1223;
 
@@ -464,6 +467,14 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             {
                 // Next to the lianli source: the cooler screen pipe (connected, frames sent, frames dropped, frames a second).
                 yield return new DiagnosticCheck("Cooler screen pipe", source.Status == SourceStatus.Ok ? DiagnosticState.Ok : DiagnosticState.Info,
+                    source.Message ?? source.Status.ToString());
+                continue;
+            }
+
+            if (source.Source == RestartLoopSourceName)
+            {
+                // The collector keeps stopping unexpectedly: sent as an error, shown as one.
+                yield return new DiagnosticCheck("Collector restarts", source.Status == SourceStatus.Ok ? DiagnosticState.Ok : DiagnosticState.Error,
                     source.Message ?? source.Status.ToString());
                 continue;
             }
