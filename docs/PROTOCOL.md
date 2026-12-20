@@ -194,8 +194,9 @@ and keeps its settings in `%AppData%\SpaceDeck\replay-profiles\<file name>`.
 
 LibreHardwareMonitor (`lhm`) is read on its own thread, one device after another, so one slow device holds up the
 other `lhm` devices but not the poll: the GPU reader, the cooler, history and clients go on every interval. A poll waits
-up to 1 s for the `lhm` read it started; a read still running after 3 s makes the `lhm` values null until it returns,
-and no new one starts before then. The collector's log says which device:
+up to 1 s for an `lhm` read it started itself; while a read an earlier poll started is still running, a poll doesn't
+wait for it and goes on with the last values. A read still running after 3 s makes the `lhm` values null until it
+returns, and no new one starts before then. The collector's log says which device:
 
 - `Slow poll: 6843 ms. lhm.update 6790 [DIMM #1 3388, DIMM #3 3394], gpu.read 41. Wait before it: 1004 of 1000 ms. …` after a poll
   over 2 s (or twice the interval), or when the wait before it ran over by 2 s (the whole PC stood still). Steps under

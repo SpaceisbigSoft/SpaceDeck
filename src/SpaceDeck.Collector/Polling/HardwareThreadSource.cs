@@ -15,7 +15,7 @@ namespace SpaceDeck.Collector.Polling;
 /// <remarks>Members are called from the poll thread, like any source; <see cref="CurrentDevice"/> from any thread.</remarks>
 internal sealed partial class HardwareThreadSource : ISensorSource
 {
-    /// <summary>How long a poll waits for the read it started; a normal one takes well under this.</summary>
+    /// <summary>How long a poll waits for the read it started (not for one an earlier poll started); a normal one takes well under this.</summary>
     internal static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(1);
 
     /// <summary>A read running this long blanks the source's values until it returns.</summary>
@@ -121,15 +121,16 @@ internal sealed partial class HardwareThreadSource : ISensorSource
             Adopt(TakeReading()); // came back after its poll had gone on
         }
 
+        // Waits only for a read started here: one an earlier poll started is late already, and waiting for it again would
+        // slow every poll (and every other source) by the wait for as long as it runs.
         if (_reading is null)
         {
             _readingStarted = _time.GetTimestamp();
             _reading = Run(ReadOnce);
-        }
-
-        if (Task.WaitAny([_reading], _wait) == 0) // doesn't throw for a failed read; TakeReading does
-        {
-            Adopt(TakeReading());
+            if (Task.WaitAny([_reading], _wait) == 0) // doesn't throw for a failed read; TakeReading does
+            {
+                Adopt(TakeReading());
+            }
         }
 
         // Thrown here, as the source itself would have: the poll loop logs it.

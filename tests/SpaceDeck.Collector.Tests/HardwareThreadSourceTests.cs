@@ -74,6 +74,27 @@ public sealed class HardwareThreadSourceTests : IDisposable
     }
 
     [Fact]
+    public void ALateRead_IsWaitedForOnlyByThePollThatStartedIt()
+    {
+        // At a 250 ms interval a read stuck for long must not make every poll (and every other source) wait the full wait.
+        var inner = new BlockingSource();
+        using var source = new HardwareThreadSource(inner, NullLogger.Instance, _time, wait: TimeSpan.FromSeconds(1));
+        source.Open();
+        inner.Gate.Reset();
+
+        source.Update(); // starts the read and waits for it
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < 5; i++)
+        {
+            source.Update();
+        }
+
+        Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(500), $"5 polls took {watch.ElapsedMilliseconds} ms");
+        Assert.Equal(1, inner.Updates);
+        inner.Gate.Set();
+    }
+
+    [Fact]
     public void EveryCall_RunsOnOneThread_NotThePollThread()
     {
         _source.Update();
