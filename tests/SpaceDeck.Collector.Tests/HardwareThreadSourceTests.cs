@@ -74,6 +74,63 @@ public sealed class HardwareThreadSourceTests : IDisposable
     }
 
     [Fact]
+    public void ALateRead_IsWaitedForOnlyByThePollThatStartedIt()
+    {
+        // At a 250 ms interval a read stuck for long must not make every poll (and every other source) wait the full wait.
+        var inner = new BlockingSource();
+        using var source = new HardwareThreadSource(inner, NullLogger.Instance, _time, wait: TimeSpan.FromSeconds(1));
+        source.Open();
+        inner.Gate.Reset();
+
+        source.Update(); // starts the read and waits for it
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < 5; i++)
+        {
+            source.Update();
+        }
+
+        Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(500), $"5 polls took {watch.ElapsedMilliseconds} ms");
+        Assert.Equal(1, inner.Updates);
+        inner.Gate.Set();
+    }
+
+    [Fact]
+    public void AHungRead_IsBusy_AndClosingWaitsOnlySoLong()
+    {
+        var inner = new BlockingSource();
+        var source = new HardwareThreadSource(inner, NullLogger.Instance, _time, wait: TimeSpan.FromMilliseconds(50),
+            disposeWait: TimeSpan.FromMilliseconds(300));
+        source.Open();
+        Assert.False(source.IsBusy);
+        inner.Gate.Reset();
+
+        source.Update();
+        Assert.True(source.IsBusy);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        source.Dispose(); // the poll thread goes on; the hardware thread closes the source once the read returns
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), $"closing took {watch.ElapsedMilliseconds} ms");
+        Assert.False(inner.Disposed);
+
+        inner.Gate.Set();
+        Assert.True(SpinWait.SpinUntil(() => inner.Disposed, TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public void TheStatus_IsTakenWithTheRead_OnTheHardwareThread()
+    {
+        // Set on the hardware thread: the poll sees it with the read that set it, never half of a change.
+        _inner.Gate.Reset();
+        _source.Update();
+        _inner.Message = "device gone";
+        Assert.Null(_source.StatusMessage);
+
+        _inner.Gate.Set();
+        Assert.True(SpinWait.SpinUntil(() => !_source.IsBusy, TimeSpan.FromSeconds(5)));
+        _source.Update();
+        Assert.Equal("device gone", _source.StatusMessage);
+    }
+
+    [Fact]
     public void EveryCall_RunsOnOneThread_NotThePollThread()
     {
         _source.Update();
@@ -151,7 +208,7 @@ public sealed class HardwareThreadSourceTests : IDisposable
 
         public List<int> Threads { get; } = [];
 
-        public bool Disposed { get; private set; }
+        public volatile bool Disposed;
 
         public volatile bool Reopen;
 
@@ -161,7 +218,9 @@ public sealed class HardwareThreadSourceTests : IDisposable
 
         public SourceStatus Status => SourceStatus.Ok;
 
-        public string? StatusMessage => null;
+        public volatile string? Message;
+
+        public string? StatusMessage => Message;
 
         public SensorCatalog Catalog => _catalog;
 

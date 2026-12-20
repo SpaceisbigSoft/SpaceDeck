@@ -58,10 +58,43 @@ public class FrozenGpuWatchTests
     {
         // Fan, memory and the like don't count either way: only temperature, clock, power and load.
         var watch = new FrozenGpuWatch();
-        var catalog = Catalog(SensorKind.Temperature, SensorKind.Power, SensorKind.Fan);
+        var catalog = Catalog(SensorKind.Temperature, SensorKind.Power, SensorKind.Load, SensorKind.Fan);
 
-        watch.Look(catalog, Values(45, 100, 1000), S(0));
-        Assert.Single(watch.Look(catalog, Values(45, 100, 1234), S(60)));
+        watch.Look(catalog, Values(45, 100, 50, 1000), S(0));
+        Assert.Single(watch.Look(catalog, Values(45, 100, 50, 1234), S(60)));
+    }
+
+    [Fact]
+    public void AnIdleIgpu_IsNeverFlagged()
+    {
+        // An unused UHD 770: 0 W and 0 % load, the same temperature and clock for minutes.
+        var watch = new FrozenGpuWatch();
+        var idle = Values(38, 300, 0, 0);
+
+        watch.Look(TempClockPowerLoad, idle, S(0));
+        Assert.Empty(watch.Look(TempClockPowerLoad, idle, S(600)));
+    }
+
+    [Fact]
+    public void AnIdleAmdCardWithWholeNumbers_IsNeverFlagged()
+    {
+        // Whole-number power and temperature that sit still at idle; load reads 0.
+        var watch = new FrozenGpuWatch();
+        var idle = Values(41, 500, 9, 0);
+
+        watch.Look(TempClockPowerLoad, idle, S(0));
+        Assert.Empty(watch.Look(TempClockPowerLoad, idle, S(600)));
+    }
+
+    [Fact]
+    public void ABusyCardWhoseValuesAllStop_IsFlagged()
+    {
+        var watch = new FrozenGpuWatch();
+        watch.Look(TempClockPowerLoad, Values(70, 2500, 280.3f, 97), S(0));
+        watch.Look(TempClockPowerLoad, Values(71, 2505, 281.1f, 98), S(1));
+
+        Assert.Empty(watch.Look(TempClockPowerLoad, Values(71, 2505, 281.1f, 98), S(60)));
+        Assert.Single(watch.Look(TempClockPowerLoad, Values(71, 2505, 281.1f, 98), S(61)));
     }
 
     [Fact]

@@ -12,15 +12,19 @@ internal static class RestartHistory
     internal const string EndsFile = "unexpected-ends.txt";
 
     /// <summary>Counts the last run if it didn't stop cleanly and marks this one as running.</summary>
-    /// <returns>The unexpected ends within <see cref="RestartLoop.Window"/>, this start's included; empty if the files can't be used.</returns>
-    public static long[] Start(string directory, long nowUnixMs)
+    /// <param name="bootUnixMs">When the PC started: ends before it don't count, so a restart of the PC ends a loop.</param>
+    /// <returns>The unexpected ends within <see cref="RestartLoop.Window"/>, this start's included, when the last run ended
+    /// unexpectedly; empty after a clean stop (a start after one is never a loop, whatever the file holds) and if the files
+    /// can't be used.</returns>
+    public static long[] Start(string directory, long nowUnixMs, long bootUnixMs = long.MinValue)
     {
         var marker = Path.Combine(directory, MarkerFile);
         var ends = Path.Combine(directory, EndsFile);
         try
         {
-            var known = File.Exists(ends) ? RestartLoop.Parse(File.ReadLines(ends)).ToList() : [];
-            if (File.Exists(marker))
+            var known = File.Exists(ends) ? RestartLoop.Parse(File.ReadLines(ends)).Where(t => t >= bootUnixMs).ToList() : [];
+            var endedUnexpectedly = File.Exists(marker);
+            if (endedUnexpectedly)
             {
                 known.Add(nowUnixMs);
             }
@@ -28,7 +32,7 @@ internal static class RestartHistory
             var recent = RestartLoop.Recent(known, nowUnixMs);
             File.WriteAllLines(ends, recent.Select(t => t.ToString(System.Globalization.CultureInfo.InvariantCulture)));
             File.WriteAllText(marker, nowUnixMs.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            return recent;
+            return endedUnexpectedly ? recent : [];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -36,7 +40,8 @@ internal static class RestartHistory
         }
     }
 
-    /// <summary>A clean stop: the next start isn't counted.</summary>
+    /// <summary>A clean stop: the next start isn't counted. Called when the host starts stopping, since Windows may end the
+    /// process at shutdown before it gets further.</summary>
     public static void Stopped(string directory)
     {
         try

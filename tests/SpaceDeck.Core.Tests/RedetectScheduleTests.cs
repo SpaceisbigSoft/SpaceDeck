@@ -80,4 +80,25 @@ public class RedetectScheduleTests
         Assert.Throws<ArgumentException>(() => new RedetectSchedule([S(5), S(5)]));
         Assert.Throws<ArgumentException>(() => new RedetectSchedule([S(-1)]));
     }
+
+    [Fact]
+    public void AfterAResume_ABoardThatNeverHadTheChip_IsLookedAtAtMostHourly()
+    {
+        // A board with no Super I/O LHM supports: the motherboard group mustn't go off and on after every wake.
+        var schedule = new RedetectSchedule();
+        Assert.True(schedule.IsDueAfterResume(S(600), missing: true));
+        Assert.False(schedule.IsDueAfterResume(S(1200), missing: true));
+        Assert.False(schedule.IsDueAfterResume(S(600 + 3599), missing: true));
+        Assert.True(schedule.IsDueAfterResume(S(600 + 3600), missing: true));
+    }
+
+    [Fact]
+    public void AfterAResume_AChipSeenBefore_IsLookedForEveryTime()
+    {
+        var schedule = new RedetectSchedule();
+        Assert.False(schedule.IsDue(S(1), missing: false)); // there at the start
+        Assert.True(schedule.IsDueAfterResume(S(600), missing: true)); // gone after sleep
+        Assert.True(schedule.IsDueAfterResume(S(700), missing: true));
+        Assert.False(schedule.IsDueAfterResume(S(800), missing: false));
+    }
 }

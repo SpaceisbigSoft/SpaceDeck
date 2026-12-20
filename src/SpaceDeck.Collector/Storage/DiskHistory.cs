@@ -68,6 +68,8 @@ public sealed class DiskHistory : IDisposable
     // Hours before this are in the hour files (long.MinValue: nothing yet); found from the files at the first roll-up.
     private long _rolledUpTo = long.MinValue;
     private bool _rolledUpKnown;
+    private bool _backfilling;
+    private string? _notice;
     private long _lastCleanupHour = long.MinValue;
 
     // Current minute's aggregate.
@@ -129,6 +131,14 @@ public sealed class DiskHistory : IDisposable
 
     /// <summary>The last write problem, or null when writing works.</summary>
     public string? LastError { get; private set; }
+
+    /// <summary>A line for the collector's log (the hour backfill's progress), or null; each is returned once. Poll thread.</summary>
+    public string? TakeNotice()
+    {
+        var notice = _notice;
+        _notice = null;
+        return notice;
+    }
 
     private void Guard(Action action)
     {
@@ -276,6 +286,7 @@ public sealed class DiskHistory : IDisposable
         if (dayStart >= currentHourStart)
         {
             _rolledUpTo = currentHourStart;
+            EndBackfill();
             return;
         }
 
@@ -306,6 +317,28 @@ public sealed class DiskHistory : IDisposable
         }
 
         _rolledUpTo = to;
+
+        // More than the hour that just ended: the backfill (said in the log, so slow "disk" steps in it are explained).
+        if (to < currentHourStart)
+        {
+            _backfilling = true;
+            _notice = string.Create(CultureInfo.InvariantCulture,
+                $"Hour history: backfill from the minute files (the first start with hourly history, or after the collector was off), {hours.Count} hours up to {DateTimeOffset.FromUnixTimeMilliseconds(to):yyyy-MM-dd HH:mm} UTC; one day of files a minute, so polls during it can be slow at the disk step.");
+        }
+        else
+        {
+            _backfilling |= from < currentHourStart - HourRollup.HourMs;
+            EndBackfill();
+        }
+    }
+
+    private void EndBackfill()
+    {
+        if (_backfilling)
+        {
+            _backfilling = false;
+            _notice = "Hour history: backfill done.";
+        }
     }
 
     /// <summary>End of the newest hour row in any hour file (long.MinValue when there is none).</summary>

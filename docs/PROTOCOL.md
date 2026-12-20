@@ -54,7 +54,7 @@ Union keys and field keys are wire format: **append only, never renumber.** Bump
 - `raw-yyyyMMdd-HH-<hash>.sdh` — every sample, one file per UTC hour, kept `DiskRawHours` (24).
 - `min-yyyyMMdd-<hash>.sdh` — min/avg/max per minute, one file per UTC day, kept `DiskMinuteDays` (7).
 - `hour-yyyyMM-<hash>.sdh` — min/avg/max per hour, one file per UTC month, kept `DiskHourDays` (366). Built from the minute rows when an hour ends (also, at the first start, from minute files already there); the average is the mean of the minutes' averages. Tier number 2 in the header. Collectors before 0.2.3 don't read or delete these files (they only count their size). Not read by any query yet.
-- Format: `"SDH1"`, Int32 tier, Int32 sensor count, the sensor ids (.NET BinaryWriter strings), then fixed-size little-endian records: Int64 Unix ms + Float32 per sensor (raw) or 3 × Float32 per sensor (minute; NaN = no reading). `<hash>` = FNV-1a of the id list; a catalog change starts a new file.
+- Format: `"SDH1"`, Int32 tier (0 raw, 1 minute, 2 hour), Int32 sensor count, the sensor ids (.NET BinaryWriter strings), then fixed-size little-endian records: Int64 Unix ms + Float32 per sensor (raw) or 3 × Float32 per sensor, min/avg/max (minute, hour); NaN = no reading. `<hash>` = FNV-1a of the id list; a catalog change starts a new file.
 - Size cap `DiskHistoryMaxMB` (1024): oldest raw files are deleted first, then minute files. Hourly files keep a reserve of an eighth of the cap (at most 128 MB) that the other tiers can't take; past their reserve, the oldest hourly files go first. About 90 MB per day of raw data, 4.7 MB per day of minute data and 28 MB per year of hourly data for ~270 sensors at 1 s.
 
 ### Permissions
@@ -194,8 +194,11 @@ and keeps its settings in `%AppData%\SpaceDeck\replay-profiles\<file name>`.
 
 LibreHardwareMonitor (`lhm`) is read on its own thread, one device after another, so one slow device holds up the
 other `lhm` devices but not the poll: the GPU reader, the cooler, history and clients go on every interval. A poll waits
-up to 1 s for the `lhm` read it started; a read still running after 3 s makes the `lhm` values null until it returns,
-and no new one starts before then. The collector's log says which device:
+up to 1 s for an `lhm` read it started itself; while a read an earlier poll started is still running, a poll doesn't
+wait for it and goes on with the last values. A read still running after 3 s makes the `lhm` values null until it
+returns, and no new one starts before then. A restart of the sensors (a group change, "Restart sensors") waits while
+an `lhm` read runs, up to 60 s; closing then waits at most 5 s more and leaves a hung read to finish on its own. The
+collector's log says which device:
 
 - `Slow poll: 6843 ms. lhm.update 6790 [DIMM #1 3388, DIMM #3 3394], gpu.read 41. Wait before it: 1004 of 1000 ms. …` after a poll
   over 2 s (or twice the interval), or when the wait before it ran over by 2 s (the whole PC stood still). Steps under
@@ -215,7 +218,8 @@ can't be written for a minute is reported as a source status `history` (`Error`)
 A run that ends without a clean stop (crash, exit code 1, power cut) is counted at the next start (`collector.running`
 and `unexpected-ends.txt` in the data folder). After 4 in 10 minutes the collector is in a restart loop: it stays up
 instead of ending again, waits 2 minutes before it opens the hardware and between tries, and reports a source status
-`collector` (`Error`) until it has read for 10 minutes without a failure.
+`collector` (`Error`) until it has read for 10 minutes without a failure. A start after a clean stop (the marker is
+removed as soon as stopping starts) or after the PC restarted is never a loop.
 
 ## Recordings (`.sdrec`)
 

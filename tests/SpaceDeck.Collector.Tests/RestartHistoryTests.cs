@@ -38,6 +38,39 @@ public sealed class RestartHistoryTests : IDisposable
     }
 
     [Fact]
+    public void AStartAfterACleanStop_IsNeverALoop_WhateverTheFileHolds()
+    {
+        var now = 1_800_000_000_000L;
+        for (var i = 0; i <= RestartLoop.Limit; i++)
+        {
+            RestartHistory.Start(_dir, now + i * 15_000); // each run crashed
+        }
+
+        RestartHistory.Stopped(_dir); // then one stopped cleanly
+        Assert.Empty(RestartHistory.Start(_dir, now + 90_000));
+        Assert.Equal(RestartLoop.Limit, File.ReadAllLines(Path.Combine(_dir, RestartHistory.EndsFile)).Length); // still known
+
+        // Crashing again right after it: a loop again.
+        Assert.True(RestartLoop.IsLooping(RestartHistory.Start(_dir, now + 100_000)));
+    }
+
+    [Fact]
+    public void EndsBeforeThePcStarted_DontCount()
+    {
+        // Restarting the PC ends a loop, even when the run before the restart was ended with the PC.
+        var now = 1_800_000_000_000L;
+        for (var i = 0; i <= RestartLoop.Limit; i++)
+        {
+            RestartHistory.Start(_dir, now + i * 15_000);
+        }
+
+        var boot = now + 120_000;
+        var afterBoot = RestartHistory.Start(_dir, boot + 30_000, bootUnixMs: boot);
+        Assert.Equal([boot + 30_000], afterBoot);
+        Assert.False(RestartLoop.IsLooping(afterBoot));
+    }
+
+    [Fact]
     public void ADamagedFile_IsNoReasonNotToStart()
     {
         File.WriteAllText(Path.Combine(_dir, RestartHistory.EndsFile), "\0\0garbage\n12x\n");

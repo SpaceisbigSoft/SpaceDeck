@@ -30,6 +30,9 @@ public sealed partial class PollingService : BackgroundService
     /// </summary>
     private static readonly TimeSpan MinReopenInterval = TimeSpan.FromSeconds(5);
 
+    /// <summary>How long a reopen is put off while a source's read still runs; then it goes on (closing waits a bounded time).</summary>
+    internal static readonly TimeSpan ReopenBusyLimit = TimeSpan.FromSeconds(60);
+
     /// <summary>Right after a resume devices can read 0 until they are awake again: nothing is read or recorded this long.</summary>
     internal static readonly TimeSpan SettleAfterResume = TimeSpan.FromSeconds(5);
 
@@ -77,6 +80,8 @@ public sealed partial class PollingService : BackgroundService
 
     private bool _reopenDue;
     private long _lastReopenTimestamp;
+    private readonly TimeSpan _reopenBusyLimit;
+    private long? _reopenPutOffSince;
 
     private IReadOnlyList<ISensorSource> _sources = [];
     private int[] _offsets = [];
@@ -102,10 +107,13 @@ public sealed partial class PollingService : BackgroundService
     /// <param name="restartLoop">Unexpected ends of the collector just before this start when they make a restart loop
     /// (<see cref="RestartLoop.IsLooping"/>), else 0. In a loop the service never ends itself: it waits
     /// <see cref="RestartLoopDelay"/> before opening the hardware and after each failure, and says so in a status entry.</param>
+    /// <param name="reopenBusyLimit">How long a reopen waits for a busy source (tests); null for <see cref="ReopenBusyLimit"/>.</param>
     public PollingService(SensorHub hub, ISensorSourceFactory factory, IOptions<CollectorOptions> options, ILogger<PollingService> logger,
         string? configPath = null, string? persistBlockedReason = null, Func<IEnumerable<SourceStatusEntry>>? extraStatuses = null,
-        Action? fatalExit = null, Func<TimeSpan>? sleepClock = null, TimeSpan? recoverDelay = null, int restartLoop = 0)
+        Action? fatalExit = null, Func<TimeSpan>? sleepClock = null, TimeSpan? recoverDelay = null, int restartLoop = 0,
+        TimeSpan? reopenBusyLimit = null)
     {
+        _reopenBusyLimit = reopenBusyLimit ?? ReopenBusyLimit;
         _fatalExit = fatalExit;
         _sleepClock = sleepClock ?? SleepClock.Asleep;
         _recoverDelay = recoverDelay ?? RecoverDelay;
@@ -384,6 +392,11 @@ public sealed partial class PollingService : BackgroundService
         }
 
         _hub.PublishValues(new ValuesMessage(_catalogVersion, ++_sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), values, min, max), _trace);
+        if (_hub.Disk?.TakeNotice() is { } diskNotice)
+        {
+            LogSourceNotice(_logger, HistoryStatusSource, diskNotice);
+        }
+
         _trace.Begin("status");
         PublishStatus();
     }
@@ -554,6 +567,23 @@ public sealed partial class PollingService : BackgroundService
             return;
         }
 
+        // Closing a source whose read hangs in a driver would wait for it on the poll thread: put the reopen off (it stays
+        // due) until the read returns, for at most the limit.
+        if (_sources.FirstOrDefault(s => s.IsBusy) is { } busy)
+        {
+            if (_reopenPutOffSince is null)
+            {
+                _reopenPutOffSince = Stopwatch.GetTimestamp();
+                LogReopenPutOff(_logger, busy.Name);
+            }
+
+            if (Stopwatch.GetElapsedTime(_reopenPutOffSince.Value) < _reopenBusyLimit)
+            {
+                return;
+            }
+        }
+
+        _reopenPutOffSince = null;
         _reopenDue = false;
         _trace.Begin(StuckPollWatch.OpenStep, CurrentDevice);
         LogReopening(_logger, _settings.StorageEnabled, _settings.NetworkEnabled, _settings.ControllersEnabled);
@@ -578,7 +608,7 @@ public sealed partial class PollingService : BackgroundService
             StartedUnixMs: _startedUnixMs,
             MinMaxResetUnixMs: _minMaxResetUnixMs,
             DiskHistory: _hub.Disk is not null,
-            CanRestartSensors: true));
+            CanRestartSensors: !_settings.IsReplay)); // a replay has no hardware to restart
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Restarting the sensors ({Why}).")]
     private static partial void LogRestartSensors(ILogger logger, string why);
@@ -735,6 +765,9 @@ public sealed partial class PollingService : BackgroundService
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Reopening sources (storage: {Storage}, network: {Network}, controllers: {Controllers}).")]
     private static partial void LogReopening(ILogger logger, bool storage, bool network, bool controllers);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Restarting the sensors waits: source {Source} is still reading.")]
+    private static partial void LogReopenPutOff(ILogger logger, string source);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Source '{Source}' error (further identical errors are not logged).")]
     private static partial void LogSourceError(ILogger logger, Exception ex, string source);
