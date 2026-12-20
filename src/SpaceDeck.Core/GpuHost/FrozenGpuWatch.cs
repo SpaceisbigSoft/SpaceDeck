@@ -7,7 +7,9 @@ namespace SpaceDeck.Core.GpuHost;
 /// values in place, and the reader keeps sending them as if they were new. A GPU counts as frozen when every one of its
 /// temperature, clock, power and load values stayed bit-identical for <see cref="DefaultFrozenAfter"/>. All of them, and at
 /// least one power value among them: a live card's power changes by milliwatts from one read to the next, while an idle
-/// card can hold one temperature, clock and load for minutes. Pure: the caller passes the time.
+/// card can hold one temperature, clock and load for minutes. And only a busy GPU (some load above 0 % and some power above
+/// 0 W): an unused iGPU reads 0 W and 0 % for minutes, and an AMD card's whole-number values can sit still while idle.
+/// Pure: the caller passes the time.
 /// </summary>
 /// <remarks>Not thread-safe: used from the poll thread.</remarks>
 public sealed class FrozenGpuWatch
@@ -27,9 +29,11 @@ public sealed class FrozenGpuWatch
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(_frozenAfter, TimeSpan.Zero, nameof(frozenAfter));
     }
 
-    private sealed class Gpu(int[] sensors)
+    private sealed class Gpu(int[] sensors, SensorKind[] kinds)
     {
         public int[] Sensors { get; } = sensors;
+
+        public SensorKind[] Kinds { get; } = kinds;
 
         public float[]? Last { get; set; }
 
@@ -78,7 +82,7 @@ public sealed class FrozenGpuWatch
                 continue;
             }
 
-            if (now - gpu.Since >= _frozenAfter)
+            if (now - gpu.Since >= _frozenAfter && IsBusy(gpu, values))
             {
                 (frozen ??= []).Add(id);
             }
@@ -94,6 +98,22 @@ public sealed class FrozenGpuWatch
         {
             gpu.Last = null;
         }
+    }
+
+    /// <summary>Some load above 0 and some power above 0: an idle or parked GPU is never "frozen".</summary>
+    private static bool IsBusy(Gpu gpu, float[] values)
+    {
+        bool load = false, power = false;
+        for (var i = 0; i < values.Length; i++)
+        {
+            if (values[i] > 0)
+            {
+                load |= gpu.Kinds[i] == SensorKind.Load;
+                power |= gpu.Kinds[i] == SensorKind.Power;
+            }
+        }
+
+        return load && power;
     }
 
     private void Index(SensorCatalog catalog)
@@ -127,7 +147,7 @@ public sealed class FrozenGpuWatch
         {
             if (withPower.Contains(id))
             {
-                _gpus[id] = new Gpu([.. list]);
+                _gpus[id] = new Gpu([.. list], [.. list.Select(i => catalog.Sensors[i].Kind)]);
             }
         }
     }
