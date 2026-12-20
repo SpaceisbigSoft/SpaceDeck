@@ -316,22 +316,7 @@ public sealed class SensorItem : ObservableObject
             OnPropertyChanged(nameof(IsStale));
         }
 
-        if (value != Value)
-        {
-            Value = value;
-            OnPropertyChanged(nameof(Value));
-            OnPropertyChanged(nameof(DisplayValue));
-            OnPropertyChanged(nameof(DisplayNumber));
-            OnPropertyChanged(nameof(DisplayUnit));
-            if (HasNominal)
-            {
-                OnPropertyChanged(nameof(RailStatus));
-                OnPropertyChanged(nameof(DeviationText));
-                OnPropertyChanged(nameof(Deviation));
-            }
-
-            UpdateLevel();
-        }
+        SetValue(value);
 
         if (min != Min)
         {
@@ -346,7 +331,77 @@ public sealed class SensorItem : ObservableObject
             OnPropertyChanged(nameof(Max));
             OnPropertyChanged(nameof(DisplayMax));
             GrowScale(max);
+            UpdateLevel(); // a fan's first maximum arms its rule, also while the value stays 0
         }
+    }
+
+    private void SetValue(float? value)
+    {
+        if (value == Value)
+        {
+            return;
+        }
+
+        Value = value;
+        OnPropertyChanged(nameof(Value));
+        OnPropertyChanged(nameof(DisplayValue));
+        OnPropertyChanged(nameof(DisplayNumber));
+        OnPropertyChanged(nameof(DisplayUnit));
+        if (HasNominal)
+        {
+            OnPropertyChanged(nameof(RailStatus));
+            OnPropertyChanged(nameof(DeviationText));
+            OnPropertyChanged(nameof(Deviation));
+        }
+
+        UpdateLevel();
+    }
+
+    /// <summary>
+    /// The readings stopped for every sensor (<see cref="SensorStore.IsStale"/>): no value, marked stale at once. Min, max
+    /// and history stay, and the history gets a gap.
+    /// </summary>
+    internal void Blank()
+    {
+        History.AddGap();
+        var wasStale = IsStale;
+        _missedReadings = SensorAdvisories.StaleAfterMissedReadings;
+        if (IsStale != wasStale)
+        {
+            OnPropertyChanged(nameof(IsStale));
+        }
+
+        SetValue(null);
+    }
+
+    /// <summary>
+    /// Continues the same sensor from an earlier catalog (a reconnect, or hardware was added), so nothing blinks or
+    /// starts over. Call on a new item, after <see cref="ApplyOverride"/>.
+    /// </summary>
+    /// <param name="keepValue">False when that catalog is older than the last one: its value is long gone.</param>
+    internal void ContinueFrom(SensorItem earlier, bool keepValue)
+    {
+        if (earlier.Id != Id || earlier.Kind != Kind || earlier.Unit != Unit || !SameCorrection(earlier._correction, _correction))
+        {
+            return;
+        }
+
+        History.CopyFrom(earlier.History);
+        _hadReading = earlier._hadReading;
+        _missedReadings = earlier._missedReadings;
+        _scaleMaximum = Math.Max(_scaleMaximum, earlier._scaleMaximum);
+        Min = earlier.Min;
+        Max = earlier.Max;
+        if (keepValue)
+        {
+            Value = earlier.Value;
+        }
+        else
+        {
+            History.AddGap();
+        }
+
+        UpdateLevel();
     }
 
     /// <summary>Re-renders all text and colors, e.g. after switching °C/°F or the skin.</summary>

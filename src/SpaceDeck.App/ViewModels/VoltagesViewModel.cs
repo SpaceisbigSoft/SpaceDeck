@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows.Data;
 using CommunityToolkit.Mvvm.ComponentModel;
 using SpaceDeck.App.Services;
+using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.ViewModels;
@@ -36,7 +37,7 @@ public sealed partial class VoltagesViewModel : ObservableObject
         };
         store.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(SensorStore.LastUpdate))
+            if (e.PropertyName is nameof(SensorStore.LastUpdate) or nameof(SensorStore.IsStale))
             {
                 UpdateSummary();
             }
@@ -47,24 +48,7 @@ public sealed partial class VoltagesViewModel : ObservableObject
 
     private void UpdateSummary()
     {
-        var rails = _store.Sensors.Where(s => s is { Kind: SensorKind.Voltage, HasNominal: true, IsHidden: false }).ToList();
-        if (rails.Count == 0)
-        {
-            Summary = "No standard rails (+12V, +5V, +3.3V, standby, battery) were recognized on this board.";
-            OverallStatus = RailStatus.Unknown;
-            return;
-        }
-
-        var bad = rails.Where(r => r.RailStatus is RailStatus.Warning or RailStatus.Critical).ToList();
-        if (bad.Count == 0)
-        {
-            Summary = $"All {rails.Count} standard rails are within tolerance.";
-            OverallStatus = RailStatus.Ok;
-            return;
-        }
-
-        OverallStatus = bad.Any(r => r.RailStatus == RailStatus.Critical) ? RailStatus.Critical : RailStatus.Warning;
-        Summary = $"{bad.Count} of {rails.Count} rails out of tolerance: {string.Join(", ", bad.Select(r => $"{r.Name} {r.DisplayValue} ({r.DeviationText})"))}. "
-            + "Board sensors can be off by a few percent; confirm with a multimeter before worrying.";
+        var rails = _store.Sensors.Where(s => s is { Kind: SensorKind.Voltage, HasNominal: true, IsHidden: false });
+        (OverallStatus, Summary) = VoltageRails.Summarize([.. rails.Select(r => (r.RailStatus, $"{r.Name} {r.DisplayValue} ({r.DeviationText})"))]);
     }
 }

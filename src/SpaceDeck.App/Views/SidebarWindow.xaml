@@ -42,5 +42,10 @@
     <!-- No divider lines between the stacked sections; spacing alone separates them. -->
     <Thickness x:Key="Skin.Card.BorderThickness">0</Thickness>
   </Window.Resources>
-  <v:DashboardCanvas x:Name="DashCanvas" IsEditable="False" Stacked="True" RowMenus="False" Margin="10,4,0,0" />
+  <!-- The margin is on the root: the UI-size scale applies inside it (Dock relies on that). -->
+  <DockPanel x:Name="Root" Margin="10,4,0,0">
+    <TextBlock x:Name="NoData" DockPanel.Dock="Top" Text="{Binding StaleText}" Style="{StaticResource Caption}" Margin="0,4,16,0"
+               Visibility="{Binding StaleText, Converter={StaticResource VisibleWhen}}" AutomationProperties.LiveSetting="Polite" />
+    <v:DashboardCanvas x:Name="DashCanvas" IsEditable="False" Stacked="True" RowMenus="False" />
+  </DockPanel>
 </Window>

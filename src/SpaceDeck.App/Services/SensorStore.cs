@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
@@ -25,11 +26,15 @@ public sealed partial class SensorStore : ObservableObject
     private (float Min, float Max)[] _calcRange = [];
     private readonly List<double?> _calcInputs = [];
     private Dictionary<string, SensorItem> _byId = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SensorItem> _seen = new(StringComparer.Ordinal);
+    private readonly ReadingFreshness _freshness = new();
+    private readonly DispatcherTimer _freshnessTimer;
     private int _catalogVersion = -1;
     private ValuesMessage? _pendingValues;
     private int _valuesScheduled;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LiveState))]
     private ConnectionState _connectionState = ConnectionState.Connecting;
 
     [ObservableProperty]
@@ -47,6 +52,25 @@ public sealed partial class SensorStore : ObservableObject
 
     [ObservableProperty]
     private DateTime? _lastUpdate;
+
+    /// <summary>
+    /// The readings stopped (<see cref="ReadingFreshness"/>): every sensor's value is null until the next one arrives.
+    /// Changes after the sensors did, and after <see cref="StaleSince"/> and <see cref="StaleText"/>.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LiveState))]
+    private bool _isStale;
+
+    /// <summary>When the last reading came in, while <see cref="IsStale"/>; null otherwise.</summary>
+    [ObservableProperty]
+    private DateTimeOffset? _staleSince;
+
+    /// <summary>"No data since 9:14 PM" while <see cref="IsStale"/>; null otherwise.</summary>
+    [ObservableProperty]
+    private string? _staleText;
+
+    /// <summary>The connection as the status dot shows it: connected without readings isn't live.</summary>
+    public ConnectionState LiveState => IsStale && ConnectionState == ConnectionState.Connected ? ConnectionState.Connecting : ConnectionState;
 
     [ObservableProperty]
     private int _hardwareCount;
@@ -107,6 +131,9 @@ public sealed partial class SensorStore : ObservableObject
         client.StabilityReceived += stability => Post(() => Stability = stability);
         client.CatalogReceived += catalog => Post(() => ApplyCatalog(catalog));
         client.ValuesReceived += OnValues;
+        _freshnessTimer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(1) };
+        _freshnessTimer.Tick += (_, _) => CheckFreshness();
+        _freshnessTimer.Start();
         Themes.SkinManager.SkinChanged += () =>
         {
             foreach (var item in _ordered.Concat(_calcItems))
@@ -114,7 +141,7 @@ public sealed partial class SensorStore : ObservableObject
                 item.RefreshDisplay();
             }
 
-            OnPropertyChanged(nameof(ConnectionState)); // re-color the connection dot
+            OnPropertyChanged(nameof(LiveState)); // re-color the connection dot
         };
     }
 
@@ -373,6 +400,32 @@ public sealed partial class SensorStore : ObservableObject
         CustomizationApplied?.Invoke(sensorId);
     }
 
+    /// <summary>Once a second: blanks every sensor when the readings stopped (the next frame brings them back).</summary>
+    private void CheckFreshness()
+    {
+        // TickCount64 also counts time asleep, which is how the rule notices a wake.
+        if (_freshness.Check(Environment.TickCount64, DateTimeOffset.Now, ConnectionState == ConnectionState.Connected, PollIntervalMs) && !IsStale)
+        {
+            foreach (var item in _ordered.Concat(_calcItems))
+            {
+                item.Blank();
+            }
+        }
+
+        ShowFreshness();
+    }
+
+    private void ShowFreshness()
+    {
+        StaleSince = _freshness.StaleSince;
+        StaleText = StaleSince is { } since ? $"No data since {SinceText(since.LocalDateTime)}" : null;
+        IsStale = _freshness.IsStale;
+    }
+
+    /// <summary>The time, with the date when it wasn't today.</summary>
+    private static string SinceText(DateTime since) =>
+        since.Date == DateTime.Today ? Appearance.Time(since) : $"{since:d} {Appearance.Time(since)}";
+
     private void Post(Action action) => _dispatcher.InvokeAsync(action);
 
     private void OnValues(ValuesMessage values)
@@ -400,14 +453,24 @@ public sealed partial class SensorStore : ObservableObject
         }
 
         UpdateCalculated(values.TimestampUnixMs);
+        _freshness.DataArrived(Environment.TickCount64, DateTimeOffset.FromUnixTimeMilliseconds(values.TimestampUnixMs));
+        ShowFreshness();
         LastUpdate = DateTimeOffset.FromUnixTimeMilliseconds(values.TimestampUnixMs).LocalDateTime;
         ValuesApplied?.Invoke(values.TimestampUnixMs);
     }
 
     private static float? At(float?[] array, int index) => index < array.Length ? array[index] : null;
 
-    private void ApplyCatalog(SensorCatalog catalog)
+    internal void ApplyCatalog(SensorCatalog catalog)
     {
+        if (catalog.Sensors.Count == 0 && _ordered.Length > 0)
+        {
+            // A collector that just started hasn't opened its sources yet. Keep the sensors (they go blank by themselves
+            // if this lasts) instead of emptying every dashboard for a moment; no frame can match until the real catalog.
+            _catalogVersion = -1;
+            return;
+        }
+
         var hardware = catalog.Hardware.GroupBy(h => h.Id).ToDictionary(g => g.Key, g => g.First());
         string GroupName(string hardwareId)
         {
@@ -432,6 +495,14 @@ public sealed partial class SensorStore : ObservableObject
         foreach (var item in items)
         {
             item.ApplyOverride(_customizations.Get(item.Id));
+
+            // Same sensor as before a reconnect or hardware change: its value, min/max and history go on.
+            if (_seen.TryGetValue(item.Id, out var earlier))
+            {
+                item.ContinueFrom(earlier, keepValue: !IsStale && _byId.TryGetValue(item.Id, out var shown) && ReferenceEquals(shown, earlier));
+            }
+
+            _seen[item.Id] = item;
         }
 
         _customizations.RecordKnown(items);
@@ -446,8 +517,7 @@ public sealed partial class SensorStore : ObservableObject
             Sensors.Add(item);
         }
 
-        _calcItems = []; // Sensors was cleared
-        BuildCalculated();
+        BuildCalculated(); // keeps the items of unchanged definitions, with their history and min/max
         Hardware = catalog.Hardware;
         HardwareCount = catalog.Hardware.Count;
         Screens = [.. catalog.Hardware

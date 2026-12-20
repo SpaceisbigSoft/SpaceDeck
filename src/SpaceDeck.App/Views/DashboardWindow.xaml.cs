@@ -25,7 +25,7 @@ public partial class DashboardWindow : Window
 
     /// <param name="home">The dashboard this window was opened for (its placement is saved under it).</param>
     /// <param name="all">Every dashboard, for ←/→, 1–9 and rotation.</param>
-    public DashboardWindow(DashboardWindowState state, Action save, DashboardDocumentViewModel home, Func<IReadOnlyList<DashboardDocumentViewModel>> all)
+    public DashboardWindow(DashboardWindowState state, Action save, DashboardDocumentViewModel home, Func<IReadOnlyList<DashboardDocumentViewModel>> all, SensorStore store)
     {
         ArgumentNullException.ThrowIfNull(state);
         _state = state;
@@ -34,6 +34,7 @@ public partial class DashboardWindow : Window
         Home = home;
         DataContext = home;
         InitializeComponent();
+        NoData.DataContext = store;
         Appearance.Attach(this);
         GlassEffect.Attach(this);
         Restore();
