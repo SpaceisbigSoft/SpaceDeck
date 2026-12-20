@@ -138,7 +138,7 @@ public sealed class DialogService
             running = [];
         }
 
-        var model = new RuleEditorViewModel(_store, _fans.Configs.Select(c => c.Name), running, existing);
+        using var model = new RuleEditorViewModel(_store, _fans.Configs.Select(c => c.Name), running, existing);
         var window = new RuleEditorWindow(model) { Owner = Owner };
         return window.ShowDialog() == true ? model.Result : null;
     }

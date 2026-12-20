@@ -845,15 +845,41 @@ public class ScreenMediaTests
         Assert.False(grid.Contains([new TileSpec { Col = 0, Row = 10, ColSpan = 2, RowSpan = 2 }]));
     }
 
-    [Fact]
-    public void FillNumberSize_GrowsWithTheTile()
+    [Theory]
+    [InlineData(6, 5)] // CPU, across the top
+    [InlineData(3, 3)] // GPU and coolant side by side
+    [InlineData(6, 3)] // pump, across the bottom
+    [InlineData(6, 11)] // a single reading
+    public void ScreenTileText_OnTheGa2Lcd_LabelsAreReadable(int columns, int rows)
     {
-        var big = ScreenLayoutGrid.FillNumberSize(6, 5);
-        var small = ScreenLayoutGrid.FillNumberSize(3, 3);
-        Assert.InRange(big, 120, 160); // ≈ 117 px on the LCD (the 504 × 516 area drawn at about 0.86)
-        Assert.InRange(small, 50, 70);
-        Assert.Equal(24, ScreenLayoutGrid.FillNumberSize(1, 1));
-        Assert.Equal(200, ScreenLayoutGrid.FillNumberSize(12, 40));
+        var grid = ScreenLayoutGrid.For(480, 480);
+        var scale = Math.Min(480 * 0.92 / grid.WidthPx, 480 * 0.92 / grid.HeightPx); // 4 % kept free at each edge
+
+        var text = ScreenTileText.For(columns, rows, hasTitle: true, showMinMax: false);
+        Assert.InRange(text.Label * scale, 24, 32);
+        Assert.True(text.Number >= text.Label * 1.3);
+        Assert.InRange(text.Number * scale, 32, 180);
+    }
+
+    [Fact]
+    public void ScreenTileText_FitsItsTile()
+    {
+        for (var columns = 2; columns <= 12; columns++)
+        {
+            for (var rows = 3; rows <= 12; rows++)
+            {
+                foreach (var (title, minMax) in new[] { (true, false), (false, false), (true, true) })
+                {
+                    var t = ScreenTileText.For(columns, rows, title, minMax);
+                    var used = 28 + 8 // the widest padding and bar of the skins
+                        + (title ? (t.Label * ScreenTileText.TextLine) + ScreenTileText.TitleGap : 0)
+                        + t.NumberHeight + ScreenTileText.BarGap
+                        + (minMax ? (t.MinMax * ScreenTileText.TextLine) + ScreenTileText.MinMaxGap : 0);
+                    var height = (rows * GridLayout.RowPitchPx) - GridLayout.GapPx;
+                    Assert.True(used <= height + 2, $"{columns} x {rows}, title {title}, min/max {minMax}: {used} of {height}");
+                }
+            }
+        }
     }
 
     [Theory]

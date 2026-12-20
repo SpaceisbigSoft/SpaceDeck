@@ -17,7 +17,7 @@ public static class BarPeakScale
     /// <summary>The reading shown as 100 % for this sensor; null when nothing is known yet.</summary>
     public static float? MaxFor(SensorItem sensor) => Seen.MaxFor(sensor);
 
-    /// <summary>Remembers a new highest reading for the sensor (saved now and then).</summary>
+    /// <summary>Learns from a reading, changed or not (saved now and then; <see cref="BarLearning"/>).</summary>
     public static void Observe(SensorItem sensor) => Seen.Observe(sensor);
 
     /// <summary>Forgets the learned highest of these sensors.</summary>

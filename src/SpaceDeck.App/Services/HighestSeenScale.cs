@@ -19,6 +19,9 @@ public sealed class HighestSeenScale
     private static DateTime _savedUtc = DateTime.MinValue;
     private static bool _dirty;
 
+    /// <summary>A sensor's 100 % was learned or corrected (its id), so bars redraw also while the reading itself stays the same.</summary>
+    internal static event Action<string>? Learned;
+
     private readonly Func<AppSettings, Dictionary<string, float>> _map;
     private readonly Func<SensorKind, float> _limit;
     private readonly SustainedLevel _held = new();
@@ -67,6 +70,7 @@ public sealed class HighestSeenScale
             return;
         }
 
+        var raised = false;
         lock (Gate)
         {
             var limit = _limit(sensor.Kind);
@@ -74,9 +78,15 @@ public sealed class HighestSeenScale
                 && HighestSeen.Raise(_map(settings), sensor.Id, held, limit))
             {
                 _dirty = true;
+                raised = true;
             }
 
             SaveIfDue(settings);
+        }
+
+        if (raised)
+        {
+            Learned?.Invoke(sensor.Id);
         }
     }
 
@@ -105,15 +115,22 @@ public sealed class HighestSeenScale
     /// <summary>Stores a value in a settings map of the scales (e.g. a fan's speed at full duty) and saves now and then.</summary>
     internal static void Store(AppSettings settings, Dictionary<string, float> map, string id, float value)
     {
+        var changed = false;
         lock (Gate)
         {
             if (!map.TryGetValue(id, out var known) || known != value)
             {
                 map[id] = value;
                 _dirty = true;
+                changed = true;
             }
 
             SaveIfDue(settings);
+        }
+
+        if (changed)
+        {
+            Learned?.Invoke(id);
         }
     }
 

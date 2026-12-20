@@ -180,6 +180,7 @@ public partial class App : Application
         FanScale.Initialize(settings, _services.GetRequiredService<FanProfileService>(), id => sensorStore.SensorsById.GetValueOrDefault(id));
         PowerScale.Initialize(settings);
         BarPeakScale.Initialize(settings);
+        BarLearning.Attach(sensorStore);
         _services.GetRequiredService<AlertService>();
         _services.GetRequiredService<TrayReadout>();
         // Applies restored collector settings once connected, or says why the collector refused them.

@@ -17,7 +17,7 @@ public static class PowerScale
     /// <summary>The watts shown as 100 % for this sensor; null when nothing is known yet.</summary>
     public static float? MaxFor(SensorItem power) => Seen.MaxFor(power);
 
-    /// <summary>Remembers a new highest reading for the sensor (saved now and then).</summary>
+    /// <summary>Learns from a reading, changed or not (saved now and then; <see cref="BarLearning"/>).</summary>
     public static void Observe(SensorItem power) => Seen.Observe(power);
 
     /// <summary>Forgets the learned highest of these sensors.</summary>
