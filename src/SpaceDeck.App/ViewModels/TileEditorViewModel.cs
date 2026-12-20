@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Services.Media;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
@@ -640,13 +641,12 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
         if (NeedsSensors)
         {
-            // Keep ids of sensors that aren't present right now (e.g. editing while a device is unplugged).
-            var missing = _existing?.Sensors.Where(id => !_rows.ContainsKey(id)) ?? [];
-            spec.Sensors = [.. Chosen.Select(s => s.Id).Concat(missing)];
-            if (!IsMultiSensor && spec.Sensors.Count > 1)
-            {
-                spec.Sensors = [spec.Sensors[0]];
-            }
+            // Sensors that aren't present right now (editing while a device is unplugged) keep their place: a text tile
+            // numbers them, {1}, {2}… A single-sensor tile shows the chosen one, else the one it had.
+            var saved = _existing?.Sensors ?? [];
+            spec.Sensors = IsMultiSensor
+                ? KeptOrder.MergeKept(saved, [.. Chosen.Select(s => s.Id)], _rows.ContainsKey)
+                : [.. Chosen.Select(s => s.Id).Concat(saved.Where(id => !_rows.ContainsKey(id))).Take(1)];
         }
 
         if (HasSection)
