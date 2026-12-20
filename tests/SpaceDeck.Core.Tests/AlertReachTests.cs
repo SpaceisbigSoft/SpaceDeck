@@ -15,6 +15,18 @@ public class AlertReachTests
         return guard.Counts("rail", SensorKind.Voltage, volts, at);
     }
 
+    [Theory]
+    [InlineData(SensorKind.Temperature, true)]
+    [InlineData(SensorKind.TemperatureDifference, true)]
+    [InlineData(SensorKind.Fan, true)]
+    [InlineData(SensorKind.Flow, true)]
+    [InlineData(SensorKind.Voltage, false)]
+    [InlineData(SensorKind.Level, false)]
+    [InlineData(SensorKind.Load, false)]
+    [InlineData(SensorKind.Other, false)]
+    public void OnlyHeatFanAndPumpAlerts_DriveTheFanProfile(SensorKind kind, bool drives) =>
+        Assert.Equal(drives, CoolingAlerts.DrivesFans(kind));
+
     [Fact]
     public void Guard_ThirteenSecondsOfZeroVoltsAfterAWake_RaiseNothing()
     {
@@ -164,6 +176,45 @@ public class AlertReachTests
         Assert.Equal(new[] { "1:night", "15:stopped", "30:stopped", "45:stopped", "60:stopped" }, Told(reminders, 1, 70, 15));
         Assert.Equal(ReminderPace.Slowing, AlertReminders.PaceFor(SensorKind.Temperature));
         Assert.Equal(ReminderPace.Slowing, AlertReminders.PaceFor(SensorKind.Fan));
+    }
+
+    [Fact]
+    public void Reminders_LaptopBatteryIsToldOnce() =>
+        Assert.Equal(ReminderPace.Once, AlertReminders.PaceFor(SensorKind.Level, HardwareKind.Battery));
+
+    [Fact]
+    public void Reminders_AMissedPhoneMessage_IsSentAgainLater_UntilItGoesOut()
+    {
+        var reminders = new AlertReminders();
+        reminders.Raised("cmos", Noon, notified: true, ReminderPace.Once);
+        reminders.PhoneMissed("cmos", Noon.AddMinutes(2), wasRepeat: false);
+
+        Assert.Empty(reminders.PhoneDue(Noon.AddMinutes(16), _ => true));
+        Assert.Equal(new[] { ("cmos", false) }, reminders.PhoneDue(Noon.AddMinutes(17), _ => true));
+        Assert.Empty(reminders.PhoneDue(Noon.AddHours(3), _ => true)); // went out this time
+
+        // Missed again: again later. Not while the reading isn't critical, nor once silenced or cleared.
+        reminders.PhoneMissed("cmos", Noon.AddHours(3), wasRepeat: false);
+        Assert.Empty(reminders.PhoneDue(Noon.AddHours(4), _ => false));
+        reminders.Silence("cmos");
+        Assert.Empty(reminders.PhoneDue(Noon.AddHours(4), _ => true));
+        reminders.Cleared("cmos");
+        reminders.PhoneMissed("cmos", Noon.AddHours(4), wasRepeat: false);
+        Assert.Empty(reminders.PhoneDue(Noon.AddHours(5), _ => true));
+        Assert.Empty(reminders.Due(Noon.AddHours(5), TimeSpan.FromMinutes(15), _ => true));
+    }
+
+    [Fact]
+    public void Reminders_AMissedPhoneMessage_RidesWithTheNextReminder()
+    {
+        var reminders = new AlertReminders();
+        reminders.Raised("cpu", Noon, notified: true);
+        reminders.PhoneMissed("cpu", Noon.AddMinutes(1), wasRepeat: false);
+        Assert.Equal(new[] { "cpu" }, reminders.Due(Noon.AddMinutes(15), TimeSpan.FromMinutes(15), _ => true));
+        Assert.Empty(reminders.PhoneDue(Noon.AddMinutes(16), _ => true));
+
+        reminders.PhoneMissed("cpu", Noon.AddMinutes(17), wasRepeat: true);
+        Assert.Equal(new[] { ("cpu", true) }, reminders.PhoneDue(Noon.AddMinutes(32), _ => true));
     }
 
     [Fact]

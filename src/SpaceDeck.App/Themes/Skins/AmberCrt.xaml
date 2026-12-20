@@ -32,7 +32,7 @@
   <SolidColorBrush x:Key="Skin.Critical" Color="#FF3B1F" />
   <SolidColorBrush x:Key="Skin.Unknown" Color="#7A5600" />
   <SolidColorBrush x:Key="Skin.Connected" Color="#FFD966" />
-  <SolidColorBrush x:Key="Skin.Connecting" Color="#7A5600" />
+  <SolidColorBrush x:Key="Skin.Connecting" Color="#7B5702" />
   <SolidColorBrush x:Key="Skin.Disconnected" Color="#FF3B1F" />
 
   <SolidColorBrush x:Key="Skin.Series.0" Color="#FFB000" />

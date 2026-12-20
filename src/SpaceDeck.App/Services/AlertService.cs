@@ -40,13 +40,17 @@ public sealed class AlertService : IDisposable
     /// <summary>The stand-in sensor of the "Monitoring stopped" alert (no real sensor can have this id).</summary>
     private const string MonitoringId = "app:monitoring";
 
+    /// <summary>Under every reminder: how to stop them without turning repeats off for everything.</summary>
+    private const string StopRemindersText = "To stop these reminders, click \"Silence until it clears\" on the Alerts page.";
+
     private readonly SensorStore _store;
     private readonly AppSettings _settings;
     private readonly TrayService _tray;
     private readonly NtfyService _ntfy;
     private readonly Dictionary<string, AlertTracker> _trackers = new(StringComparer.Ordinal);
     private readonly List<(SensorItem Sensor, AlertRule Rule, AlertTracker Tracker)> _watched = [];
-    private readonly List<(string Title, string Text, bool Critical)> _pending = [];
+    /// <summary>Id: the alert's sensor, for critical ones (a missed phone message is sent again). Repeat: a reminder.</summary>
+    private readonly List<(string Title, string Text, bool Critical, string? Id, bool Repeat)> _pending = [];
     private readonly ReadingGuard _guard = new();
     private readonly FanMemory _fanMemory;
     private readonly AlertReminders _reminders = new();
@@ -107,10 +111,11 @@ public sealed class AlertService : IDisposable
     public event Action<AlertLevel>? AlertRaised;
 
     /// <summary>
-    /// The worst level any sensor is at right now (drives fan profiles; "Monitoring stopped" is no reading, so it
-    /// doesn't count).
+    /// The worst level of the alerts that more cooling can help (drives fan profiles: <see cref="CoolingAlerts"/>;
+    /// "Monitoring stopped" is no reading, so it doesn't count).
     /// </summary>
-    public AlertLevel HighestLevel => Active.Where(a => a.Sensor.Id != MonitoringId).Select(a => a.Level).DefaultIfEmpty(AlertLevel.Normal).Max();
+    public AlertLevel HighestLevel => Active.Where(a => a.Sensor.Id != MonitoringId && CoolingAlerts.DrivesFans(a.Sensor.Kind))
+        .Select(a => a.Level).DefaultIfEmpty(AlertLevel.Normal).Max();
 
     public static string LogFilePath => Path.Combine(AppSettings.Directory, "alerts.log");
 
@@ -143,7 +148,7 @@ public sealed class AlertService : IDisposable
     }
 
     public void SendTestNotification() =>
-        _tray.Notify("SpaceDeck", "Notifications are working. Alerts will appear like this.", critical: false);
+        _tray.Notify("SpaceDeck", "Notifications are working. Alerts will appear like this.", critical: false, page: "alerts");
 
     public void ClearLog() => Log.Clear();
 
@@ -312,7 +317,18 @@ public sealed class AlertService : IDisposable
                 if (Active.FirstOrDefault(a => a.Sensor.Id == id) is { } alert)
                 {
                     var text = id == MonitoringId ? StoppedText() : Format(alert.Sensor, alert.Sensor.Value ?? double.NaN);
-                    Queue($"Still critical: {alert.Sensor.Name}", $"{text}, since {Appearance.Time(alert.Since)}\n{alert.Sensor.GroupName}", critical: true);
+                    Queue($"Still critical: {alert.Sensor.Name}", $"{text}, since {Appearance.Time(alert.Since)}\n{alert.Sensor.GroupName}", critical: true, id, repeat: true);
+                }
+            }
+
+            // A phone message that didn't go out, sent to the phone alone (the PC showed it).
+            foreach (var (id, repeat) in _reminders.PhoneDue(DateTimeOffset.UtcNow, IsStillCritical))
+            {
+                if (Active.FirstOrDefault(a => a.Sensor.Id == id) is { } alert)
+                {
+                    var text = id == MonitoringId ? StoppedText() : Format(alert.Sensor, alert.Sensor.Value ?? double.NaN);
+                    var body = $"{text}, since {Appearance.Time(alert.Since)}\n{alert.Sensor.GroupName}{(repeat ? "\n" + StopRemindersText : "")}";
+                    _ = PublishToPhoneAsync($"{(repeat ? "Still critical" : "Critical")}: {alert.Sensor.Name}", body, critical: true, repeat, [id]);
                 }
             }
         }
@@ -359,14 +375,37 @@ public sealed class AlertService : IDisposable
         var (title, text) = _pending.Count == 1
             ? (_pending[0].Title, _pending[0].Text)
             : ($"{_pending.Count} sensor alerts", string.Join(Environment.NewLine, _pending.Select(p => $"{p.Title} — {p.Text.Split('\n')[0]}")));
-        if (_settings.AlertsEnabled)
+        if (_pending.Any(p => p.Repeat))
         {
-            _tray.Notify(title, text, critical);
+            text += "\n" + StopRemindersText;
         }
 
-        _ = _ntfy.PublishAsync(title, text, critical); // phone (if turned on); never throws, the Alerts page shows how it went
+        if (_settings.AlertsEnabled)
+        {
+            _tray.Notify(title, text, critical, page: "alerts");
+        }
+
+        // Only reminders: the phone needn't break through Do Not Disturb again for what it already said.
+        var repeat = !_pending.Any(p => p.Critical && !p.Repeat);
+        var ids = _pending.Where(p => p.Critical && p.Id is not null).Select(p => p.Id!).ToList();
+        _ = PublishToPhoneAsync(title, text, critical, repeat, ids);
 
         _pending.Clear();
+    }
+
+    /// <summary>
+    /// Sends to the phone (if turned on); never throws, the Alerts page shows how it went. When it didn't go out even
+    /// after its retries, the critical alerts in it are sent again later.
+    /// </summary>
+    private async Task PublishToPhoneAsync(string title, string text, bool critical, bool repeat, IReadOnlyList<string> ids)
+    {
+        if (await _ntfy.PublishAsync(title, text, critical, repeat: repeat) is not null)
+        {
+            foreach (var id in ids)
+            {
+                _reminders.PhoneMissed(id, DateTimeOffset.UtcNow, repeat);
+            }
+        }
     }
 
     private void Handle(AlertTransition transition, SensorItem sensor, AlertRule? rule, bool notify)
@@ -406,7 +445,7 @@ public sealed class AlertService : IDisposable
         {
             case AlertLevel.Critical:
                 // No readings at all hides every other problem: that one doesn't slow down.
-                var pace = sensor.Id == MonitoringId ? ReminderPace.Steady : AlertReminders.PaceFor(sensor.Kind);
+                var pace = sensor.Id == MonitoringId ? ReminderPace.Steady : AlertReminders.PaceFor(sensor.Kind, sensor.HardwareKind);
                 _reminders.Raised(sensor.Id, DateTimeOffset.UtcNow, notified: !_settings.IsQuietNow(critical: true), pace);
                 break;
             case AlertLevel.Warning:
@@ -430,7 +469,7 @@ public sealed class AlertService : IDisposable
 
         if (entry.IsRaise && (to == AlertLevel.Critical || _settings.AlertNotifyWarnings))
         {
-            Queue($"{to}: {sensor.Name}", $"{message}\n{sensor.GroupName}{(hint is null ? "" : "\n" + hint)}", to == AlertLevel.Critical);
+            Queue($"{to}: {sensor.Name}", $"{message}\n{sensor.GroupName}{(hint is null ? "" : "\n" + hint)}", to == AlertLevel.Critical, sensor.Id);
         }
         else if (to == AlertLevel.Normal && _settings.AlertNotifyCleared)
         {
@@ -439,11 +478,11 @@ public sealed class AlertService : IDisposable
     }
 
     /// <summary>Queues a notification for the PC and the phone, if either is on.</summary>
-    private void Queue(string title, string text, bool critical)
+    private void Queue(string title, string text, bool critical, string? id = null, bool repeat = false)
     {
         if (_settings.AlertsEnabled || _ntfy.IsEnabled)
         {
-            _pending.Add((title, text, critical));
+            _pending.Add((title, text, critical, critical ? id : null, repeat));
         }
     }
 

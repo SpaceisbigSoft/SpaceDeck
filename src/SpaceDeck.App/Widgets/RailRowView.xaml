@@ -29,8 +29,20 @@
     <c:ToleranceBar Grid.Column="3" Height="12" Margin="16,0,0,0" VerticalAlignment="Center"
                     Deviation="{Binding Sensor.Deviation, ElementName=Root, Converter={StaticResource ToDouble}}"
                     Track="{DynamicResource Skin.Track}" Band="{DynamicResource Skin.BandOk}"
-                    Marker="{DynamicResource Skin.Fill}" OutOfTolerance="{DynamicResource Skin.Warning}"
+                    Marker="{DynamicResource Skin.Fill}"
                     Visibility="{Binding Sensor.HasTolerance, ElementName=Root, Converter={StaticResource VisibleWhen}}"
-                    ToolTip="Band = ATX ±5 % tolerance; tick = nominal; mark = current reading" />
+                    ToolTip="Band = ATX ±5 % tolerance; tick = nominal; mark = current reading">
+      <!-- Red with the number beside it, once the rail is critical. -->
+      <c:ToleranceBar.Style>
+        <Style TargetType="c:ToleranceBar">
+          <Setter Property="OutOfTolerance" Value="{DynamicResource Skin.Warning}" />
+          <Style.Triggers>
+            <DataTrigger Binding="{Binding Sensor.Level, ElementName=Root}" Value="Critical">
+              <Setter Property="OutOfTolerance" Value="{DynamicResource Skin.Critical}" />
+            </DataTrigger>
+          </Style.Triggers>
+        </Style>
+      </c:ToleranceBar.Style>
+    </c:ToleranceBar>
   </Grid>
 </UserControl>

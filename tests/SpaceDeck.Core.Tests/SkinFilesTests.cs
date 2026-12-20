@@ -61,6 +61,46 @@ public partial class SkinFilesTests
         }
     }
 
+    [Theory]
+    [MemberData(nameof(Skins))]
+    public void TextColoursHaveFourAndAHalfToOneContrast(string skin)
+    {
+        var colours = Colours(Read(skin));
+        var background = colours["Skin.Background"];
+        var card = colours.TryGetValue("Skin.Card.Background", out var cardColour) ? Over(cardColour, background) : background; // "Transparent"
+        var hover = Over(colours["Skin.Hover"], background);
+        var failures = new List<string>();
+
+        // WCAG 1.4.3: hints, links, values in warning or critical colour, coloured tile numbers.
+        Check(["Skin.Text", "Skin.TextMuted", "Skin.TextFaint", "Skin.Accent", "Skin.Warning", "Skin.Critical"], 4.5, ("page", background), ("card", card));
+        Check(["Skin.Text", "Skin.TextMuted", "Skin.Warning", "Skin.Critical"], 4.5, ("hovered row", hover));
+        Check([.. Enumerable.Range(0, 6).Select(i => $"Skin.Series.{i}")], 4.5, ("card", card));
+        Check(["Skin.OnAccent"], 4.5, ("accent", Over(colours["Skin.Accent"], background)));
+
+        // WCAG 1.4.11: the connection dot.
+        Check(["Skin.Connected", "Skin.Connecting", "Skin.Disconnected"], 3, ("navigation", Over(colours["Skin.Surface"], background)));
+
+        Assert.Empty(failures);
+
+        void Check(string[] keys, double need, params (string Name, (byte A, byte R, byte G, byte B) Colour)[] grounds)
+        {
+            foreach (var key in keys)
+            {
+                foreach (var (name, ground) in grounds)
+                {
+                    if (ContrastOn(colours[key], ground) is var ratio && ratio < need)
+                    {
+                        failures.Add($"{skin}: {key} on {name} is {ratio:0.00}:1, needs {need}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>A (possibly translucent) colour drawn over an opaque one, as an opaque colour.</summary>
+    private static (byte A, byte R, byte G, byte B) Over((byte A, byte R, byte G, byte B) colour, (byte A, byte R, byte G, byte B) background) =>
+        (255, Blend(colour.R, background.R, colour.A), Blend(colour.G, background.G, colour.A), Blend(colour.B, background.B, colour.A));
+
     private static string SkinDirectory()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

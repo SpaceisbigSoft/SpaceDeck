@@ -132,7 +132,7 @@
         <StackPanel>
           <TextBlock Text="When a sensor alert is active" Style="{StaticResource SectionTitle}" />
           <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" TextTrimming="None"
-                     Text="Alerts come from the limits on the Alerts page. An alert's profile wins over rules and pauses, and switches immediately. Sounds respect quiet hours." />
+                     Text="Alerts come from the limits on the Alerts page. Only temperature, fan and pump alerts switch the profile. An alert's profile wins over rules and pauses, and switches immediately. Sounds respect quiet hours." />
           <Grid Margin="0,14,0,0">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="110" />

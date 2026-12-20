@@ -39,7 +39,7 @@
   <SolidColorBrush x:Key="Skin.Series.1" Color="#FB923C" />
   <SolidColorBrush x:Key="Skin.Series.2" Color="#A8A29E" />
   <SolidColorBrush x:Key="Skin.Series.3" Color="#60A5FA" />
-  <SolidColorBrush x:Key="Skin.Series.4" Color="#6B655F" />
+  <SolidColorBrush x:Key="Skin.Series.4" Color="#847E78" />
   <SolidColorBrush x:Key="Skin.Series.5" Color="#FDBA74" />
 
   <!-- ── Type ────────────────────────────────────────────────────── -->

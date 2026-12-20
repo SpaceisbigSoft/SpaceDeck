@@ -60,9 +60,10 @@ public sealed class NtfyService : ObservableObject, IDisposable
 
     /// <summary>
     /// Sends if enabled, trying again when that can help; never throws. The outcome is in <see cref="StatusText"/> and
-    /// returned (null = sent or off). <paramref name="force"/>: the Settings test button, sent once. Call on the UI thread.
+    /// returned (null = sent or off). <paramref name="force"/>: the Settings test button, sent once. <paramref name="repeat"/>:
+    /// a reminder of what the phone already showed, so priority high, not urgent. Call on the UI thread.
     /// </summary>
-    public async Task<string?> PublishAsync(string title, string message, bool critical, bool force = false)
+    public async Task<string?> PublishAsync(string title, string message, bool critical, bool force = false, bool repeat = false)
     {
         if (!force && !Settings.Enabled)
         {
@@ -71,7 +72,7 @@ public sealed class NtfyService : ObservableObject, IDisposable
 
         for (var attempt = 0; ; attempt++)
         {
-            var (error, retry) = await SendAsync(title, message, critical);
+            var (error, retry) = await SendAsync(title, message, critical, repeat);
             if (_closing.IsCancellationRequested)
             {
                 return error;
@@ -117,7 +118,7 @@ public sealed class NtfyService : ObservableObject, IDisposable
         _closing.Dispose(); // a send still under way only asks whether it was cancelled
     }
 
-    private async Task<(string? Error, bool Retry)> SendAsync(string title, string message, bool critical)
+    private async Task<(string? Error, bool Retry)> SendAsync(string title, string message, bool critical, bool repeat)
     {
         if (string.IsNullOrWhiteSpace(Settings.Topic) || !Uri.TryCreate(TopicUrl, UriKind.Absolute, out var url)
             || (url.Scheme != Uri.UriSchemeHttps && url.Scheme != Uri.UriSchemeHttp))
@@ -133,7 +134,7 @@ public sealed class NtfyService : ObservableObject, IDisposable
 
         // Header values must be ASCII-safe: ntfy reads RFC 2047 encoded titles.
         request.Headers.TryAddWithoutValidation("Title", $"=?UTF-8?B?{Convert.ToBase64String(Encoding.UTF8.GetBytes(title))}?=");
-        request.Headers.TryAddWithoutValidation("Priority", critical ? "urgent" : "high");
+        request.Headers.TryAddWithoutValidation("Priority", critical && !repeat ? "urgent" : "high");
         request.Headers.TryAddWithoutValidation("Tags", critical ? "rotating_light" : "warning");
         if (!string.IsNullOrWhiteSpace(Settings.AccessToken))
         {

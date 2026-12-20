@@ -87,7 +87,7 @@
         <StackPanel>
           <TextBlock Text="Sidebar" Style="{StaticResource SectionTitle}" />
           <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" TextTrimming="None"
-                     Text="A dashboard docked to the left or right edge of a monitor, full height. Reserving screen space works like a second taskbar: other windows and maximized apps stop at its edge. Right-click the sidebar for the same options." />
+                     Text="A dashboard docked to the left or right edge of a monitor, full height. Reserving screen space works like a second taskbar: other windows and maximized apps stop at its edge. Right-click the sidebar for these options and its opacity." />
           <CheckBox Content="Show the sidebar" IsChecked="{Binding Enabled}" Margin="0,12,0,0" />
           <StackPanel Margin="0,4,0,0" IsEnabled="{Binding Enabled}">
             <DockPanel Margin="0,8,0,0">

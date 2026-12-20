@@ -116,7 +116,7 @@
                       IsEnabled="{Binding FanControlAvailable}" DropDownOpened="FanProfiles_DropDownOpened"
                       Foreground="{DynamicResource Skin.Text}" FontWeight="{DynamicResource Skin.Weight.Strong}"
                       AutomationProperties.Name="Fan profile"
-                      ToolTip="Switches FanControl to this saved configuration. FanControl stays in control of the fans. (FanControl doesn't report its active config, so this shows the last one SpaceDeck switched to.)" />
+                      ToolTip="Switches FanControl to this saved configuration. FanControl stays in control of the fans." />
             <!-- Hint until a profile has been chosen from SpaceDeck. -->
             <TextBlock Text="Choose…" Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                        Style="{StaticResource Caption}" FontSize="{DynamicResource Skin.Size.Body}"

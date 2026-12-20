@@ -23,7 +23,7 @@
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
           <TextBlock Text="{Binding ExportStatus}" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,10,0"
                      MaxWidth="320" Visibility="{Binding ExportStatus, Converter={StaticResource VisibleWhen}}" />
-          <Button Command="{Binding ExportCsvCommand}" ToolTip="Every stored sample of the charted sensors in this range, as a CSV file">
+          <Button Command="{Binding ExportCsvCommand}" ToolTip="The charted sensors in this range, as a CSV file: every stored sample, and one-minute averages where only those are kept (older readings)">
             <Button.Style>
               <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                 <Setter Property="Content" Value="Export CSV…" />

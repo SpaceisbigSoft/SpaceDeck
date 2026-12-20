@@ -15,7 +15,7 @@
   <SolidColorBrush x:Key="Skin.RuleStrong" Color="#88C0D0" />
   <SolidColorBrush x:Key="Skin.Text" Color="#ECEFF4" />
   <SolidColorBrush x:Key="Skin.TextMuted" Color="#C5CDDB" />
-  <SolidColorBrush x:Key="Skin.TextFaint" Color="#9AA5B9" />
+  <SolidColorBrush x:Key="Skin.TextFaint" Color="#A4AFC3" />
   <SolidColorBrush x:Key="Skin.Accent" Color="#88C0D0" />
   <SolidColorBrush x:Key="Skin.OnAccent" Color="#2E3440" />
 
@@ -29,18 +29,18 @@
   <!-- Status -->
   <SolidColorBrush x:Key="Skin.Ok" Color="#A3BE8C" />
   <SolidColorBrush x:Key="Skin.Warning" Color="#EBCB8B" />
-  <SolidColorBrush x:Key="Skin.Critical" Color="#BF616A" />
+  <SolidColorBrush x:Key="Skin.Critical" Color="#FDA4AA" />
   <SolidColorBrush x:Key="Skin.Unknown" Color="#7B88A1" />
   <SolidColorBrush x:Key="Skin.Connected" Color="#A3BE8C" />
   <SolidColorBrush x:Key="Skin.Connecting" Color="#7B88A1" />
-  <SolidColorBrush x:Key="Skin.Disconnected" Color="#BF616A" />
+  <SolidColorBrush x:Key="Skin.Disconnected" Color="#C4656E" />
 
   <SolidColorBrush x:Key="Skin.Series.0" Color="#88C0D0" />
-  <SolidColorBrush x:Key="Skin.Series.1" Color="#D08770" />
+  <SolidColorBrush x:Key="Skin.Series.1" Color="#E79C84" />
   <SolidColorBrush x:Key="Skin.Series.2" Color="#A3BE8C" />
   <SolidColorBrush x:Key="Skin.Series.3" Color="#EBCB8B" />
-  <SolidColorBrush x:Key="Skin.Series.4" Color="#B48EAD" />
-  <SolidColorBrush x:Key="Skin.Series.5" Color="#81A1C1" />
+  <SolidColorBrush x:Key="Skin.Series.4" Color="#CAA3C3" />
+  <SolidColorBrush x:Key="Skin.Series.5" Color="#91B2D2" />
 
   <!-- ── Type ────────────────────────────────────────────────────── -->
   <!-- Windows fonts only (no bundling): Segoe UI includes a Light weight; Cascadia Mono ships with Windows Terminal. -->
