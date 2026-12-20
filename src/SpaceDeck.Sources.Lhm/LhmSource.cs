@@ -37,6 +37,13 @@ public sealed class LhmSource : ISensorSource
     private long _openedAt;
     private string? _notice;
 
+    /// <summary>The PC resumed: look for a missing Super I/O chip once more at the next update.</summary>
+    private bool _lookAfterResume;
+
+    /// <summary>Turning the motherboard group back on failed (<see cref="RedetectMotherboard"/>); retried, shown until it works.</summary>
+    private string? _motherboardProblem;
+    private long _motherboardFailedAt;
+
     // PawnIO installed after this source opened: LHM uses the driver only from hardware opened after it is there, so it
     // is looked for again while missing, and once it is there the collector reopens the sources (WantsReopen).
     private long _pawnIoCheckedAt;
@@ -69,6 +76,9 @@ public sealed class LhmSource : ISensorSource
 
     /// <summary>While PawnIO is missing it is looked for again this often (a quick query of the driver services).</summary>
     internal static readonly TimeSpan PawnIoRecheck = TimeSpan.FromSeconds(30);
+
+    /// <summary>Turning the motherboard group back on after it failed is retried this often.</summary>
+    internal static readonly TimeSpan MotherboardRetry = TimeSpan.FromSeconds(10);
 
     public bool WantsReopen { get; private set; }
 
@@ -167,14 +177,23 @@ public sealed class LhmSource : ISensorSource
         CheckPawnIoAgain();
         try
         {
-            if (_options.Motherboard
-                && _superIoSchedule.IsDue(Stopwatch.GetElapsedTime(_openedAt), IsSuperIoMissing(_computer)))
+            if (_motherboardProblem is not null)
             {
-                RedetectMotherboard(_computer);
+                RetryMotherboard(_computer);
+            }
+            else if (_options.Motherboard)
+            {
+                var missing = IsSuperIoMissing(_computer);
+                var afterResume = _lookAfterResume && missing;
+                _lookAfterResume = false;
+                if (_superIoSchedule.IsDue(Stopwatch.GetElapsedTime(_openedAt), missing) | afterResume)
+                {
+                    RedetectMotherboard(_computer);
+                }
             }
 
             ReadDevices(_computer);
-            SetProblem(_devices.Problem);
+            SetProblem(_motherboardProblem ?? _devices.Problem);
         }
         catch (Exception ex)
         {
@@ -182,6 +201,9 @@ public sealed class LhmSource : ISensorSource
             SetProblem($"Update failed: {ex.Message}");
         }
     }
+
+    /// <summary>The chip can come back from sleep differently (or FanControl held it at the first look): look once more.</summary>
+    public void OnResumed() => _lookAfterResume = true;
 
     public string? CurrentDevice => _devices.CurrentDevice;
 
@@ -252,9 +274,11 @@ public sealed class LhmSource : ISensorSource
         }
     }
 
-    // A motherboard without Super I/O sub-hardware: the chip wasn't found (or the board has none LHM knows).
+    // A motherboard without Super I/O sub-hardware: the chip wasn't found (or the board has none LHM knows). No
+    // motherboard at all counts too: LHM always lists one while the group is on, so the group failed to open.
     private static bool IsSuperIoMissing(Computer computer) =>
-        computer.Hardware.Any(h => h.HardwareType == HardwareType.Motherboard
+        !computer.Hardware.Any(h => h.HardwareType == HardwareType.Motherboard)
+        || computer.Hardware.Any(h => h.HardwareType == HardwareType.Motherboard
             && !h.SubHardware.Any(s => s.HardwareType == HardwareType.SuperIO));
 
     // Turning the motherboard group off and on makes LHM open a new one, which looks for the chip again. The
@@ -263,14 +287,55 @@ public sealed class LhmSource : ISensorSource
     private void RedetectMotherboard(Computer computer)
     {
         computer.IsMotherboardEnabled = false;
-        computer.IsMotherboardEnabled = true;
         _catalogDirty = true;
+        if (!TryMotherboardOn(computer))
+        {
+            return;
+        }
+
         var found = !IsSuperIoMissing(computer);
         _notice = found
-            ? $"The motherboard's Super I/O chip was missing at start; found it on look {_superIoSchedule.Attempts}."
+            ? $"The motherboard's Super I/O chip was missing; found it on look {_superIoSchedule.Attempts}."
             : _superIoSchedule.IsFinished
-                ? $"The motherboard's Super I/O chip is still missing after {_superIoSchedule.Attempts} looks; motherboard voltages, fans and temperatures stay missing until the collector restarts (or this board has none LibreHardwareMonitor supports)."
+                ? $"The motherboard's Super I/O chip is still missing after {_superIoSchedule.Attempts} looks; motherboard voltages, fans and temperatures stay missing until sensors are restarted (or this board has none LibreHardwareMonitor supports)."
                 : $"The motherboard's Super I/O chip is missing; looked again ({_superIoSchedule.Attempts}), will look once more later.";
+    }
+
+    /// <summary>
+    /// Turns the motherboard group back on. If that throws, LHM leaves it off (it sets its flag only once the group is
+    /// open), so the board's sensors would be gone with nothing on screen: the error stays in the status, and
+    /// <see cref="RetryMotherboard"/> tries again until it works.
+    /// </summary>
+    private bool TryMotherboardOn(Computer computer)
+    {
+        try
+        {
+            computer.IsMotherboardEnabled = true;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _motherboardFailedAt = Stopwatch.GetTimestamp();
+            if (_motherboardProblem is null)
+            {
+                _notice = $"Turning the motherboard group back on failed, retrying every {MotherboardRetry.TotalSeconds:0} s: {ex}"; // logged once
+            }
+
+            _motherboardProblem = $"Motherboard sensors are off: turning them back on failed ({ex.Message}). Trying again.";
+            return false;
+        }
+    }
+
+    private void RetryMotherboard(Computer computer)
+    {
+        if (Stopwatch.GetElapsedTime(_motherboardFailedAt) < MotherboardRetry || !TryMotherboardOn(computer))
+        {
+            return;
+        }
+
+        _motherboardProblem = null;
+        _catalogDirty = true;
+        _notice = "The motherboard group is on again.";
     }
 
     /// <summary>While PawnIO is missing, looks for it every <see cref="PawnIoRecheck"/>; once there, asks to be reopened.</summary>
