@@ -576,8 +576,11 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     /// <summary>/metrics: Prometheus' text format (<see cref="PrometheusText"/>).</summary>
     private async Task MetricsAsync(HttpContext ctx)
     {
-        var snapshot = await _dispatcher.InvokeAsync(() => RemoteSnapshot.Export(_store), DispatcherPriority.Normal, ctx.RequestAborted);
-        var text = PrometheusText.Build(snapshot.Hardware, snapshot.Sensors);
+        var (snapshot, up, lastUpdate) = await _dispatcher.InvokeAsync(
+            () => (RemoteSnapshot.Export(_store), _store.LiveState == ConnectionState.Connected,
+                _store.LastUpdate is { } last ? new DateTimeOffset(last) : (DateTimeOffset?)null),
+            DispatcherPriority.Normal, ctx.RequestAborted);
+        var text = PrometheusText.Build(snapshot.Hardware, snapshot.Sensors, up, lastUpdate);
         ctx.Response.ContentType = PrometheusText.ContentType;
         ctx.Response.Headers.CacheControl = "no-store";
         await ctx.Response.WriteAsync(text, ctx.RequestAborted);
