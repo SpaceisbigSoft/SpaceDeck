@@ -281,7 +281,8 @@ public sealed class SensorItem : ObservableObject
     /// <summary>Applies the correction to raw values from the collector (history backfill).</summary>
     internal float?[] CorrectRaw(float?[] raw)
     {
-        if (_correction is null)
+        // Exports call this from a background thread while the user may clear the correction.
+        if (_correction is not { } correction)
         {
             return raw;
         }
@@ -289,7 +290,7 @@ public sealed class SensorItem : ObservableObject
         var result = new float?[raw.Length];
         for (var i = 0; i < raw.Length; i++)
         {
-            result[i] = raw[i] is { } v && !float.IsNaN(v) ? (float)_correction.Apply(v) : raw[i];
+            result[i] = raw[i] is { } v && !float.IsNaN(v) ? (float)correction.Apply(v) : raw[i];
         }
 
         return result;
