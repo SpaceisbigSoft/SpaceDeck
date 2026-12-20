@@ -26,10 +26,27 @@
             <TextBlock Text="Notifications" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
           </DockPanel>
           <CheckBox Content="Show Windows notifications for alerts" IsChecked="{Binding NotificationsEnabled}" Margin="0,12,0,0" />
-          <CheckBox Content="Also notify for warnings (critical always notifies)" IsChecked="{Binding NotifyWarnings}" Margin="24,8,0,0"
-                    IsEnabled="{Binding NotificationsEnabled}" />
-          <CheckBox Content="Notify when a sensor is back to normal" IsChecked="{Binding NotifyCleared}" Margin="24,8,0,0"
-                    IsEnabled="{Binding NotificationsEnabled}" />
+          <TextBlock Text="{Binding Phone.StatusText}" Margin="0,8,0,0" TextWrapping="Wrap" TextTrimming="None">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding Phone.HasFailed}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Skin.Warning}" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+          <CheckBox Content="Also notify for warnings (critical always notifies)" IsChecked="{Binding NotifyWarnings}" Margin="0,14,0,0"
+                    IsEnabled="{Binding NotifiesAnywhere}" />
+          <CheckBox Content="Notify when a sensor is back to normal" IsChecked="{Binding NotifyCleared}" Margin="0,8,0,0"
+                    IsEnabled="{Binding NotifiesAnywhere}" />
+          <StackPanel Orientation="Horizontal" Margin="0,8,0,0" IsEnabled="{Binding NotifiesAnywhere}">
+            <CheckBox Content="Repeat while an alert stays critical, every" IsChecked="{Binding RepeatCritical}" VerticalAlignment="Center" />
+            <TextBox Text="{Binding RepeatMinutes}" Width="56" Padding="6,3" Margin="8,0" VerticalAlignment="Center"
+                     IsEnabled="{Binding RepeatCritical}" AutomationProperties.Name="Minutes between repeats" />
+            <TextBlock Text="minutes" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
+          </StackPanel>
           <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
             <CheckBox Content="Quiet hours from" IsChecked="{Binding QuietHoursEnabled}" VerticalAlignment="Center" />
             <TextBox Text="{Binding QuietFrom}" Width="70" Padding="6,3" Margin="8,0" VerticalAlignment="Center"

@@ -19,7 +19,13 @@ public sealed record RecordingSensorStats(
     double? Avg,
     double? Max,
     double WarningSeconds,
-    double CriticalSeconds);
+    double CriticalSeconds,
+    string? OriginalName = null)
+{
+    /// <summary>The hardware's own name, to recognize the sensor by (older recordings only have the shown name).</summary>
+    [JsonIgnore]
+    public string KnownName => OriginalName ?? Name;
+}
 
 /// <summary>The summary saved next to a recording's CSV (<c>name.summary.json</c>).</summary>
 public sealed class RecordingSummary
@@ -34,6 +40,12 @@ public sealed class RecordingSummary
 
     /// <summary>Started by an automation rule rather than by hand.</summary>
     public bool Automatic { get; set; }
+
+    /// <summary>
+    /// Written while recording, cleared when it is stopped. Still set in a saved recording that isn't running: the PC or
+    /// SpaceDeck ended in the middle of it, and the summary is from at most 30 seconds before.
+    /// </summary>
+    public bool InProgress { get; set; }
 
     /// <summary>The CSV's file name (same folder). Read back from disk, so only its file-name part is ever used.</summary>
     public string CsvFile { get; set; } = "";
@@ -63,6 +75,9 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
         Converters = { new JsonStringEnumConverter() },
         NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
     };
+
+    /// <summary>How often the CSV and the summary reach the disk while recording: what a crash can cost.</summary>
+    private static readonly TimeSpan SaveEvery = TimeSpan.FromSeconds(30);
 
     /// <summary>Longer gaps (app suspended, collector restarted) don't count as time in a level.</summary>
     private const long MaxStepMs = 10_000;
@@ -129,6 +144,7 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
                 Start = start,
                 End = start,
                 Automatic = automatic,
+                InProgress = true,
                 CsvFile = Path.GetFileName(csv),
                 SummaryPath = Path.Combine(Directory, baseName + ".summary.json"),
             };
@@ -144,6 +160,7 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
         _stats = [.. sensors.Select(s => new Stats(s))];
         _lastTime = 0;
         _lastFlush = DateTime.UtcNow;
+        _ = SaveSummary(_current); // a crash from here on still leaves the recording in the list
         IsRecording = true;
         StatusText = $"Recording “{title}”…";
         return null;
@@ -158,37 +175,62 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
         }
 
         IsRecording = false;
+        string? lostEnd = null;
         try
         {
             _writer?.Dispose(); // flushes
         }
-        catch (IOException)
+        catch (IOException ex)
         {
-            // Disk full or gone: keep what was written.
+            lostEnd = ex.Message; // disk full or gone: keep what was written
         }
 
         _writer = null;
         summary.End = DateTimeOffset.Now;
+        summary.InProgress = false;
         summary.Sensors = [.. _stats.Select(s => s.ToRecord())];
         _current = null;
-        try
+        if (SaveSummary(summary) is { } problem)
         {
-            File.WriteAllText(summary.SummaryPath, JsonSerializer.Serialize(summary, JsonOptions));
-            if (!StatusText.StartsWith("Recording stopped", StringComparison.Ordinal))
-            {
-                StatusText = $"Saved “{summary.Name}” ({Format(summary.Duration)}).";
-            }
+            StatusText = $"Couldn't save the summary: {problem}";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        else if (!StatusText.StartsWith("Recording stopped", StringComparison.Ordinal))
         {
-            StatusText = $"Couldn't save the summary: {ex.Message}";
+            StatusText = lostEnd is null
+                ? $"Saved “{summary.Name}” ({Format(summary.Duration)})."
+                : $"Saved, but the end of the CSV is missing: {lostEnd}";
         }
+
         RecordingsChanged?.Invoke();
         return summary;
     }
 
-    /// <summary>All saved recordings, newest first.</summary>
-    public static List<RecordingSummary> List()
+    /// <summary>
+    /// Writes a summary by way of a temporary file that is on the disk before it replaces the old one, so a crash in the
+    /// middle leaves the last good one. Returns the problem, or null.
+    /// </summary>
+    private static string? SaveSummary(RecordingSummary summary)
+    {
+        try
+        {
+            var temp = summary.SummaryPath + ".tmp";
+            using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(file, summary, JsonOptions);
+                file.Flush(flushToDisk: true);
+            }
+
+            File.Move(temp, summary.SummaryPath, overwrite: true);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>All saved recordings, newest first, without the one that is running.</summary>
+    public List<RecordingSummary> List()
     {
         var result = new List<RecordingSummary>();
         if (!System.IO.Directory.Exists(Directory))
@@ -200,7 +242,8 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
         {
             try
             {
-                if (JsonSerializer.Deserialize<RecordingSummary>(File.ReadAllText(path), JsonOptions) is { } summary)
+                if (JsonSerializer.Deserialize<RecordingSummary>(File.ReadAllText(path), JsonOptions) is { } summary
+                    && !(summary.InProgress && string.Equals(path, _current?.SummaryPath, StringComparison.OrdinalIgnoreCase)))
                 {
                     summary.SummaryPath = path;
                     summary.Sensors ??= [];
@@ -260,7 +303,8 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
             return;
         }
 
-        var step = _lastTime == 0 ? 0 : Math.Clamp(timestampUnixMs - _lastTime, 0, MaxStepMs);
+        var gap = _lastTime == 0 ? 0 : timestampUnixMs - _lastTime;
+        var step = gap is < 0 or > MaxStepMs ? 0 : gap;
         _lastTime = timestampUnixMs;
         _line.Clear().Append(HistoryExport.Time(timestampUnixMs));
         for (var i = 0; i < _ids.Length; i++)
@@ -272,13 +316,17 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
             _stats[i].Add(value, sensor?.Level ?? ValueLevel.Normal, step);
         }
 
+        var save = false;
         try
         {
             _writer.WriteLine(_line.ToString());
-            if (DateTime.UtcNow - _lastFlush > TimeSpan.FromSeconds(30))
+            if (DateTime.UtcNow - _lastFlush > SaveEvery)
             {
+                // Past Windows' own cache too: a blue screen loses what is still in it.
                 _writer.Flush();
+                (_writer.BaseStream as FileStream)?.Flush(flushToDisk: true);
                 _lastFlush = DateTime.UtcNow;
+                save = true;
             }
         }
         catch (IOException ex)
@@ -290,6 +338,12 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
 
         _current.Samples++;
         _current.End = DateTimeOffset.Now;
+        if (save)
+        {
+            _current.Sensors = [.. _stats.Select(s => s.ToRecord())];
+            _ = SaveSummary(_current); // failed: the next one may do better, and stopping says so
+        }
+
         StatusText = $"Recording “{_current.Name}” · {Format(_current.Duration)}";
     }
 
@@ -305,6 +359,7 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
     {
         private readonly string _id = sensor.Id;
         private readonly string _name = sensor.Name;
+        private readonly string _originalName = sensor.OriginalName;
         private readonly string _group = sensor.GroupName;
         private readonly SensorKind _kind = sensor.Kind;
         private readonly string _unit = sensor.Unit;
@@ -345,6 +400,7 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
             _count == 0 ? null : _sum / _count,
             _count == 0 ? null : _max,
             _warningMs / 1000.0,
-            _criticalMs / 1000.0);
+            _criticalMs / 1000.0,
+            _originalName);
     }
 }

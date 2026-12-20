@@ -53,7 +53,7 @@ public sealed class AppSettings
     /// <summary>Id of the dashboard tab shown last.</summary>
     public string? LastDashboard { get; set; }
 
-    /// <summary>Master switch for alert notifications (levels still color the UI when off).</summary>
+    /// <summary>Windows pop-ups for alerts (levels still color the UI when off). The phone has its own: <see cref="NtfySettings.Enabled"/>.</summary>
     public bool AlertsEnabled { get; set; } = true;
 
     /// <summary>Also notify for warnings (critical always notifies).</summary>
@@ -61,6 +61,15 @@ public sealed class AppSettings
 
     /// <summary>Notify when a sensor is back to normal.</summary>
     public bool AlertNotifyCleared { get; set; }
+
+    /// <summary>Notify again every this many minutes while an alert stays critical; 0 = once only.</summary>
+    public int AlertRepeatMinutes { get; set; } = 15;
+
+    /// <summary>
+    /// Highest RPM every fan has held on this PC, per sensor id: a fan that has spun before and stands still after a
+    /// start raises its alert. Unlike <see cref="FanMaxRpm"/> it covers all fans, not only those shown in a section.
+    /// </summary>
+    public Dictionary<string, float> FansSeenSpinning { get; set; } = new();
 
     /// <summary>User rules, overriding the built-in defaults for the same sensor (a disabled rule silences it).</summary>
     public List<AlertRule> AlertRules { get; set; } = [];
@@ -246,6 +255,8 @@ public sealed class AppSettings
             loaded.FanMaxRpm.Clear();
             loaded.PeakLearning = 1;
         }
+        loaded.FansSeenSpinning ??= new();
+        loaded.AlertRepeatMinutes = Math.Clamp(loaded.AlertRepeatMinutes, 0, 1440);
         loaded.PowerMaxWatts ??= new();
         loaded.BarPeaks ??= new();
         loaded.Sidebar.Opacity = Math.Clamp(loaded.Sidebar.Opacity, SidebarSettings.MinOpacity, 1);

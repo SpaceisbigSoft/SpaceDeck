@@ -160,6 +160,8 @@ public sealed partial class AlertRuleRow : ObservableObject
 /// <summary>The Alerts page: notification settings, what's wrong right now, per-sensor limits and the history.</summary>
 public sealed partial class AlertsViewModel : ObservableObject
 {
+    private const int DefaultRepeatMinutes = 15;
+
     private readonly AlertService _alerts;
     private readonly SensorStore _store;
     private readonly AppSettings _settings;
@@ -172,8 +174,17 @@ public sealed partial class AlertsViewModel : ObservableObject
     [ObservableProperty]
     private string _searchText = "";
 
-    public AlertsViewModel(AlertService alerts, SensorStore store, AppSettings settings)
+    public AlertsViewModel(AlertService alerts, SensorStore store, AppSettings settings, NtfyService phone)
     {
+        ArgumentNullException.ThrowIfNull(phone);
+        Phone = phone;
+        phone.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(NtfyService.IsEnabled))
+            {
+                OnPropertyChanged(nameof(NotifiesAnywhere));
+            }
+        };
         ArgumentNullException.ThrowIfNull(alerts);
         ArgumentNullException.ThrowIfNull(store);
         _alerts = alerts;
@@ -199,6 +210,42 @@ public sealed partial class AlertsViewModel : ObservableObject
 
     public AlertService Alerts => _alerts;
 
+    /// <summary>Phone alerts: whether they are on and how the last one went.</summary>
+    public NtfyService Phone { get; }
+
+    /// <summary>Windows or phone notifications are on (the choices below apply to both).</summary>
+    public bool NotifiesAnywhere => NotificationsEnabled || Phone.IsEnabled;
+
+    public bool RepeatCritical
+    {
+        get => _settings.AlertRepeatMinutes > 0;
+        set => SetRepeat(value ? DefaultRepeatMinutes : 0);
+    }
+
+    public string RepeatMinutes
+    {
+        get => (RepeatCritical ? _settings.AlertRepeatMinutes : DefaultRepeatMinutes).ToString(CultureInfo.CurrentCulture);
+        set
+        {
+            if (int.TryParse(value, NumberStyles.Integer, CultureInfo.CurrentCulture, out var minutes) && minutes is >= 1 and <= 1440)
+            {
+                SetRepeat(minutes);
+            }
+            else
+            {
+                OnPropertyChanged(); // show the saved number again
+            }
+        }
+    }
+
+    private void SetRepeat(int minutes)
+    {
+        _settings.AlertRepeatMinutes = minutes;
+        _settings.Save();
+        OnPropertyChanged(nameof(RepeatCritical));
+        OnPropertyChanged(nameof(RepeatMinutes));
+    }
+
     public ObservableCollection<AlertRuleRow> Rows { get; } = [];
 
     /// <summary>Sensors matching the search that don't have a rule yet.</summary>
@@ -212,6 +259,7 @@ public sealed partial class AlertsViewModel : ObservableObject
             _settings.AlertsEnabled = value;
             _settings.Save();
             OnPropertyChanged();
+            OnPropertyChanged(nameof(NotifiesAnywhere));
         }
     }
 

@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
+using System.Windows.Threading;
+using Microsoft.Win32;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
@@ -24,11 +26,14 @@ public sealed record ActiveAlert(SensorItem Sensor, AlertLevel Level, DateTime S
 /// <summary>
 /// Watches every sensor that has an alert rule (built-in default or the user's), confirms level changes with
 /// debounce/hysteresis (<see cref="AlertTracker"/>), keeps an active list and a history, and raises Windows
-/// notifications through the tray icon. Runs while the app is open (including minimized).
+/// notifications through the tray icon and phone notifications through ntfy, each with its own switch. Runs while the app is open (including minimized).
 /// </summary>
-public sealed class AlertService
+public sealed class AlertService : IDisposable
 {
     private const int MaxLogEntries = 500;
+
+    /// <summary>The stand-in sensor of the "Monitoring stopped" alert (no real sensor can have this id).</summary>
+    private const string MonitoringId = "app:monitoring";
 
     private readonly SensorStore _store;
     private readonly AppSettings _settings;
@@ -37,6 +42,13 @@ public sealed class AlertService
     private readonly Dictionary<string, AlertTracker> _trackers = new(StringComparer.Ordinal);
     private readonly List<(SensorItem Sensor, AlertRule Rule, AlertTracker Tracker)> _watched = [];
     private readonly List<(string Title, string Text, bool Critical)> _pending = [];
+    private readonly ReadingGuard _guard = new();
+    private readonly FanMemory _fanMemory;
+    private readonly AlertReminders _reminders = new();
+    private readonly StoppedReadings _stopped = new();
+    private readonly DispatcherTimer _timer = new() { Interval = StoppedReadings.CheckEvery };
+    private long? _firstReadingsMs;
+    private bool _fansHadTime; // remembered fans may count: see FanMemory.StartDelayMs
 
     public AlertService(SensorStore store, AppSettings settings, TrayService tray, SensorLinker linker, NtfyService ntfy)
     {
@@ -51,8 +63,17 @@ public sealed class AlertService
         _store = store;
         _settings = settings;
         _tray = tray;
+        _fanMemory = new FanMemory(settings.FansSeenSpinning);
         store.CatalogApplied += Rebuild;
         store.ValuesApplied += Evaluate;
+
+        // A replay is about recorded values, not this PC: its end isn't "monitoring stopped".
+        if (!AppMode.IsReplay)
+        {
+            SystemEvents.PowerModeChanged += OnPowerModeChanged;
+            _timer.Tick += (_, _) => CheckLasting();
+            _timer.Start();
+        }
 
         // Level colors come from the skin through a converter; replacing the items makes the lists re-render.
         Themes.SkinManager.SkinChanged += () =>
@@ -80,8 +101,11 @@ public sealed class AlertService
     /// <summary>Raised when a sensor goes up to warning or critical (for alert sounds).</summary>
     public event Action<AlertLevel>? AlertRaised;
 
-    /// <summary>The worst level any sensor is at right now.</summary>
-    public AlertLevel HighestLevel => Active.Count == 0 ? AlertLevel.Normal : Active.Max(a => a.Level);
+    /// <summary>
+    /// The worst level any sensor is at right now (drives fan profiles; "Monitoring stopped" is no reading, so it
+    /// doesn't count).
+    /// </summary>
+    public AlertLevel HighestLevel => Active.Where(a => a.Sensor.Id != MonitoringId).Select(a => a.Level).DefaultIfEmpty(AlertLevel.Normal).Max();
 
     public static string LogFilePath => Path.Combine(AppSettings.Directory, "alerts.log");
 
@@ -118,6 +142,20 @@ public sealed class AlertService
 
     public void ClearLog() => Log.Clear();
 
+    public void Dispose()
+    {
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        _timer.Stop();
+    }
+
+    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Resume)
+        {
+            _guard.Resumed();
+        }
+    }
+
     private void Rebuild()
     {
         _watched.Clear();
@@ -129,6 +167,7 @@ public sealed class AlertService
         {
             var rule = EffectiveRuleFor(sensor);
             sensor.Rule = rule;
+            RecallFan(sensor);
             if (rule is not { Enabled: true, HasLimits: true })
             {
                 continue;
@@ -172,10 +211,14 @@ public sealed class AlertService
 
     private void Evaluate(long timestampUnixMs)
     {
+        _guard.Frame(timestampUnixMs);
+        WatchFans(timestampUnixMs);
         foreach (var (sensor, rule, tracker) in _watched)
         {
             // Below-limits on fans only count once the fan has been seen spinning: an unused header reads 0 RPM.
-            var value = sensor.IsRuleArmed ? sensor.Value : null;
+            // Readings right after a wake, and a rail that only just reads 0 V, neither raise nor clear.
+            var counts = _guard.Counts(sensor.Id, sensor.Kind, sensor.RawValue, timestampUnixMs);
+            var value = counts && sensor.IsRuleArmed ? sensor.Value : null;
             if (tracker.Update(rule, value, timestampUnixMs) is { } transition)
             {
                 Handle(transition, sensor, rule, notify: true);
@@ -183,6 +226,95 @@ public sealed class AlertService
         }
 
         FlushNotifications();
+    }
+
+    /// <summary>Remembers fans that spin, and lets remembered ones count once they had time to start.</summary>
+    private void WatchFans(long timestampUnixMs)
+    {
+        var learned = false;
+        foreach (var sensor in _store.Sensors)
+        {
+            if (sensor.Kind == SensorKind.Fan)
+            {
+                learned |= _fanMemory.Add(sensor.Id, sensor.Value, timestampUnixMs);
+            }
+        }
+
+        if (learned)
+        {
+            _settings.Save();
+        }
+
+        _firstReadingsMs ??= timestampUnixMs;
+        if (!_fansHadTime && timestampUnixMs - _firstReadingsMs >= FanMemory.StartDelayMs)
+        {
+            _fansHadTime = true;
+            foreach (var sensor in _store.Sensors)
+            {
+                RecallFan(sensor);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Tells a fan's item how fast it has spun before, so one that never starts raises its alert. Not for graphics cards:
+    /// their fans stand still on purpose until the card is warm, also right after a start.
+    /// </summary>
+    private void RecallFan(SensorItem sensor)
+    {
+        if (_fansHadTime && sensor.Kind == SensorKind.Fan && sensor.HardwareKind != HardwareKind.Gpu)
+        {
+            sensor.RememberedRpm = _fanMemory.For(sensor.Id);
+        }
+    }
+
+    /// <summary>Every few seconds, also without readings: have they stopped, and which critical alerts need a reminder.</summary>
+    private void CheckLasting()
+    {
+        if (_stopped.Update(_store.IsStale, DateTimeOffset.UtcNow))
+        {
+            var sensor = Active.FirstOrDefault(a => a.Sensor.Id == MonitoringId)?.Sensor
+                ?? new SensorItem(new SensorInfo(MonitoringId, "app", "Monitoring stopped", SensorKind.Other, "", "app", null), "SpaceDeck", HardwareKind.Other, _store.Display);
+            if (_stopped.IsStopped)
+            {
+                Report(sensor, AlertLevel.Normal, AlertLevel.Critical, StoppedText(), notify: true);
+            }
+            else
+            {
+                Report(sensor, AlertLevel.Critical, AlertLevel.Normal, "Readings are back", notify: true);
+            }
+        }
+
+        // Not while a reading can't be trusted: what is shown then is old. Quiet hours hold reminders back until they end.
+        if (!_settings.IsQuietNow(critical: true))
+        {
+            foreach (var id in _reminders.Due(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(_settings.AlertRepeatMinutes), IsStillCritical))
+            {
+                if (Active.FirstOrDefault(a => a.Sensor.Id == id) is { } alert)
+                {
+                    var text = id == MonitoringId ? StoppedText() : Format(alert.Sensor, alert.Sensor.Value ?? double.NaN);
+                    Queue($"Still critical: {alert.Sensor.Name}", $"{text}, since {Appearance.Time(alert.Since)}\n{alert.Sensor.GroupName}", critical: true);
+                }
+            }
+        }
+
+        FlushNotifications();
+    }
+
+    private string StoppedText() =>
+        _store.StaleSince is { } since ? $"No readings since {Appearance.Time(since.LocalDateTime)}" : "No readings";
+
+    private bool IsStillCritical(string sensorId)
+    {
+        if (sensorId == MonitoringId)
+        {
+            return _stopped.IsStopped;
+        }
+
+        return !_store.IsStale && !_guard.IsSettling
+            && _store.SensorsById.TryGetValue(sensorId, out var sensor)
+            && sensor.Value is { } value
+            && EffectiveRuleFor(sensor)?.Classify(value, AlertTracker.DefaultHysteresis) == AlertLevel.Critical;
     }
 
     /// <summary>
@@ -208,8 +340,12 @@ public sealed class AlertService
         var (title, text) = _pending.Count == 1
             ? (_pending[0].Title, _pending[0].Text)
             : ($"{_pending.Count} sensor alerts", string.Join(Environment.NewLine, _pending.Select(p => $"{p.Title} — {p.Text.Split('\n')[0]}")));
-        _tray.Notify(title, text, critical);
-        _ = _ntfy.PublishAsync(title, text, critical); // phone (if turned on); never throws
+        if (_settings.AlertsEnabled)
+        {
+            _tray.Notify(title, text, critical);
+        }
+
+        _ = _ntfy.PublishAsync(title, text, critical); // phone (if turned on); never throws, the Alerts page shows how it went
 
         _pending.Clear();
     }
@@ -219,9 +355,19 @@ public sealed class AlertService
         var value = Format(sensor, transition.Value);
         var message = transition.IsRaise && rule is not null
             ? $"{value} ({LimitText(sensor, rule, transition.To, transition.Value)})"
-            : $"{value}";
+            : value;
 
-        var entry = new AlertEvent(DateTime.Now, sensor.Name, sensor.GroupName, transition.From, transition.To, message);
+        // A fan armed only because it spun on an earlier day may have been taken out since: say what to do then.
+        var hint = transition.IsRaise && sensor.Kind == SensorKind.Fan && transition.Value < 1 && sensor.Max is not > 0
+            ? "It has spun on this PC before. If you removed it, turn its alert off on the Alerts page."
+            : null;
+        Report(sensor, transition.From, transition.To, message, notify, hint);
+    }
+
+    /// <summary>Puts a level change in the history and the active list, and notifies.</summary>
+    private void Report(SensorItem sensor, AlertLevel from, AlertLevel to, string message, bool notify, string? hint = null)
+    {
+        var entry = new AlertEvent(DateTime.Now, sensor.Name, sensor.GroupName, from, to, message);
         Log.Insert(0, entry);
         while (Log.Count > MaxLogEntries)
         {
@@ -231,33 +377,48 @@ public sealed class AlertService
         AppendToFile(entry);
 
         RemoveActive(sensor.Id);
-        if (transition.To != AlertLevel.Normal)
+        if (to != AlertLevel.Normal)
         {
-            Active.Insert(0, new ActiveAlert(sensor, transition.To, entry.Time));
+            Active.Insert(0, new ActiveAlert(sensor, to, entry.Time));
         }
 
-        if (notify && transition.IsRaise)
+        if (to == AlertLevel.Critical)
         {
-            AlertRaised?.Invoke(transition.To);
+            _reminders.Raised(sensor.Id, DateTimeOffset.UtcNow, notified: !_settings.IsQuietNow(critical: true));
         }
 
-        if (!notify || !_settings.AlertsEnabled)
+        if (!notify)
         {
             return;
         }
 
-        if (transition.IsRaise && (transition.To == AlertLevel.Critical || _settings.AlertNotifyWarnings))
+        if (entry.IsRaise)
         {
-            _pending.Add(($"{transition.To}: {sensor.Name}", $"{message}\n{sensor.GroupName}", transition.To == AlertLevel.Critical));
+            AlertRaised?.Invoke(to);
         }
-        else if (!transition.IsRaise && transition.To == AlertLevel.Normal && _settings.AlertNotifyCleared)
+
+        if (entry.IsRaise && (to == AlertLevel.Critical || _settings.AlertNotifyWarnings))
         {
-            _pending.Add(($"Back to normal: {sensor.Name}", $"{value}\n{sensor.GroupName}", false));
+            Queue($"{to}: {sensor.Name}", $"{message}\n{sensor.GroupName}{(hint is null ? "" : "\n" + hint)}", to == AlertLevel.Critical);
+        }
+        else if (to == AlertLevel.Normal && _settings.AlertNotifyCleared)
+        {
+            Queue($"Back to normal: {sensor.Name}", $"{message}\n{sensor.GroupName}", critical: false);
+        }
+    }
+
+    /// <summary>Queues a notification for the PC and the phone, if either is on.</summary>
+    private void Queue(string title, string text, bool critical)
+    {
+        if (_settings.AlertsEnabled || _ntfy.IsEnabled)
+        {
+            _pending.Add((title, text, critical));
         }
     }
 
     private void RemoveActive(string sensorId)
     {
+        _reminders.Cleared(sensorId);
         for (var i = Active.Count - 1; i >= 0; i--)
         {
             if (Active[i].Sensor.Id == sensorId)

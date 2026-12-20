@@ -91,6 +91,25 @@ public sealed partial class SensorStore : ObservableObject
     [ObservableProperty]
     private IReadOnlyList<ScreenTarget> _screens = [];
 
+    /// <summary>No readings for max(5 s, 3 poll intervals) after there were some: what is shown is old.</summary>
+    [ObservableProperty]
+    private bool _isStale;
+
+    /// <summary>When the last readings arrived while <see cref="IsStale"/>; null otherwise.</summary>
+    [ObservableProperty]
+    private DateTimeOffset? _staleSince;
+
+    private DateTimeOffset? _lastArrival;
+    private readonly DispatcherTimer _staleTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+
+    private void CheckStale()
+    {
+        var limit = TimeSpan.FromMilliseconds(Math.Max(5_000, 3 * PollIntervalMs));
+        var stale = _lastArrival is { } last && DateTimeOffset.UtcNow - last > limit;
+        StaleSince = stale ? _lastArrival : null;
+        IsStale = stale;
+    }
+
     public SensorStore(CollectorClient client, AppSettings settings, SensorCustomizationService customizations)
     {
         ArgumentNullException.ThrowIfNull(client);
@@ -101,6 +120,9 @@ public sealed partial class SensorStore : ObservableObject
         _settings = settings;
         _client = client;
         Display = new DisplayOptions { TemperatureUnit = settings.TemperatureUnit };
+
+        _staleTimer.Tick += (_, _) => CheckStale();
+        _staleTimer.Start();
 
         client.StateChanged += state => Post(() =>
         {
@@ -456,6 +478,8 @@ public sealed partial class SensorStore : ObservableObject
         _freshness.DataArrived(Environment.TickCount64, DateTimeOffset.FromUnixTimeMilliseconds(values.TimestampUnixMs));
         ShowFreshness();
         LastUpdate = DateTimeOffset.FromUnixTimeMilliseconds(values.TimestampUnixMs).LocalDateTime;
+        _lastArrival = DateTimeOffset.UtcNow;
+        CheckStale();
         ValuesApplied?.Invoke(values.TimestampUnixMs);
     }
 
