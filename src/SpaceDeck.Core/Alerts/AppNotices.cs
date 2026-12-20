@@ -1,3 +1,7 @@
+using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Protocol;
+using SpaceDeck.Core.Screens;
+
 namespace SpaceDeck.Core.Alerts;
 
 /// <summary>How a notice in the app-wide notice bar is marked (glyph and colour).</summary>
@@ -51,6 +55,32 @@ public static class AppNotices
         holding && rulesInUse
             ? new(NoticeSeverity.Info, until is null ? "Automation rules are paused until you resume them." : $"Automation rules are paused until {until}.", "Resume")
             : null;
+
+    /// <summary>The status entry (and catalog source) of FanControl's Lian Li plugin.</summary>
+    private const string PluginSource = "lianli";
+
+    /// <summary>
+    /// The sensor source whose problem the notice bar shows: the most severe one, or null. The cooler screen pipe isn't
+    /// a sensor source (its state is in Diagnostics), and a Lian Li plugin that never connected isn't a problem: most
+    /// PCs have no such hardware.
+    /// </summary>
+    /// <param name="hardware">The catalog's hardware; it keeps the plugin's once it has connected.</param>
+    public static SourceStatusEntry? SourceProblem(IEnumerable<SourceStatusEntry> sources, IEnumerable<HardwareInfo> hardware)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+        ArgumentNullException.ThrowIfNull(hardware);
+        return sources
+            .Where(s => s.Status != SourceStatus.Ok && s.Source != ScreenPipeProtocol.StatusSource
+                && !(s.Source == PluginSource && s.Status == SourceStatus.DeviceNotFound && !hardware.Any(h => h.Source == PluginSource)))
+            .OrderBy(s => s.Status switch
+            {
+                SourceStatus.Error => 0,
+                SourceStatus.DriverMissing => 1,
+                SourceStatus.NotElevated => 2,
+                _ => 3,
+            })
+            .FirstOrDefault();
+    }
 
     /// <summary>The first notice that is set, in priority order (most important first); null when none.</summary>
     public static AppNotice? First(params AppNotice?[] notices)

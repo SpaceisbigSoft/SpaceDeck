@@ -1,4 +1,6 @@
 using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Protocol;
 
 namespace SpaceDeck.Core.Tests;
 
@@ -61,5 +63,32 @@ public class AppNoticesTests
         Assert.Same(alerts, AppNotices.First(null, alerts, paused));
         Assert.Same(paused, AppNotices.First(null, null, paused));
         Assert.Null(AppNotices.First(null, null));
+    }
+
+    [Fact]
+    public void SourceProblem_IgnoresAPluginThatNeverConnected()
+    {
+        SourceStatusEntry[] sources = [new("lhm", SourceStatus.Ok, null), new("lianli", SourceStatus.DeviceNotFound, "Not connected")];
+
+        Assert.Null(AppNotices.SourceProblem(sources, [new("lhm:/cpu", "CPU", HardwareKind.Cpu, null, "lhm")]));
+        Assert.Equal("lianli", AppNotices.SourceProblem(sources, [new("lianli:/LianLi/0", "Cooler", HardwareKind.Other, null, "lianli")])?.Source);
+    }
+
+    [Fact]
+    public void SourceProblem_AlwaysShowsAPluginError() =>
+        Assert.NotNull(AppNotices.SourceProblem([new("lianli", SourceStatus.Error, "Failed")], []));
+
+    [Fact]
+    public void SourceProblem_PicksTheMostSevereAndSkipsTheScreenPipe()
+    {
+        SourceStatusEntry[] sources =
+        [
+            new("lianli-screen", SourceStatus.Error, null),
+            new("gpu", SourceStatus.DeviceNotFound, null),
+            new("lhm", SourceStatus.DriverMissing, null),
+        ];
+
+        Assert.Equal("lhm", AppNotices.SourceProblem(sources, [])?.Source);
+        Assert.Null(AppNotices.SourceProblem(sources[..1], []));
     }
 }
