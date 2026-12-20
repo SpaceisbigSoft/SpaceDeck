@@ -37,4 +37,15 @@ public interface ISensorSource : IDisposable
     /// again), or null. Each notice is returned once; asked after <see cref="Update"/>.
     /// </summary>
     string? TakeNotice() => null;
+
+    /// <summary>The device being read right now, for the log when a poll gets stuck; null when unknown. Any thread.</summary>
+    string? CurrentDevice => null;
+
+    /// <summary>The devices that took long in the last <see cref="Update"/> ("DIMM #1 3388, DIMM #3 3394", in ms), or null.</summary>
+    string? SlowDevices => null;
+
+    /// <summary>The PC just woke up: time spent asleep must not count as a device or process not answering.</summary>
+    void OnResumed()
+    {
+    }
 }
