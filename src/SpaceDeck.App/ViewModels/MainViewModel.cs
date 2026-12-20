@@ -7,6 +7,7 @@ using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Screens;
+using SpaceDeck.Core.Storage;
 using SpaceDeck.Integrations.FanControl;
 
 namespace SpaceDeck.App.ViewModels;
@@ -139,6 +140,8 @@ public sealed partial class MainViewModel : ObservableObject
             OnPropertyChanged(nameof(AlertsBadgeLevel));
         };
         RefreshFanProfiles();
+        var dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        StorageNotices.Shared.Changed += () => dispatcher.BeginInvoke(UpdateBanner); // a save can fail anywhere
         UpdateBanner();
     }
 
@@ -305,6 +308,14 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void UpdateBanner()
     {
+        // First of all: settings that couldn't be read or saved. Closing it ("OK") shows whatever else there is.
+        if (AppNotices.ForStorage(StorageNotices.Shared.Current) is { } storage)
+        {
+            _systemBanner = true;
+            ShowNotice(storage.Text, storage.ActionText, StorageNotices.Shared.Dismiss, storage.Severity);
+            return;
+        }
+
         // Another program answered on the collector's pipe: say so instead of "connecting" (its data isn't used).
         if (_store.ConnectionState != ConnectionState.Connected && _store.ConnectionProblem is { } refused)
         {

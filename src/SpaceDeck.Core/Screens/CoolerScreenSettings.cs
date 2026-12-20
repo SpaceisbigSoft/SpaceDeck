@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace SpaceDeck.Core.Screens;
 
 /// <summary>
@@ -132,4 +135,8 @@ public sealed class CoolerScreenSettings
 
         return result;
     }
+
+    /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
 }

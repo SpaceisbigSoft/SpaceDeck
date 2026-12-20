@@ -451,7 +451,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
         if (Dashboard is not { } dashboard)
         {
-            Stop(_settings.DashboardId is null ? "Waiting for sensors…" : "Its dashboard was deleted: choose another.");
+            Stop(_settings.DashboardId is null ? "Waiting for sensors…" : "Its dashboard wasn't found: choose another.");
             return;
         }
 

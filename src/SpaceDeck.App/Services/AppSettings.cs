@@ -7,6 +7,7 @@ using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Remote;
 using SpaceDeck.Core.Screens;
+using SpaceDeck.Core.Storage;
 
 namespace SpaceDeck.App.Services;
 
@@ -163,115 +164,126 @@ public sealed class AppSettings
     /// <summary>Where the main window was and how big (restored at the next start); null until it has been shown.</summary>
     public WindowPlacement? MainWindowPlacement { get; set; }
 
+    /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
+
+    /// <summary>
+    /// The settings on disk, or their last good copy; defaults when neither can be read. A file that couldn't be read is
+    /// never written over (<see cref="SafeJsonFile"/>), and the notice bar says what happened.
+    /// </summary>
     public static AppSettings Load()
     {
-        try
+        var file = new SafeJsonFile(FilePath);
+        var tokensHashed = false;
+        var loaded = file.Load(json =>
         {
-            if (File.Exists(FilePath))
-            {
-                var loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), JsonOptions) ?? new AppSettings();
-                loaded.HistorySensors = [.. (loaded.HistorySensors ?? []).Where(id => id is not null)]; // hand-edited "null"
-                // JSON null inside a list or dictionary is kept by the serializer even for non-nullable types, and would
-                // throw later on the UI thread (hand edits, restored backups): dropped here.
-                loaded.DashboardWindows = new Dictionary<string, DashboardWindowState>(
-                    (loaded.DashboardWindows ?? new()).Where(kv => kv.Value is not null));
-                loaded.AlertRules = [.. (loaded.AlertRules ?? []).Where(r => r is not null && !string.IsNullOrEmpty(r.SensorId))];
-                loaded.Skin ??= "Monochrome";
-                loaded.Automation ??= new();
-                loaded.Automation.Rules = [.. (loaded.Automation.Rules ?? []).Where(r => r is not null)];
-                loaded.Automation.Alerts ??= new();
-                foreach (var rule in loaded.Automation.Rules)
-                {
-                    rule.Processes = [.. (rule.Processes ?? []).Where(p => !string.IsNullOrWhiteSpace(p))];
-                    rule.Profile ??= "";
-                    rule.Id = string.IsNullOrWhiteSpace(rule.Id) ? Guid.NewGuid().ToString("N") : rule.Id;
-                }
-
-                loaded.CalculatedSensors = [.. (loaded.CalculatedSensors ?? []).Where(c => c is not null && !string.IsNullOrWhiteSpace(c.Id))];
-                foreach (var calc in loaded.CalculatedSensors)
-                {
-                    calc.Inputs = [.. (calc.Inputs ?? []).Where(id => id is not null)]; // positions matter (e.g. a difference): only nulls go
-                    calc.Name ??= "Calculated";
-                    calc.Unit ??= "";
-                }
-
-                loaded.OverlayHotkey ??= "";
-                loaded.ClickThroughHotkey ??= "";
-                loaded.ClockFormat ??= "system";
-                loaded.UiScale = double.IsFinite(loaded.UiScale) ? Math.Clamp(loaded.UiScale, 0.8, 1.6) : 1.0;
-                loaded.Remote ??= new();
-                loaded.Sidebar ??= new();
-                loaded.FanMaxRpm ??= new();
-                loaded.FanFullRpm ??= new();
-                if (loaded.PeakLearning < 1)
-                {
-                    // Fan maxima learned from single readings could hold a glitch (one at ~3,600 RPM left a ~1,790 RPM fan
-                    // half full): learn them again from held levels. Power and other peaks are kept (resettable per section).
-                    loaded.FanMaxRpm.Clear();
-                    loaded.PeakLearning = 1;
-                }
-                loaded.PowerMaxWatts ??= new();
-                loaded.BarPeaks ??= new();
-                loaded.Sidebar.Opacity = Math.Clamp(loaded.Sidebar.Opacity, SidebarSettings.MinOpacity, 1);
-                loaded.Sidebar.Columns = Math.Clamp(loaded.Sidebar.Columns, SidebarSettings.MinColumns, SidebarSettings.MaxColumns);
-                loaded.Remote.Devices = [.. (loaded.Remote.Devices ?? []).Where(d => d is not null)];
-                var tokensHashed = HashPlainTokens(loaded.Remote.Devices);
-                loaded.Remote.Devices = [.. loaded.Remote.Devices.Where(d => RemoteTokens.IsHash(d.TokenHash))];
-                if (loaded.Remote.Pin is not { Length: 6 } pin || !pin.All(char.IsAsciiDigit))
-                {
-                    loaded.Remote.Pin = RemoteSettings.NewPin(); // hand-edited: an empty or short PIN must never pair
-                }
-
-                loaded.Ntfy ??= new();
-                loaded.Ntfy.Server ??= NtfySettings.DefaultServer;
-                loaded.Ntfy.Topic ??= NtfySettings.NewTopic();
-                loaded.QuietFrom ??= "23:00";
-                loaded.QuietTo ??= "07:00";
-                loaded.CoolerScreens = CoolerScreenSettings.Clean(loaded.CoolerScreens);
-                if (tokensHashed)
-                {
-                    loaded.Save(); // the plain tokens leave the file now, not at the next unrelated save
-                }
-
-                return loaded;
-            }
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+            var parsed = Parse(json);
+            tokensHashed = parsed is not null && Normalize(parsed);
+            return parsed;
+        });
+        if (file.Problem("your settings") is { } problem)
         {
-            // Corrupt or unreadable settings: start fresh rather than fail to launch. The first save would overwrite a
-            // corrupt file, so keep a copy for recovery.
-            if (ex is JsonException)
-            {
-                KeepCorruptCopy();
-            }
+            StorageNotices.Shared.Report("settings.json", problem);
         }
 
-        return new AppSettings { SetupCompleted = File.Exists(FilePath) }; // no file at all = first run
+        // No file at all = first run.
+        loaded ??= new AppSettings { SetupCompleted = file.State != StoredFileState.Missing };
+        loaded._file = file;
+        if (tokensHashed)
+        {
+            loaded.Save(); // the plain tokens leave the file now, not at the next unrelated save
+            TryDelete(file.CopyPath); // …and the copy of the old file that save just made
+        }
+
+        return loaded;
+    }
+
+    /// <summary>The settings in <paramref name="json"/> as they are; null for JSON null.</summary>
+    /// <exception cref="JsonException">Not settings this version can read (damaged, or a value only a newer one knows).</exception>
+    internal static AppSettings? Parse(string json) => JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
+
+    /// <summary>Repairs missing and out-of-range values. True if plain device tokens were hashed (the file should be saved).</summary>
+    private static bool Normalize(AppSettings loaded)
+    {
+        loaded.HistorySensors = [.. (loaded.HistorySensors ?? []).Where(id => id is not null)]; // hand-edited "null"
+        // JSON null inside a list or dictionary is kept by the serializer even for non-nullable types, and would
+        // throw later on the UI thread (hand edits, restored backups): dropped here.
+        loaded.DashboardWindows = new Dictionary<string, DashboardWindowState>(
+            (loaded.DashboardWindows ?? new()).Where(kv => kv.Value is not null));
+        loaded.AlertRules = [.. (loaded.AlertRules ?? []).Where(r => r is not null && !string.IsNullOrEmpty(r.SensorId))];
+        loaded.Skin ??= "Monochrome";
+        loaded.Automation ??= new();
+        loaded.Automation.Rules = [.. (loaded.Automation.Rules ?? []).Where(r => r is not null)];
+        loaded.Automation.Alerts ??= new();
+        foreach (var rule in loaded.Automation.Rules)
+        {
+            rule.Processes = [.. (rule.Processes ?? []).Where(p => !string.IsNullOrWhiteSpace(p))];
+            rule.Profile ??= "";
+            rule.Id = string.IsNullOrWhiteSpace(rule.Id) ? Guid.NewGuid().ToString("N") : rule.Id;
+        }
+
+        loaded.CalculatedSensors = [.. (loaded.CalculatedSensors ?? []).Where(c => c is not null && !string.IsNullOrWhiteSpace(c.Id))];
+        foreach (var calc in loaded.CalculatedSensors)
+        {
+            calc.Inputs = [.. (calc.Inputs ?? []).Where(id => id is not null)]; // positions matter (e.g. a difference): only nulls go
+            calc.Name ??= "Calculated";
+            calc.Unit ??= "";
+        }
+
+        loaded.OverlayHotkey ??= "";
+        loaded.ClickThroughHotkey ??= "";
+        loaded.ClockFormat ??= "system";
+        loaded.UiScale = double.IsFinite(loaded.UiScale) ? Math.Clamp(loaded.UiScale, 0.8, 1.6) : 1.0;
+        loaded.Remote ??= new();
+        loaded.Sidebar ??= new();
+        loaded.FanMaxRpm ??= new();
+        loaded.FanFullRpm ??= new();
+        if (loaded.PeakLearning < 1)
+        {
+            // Fan maxima learned from single readings could hold a glitch (one at ~3,600 RPM left a ~1,790 RPM fan
+            // half full): learn them again from held levels. Power and other peaks are kept (resettable per section).
+            loaded.FanMaxRpm.Clear();
+            loaded.PeakLearning = 1;
+        }
+        loaded.PowerMaxWatts ??= new();
+        loaded.BarPeaks ??= new();
+        loaded.Sidebar.Opacity = Math.Clamp(loaded.Sidebar.Opacity, SidebarSettings.MinOpacity, 1);
+        loaded.Sidebar.Columns = Math.Clamp(loaded.Sidebar.Columns, SidebarSettings.MinColumns, SidebarSettings.MaxColumns);
+        loaded.Remote.Devices = [.. (loaded.Remote.Devices ?? []).Where(d => d is not null)];
+        var tokensHashed = HashPlainTokens(loaded.Remote.Devices);
+        loaded.Remote.Devices = [.. loaded.Remote.Devices.Where(d => RemoteTokens.IsHash(d.TokenHash))];
+        if (loaded.Remote.Pin is not { Length: 6 } pin || !pin.All(char.IsAsciiDigit))
+        {
+            loaded.Remote.Pin = RemoteSettings.NewPin(); // hand-edited: an empty or short PIN must never pair
+        }
+
+        loaded.Ntfy ??= new();
+        loaded.Ntfy.Server ??= NtfySettings.DefaultServer;
+        loaded.Ntfy.Topic ??= NtfySettings.NewTopic();
+        loaded.QuietFrom ??= "23:00";
+        loaded.QuietTo ??= "07:00";
+        loaded.CoolerScreens = CoolerScreenSettings.Clean(loaded.CoolerScreens);
+        return tokensHashed;
     }
 
     /// <summary>
-    /// Writes settings.json. Atomic (temp file, then rename), so a crash or full disk mid-write never leaves a cut-off
-    /// file that would reset every setting; serialized, because background work (update check, remote server) saves too.
+    /// Writes settings.json, so that a crash or power cut leaves the old file or the new one (<see cref="SafeJsonFile"/>).
+    /// Serialized, because background work may save too. A failed save shows in the notice bar.
     /// </summary>
     public void Save()
     {
-        try
+        lock (SaveLock)
         {
-            lock (SaveLock)
-            {
-                System.IO.Directory.CreateDirectory(Directory);
-                var temp = FilePath + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(this, JsonOptions));
-                File.Move(temp, FilePath, overwrite: true);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Not worth interrupting the user over.
+            _file ??= new SafeJsonFile(FilePath);
+            StorageNotices.Shared.Save(_file, JsonSerializer.Serialize(this, JsonOptions));
         }
     }
 
     private static readonly Lock SaveLock = new();
+
+    /// <summary>The file these settings came from: it knows whether it may be written.</summary>
+    private SafeJsonFile? _file;
 
     /// <summary>
     /// Settings from before tokens were hashed: each device's plain <see cref="RemoteDevice.Token"/> becomes its
@@ -296,11 +308,11 @@ public sealed class AppSettings
         return any;
     }
 
-    private static void KeepCorruptCopy()
+    private static void TryDelete(string path)
     {
         try
         {
-            File.Copy(FilePath, FilePath + ".corrupt", overwrite: true);
+            File.Delete(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -321,6 +333,10 @@ public sealed class WindowPlacement
     public double Height { get; set; }
 
     public bool Maximized { get; set; }
+
+    /// <inheritdoc cref="AppSettings.OtherKeys"/>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
 }
 
 /// <summary>A dashboard window's placement and options.</summary>
@@ -358,6 +374,10 @@ public sealed class DashboardWindowState
 
     /// <summary>Content size while <see cref="FitToHeight"/> is off: 0.7–1.5 (1 = 100 %); clamped where it's applied.</summary>
     public double ContentScale { get; set; } = 1;
+
+    /// <inheritdoc cref="AppSettings.OtherKeys"/>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
 }
 
 public enum SidebarEdge
@@ -405,6 +425,10 @@ public sealed class SidebarSettings
 
     /// <summary>Content size while <see cref="FitToHeight"/> is off: 0.7–1.5 (1 = 100 %); clamped where it's applied.</summary>
     public double ContentScale { get; set; } = 1;
+
+    /// <inheritdoc cref="AppSettings.OtherKeys"/>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
 }
 
 /// <summary>Network dashboard settings. Off by default; devices pair once with the PIN.</summary>
@@ -441,6 +465,10 @@ public sealed class RemoteSettings
 
     public static string NewPin() =>
         System.Security.Cryptography.RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <inheritdoc cref="AppSettings.OtherKeys"/>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
 }
 
 /// <summary>A browser that paired with the PIN; it sends its token with every request.</summary>
@@ -464,6 +492,10 @@ public sealed class RemoteDevice
     public DateTimeOffset Paired { get; set; }
 
     public DateTimeOffset? LastSeen { get; set; }
+
+    /// <inheritdoc cref="AppSettings.OtherKeys"/>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
 }
 
 /// <summary>ntfy (ntfy.sh or a self-hosted server): alerts also go to the ntfy phone app.</summary>
@@ -483,4 +515,8 @@ public sealed class NtfySettings
 
     public static string NewTopic() =>
         "spacedeck-" + Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
+
+    /// <inheritdoc cref="AppSettings.OtherKeys"/>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
 }

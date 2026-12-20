@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using SpaceDeck.Core.Alerts;
 
 namespace SpaceDeck.Core.Automation;
@@ -68,7 +70,12 @@ public sealed class AutomationRule
         To = To,
         Profile = Profile,
         Record = Record,
+        OtherKeys = OtherKeys,
     };
+
+    /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
 }
 
 /// <summary>What to do while a sensor alert is active (any sensor).</summary>
@@ -101,6 +108,10 @@ public sealed class AlertActions
     };
 
     private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s;
+
+    /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
 }
 
 public sealed class AutomationSettings
@@ -127,6 +138,10 @@ public sealed class AutomationSettings
 
     /// <summary>Saved engine state: an active manual pause (<see cref="DateTimeOffset.MaxValue"/> = until resumed).</summary>
     public DateTimeOffset? HoldUntil { get; set; }
+
+    /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
 }
 
 /// <summary>Daily time windows like 22:00–07:00.</summary>

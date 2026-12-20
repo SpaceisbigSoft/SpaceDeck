@@ -52,6 +52,9 @@ public static class AppNotices
             ? new(NoticeSeverity.Info, until is null ? "Automation rules are paused until you resume them." : $"Automation rules are paused until {until}.", "Resume")
             : null;
 
+    /// <summary>A problem with the user's own files (settings not read or not saved), until the user closes it; null when none.</summary>
+    public static AppNotice? ForStorage(string? problem) => problem is null ? null : new(NoticeSeverity.Warning, problem, "OK");
+
     /// <summary>The first notice that is set, in priority order (most important first); null when none.</summary>
     public static AppNotice? First(params AppNotice?[] notices)
     {

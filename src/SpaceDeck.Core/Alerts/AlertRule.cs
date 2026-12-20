@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace SpaceDeck.Core.Alerts;
 
 /// <summary>How worrying a reading is.</summary>
@@ -36,6 +39,7 @@ public sealed class AlertRule
         CriticalAbove = CriticalAbove,
         WarningBelow = WarningBelow,
         CriticalBelow = CriticalBelow,
+        OtherKeys = OtherKeys,
     };
 
     /// <summary>
@@ -66,6 +70,10 @@ public sealed class AlertRule
     }
 
     private static double Margin(double limit, double fraction) => Math.Max(Math.Abs(limit) * fraction, fraction > 0 ? 0.01 : 0);
+
+    /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
 }
 
 /// <summary>A sensor moving from one level to another.</summary>

@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Storage;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -32,6 +33,11 @@ public sealed partial class DashboardViewModel : ObservableObject
         foreach (var doc in repository.LoadAll())
         {
             Dashboards.Add(new DashboardDocumentViewModel(doc, _services));
+        }
+
+        if (repository.LoadProblem is { } problem)
+        {
+            StorageNotices.Shared.Report("dashboards", problem);
         }
 
         Selected = Dashboards.FirstOrDefault(d => d.Id == settings.LastDashboard) ?? Dashboards.FirstOrDefault();

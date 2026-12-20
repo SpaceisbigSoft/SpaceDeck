@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using SpaceDeck.Core.Model;
 
@@ -59,6 +60,7 @@ public sealed class CalculatedSensor
         Offset = Offset,
         Kind = Kind,
         Unit = Unit,
+        OtherKeys = OtherKeys,
     };
 
     /// <summary>
@@ -86,4 +88,8 @@ public sealed class CalculatedSensor
     }
 
     public double? Evaluate(IReadOnlyList<double?> values) => Evaluate(Operation, values, Factor, Offset);
+
+    /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
 }

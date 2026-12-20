@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using SpaceDeck.Core.Screens;
 
@@ -100,7 +101,12 @@ public sealed class DashboardDocument
         Tiles = [.. Tiles.Select(t => t.Clone())],
         Background = Background?.Clone(),
         Screen = Screen?.Clone(),
+        OtherKeys = OtherKeys,
     };
+
+    /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
 }
 
 /// <summary>A dashboard's background picture.</summary>
@@ -116,7 +122,11 @@ public sealed class DashboardBackground
     /// <summary>0.05–1; lower lets the skin's background show through (dimmer, so readings stand out).</summary>
     public double Opacity { get; set; } = 1;
 
-    public DashboardBackground Clone() => new() { Path = Path, Fit = Fit, Opacity = Opacity };
+    public DashboardBackground Clone() => new() { Path = Path, Fit = Fit, Opacity = Opacity, OtherKeys = OtherKeys };
+
+    /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
 }
 
 /// <summary>The screen a screen layout is made for, in its own pixels (the GA II LCD: 480 × 480).</summary>
@@ -128,7 +138,11 @@ public sealed class DashboardScreen
 
     public int Height { get; set; } = 480;
 
-    public DashboardScreen Clone() => new() { Width = Width, Height = Height };
+    public DashboardScreen Clone() => new() { Width = Width, Height = Height, OtherKeys = OtherKeys };
+
+    /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
 }
 
 /// <summary>
@@ -305,6 +319,7 @@ public sealed class TileSpec
         Media = Media,
         Fit = Fit,
         Opacity = Opacity,
+        OtherKeys = OtherKeys,
     };
 
     /// <summary>Smallest sensible size for each widget, in cells.</summary>
@@ -356,4 +371,8 @@ public sealed class TileSpec
     public static bool NeedsNoSensor(WidgetType type) =>
         type is WidgetType.Label or WidgetType.FanProfiles or WidgetType.CoreMap or WidgetType.Clock or WidgetType.Uptime or WidgetType.Throughput
             or WidgetType.Section or WidgetType.Image;
+
+    /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
 }
