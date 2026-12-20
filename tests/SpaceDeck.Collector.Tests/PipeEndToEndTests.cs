@@ -76,7 +76,7 @@ public sealed class PipeEndToEndTests : IAsyncLifetime
         Assert.Equal((float?)12.0f, values.Values[0]);
 
         // Let a few samples accumulate, then ask for history.
-        await Task.Delay(800, timeout.Token);
+        await WaitForPollsAsync(_hub, 2, timeout.Token);
         await FrameCodec.WriteAsync(pipe, new HistoryRequest(42, ["fake:/board/voltage/0", "fake:/board/fan/0"], 60), timeout.Token);
 
         HistoryResponse? history = null;
@@ -197,6 +197,19 @@ public sealed class PipeEndToEndTests : IAsyncLifetime
 
         Assert.IsType<HelloMessage>(await FrameCodec.ReadAsync(a, timeout.Token));
         Assert.IsType<HelloMessage>(await FrameCodec.ReadAsync(b, timeout.Token));
+    }
+
+    /// <summary>
+    /// Waits until the poll loop has published <paramref name="polls"/> more readings. With 2, one whole poll ran after the
+    /// call, so whatever was queued before it has been taken.
+    /// </summary>
+    internal static async Task WaitForPollsAsync(SensorHub hub, int polls, CancellationToken token)
+    {
+        var target = (hub.Snapshot().Values?.Sequence ?? 0) + polls;
+        while ((hub.Snapshot().Values?.Sequence ?? 0) < target)
+        {
+            await Task.Delay(20, token);
+        }
     }
 
     private async Task<NamedPipeClientStream> ConnectAsync(CancellationToken token)

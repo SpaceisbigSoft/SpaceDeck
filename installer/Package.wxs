@@ -53,6 +53,16 @@
       <RegistrySearch Id="PawnIOService" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\PawnIO" Name="ImagePath" Type="raw" Bitness="always64" />
     </Property>
 
+    <!--
+      Windows 10 2004 (build 19041) or later, as the README says. The build number comes from the registry: the installer's
+      own VersionNT and WindowsBuild properties stop at Windows 8.1. Not found: installs anyway.
+    -->
+    <Property Id="OSBUILDNUMBER">
+      <RegistrySearch Id="WindowsBuildNumber" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw" Bitness="always64" />
+    </Property>
+    <Launch Condition="Installed OR NOT OSBUILDNUMBER OR OSBUILDNUMBER &gt;= 19041"
+            Message="SpaceDeck needs Windows 10 version 2004 (build 19041) or later, or Windows 11." />
+
     <Icon Id="SpaceDeckIcon.exe" SourceFile="$(var.PublishDir)App\SpaceDeck.exe" />
     <Property Id="ARPPRODUCTICON" Value="SpaceDeckIcon.exe" />
 

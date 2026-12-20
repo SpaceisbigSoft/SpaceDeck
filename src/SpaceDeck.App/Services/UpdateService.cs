@@ -394,7 +394,7 @@ public sealed partial class UpdateService : ObservableObject
     }
 
     /// <summary>The request must succeed and end on one of GitHub's release hosts (after any redirects).</summary>
-    private static void EnsureAllowedResponse(HttpResponseMessage response)
+    internal static void EnsureAllowedResponse(HttpResponseMessage response)
     {
         response.EnsureSuccessStatusCode();
         if (response.RequestMessage?.RequestUri is not { } final || !UpdateDownloadPolicy.IsAllowedAddress(final))

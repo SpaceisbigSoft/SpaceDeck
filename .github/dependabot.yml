@@ -24,6 +24,17 @@ updates:
       - dependency-name: "Microsoft.Extensions.*"
         update-types: [version-update:semver-major]
 
+  # The .NET SDK in global.json. The installer carries the runtime that comes with the SDK, so a .NET security update
+  # needs a new SDK here and a new SpaceDeck release; Windows Update doesn't patch it.
+  - package-ecosystem: dotnet-sdk
+    directory: /    # global.json
+    schedule:
+      interval: weekly
+    ignore:
+      # .NET 10 (LTS) stays until a planned move, as for the packages above.
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+
   - package-ecosystem: github-actions
     directory: /    # .github/workflows
     schedule:
