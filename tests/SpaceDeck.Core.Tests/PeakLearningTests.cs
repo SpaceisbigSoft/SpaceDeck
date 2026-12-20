@@ -116,12 +116,31 @@ public sealed class PeakLearningTests
     {
         var learner = new FullSpeedLearner();
         float? full = null;
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < 7; i++)
         {
             full = learner.Add("fan", i * 5010, 1791, 100, Limit);
         }
 
         Assert.Equal(1791, full);
+    }
+
+    [Theory]
+    [InlineData(2000)]
+    [InlineData(5000)]
+    public void SlowUpdateRate_TwoMisreadsInARow_TeachNothing(int pollMs)
+    {
+        var learner = new FullSpeedLearner();
+        var level = new SustainedLevel();
+        float stored = 0, highest = 0;
+        for (var i = 0; i < 100; i++)
+        {
+            var rpm = i % 50 is 20 or 21 ? 3582f : 1791f;
+            stored = learner.Learn("fan", i * (pollMs + 10L), rpm, 100, Limit, stored) ?? stored;
+            highest = Math.Max(highest, level.Add("fan", i * (pollMs + 10L), rpm, Limit) ?? 0);
+        }
+
+        Assert.Equal(1791, stored);
+        Assert.Equal(1791, highest);
     }
 
     [Fact]
