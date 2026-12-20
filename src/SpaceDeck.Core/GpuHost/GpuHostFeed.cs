@@ -37,7 +37,8 @@ public sealed class GpuHostFeed
     /// <summary>Version of the run's last catalog; values for any other version are dropped. -1 = none yet.</summary>
     private int _runCatalogVersion = -1;
 
-    private volatile Snapshot _snapshot = new(SensorCatalog.Empty, Run: 0, HasCatalog: false, Values: [], ValuesAt: TimeSpan.Zero, Answers: 0, Status: null);
+    private volatile Snapshot _snapshot = new(SensorCatalog.Empty, Run: 0, HasCatalog: false, Values: [], ValuesAt: TimeSpan.Zero, Answers: 0, Status: null,
+        RunHardware: 0);
 
     // Poll-thread side.
     private SensorCatalog _published = SensorCatalog.Empty;
@@ -52,7 +53,7 @@ public sealed class GpuHostFeed
 
     /// <summary>What the poll thread sees. Values are in kept-catalog order; a shorter array means "the rest are blank".</summary>
     private sealed record Snapshot(SensorCatalog Catalog, long Run, bool HasCatalog, float?[] Values, TimeSpan ValuesAt, long Answers,
-        SourceStatusEntry? Status);
+        SourceStatusEntry? Status, int RunHardware);
 
     /// <summary>The catalog the poll loop works with; changes only in <see cref="TryRefreshCatalog"/>.</summary>
     public SensorCatalog Catalog => _published;
@@ -66,6 +67,9 @@ public sealed class GpuHostFeed
     /// <summary>Values frames accepted so far, over every run (any thread): one per answered request.</summary>
     public long Answers => _snapshot.Answers;
 
+    /// <summary>Devices (GPUs) in the current run's last catalog; 0 when it found none or sent none yet (any thread).</summary>
+    public int RunHardware => _snapshot.RunHardware;
+
     /// <summary>The status the current run's reader last reported, or null (any thread).</summary>
     public SourceStatusEntry? Status => _snapshot.Status;
 
@@ -77,7 +81,7 @@ public sealed class GpuHostFeed
         {
             _map = [];
             _runCatalogVersion = -1;
-            _snapshot = _snapshot with { Run = run, HasCatalog = false, Values = [], ValuesAt = TimeSpan.Zero, Status = null };
+            _snapshot = _snapshot with { Run = run, HasCatalog = false, Values = [], ValuesAt = TimeSpan.Zero, Status = null, RunHardware = 0 };
         }
     }
 
@@ -93,7 +97,7 @@ public sealed class GpuHostFeed
 
             _map = [];
             _runCatalogVersion = -1;
-            _snapshot = _snapshot with { Run = 0, HasCatalog = false, Values = [], ValuesAt = TimeSpan.Zero, Status = null };
+            _snapshot = _snapshot with { Run = 0, HasCatalog = false, Values = [], ValuesAt = TimeSpan.Zero, Status = null, RunHardware = 0 };
         }
     }
 
@@ -154,7 +158,10 @@ public sealed class GpuHostFeed
             _map = map;
             _runCatalogVersion = catalog.Version;
             var kept = grew ? new SensorCatalog(current.Catalog.Version + 1, [.. _hardware], [.. _sensors]) : current.Catalog;
-            _snapshot = current with { Catalog = kept, HasCatalog = true, Values = [], ValuesAt = TimeSpan.Zero };
+            _snapshot = current with
+            {
+                Catalog = kept, HasCatalog = true, Values = [], ValuesAt = TimeSpan.Zero, RunHardware = catalog.Hardware.Count(h => h is not null),
+            };
             return true;
         }
     }

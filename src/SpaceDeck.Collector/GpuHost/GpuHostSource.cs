@@ -10,8 +10,10 @@ namespace SpaceDeck.Collector.GpuHost;
 /// <summary>
 /// The GPUs, read by the GPU reader child process (<c>SpaceDeck.GpuHost.exe</c>, <c>docs/GPU-READER.md</c>) so a crash in
 /// a vendor library (NVIDIA's NVML) ends that process instead of the collector. Supervises it: starts it, asks it for
-/// values once per poll, and starts it again after a crash or a hang, with growing delays, until too many crashes in a
-/// short time (<see cref="ChildRestartPolicy"/>).
+/// values once per poll, and starts it again after a crash or a hang, with growing delays and then every few minutes
+/// (<see cref="ChildRestartPolicy"/>). Also starts it again, not counted as a crash, when it found no GPU (a reader started
+/// before the display driver was ready never finds one: LibreHardwareMonitor lists GPUs only when it opens), after the PC
+/// resumed, and when the GPU's values stopped changing (<see cref="FrozenGpuWatch"/>; frozen again soon after, they read blank).
 /// </summary>
 /// <remarks>
 /// <para>Sensor ids are LibreHardwareMonitor's, exactly as if the collector read the GPUs itself (<c>lhm:/gpu-nvidia/0/…</c>;
@@ -50,6 +52,12 @@ public sealed partial class GpuHostSource : ISensorSource
 
     private static readonly TimeSpan WaitSlice = TimeSpan.FromMilliseconds(50);
 
+    /// <summary>A reader that found no GPU, on a PC where one was seen before (a driver update), is started again this often.</summary>
+    internal static readonly TimeSpan LostGpuRetry = TimeSpan.FromMinutes(2);
+
+    /// <summary>Values frozen again this soon after the reader was restarted for it read blank instead of another restart.</summary>
+    internal static readonly TimeSpan FrozenRestartWindow = TimeSpan.FromMinutes(10);
+
     /// <summary>Standard-error lines logged per run (a crash's stack trace is a few dozen); the rest are dropped.</summary>
     private const int MaxErrorLinesPerRun = 60;
 
@@ -59,6 +67,10 @@ public sealed partial class GpuHostSource : ISensorSource
     private readonly long _origin;
     private readonly ChildRestartPolicy _policy;
     private readonly GpuHostFeed _feed = new();
+    private readonly FrozenGpuWatch _frozen = new();
+
+    /// <summary>Looks for a GPU again at 10 s, 30 s and 2 min, while none was ever found (<see cref="RedetectSchedule"/>).</summary>
+    private readonly RedetectSchedule _noGpuLooks = new();
 
     // Set by the frame reader after every frame and when it ends. Never disposed: a reader task of an ended run may
     // still set it, and without a WaitHandle (never asked for) it holds no kernel object.
@@ -76,7 +88,20 @@ public sealed partial class GpuHostSource : ISensorSource
     private bool _opened;
     private bool _disposed;
 
-    /// <summary>Why no reader runs (crashed, waiting to restart, gave up), for the status; null while one runs.</summary>
+    /// <summary>Why the running reader is to be started again at the next <see cref="Update"/> (not a crash); null for no.</summary>
+    private string? _restartDue;
+
+    /// <summary>When the reader was last restarted because the values stopped changing.</summary>
+    private TimeSpan? _frozenRestartedAt;
+
+    /// <summary>The GPU's values are frozen and read blank (status); null otherwise.</summary>
+    private volatile string? _frozenMessage;
+
+    /// <summary>The reader found no GPU (status); null when it found one.</summary>
+    private volatile string? _noGpuMessage;
+    private volatile bool _noGpuIsError;
+
+    /// <summary>Why no reader runs (crashed, waiting to restart), for the status; null while one runs.</summary>
     private volatile string? _downMessage;
 
     /// <summary>Why the frame reader of a run stopped reading, when it wasn't the end of the stream.</summary>
@@ -107,10 +132,12 @@ public sealed partial class GpuHostSource : ISensorSource
     public string Name => SourceName;
 
     public SourceStatus Status => !_opened ? SourceStatus.NotOpened
-        : _downMessage is not null ? SourceStatus.Error
+        : _downMessage is not null || _frozenMessage is not null || (_noGpuMessage is not null && _noGpuIsError) ? SourceStatus.Error
         : _feed.Status?.Status ?? SourceStatus.Ok;
 
-    public string? StatusMessage => !_opened ? null : _downMessage ?? _feed.Status?.Message;
+    public string? StatusMessage => !_opened ? null
+        : _downMessage ?? _frozenMessage
+            ?? (_feed.Status is { Status: not SourceStatus.Ok } reported ? reported.Message : null) ?? _noGpuMessage ?? _feed.Status?.Message;
 
     public SensorCatalog Catalog => _feed.Catalog;
 
@@ -136,6 +163,19 @@ public sealed partial class GpuHostSource : ISensorSource
             return;
         }
 
+        if (_restartDue is { } why)
+        {
+            _restartDue = null;
+            if (_process is not null)
+            {
+                Restart(why);
+            }
+            else if (_restartAt is not null)
+            {
+                _restartAt = Now(); // waiting after crashes: try now
+            }
+        }
+
         if (_process is { } process)
         {
             Supervise(process);
@@ -150,11 +190,15 @@ public sealed partial class GpuHostSource : ISensorSource
 
     public bool TryRefreshCatalog() => _feed.TryRefreshCatalog();
 
-    /// <summary>The reader slept too: its timeouts start over, or a healthy one would be ended as hung.</summary>
+    /// <summary>
+    /// The reader slept too: its timeouts start over, or a healthy one would be ended as hung. It is also started again at
+    /// the next update (not a crash): a GPU driver can come back from sleep in a state an open reader never recovers from.
+    /// </summary>
     public void OnResumed()
     {
         _runStartedAt = Now();
         _requestedAt = Now();
+        _restartDue = "the PC resumed";
     }
 
     public void Read(Span<SensorReading> into)
@@ -165,7 +209,39 @@ public sealed partial class GpuHostSource : ISensorSource
             WaitUntil(() => _awaiting <= _feed.Answers || _feed.Run != run, AnswerWait);
         }
 
-        _feed.Read(into, Now());
+        var now = Now();
+        _feed.Read(into, now);
+        var frozen = _frozen.Look(_feed.Catalog, into, now);
+        if (frozen.Count == 0)
+        {
+            _frozenMessage = null;
+            return;
+        }
+
+        if (_frozenRestartedAt is not { } at || now - at > FrozenRestartWindow)
+        {
+            // First time: a new reader opens the driver afresh, which may be all it takes.
+            _frozenRestartedAt = now;
+            _restartDue = $"read the same GPU values for {FrozenGpuWatch.DefaultFrozenAfter.TotalSeconds:0} s";
+            return;
+        }
+
+        // Frozen again right after a new reader: the driver itself has stopped answering. Blank, not a calm false number.
+        var sensors = _feed.Catalog.Sensors;
+        for (var i = 0; i < into.Length; i++)
+        {
+            if (frozen.Contains(sensors[i].HardwareId))
+            {
+                into[i] = into[i] with { Value = null };
+            }
+        }
+
+        if (_frozenMessage is null)
+        {
+            LogFrozen(_logger);
+        }
+
+        _frozenMessage = "The GPU's values stopped changing (its driver may have stopped answering), so they read blank. Try \"Restart sensors\" in Diagnostics; if that doesn't help, restart the PC.";
     }
 
     public void Dispose()
@@ -217,6 +293,20 @@ public sealed partial class GpuHostSource : ISensorSource
             return;
         }
 
+        if (_feed.RunHardware == 0)
+        {
+            if (NoGpuRestartDue(now))
+            {
+                Restart("found no GPU");
+                return;
+            }
+        }
+        else if (_noGpuMessage is not null)
+        {
+            _noGpuMessage = null;
+            LogGpuFound(_logger);
+        }
+
         if (_awaiting > _feed.Answers)
         {
             if (now - _requestedAt > AnswerTimeout)
@@ -242,6 +332,43 @@ public sealed partial class GpuHostSource : ISensorSource
         {
             // Its input is closed: the reader is exiting. The next poll sees it end.
         }
+    }
+
+    /// <summary>
+    /// The run found no GPU: whether to start the reader again now. Never found one: at 10 s, 30 s and 2 min, then this PC
+    /// has none LibreHardwareMonitor reads. Found one before (a driver update or reset took it away): every <see cref="LostGpuRetry"/>.
+    /// </summary>
+    private bool NoGpuRestartDue(TimeSpan now)
+    {
+        if (_feed.Catalog.Hardware.Count == 0)
+        {
+            var due = _noGpuLooks.IsDue(now, missing: true);
+            _noGpuIsError = false;
+            _noGpuMessage = _noGpuLooks.IsFinished && !due
+                ? "No GPU found. If this PC has one, try \"Restart sensors\" in Diagnostics once its driver is installed."
+                : "No GPU found yet; looking again shortly.";
+            return due;
+        }
+
+        if (_noGpuMessage is null)
+        {
+            LogGpuLost(_logger, LostGpuRetry.TotalMinutes);
+        }
+
+        _noGpuIsError = true;
+        _noGpuMessage = $"The GPU isn't found any more (a driver update or reset?). Looking again every {LostGpuRetry.TotalMinutes:0} minutes; GPU sensors read blank until then.";
+        return now - _runStartedAt >= LostGpuRetry;
+    }
+
+    /// <summary>Starts the running reader again now, not counted as a crash.</summary>
+    private void Restart(string why)
+    {
+        LogRestartingFor(_logger, why);
+        Stop(graceful: true);
+        _feed.EndRun(_run);
+        _signal.Set();
+        _frozen.Forget();
+        Start();
     }
 
     private void Start()
@@ -302,19 +429,20 @@ public sealed partial class GpuHostSource : ISensorSource
         Stop(graceful: false);
         _feed.EndRun(_run);
         _signal.Set();
-        if (_policy.RecordCrash(Now()) is { } delay)
+        var delay = _policy.RecordCrash(Now());
+        _restartAt = Now() + delay;
+        if (!_policy.BackingOff)
         {
-            _restartAt = Now() + delay;
             var seconds = delay.TotalSeconds.ToString("0.#", CultureInfo.InvariantCulture);
             _downMessage = $"The GPU reader {what}; it restarts in {seconds} s. GPU sensors read blank until then.";
             LogRestarting(_logger, what, seconds);
         }
         else
         {
-            _restartAt = null;
             var minutes = _policy.Window.TotalMinutes.ToString("0", CultureInfo.InvariantCulture);
-            _downMessage = $"The GPU reader {what}. It ended {_policy.RecentCrashes} times in {minutes} minutes, so it isn't started again: GPU sensors read blank until the collector restarts. If this keeps happening, set \"GpuReader\": \"Off\" in collector.json.";
-            LogGaveUp(_logger, what, _policy.RecentCrashes, minutes);
+            var wait = delay.TotalMinutes.ToString("0.#", CultureInfo.InvariantCulture);
+            _downMessage = $"The GPU reader {what}. It ended {_policy.RecentCrashes} times in {minutes} minutes, so it tries again every {wait} minutes; GPU sensors read blank until then. \"Restart sensors\" in Diagnostics tries now.";
+            LogBackingOff(_logger, what, _policy.RecentCrashes, minutes, wait);
         }
     }
 
@@ -418,8 +546,20 @@ public sealed partial class GpuHostSource : ISensorSource
     [LoggerMessage(Level = LogLevel.Warning, Message = "GPU reader {What}, restarting in {Seconds} s.")]
     private static partial void LogRestarting(ILogger logger, string what, string seconds);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "GPU reader {What}. It ended {Count} times in {Minutes} minutes, so it isn't started again. GPU sensors read blank until the collector restarts; if this keeps happening, set GpuReader to Off in collector.json.")]
-    private static partial void LogGaveUp(ILogger logger, string what, int count, string minutes);
+    [LoggerMessage(Level = LogLevel.Error, Message = "GPU reader {What}. It ended {Count} times in {Minutes} minutes, so it is started again only every {Wait} minutes; if this keeps happening, set GpuReader to Off in collector.json.")]
+    private static partial void LogBackingOff(ILogger logger, string what, int count, string minutes, string wait);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "GPU reader {Why}: starting it again (not counted as a crash).")]
+    private static partial void LogRestartingFor(ILogger logger, string why);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "GPU values stopped changing again after the GPU reader was restarted: they read blank until they change.")]
+    private static partial void LogFrozen(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The GPU reader found no GPU, though one was there before; looking again every {Minutes} minutes.")]
+    private static partial void LogGpuLost(ILogger logger, double minutes);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The GPU reader found the GPU again.")]
+    private static partial void LogGpuFound(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "GPU reader: {Line}")]
     private static partial void LogReaderOutput(ILogger logger, string? line);

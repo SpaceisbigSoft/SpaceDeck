@@ -7,15 +7,16 @@ public class ChildRestartPolicyTests
     private static TimeSpan S(double seconds) => TimeSpan.FromSeconds(seconds);
 
     [Fact]
-    public void TheDefaults_Are1s5s15s30s_FiveCrashesIn10Minutes()
+    public void TheDefaults_Are1s5s15s30s_FiveCrashesIn10Minutes_ThenEvery5Minutes()
     {
         Assert.Equal(new[] { S(1), S(5), S(15), S(30) }, ChildRestartPolicy.DefaultDelays);
         Assert.Equal(5, ChildRestartPolicy.DefaultMaxCrashes);
         Assert.Equal(TimeSpan.FromMinutes(10), ChildRestartPolicy.DefaultWindow);
+        Assert.Equal(TimeSpan.FromMinutes(5), ChildRestartPolicy.DefaultBackOff);
     }
 
     [Fact]
-    public void CrashesCloseTogether_WaitLonger_ThenGiveUp()
+    public void CrashesCloseTogether_WaitLonger_ThenBackOff()
     {
         var policy = new ChildRestartPolicy();
 
@@ -23,22 +24,30 @@ public class ChildRestartPolicyTests
         Assert.Equal(S(5), policy.RecordCrash(S(110)));
         Assert.Equal(S(15), policy.RecordCrash(S(120)));
         Assert.Equal(S(30), policy.RecordCrash(S(140)));
-        Assert.False(policy.GaveUp);
+        Assert.False(policy.BackingOff);
         Assert.Equal(4, policy.RecentCrashes);
 
-        Assert.Null(policy.RecordCrash(S(200)));
-        Assert.True(policy.GaveUp);
+        Assert.Equal(TimeSpan.FromMinutes(5), policy.RecordCrash(S(200)));
+        Assert.True(policy.BackingOff);
         Assert.Equal(5, policy.RecentCrashes);
     }
 
     [Fact]
-    public void AfterGivingUp_ItNeverRestartsAgain()
+    public void WhileBackingOff_ItKeepsTrying_AndStartsOverOnceTheCrashesAreOld()
     {
-        var policy = new ChildRestartPolicy(maxCrashes: 1);
+        var policy = new ChildRestartPolicy([S(1)], maxCrashes: 2, window: TimeSpan.FromMinutes(10), backOff: TimeSpan.FromMinutes(5));
 
-        Assert.Null(policy.RecordCrash(S(0)));
-        Assert.Null(policy.RecordCrash(TimeSpan.FromDays(1)));
-        Assert.True(policy.GaveUp);
+        Assert.Equal(S(1), policy.RecordCrash(S(0)));
+        Assert.Equal(TimeSpan.FromMinutes(5), policy.RecordCrash(S(2)));
+
+        // Crashing on every try: a try every 5 minutes, never none.
+        Assert.Equal(TimeSpan.FromMinutes(5), policy.RecordCrash(TimeSpan.FromMinutes(5)));
+        Assert.Equal(TimeSpan.FromMinutes(5), policy.RecordCrash(TimeSpan.FromMinutes(10)));
+        Assert.True(policy.BackingOff);
+
+        // Ran for an hour: the short delay again.
+        Assert.Equal(S(1), policy.RecordCrash(TimeSpan.FromMinutes(70)));
+        Assert.False(policy.BackingOff);
     }
 
     [Fact]
@@ -53,7 +62,7 @@ public class ChildRestartPolicyTests
             Assert.Equal(S(1), policy.RecordCrash(hour * i));
         }
 
-        Assert.False(policy.GaveUp);
+        Assert.False(policy.BackingOff);
         Assert.Equal(1, policy.RecentCrashes);
     }
 
@@ -87,5 +96,6 @@ public class ChildRestartPolicyTests
         Assert.Throws<ArgumentException>(() => new ChildRestartPolicy([S(-1)]));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ChildRestartPolicy(maxCrashes: 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ChildRestartPolicy(window: TimeSpan.Zero));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ChildRestartPolicy(backOff: S(-1)));
     }
 }
