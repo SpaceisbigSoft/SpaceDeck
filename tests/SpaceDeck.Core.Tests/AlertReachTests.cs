@@ -179,8 +179,13 @@ public class AlertReachTests
     }
 
     [Fact]
-    public void Reminders_LaptopBatteryIsToldOnce() =>
+    public void Reminders_LaptopBatteryChargeIsToldOnce_ItsOtherSensorsAreNot()
+    {
         Assert.Equal(ReminderPace.Once, AlertReminders.PaceFor(SensorKind.Level, HardwareKind.Battery));
+        Assert.Equal(ReminderPace.Once, AlertReminders.PaceFor(SensorKind.Voltage, HardwareKind.Battery));
+        Assert.Equal(ReminderPace.Slowing, AlertReminders.PaceFor(SensorKind.Temperature, HardwareKind.Battery));
+        Assert.Equal(ReminderPace.Slowing, AlertReminders.PaceFor(SensorKind.Power, HardwareKind.Battery));
+    }
 
     [Fact]
     public void Reminders_AMissedPhoneMessage_IsSentAgainLater_UntilItGoesOut()

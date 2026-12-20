@@ -32,9 +32,12 @@ public sealed class AlertReminders
     private readonly Dictionary<string, Entry> _critical = new(StringComparer.Ordinal);
     private readonly HashSet<string> _silenced = new(StringComparer.Ordinal);
 
-    /// <summary>A flat CMOS battery, an off voltage or a laptop battery lasts for hours or days and isn't an emergency: told once.</summary>
+    /// <summary>
+    /// A flat CMOS battery, an off voltage or a low laptop battery charge lasts for hours or days and isn't an emergency:
+    /// told once. Other battery sensors (its temperature) are repeated as usual.
+    /// </summary>
     public static ReminderPace PaceFor(SensorKind kind, HardwareKind hardware = HardwareKind.Other) =>
-        kind == SensorKind.Voltage || hardware == HardwareKind.Battery ? ReminderPace.Once : ReminderPace.Slowing;
+        kind == SensorKind.Voltage || (hardware == HardwareKind.Battery && kind == SensorKind.Level) ? ReminderPace.Once : ReminderPace.Slowing;
 
     /// <summary>An alert became critical. <paramref name="notified"/>: false when quiet hours held the notification back.</summary>
     public void Raised(string id, DateTimeOffset now, bool notified, ReminderPace pace = ReminderPace.Slowing) =>
