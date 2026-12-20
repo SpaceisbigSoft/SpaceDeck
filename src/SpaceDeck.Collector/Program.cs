@@ -145,7 +145,8 @@ if (collectorOptions.CrashRecorderEnabled && crashReportDirectory is not null)
 // A run that ended without stopping (crash, error exit) is counted at the next start; several in a few minutes make a
 // restart loop, and then the collector stays on instead of ending again (Windows would restart it without end).
 var restartHistory = !isReplay && dataDirectoryUsable;
-long[] unexpectedEnds = restartHistory ? RestartHistory.Start(dataDirectory, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) : [];
+var nowUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+long[] unexpectedEnds = restartHistory ? RestartHistory.Start(dataDirectory, nowUnixMs, bootUnixMs: nowUnixMs - Environment.TickCount64) : [];
 var restartLoop = SpaceDeck.Core.Stability.RestartLoop.IsLooping(unexpectedEnds) ? unexpectedEnds.Length : 0;
 
 var persistBlockedReason = dataDirectoryProblem is null ? null : $"Settings can't be saved: {dataDirectoryProblem}";
@@ -174,11 +175,13 @@ if (!isReplay)
 }
 
 FileLoggerProvider? fileLogger = null;
+var crashing = false;
 
 // A failing background service makes the host stop cleanly, which Windows doesn't count as a crash: the service would
 // stay stopped. Ending the process with an error code instead lets Windows restart it. What is queued is written first.
 void ExitAfterCrash()
 {
+    crashing = true; // the host stops on the way out: this end must still count at the next start
     disk?.Dispose();
     crashRing?.Dispose();
     fileLogger?.Dispose();
@@ -262,11 +265,20 @@ if (crashRingProblem is not null)
     CrashRecorderLog.LogDisabled(startupLogger, crashRingProblem);
 }
 
-await host.RunAsync();
 if (restartHistory)
 {
-    RestartHistory.Stopped(dataDirectory); // a clean stop isn't counted at the next start
+    // A clean stop isn't counted at the next start. Marked as soon as stopping starts: at a Windows shutdown or update
+    // reboot the process can be ended before RunAsync returns.
+    host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(() =>
+    {
+        if (!crashing)
+        {
+            RestartHistory.Stopped(dataDirectory);
+        }
+    });
 }
+
+await host.RunAsync();
 
 disk?.Dispose(); // writes the last minute and closes files
 crashRing?.Dispose(); // writes the last queued readings

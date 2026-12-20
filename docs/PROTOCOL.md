@@ -218,7 +218,8 @@ can't be written for a minute is reported as a source status `history` (`Error`)
 A run that ends without a clean stop (crash, exit code 1, power cut) is counted at the next start (`collector.running`
 and `unexpected-ends.txt` in the data folder). After 4 in 10 minutes the collector is in a restart loop: it stays up
 instead of ending again, waits 2 minutes before it opens the hardware and between tries, and reports a source status
-`collector` (`Error`) until it has read for 10 minutes without a failure.
+`collector` (`Error`) until it has read for 10 minutes without a failure. A start after a clean stop (the marker is
+removed as soon as stopping starts) or after the PC restarted is never a loop.
 
 ## Recordings (`.sdrec`)
 
