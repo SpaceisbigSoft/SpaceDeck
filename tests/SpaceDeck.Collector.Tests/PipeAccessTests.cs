@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -155,7 +156,17 @@ public sealed class PipeAccessTests : IAsyncLifetime
         Assert.Equal(Environment.ProcessId, processId);
 
         // The production rule lets the collector's own account change things (this test is both ends).
-        Assert.Null(new ConsoleUserOrAdminAccess().Decide(server).ChangesRefused);
+        var rules = new ConsoleUserOrAdminAccess();
+        var access = rules.Decide(server);
+        Assert.Null(access.ChangesRefused);
+        Assert.Same(access, rules.Refresh(access));
+        if (clientWritesFirst)
+        {
+            // Once something was read, the connection itself says who it is: what counts for a change.
+            var confirmed = rules.Confirm(server, access with { IsVerified = false });
+            Assert.True(confirmed.IsVerified);
+            Assert.Null(confirmed.ChangesRefused);
+        }
     }
 
     // ---- FanControl pipes: ACL and instances --------------------------------------------------------------------------
@@ -175,6 +186,11 @@ public sealed class PipeAccessTests : IAsyncLifetime
 
         await using var app = PipeServer.CreateServer($"SpaceDeckAclTest-{Guid.NewGuid():N}", true);
         Assert.Contains(Rules(app), r => r.IdentityReference.Equals(authenticatedUsers));
+
+        // Nobody from another PC, on any of them.
+        var network = new SecurityIdentifier(WellKnownSidType.NetworkSid, null);
+        Assert.Contains(rules, r => r.IdentityReference.Equals(network) && r.AccessControlType == AccessControlType.Deny);
+        Assert.Contains(Rules(app), r => r.IdentityReference.Equals(network) && r.AccessControlType == AccessControlType.Deny);
 
         static List<PipeAccessRule> Rules(NamedPipeServerStream pipe) =>
             [.. pipe.GetAccessControl().GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<PipeAccessRule>()];
@@ -310,12 +326,33 @@ public sealed class PipeAccessTests : IAsyncLifetime
         Assert.Equal(1, _relay.Dropped);
     }
 
+    [Fact]
+    public async Task AChangeOfTheConsoleUser_IsToldToAConnectedClient_AndCountsAtOnce()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var access = new SwitchedAccess { Refusal = Refusal };
+        await using var pipe = await ConnectWithAsync(access, timeout.Token);
+        Assert.Equal(Refusal, (await ReadStatusAsync(pipe, _ => true, timeout.Token)).ChangesRefused);
+
+        access.Refusal = null; // back at the PC's own screen
+        await ReadStatusAsync(pipe, s => s.ChangesRefused is null, timeout.Token);
+        await FrameCodec.WriteAsync(pipe, new SetConfigRequest(900, null, null), timeout.Token);
+        await ReadStatusAsync(pipe, s => s.PollIntervalMs == 900, timeout.Token);
+
+        access.Refusal = Refusal;
+        await FrameCodec.WriteAsync(pipe, new SetConfigRequest(700, null, null), timeout.Token);
+        await ReadStatusAsync(pipe, s => s.ConfigError == Refusal, timeout.Token);
+        Assert.Equal(900, _hub.PollIntervalMs);
+    }
+
     /// <summary>Starts an app-pipe server whose clients are refused with <paramref name="refusal"/> (null: allowed) and connects to it.</summary>
-    private async Task<NamedPipeClientStream> ConnectAsync(string? refusal, CancellationToken token)
+    private Task<NamedPipeClientStream> ConnectAsync(string? refusal, CancellationToken token) => ConnectWithAsync(new FixedAccess(refusal), token);
+
+    private async Task<NamedPipeClientStream> ConnectWithAsync(IPipeClientAccess access, CancellationToken token)
     {
         var name = $"{_pipeName}-{_servers.Count}";
         var server = new PipeServer(_hub, Options.Create(new CollectorOptions { PipeName = name }), NullLogger<PipeServer>.Instance, _relay,
-            new FixedAccess(refusal));
+            access);
         _servers.Add(server);
         await server.StartAsync(CancellationToken.None);
 
@@ -335,6 +372,15 @@ public sealed class PipeAccessTests : IAsyncLifetime
                 return status;
             }
         }
+    }
+
+    private sealed class SwitchedAccess : IPipeClientAccess
+    {
+        public volatile string? Refusal;
+
+        public ClientAccess Decide(NamedPipeServerStream pipe) => new(Refusal, "test client");
+
+        public ClientAccess Refresh(ClientAccess access) => access with { ChangesRefused = Refusal };
     }
 
     private sealed class FixedAccess(string? refusal) : IPipeClientAccess

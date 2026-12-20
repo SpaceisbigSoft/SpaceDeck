@@ -48,7 +48,7 @@ public static class PipeClientRules
     /// </summary>
     /// <param name="client">The client's token, or null if it couldn't be read.</param>
     /// <param name="collectorUserSid">The account the collector runs as (SYSTEM for the service).</param>
-    /// <param name="activeConsoleSessionId"><c>WTSGetActiveConsoleSessionId</c>, read when the client connected.</param>
+    /// <param name="activeConsoleSessionId"><c>WTSGetActiveConsoleSessionId</c>, read now.</param>
     public static string? StateChangeRefusal(PipeClientToken? client, string? collectorUserSid, uint activeConsoleSessionId)
     {
         if (client is not { } c)
@@ -119,15 +119,21 @@ internal static class PipeClientIdentity
     private const int TokenElevationClass = 20;
 
     /// <summary>The client's token, or null if neither way could read it.</summary>
-    public static PipeClientToken? Read(NamedPipeServerStream pipe)
+    public static PipeClientToken? Read(NamedPipeServerStream pipe) => ReadConnection(pipe) ?? Take(ProcessToken(pipe));
+
+    /// <summary>
+    /// The token of the connection itself, never looked up by process id; null if Windows refuses (before the client has
+    /// written anything it may).
+    /// </summary>
+    public static PipeClientToken? ReadConnection(NamedPipeServerStream pipe)
     {
         ArgumentNullException.ThrowIfNull(pipe);
-        var token = ImpersonationToken(pipe);
-        if (token == IntPtr.Zero)
-        {
-            token = ProcessToken(pipe);
-        }
+        return Take(ImpersonationToken(pipe));
+    }
 
+    /// <summary>Reads and closes a token handle.</summary>
+    private static PipeClientToken? Take(IntPtr token)
+    {
         if (token == IntPtr.Zero)
         {
             return null;
