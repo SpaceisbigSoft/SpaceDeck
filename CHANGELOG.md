@@ -6,6 +6,53 @@ About → Updates.
 
 ## [Unreleased]
 
+Steadier readings and sensors that come back by themselves. To get the plugin fixes, also install the new plugin zip in
+FanControl. After installing a plugin, look at the Lian Li controls in FanControl: the active profile can come back with
+them switched off and without their curve.
+
+### Added
+- **"Restart sensors"** on the Diagnostics page (and on a GPU row with a problem) reopens the hardware sensors without
+  restarting the service.
+- PawnIO installed after SpaceDeck started is noticed: Diagnostics says so, and readings start after "Restart sensors"
+  or by themselves.
+- The collector keeps the lowest, average and highest of every sensor per hour for a year (about 28 MB), so a later
+  version can show a year of history. Set the length with `DiskHourDays` in `collector.json`. At the first start it
+  fills this in from the minute history already there, which can log a few slow polls for some minutes.
+- `/metrics` has `spacedeck_up` (0 when readings stop) and `spacedeck_last_update_timestamp_seconds`.
+- The collector's log names a hardware read that is stuck for over 2 seconds, with its thread's state, and says when it
+  goes on.
+
+### Changed
+- A slow CPU or motherboard read no longer pauses the GPU, cooler, alerts and history: those keep updating every
+  second, and CPU and board values go blank if a read takes over 3 seconds.
+- **Only temperature, fan and pump alerts switch to the alert fan profile.** A low CMOS battery or an off voltage no
+  longer loads the loud profile.
+- Reminders say how to stop them, and reach the phone at high priority; only the first message of an alert is urgent
+  (breaks through Do Not Disturb).
+- Within the history size limit, the hourly history has its own share, so new data can't push it out.
+- Text that was hard to read is easier to read in 14 skins (including Monochrome's warning colour).
+- Clicking a notification opens its page (the update notice opens About).
+- Plugin: the log lists every control and reading FanControl was given, and a cooler screen frame that takes over a
+  second is cut short so it can't hold up the pump and fan commands; frames then pause for 15 seconds.
+
+### Fixed
+- GPU sensors no longer stay blank until a reboot after repeated GPU reader crashes, a graphics driver that wasn't
+  ready at start, or sleep. GPU values that stop changing because the driver stopped answering go blank instead of
+  showing a calm false number.
+- A collector that kept failing at start was restarted by Windows every 10–20 seconds without end. After four
+  unexpected stops in 10 minutes it now stays on, tries again every 2 minutes and shows the problem in the app.
+- A clean stop, a Windows shutdown or an update reboot doesn't count as a failed start.
+- Motherboard sensors no longer vanish without a message when finding the Super I/O chip again fails.
+- An unplugged Lian Li cooler is shown as a problem, not as normal.
+- A critical phone alert that couldn't be sent is tried again every 15 minutes until it goes out, still as urgent. One
+  that started in quiet hours reaches the phone as a new alert, not as a reminder.
+- Warnings stay visible in the notice bar next to a lasting sensor error.
+- The phone page uses each skin's fonts.
+- Voltage bars turn red when a rail is critical.
+- Four texts that said the wrong thing.
+- Plugin: saved controller numbers could rarely be lost at start; a collector that refuses the plugin no longer fills
+  the plugin log; fewer repeated wireless log lines.
+
 ## [0.2.2] - 2026-12-20
 
 A release about trust: numbers that stopped no longer look live, settings are never lost to a bad read, and warnings
