@@ -218,7 +218,7 @@ public sealed class PipeAccessTests : IAsyncLifetime
         Assert.Equal(250, answer.PollIntervalMs); // unchanged, so the app puts its switches back
         Assert.False(answer.StorageEnabled);
 
-        await Task.Delay(600, timeout.Token); // a few polls: nothing was applied meanwhile
+        await PipeEndToEndTests.WaitForPollsAsync(_hub, 2, timeout.Token); // a queued change would have been applied
         Assert.Equal(250, _hub.PollIntervalMs);
         Assert.False(_hub.CollectorStatus?.StorageEnabled);
     }
@@ -234,7 +234,7 @@ public sealed class PipeAccessTests : IAsyncLifetime
         var answer = await ReadStatusAsync(pipe, s => s.ConfigError is not null, timeout.Token);
         Assert.Equal(Refusal, answer.ConfigError);
 
-        await Task.Delay(600, timeout.Token);
+        await PipeEndToEndTests.WaitForPollsAsync(_hub, 2, timeout.Token);
         Assert.Null(_hub.CollectorStatus?.MinMaxResetUnixMs);
     }
 
