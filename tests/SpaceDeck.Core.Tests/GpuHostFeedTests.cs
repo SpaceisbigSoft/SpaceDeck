@@ -49,6 +49,26 @@ public class GpuHostFeedTests
     }
 
     [Fact]
+    public void RunHardware_CountsTheGpusOfThisRunOnly()
+    {
+        var feed = new GpuHostFeed();
+        feed.StartRun(1);
+        Assert.Equal(0, feed.RunHardware);
+        feed.ApplyCatalog(1, Catalog(1, Temp));
+        Assert.Equal(1, feed.RunHardware);
+
+        // A new run that found no GPU (started before the driver was ready): the kept catalog still lists the old one.
+        feed.StartRun(2);
+        feed.ApplyCatalog(2, new SensorCatalog(1, [], []));
+        feed.TryRefreshCatalog();
+        Assert.Equal(0, feed.RunHardware);
+        Assert.Single(feed.Catalog.Hardware);
+
+        feed.EndRun(2);
+        Assert.Equal(0, feed.RunHardware);
+    }
+
+    [Fact]
     public void BetweenRuns_TheCatalogStays_AndValuesReadBlank()
     {
         var feed = new GpuHostFeed();

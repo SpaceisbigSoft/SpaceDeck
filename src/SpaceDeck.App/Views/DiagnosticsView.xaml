@@ -21,6 +21,9 @@
         <StackPanel>
           <DockPanel>
             <Button DockPanel.Dock="Right" Content="Check again" Command="{Binding RefreshCommand}" />
+            <Button DockPanel.Dock="Right" Content="Restart sensors" Margin="0,0,8,0" Command="{Binding RestartSensorsCommand}"
+                    ToolTip="Closes and reopens the hardware sensors without restarting the collector service: picks up a driver installed later and a GPU reader that stopped."
+                    Visibility="{Binding CanRestartSensors, Converter={StaticResource VisibleWhen}}" />
             <TextBlock Text="Setup checks" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
           </DockPanel>
           <TextBlock Text="{Binding Summary}" Foreground="{DynamicResource Skin.Text}" Margin="0,10,0,4" TextWrapping="Wrap" />

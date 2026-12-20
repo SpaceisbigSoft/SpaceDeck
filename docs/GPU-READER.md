@@ -32,12 +32,23 @@ process keeps the rest of the collector running through such a crash, and costs 
   - The reader exited, couldn't be started, sent something unreadable, didn't open its GPUs within 60 s, or didn't
     answer a request within 10 s (hung in a driver call): the collector ends it if needed and logs
     `GPU reader crashed (exit code 0xC0000005, access violation), restarting in 1 s.`
-  - Restart delays grow with the crashes in the last 10 minutes: 1 s, 5 s, 15 s, 30 s (`ChildRestartPolicy`). The 5th
-    crash within 10 minutes stops the restarts with an error in the log and the status: GPU sensors read blank until the
-    collector restarts.
+  - Restart delays grow with the crashes in the last 10 minutes: 1 s, 5 s, 15 s, 30 s (`ChildRestartPolicy`). From the 5th
+    crash within 10 minutes it is started only every 5 minutes, with an error in the log and the status, never given up
+    for good (a driver install can take minutes). **Restart sensors** (Diagnostics) tries at once.
+  - Started again, not counted as a crash:
+    - when it found no GPU (a reader started before the display driver was ready never finds one: LHM lists GPUs only
+      when it opens): at 10 s, 30 s and 2 min if no GPU was ever seen (then the `gpu` status says "No GPU found"), every
+      2 minutes if one was seen before (status `Error`);
+    - after the PC resumed (at the first poll after the 5 s settle time);
+    - when every temperature, clock, power and load value of a GPU (one with a power sensor) stayed bit-identical for
+      60 s (`FrozenGpuWatch`): a driver that stops answering mostly leaves LHM's last values in place, and the reader
+      keeps sending them. Frozen again within 10 minutes of that restart, that GPU's values read blank with an `Error`
+      status until one of them changes. A live card's power changes by milliwatts every read; an idle card can hold one
+      temperature, clock and load for minutes, so a GPU without a power sensor is never flagged.
   - While no reader runs, the GPU sensors stay in the catalog and read blank (`GpuHostFeed` keeps the catalog across
     restarts, and min/max with it); the `gpu` status is `Error` with the reason, which the app shows as a banner.
-  - Changing the sensor groups (Settings) reopens every source, which restarts the reader; that isn't counted as a crash.
+  - Changing the sensor groups (Settings) or **Restart sensors** reopens every source, which starts a new reader with a
+    fresh restart count; that isn't counted as a crash.
 - **Starting it safely.** The collector runs as LocalSystem, and so does the reader. It is started by its full path in
   the collector's own folder (`AppContext.BaseDirectory`, under Program Files when installed), never by name, with
   `UseShellExecute = false` and that folder as its working directory. Its first statement restricts its own DLL search

@@ -18,6 +18,7 @@ public sealed class SensorHub
     private SourceStatusEntry[] _statuses = [];
     private readonly Lock _configLock = new();
     private SetConfigRequest? _pendingConfig;
+    private bool _pendingRestartSensors;
     private CollectorStatusMessage? _collectorStatus;
     private StabilityMessage? _stability;
     private int _pollIntervalMs;
@@ -158,14 +159,34 @@ public sealed class SensorHub
         }
     }
 
-    /// <summary>True while a settings change is waiting (the poll loop wakes early for it).</summary>
+    /// <summary>Asks the poll thread to close and reopen the hardware sources ("Restart sensors"); several asks count once.</summary>
+    public void RequestRestartSensors()
+    {
+        lock (_configLock)
+        {
+            _pendingRestartSensors = true;
+        }
+    }
+
+    /// <summary>True (once) when sensors were asked to restart since the last call.</summary>
+    internal bool TakeRestartSensorsRequest()
+    {
+        lock (_configLock)
+        {
+            var taken = _pendingRestartSensors;
+            _pendingRestartSensors = false;
+            return taken;
+        }
+    }
+
+    /// <summary>True while a settings change or a sensor restart is waiting (the poll loop wakes early for it).</summary>
     internal bool HasPendingConfig
     {
         get
         {
             lock (_configLock)
             {
-                return _pendingConfig is not null;
+                return _pendingConfig is not null || _pendingRestartSensors;
             }
         }
     }

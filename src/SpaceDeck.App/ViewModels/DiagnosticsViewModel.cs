@@ -52,6 +52,9 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
 {
     private const string PawnIoUrl = "https://pawnio.eu";
 
+    /// <summary>The GPU reader's source name (<c>GpuHostSource.SourceName</c> in the collector).</summary>
+    private const string GpuSourceName = "gpu";
+
     /// <summary>ERROR_CANCELLED: the user declined the UAC prompt.</summary>
     private const int ErrorCancelled = 1223;
 
@@ -116,6 +119,11 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
                 or nameof(SensorStore.ConnectionProblem))
             {
                 ScheduleRefresh();
+            }
+
+            if (e.PropertyName == nameof(SensorStore.SupportsRestartSensors))
+            {
+                OnPropertyChanged(nameof(CanRestartSensors));
             }
         };
         store.CatalogApplied += ScheduleRefresh;
@@ -189,6 +197,21 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(Summary));
+    }
+
+    /// <summary>The collector can reopen its hardware sources (older ones can't: the button is hidden).</summary>
+    public bool CanRestartSensors => _store.SupportsRestartSensors;
+
+    /// <summary>
+    /// "Restart sensors": the collector closes and reopens LibreHardwareMonitor and the GPU reader, without restarting the
+    /// service. The button stays disabled a few seconds (the collector reopens at most every 5 s anyway).
+    /// </summary>
+    [RelayCommand]
+    private async Task RestartSensorsAsync()
+    {
+        Message = await _store.RestartSensorsAsync() ?? "Restarting the sensors… readings come back in a few seconds.";
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        ScheduleRefresh();
     }
 
     [RelayCommand]
@@ -321,10 +344,22 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     {
         var driverMissing = _store.SourceStatuses.Any(s => s.Status == SourceStatus.DriverMissing);
         var (state, detail) = QueryPawnIo();
+        var canRestart = _store.SupportsRestartSensors;
+        if (driverMissing && state is "running" or "stopped")
+        {
+            // Installed after the collector opened the hardware: it reads it only once the sensors are opened again.
+            return canRestart
+                ? new DiagnosticCheck("PawnIO driver", DiagnosticState.Warning, "PawnIO installed — restart sensors to start reading.",
+                    "Restart sensors", RestartSensorsCommand)
+                : new DiagnosticCheck("PawnIO driver", DiagnosticState.Warning,
+                    "PawnIO installed — restart the collector service (or the PC) to start reading.");
+        }
+
         if (driverMissing || state == "missing")
         {
             return new DiagnosticCheck("PawnIO driver", DiagnosticState.Error,
-                "PawnIO isn't installed. It's the signed driver LibreHardwareMonitor uses to read motherboard and CPU sensors. Install it, then restart the collector.",
+                "PawnIO isn't installed. It's the signed driver LibreHardwareMonitor uses to read motherboard and CPU sensors. Install it, then "
+                + (canRestart ? "restart sensors." : "restart the collector."),
                 "Get PawnIO", new RelayCommand(() => CollectorServiceStatus.OpenUrl(PawnIoUrl)));
         }
 
@@ -430,8 +465,15 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
                 continue;
             }
 
+            // A GPU reader that is down, backing off, found no GPU or reads frozen values: reopening is the fix.
+            var isGpu = source.Source == GpuSourceName;
+            var restart = isGpu && _store.SupportsRestartSensors ? RestartSensorsCommand : null;
             switch (source.Status)
             {
+                case SourceStatus.Ok when isGpu && source.Message is { } note:
+                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Info, note,
+                        restart is null ? null : "Restart sensors", restart);
+                    break;
                 case SourceStatus.Ok:
                     yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Ok, "Reading hardware normally.");
                     break;
@@ -442,7 +484,8 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
                 case SourceStatus.DriverMissing:
                     break; // covered by the PawnIO check
                 default:
-                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Warning, source.Message ?? source.Status.ToString());
+                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Warning, source.Message ?? source.Status.ToString(),
+                        restart is null ? null : "Restart sensors", restart);
                     break;
             }
         }

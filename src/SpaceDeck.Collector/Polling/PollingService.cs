@@ -537,6 +537,18 @@ public sealed partial class PollingService : BackgroundService
     /// <summary>Reopens the sources for changed sensor groups, unless they were reopened less than <see cref="MinReopenInterval"/> ago.</summary>
     private void ReopenIfDue()
     {
+        // "Restart sensors" from a client, or a source that can only start reading once reopened (PawnIO installed later).
+        if (_hub.TakeRestartSensorsRequest())
+        {
+            LogRestartSensors(_logger, "a client asked");
+            _reopenDue = true;
+        }
+        else if (!_reopenDue && _sources.FirstOrDefault(s => s.WantsReopen) is { } wants)
+        {
+            LogRestartSensors(_logger, $"source {wants.Name} asked");
+            _reopenDue = true;
+        }
+
         if (!_reopenDue || Stopwatch.GetElapsedTime(_lastReopenTimestamp) < MinReopenInterval)
         {
             return;
@@ -565,7 +577,11 @@ public sealed partial class PollingService : BackgroundService
             ConfigError: configError,
             StartedUnixMs: _startedUnixMs,
             MinMaxResetUnixMs: _minMaxResetUnixMs,
-            DiskHistory: _hub.Disk is not null));
+            DiskHistory: _hub.Disk is not null,
+            CanRestartSensors: true));
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Restarting the sensors ({Why}).")]
+    private static partial void LogRestartSensors(ILogger logger, string why);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Saved settings to {Path}.")]
     private static partial void LogConfigSaved(ILogger logger, string path);
