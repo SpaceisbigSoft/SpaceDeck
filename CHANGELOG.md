@@ -12,6 +12,8 @@ A release about trust: numbers that stopped no longer look live, settings are ne
 reach you. Nothing about the look changes, except larger labels on the cooler screen. To get the cooler fixes, also
 install the new plugin zip in FanControl. If the cooler's readings are gone after the update, install that plugin or
 restart FanControl: the older plugin can give up on SpaceDeck while it is being updated.
+After installing a plugin, look at the Lian Li controls in FanControl: the active profile can come back with them switched
+off and without their curve.
 
 ### Added
 - **Pump and CPU fan alert from a cold start**: a pump or CPU fan that has run on this PC before and doesn't start now
