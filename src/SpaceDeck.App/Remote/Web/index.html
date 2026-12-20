@@ -257,7 +257,8 @@ function applySkin(s) {
   const fonts = v => String(v || "Segoe UI").split(",").map(f => f.trim().replace(/"/g, "")).filter(Boolean).map(f => `"${f}"`).join(", ");
   root.setProperty("--font-display", `${fonts(s.fontDisplay)}, "Segoe UI", system-ui, sans-serif`);
   root.setProperty("--font-body", `${fonts(s.fontBody)}, "Segoe UI", system-ui, sans-serif`);
-  root.setProperty("--font-mono", `${fonts(s.fontMono)}, ui-monospace, monospace`);
+  // No mono font set: the page's own mono default, not "Segoe UI".
+  root.setProperty("--font-mono", `${fonts(s.fontMono || "Cascadia Mono, Consolas")}, ui-monospace, monospace`);
   document.querySelector('meta[name="theme-color"]').content = s.bg;
 }
 
