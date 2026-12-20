@@ -20,6 +20,9 @@ public sealed class FanProfileService : IDisposable
     private FileSystemWatcher? _watcher;
     private string? _watchedDirectory;
 
+    /// <summary>The loaded config FanControl named when this service last took it in; a different one is a new choice.</summary>
+    private string? _lastActive;
+
     public FanProfileService(AppSettings settings)
     {
         _settings = settings;
@@ -64,14 +67,28 @@ public sealed class FanProfileService : IDisposable
             Configs = [];
         }
 
-        // Quietly adopt what FanControl has loaded (no events: callers are mid-refresh of their own lists).
-        if (ReadActiveConfig() is { } active && !active.Equals(_settings.LastFanProfile, StringComparison.OrdinalIgnoreCase))
+        var directory = Install is null || AppMode.IsReplay ? null : FanControlConfigs.ConfigurationsDirectory(Install);
+        if (ReadActiveConfig() is { } active)
         {
-            _settings.LastFanProfile = active;
-            _settings.Save();
+            if (_watcher is not null && string.Equals(directory, _watchedDirectory, StringComparison.OrdinalIgnoreCase)
+                && !active.Equals(_lastActive, StringComparison.OrdinalIgnoreCase)
+                && !active.Equals(_settings.LastFanProfile, StringComparison.OrdinalIgnoreCase))
+            {
+                // Picked in FanControl a moment ago: OnCacheChanged takes it in and tells automation and the pickers.
+                // Adopted quietly here, it would find nothing new and automation wouldn't hold off.
+                if (!_cacheChanged.IsEnabled)
+                {
+                    _cacheChanged.Start();
+                }
+            }
+            else
+            {
+                // Quietly adopt what FanControl has loaded (no events: callers are mid-refresh of their own lists).
+                Adopt(active);
+            }
         }
 
-        Watch(Install is null || AppMode.IsReplay ? null : FanControlConfigs.ConfigurationsDirectory(Install));
+        Watch(directory);
     }
 
     public void Dispose()
@@ -90,6 +107,20 @@ public sealed class FanProfileService : IDisposable
         }
 
         return Configs.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Name;
+    }
+
+    /// <summary>Stores the config FanControl has loaded. False if it was already the last profile.</summary>
+    private bool Adopt(string active)
+    {
+        _lastActive = active;
+        if (active.Equals(_settings.LastFanProfile, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        _settings.LastFanProfile = active;
+        _settings.Save();
+        return true;
     }
 
     /// <summary>Watches FanControl's CACHE file in <paramref name="directory"/> (null stops watching).</summary>
@@ -152,13 +183,11 @@ public sealed class FanProfileService : IDisposable
             }
         }
 
-        if (ReadActiveConfig() is not { } active || active.Equals(_settings.LastFanProfile, StringComparison.OrdinalIgnoreCase))
+        if (ReadActiveConfig() is not { } active || !Adopt(active))
         {
             return;
         }
 
-        _settings.LastFanProfile = active;
-        _settings.Save();
         ProfileSwitched?.Invoke(active);
         ManuallySwitched?.Invoke(active);
     }

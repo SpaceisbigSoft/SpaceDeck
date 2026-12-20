@@ -252,6 +252,25 @@ public sealed partial class MainViewModel : ObservableObject
             SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig => $"FanControl: {_fans.LastProfile ?? value}",
             _ => result.Message,
         };
+
+        if (result.Outcome is not (SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig))
+        {
+            // Back to the profile in use, once the picker has finished its own update; the reason stays in the status.
+            _ = System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(ShowCurrentProfile);
+        }
+    }
+
+    private void ShowCurrentProfile()
+    {
+        _suppressProfileSwitch = true;
+        try
+        {
+            SelectedFanProfile = FanProfiles.FirstOrDefault(p => p.Equals(_fans.LastProfile, StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            _suppressProfileSwitch = false;
+        }
     }
 
     /// <summary>Re-reads FanControl's configs (called when the picker opens) without switching anything.</summary>
