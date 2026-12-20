@@ -64,4 +64,19 @@ public class VoltageRailsTests
         Assert.Equal(RailStatus.Unknown, VoltageRails.Evaluate(null, 12.0));
         Assert.Equal(RailStatus.Unknown, VoltageRails.Evaluate(12.0f, null));
     }
+
+    [Fact]
+    public void Summarize_NeedsAReadingFromEveryRailToCallThemGood()
+    {
+        (RailStatus, string) ok = (RailStatus.Ok, "+12V"), none = (RailStatus.Unknown, "+5V"), bad = (RailStatus.Critical, "+3.3V 3.000 V (-9.1%)");
+
+        Assert.Equal((RailStatus.Ok, "All 2 standard rails are within tolerance."), VoltageRails.Summarize([ok, ok]));
+        Assert.Equal((RailStatus.Unknown, "No voltage readings right now."), VoltageRails.Summarize([none, none]));
+        Assert.Equal((RailStatus.Unknown, "1 of 2 standard rails are within tolerance; 1 has no reading."), VoltageRails.Summarize([ok, none]));
+        Assert.Equal(RailStatus.Unknown, VoltageRails.Summarize([]).Status);
+
+        var (status, text) = VoltageRails.Summarize([ok, none, none, bad]);
+        Assert.Equal(RailStatus.Critical, status);
+        Assert.StartsWith("1 of 4 rails out of tolerance: +3.3V 3.000 V (-9.1%). 2 have no reading.", text, StringComparison.Ordinal);
+    }
 }

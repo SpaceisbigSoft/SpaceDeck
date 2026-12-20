@@ -105,4 +105,37 @@ public static partial class VoltageRails
             : deviation <= critical ? RailStatus.Warning
             : RailStatus.Critical;
     }
+    /// <summary>
+    /// The Voltages page's one-line verdict. "Within tolerance" needs a reading from every rail: one without counts as
+    /// unknown, never as good.
+    /// </summary>
+    /// <param name="rails">Each standard rail's status and how to name it when it is out of tolerance.</param>
+    public static (RailStatus Status, string Text) Summarize(IReadOnlyList<(RailStatus Status, string Text)> rails)
+    {
+        ArgumentNullException.ThrowIfNull(rails);
+        if (rails.Count == 0)
+        {
+            return (RailStatus.Unknown, "No standard rails (+12V, +5V, +3.3V, standby, battery) were recognized on this board.");
+        }
+
+        var unknown = rails.Count(r => r.Status == RailStatus.Unknown);
+        if (unknown == rails.Count)
+        {
+            return (RailStatus.Unknown, "No voltage readings right now.");
+        }
+
+        var missing = unknown switch { 0 => "", 1 => "1 has no reading.", _ => $"{unknown} have no reading." };
+        var bad = rails.Where(r => r.Status is RailStatus.Warning or RailStatus.Critical).ToList();
+        if (bad.Count == 0)
+        {
+            return unknown == 0
+                ? (RailStatus.Ok, $"All {rails.Count} standard rails are within tolerance.")
+                : (RailStatus.Unknown, $"{rails.Count - unknown} of {rails.Count} standard rails are within tolerance; {missing}");
+        }
+
+        return (bad.Any(r => r.Status == RailStatus.Critical) ? RailStatus.Critical : RailStatus.Warning,
+            $"{bad.Count} of {rails.Count} rails out of tolerance: {string.Join(", ", bad.Select(r => r.Text))}. "
+            + (unknown == 0 ? "" : missing + " ")
+            + "Board sensors can be off by a few percent; confirm with a multimeter before worrying.");
+    }
 }
