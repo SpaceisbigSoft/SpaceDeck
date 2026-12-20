@@ -74,6 +74,20 @@ public class AppNoticesTests
         Assert.Equal(shown, AppNotices.Pick(system, storage, alerts, paused: true));
 
     [Fact]
+    public void WithAlerts_AlertsStayInViewBesideALastingError()
+    {
+        var problem = new AppNotice(NoticeSeverity.Info, "The cooler stopped answering.", null);
+        Assert.Same(problem, AppNotices.WithAlerts(problem, null));
+
+        var shown = AppNotices.WithAlerts(problem, AppNotices.ForAlerts([("CPU Package", AlertLevel.Warning)]));
+        Assert.Equal(new AppNotice(NoticeSeverity.Warning, "The cooler stopped answering. Also: CPU Package: warning alert.", null), shown);
+
+        var critical = new AppNotice(NoticeSeverity.Critical, "History isn't being saved.", "View");
+        Assert.Equal(NoticeSeverity.Critical, AppNotices.WithAlerts(critical, AppNotices.ForAlerts([("SSD", AlertLevel.Warning)])).Severity);
+        Assert.Equal("View", AppNotices.WithAlerts(critical, AppNotices.ForAlerts([("SSD", AlertLevel.Warning)])).ActionText);
+    }
+
+    [Fact]
     public void Pick_NothingToShow() =>
         Assert.Equal(NoticeKind.None, AppNotices.Pick(null, storage: false, AlertLevel.Normal, paused: false));
 

@@ -73,6 +73,18 @@ public static class AppNotices
     }
 
     /// <summary>
+    /// A sensor-source problem with the active alerts added: such a problem (a cooler that stopped answering, history
+    /// not saved) can last for hours, and the alerts must stay in view meanwhile. The problem keeps its button.
+    /// </summary>
+    public static AppNotice WithAlerts(AppNotice problem, AppNotice? alerts)
+    {
+        ArgumentNullException.ThrowIfNull(problem);
+        return alerts is null
+            ? problem
+            : problem with { Severity = (NoticeSeverity)Math.Max((int)problem.Severity, (int)alerts.Severity), Text = $"{problem.Text} Also: {alerts.Text}" };
+    }
+
+    /// <summary>
     /// Automation rules paused (after a profile was picked by hand, or a cancelled administrator prompt), when rules
     /// are in use; null otherwise. <paramref name="until"/>: the formatted end time, or null for "until resumed".
     /// </summary>

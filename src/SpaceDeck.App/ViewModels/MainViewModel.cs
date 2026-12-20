@@ -453,7 +453,14 @@ public sealed partial class MainViewModel : ObservableObject
         switch (AppNotices.Pick(_systemNotice?.Rank, storage is not null, level, paused is not null))
         {
             case NoticeKind.System when _systemNotice is { } system:
-                ShowNotice(system.Text, system.ActionText, system.Action, system.Severity);
+                // A lasting sensor-source error mustn't hide the alerts (with no readings or in a replay they're old).
+                var shown = new AppNotice(system.Severity, system.Text, system.ActionText);
+                if (system.Rank is SystemNoticeRank.Error or SystemNoticeRank.Info)
+                {
+                    shown = AppNotices.WithAlerts(shown, AppNotices.ForAlerts(active));
+                }
+
+                ShowNotice(shown.Text, shown.ActionText, system.Action, shown.Severity);
                 break;
             case NoticeKind.Storage:
                 Show(storage, StorageNotices.Shared.Dismiss); // "OK" shows whatever else there is
