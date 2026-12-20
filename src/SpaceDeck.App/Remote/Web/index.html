@@ -20,6 +20,7 @@
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--font-body); -webkit-tap-highlight-color: transparent; }
   body { display: flex; flex-direction: column; }
   header { display: flex; align-items: center; gap: 12px; padding: 10px 18px 8px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
+  header[hidden] { display: none; }
   header .brand { font-weight: 600; letter-spacing: .02em; margin-right: 8px; }
   .tabs { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; min-width: 0; }
   .tab { background: none; border: 0; color: var(--muted); font: inherit; padding: 6px 10px; cursor: pointer; border-bottom: 2px solid transparent; }
@@ -30,6 +31,7 @@
   select, button.btn, input { background: var(--surface); color: var(--text); border: 1px solid var(--rule); border-radius: 4px; padding: 6px 10px; font: inherit; }
   button.btn { cursor: pointer; }
   button.btn.accent { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  #note { color: var(--muted); font-size: 12px; padding: 8px 18px 0; }
   main { flex: 1; overflow: auto; padding: 18px; }
   .grid { display: grid; gap: 12px; grid-auto-rows: 36px; }
   .tile { background: var(--card-bg); border-style: solid; border-color: var(--card-border); border-width: var(--card-border-width); border-radius: var(--radius);
@@ -81,10 +83,11 @@
   <nav class="tabs" id="tabs"></nav>
   <div class="right">
     <select id="profile" hidden aria-label="Fan profile"></select>
-    <span class="dot" id="dot" title="Live"></span>
+    <span class="dot" id="dot" title="Connecting"></span>
     <button class="btn" id="fs" title="Full screen">⛶</button>
   </div>
 </header>
+<div id="note" role="status" hidden></div>
 <main id="main"></main>
 
 <script>
@@ -98,6 +101,8 @@ let token = localStorage.getItem("sd.token") || "";
 let latest = 0, clockOffset = 0; // PC time of the newest frame; PC clock − this device's clock
 let state = null, values = {}, history = {}, updaters = [], stream = null, current = localStorage.getItem("sd.dashboard");
 const MAX_POINTS = 3600;
+let startRun = 0;                    // only the newest start() may go on
+let live = false, lastFrameAt = 0;   // readings are coming in; when the last came (this device's clock)
 
 // ── Pairing ──────────────────────────────────────────────────────────
 function guessName() {
@@ -110,7 +115,8 @@ function guessName() {
 
 function showPairing(message) {
   if (stream) { stream.close(); stream = null; }
-  $("#bar").hidden = true;
+  startRun++; state = null; live = false; updaters = [];
+  $("#bar").hidden = true; $("#note").hidden = true;
   const main = $("#main"); main.replaceChildren();
   const box = el("form", "center");
   box.append(el("h1", null, "Connect to SpaceDeck"),
@@ -145,24 +151,31 @@ async function api(path, options) {
 }
 
 async function start() {
+  const run = ++startRun;
+  const again = () => setTimeout(() => { if (run === startRun) start(); }, 3000);
   if (!token) { showPairing(); return; }
+  let next;
   try {
     const r = await api("/api/state");
-    state = await r.json();
+    next = await r.json();
   } catch (e) {
-    if (e.message !== "unauthorized") setTimeout(start, 3000);
+    if (run === startRun && e.message !== "unauthorized") again();
     return;
   }
+  if (run !== startRun) return;
+  state = next; updaters = []; // the old tiles may show sensors the new state lacks
   clockOffset = (state.serverNowMs || Date.now()) - Date.now();
   applySkin(state.skin);
   $("#bar").hidden = false;
   if (!state.dashboards.some(d => d.id === current)) current = state.dashboards.length ? state.dashboards[0].id : null;
   renderTabs(); renderProfiles();
-  await loadHistory();
+  await loadHistory(run);
+  if (run !== startRun) return;
   render();
+  if (state.since) showNoData(state.since);
   openStream();
   // Opened before SpaceDeck had its sensor list (just started, or the collector reconnecting): ask again shortly.
-  if (!Object.keys(state.sensors).length) setTimeout(start, 3000);
+  if (!Object.keys(state.sensors).length) again();
 }
 
 function openStream() {
@@ -177,29 +190,60 @@ function openStream() {
       h.t.push(frame.t); h.v.push(x[0]);
       if (h.t.length > MAX_POINTS) { h.t.shift(); h.v.shift(); }
     }
-    $("#dot").classList.add("live");
-    for (const u of updaters) u();
+    if (frame.since) showNoData(frame.since);
+    else {
+      live = true; lastFrameAt = Date.now();
+      $("#note").hidden = true; dot(true, "Live");
+      for (const u of updaters) u();
+    }
   });
   stream.addEventListener("reload", () => start());
   stream.onerror = () => {
-    $("#dot").classList.remove("live");
+    dot(false, "Not connected");
     // Paired still? (401 sends us back to pairing.)
     api("/api/state").catch(() => {});
   };
 }
 
-async function loadHistory() {
+function dot(on, title) { const d = $("#dot"); d.classList.toggle("live", on); d.title = title; }
+
+const hour12 = () => state.clock === "12" ? true : state.clock === "24" ? false : undefined;
+
+// The readings stopped (SpaceDeck says so, or nothing reaches this device): no value may look current.
+function showNoData(since) {
+  live = false;
+  for (const id in values) values[id] = [null, "–", 0, values[id][3], values[id][4]];
+  for (const id in history) { const h = history[id]; if (h.v.length && h.v.at(-1) != null) { h.t.push(h.t.at(-1) + 1); h.v.push(null); } }
+  const at = new Date(since), time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: hour12() });
+  $("#note").textContent = "No data since " + (at.toDateString() === new Date().toDateString() ? time : at.toLocaleDateString() + " " + time);
+  $("#note").hidden = false;
+  dot(false, "No data");
+  for (const u of updaters) u();
+}
+
+// SpaceDeck closed, the PC asleep or Wi-Fi gone: nobody tells this page, so it watches the time itself. A gap between
+// checks means this page was asleep: give the stream a few seconds to come back.
+let lastCheck = Date.now();
+setInterval(() => {
+  const now = Date.now(), limit = Math.max(8000, 4 * (state?.pollMs || 1000));
+  if (now - lastCheck > 5000) lastFrameAt = Math.max(lastFrameAt, now - limit + 5000);
+  lastCheck = now;
+  if (state && live && now - lastFrameAt > limit) showNoData(latest);
+}, 1000);
+
+async function loadHistory(run) {
   const ids = new Set(); let seconds = 60;
   for (const d of state.dashboards) for (const t of d.tiles) {
     if (t.type === "Chart" || t.type === "Sparkline") { (t.sensors || []).forEach(id => ids.add(id)); seconds = Math.max(seconds, t.windowSeconds || 300); }
   }
-  history = {};
-  if (!ids.size) return;
+  if (!ids.size) { history = {}; return; }
+  const loaded = {};
   try {
     const r = await api(`/api/history?ids=${encodeURIComponent([...ids].join(","))}&seconds=${Math.min(seconds, 3600)}`);
     const data = await r.json();
-    for (const id of ids) history[id] = data[id] ? { t: data[id][0], v: data[id][1] } : { t: [], v: [] };
-  } catch { for (const id of ids) history[id] = { t: [], v: [] }; }
+    for (const id of ids) loaded[id] = data[id] ? { t: data[id][0], v: data[id][1] } : { t: [], v: [] };
+  } catch { for (const id of ids) loaded[id] = { t: [], v: [] }; }
+  if (run === startRun) history = loaded;
 }
 
 function applySkin(s) {
@@ -449,8 +493,7 @@ function tile(t, extra) {
     case "Clock": {
       const h = el("div", "hero"); h.style.fontSize = (t.rowSpan >= 4 ? 52 : 34) + "px"; const d = el("div", "caption");
       node.append(h, d); node.style.justifyContent = "center";
-      const hour12 = state.clock === "12" ? true : state.clock === "24" ? false : undefined;
-      const tick = () => { const n = new Date(); h.textContent = n.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12 });
+      const tick = () => { const n = new Date(); h.textContent = n.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: hour12() });
                            d.textContent = n.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }); };
       tick(); updaters.push(tick);
       break;
@@ -459,7 +502,7 @@ function tile(t, extra) {
       const h = el("div", "hero"); h.style.fontSize = "28px"; const since = el("div", "caption"); node.append(h, since);
       const tick = () => { const ms = Date.now() + clockOffset - state.bootMs, d = Math.floor(ms / 864e5), hr = Math.floor(ms / 36e5) % 24, mi = Math.floor(ms / 6e4) % 60;
                            h.textContent = (d ? `${d} d ` : "") + `${hr} h ${String(mi).padStart(2, "0")} min`;
-                           since.textContent = "since " + new Date(state.bootMs).toLocaleString([], { dateStyle: "short", timeStyle: "short", hour12: state.clock === "12" ? true : state.clock === "24" ? false : undefined }); };
+                           since.textContent = "since " + new Date(state.bootMs).toLocaleString([], { dateStyle: "short", timeStyle: "short", hour12: hour12() }); };
       tick(); updaters.push(tick);
       break;
     }
@@ -509,13 +552,20 @@ function rows(node, ids, extra) {
   node.append(box);
 }
 
+// Histories are in °C; the axis follows the unit the numbers show.
+function shown(id, v) {
+  if (v == null || state.tempUnit !== "F") return v;
+  const k = S(id)?.k;
+  return k === "Temperature" ? v * 9 / 5 + 32 : k === "TemperatureDifference" ? v * 9 / 5 : v;
+}
+
 function drawLines(s, ids, windowSeconds, colors, axes) {
   const w = s.clientWidth || 300, h = s.clientHeight || 100;
   s.setAttribute("viewBox", `0 0 ${w} ${h}`); s.replaceChildren();
   // Anchor on the PC's clock (the data's), not this device's, which may be off.
   const now = Math.max(...ids.map(id => history[id]?.t.at(-1) ?? 0), latest, Date.now() + clockOffset - 2000), since = now - windowSeconds * 1000;
   let lo = Infinity, hi = -Infinity;
-  for (const id of ids) { const hs = history[id]; if (!hs) continue; hs.t.forEach((t, i) => { const v = hs.v[i]; if (t >= since && v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }); }
+  for (const id of ids) { const hs = history[id]; if (!hs) continue; hs.t.forEach((t, i) => { const v = shown(id, hs.v[i]); if (t >= since && v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }); }
   if (!isFinite(lo)) { lo = 0; hi = 1; } if (hi - lo < 1e-6) { lo -= 1; hi += 1; }
   const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
   const left = axes ? 34 : 0, bottom = axes ? 14 : 0;
@@ -525,7 +575,7 @@ function drawLines(s, ids, windowSeconds, colors, axes) {
     const lab = svg("text", { x: left - 4, y: y + 3, "text-anchor": "end", "font-size": 10, fill: "var(--muted)", "font-family": "var(--font-mono)" });
     lab.textContent = Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1); s.append(lab); }
   ids.forEach((id, n) => { const hs = history[id]; if (!hs) return; let d = "", pen = false;
-    hs.t.forEach((t, i) => { const v = hs.v[i]; if (t < since || v == null) { pen = false; return; } d += (pen ? "L" : "M") + X(t).toFixed(1) + " " + Y(v).toFixed(1) + " "; pen = true; });
+    hs.t.forEach((t, i) => { const v = shown(id, hs.v[i]); if (t < since || v == null) { pen = false; return; } d += (pen ? "L" : "M") + X(t).toFixed(1) + " " + Y(v).toFixed(1) + " "; pen = true; });
     s.append(svg("path", { d, fill: "none", stroke: colors[n], "stroke-width": 1.6, "stroke-linejoin": "round" })); });
 }
 
