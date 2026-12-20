@@ -55,6 +55,39 @@
       </Border>
     </DataTemplate>
 
+    <!--
+      Big number on a cooler screen layout: title, unit and warning sign large enough to read on a 480-pixel LCD
+      (ScreenTileText). The Viewboxes only ever shrink: a long title or value gets smaller instead of being cut off.
+    -->
+    <DataTemplate x:Key="Tile.BigNumber.Screen">
+      <Border Style="{StaticResource TileFrame}">
+        <StackPanel>
+          <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,0,0,2"
+                   Visibility="{Binding HasTitle, Converter={StaticResource VisibleWhen}}">
+            <TextBlock Text="{Binding Title}" Style="{StaticResource Caption}" FontSize="{Binding ScreenText.Label}"
+                       MaxWidth="{Binding ScreenText.TitleMaxWidth}" />
+          </Viewbox>
+          <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" MaxHeight="{Binding ScreenText.NumberHeight}">
+            <TextBlock Margin="{Binding ScreenNumberMargin}" FontFamily="{DynamicResource Skin.Font.Display}"
+                       Typography.NumeralAlignment="Tabular" Foreground="{Binding Reading.Brush}">
+              <Run Text="{Binding Reading.DisplayNumber, Mode=OneWay}" FontSize="{Binding HeroSize}" FontWeight="{DynamicResource Skin.Weight.Hero}" /><Run
+                   Text="{Binding Reading.DisplayUnit, Mode=OneWay, StringFormat=' {0}'}" FontSize="{Binding ScreenText.Label}"
+                   Foreground="{DynamicResource Skin.TextMuted}" /><Run
+                   Text="{Binding Reading.Level, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=after}"
+                   FontFamily="{StaticResource IconFont}" FontSize="{Binding ScreenText.Label}" /><Run
+                   Text="{Binding Reading.Sensor.IsStale, Mode=OneWay, Converter={StaticResource StatusGlyph}, ConverterParameter=after}"
+                   FontFamily="{StaticResource IconFont}" FontSize="{Binding ScreenText.Label}" />
+            </TextBlock>
+          </Viewbox>
+          <c:ValueBar Margin="0,6,0,0" Value="{Binding Reading.Value, Converter={StaticResource ToDouble}}"
+                      Minimum="{Binding Reading.ScaleMinimum}" Maximum="{Binding Reading.ScaleMaximum}"
+                      Thickness="{DynamicResource Skin.BarThickness}" Track="{DynamicResource Skin.Track}" Fill="{Binding Reading.Brush}" />
+          <TextBlock Margin="0,6,0,0" Text="{Binding Reading.MinMaxText}" Style="{StaticResource TileCaption}" FontSize="{Binding ScreenText.MinMax}"
+                     Visibility="{Binding ShowMinMax, Converter={StaticResource VisibleWhen}}" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+
     <!-- Gauge -->
     <DataTemplate x:Key="Tile.Gauge">
       <Border Style="{StaticResource TileFrame}">

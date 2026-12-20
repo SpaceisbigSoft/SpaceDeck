@@ -17,7 +17,8 @@ public sealed class TileTemplateSelector : DataTemplateSelector
 {
     public override DataTemplate? SelectTemplate(object item, DependencyObject container) =>
         item is TileViewModel tile && container is FrameworkElement element
-            ? element.TryFindResource(tile.IsMissing ? "Tile.Missing" : $"Tile.{tile.Type}") as DataTemplate
+            ? element.TryFindResource(
+                tile.IsMissing ? "Tile.Missing" : tile.IsForScreen ? "Tile.BigNumber.Screen" : $"Tile.{tile.Type}") as DataTemplate
             : null;
 }
 

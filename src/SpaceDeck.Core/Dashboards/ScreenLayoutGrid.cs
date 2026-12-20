@@ -45,15 +45,4 @@ public readonly record struct ScreenLayoutGrid(int Columns, int Rows)
         var rows = Rows;
         return tiles.All(t => t.Col >= 0 && t.Row >= 0 && t.Col + t.ColSpan <= columns && t.Row + t.RowSpan <= rows);
     }
-
-    /// <summary>
-    /// The size for a tile's main number on a screen layout, filling the tile: as large as its width allows for about
-    /// three digits and a unit, and its height for one line under the title (and above the bar). 24–200.
-    /// </summary>
-    public static double FillNumberSize(int colSpan, int rowSpan)
-    {
-        var width = (Math.Max(1, colSpan) * GridLayout.ColumnPitchPx) - GridLayout.GapPx - 32; // the card's padding
-        var height = (Math.Max(1, rowSpan) * GridLayout.RowPitchPx) - GridLayout.GapPx - 56; // title, bar, padding
-        return Math.Clamp(Math.Floor(Math.Min(width / 2.4, height / 1.25)), 24, 200);
-    }
 }

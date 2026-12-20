@@ -28,6 +28,16 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
 
     private readonly bool _fillNumbers;
 
+    /// <summary>The big number is drawn for a cooler screen layout: large title and unit (<see cref="ScreenText"/>).</summary>
+    public bool IsForScreen => _fillNumbers && Type == WidgetType.BigNumber;
+
+    /// <summary>Text sizes on a cooler screen layout.</summary>
+    public ScreenTileText ScreenText => ScreenTileText.For(ColSpan, RowSpan, HasTitle, ShowMinMax);
+
+    /// <summary>Takes the empty space above and below the digits off the number's line on a cooler screen layout.</summary>
+    public System.Windows.Thickness ScreenNumberMargin =>
+        new(0, -ScreenText.Number * ScreenTileText.TrimTop, 0, -ScreenText.Number * ScreenTileText.TrimBottom);
+
     /// <param name="fillNumbers">On a cooler screen layout: the main number is as large as the tile allows.</param>
     public TileViewModel(TileSpec spec, SensorStore store, FanProfileService fanProfiles, bool fillNumbers = false)
     {
@@ -211,7 +221,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     public double MediaOpacity => Spec.Opacity ?? 1;
 
     /// <summary>Size of the main number, scaled to the tile's height (on a cooler screen layout: filling the tile).</summary>
-    public double HeroSize => _fillNumbers ? ScreenLayoutGrid.FillNumberSize(ColSpan, RowSpan) : RowSpan switch
+    public double HeroSize => _fillNumbers ? ScreenText.Number : RowSpan switch
     {
         >= 5 => SkinManager.Double("Skin.Size.Hero", 52) * 1.25,
         4 => SkinManager.Double("Skin.Size.Hero", 52),
@@ -250,6 +260,8 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     partial void OnRowSpanChanged(int value)
     {
         OnPropertyChanged(nameof(HeroSize));
+        OnPropertyChanged(nameof(ScreenText));
+        OnPropertyChanged(nameof(ScreenNumberMargin));
         OnPropertyChanged(nameof(GaugeNumberSize));
         OnPropertyChanged(nameof(CompactNumberSize));
     }
@@ -257,6 +269,8 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     partial void OnColSpanChanged(int value)
     {
         OnPropertyChanged(nameof(HeroSize));
+        OnPropertyChanged(nameof(ScreenText));
+        OnPropertyChanged(nameof(ScreenNumberMargin));
         OnPropertyChanged(nameof(GaugeNumberSize));
         OnPropertyChanged(nameof(CompactNumberSize));
     }
