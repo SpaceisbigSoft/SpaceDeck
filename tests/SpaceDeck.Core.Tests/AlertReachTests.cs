@@ -210,11 +210,17 @@ public class AlertReachTests
         var reminders = new AlertReminders();
         reminders.Raised("cpu", Noon, notified: true);
         reminders.PhoneMissed("cpu", Noon.AddMinutes(1), wasRepeat: false);
-        Assert.Equal(new[] { ("cpu", true) }, reminders.Due(Noon.AddMinutes(15), TimeSpan.FromMinutes(15), _ => true));
+
+        // The missed first message: still a first message (urgent), not a reminder.
+        Assert.Equal(new[] { ("cpu", false) }, reminders.Due(Noon.AddMinutes(15), TimeSpan.FromMinutes(15), _ => true));
         Assert.Empty(reminders.PhoneDue(Noon.AddMinutes(16), _ => true));
 
         reminders.PhoneMissed("cpu", Noon.AddMinutes(17), wasRepeat: true);
         Assert.Equal(new[] { ("cpu", true) }, reminders.PhoneDue(Noon.AddMinutes(32), _ => true));
+
+        // A missed reminder rides with the next one as a reminder.
+        reminders.PhoneMissed("cpu", Noon.AddMinutes(33), wasRepeat: true);
+        Assert.Equal(new[] { ("cpu", true) }, reminders.Due(Noon.AddMinutes(75), TimeSpan.FromMinutes(15), _ => true));
     }
 
     [Fact]
