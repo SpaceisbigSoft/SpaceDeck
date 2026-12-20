@@ -25,10 +25,11 @@ public sealed class PollingServiceTests : IDisposable
 
     private string ConfigPath => Path.Combine(_dir, "collector.json");
 
-    private PollingService Service(ISensorSourceFactory? factory = null, Action? fatalExit = null, Func<TimeSpan>? sleepClock = null, ILogger<PollingService>? logger = null) =>
+    private PollingService Service(ISensorSourceFactory? factory = null, Action? fatalExit = null, Func<TimeSpan>? sleepClock = null, ILogger<PollingService>? logger = null,
+        int restartLoop = 0) =>
         new(_hub, factory ?? new Factory(_ => [_source]), Options.Create(new CollectorOptions { PollIntervalMs = 250 }),
             logger ?? NullLogger<PollingService>.Instance, ConfigPath, fatalExit: fatalExit, sleepClock: sleepClock ?? (() => TimeSpan.Zero),
-            recoverDelay: TimeSpan.FromMilliseconds(50));
+            recoverDelay: TimeSpan.FromMilliseconds(50), restartLoop: restartLoop);
 
     private static async Task Until(Func<bool> done)
     {
@@ -87,6 +88,24 @@ public sealed class PollingServiceTests : IDisposable
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(15)));
         Assert.Equal((2, 1), (factory.Calls, exits));
+    }
+
+    [Fact]
+    public async Task InARestartLoop_ErrorsDontEndTheProcess_AndTheAppIsTold()
+    {
+        var exits = 0;
+        var factory = new Factory(_ => throw new InvalidOperationException("odd"));
+        using var service = Service(factory, () => Interlocked.Increment(ref exits), restartLoop: 4);
+        await service.StartAsync(CancellationToken.None);
+
+        await Until(() => factory.Calls >= 4);
+        var status = Assert.Single(_hub.Snapshot().Statuses, s => s.Source == PollingService.RestartLoopStatusSource);
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.Equal(0, exits);
+        Assert.False(service.ExecuteTask!.IsFaulted);
+        Assert.Equal(SourceStatus.Error, status.Status);
+        Assert.Contains("4 times in 10 minutes", status.Message, StringComparison.Ordinal);
     }
 
     [Fact]

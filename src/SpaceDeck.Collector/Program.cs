@@ -141,6 +141,12 @@ if (collectorOptions.CrashRecorderEnabled && crashReportDirectory is not null)
     }
 }
 
+// A run that ended without stopping (crash, error exit) is counted at the next start; several in a few minutes make a
+// restart loop, and then the collector stays on instead of ending again (Windows would restart it without end).
+var restartHistory = !isReplay && dataDirectoryUsable;
+long[] unexpectedEnds = restartHistory ? RestartHistory.Start(dataDirectory, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) : [];
+var restartLoop = SpaceDeck.Core.Stability.RestartLoop.IsLooping(unexpectedEnds) ? unexpectedEnds.Length : 0;
+
 var persistBlockedReason = dataDirectoryProblem is null ? null : $"Settings can't be saved: {dataDirectoryProblem}";
 builder.Services.AddSingleton(new SensorHub(collectorOptions.HistoryCapacity(), collectorOptions.PollIntervalMs, disk, crashRing) { DiskProblem = diskProblem });
 
@@ -187,7 +193,8 @@ builder.Services.AddHostedService(sp => new PollingService(
     configPath: null,
     persistBlockedReason: persistBlockedReason,
     extraStatuses: sp.GetService<ScreenRelay>() is { } screens ? screens.StatusEntries : null,
-    fatalExit: isReplay ? null : ExitAfterCrash));
+    fatalExit: isReplay ? null : ExitAfterCrash,
+    restartLoop: restartLoop));
 builder.Services.AddHostedService<PipeServer>();
 
 // WHEA logbook and crash reports from the System log; off the poll thread. A replay plays a recording: not this PC.
@@ -255,6 +262,11 @@ if (crashRingProblem is not null)
 }
 
 await host.RunAsync();
+if (restartHistory)
+{
+    RestartHistory.Stopped(dataDirectory); // a clean stop isn't counted at the next start
+}
+
 disk?.Dispose(); // writes the last minute and closes files
 crashRing?.Dispose(); // writes the last queued readings
 

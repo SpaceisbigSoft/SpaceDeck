@@ -248,7 +248,7 @@ public class PluginBridgeSourceTests
         var first = factory.Create(new CollectorOptions());
         var second = factory.Create(new CollectorOptions { StorageEnabled = true });
 
-        Assert.Collection(first, s => Assert.IsType<LhmSource>(s), s => Assert.Same(bridge, s));
+        Assert.Collection(first, s => Assert.IsType<LhmSource>(Assert.IsType<HardwareThreadSource>(s).Inner), s => Assert.Same(bridge, s));
         Assert.Same(bridge, second[1]);
         foreach (var source in first.Concat(second))
         {
