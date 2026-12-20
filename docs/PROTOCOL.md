@@ -52,8 +52,9 @@ Union keys and field keys are wire format: **append only, never renumber.** Bump
 `%ProgramData%\SpaceDeck\history\`:
 - `raw-yyyyMMdd-HH-<hash>.sdh` — every sample, one file per UTC hour, kept `DiskRawHours` (24).
 - `min-yyyyMMdd-<hash>.sdh` — min/avg/max per minute, one file per UTC day, kept `DiskMinuteDays` (7).
+- `hour-yyyyMM-<hash>.sdh` — min/avg/max per hour, one file per UTC month, kept `DiskHourDays` (366). Built from the minute rows when an hour ends (also, at the first start, from minute files already there); the average is the mean of the minutes' averages. Tier number 2 in the header. Collectors before 0.2.3 don't read or delete these files (they only count their size). Not read by any query yet.
 - Format: `"SDH1"`, Int32 tier, Int32 sensor count, the sensor ids (.NET BinaryWriter strings), then fixed-size little-endian records: Int64 Unix ms + Float32 per sensor (raw) or 3 × Float32 per sensor (minute; NaN = no reading). `<hash>` = FNV-1a of the id list; a catalog change starts a new file.
-- Size cap `DiskHistoryMaxMB` (1024): oldest raw files are deleted first. About 90 MB per day of raw data for ~260 sensors at 1 s.
+- Size cap `DiskHistoryMaxMB` (1024): oldest raw files are deleted first, then minute files. Hourly files keep a reserve of an eighth of the cap (at most 128 MB) that the other tiers can't take; past their reserve, the oldest hourly files go first. About 90 MB per day of raw data, 4.7 MB per day of minute data and 28 MB per year of hourly data for ~270 sensors at 1 s.
 
 ### Permissions
 
@@ -157,6 +158,7 @@ Optional file `%ProgramData%\SpaceDeck\collector.json`:
     "DiskHistoryEnabled": true,
     "DiskRawHours": 24,
     "DiskMinuteDays": 7,
+    "DiskHourDays": 366,
     "DiskHistoryMaxMB": 1024,
     "CrashRecorderEnabled": true
   },

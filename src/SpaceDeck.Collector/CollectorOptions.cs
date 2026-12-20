@@ -16,7 +16,7 @@ public sealed class CollectorOptions
     /// <summary>How much history to keep in memory, in seconds of samples at the configured interval.</summary>
     public int HistorySeconds { get; set; } = 3600;
 
-    /// <summary>Keep history on disk (24 h of every sample + 7 days per minute) in %ProgramData%\SpaceDeck\history.</summary>
+    /// <summary>Keep history on disk (24 h of every sample, 7 days per minute, 366 days per hour) in %ProgramData%\SpaceDeck\history.</summary>
     public bool DiskHistoryEnabled { get; set; } = true;
 
     /// <summary>Hours of full-rate history on disk.</summary>
@@ -24,6 +24,9 @@ public sealed class CollectorOptions
 
     /// <summary>Days of per-minute history on disk.</summary>
     public int DiskMinuteDays { get; set; } = 7;
+
+    /// <summary>Days of per-hour history (lowest, average, highest) on disk, for long-term charts.</summary>
+    public int DiskHourDays { get; set; } = 366;
 
     /// <summary>Size cap for the history folder, in MB (oldest files are deleted first).</summary>
     public int DiskHistoryMaxMB { get; set; } = 1024;
