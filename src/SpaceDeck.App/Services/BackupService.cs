@@ -406,7 +406,13 @@ public sealed partial class BackupService
 
                     text = WithLocalMediaPaths(text, mediaFolder);
                     text = WithoutNetworkMediaPaths(text, entry.FullName, ref networkPaths);
-                    var target = Path.Combine(dir, entry.FullName.Replace('/', Path.DirectorySeparatorChar));
+                    // Inspect only lets known names through; checked again where it counts, so nothing is ever written elsewhere.
+                    var target = Path.GetFullPath(Path.Combine(dir, entry.FullName.Replace('/', Path.DirectorySeparatorChar)));
+                    if (!target.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidDataException($"The backup contains an unexpected file ({entry.FullName}); it won't be restored.");
+                    }
+
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                     written.Add(target);
                     SafeJsonFile.WriteAtomic(target, text);
