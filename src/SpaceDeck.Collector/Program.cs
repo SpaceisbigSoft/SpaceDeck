@@ -113,6 +113,7 @@ if (collectorOptions.DiskHistoryEnabled && !isReplay && dataDirectoryUsable)
             Directory = Path.Combine(dataDirectory, "history"),
             RawHours = Math.Clamp(collectorOptions.DiskRawHours, 1, 24 * 7),
             MinuteDays = Math.Clamp(collectorOptions.DiskMinuteDays, 1, 366),
+            HourDays = Math.Clamp(collectorOptions.DiskHourDays, 1, 3660),
             MaxBytes = Math.Clamp(collectorOptions.DiskHistoryMaxMB, 50, 100_000) * 1024L * 1024L,
         });
     }
