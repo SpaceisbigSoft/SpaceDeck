@@ -535,7 +535,12 @@ public sealed class SectionValue : ObservableObject, IDisposable
         _bar = bar;
         _total = total;
         reading.PropertyChanged += OnReadingChanged;
-        Observe();
+        HighestSeenScale.Learned += OnLearned;
+        if (_bar?.Kind == SectionBars.HighestKey)
+        {
+            BarLearning.Watch(reading.Sensor.Id);
+        }
+
         _nearMax = NearMaxLevel;
     }
 
@@ -720,7 +725,11 @@ public sealed class SectionValue : ObservableObject, IDisposable
         }
     }
 
-    public void Dispose() => Reading.PropertyChanged -= OnReadingChanged;
+    public void Dispose()
+    {
+        Reading.PropertyChanged -= OnReadingChanged;
+        HighestSeenScale.Learned -= OnLearned;
+    }
 
     private SensorKind Kind => Reading.Sensor.Kind;
 
@@ -746,23 +755,27 @@ public sealed class SectionValue : ObservableObject, IDisposable
         return sum;
     }
 
-    /// <summary>Remembers a new highest RPM, watts or (for a bar without a fixed top) reading: the 100 % of those bars.</summary>
-    private void Observe()
+    /// <summary>The 100 % of this value's bar changed: it moves although the reading may be the same.</summary>
+    private void OnLearned(string sensorId)
     {
-        switch (Kind)
+        if (sensorId == Reading.Sensor.Id)
         {
-            case SensorKind.Fan:
-                FanScale.Observe(Reading.Sensor);
-                break;
-            case SensorKind.Power:
-                PowerScale.Observe(Reading.Sensor);
-                break;
+            RefreshBar();
+        }
+    }
+
+    private void RefreshBar()
+    {
+        OnPropertyChanged(nameof(DisplayValue));
+        OnPropertyChanged(nameof(Fraction));
+        if (BarStyle == FanBarStyle.Marker)
+        {
+            OnPropertyChanged(nameof(LowFraction));
+            OnPropertyChanged(nameof(HighFraction));
         }
 
-        if (_bar?.Kind == SectionBars.HighestKey)
-        {
-            BarPeakScale.Observe(Reading.Sensor);
-        }
+        OnPropertyChanged(nameof(ToolTip));
+        UpdateNearMax();
     }
 
     private void UpdateNearMax()
@@ -810,17 +823,7 @@ public sealed class SectionValue : ObservableObject, IDisposable
         switch (e.PropertyName)
         {
             case nameof(TileReading.DisplayValue):
-                Observe();
-                OnPropertyChanged(nameof(DisplayValue));
-                OnPropertyChanged(nameof(Fraction));
-                if (BarStyle == FanBarStyle.Marker)
-                {
-                    OnPropertyChanged(nameof(LowFraction));
-                    OnPropertyChanged(nameof(HighFraction));
-                }
-
-                OnPropertyChanged(nameof(ToolTip));
-                UpdateNearMax();
+                RefreshBar();
                 break;
             case nameof(TileReading.Brush):
                 OnPropertyChanged(nameof(Brush));

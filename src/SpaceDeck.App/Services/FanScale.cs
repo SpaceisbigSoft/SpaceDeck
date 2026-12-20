@@ -12,7 +12,7 @@ public enum FanMaxSource
     /// <summary>FanControl's calibration of the fan.</summary>
     Calibration,
 
-    /// <summary>The fan's average speed while its duty sat at 100 % (<see cref="FullSpeedLearner"/>).</summary>
+    /// <summary>The fan's usual speed while its duty sat at 100 % (<see cref="FullSpeedLearner"/>).</summary>
     FullDuty,
 
     /// <summary>The highest speed it has held for a few seconds.</summary>
@@ -83,7 +83,8 @@ public static class FanScale
 
     /// <summary>
     /// Learns from a fan's reading (saved now and then): its speed at full duty when its duty sensor reads 100 %, and its
-    /// highest held speed.
+    /// highest held speed. Called for every reading, changed or not (<see cref="BarLearning"/>): a steady fan repeats the
+    /// same number.
     /// </summary>
     public static void Observe(SensorItem fan)
     {
@@ -98,15 +99,14 @@ public static class FanScale
         float? full;
         lock (Gate)
         {
-            full = FullSpeed.Add(fan.Id, Environment.TickCount64, fan.Value, duty, MaxPlausibleRpm);
+            var stored = settings.FanFullRpm.GetValueOrDefault(fan.Id);
+            full = FullSpeed.Learn(fan.Id, Environment.TickCount64, fan.Value, duty, MaxPlausibleRpm,
+                stored is > 0 and <= MaxPlausibleRpm ? stored : 0);
         }
 
-        // Kept as the highest 10-second average at full duty, raised only by more than 0.5 %: a header whose duty stays
-        // at 100 % while something else sets the speed (the pump, driven over USB) then learns its top speed, not
-        // whatever it runs at now; and the wobble of a steady fan doesn't rewrite the setting.
-        if (full is { } rpm && rpm > settings.FanFullRpm.GetValueOrDefault(fan.Id) * 1.005f)
+        if (full is { } rpm)
         {
-            HighestSeenScale.Store(settings, settings.FanFullRpm, fan.Id, MathF.Round(rpm));
+            HighestSeenScale.Store(settings, settings.FanFullRpm, fan.Id, rpm);
         }
     }
 

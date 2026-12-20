@@ -94,7 +94,7 @@ public sealed class AppSettings
     public Dictionary<string, float> FanMaxRpm { get; set; } = new();
 
     /// <summary>
-    /// Per fan sensor id: its highest 10-second average RPM while its duty sat at 100 % (100 % for fans FanControl hasn't
+    /// Per fan sensor id: its highest 10-second average RPM (without misreads) while its duty sat at 100 % (100 % for fans FanControl hasn't
     /// calibrated; wins over <see cref="FanMaxRpm"/>).
     /// </summary>
     public Dictionary<string, float> FanFullRpm { get; set; } = new();
