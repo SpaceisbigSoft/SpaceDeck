@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Options;
+using SpaceDeck.Collector.Logging;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 
@@ -13,7 +14,7 @@ public sealed partial class PollingService : BackgroundService
 {
     private readonly SensorHub _hub;
     private readonly ISensorSourceFactory _factory;
-    private readonly ILogger<PollingService> _logger;
+    private readonly SafeLogger _logger;
     private readonly CollectorOptions _settings;
     private readonly HashSet<string> _loggedErrors = new(StringComparer.Ordinal);
     private readonly string _configPath;
@@ -99,7 +100,7 @@ public sealed partial class PollingService : BackgroundService
         ArgumentNullException.ThrowIfNull(options);
         _hub = hub;
         _factory = factory;
-        _logger = logger;
+        _logger = new SafeLogger(logger); // nothing on the poll thread, its crash path included, may stop at a log line
 
         // Copy so runtime changes (SetConfig) don't mutate the shared options instance.
         var o = options.Value;
@@ -279,7 +280,7 @@ public sealed partial class PollingService : BackgroundService
         }
         catch (Exception)
         {
-            // Windows' event log can refuse a line, and the logger then throws: on a timer that would end the service.
+            // Only a watch: anything thrown on a timer would end the service.
         }
         finally
         {

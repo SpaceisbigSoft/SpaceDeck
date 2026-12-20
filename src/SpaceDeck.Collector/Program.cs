@@ -84,6 +84,7 @@ if (dataDirectoryUsable)
 builder.Configuration.AddCommandLine(args, switchMappings);
 
 builder.Services.AddWindowsService(options => options.ServiceName = "SpaceDeckCollector");
+SafeLoggerFactory.Register(builder.Services);
 builder.Services.Configure<CollectorOptions>(builder.Configuration.GetSection(CollectorOptions.SectionName));
 builder.Services.PostConfigure<CollectorOptions>(o =>
 {

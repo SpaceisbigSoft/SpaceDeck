@@ -24,6 +24,7 @@ public static class BugChecks
         [0x7F] = ("UNEXPECTED_KERNEL_MODE_TRAP", "The CPU raised a trap the kernel couldn't handle. Hardware (CPU/RAM instability, overheating) or a driver."),
         [0x9F] = ("DRIVER_POWER_STATE_FAILURE", "A driver didn't finish a power change (sleep, wake, shutdown, a device powering down) in time."),
         [0xA0] = ("INTERNAL_POWER_ERROR", "The power manager hit a fatal error (sleep or hibernation)."),
+        [0xB8] = ("ATTEMPTED_SWITCH_FROM_DPC", "A driver tried to wait while handling an interrupt, which isn't allowed. Usually a driver bug."),
         [0xBE] = ("ATTEMPTED_WRITE_TO_READONLY_MEMORY", "A driver tried to write to read-only memory."),
         [0xC2] = ("BAD_POOL_CALLER", "A driver made a bad kernel memory request."),
         [0xC5] = ("DRIVER_CORRUPTED_EXPOOL", "A driver corrupted kernel memory."),
@@ -39,13 +40,12 @@ public static class BugChecks
         [0x116] = ("VIDEO_TDR_FAILURE", "The graphics card stopped responding and the driver couldn't reset it. Graphics driver, GPU overclock/undervolt, power or heat."),
         [0x117] = ("VIDEO_TDR_TIMEOUT_DETECTED", "The graphics card stopped responding in time."),
         [0x119] = ("VIDEO_SCHEDULER_INTERNAL_ERROR", "The graphics scheduler found a fatal problem. Usually the graphics driver."),
-        [0x124] = ("WHEA_UNCORRECTABLE_ERROR", "The hardware reported an error it couldn't correct (CPU, cache, RAM or PCIe). Typical of an unstable overclock or undervolt, too little voltage, or heat; rarely a failing part."),
+        [0x124] = ("WHEA_UNCORRECTABLE_ERROR", "The hardware reported an error it couldn't correct (CPU, cache, RAM or PCIe). Typical of an unstable overclock or undervolt, too little voltage, or heat. If it also happens at stock settings, the CPU, RAM or another part may be faulty; some Intel 13th/14th gen desktop CPUs have a known instability problem."),
         [0x12B] = ("FAULTY_HARDWARE_CORRUPTED_PAGE", "A single-bit error was found in memory. Usually a RAM problem."),
         [0x133] = ("DPC_WATCHDOG_VIOLATION", "A driver kept the CPU busy for too long at a high priority. Often storage (SSD firmware), graphics or network drivers."),
         [0x139] = ("KERNEL_SECURITY_CHECK_FAILURE", "The kernel found corrupted data. A driver, or unstable RAM."),
         [0x13A] = ("KERNEL_MODE_HEAP_CORRUPTION", "Kernel memory was corrupted. Usually a driver."),
         [0x154] = ("UNEXPECTED_STORE_EXCEPTION", "The memory compression store hit an error. Often the drive or RAM."),
-        [0x1E0] = ("ATTEMPTED_SWITCH_FROM_DPC", "A driver did something illegal while handling an interrupt. A driver."),
     };
 
     /// <summary>
