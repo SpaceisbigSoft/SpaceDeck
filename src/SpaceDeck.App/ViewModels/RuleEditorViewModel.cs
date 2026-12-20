@@ -12,7 +12,7 @@ namespace SpaceDeck.App.ViewModels;
 public sealed record TriggerChoice(TriggerKind Kind, string Label);
 
 /// <summary>Add or edit one automation rule.</summary>
-public sealed partial class RuleEditorViewModel : ObservableObject
+public sealed partial class RuleEditorViewModel : ObservableObject, IDisposable
 {
     private readonly SensorStore _store;
     private readonly AutomationRule _rule;
@@ -81,11 +81,12 @@ public sealed partial class RuleEditorViewModel : ObservableObject
         SelectedTrigger = Triggers.FirstOrDefault(t => t.Kind == _rule.Trigger) ?? Triggers[0];
         ProcessText = string.Join(", ", _rule.Processes);
         SelectedSensor = _rule.SensorId is { } id && store.SensorsById.TryGetValue(id, out var sensor) ? sensor : null;
-        ThresholdText = IsNew ? "" : ToShown(_rule.Threshold).ToString("0.##", CultureInfo.CurrentCulture);
+        ThresholdText = IsNew ? "" : ToShown(_rule.Threshold).ToString("0.####", CultureInfo.CurrentCulture);
         ForSecondsText = _rule.ForSeconds.ToString(CultureInfo.CurrentCulture);
         FromText = _rule.From ?? "22:00";
         ToText = _rule.To ?? "07:00";
         SelectedProfile = Profiles.FirstOrDefault(p => p.Equals(_rule.Profile, StringComparison.OrdinalIgnoreCase)) ?? Profiles.FirstOrDefault();
+        store.ValuesApplied += OnValues;
     }
 
     public bool IsNew { get; }
@@ -119,6 +120,11 @@ public sealed partial class RuleEditorViewModel : ObservableObject
         : SelectedSensor.DisplayUnit;
 
     public string CurrentValueText => SelectedSensor is null ? "" : $"Now: {SelectedSensor.DisplayValue}";
+
+    public void Dispose() => _store.ValuesApplied -= OnValues;
+
+    /// <summary>"Now:" follows the reading while the dialog is open.</summary>
+    private void OnValues(long timestamp) => OnPropertyChanged(nameof(CurrentValueText));
 
     public AutomationRule? Result { get; private set; }
 

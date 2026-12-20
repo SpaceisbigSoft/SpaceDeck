@@ -101,7 +101,13 @@
         </Button>
       </StackPanel>
 
-      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+      <!-- A DockPanel, not a StackPanel: the tabs get a real width, so they wrap and "+" stays in view beside them. -->
+      <DockPanel HorizontalAlignment="Left" VerticalAlignment="Center">
+        <!-- Size on the TextBlock, not the Button, so the tooltip keeps the normal text size. -->
+        <Button DockPanel.Dock="Right" Command="{Binding NewDashboardCommand}" Style="{StaticResource ToolbarLink}" Margin="0"
+                ToolTip="New dashboard" AutomationProperties.Name="New dashboard">
+          <TextBlock Text="+" FontSize="16" />
+        </Button>
         <ListBox ItemsSource="{Binding Dashboards}" SelectedItem="{Binding Selected}" DisplayMemberPath="Name"
                  ItemContainerStyle="{StaticResource ChipStyle}" Background="Transparent" BorderThickness="0" Padding="0"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Dashboards">
@@ -111,12 +117,7 @@
             </ItemsPanelTemplate>
           </ListBox.ItemsPanel>
         </ListBox>
-        <!-- Size on the TextBlock, not the Button, so the tooltip keeps the normal text size. -->
-        <Button Command="{Binding NewDashboardCommand}" Style="{StaticResource ToolbarLink}" Margin="0"
-                ToolTip="New dashboard" AutomationProperties.Name="New dashboard">
-          <TextBlock Text="+" FontSize="16" />
-        </Button>
-      </StackPanel>
+      </DockPanel>
     </DockPanel>
 
     <TextBlock Grid.Row="1" Text="Waiting for sensors from the collector…" Style="{StaticResource Caption}" FontSize="14"
