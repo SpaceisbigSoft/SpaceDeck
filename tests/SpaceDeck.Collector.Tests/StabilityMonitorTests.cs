@@ -167,6 +167,68 @@ public sealed class StabilityMonitorTests : IDisposable
     }
 
     [Fact]
+    public void ALogThatWorksLater_IsReadThen_AndTheProblemGoes()
+    {
+        var hub = new SensorHub(10, 1000);
+        var log = CrashLog();
+        log.Failure = new InvalidOperationException("The RPC server is unavailable.");
+        using var monitor = Monitor(hub, log, RecordBeforeCrash());
+        monitor.Initialize();
+        Assert.NotNull(hub.Stability!.Problem);
+
+        log.Failure = null;
+        monitor.Rescan();
+        monitor.PublishIfChanged();
+
+        Assert.Null(hub.Stability.Problem);
+        Assert.Equal(2, hub.Stability.WheaInLogbook);
+        Assert.Equal(95f, Assert.Single(Assert.Single(hub.Stability.CrashReports).Sensors).Max);
+        log.Raise(Event(StabilityEvents.WheaProvider, 19, 3, _now - 1_000, 600, "<Data Name=\"ErrorSource\">1</Data>")); // and it watches now
+        monitor.PublishIfChanged();
+        Assert.Equal(3, hub.Stability.WheaInLogbook);
+    }
+
+    [Fact]
+    public void ACollectorRestartBeforeTheReport_DoesntLoseTheReadings()
+    {
+        RecordBeforeCrash();
+        using (var afterCrash = new CrashRingRecorder(Ring, startTimer: false))
+        {
+            afterCrash.SetSensors(CrashRingRecorderTests.Catalog(1, ("cpu temp", SensorKind.Temperature)));
+            afterCrash.Append(_logged + 30_000, [40f]);
+        }
+
+        using var now = new CrashRingRecorder(Ring, startTimer: false);
+        var hub = new SensorHub(10, 1000);
+        using var monitor = new StabilityMonitor(hub, CrashLog(), Reports, now.LastRunFiles, NullLogger<StabilityMonitor>.Instance,
+            new FixedTime(_now), bootUnixMs: _logged - 20_000, now.OlderRunFiles);
+
+        monitor.Initialize();
+
+        Assert.Equal(95f, Assert.Single(Assert.Single(hub.Stability!.CrashReports).Sensors).Max);
+    }
+
+    [Fact]
+    public void APowerCutMinutesAfterABlueScreen_GetsItsOwnReport()
+    {
+        var log = CrashLog();
+        log.Add(StabilityEvents.KernelPowerProvider, 41, Event(StabilityEvents.KernelPowerProvider, 41, 1, _logged + 300_000, 530,
+            "<Data Name=\"BugcheckCode\">0</Data><Data Name=\"PowerButtonTimestamp\">0</Data>"));
+        var hub = new SensorHub(10, 1000);
+        using var monitor = Monitor(hub, log, RecordBeforeCrash());
+
+        monitor.Initialize();
+
+        var reports = hub.Stability!.CrashReports; // newest first
+        Assert.Equal(2, reports.Length);
+        Assert.Equal(0u, reports[0].BugCheckCode);
+        Assert.False(reports[0].DumpWritten);
+        Assert.Empty(reports[0].Sensors); // those readings are from before the first crash
+        Assert.Equal(0x124u, reports[1].BugCheckCode);
+        Assert.Single(reports[1].Sensors);
+    }
+
+    [Fact]
     public void LiveWheaEvents_AreCountedOnce()
     {
         var hub = new SensorHub(10, 1000);
@@ -196,7 +258,7 @@ public sealed class StabilityMonitorTests : IDisposable
 
         public long? Oldest { get; init; }
 
-        public Exception? Failure { get; init; }
+        public Exception? Failure { get; set; }
 
         public void Add(string provider, int? id, string xml) => _events.Add((provider, id, xml));
 

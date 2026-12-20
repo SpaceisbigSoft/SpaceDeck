@@ -141,13 +141,40 @@ public class CrashReportTests
         ];
         DirtyShutdownEvent[] dirty = [new(DateTimeOffset.FromUnixTimeMilliseconds(T0 + 15_000), "unexpected")];
 
-        var (bugCheck, dirtyShutdown) = CrashReports.Match(kp, null, bugChecks, dirty);
+        var (bugCheck, dirtyShutdown) = Assert.Single(CrashReports.Match([kp], bugChecks, dirty));
         Assert.Equal(0x9Fu, bugCheck?.Code);
         Assert.Equal("unexpected", dirtyShutdown?.Text);
 
         // The next unexpected start came first: the 1001 belongs to that one.
-        var (none, _) = CrashReports.Match(kp, T0 + 60_000, bugChecks, dirty);
-        Assert.Null(none);
+        var both = CrashReports.Match([kp, Kp(T0 + 60_000)], bugChecks, dirty);
+        Assert.Null(both[0].BugCheck);
+        Assert.Equal(0x9Fu, both[1].BugCheck?.Code);
+    }
+
+    [Fact]
+    public void Match_TwoCrashesMinutesApart_DontShareAStopCode()
+    {
+        // A blue screen, then a power cut five minutes later: the second report must not repeat the blue screen.
+        BugCheckEvent[] bugChecks = [new(DateTimeOffset.FromUnixTimeMilliseconds(T0 + 60_000), 0x124, [0, 0, 0, 0], "dump")];
+        DirtyShutdownEvent[] dirty =
+        [
+            new(DateTimeOffset.FromUnixTimeMilliseconds(T0 + 5_000), "first"),
+            new(DateTimeOffset.FromUnixTimeMilliseconds(T0 + 299_000), "second"), // logged a second before its 41
+        ];
+
+        var both = CrashReports.Match([Kp(T0), Kp(T0 + 300_000)], bugChecks, dirty);
+
+        Assert.Equal(0x124u, both[0].BugCheck?.Code);
+        Assert.Equal("first", both[0].Dirty?.Text);
+        Assert.Null(both[1].BugCheck);
+        Assert.Equal("second", both[1].Dirty?.Text);
+    }
+
+    [Fact]
+    public void RingBelongsToCrash_NotWhenItEndedBeforeTheCrashBefore()
+    {
+        Assert.True(CrashReports.RingBelongsToCrash(T0 - 10_000, T0, [], T0 - 60_000));
+        Assert.False(CrashReports.RingBelongsToCrash(T0 - 90_000, T0, [], T0 - 60_000));
     }
 
     [Fact]
