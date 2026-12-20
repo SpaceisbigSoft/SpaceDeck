@@ -150,6 +150,13 @@ public sealed partial class GpuHostSource : ISensorSource
 
     public bool TryRefreshCatalog() => _feed.TryRefreshCatalog();
 
+    /// <summary>The reader slept too: its timeouts start over, or a healthy one would be ended as hung.</summary>
+    public void OnResumed()
+    {
+        _runStartedAt = Now();
+        _requestedAt = Now();
+    }
+
     public void Read(Span<SensorReading> into)
     {
         if (_process is not null && _awaiting > _feed.Answers)
@@ -222,10 +229,13 @@ public sealed partial class GpuHostSource : ISensorSource
 
         try
         {
+            // Counted before asking: an answer that arrives before the next line runs must not make this wait for a second
+            // one, which would end a healthy reader after AnswerTimeout.
+            var expected = _feed.Answers + 1;
             var input = process.StandardInput.BaseStream;
             input.WriteByte(GpuHostProtocol.ReadRequest);
             input.Flush();
-            _awaiting = _feed.Answers + 1;
+            _awaiting = expected;
             _requestedAt = now;
         }
         catch (IOException)
