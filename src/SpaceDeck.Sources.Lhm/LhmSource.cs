@@ -191,9 +191,10 @@ public sealed class LhmSource : ISensorSource
             else if (_options.Motherboard)
             {
                 var missing = IsSuperIoMissing(_computer);
-                var afterResume = _lookAfterResume && missing;
+                var sinceOpen = Stopwatch.GetElapsedTime(_openedAt);
+                var afterResume = _lookAfterResume && _superIoSchedule.IsDueAfterResume(sinceOpen, missing);
                 _lookAfterResume = false;
-                if (_superIoSchedule.IsDue(Stopwatch.GetElapsedTime(_openedAt), missing) | afterResume)
+                if (_superIoSchedule.IsDue(sinceOpen, missing) | afterResume)
                 {
                     RedetectMotherboard(_computer);
                 }
