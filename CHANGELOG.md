@@ -10,14 +10,17 @@ About → Updates.
 
 A release about trust: numbers that stopped no longer look live, settings are never lost to a bad read, and warnings
 reach you. Nothing about the look changes, except larger labels on the cooler screen. To get the cooler fixes, also
-install the new plugin zip in FanControl.
+install the new plugin zip in FanControl. If the cooler's readings are gone after the update, install that plugin or
+restart FanControl: the older plugin can give up on SpaceDeck while it is being updated.
 
 ### Added
 - **Pump and CPU fan alert from a cold start**: a pump or CPU fan that has run on this PC before and doesn't start now
   raises an alert.
 - **"Monitoring stopped" alert** when readings stop for over a minute.
-- Critical alerts repeat while they last (every 15 minutes; change it or turn it off on the Alerts page). One that
-  quiet hours held back is told when they end, if it still lasts.
+- Critical alerts repeat while they last, less and less often: after 15 minutes, after another hour, then every 4 hours
+  (change the first wait or turn it off on the Alerts page). Voltages notify once. One that quiet hours held back is
+  told when they end, if it still lasts.
+- "Silence until it clears" on the Alerts page stops the notifications of one critical alert.
 - The Alerts page shows whether the last phone alert was sent, or why not.
 - A message when settings, sensor names or a dashboard couldn't be read or saved. The last good copy of each is kept
   next to the file as `.bak`.
@@ -64,6 +67,10 @@ install the new plugin zip in FanControl.
   a backup unusable.
 - A cancelled or failed CSV export no longer overwrites the old file. A stalled update download stops after a minute and
   can be tried again.
+- A critical alert shows in the notice bar even when some sensors can't be read or settings couldn't be saved.
+- The Stability page names stop code 0xB8 correctly, and no longer says that a hardware error (0x124) is rarely a failing
+  part.
+- A line that Windows' event log refuses no longer ends the service.
 - The service restarts after an unexpected error. History and log write failures are no longer silent.
 - Phone page: charts follow °F, and retries no longer pile up.
 - Dashboard windows could reopen off-screen with monitors of different sizes. Dashboard tabs wrap in a narrow window.

@@ -173,7 +173,7 @@ public static class BugChecks
                 {
                     0 => "Access: read",
                     1 or 2 => "Access: write",
-                    10 => "Access: execute",
+                    0x10 => "Access: execute",
                     _ => "Access type",
                 };
                 notes[2] = "Address of the instruction, if known";
