@@ -133,7 +133,7 @@ public sealed partial class MainViewModel : ObservableObject
             UpdateBanner(); // whether the Lian Li plugin matters depends on the hardware
         };
         fans.ProfileSwitched += OnProfileSwitched;
-        tray.NotificationClicked += () => SelectedNav = NavItems.First(n => n.Key == "alerts");
+        tray.NotificationClicked += page => SelectedNav = NavItems.FirstOrDefault(n => n.Key == page) ?? SelectedNav;
         _alerts.Active.CollectionChanged += (_, _) => UpdateNotices();
         _automation.Evaluated += UpdateNotices; // every check: a pause starts, ends or moves
 

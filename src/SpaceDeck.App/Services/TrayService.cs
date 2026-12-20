@@ -14,6 +14,9 @@ public sealed class TrayService : IDisposable
     /// <summary>The icon extracted from the exe (a GDI handle we own); null when the shared stock icon is used.</summary>
     private readonly System.Drawing.Icon? _ownedIcon;
 
+    /// <summary>The page the last notification opens when clicked; null = none.</summary>
+    private string? _clickPage;
+
     public TrayService()
     {
         var menu = new Forms.ContextMenuStrip();
@@ -74,12 +77,16 @@ public sealed class TrayService : IDisposable
     /// <summary>A profile was picked in the tray's "Fan profile" submenu.</summary>
     public event Action<string>? FanProfilePicked;
 
-    /// <summary>Raised when the user clicks a notification (after the window is shown).</summary>
-    public event Action? NotificationClicked;
+    /// <summary>Raised with the notification's page key when the user clicks one that has a page (after the window is shown).</summary>
+    public event Action<string>? NotificationClicked;
 
-    /// <summary>Shows a Windows notification.</summary>
-    public void Notify(string title, string text, bool critical)
+    /// <summary>
+    /// Shows a Windows notification. <paramref name="page"/>: the page a click opens ("alerts", "about"); null = the
+    /// window only. Windows shows one at a time, so the last one's page counts.
+    /// </summary>
+    public void Notify(string title, string text, bool critical, string? page = null)
     {
+        _clickPage = page;
         // Balloon text is limited to 255 characters, the title to 63.
         _icon.ShowBalloonTip(
             8000,
@@ -120,9 +127,9 @@ public sealed class TrayService : IDisposable
             window.Show();
             window.Activate();
         }
-        if (fromNotification)
+        if (fromNotification && _clickPage is { } page)
         {
-            NotificationClicked?.Invoke();
+            NotificationClicked?.Invoke(page);
         }
     }
 

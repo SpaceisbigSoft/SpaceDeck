@@ -148,7 +148,7 @@ public sealed class AlertService : IDisposable
     }
 
     public void SendTestNotification() =>
-        _tray.Notify("SpaceDeck", "Notifications are working. Alerts will appear like this.", critical: false);
+        _tray.Notify("SpaceDeck", "Notifications are working. Alerts will appear like this.", critical: false, page: "alerts");
 
     public void ClearLog() => Log.Clear();
 
@@ -382,7 +382,7 @@ public sealed class AlertService : IDisposable
 
         if (_settings.AlertsEnabled)
         {
-            _tray.Notify(title, text, critical);
+            _tray.Notify(title, text, critical, page: "alerts");
         }
 
         // Only reminders: the phone needn't break through Do Not Disturb again for what it already said.
