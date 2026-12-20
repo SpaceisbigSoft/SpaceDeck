@@ -392,7 +392,7 @@ public sealed class AlertService : IDisposable
             return;
         }
 
-        if (entry.IsRaise)
+        if (entry.IsRaise && AlertSound.Allowed(isNewKind: sensor.Id == MonitoringId || hint is not null, notificationsOn: _settings.AlertsEnabled || _ntfy.IsEnabled))
         {
             AlertRaised?.Invoke(to);
         }

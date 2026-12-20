@@ -194,4 +194,12 @@ public class AlertReachTests
     [InlineData("Critical Temperature", false)]
     public void IsRealTemperature_LeavesOutLimitsAndHeadroom(string name, bool expected) =>
         Assert.Equal(expected, TemperatureNames.IsRealTemperature(name));
+
+    [Theory]
+    [InlineData(false, false, true)] // as always: sounds have their own switch
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)] // "Monitoring stopped" with every notification off stays silent
+    [InlineData(true, true, true)]
+    public void Sound_NewKindsOfAlertNeedNotificationsOn(bool isNewKind, bool notificationsOn, bool expected) =>
+        Assert.Equal(expected, AlertSound.Allowed(isNewKind, notificationsOn));
 }
