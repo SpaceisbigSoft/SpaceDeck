@@ -53,6 +53,20 @@ public sealed class SettingsFilesTests : IDisposable
     }
 
     [Fact]
+    public void LockedSettings_KeepTheLastGoodCopy_EvenWithAnOldPlainToken()
+    {
+        const string copy = """{ "Skin": "Nord", "Remote": { "Devices": [ { "Name": "Phone", "Token": "0123456789abcdef0123456789abcdef" } ] } }""";
+        File.WriteAllText(SettingsPath, "{ nope");
+        File.WriteAllText(SettingsPath + ".bak", copy);
+        using (new FileStream(SettingsPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Equal("Nord", AppSettings.Load().Skin);
+        }
+
+        Assert.Equal(copy, File.ReadAllText(SettingsPath + ".bak"));
+    }
+
+    [Fact]
     public void KeysOfANewerVersion_SurviveASave()
     {
         File.WriteAllText(SettingsPath, """

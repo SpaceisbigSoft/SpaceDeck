@@ -202,7 +202,10 @@ public sealed class AppSettings
         if (tokensHashed)
         {
             loaded.Save(); // the plain tokens leave the file now, not at the next unrelated save
-            TryDelete(file.CopyPath); // …and the copy of the old file that save just made
+            if (file.CanSave) // else nothing was saved, and the copy may be the only good one
+            {
+                TryDelete(file.CopyPath); // …and the copy of the old file that save just made
+            }
         }
 
         return loaded;
