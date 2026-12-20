@@ -603,7 +603,7 @@ public sealed partial class PollingService : BackgroundService
             StartedUnixMs: _startedUnixMs,
             MinMaxResetUnixMs: _minMaxResetUnixMs,
             DiskHistory: _hub.Disk is not null,
-            CanRestartSensors: true));
+            CanRestartSensors: !_settings.IsReplay)); // a replay has no hardware to restart
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Restarting the sensors ({Why}).")]
     private static partial void LogRestartSensors(ILogger logger, string why);

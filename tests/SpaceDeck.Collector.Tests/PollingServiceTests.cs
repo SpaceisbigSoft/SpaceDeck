@@ -121,6 +121,17 @@ public sealed class PollingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AReplay_SaysItCantRestartSensors()
+    {
+        using var service = new PollingService(_hub, new Factory(_ => [_source]),
+            Options.Create(new CollectorOptions { PollIntervalMs = 250, ReplayFile = "demo.sdrec" }), NullLogger<PollingService>.Instance, ConfigPath);
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => !_values.IsEmpty);
+        await service.StopAsync(CancellationToken.None);
+        Assert.False(_hub.CollectorStatus?.CanRestartSensors);
+    }
+
+    [Fact]
     public async Task ASourceThatWantsToBeReopened_IsReopened()
     {
         var factory = new Factory(_ => [_source]);
