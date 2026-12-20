@@ -54,16 +54,28 @@ public class AppNoticesTests
             AppNotices.ForPausedAutomation(holding: true, rulesInUse: true, null)?.Text);
     }
 
-    [Fact]
-    public void First_PicksTheFirstNoticeThatIsSet()
-    {
-        var alerts = new AppNotice(NoticeSeverity.Warning, "alerts", "View");
-        var paused = new AppNotice(NoticeSeverity.Info, "paused", "Resume");
+    [Theory]
+    // No readings: alerts and everything else on screen are old.
+    [InlineData(SystemNoticeRank.NoReadings, true, AlertLevel.Critical, NoticeKind.System)]
+    // A critical alert goes before everything else there can be.
+    [InlineData(SystemNoticeRank.Error, true, AlertLevel.Critical, NoticeKind.Alerts)]
+    [InlineData(SystemNoticeRank.Info, true, AlertLevel.Critical, NoticeKind.Alerts)]
+    [InlineData(null, true, AlertLevel.Critical, NoticeKind.Alerts)]
+    // Then the user's files, errors, warnings, information.
+    [InlineData(SystemNoticeRank.Error, true, AlertLevel.Warning, NoticeKind.Storage)]
+    [InlineData(SystemNoticeRank.Error, false, AlertLevel.Warning, NoticeKind.System)]
+    [InlineData(SystemNoticeRank.Info, false, AlertLevel.Warning, NoticeKind.Alerts)]
+    [InlineData(SystemNoticeRank.Info, false, AlertLevel.Normal, NoticeKind.System)]
+    [InlineData(null, false, AlertLevel.Normal, NoticeKind.PausedAutomation)]
+    // A replay's alerts aren't about this PC.
+    [InlineData(SystemNoticeRank.Replay, false, AlertLevel.Critical, NoticeKind.System)]
+    [InlineData(SystemNoticeRank.Replay, true, AlertLevel.Critical, NoticeKind.Storage)]
+    public void Pick_ShowsTheMostImportant(SystemNoticeRank? system, bool storage, AlertLevel alerts, NoticeKind shown) =>
+        Assert.Equal(shown, AppNotices.Pick(system, storage, alerts, paused: true));
 
-        Assert.Same(alerts, AppNotices.First(null, alerts, paused));
-        Assert.Same(paused, AppNotices.First(null, null, paused));
-        Assert.Null(AppNotices.First(null, null));
-    }
+    [Fact]
+    public void Pick_NothingToShow() =>
+        Assert.Equal(NoticeKind.None, AppNotices.Pick(null, storage: false, AlertLevel.Normal, paused: false));
 
     [Fact]
     public void SourceProblem_IgnoresAPluginThatNeverConnected()

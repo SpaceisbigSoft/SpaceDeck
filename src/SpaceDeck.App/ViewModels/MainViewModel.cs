@@ -27,11 +27,8 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly AutomationService _automation;
     private Action? _bannerAction;
 
-    /// <summary>The collector or sensor-source problem to show, or null. It outranks alert and automation notices.</summary>
-    private (string Text, string? ActionText, Action? Action, NoticeSeverity Severity)? _systemNotice;
-
-    /// <summary><see cref="_systemNotice"/> is only information about a working collector: active alerts go first.</summary>
-    private bool _alertsFirst;
+    /// <summary>The collector or sensor-source problem there is, or null; its rank decides what it goes before.</summary>
+    private (string Text, string? ActionText, Action? Action, NoticeSeverity Severity, SystemNoticeRank Rank)? _systemNotice;
     private bool _suppressProfileSwitch;
 
     /// <summary>False while the main window is hidden (see <see cref="SetWindowShown"/>).</summary>
@@ -339,15 +336,6 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void UpdateBanner()
     {
-        // First of all: settings that couldn't be read or saved. Closing it ("OK") shows whatever else there is.
-        if (AppNotices.ForStorage(StorageNotices.Shared.Current) is { } storage)
-        {
-            _systemNotice = (storage.Text, storage.ActionText, StorageNotices.Shared.Dismiss, storage.Severity);
-            _alertsFirst = false;
-            UpdateNotices();
-            return;
-        }
-
         // Another program answered on the collector's pipe: say so instead of "connecting" (its data isn't used).
         if (_store.ConnectionState != ConnectionState.Connected && _store.ConnectionProblem is { } refused)
         {
@@ -368,7 +356,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
             else
             {
-                SetBanner($"Replay of {AppMode.ReplayName}: recorded values, not this PC. Dashboards and settings here are separate from your real ones.", null, null, isError: false);
+                SetBanner($"Replay of {AppMode.ReplayName}: recorded values, not this PC. Dashboards and settings here are separate from your real ones.", null, null, isError: false, SystemNoticeRank.Replay);
             }
 
             return;
@@ -406,7 +394,7 @@ public sealed partial class MainViewModel : ObservableObject
                 "Details",
                 () => SelectedNav = NavItems.First(n => n.Key == "diagnostics"),
                 isError: false,
-                alertsFirst: true);
+                SystemNoticeRank.Info);
             return;
         }
 
@@ -421,18 +409,18 @@ public sealed partial class MainViewModel : ObservableObject
         switch (problem.Status)
         {
             case SourceStatus.DriverMissing:
-                SetBanner(problem.Message ?? "The PawnIO driver isn't installed, so motherboard and CPU sensors are missing.", "Get PawnIO", () => CollectorServiceStatus.OpenUrl(PawnIoUrl), isError: true);
+                SetBanner(problem.Message ?? "The PawnIO driver isn't installed, so motherboard and CPU sensors are missing.", "Get PawnIO", () => CollectorServiceStatus.OpenUrl(PawnIoUrl), isError: true, SystemNoticeRank.Error);
                 break;
             default:
-                SetBanner(problem.Message ?? $"Sensor source '{problem.Source}': {problem.Status}.", null, null, isError: problem.Status == SourceStatus.Error, alertsFirst: problem.Status != SourceStatus.Error);
+                SetBanner(problem.Message ?? $"Sensor source '{problem.Source}': {problem.Status}.", null, null, isError: problem.Status == SourceStatus.Error,
+                    problem.Status == SourceStatus.Error ? SystemNoticeRank.Error : SystemNoticeRank.Info);
                 break;
         }
     }
 
-    private void SetBanner(string text, string? actionText, Action? action, bool isError, bool alertsFirst = false)
+    private void SetBanner(string text, string? actionText, Action? action, bool isError, SystemNoticeRank rank = SystemNoticeRank.NoReadings)
     {
-        _systemNotice = (text, actionText, action, isError ? NoticeSeverity.Critical : NoticeSeverity.Info);
-        _alertsFirst = alertsFirst;
+        _systemNotice = (text, actionText, action, isError ? NoticeSeverity.Critical : NoticeSeverity.Info, rank);
         UpdateNotices();
     }
 
@@ -446,8 +434,8 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>
-    /// The Alerts badge, and the notice bar: a collector or sensor problem first, then active alerts, then paused
-    /// automation rules (AppNotices). An information-only problem goes behind active alerts.
+    /// The Alerts badge, and the notice bar: the most important of the collector or sensor problem, active alerts, the
+    /// user's files and paused automation rules (<see cref="AppNotices.Pick"/>).
     /// </summary>
     private void UpdateNotices()
     {
@@ -456,29 +444,38 @@ public sealed partial class MainViewModel : ObservableObject
         AlertsBadge = active.Count == 0 ? null : active.Count.ToString(System.Globalization.CultureInfo.CurrentCulture);
         AlertsBadgeLevel = level;
 
-        if (_systemNotice is { } system && !(_alertsFirst && active.Count > 0))
-        {
-            ShowNotice(system.Text, system.ActionText, system.Action, system.Severity);
-            return;
-        }
-
         var settings = _automation.Settings;
         var rulesInUse = settings.Enabled && settings.Rules.Any(r => r.Enabled);
         var until = _automation.HoldUntil is { } hold && hold != DateTimeOffset.MaxValue ? Appearance.Time(hold.LocalDateTime) : null;
-        var notice = AppNotices.First(
-            AppNotices.ForAlerts(active),
-            AppNotices.ForPausedAutomation(_automation.IsHolding, rulesInUse, until));
-        if (notice is null)
+        var storage = AppNotices.ForStorage(StorageNotices.Shared.Current);
+        var paused = AppNotices.ForPausedAutomation(_automation.IsHolding, rulesInUse, until);
+
+        switch (AppNotices.Pick(_systemNotice?.Rank, storage is not null, level, paused is not null))
         {
-            ShowBanner = false;
-            return;
+            case NoticeKind.System when _systemNotice is { } system:
+                ShowNotice(system.Text, system.ActionText, system.Action, system.Severity);
+                break;
+            case NoticeKind.Storage:
+                Show(storage, StorageNotices.Shared.Dismiss); // "OK" shows whatever else there is
+                break;
+            case NoticeKind.Alerts:
+                Show(AppNotices.ForAlerts(active), () => SelectedNav = NavItems.First(n => n.Key == "alerts"));
+                break;
+            case NoticeKind.PausedAutomation:
+                Show(paused, _automation.Resume);
+                break;
+            default:
+                ShowBanner = false;
+                break;
         }
 
-        // Alert notices are Warning/Critical ("View" opens Alerts); the paused-rules notice is Info ("Resume").
-        Action action = notice.Severity == NoticeSeverity.Info
-            ? new Action(_automation.Resume)
-            : new Action(() => SelectedNav = NavItems.First(n => n.Key == "alerts"));
-        ShowNotice(notice.Text, notice.ActionText, action, notice.Severity);
+        void Show(AppNotice? notice, Action action)
+        {
+            if (notice is not null)
+            {
+                ShowNotice(notice.Text, notice.ActionText, action, notice.Severity);
+            }
+        }
     }
 
     private void StartService()
