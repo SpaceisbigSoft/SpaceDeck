@@ -11,6 +11,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="SpaceDeck.Collector.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\SpaceDeck.Core\SpaceDeck.Core.csproj" />
   </ItemGroup>
 

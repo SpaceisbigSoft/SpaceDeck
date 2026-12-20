@@ -91,6 +91,7 @@ public sealed partial class SensorStore : ObservableObject
     [ObservableProperty]
     private IReadOnlyList<ScreenTarget> _screens = [];
 
+    public SensorStore(CollectorClient client, AppSettings settings, SensorCustomizationService customizations)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(customizations);

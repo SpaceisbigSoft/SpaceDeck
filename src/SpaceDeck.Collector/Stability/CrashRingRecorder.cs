@@ -15,7 +15,8 @@ namespace SpaceDeck.Collector.Stability;
 /// <para>Files: <c>current.sdr</c> is being written; when the catalog changes it becomes <c>previous.sdr</c> and a new
 /// one starts, so a sensor-group change doesn't throw away the minutes before it. At start both are moved to
 /// <c>last-run*.sdr</c>: those hold what the collector saw before this start, read by <see cref="StabilityMonitor"/>
-/// for a crash report.</para>
+/// for a crash report. The two runs before that are kept too (<c>last-run*-2.sdr</c>, <c>-3</c>), so a collector that
+/// restarts before the report is written doesn't lose the minutes before the crash.</para>
 /// </remarks>
 public sealed class CrashRingRecorder : IDisposable
 {
@@ -57,6 +58,7 @@ public sealed class CrashRingRecorder : IDisposable
         _directory = directory;
         Directory.CreateDirectory(directory);
         LastRunFiles = RotateLastRun();
+        OlderRunFiles = [.. OlderRuns.Select(FilesOfRun).Where(f => f.Length > 0)];
         if (startTimer)
         {
             _timer = new Timer(_ => Flush(), null, FlushInterval, FlushInterval);
@@ -65,6 +67,9 @@ public sealed class CrashRingRecorder : IDisposable
 
     /// <summary>The files from before this start (oldest layout first); empty when there are none.</summary>
     public IReadOnlyList<string> LastRunFiles { get; }
+
+    /// <summary>The files of the runs before that one, newest run first.</summary>
+    public IReadOnlyList<IReadOnlyList<string>> OlderRunFiles { get; }
 
     /// <summary>The last write problem, or null while writing works.</summary>
     public string? LastError { get; private set; }
@@ -195,9 +200,47 @@ public sealed class CrashRingRecorder : IDisposable
         }
     }
 
-    /// <summary>Moves the previous run's files aside for the crash report (replacing older ones).</summary>
+    /// <summary>File name endings of the kept runs before the last one, newest first.</summary>
+    private static readonly string[] OlderRuns = ["-2", "-3"];
+
+    private static string[] NamesOfRun(string run) => [$"last-run-previous{run}.sdr", $"last-run{run}.sdr"];
+
+    private string[] FilesOfRun(string run) => [.. NamesOfRun(run).Select(n => Path.Combine(_directory, n)).Where(File.Exists)];
+
+    /// <summary>Moves every kept run one place back; the oldest is replaced.</summary>
+    private void AgeOlderRuns()
+    {
+        for (var i = OlderRuns.Length - 1; i >= 0; i--)
+        {
+            var from = NamesOfRun(i == 0 ? "" : OlderRuns[i - 1]);
+            var to = NamesOfRun(OlderRuns[i]);
+            for (var f = 0; f < from.Length; f++)
+            {
+                var source = Path.Combine(_directory, from[f]);
+                var target = Path.Combine(_directory, to[f]);
+                try
+                {
+                    if (File.Exists(source))
+                    {
+                        File.Move(source, target, overwrite: true);
+                    }
+                    else
+                    {
+                        File.Delete(target); // each run keeps its own two files only
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    LastError = ex.Message;
+                }
+            }
+        }
+    }
+
+    /// <summary>Moves the previous run's files aside for the crash report.</summary>
     private string[] RotateLastRun()
     {
+        AgeOlderRuns();
         var moved = new List<string>();
         foreach (var (sourceName, targetName) in new[] { (PreviousName, "last-run-previous.sdr"), (CurrentName, "last-run.sdr") })
         {
@@ -212,7 +255,7 @@ public sealed class CrashRingRecorder : IDisposable
                 }
                 else if (File.Exists(target))
                 {
-                    File.Delete(target); // from an older run: not what came before this start
+                    File.Delete(target); // couldn't be moved back: not what came before this start
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

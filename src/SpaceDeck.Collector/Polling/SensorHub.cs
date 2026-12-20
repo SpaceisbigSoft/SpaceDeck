@@ -42,6 +42,9 @@ public sealed class SensorHub
     /// <summary>Long history on disk (null when disabled or unavailable).</summary>
     public DiskHistory? Disk { get; }
 
+    /// <summary>Why long history isn't being saved right now, or null while it is (or is switched off).</summary>
+    internal string? DiskProblem { get; set; }
+
     /// <summary>The last minutes of readings, kept so they survive a crash (null when off).</summary>
     public CrashRingRecorder? CrashRing { get; }
 
@@ -189,20 +192,14 @@ public sealed class SensorHub
 
         string[] ids = [.. catalog.Sensors.Select(s => s.Id)];
         History.SetSensors(ids);
-        try
-        {
-            Disk?.SetSensors(ids);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or FormatException or ArgumentException)
-        {
-            // Disk history is best effort (a damaged file included); polling must go on.
-        }
+        SaveToDisk(disk => disk.SetSensors(ids));
 
         CrashRing?.SetSensors(catalog); // queues only; the recorder's timer writes
         Raise(CatalogChanged, catalog);
     }
 
-    internal void PublishValues(ValuesMessage values)
+    /// <param name="trace">Told which step runs, for the log lines about slow polls.</param>
+    internal void PublishValues(ValuesMessage values, PollTrace? trace = null)
     {
         lock (_lock)
         {
@@ -214,18 +211,33 @@ public sealed class SensorHub
             _latestValues = values;
         }
 
+        trace?.Begin("history");
         History.Append(values.TimestampUnixMs, values.Values);
+        trace?.Begin("disk");
+        SaveToDisk(disk => disk.Append(values.TimestampUnixMs, values.Values));
+        trace?.Begin("ring");
+        CrashRing?.Append(values.TimestampUnixMs, values.Values);
+        trace?.Begin("clients");
+        Raise(ValuesPublished, values);
+    }
+
+    /// <summary>Disk history is best effort (a damaged file included): polling goes on, and <see cref="DiskProblem"/> says why it failed.</summary>
+    private void SaveToDisk(Action<DiskHistory> save)
+    {
+        if (Disk is not { } disk)
+        {
+            return;
+        }
+
         try
         {
-            Disk?.Append(values.TimestampUnixMs, values.Values);
+            save(disk);
+            DiskProblem = disk.LastError;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or FormatException or ArgumentException)
         {
-            // Disk history is best effort (a damaged file included); polling must go on.
+            DiskProblem = ex.Message;
         }
-
-        CrashRing?.Append(values.TimestampUnixMs, values.Values);
-        Raise(ValuesPublished, values);
     }
 
     internal void PublishCollectorStatus(CollectorStatusMessage status)

@@ -63,7 +63,12 @@ internal sealed partial class ClientSession
     private readonly SensorHub _hub;
     private readonly ILogger _logger;
     private readonly ScreenRelay? _screens;
-    private readonly ClientAccess _access;
+    private readonly IPipeClientAccess? _rules;
+
+    /// <summary>What this client may change now: set on the read loop (a change request) and the poll thread (the user at
+    /// the console changed), under <see cref="_accessLock"/>.</summary>
+    private volatile ClientAccess _access;
+    private readonly Lock _accessLock = new();
     private readonly Channel<IProtocolMessage> _control = Channel.CreateUnbounded<IProtocolMessage>(new UnboundedChannelOptions { SingleReader = true });
     private readonly SemaphoreSlim _wake = new(0);
     private ValuesMessage? _latestValues;
@@ -89,9 +94,12 @@ internal sealed partial class ClientSession
     private bool _refusalLogged;
 
     /// <param name="access">What this client may change, decided when it connected.</param>
+    /// <param name="rules">Decides it again at each change request and when the console user changes; null keeps <paramref name="access"/>.</param>
     /// <param name="screens">Where cooler screen frames go; null = none (a replay), and frames are ignored.</param>
-    public ClientSession(int id, NamedPipeServerStream pipe, SensorHub hub, ILogger logger, ClientAccess access, ScreenRelay? screens = null)
+    public ClientSession(int id, NamedPipeServerStream pipe, SensorHub hub, ILogger logger, ClientAccess access, ScreenRelay? screens = null,
+        IPipeClientAccess? rules = null)
     {
+        _rules = rules;
         _id = id;
         _pipe = pipe;
         _hub = hub;
@@ -192,6 +200,52 @@ internal sealed partial class ClientSession
         _access.ChangesRefused is { } refused ? status with { ChangesRefused = refused } : status;
 
     /// <summary>
+    /// May this client make the change it just asked for? Decided again each time; the client is told when the answer
+    /// differs from what its last status said.
+    /// </summary>
+    private bool MayChange()
+    {
+        if (_rules is { } rules)
+        {
+            SetAccess(a => rules.Confirm(_pipe, a));
+        }
+
+        return _access.ChangesRefused is null;
+    }
+
+    private void SetAccess(Func<ClientAccess, ClientAccess> decide)
+    {
+        string? before;
+        ClientAccess after;
+        lock (_accessLock)
+        {
+            before = _access.ChangesRefused;
+            try
+            {
+                after = decide(_access);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
+                                           or ObjectDisposedException or System.Security.SecurityException)
+            {
+                after = _access with { ChangesRefused = PipeClientRules.Unidentified };
+            }
+
+            _access = after;
+        }
+
+        if (before == after.ChangesRefused)
+        {
+            return;
+        }
+
+        LogAccessChanged(_logger, _id, after.Client, after.ChangesRefused is null ? "may" : "may not");
+        if (_hub.CollectorStatus is { } status)
+        {
+            EnqueueControl(ForThisClient(status));
+        }
+    }
+
+    /// <summary>
     /// A settings change or min/max reset from a client that may not make it: not applied. The client gets the current
     /// status with the reason as <see cref="CollectorStatusMessage.ConfigError"/> (the app shows it and puts its switches
     /// back), unless such an answer is still waiting to be written. The first one per session is logged.
@@ -218,6 +272,12 @@ internal sealed partial class ClientSession
     {
         Interlocked.Exchange(ref _latestValues, values);
         Wake();
+
+        // Once a poll: a switch of users (or a return from Remote Desktop) changes what the app may do while it stays connected.
+        if (_rules is { } rules)
+        {
+            SetAccess(rules.Refresh);
+        }
     }
 
     private void EnqueueControl(IProtocolMessage message)
@@ -309,15 +369,15 @@ internal sealed partial class ClientSession
                 case null:
                     return; // client disconnected
 
-                case SetConfigRequest when _access.ChangesRefused is not null:
+                case SetConfigRequest when !MayChange():
                     RefuseChange(nameof(SetConfigRequest));
                     break;
 
-                case ResetMinMaxRequest when _access.ChangesRefused is not null:
+                case ResetMinMaxRequest when !MayChange():
                     RefuseChange(nameof(ResetMinMaxRequest));
                     break;
 
-                case ScreenFrameRequest when _access.ChangesRefused is not null:
+                case ScreenFrameRequest when !MayChange():
                     // The app doesn't send while refused (it shows why instead); counted as dropped, never answered.
                     _screens?.RefuseNotAllowed();
                     break;
@@ -445,6 +505,9 @@ internal sealed partial class ClientSession
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Client {Id} ({Client}) may not change settings, min/max or cooler screens; refused its {Request} (further refusals of this client are not logged).")]
     private static partial void LogChangeRefused(ILogger logger, int id, string request, string client);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {Id} ({Client}) {May} change settings, min/max and cooler screens from now on.")]
+    private static partial void LogAccessChanged(ILogger logger, int id, string client, string may);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Client {Id} disconnected.")]
     private static partial void LogDisconnected(ILogger logger, int id);

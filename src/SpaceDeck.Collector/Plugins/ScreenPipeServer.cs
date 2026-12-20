@@ -109,8 +109,19 @@ public sealed partial class ScreenPipeServer : BackgroundService
             }
             catch (UnauthorizedAccessException ex) when (!started)
             {
-                LogPipeTaken(_logger, ex, _pipeName);
-                break;
+                // Another collector, or a program squatting on the name. It may leave: keep trying, still with
+                // FirstPipeInstance, or the plugin could never connect until the service restarts.
+                if (FirstTime("taken", _pipeName))
+                {
+                    LogPipeTaken(_logger, ex, _pipeName);
+                }
+
+                if (!await DelayAsync(PipeServer.TakenRetryDelay, stoppingToken).ConfigureAwait(false))
+                {
+                    break;
+                }
+
+                continue;
             }
             catch (Exception ex)
             {
@@ -400,7 +411,7 @@ public sealed partial class ScreenPipeServer : BackgroundService
     [LoggerMessage(Level = LogLevel.Information, Message = "Listening for FanControl's screen client on named pipe '{PipeName}'.")]
     private static partial void LogListening(ILogger logger, string pipeName);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Named pipe '{PipeName}' is already owned by another process; cooler screens are off. Is another collector running?")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Named pipe '{PipeName}' is already owned by another process; cooler screens are off until it is free (tried every 5 s). Is another collector running?")]
     private static partial void LogPipeTaken(ILogger logger, Exception ex, string pipeName);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to create or connect a screen pipe instance (further identical errors are not logged).")]

@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.PluginPipe;
@@ -57,7 +58,7 @@ public sealed class PluginBridgeSource : ISensorSource
     /// <summary>The connection whose catalog and values are shown; 0 = none.</summary>
     private long _feeder;
 
-    private volatile Snapshot _snapshot = new(SensorCatalog.Empty, Connected: false, Values: [], ValuesTimestamp: 0);
+    private volatile Snapshot _snapshot = new(SensorCatalog.Empty, Connected: false, Values: [], ValuesTimestamp: 0, Health: [], HealthTimestamp: 0);
     private volatile bool _opened;
 
     // Poll-thread side.
@@ -70,16 +71,21 @@ public sealed class PluginBridgeSource : ISensorSource
         _time = timeProvider ?? TimeProvider.System;
     }
 
-    /// <summary>What the poll thread sees. Values are in kept-catalog order; a shorter array means "the rest are blank".</summary>
-    private sealed record Snapshot(SensorCatalog Catalog, bool Connected, float?[] Values, long ValuesTimestamp);
+    /// <summary>What the poll thread sees. Values are in kept-catalog order; a shorter array means "the rest are blank".
+    /// Health is what the feeding connection last said about its devices (empty from a plugin that doesn't send it).</summary>
+    private sealed record Snapshot(SensorCatalog Catalog, bool Connected, float?[] Values, long ValuesTimestamp,
+        IReadOnlyList<PluginDeviceHealth> Health, long HealthTimestamp);
 
     public string Name => SourceName;
 
     public SourceStatus Status => !_opened ? SourceStatus.NotOpened
-        : _snapshot.Connected ? SourceStatus.Ok
-        : SourceStatus.DeviceNotFound;
+        : _snapshot is not { Connected: true } snapshot ? SourceStatus.DeviceNotFound
+        : snapshot.Health.Any(d => d.State == PluginDeviceState.NotAnswering) ? SourceStatus.Error
+        : SourceStatus.Ok;
 
-    public string? StatusMessage => _opened && !_snapshot.Connected ? NotConnectedMessage : null;
+    public string? StatusMessage => !_opened ? null
+        : _snapshot is not { Connected: true } snapshot ? NotConnectedMessage
+        : DescribeNotAnswering(snapshot);
 
     /// <summary>The catalog the poll loop works with; changes only in <see cref="Open"/> and <see cref="TryRefreshCatalog"/>.</summary>
     public SensorCatalog Catalog => _published;
@@ -107,6 +113,74 @@ public sealed class PluginBridgeSource : ISensorSource
 
         screen = null;
         return false;
+    }
+
+    /// <summary>The worst state of a cooler with a screen (any thread): its screen is off unless this is Ok or Recovering.</summary>
+    public PluginDeviceState ScreenHealth()
+    {
+        var snapshot = _snapshot;
+        var state = PluginDeviceState.Ok;
+        foreach (var device in snapshot.Health)
+        {
+            if (Find(snapshot, device.Id)?.Screen is not null && device.State > state && state != PluginDeviceState.NotAnswering)
+            {
+                state = device.State;
+            }
+        }
+
+        return state;
+    }
+
+    /// <summary>For the slow-poll log line: how old the last readings are and whether some were blank.</summary>
+    public string DescribeLastValues()
+    {
+        var snapshot = _snapshot;
+        if (!snapshot.Connected)
+        {
+            return "not connected";
+        }
+
+        if (snapshot.Values.Length == 0)
+        {
+            return "connected, no data yet";
+        }
+
+        var age = (long)_time.GetElapsedTime(snapshot.ValuesTimestamp).TotalMilliseconds;
+        return string.Create(CultureInfo.InvariantCulture, $"data {age} ms old, {snapshot.Values.Count(v => v is null)} of {snapshot.Values.Length} blank");
+    }
+
+    private static HardwareInfo? Find(Snapshot snapshot, string pluginId)
+    {
+        var id = IdPrefix + pluginId;
+        return snapshot.Catalog.Hardware.FirstOrDefault(h => string.Equals(h.Id, id, StringComparison.Ordinal));
+    }
+
+    /// <summary>One sentence or two per device that isn't answering, for the app's notice bar; null when all are.</summary>
+    private string? DescribeNotAnswering(Snapshot snapshot)
+    {
+        List<string>? messages = null;
+        foreach (var device in snapshot.Health.Where(d => d.State == PluginDeviceState.NotAnswering))
+        {
+            var ago = Ago(TimeSpan.FromSeconds(device.Seconds) + _time.GetElapsedTime(snapshot.HealthTimestamp));
+            (messages ??= []).Add(Find(snapshot, device.Id) switch
+            {
+                { Kind: HardwareKind.Cooler, Screen: not null } => $"The cooler stopped answering {ago}. Its temperature and screen are off. Check the pump speed in FanControl.",
+                { Kind: HardwareKind.Cooler } => $"The cooler stopped answering {ago}. Its temperature is off. Check the pump speed in FanControl.",
+                { Name: var name } => $"{name} stopped answering {ago}. Check its fans in FanControl.",
+                null => $"A Lian Li device stopped answering {ago}. Check your fans and pump in FanControl.",
+            });
+        }
+
+        return messages is null ? null : string.Join(" ", messages);
+    }
+
+    private static string Ago(TimeSpan time)
+    {
+        var (count, unit) = time.TotalDays >= 2 ? ((int)time.TotalDays, "day")
+            : time.TotalHours >= 2 ? ((int)time.TotalHours, "hour")
+            : ((int)time.TotalMinutes, "minute");
+        return count == 0 ? "less than a minute ago"
+            : string.Create(CultureInfo.InvariantCulture, $"{count} {unit}{(count == 1 ? "" : "s")} ago");
     }
 
     /// <summary>The plugin's own id (<c>LianLi/0</c>) for a published id (<c>lianli:/LianLi/0</c>); null for another source's.</summary>
@@ -218,10 +292,15 @@ public sealed class PluginBridgeSource : ISensorSource
             }
 
             _map = map;
-            _feeder = connectionId;
             var current = _snapshot;
+            if (connectionId != _feeder)
+            {
+                current = current with { Health = [], HealthTimestamp = 0 }; // another plugin's; this one sends its own
+            }
+
+            _feeder = connectionId;
             var kept = grew ? new SensorCatalog(current.Catalog.Version + 1, [.. _hardware], [.. _sensors]) : current.Catalog;
-            _snapshot = new Snapshot(kept, Connected: true, Values: [], ValuesTimestamp: 0);
+            _snapshot = current with { Catalog = kept, Connected = true, Values = [], ValuesTimestamp = 0 };
         }
     }
 
@@ -250,6 +329,26 @@ public sealed class PluginBridgeSource : ISensorSource
         }
     }
 
+    /// <summary>
+    /// Stores a <c>health</c> line. Ignored unless it is the feeding connection's. Returns the devices whose state
+    /// changed, for the log.
+    /// </summary>
+    public IReadOnlyList<PluginDeviceHealth> ApplyHealth(long connectionId, PluginHealth health)
+    {
+        ArgumentNullException.ThrowIfNull(health);
+        lock (_gate)
+        {
+            if (connectionId != _feeder)
+            {
+                return [];
+            }
+
+            var before = _snapshot.Health.ToDictionary(d => d.Id, d => d.State, StringComparer.Ordinal);
+            _snapshot = _snapshot with { Health = health.Devices, HealthTimestamp = _time.GetTimestamp() };
+            return [.. health.Devices.Where(d => before.GetValueOrDefault(d.Id, PluginDeviceState.Ok) != d.State)];
+        }
+    }
+
     /// <summary>Connection <paramref name="connectionId"/> ended: if it was feeding, values go blank and the status says so.</summary>
     public void Disconnect(long connectionId)
     {
@@ -262,7 +361,7 @@ public sealed class PluginBridgeSource : ISensorSource
 
             _feeder = 0;
             _map = [];
-            _snapshot = _snapshot with { Connected = false, Values = [], ValuesTimestamp = 0 };
+            _snapshot = _snapshot with { Connected = false, Values = [], ValuesTimestamp = 0, Health = [], HealthTimestamp = 0 };
         }
     }
 
