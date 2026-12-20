@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -132,6 +134,69 @@ public sealed class PollingServiceTests : IDisposable
         _values.Clear();
         await Until(() => _values.Count >= 2); // still polling
         await service.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ALoggerThatAlwaysThrows_DoesntStopThePolling()
+    {
+        long asleep = 0;
+        var logger = new ListLogger { ThrowOn = "" }; // every line
+        var factory = new Factory(n => n == 1 ? throw new InvalidOperationException("odd") : [_source]);
+        var exits = 0;
+        using var service = Service(factory, () => Interlocked.Increment(ref exits), () => TimeSpan.FromSeconds(Interlocked.Read(ref asleep)), logger);
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => _values.Count >= 2); // past the failed start
+
+        _source.Delay = TimeSpan.FromMilliseconds(700);
+        await Until(() => logger.Lines.Any(l => l.StartsWith("Slow poll:", StringComparison.Ordinal)));
+        _source.Delay = TimeSpan.Zero;
+        Interlocked.Exchange(ref asleep, 3600);
+        await Until(() => logger.Lines.Any(l => l.StartsWith("The PC was asleep", StringComparison.Ordinal)));
+        _values.Clear();
+        await Until(() => _values.Count >= 2); // still polling
+        await service.StopAsync(CancellationToken.None);
+        Assert.Equal((2, 0), (factory.Calls, exits));
+    }
+
+    [Fact]
+    public async Task ACrashThatCantBeLogged_StillEndsTheProcessForARestart()
+    {
+        var exits = 0;
+        var factory = new Factory(_ => throw new InvalidOperationException("odd"));
+        using var service = Service(factory, () => Interlocked.Increment(ref exits), logger: new ListLogger { ThrowOn = "" });
+        await service.StartAsync(CancellationToken.None);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.Equal(("odd", 1), (error.Message, exits));
+    }
+
+    [Fact]
+    public void ALogThatRefusesALine_IsNoErrorForAnyPart_AndTheOtherLogsGetIt()
+    {
+        var refusing = new ListLogger { ThrowOn = "" };
+        var other = new ListLogger();
+        var builder = Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Logging.AddProvider(new OneLogger(refusing)).AddProvider(new OneLogger(other));
+        builder.Logging.SetMinimumLevel(LogLevel.Information);
+        SafeLoggerFactory.Register(builder.Services);
+        using var host = builder.Build();
+
+        var logger = host.Services.GetRequiredService<ILogger<PollingServiceTests>>();
+        logger.Log(LogLevel.Debug, default, "filtered", null, (s, _) => s);
+        logger.Log(LogLevel.Warning, default, "kept", null, (s, _) => s);
+
+        Assert.Equal(["kept"], refusing.Lines);
+        Assert.Equal(["kept"], other.Lines);
+    }
+
+    private sealed class OneLogger(ILogger logger) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) => logger;
+
+        public void Dispose()
+        {
+        }
     }
 
     [Fact]
