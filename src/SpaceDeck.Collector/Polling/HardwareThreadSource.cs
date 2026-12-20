@@ -80,6 +80,9 @@ internal sealed partial class HardwareThreadSource : ISensorSource
 
     public string? CurrentDevice => _inner.CurrentDevice;
 
+    /// <summary>Passed through: without it a PawnIO driver installed after the start would never reopen the sources.</summary>
+    public bool WantsReopen => _inner.WantsReopen;
+
     public string? SlowDevices => _slowDevices;
 
     /// <summary>True while a read has been running longer than the hold time (its values read blank).</summary>

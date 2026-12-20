@@ -80,7 +80,14 @@ public sealed class LhmSource : ISensorSource
     /// <summary>Turning the motherboard group back on after it failed is retried this often.</summary>
     internal static readonly TimeSpan MotherboardRetry = TimeSpan.FromSeconds(10);
 
-    public bool WantsReopen { get; private set; }
+    // Set on the hardware thread, read on the poll thread.
+    private volatile bool _wantsReopen;
+
+    public bool WantsReopen
+    {
+        get => _wantsReopen;
+        private set => _wantsReopen = value;
+    }
 
     public void Open()
     {

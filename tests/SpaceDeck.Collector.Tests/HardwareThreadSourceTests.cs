@@ -30,6 +30,14 @@ public sealed class HardwareThreadSourceTests : IDisposable
     }
 
     [Fact]
+    public void AReopenRequest_IsPassedThrough()
+    {
+        Assert.False(_source.WantsReopen);
+        _inner.Reopen = true; // e.g. PawnIO installed after the start
+        Assert.True(_source.WantsReopen);
+    }
+
+    [Fact]
     public void AQuickRead_IsPublishedInTheSamePoll()
     {
         Assert.Equal([1f], Values()); // primed by Open
@@ -144,6 +152,10 @@ public sealed class HardwareThreadSourceTests : IDisposable
         public List<int> Threads { get; } = [];
 
         public bool Disposed { get; private set; }
+
+        public volatile bool Reopen;
+
+        public bool WantsReopen => Reopen;
 
         public string Name => "fake";
 
