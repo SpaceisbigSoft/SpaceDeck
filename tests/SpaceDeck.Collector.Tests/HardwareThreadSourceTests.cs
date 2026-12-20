@@ -95,6 +95,27 @@ public sealed class HardwareThreadSourceTests : IDisposable
     }
 
     [Fact]
+    public void AHungRead_IsBusy_AndClosingWaitsOnlySoLong()
+    {
+        var inner = new BlockingSource();
+        var source = new HardwareThreadSource(inner, NullLogger.Instance, _time, wait: TimeSpan.FromMilliseconds(50),
+            disposeWait: TimeSpan.FromMilliseconds(300));
+        source.Open();
+        Assert.False(source.IsBusy);
+        inner.Gate.Reset();
+
+        source.Update();
+        Assert.True(source.IsBusy);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        source.Dispose(); // the poll thread goes on; the hardware thread closes the source once the read returns
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), $"closing took {watch.ElapsedMilliseconds} ms");
+        Assert.False(inner.Disposed);
+
+        inner.Gate.Set();
+        Assert.True(SpinWait.SpinUntil(() => inner.Disposed, TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
     public void EveryCall_RunsOnOneThread_NotThePollThread()
     {
         _source.Update();
@@ -172,7 +193,7 @@ public sealed class HardwareThreadSourceTests : IDisposable
 
         public List<int> Threads { get; } = [];
 
-        public bool Disposed { get; private set; }
+        public volatile bool Disposed;
 
         public volatile bool Reopen;
 

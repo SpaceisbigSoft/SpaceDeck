@@ -50,6 +50,12 @@ public interface ISensorSource : IDisposable
     /// </summary>
     bool WantsReopen => false;
 
+    /// <summary>
+    /// True while a read the source runs by itself (on its own thread) hasn't returned: closing it now would wait for that
+    /// read, so the collector puts a reopen off. Any thread.
+    /// </summary>
+    bool IsBusy => false;
+
     /// <summary>The PC just woke up: time spent asleep must not count as a device or process not answering.</summary>
     void OnResumed()
     {
