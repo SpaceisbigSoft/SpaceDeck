@@ -209,6 +209,11 @@ all null, so a chip that still reads 0 isn't recorded. After an unexpected error
 a second one within 10 minutes ends the process with exit code 1, so Windows restarts the service. Disk history that
 can't be written for a minute is reported as a source status `history` (`Error`).
 
+A run that ends without a clean stop (crash, exit code 1, power cut) is counted at the next start (`collector.running`
+and `unexpected-ends.txt` in the data folder). After 4 in 10 minutes the collector is in a restart loop: it stays up
+instead of ending again, waits 2 minutes before it opens the hardware and between tries, and reports a source status
+`collector` (`Error`) until it has read for 10 minutes without a failure.
+
 ## Recordings (`.sdrec`)
 
 Gzip-compressed UTF-8 JSON lines (`SpaceDeck.Core.Replay.SensorRecording`):

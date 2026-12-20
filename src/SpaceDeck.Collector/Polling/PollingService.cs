@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using SpaceDeck.Collector.Logging;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
+using SpaceDeck.Core.Stability;
 
 namespace SpaceDeck.Collector.Polling;
 
@@ -55,9 +56,19 @@ public sealed partial class PollingService : BackgroundService
     /// <summary>Source name of the status entry for disk history that can't be written.</summary>
     internal const string HistoryStatusSource = "history";
 
+    /// <summary>Source name of the status entry while the collector is in a restart loop (<see cref="RestartLoop"/>).</summary>
+    internal const string RestartLoopStatusSource = "collector";
+
+    /// <summary>In a restart loop: the wait before the hardware is opened, at the start and after each failure.</summary>
+    internal static readonly TimeSpan RestartLoopDelay = TimeSpan.FromMinutes(2);
+
     private readonly Action? _fatalExit;
     private readonly Func<TimeSpan> _sleepClock;
     private readonly TimeSpan _recoverDelay;
+    private readonly TimeSpan _restartLoopDelay;
+
+    /// <summary>Unexpected ends that made this a restart loop; 0 when it isn't one (or no longer is).</summary>
+    private int _restartLoop;
     private readonly PollTrace _trace = new(TimeProvider.System);
     private readonly HourlyLogLimit _slowLines = new(SlowPollLinesPerHour, TimeProvider.System);
     private TimeSpan _asleep;
@@ -86,14 +97,20 @@ public sealed partial class PollingService : BackgroundService
     /// <param name="fatalExit">Ends the process with an error code after the poll thread failed for good, so Windows restarts
     /// the service (a host that stops by itself looks like a clean stop to Windows). Null: the host stops.</param>
     /// <param name="sleepClock">Time the PC has been asleep (tests); null for <see cref="SleepClock"/>.</param>
-    /// <param name="recoverDelay">Wait before the sources are opened again after an unexpected error (tests).</param>
+    /// <param name="recoverDelay">Wait before the sources are opened again after an unexpected error (tests); in a restart
+    /// loop also the longer wait.</param>
+    /// <param name="restartLoop">Unexpected ends of the collector just before this start when they make a restart loop
+    /// (<see cref="RestartLoop.IsLooping"/>), else 0. In a loop the service never ends itself: it waits
+    /// <see cref="RestartLoopDelay"/> before opening the hardware and after each failure, and says so in a status entry.</param>
     public PollingService(SensorHub hub, ISensorSourceFactory factory, IOptions<CollectorOptions> options, ILogger<PollingService> logger,
         string? configPath = null, string? persistBlockedReason = null, Func<IEnumerable<SourceStatusEntry>>? extraStatuses = null,
-        Action? fatalExit = null, Func<TimeSpan>? sleepClock = null, TimeSpan? recoverDelay = null)
+        Action? fatalExit = null, Func<TimeSpan>? sleepClock = null, TimeSpan? recoverDelay = null, int restartLoop = 0)
     {
         _fatalExit = fatalExit;
         _sleepClock = sleepClock ?? SleepClock.Asleep;
         _recoverDelay = recoverDelay ?? RecoverDelay;
+        _restartLoopDelay = recoverDelay ?? RestartLoopDelay;
+        _restartLoop = restartLoop;
         _configPath = configPath ?? CollectorConfigFile.DefaultPath;
         _persistBlockedReason = persistBlockedReason;
         _extraStatuses = extraStatuses;
@@ -149,6 +166,16 @@ public sealed partial class PollingService : BackgroundService
         var watchLock = new Lock();
         using var watchTimer = new Timer(_ => LookForStuckPoll(watch, watchLock), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
 
+        if (_restartLoop > 0)
+        {
+            // The last starts all ended unexpectedly, maybe in the hardware itself: wait before touching it again, with
+            // the pipe up so the app can say why.
+            LogRestartLoop(_logger, _restartLoop, RestartLoop.Window.TotalMinutes, _restartLoopDelay.TotalSeconds);
+            PublishCollectorStatus();
+            PublishStatus();
+            token.WaitHandle.WaitOne(_restartLoopDelay);
+        }
+
         long? failedAt = null;
         while (!token.IsCancellationRequested)
         {
@@ -157,11 +184,11 @@ public sealed partial class PollingService : BackgroundService
                 PollUntilStopped(token);
             }
             catch (Exception ex) when (!token.IsCancellationRequested
-                && (failedAt is not { } last || Stopwatch.GetElapsedTime(last) > RecoverWindow))
+                && (_restartLoop > 0 || failedAt is not { } last || Stopwatch.GetElapsedTime(last) > RecoverWindow))
             {
-                // One more try with fresh sources before the service gives up.
+                // One more try with fresh sources before the service gives up; in a restart loop, tries on and on, slowly.
                 failedAt = Stopwatch.GetTimestamp();
-                LogPollFailed(_logger, ex, _recoverDelay.TotalSeconds);
+                LogPollFailed(_logger, ex, (_restartLoop > 0 ? _restartLoopDelay : _recoverDelay).TotalSeconds);
             }
             catch (Exception ex) when (token.IsCancellationRequested)
             {
@@ -175,7 +202,7 @@ public sealed partial class PollingService : BackgroundService
 
             if (!token.IsCancellationRequested)
             {
-                token.WaitHandle.WaitOne(_recoverDelay);
+                token.WaitHandle.WaitOne(_restartLoop > 0 ? _restartLoopDelay : _recoverDelay);
             }
         }
     }
@@ -190,6 +217,7 @@ public sealed partial class PollingService : BackgroundService
         _trace.EndStep(null);
         _lastReopenTimestamp = Stopwatch.GetTimestamp();
         _asleep = _sleepClock();
+        var openedAt = Stopwatch.GetTimestamp();
 
         var planned = TimeSpan.Zero;
         var waited = TimeSpan.Zero;
@@ -201,6 +229,12 @@ public sealed partial class PollingService : BackgroundService
             _trace.Start();
 
             NoticeResume(waited - planned);
+            if (_restartLoop > 0 && Stopwatch.GetElapsedTime(openedAt) > RecoverWindow)
+            {
+                _restartLoop = 0; // ran long enough: no longer a loop, the status entry goes
+                LogRestartLoopOver(_logger, RecoverWindow.TotalMinutes);
+            }
+
             _trace.Begin("config");
             ApplyPendingConfig();
             ReopenIfDue();
@@ -621,6 +655,11 @@ public sealed partial class PollingService : BackgroundService
             statuses.Add(disk);
         }
 
+        if (_restartLoop > 0)
+        {
+            statuses.Add(new SourceStatusEntry(RestartLoopStatusSource, SourceStatus.Error, RestartLoop.Message(_restartLoop, _restartLoopDelay)));
+        }
+
         if (_extraStatuses is not null)
         {
             try
@@ -704,6 +743,12 @@ public sealed partial class PollingService : BackgroundService
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The poll thread failed; opening the sensors again in {Seconds} s.")]
     private static partial void LogPollFailed(ILogger logger, Exception ex, double seconds);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The collector ended unexpectedly {Count} times in {Minutes} minutes. To stop a restart loop it stays on and waits {Seconds} s before each try to read the hardware.")]
+    private static partial void LogRestartLoop(ILogger logger, int count, double minutes, double seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Sensors read for {Minutes} minutes without a failure: no longer in a restart loop.")]
+    private static partial void LogRestartLoopOver(ILogger logger, double minutes);
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "The poll thread crashed.")]
     private static partial void LogPollThreadCrashed(ILogger logger, Exception ex);
