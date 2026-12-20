@@ -124,7 +124,8 @@ public sealed partial class GlobalHotkeyService : ObservableObject, IDisposable
 
     /// <summary>
     /// Registers <paramref name="text"/> under <paramref name="id"/>. On failure the previous shortcut is registered
-    /// again and kept (returned in <paramref name="saved"/>).
+    /// again and kept (returned in <paramref name="saved"/>), even if another app holds that one now: it may be free next
+    /// time.
     /// </summary>
     private bool Register(int id, string? text, string previous, string purpose, out string status, out string saved)
     {
@@ -141,7 +142,8 @@ public sealed partial class GlobalHotkeyService : ObservableObject, IDisposable
         if (!TryParse(wanted, out var modifiers, out var key))
         {
             status = $"“{wanted}” isn't a shortcut. Use e.g. Ctrl+Alt+D (Ctrl, Alt, Shift or Win plus a key).";
-            saved = Reregister(id, previous, wanted) ? previous : "";
+            status += KeepPrevious(id, previous, wanted);
+            saved = previous;
             return false;
         }
 
@@ -150,14 +152,16 @@ public sealed partial class GlobalHotkeyService : ObservableObject, IDisposable
         {
             var otherName = id == OverlayId ? "click-through" : "show/hide";
             status = $"{wanted} is already the {otherName} shortcut. To swap them, clear that one first.";
-            saved = Reregister(id, previous, wanted) ? previous : "";
+            status += KeepPrevious(id, previous, wanted);
+            saved = previous;
             return false;
         }
 
         if (!RegisterHotKey(_window.Handle, id, modifiers | ModNoRepeat, (uint)KeyInterop.VirtualKeyFromKey(key)))
         {
             status = $"{wanted} is already used by another app; pick another.";
-            saved = Reregister(id, previous, wanted) ? previous : "";
+            status += KeepPrevious(id, previous, wanted);
+            saved = previous;
             return false;
         }
 
@@ -166,6 +170,12 @@ public sealed partial class GlobalHotkeyService : ObservableObject, IDisposable
         saved = wanted;
         return true;
     }
+
+    /// <summary>Registers the previous shortcut again. Returns what to add to the status: nothing, or that it isn't active.</summary>
+    private string KeepPrevious(int id, string previous, string rejected) =>
+        Reregister(id, previous, rejected) || previous.Length == 0 || previous == rejected
+            ? ""
+            : $" {previous} stays saved, but isn't active right now.";
 
     private bool Reregister(int id, string previous, string rejected)
     {

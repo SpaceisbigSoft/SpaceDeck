@@ -1,0 +1,184 @@
+using System.IO;
+using System.IO.Compression;
+using System.Text.Json.Nodes;
+using SpaceDeck.App.Services;
+using SpaceDeck.Core.Storage;
+
+namespace SpaceDeck.App.Tests;
+
+/// <summary>Settings, backup and shortcuts against a folder of their own (one class: the folder is app-wide).</summary>
+public sealed class SettingsFilesTests : IDisposable
+{
+    private readonly string _previous = AppSettings.Directory;
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "spacedeck-app-tests-" + Guid.NewGuid().ToString("N"));
+
+    public SettingsFilesTests()
+    {
+        Directory.CreateDirectory(_dir);
+        AppSettings.UseDirectory(_dir);
+    }
+
+    private string SettingsPath => Path.Combine(_dir, "settings.json");
+
+    public void Dispose()
+    {
+        AppSettings.UseDirectory(_previous);
+        Directory.Delete(_dir, recursive: true);
+    }
+
+    [Fact]
+    public void FirstRun_ShowsSetup_AndAnUnreadableFileDoesNot()
+    {
+        Assert.False(AppSettings.Load().SetupCompleted);
+
+        File.WriteAllText(SettingsPath, "{ nope");
+        Assert.True(AppSettings.Load().SetupCompleted);
+        Assert.Equal("{ nope", File.ReadAllText(Assert.Single(Directory.GetFiles(_dir, "settings.json.unreadable-*"))));
+    }
+
+    [Fact]
+    public void LockedSettings_AreNotReplacedByDefaults()
+    {
+        const string text = """{ "Skin": "Nord" }""";
+        File.WriteAllText(SettingsPath, text);
+        AppSettings settings;
+        using (new FileStream(SettingsPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            settings = AppSettings.Load();
+        }
+
+        settings.Save();
+        Assert.Equal(text, File.ReadAllText(SettingsPath));
+        Assert.Equal("Nord", AppSettings.Load().Skin);
+    }
+
+    [Fact]
+    public void KeysOfANewerVersion_SurviveASave()
+    {
+        File.WriteAllText(SettingsPath, """
+            { "Skin": "Nord", "NewKey": { "a": 1 }, "Remote": { "NewRemote": true }, "Sidebar": { "NewSidebar": 2 },
+              "AlertRules": [ { "SensorId": "/a", "NewRule": "x" } ] }
+            """);
+
+        AppSettings.Load().Save();
+        AppSettings.Load().Save();
+
+        var root = JsonNode.Parse(File.ReadAllText(SettingsPath))!;
+        Assert.Equal(1, (int)root["NewKey"]!["a"]!);
+        Assert.True((bool)root["Remote"]!["NewRemote"]!);
+        Assert.Equal(2, (int)root["Sidebar"]!["NewSidebar"]!);
+        Assert.Equal("x", (string)root["AlertRules"]![0]!["NewRule"]!);
+        Assert.Equal("Nord", (string)root["Skin"]!);
+    }
+
+    [Fact]
+    public void Restore_NeverTakesRemoteControlFromTheBackup()
+    {
+        const string backup = """{ "Remote": { "Enabled": true, "AllowControl": true } }""";
+
+        Assert.Null(JsonNode.Parse(BackupService.WithSecretsFrom(backup, null))!["Remote"]!["AllowControl"]);
+        var kept = JsonNode.Parse(BackupService.WithSecretsFrom("""{ "Remote": { "AllowControl": false } }""", backup))!;
+        Assert.True((bool)kept["Remote"]!["AllowControl"]!);
+    }
+
+    [Fact]
+    public void BackupWithValuesThisVersionDoesNotKnow_IsRefused()
+    {
+        var path = Path.Combine(_dir, "new.zip");
+        WriteBackup(path, """{ "TemperatureUnit": "Rankine" }""");
+
+        Assert.Contains("settings.json", Assert.Throws<InvalidDataException>(() => BackupService.Inspect(path)).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BackupThenRestore_BringsTheSettingsBack_AndDropsWhatIsNotInIt()
+    {
+        var settings = AppSettings.Load();
+        settings.Skin = "Nord";
+        settings.Save();
+        Directory.CreateDirectory(Path.Combine(_dir, "dashboards"));
+        File.WriteAllText(Path.Combine(_dir, "dashboards", "broken.json"), "{ nope"); // must not spoil the backup
+        var backup = Path.Combine(_dir, "backup.zip");
+        File.WriteAllText(backup + ".tmp", "left over from a backup that was cut off");
+        Assert.Equal(1, BackupService.Create(backup, settings));
+
+        settings.Skin = "Paper";
+        settings.Save();
+        File.WriteAllText(Path.Combine(_dir, "sensors.json"), "{}");
+        File.WriteAllText(Path.Combine(_dir, "sensors.json.bak"), "{}");
+        File.WriteAllText(Path.Combine(_dir, "collector-restore.json"), "{}");
+        StageWithoutCollector(backup);
+
+        Assert.StartsWith("Restored", BackupService.ApplyPendingRestore(), StringComparison.Ordinal);
+
+        Assert.Equal("Nord", AppSettings.Load().Skin);
+        Assert.False(File.Exists(Path.Combine(_dir, "sensors.json")));
+        Assert.False(File.Exists(Path.Combine(_dir, "sensors.json.bak"))); // or the old names would come back from it
+        Assert.False(File.Exists(Path.Combine(_dir, "collector-restore.json")));
+    }
+
+    [Fact]
+    public void RefusedShortcut_KeepsTheSavedOne()
+    {
+        var result = OnStaThread(() =>
+        {
+            var settings = new AppSettings { OverlayHotkey = "Ctrl+Shift+Alt+F23" };
+            using var other = new GlobalHotkeyService(new AppSettings { OverlayHotkey = settings.OverlayHotkey, ClickThroughHotkey = "" }, null!);
+            other.Start(); // "another app" holds it
+            using var service = new GlobalHotkeyService(settings, null!);
+            service.Start();
+            var same = service.Apply(settings.OverlayHotkey);
+            var invalid = service.Apply("nonsense");
+            return (same, invalid, settings.OverlayHotkey);
+        });
+
+        Assert.False(result.same);
+        Assert.False(result.invalid);
+        Assert.Equal("Ctrl+Shift+Alt+F23", result.OverlayHotkey);
+    }
+
+    /// <summary>The PC running the tests may have collector settings, which a backup then holds.</summary>
+    private static void StageWithoutCollector(string backup)
+    {
+        using (var zip = ZipFile.Open(backup, ZipArchiveMode.Update))
+        {
+            zip.GetEntry("collector/collector.json")?.Delete();
+        }
+
+        BackupService.Stage(backup);
+    }
+
+    private static void WriteBackup(string path, string settings)
+    {
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        Add("manifest.json", """{ "format": "spacedeck-backup", "version": 1 }""");
+        Add("settings.json", settings);
+
+        void Add(string name, string text)
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+            writer.Write(text);
+        }
+    }
+
+    private static T OnStaThread<T>(Func<T> action)
+    {
+        T result = default!;
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                result = action();
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        return error is null ? result : throw new InvalidOperationException("Failed on the STA thread.", error);
+    }
+}
