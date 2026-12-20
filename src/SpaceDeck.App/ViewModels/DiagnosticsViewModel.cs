@@ -209,7 +209,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     [RelayCommand]
     private async Task RestartSensorsAsync()
     {
-        Message = await _store.RestartSensorsAsync() ?? "Restarting the sensors… readings come back in a few seconds.";
+        Message = await _store.RestartSensorsAsync() ?? "Asked the collector to restart the sensors; readings come back in a few seconds.";
         await Task.Delay(TimeSpan.FromSeconds(5));
         ScheduleRefresh();
     }
