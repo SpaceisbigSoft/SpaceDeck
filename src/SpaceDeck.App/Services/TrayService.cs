@@ -14,7 +14,7 @@ public sealed class TrayService : IDisposable
     /// <summary>The icon extracted from the exe (a GDI handle we own); null when the shared stock icon is used.</summary>
     private readonly System.Drawing.Icon? _ownedIcon;
 
-    /// <summary>The page the last notification opens when clicked; null = none.</summary>
+    /// <summary>The page the last notification that has one opens when clicked; null = none yet.</summary>
     private string? _clickPage;
 
     public TrayService()
@@ -81,12 +81,13 @@ public sealed class TrayService : IDisposable
     public event Action<string>? NotificationClicked;
 
     /// <summary>
-    /// Shows a Windows notification. <paramref name="page"/>: the page a click opens ("alerts", "about"); null = the
-    /// window only. Windows shows one at a time, so the last one's page counts.
+    /// Shows a Windows notification. <paramref name="page"/>: the page a click opens ("alerts", "about"); null = keep the
+    /// page of the last one that had one. A click doesn't say which notification it was on.
     /// </summary>
     public void Notify(string title, string text, bool critical, string? page = null)
     {
-        _clickPage = page;
+        // A notice without a page (fan profile, still running) mustn't make an earlier alert's click open nothing.
+        _clickPage = page ?? _clickPage;
         // Balloon text is limited to 255 characters, the title to 63.
         _icon.ShowBalloonTip(
             8000,
