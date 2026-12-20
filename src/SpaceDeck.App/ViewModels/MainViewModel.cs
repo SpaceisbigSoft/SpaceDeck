@@ -342,8 +342,9 @@ public sealed partial class MainViewModel : ObservableObject
         // First of all: settings that couldn't be read or saved. Closing it ("OK") shows whatever else there is.
         if (AppNotices.ForStorage(StorageNotices.Shared.Current) is { } storage)
         {
-            _systemBanner = true;
-            ShowNotice(storage.Text, storage.ActionText, StorageNotices.Shared.Dismiss, storage.Severity);
+            _systemNotice = (storage.Text, storage.ActionText, StorageNotices.Shared.Dismiss, storage.Severity);
+            _alertsFirst = false;
+            UpdateNotices();
             return;
         }
 
