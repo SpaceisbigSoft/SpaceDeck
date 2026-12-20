@@ -107,19 +107,108 @@ public class AlertReachTests
     }
 
     [Fact]
-    public void Reminders_RepeatWhileCritical_TogetherInOne()
+    public void Reminders_TwoAlerts_FirstRepeatOnTheirOwnTime_ThenTogether()
     {
         var reminders = new AlertReminders();
-        var every = TimeSpan.FromMinutes(15);
         reminders.Raised("a", Noon, notified: true);
         reminders.Raised("b", Noon.AddMinutes(5), notified: true);
 
-        Assert.Empty(reminders.Due(Noon.AddMinutes(14), every, _ => true));
-        Assert.Equal(new[] { "a", "b" }, reminders.Due(Noon.AddMinutes(15), every, _ => true).Order());
-        Assert.Empty(reminders.Due(Noon.AddMinutes(20), every, _ => true));
+        Assert.Equal(new[] { "15:a", "20:b", "75:a+b", "315:a+b", "555:a+b" }, Told(reminders, 0, 600, 15));
+    }
+
+    [Fact]
+    public void Reminders_ANewAlert_NeitherDelayedNorMakingTheOldOneInsistent()
+    {
+        var reminders = new AlertReminders();
+        reminders.Raised("old", Noon, notified: true);
+        Assert.Equal(new[] { "15:old", "75:old" }, Told(reminders, 0, 310, 15));
+
+        reminders.Raised("new", Noon.AddMinutes(310), notified: true); // 5 minutes before the old one's turn
+        Assert.Equal(new[] { "315:old", "325:new", "385:new", "555:old", "625:new" }, Told(reminders, 311, 700, 15));
+    }
+
+    [Theory]
+    [InlineData(15, "15 75 315 555")]
+    [InlineData(1, "1 5 21 85 325 565")]
+    [InlineData(90, "90 330 570")]
+    [InlineData(240, "240 480")]
+    [InlineData(300, "300 600")] // longer than 4 hours: the user's own interval
+    public void Reminders_TheGapGrows_UpToFourHours(int minutes, string expected)
+    {
+        var reminders = new AlertReminders();
+        reminders.Raised("a", Noon, notified: true);
+        Assert.Equal(expected, string.Join(' ', Told(reminders, 0, 700, minutes).Select(t => t.Split(':')[0])));
+    }
+
+    [Fact]
+    public void Reminders_StartOverWhenTheAlertComesBack()
+    {
+        var reminders = new AlertReminders();
+        reminders.Raised("a", Noon, notified: true);
+        Told(reminders, 0, 100, 15);
+        reminders.Cleared("a");
+        Assert.Empty(Told(reminders, 101, 400, 15));
+
+        reminders.Raised("a", Noon.AddMinutes(400), notified: true);
+        Assert.Equal(new[] { "415:a", "475:a" }, Told(reminders, 401, 500, 15));
+    }
+
+    [Fact]
+    public void Reminders_VoltagesAreToldOnce_MonitoringStoppedDoesNotSlowDown()
+    {
+        var reminders = new AlertReminders();
+        reminders.Raised("cmos", Noon, notified: true, AlertReminders.PaceFor(SensorKind.Voltage));
+        reminders.Raised("night", Noon, notified: false, AlertReminders.PaceFor(SensorKind.Voltage));
+        reminders.Raised("stopped", Noon, notified: true, ReminderPace.Steady);
+
+        Assert.Equal(new[] { "1:night", "15:stopped", "30:stopped", "45:stopped", "60:stopped" }, Told(reminders, 1, 70, 15));
+        Assert.Equal(ReminderPace.Slowing, AlertReminders.PaceFor(SensorKind.Temperature));
+        Assert.Equal(ReminderPace.Slowing, AlertReminders.PaceFor(SensorKind.Fan));
+    }
+
+    [Fact]
+    public void Reminders_HeldBackAlert_IsToldAtOnce_ThenFollowsItsOwnGaps()
+    {
+        var reminders = new AlertReminders();
+        reminders.Raised("night", Noon, notified: false);
+        Assert.Equal(new[] { "480:night", "495:night", "555:night" }, Told(reminders, 480, 600, 15));
+    }
+
+    [Fact]
+    public void Reminders_Silenced_UntilItClears()
+    {
+        var reminders = new AlertReminders();
+        reminders.Raised("a", Noon, notified: true);
+        reminders.Raised("b", Noon, notified: true);
+        reminders.Silence("a");
+        Assert.Equal(new[] { "15:b" }, Told(reminders, 0, 30, 15));
+
+        // Down to a warning and up again: not cleared yet.
+        reminders.Eased("a");
+        Assert.True(reminders.IsSilenced("a"));
+        reminders.Raised("a", Noon.AddMinutes(30), notified: true);
+        Assert.Equal(new[] { "75:b" }, Told(reminders, 31, 100, 15));
 
         reminders.Cleared("a");
-        Assert.Equal(new[] { "b" }, reminders.Due(Noon.AddMinutes(30), every, _ => true));
+        Assert.False(reminders.IsSilenced("a"));
+        reminders.Raised("a", Noon.AddMinutes(100), notified: true);
+        Assert.Equal(new[] { "115:a" }, Told(reminders, 101, 120, 15));
+    }
+
+    /// <summary>Asks every minute; "minute:alerts" for each notification.</summary>
+    private static List<string> Told(AlertReminders reminders, int from, int to, int every)
+    {
+        var told = new List<string>();
+        for (var minute = from; minute <= to; minute++)
+        {
+            var due = reminders.Due(Noon.AddMinutes(minute), TimeSpan.FromMinutes(every), _ => true);
+            if (due.Count > 0)
+            {
+                told.Add($"{minute}:{string.Join('+', due.Order())}");
+            }
+        }
+
+        return told;
     }
 
     [Fact]

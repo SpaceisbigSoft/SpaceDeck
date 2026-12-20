@@ -396,6 +396,15 @@ public sealed partial class AlertsViewModel : ObservableObject
     private void SendTest() => _alerts.SendTestNotification();
 
     [RelayCommand]
+    private void Silence(ActiveAlert? alert)
+    {
+        if (alert is not null)
+        {
+            _alerts.Silence(alert.Sensor.Id);
+        }
+    }
+
+    [RelayCommand]
     private void ClearLog() => _alerts.ClearLog();
 
     [RelayCommand]

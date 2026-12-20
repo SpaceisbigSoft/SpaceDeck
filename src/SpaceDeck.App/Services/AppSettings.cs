@@ -62,7 +62,7 @@ public sealed class AppSettings
     /// <summary>Notify when a sensor is back to normal.</summary>
     public bool AlertNotifyCleared { get; set; }
 
-    /// <summary>Notify again every this many minutes while an alert stays critical; 0 = once only.</summary>
+    /// <summary>Minutes until an alert that stays critical is notified again (later repeats wait longer: AlertReminders); 0 = once only.</summary>
     public int AlertRepeatMinutes { get; set; } = 15;
 
     /// <summary>

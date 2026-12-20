@@ -169,8 +169,13 @@ whatever SpaceDeck does. Never unplug a pump to test an alert.
 - [ ] **Phone alerts:** with Windows notifications off and phone alerts on, a fired alert still reaches the phone. Enter a
       wrong ntfy server or disconnect the network and fire one: SpaceDeck shows that sending failed. Put it right: the next
       one arrives and the failure goes away.
-- [ ] **Critical alerts again:** a critical alert that stays is repeated as set on the Alerts page; it stops when the
-      reading is back to normal. Quiet hours are respected.
+- [ ] **Critical alerts again:** set the repeat on the Alerts page to 1 minute and give a temperature a critical limit it
+      is past: after the first notification it repeats after about 1, then 4, then 16 minutes (with the standard 15: 15
+      minutes, 1 hour, then every 4 hours). It stops when the reading is back to normal, and starts over the next time.
+      Quiet hours are respected; an alert they held back is told once afterwards. A critical voltage notifies once.
+- [ ] **Silence until it clears:** press it for a critical alert on the Alerts page: no more notifications, while the
+      badge and the notice bar still show it. Let it clear and fire again: it notifies as usual. The row looks right at
+      the smallest window width, with a long sensor name.
 - [ ] **Sleep and wake:** sleep the PC for 10 minutes with the sidebar and the cooler screen on, and wake it. Readings are
       "-" until fresh ones arrive, no alert fires because of the sleep, the cooler screen comes back within about a minute,
       and History shows a gap. Repeat with hibernate, and once with a recording running.

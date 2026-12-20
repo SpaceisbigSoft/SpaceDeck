@@ -42,11 +42,13 @@
           <CheckBox Content="Notify when a sensor is back to normal" IsChecked="{Binding NotifyCleared}" Margin="0,8,0,0"
                     IsEnabled="{Binding NotifiesAnywhere}" />
           <StackPanel Orientation="Horizontal" Margin="0,8,0,0" IsEnabled="{Binding NotifiesAnywhere}">
-            <CheckBox Content="Repeat while an alert stays critical, every" IsChecked="{Binding RepeatCritical}" VerticalAlignment="Center" />
+            <CheckBox Content="Repeat while an alert stays critical: after" IsChecked="{Binding RepeatCritical}" VerticalAlignment="Center" />
             <TextBox Text="{Binding RepeatMinutes}" Width="56" Padding="6,3" Margin="8,0" VerticalAlignment="Center"
-                     IsEnabled="{Binding RepeatCritical}" AutomationProperties.Name="Minutes between repeats" />
-            <TextBlock Text="minutes" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
+                     IsEnabled="{Binding RepeatCritical}" AutomationProperties.Name="Minutes until the first repeat" />
+            <TextBlock Text="minutes, then less and less often" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
           </StackPanel>
+          <TextBlock Style="{StaticResource Caption}" Margin="24,4,0,0" TextWrapping="Wrap" TextTrimming="None"
+                     Text="The wait grows to 4 hours at most, unless you set a longer one. Voltages (also the CMOS battery) notify once. “Monitoring stopped” repeats without slowing down." />
           <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
             <CheckBox Content="Quiet hours from" IsChecked="{Binding QuietHoursEnabled}" VerticalAlignment="Center" />
             <TextBox Text="{Binding QuietFrom}" Width="70" Padding="6,3" Margin="8,0" VerticalAlignment="Center"
@@ -78,6 +80,7 @@
                     <ColumnDefinition Width="90" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="110" />
                   </Grid.ColumnDefinitions>
                   <TextBlock FontWeight="{DynamicResource Skin.Weight.Strong}" VerticalAlignment="Center"
@@ -89,9 +92,15 @@
                          Text="{Binding Sensor.GroupName, Mode=OneWay, StringFormat='  {0}'}" Foreground="{DynamicResource Skin.TextMuted}"
                          FontSize="{DynamicResource Skin.Size.Small}" />
                   </TextBlock>
-                  <TextBlock Grid.Column="2" Text="{Binding Sensor.DisplayValue}" Style="{StaticResource Numeric}" Margin="12,0"
+                  <Button Grid.Column="2" Content="Silence until it clears" Padding="10,3" Margin="12,0,0,0" VerticalAlignment="Center"
+                          Command="{Binding DataContext.SilenceCommand, ElementName=Root}" CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding Sensor.Name, StringFormat='Silence {0} until it clears'}"
+                          Visibility="{Binding CanSilence, Converter={StaticResource VisibleWhen}}" />
+                  <TextBlock Grid.Column="2" Text="Silenced until it clears" Style="{StaticResource Caption}" Margin="12,0,0,0" VerticalAlignment="Center"
+                             Visibility="{Binding IsSilenced, Converter={StaticResource VisibleWhen}}" />
+                  <TextBlock Grid.Column="3" Text="{Binding Sensor.DisplayValue}" Style="{StaticResource Numeric}" Margin="12,0"
                              VerticalAlignment="Center" Foreground="{Binding Level, Converter={StaticResource StatusToBrush}}" />
-                  <TextBlock Grid.Column="3" Text="{Binding Since, Converter={StaticResource TimeText}, ConverterParameter=seconds, StringFormat='since {0}'}" Style="{StaticResource Caption}"
+                  <TextBlock Grid.Column="4" Text="{Binding Since, Converter={StaticResource TimeText}, ConverterParameter=seconds, StringFormat='since {0}'}" Style="{StaticResource Caption}"
                              VerticalAlignment="Center" HorizontalAlignment="Right" />
                 </Grid>
               </DataTemplate>

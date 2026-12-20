@@ -21,7 +21,12 @@ public sealed record AlertEvent(DateTime Time, string SensorName, string GroupNa
 }
 
 /// <summary>A sensor that is in warning or critical right now.</summary>
-public sealed record ActiveAlert(SensorItem Sensor, AlertLevel Level, DateTime Since);
+/// <param name="IsSilenced">The user wants no more notifications about it until it has cleared.</param>
+public sealed record ActiveAlert(SensorItem Sensor, AlertLevel Level, DateTime Since, bool IsSilenced = false)
+{
+    /// <summary>Only critical alerts are repeated, so only those need silencing.</summary>
+    public bool CanSilence => Level == AlertLevel.Critical && !IsSilenced;
+}
 
 /// <summary>
 /// Watches every sensor that has an alert rule (built-in default or the user's), confirms level changes with
@@ -142,6 +147,19 @@ public sealed class AlertService : IDisposable
 
     public void ClearLog() => Log.Clear();
 
+    /// <summary>No more notifications about this alert until it has cleared; it stays in the list, the badge and the notice bar.</summary>
+    public void Silence(string sensorId)
+    {
+        for (var i = 0; i < Active.Count; i++)
+        {
+            if (Active[i].Sensor.Id == sensorId)
+            {
+                _reminders.Silence(sensorId);
+                Active[i] = Active[i] with { IsSilenced = true };
+            }
+        }
+    }
+
     public void Dispose()
     {
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
@@ -204,6 +222,7 @@ public sealed class AlertService : IDisposable
                 }
 
                 _trackers.Remove(id);
+                _reminders.Cleared(id);
                 RemoveActive(id);
             }
         }
@@ -377,17 +396,29 @@ public sealed class AlertService : IDisposable
         AppendToFile(entry);
 
         RemoveActive(sensor.Id);
+        var silenced = to != AlertLevel.Normal && _reminders.IsSilenced(sensor.Id);
         if (to != AlertLevel.Normal)
         {
-            Active.Insert(0, new ActiveAlert(sensor, to, entry.Time));
+            Active.Insert(0, new ActiveAlert(sensor, to, entry.Time, silenced));
         }
 
-        if (to == AlertLevel.Critical)
+        switch (to)
         {
-            _reminders.Raised(sensor.Id, DateTimeOffset.UtcNow, notified: !_settings.IsQuietNow(critical: true));
+            case AlertLevel.Critical:
+                // No readings at all hides every other problem: that one doesn't slow down.
+                var pace = sensor.Id == MonitoringId ? ReminderPace.Steady : AlertReminders.PaceFor(sensor.Kind);
+                _reminders.Raised(sensor.Id, DateTimeOffset.UtcNow, notified: !_settings.IsQuietNow(critical: true), pace);
+                break;
+            case AlertLevel.Warning:
+                _reminders.Eased(sensor.Id);
+                break;
+            default:
+                _reminders.Cleared(sensor.Id);
+                break;
         }
 
-        if (!notify)
+        // Silenced, and back up from a warning without having cleared: still the same alert.
+        if (!notify || silenced)
         {
             return;
         }
@@ -418,7 +449,6 @@ public sealed class AlertService : IDisposable
 
     private void RemoveActive(string sensorId)
     {
-        _reminders.Cleared(sensorId);
         for (var i = Active.Count - 1; i >= 0; i--)
         {
             if (Active[i].Sensor.Id == sensorId)

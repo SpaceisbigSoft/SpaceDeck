@@ -1,25 +1,62 @@
+using SpaceDeck.Core.Model;
+
 namespace SpaceDeck.Core.Alerts;
 
+/// <summary>How an alert that stays critical is repeated.</summary>
+public enum ReminderPace
+{
+    /// <summary>Less and less often.</summary>
+    Slowing,
+
+    /// <summary>At the user's interval, as long as it lasts.</summary>
+    Steady,
+
+    /// <summary>Not at all: told once.</summary>
+    Once,
+}
+
 /// <summary>
-/// Which critical alerts need another notification: one that lasts is repeated every so often, and one that nobody was
-/// told about (it began in quiet hours) is told once those end.
+/// Which critical alerts need another notification: one that lasts is repeated, less and less often, and one that nobody
+/// was told about (it began in quiet hours) is told once those end.
 /// </summary>
 public sealed class AlertReminders
 {
-    /// <summary>When each critical alert was last notified; null = not yet.</summary>
-    private readonly Dictionary<string, DateTimeOffset?> _critical = new(StringComparer.Ordinal);
+    /// <summary>The gap between repeats grows up to this (or to the user's interval, when that is longer).</summary>
+    public static readonly TimeSpan LongestGap = TimeSpan.FromHours(4);
+
+    private const int Growth = 4;
+
+    private readonly Dictionary<string, Entry> _critical = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _silenced = new(StringComparer.Ordinal);
+
+    /// <summary>A flat CMOS battery or an off voltage lasts for days and isn't an emergency: told once.</summary>
+    public static ReminderPace PaceFor(SensorKind kind) => kind == SensorKind.Voltage ? ReminderPace.Once : ReminderPace.Slowing;
 
     /// <summary>An alert became critical. <paramref name="notified"/>: false when quiet hours held the notification back.</summary>
-    public void Raised(string id, DateTimeOffset now, bool notified) => _critical[id] = notified ? now : null;
+    public void Raised(string id, DateTimeOffset now, bool notified, ReminderPace pace = ReminderPace.Slowing) =>
+        _critical[id] = new Entry(notified ? now : null, 0, pace);
 
-    /// <summary>It is no longer critical.</summary>
-    public void Cleared(string id) => _critical.Remove(id);
+    /// <summary>It went down to a warning: no reminders now, but the alert isn't over, so it stays silenced if it was.</summary>
+    public void Eased(string id) => _critical.Remove(id);
+
+    /// <summary>The alert is over.</summary>
+    public void Cleared(string id)
+    {
+        _critical.Remove(id);
+        _silenced.Remove(id);
+    }
+
+    /// <summary>No more notifications for this alert until it has cleared.</summary>
+    public void Silence(string id) => _silenced.Add(id);
+
+    public bool IsSilenced(string id) => _silenced.Contains(id);
 
     /// <summary>
-    /// The alerts to notify again now, marked as notified. When one is due the others come along, so several lasting
-    /// alerts give one notification, not one each. Don't call during quiet hours.
+    /// The alerts to notify again now, marked as notified. Don't call during quiet hours. When one is told, those that are
+    /// due within <paramref name="repeatEvery"/> come along, so several lasting alerts don't take turns. Others keep their
+    /// own schedule: a new alert doesn't make an old one insistent again, and an old one doesn't delay a new one.
     /// </summary>
-    /// <param name="repeatEvery">Zero = never repeat (held-back alerts are still told once).</param>
+    /// <param name="repeatEvery">The first gap. Zero = never repeat (held-back alerts are still told once).</param>
     /// <param name="stillCritical">False for an alert whose reading isn't critical or known right now: it waits.</param>
     public IReadOnlyList<string> Due(DateTimeOffset now, TimeSpan repeatEvery, Func<string, bool> stillCritical)
     {
@@ -29,14 +66,41 @@ public sealed class AlertReminders
             return [];
         }
 
-        var lasting = _critical.Where(a => stillCritical(a.Key)).ToList();
-        var repeat = repeatEvery > TimeSpan.Zero && lasting.Any(a => a.Value is { } at && now - at >= repeatEvery);
-        var due = lasting.Where(a => repeat || a.Value is null).Select(a => a.Key).ToList();
-        foreach (var id in due)
+        var lasting = _critical.Where(a => !_silenced.Contains(a.Key) && stillCritical(a.Key)).ToList();
+        if (!lasting.Any(a => IsDue(a.Value, now)))
         {
-            _critical[id] = now;
+            return [];
         }
 
-        return due;
+        // Never sooner than one interval after its last notification, also when it comes along.
+        var due = lasting
+            .Where(a => IsDue(a.Value, now) || (IsDue(a.Value, now + repeatEvery) && now - a.Value.ToldAt >= repeatEvery))
+            .ToList();
+        foreach (var (id, entry) in due)
+        {
+            _critical[id] = entry with { ToldAt = now, Repeats = entry.ToldAt is null ? 0 : entry.Repeats + 1 };
+        }
+
+        return due.Select(a => a.Key).ToList();
+
+        bool IsDue(Entry entry, DateTimeOffset at) =>
+            entry.ToldAt is not { } told
+            || (repeatEvery > TimeSpan.Zero && entry.Pace != ReminderPace.Once && at - told >= Gap(entry, repeatEvery));
     }
+
+    /// <summary>15 min, 1 h, 4 h, 4 h…: four times longer each time, never under the user's interval.</summary>
+    private static TimeSpan Gap(Entry entry, TimeSpan repeatEvery)
+    {
+        var gap = repeatEvery;
+        for (var i = 0; entry.Pace == ReminderPace.Slowing && i < entry.Repeats && gap < LongestGap; i++)
+        {
+            gap = gap * Growth < LongestGap ? gap * Growth : LongestGap;
+        }
+
+        return gap;
+    }
+
+    /// <param name="ToldAt">Last notified; null = not yet.</param>
+    /// <param name="Repeats">Reminders so far.</param>
+    private sealed record Entry(DateTimeOffset? ToldAt, int Repeats, ReminderPace Pace);
 }
