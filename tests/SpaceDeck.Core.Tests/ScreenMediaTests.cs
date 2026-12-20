@@ -861,6 +861,17 @@ public class ScreenMediaTests
         Assert.InRange(text.Number * scale, 32, 180);
     }
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(6)]
+    public void ScreenTileText_MinMaxLine_FitsAcrossATallTile(int columns)
+    {
+        const double monoCharacter = 0.59; // Cascadia Mono, as a share of the size
+        var width = (columns * GridLayout.ColumnPitchPx) - GridLayout.GapPx - 34;
+        Assert.True("min 1,791 RPM · max 3,582 RPM".Length * monoCharacter * ScreenTileText.For(columns, 6, true, true).MinMax <= width);
+    }
+
     [Fact]
     public void ScreenTileText_FitsItsTile()
     {
