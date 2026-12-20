@@ -29,6 +29,9 @@ public partial class App : Application
     private EventWaitHandle? _showRequested;
     private RegisteredWaitHandle? _showWait;
 
+    /// <summary>False until startup got to its end.</summary>
+    private bool _started;
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -41,6 +44,48 @@ public partial class App : Application
             args.SetObserved();
         };
 
+        try
+        {
+            StartApp(e);
+            _started = true;
+        }
+        catch (Exception ex)
+        {
+            StartupFailed(ex);
+        }
+    }
+
+    /// <summary>
+    /// Without this, the safety net would keep a half-started app running without a window, and every later start would
+    /// hand over to it and show nothing either.
+    /// </summary>
+    private void StartupFailed(Exception exception)
+    {
+        _errorShowing = true; // no second box from whatever is half there
+        var path = LogCrash(exception);
+        AppLifetime.IsExiting = true;
+        var answer = MessageBox.Show(
+            $"SpaceDeck couldn't start:\n\n{exception.Message}\n\nDetails were saved to {path}. Open the folder with SpaceDeck's settings and this file?",
+            "SpaceDeck",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Error);
+        if (answer == MessageBoxResult.Yes)
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(AppSettings.Directory) { UseShellExecute = true })?.Dispose();
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException)
+            {
+                // The message named the folder.
+            }
+        }
+
+        Shutdown(1);
+    }
+
+    private void StartApp(StartupEventArgs e)
+    {
         AppMode.Parse(e.Args);
         // The previous instance must have exited (and saved) before a restore replaces its files; if it hasn't,
         // the restore stays staged for the next start.
@@ -355,8 +400,24 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        _services?.GetService<AppSettings>()?.Save();
-        _services?.Dispose();
+        if (_started)
+        {
+            _services?.GetService<AppSettings>()?.Save();
+            _services?.Dispose();
+        }
+        else
+        {
+            // Half started, nothing to save: whatever fails to close must not keep the process alive.
+            try
+            {
+                _services?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                LogCrash(ex);
+            }
+        }
+
         _replay?.Dispose();
         _showWait?.Unregister(null);
         _showRequested?.Dispose();
