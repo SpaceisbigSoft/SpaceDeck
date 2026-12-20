@@ -199,8 +199,11 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         OnPropertyChanged(nameof(Summary));
     }
 
-    /// <summary>The collector can reopen its hardware sources (older ones can't: the button is hidden).</summary>
-    public bool CanRestartSensors => _store.SupportsRestartSensors;
+    /// <summary>
+    /// The collector can reopen its hardware sources and takes the request from this app (older ones can't, and one that
+    /// refuses changes would say no: the button is hidden).
+    /// </summary>
+    public bool CanRestartSensors => _store.SupportsRestartSensors && _store.CollectorChangesRefused is null;
 
     /// <summary>
     /// "Restart sensors": the collector closes and reopens LibreHardwareMonitor and the GPU reader, without restarting the
@@ -344,7 +347,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     {
         var driverMissing = _store.SourceStatuses.Any(s => s.Status == SourceStatus.DriverMissing);
         var (state, detail) = QueryPawnIo();
-        var canRestart = _store.SupportsRestartSensors;
+        var canRestart = CanRestartSensors;
         if (driverMissing && state is "running" or "stopped")
         {
             // Installed after the collector opened the hardware: it reads it only once the sensors are opened again.
@@ -467,7 +470,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
 
             // A GPU reader that is down, backing off, found no GPU or reads frozen values: reopening is the fix.
             var isGpu = source.Source == GpuSourceName;
-            var restart = isGpu && _store.SupportsRestartSensors ? RestartSensorsCommand : null;
+            var restart = isGpu && CanRestartSensors ? RestartSensorsCommand : null;
             switch (source.Status)
             {
                 case SourceStatus.Ok when isGpu && source.Message is { } note:
