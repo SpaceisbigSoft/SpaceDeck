@@ -151,8 +151,8 @@ public sealed class SensorItem : ObservableObject
     }
 
     /// <summary>
-    /// False for a fan whose rule has a "below" limit but which hasn't been seen above it yet (an unused header reads
-    /// 0 RPM and shouldn't alarm). Everything else is always armed.
+    /// False for a fan whose rule has a "below" limit but which hasn't been seen above it yet, now or on an earlier day
+    /// (<see cref="RememberedRpm"/>): an unused header reads 0 RPM and shouldn't alarm. Everything else is always armed.
     /// </summary>
     public bool IsRuleArmed
     {
@@ -164,7 +164,23 @@ public sealed class SensorItem : ObservableObject
             }
 
             var below = Math.Max(_rule.WarningBelow ?? double.MinValue, _rule.CriticalBelow ?? double.MinValue);
-            return below == double.MinValue || (Max is { } max && max > below);
+            return below == double.MinValue || (Max is { } max && max > below) || (RememberedRpm is { } seen && seen > below);
+        }
+    }
+
+    private float? _rememberedRpm;
+
+    /// <summary>The speed this fan has reached on this PC before, set by the alert service once it had time to spin up.</summary>
+    internal float? RememberedRpm
+    {
+        get => _rememberedRpm;
+        set
+        {
+            if (value != _rememberedRpm)
+            {
+                _rememberedRpm = value;
+                UpdateLevel();
+            }
         }
     }
 

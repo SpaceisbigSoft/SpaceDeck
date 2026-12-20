@@ -232,6 +232,7 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
         {
             _settings.Ntfy.Enabled = value;
             _settings.Save();
+            _ntfy.RefreshStatus();
             OnPropertyChanged();
         }
     }

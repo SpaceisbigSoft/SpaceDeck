@@ -55,7 +55,7 @@ public sealed partial class BackupService
     private const long MaxMediaTotalBytes = 256L * 1024 * 1024;
 
     /// <summary>Top-level settings.json keys a restore never takes from the backup (see the remarks).</summary>
-    private static readonly string[] MachineLocalKeys = ["FanControlExePath", "UpdateFeedUrl"];
+    private static readonly string[] MachineLocalKeys = ["FanControlExePath", "UpdateFeedUrl", "FansSeenSpinning"];
 
     /// <summary>Network dashboard settings that grant access: always this PC's own, never the backup's.</summary>
     private static readonly string[] RemoteAccessKeys = ["Devices", "Pin", "DataWithoutPairing"];
