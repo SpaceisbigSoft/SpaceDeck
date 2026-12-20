@@ -5,7 +5,9 @@ Work through the sections in order; tick each box or note what happened. Use the
 "Expected" is what should happen; anything else is a bug to report (a screenshot helps).
 
 ## A. Automated tests
-- [x] `dotnet test` — all pass (202/202, 2026-10-23).
+- [ ] `dotnet test SpaceDeck.slnx -c Release`: all pass, in all three test projects (Core, Collector, App). Run it on
+      Windows: the app's tests and the pipe tests need it. GitHub's Build run does the same and keeps the results
+      ("test-results"); it fails when far fewer tests run than `scripts/Invoke-Tests.ps1` expects.
 
 ## B. Fresh profile (first run)
 1. Exit SpaceDeck. Rename `%AppData%\SpaceDeck` to `SpaceDeck.bak`.
@@ -131,6 +133,67 @@ reads "On · N fps · X KB" while frames go out at a frame rate, else "On · …
       dashboard: after the confirmation, CPU temperature large across the top, GPU and coolant side by side, pump across
       the bottom, filling the screen, readable at arm's length. Another dashboard, a skin, the background and the name
       stay as they were. A cooler turned on for the first time on a fresh profile gets this layout.
+
+## H4. New in 0.2.1
+- [ ] **Stability page:** shows how long the PC has gone without a hardware error, the WHEA log and the crash reports, or
+      "None in the logbook." / "No unexpected shutdowns in the last 30 days." After a real crash or a forced power-off (don't
+      cause one just for this) the next start adds a report with the readings from the minutes before.
+- [ ] **Notice bar:** stop the collector, make an alert fire, and pause automation, one at a time: the bar names each on
+      every page and goes away again. The Alerts entry in the menu counts the active alerts.
+- [ ] **Section bars:** edit a sidebar section and tick Bar and Number for a load, a temperature, a fan, power and memory
+      used. Every bar style draws correctly; the numbers line up in one column; 0 % is empty and 100 % is full. A stopped
+      fan lights no segment, a slow one at least one. Fan numbers show as RPM and as percent.
+- [ ] **Near maximum:** set to the whole bar: load the CPU; the bar turns amber from 80 % and red from 90 %, and goes back.
+      Set to the top end: only the part past those points is coloured. Off: no colour. Number colour: each choice applies.
+- [ ] **Learned maximums:** right-click the section → Reset learned maximums: bars without a FanControl calibration
+      learn again and settle after a level is held for about 5 s. Restart SpaceDeck: the maximums are kept.
+- [ ] **Window position:** the main window opens where it was, also maximized; after unplugging that monitor it opens on one
+      that is there.
+
+## H5. New in 0.2.2
+Do the collector and cooler checks while the PC is idle, with FanControl running: it keeps the fans and the pump going
+whatever SpaceDeck does. Never unplug a pump to test an alert.
+- [ ] **Stopped readings:** with the sidebar, a dashboard window, the cooler screen and the phone page showing, stop the
+      collector (elevated: `Stop-Service SpaceDeckCollector`). Within about 5 s (longer at a slow poll interval) no place
+      still shows an old number as if it were live: readings show "-", and the tray text, `/data.json` and `/metrics` give
+      no old numbers either. The Voltages summary doesn't call rails without a reading good. Start the service: all come back
+      without restarting the app.
+- [ ] **One device stops:** end `SpaceDeck.GpuHost.exe` a few times (see C): only the GPU's readings go "-", the rest stay live.
+- [ ] **Monitoring stopped:** leave the collector stopped for a few minutes: SpaceDeck says so once (and on the phone, when phone
+      alerts are on), not again and again. Closing SpaceDeck or updating it causes no such alert.
+- [ ] **Pump alert from a cold start:** use a fan header with nothing on it, or a small case fan that may stand still for a
+      minute, never the pump. Let SpaceDeck see the fan turn, give it a "critical at or below 200 RPM" limit, shut the PC
+      down, unplug that fan and start again: the alert comes within about a minute of sign-in. Headers that never had a fan
+      raise none. Plug the fan back in with the PC off.
+- [ ] **Normal start:** three cold starts with everything connected: no fan, pump or "monitoring stopped" alert.
+- [ ] **Phone alerts:** with Windows notifications off and phone alerts on, a fired alert still reaches the phone. Enter a
+      wrong ntfy server or disconnect the network and fire one: SpaceDeck shows that sending failed. Put it right: the next
+      one arrives and the failure goes away.
+- [ ] **Critical alerts again:** a critical alert that stays is repeated as set on the Alerts page; it stops when the
+      reading is back to normal. Quiet hours are respected.
+- [ ] **Sleep and wake:** sleep the PC for 10 minutes with the sidebar and the cooler screen on, and wake it. Readings are
+      "-" until fresh ones arrive, no alert fires because of the sleep, the cooler screen comes back within about a minute,
+      and History shows a gap. Repeat with hibernate, and once with a recording running.
+- [ ] **Settings file recovery:** exit SpaceDeck and copy `%AppData%\SpaceDeck` somewhere safe first. Then, one at a time,
+      with SpaceDeck closed: empty `settings.json`, cut it in half, and do the same with `sensors.json` and one file in
+      `dashboards`. Each time SpaceDeck starts, says what happened, uses the last good copy when there is one, and leaves
+      the damaged file beside it. Open `settings.json` in a program that locks it and start SpaceDeck: after the lock is gone
+      and SpaceDeck is restarted, every setting is still there. Put your copy back at the end.
+- [ ] **Backup and restore:** save a backup and open the .zip: no paired devices, PIN or ntfy token in `settings.json`.
+      Restore it: dashboards, sensor names and pictures are back, and the phone is still paired.
+- [ ] **History peaks:** make a short peak (a 20-second CPU load), then look at 24 hours and 7 days: the peak is visible at
+      its real height in both.
+- [ ] **History gaps:** after the PC was off or asleep, the line breaks there in the 1-hour, 24-hour and 7-day views. A
+      normal running hour has no breaks, also at a 5 s poll interval.
+- [ ] **Cooler not answering** (only when it happens by itself; don't provoke it): the notice bar says since when the cooler
+      hasn't answered, its readings show "-" and not the last number, and the fans and the pump keep their speed. When it
+      answers again the notice goes away. A normal wake from sleep doesn't show it.
+- [ ] **Cooler label sizes:** the built-in cooler layout and one of your own: labels and units are readable from your chair,
+      nothing is cut off or overlaps, with a long sensor name, "100 %" and a 4-digit RPM, in the light and the dark look.
+- [ ] **Updating from 0.2.1:** install the 0.2.2 MSI over it: dashboards, limits, sensor names and history are kept and the
+      collector runs. Also run the new app for a minute with the 0.2.1 collector, and the other way round.
+- [ ] **Installer:** on Windows 10 older than version 2004 (a virtual machine is fine) the MSI stops with a clear message; on
+      a supported Windows it installs, upgrades and uninstalls as before.
 
 ## I. Without admin / without PawnIO (optional, informative)
 - [ ] Run the collector from a normal (non-admin) terminal on another pipe:

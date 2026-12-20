@@ -10,7 +10,7 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
 
 ![The SpaceDeck dashboard](docs/images/dashboard.png)
 
-> **Status: early access (0.1).** Everything below works on the developer's own PC. Hardware support comes from
+> **Status: early access (0.2).** Everything below works on the developer's own PC. Hardware support comes from
 > LibreHardwareMonitor, so most desktops and laptops work, but less common boards may show generic sensor names that
 > you can rename.
 
@@ -157,7 +157,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Installer.ps
 
 GitHub Actions builds, tests and packages every push. Raising `<Version>` in `Directory.Build.props` and pushing to
 `main` publishes that version as a release (tag, MSI, FanControl plugin zip and `SHA256SUMS.txt`); the other ways to
-release are listed at the top of `.github/workflows/build.yml`. The build fails if any NuGet package, direct or
+release are listed at the top of `.github/workflows/build.yml`. A push to `main` never replaces the files of a version
+that is already released. The installer carries its own .NET runtime, so a .NET security update needs a new SpaceDeck
+release: take Dependabot's `dotnet-sdk` update and raise `MinRuntime` in `scripts/Publish-Release.ps1`. The build fails if any NuGet package, direct or
 transitive, has a known high or critical vulnerability (lower ones show as a warning).
 
 **Releasing.** The FanControl plugin in a release is built from one exact commit of the fork
@@ -182,14 +184,15 @@ against the build job's checksum, creates the tag and release. Report security p
 |---|---|
 | `src/SpaceDeck.Core` | Shared model, `ISensorSource`, pipe protocol, formatting |
 | `src/SpaceDeck.Sources.Lhm` | LibreHardwareMonitor source, PawnIO and elevation checks |
+| `src/SpaceDeck.Sources.LianLi` | Reads a Lian Li Galahad II cooler's status over USB (HID); used by `spacedeck-cli` only |
 | `src/SpaceDeck.Integrations.FanControl` | Finds FanControl, lists and switches its configs |
 | `src/SpaceDeck.Collector` | Windows service: polls sensors, keeps history, serves the app |
 | `src/SpaceDeck.GpuHost` | GPU reader: the collector's child process that reads the GPUs, so a GPU driver library crash can't end the service ([docs/GPU-READER.md](docs/GPU-READER.md)) |
 | `src/SpaceDeck.App` | WPF app: dashboards, sidebar, sensors, history, alerts, automation, settings, network dashboard |
 | `src/SpaceDeck.Cli` | `spacedeck-cli` diagnostics tool |
-| `tests/` | xUnit tests (Core; collector history and pipe end-to-end) |
+| `tests/` | xUnit tests: Core, collector (history, pipes end to end), app logic (Windows only) |
 | `installer/` | WiX v5 MSI |
-| `scripts/` | Release publish, installer build, development service install |
+| `scripts/` | Release publish, installer build, test run for CI, development service install |
 | `docs/` | Pipe protocol, test plan, LibreHardwareMonitor update routine |
 
 </details>
