@@ -105,7 +105,14 @@ public sealed class PluginPipeSession
                 return ReadValues(root, Catalog);
 
             case "health":
-                return ReadHealth(root);
+                try
+                {
+                    return ReadHealth(root);
+                }
+                catch (InvalidOperationException)
+                {
+                    return PluginLineResult.Ignored; // text that isn't valid Unicode: no reason to lose the readings
+                }
 
             default:
                 // A newer plugin's message type: skipped, so plugins can add types without breaking older collectors.
