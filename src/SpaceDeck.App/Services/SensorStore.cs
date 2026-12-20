@@ -157,6 +157,9 @@ public sealed partial class SensorStore : ObservableObject
     /// <summary>The collector can restart min/max (protocol 3).</summary>
     public bool SupportsMinMaxReset => CollectorProtocolVersion >= ProtocolInfo.LongHistoryVersion && ConnectionState == ConnectionState.Connected;
 
+    /// <summary>The collector can reopen its hardware sources ("Restart sensors"; 0.2.3 and later say so in their status).</summary>
+    public bool SupportsRestartSensors => CollectorStatus is { CanRestartSensors: true } && ConnectionState == ConnectionState.Connected;
+
     /// <summary>"Min/max since 10:42 PM (reset)" / "… since the collector started".</summary>
     public string MinMaxSinceText => CollectorStatus switch
     {
@@ -309,6 +312,33 @@ public sealed partial class SensorStore : ObservableObject
     }
 
     /// <summary>
+    /// Asks the collector to close and reopen its hardware sources. Null when the request went out; otherwise why not,
+    /// for the user (an older collector, not connected, or it takes no changes from this app).
+    /// </summary>
+    public async Task<string?> RestartSensorsAsync()
+    {
+        if (!SupportsRestartSensors)
+        {
+            return "This collector can't restart its sensors; restart the collector service instead.";
+        }
+
+        if (CollectorChangesRefused is { } refused)
+        {
+            return refused;
+        }
+
+        try
+        {
+            await _client.RestartSensorsAsync();
+            return null;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException)
+        {
+            return "Couldn't reach the collector.";
+        }
+    }
+
+    /// <summary>
     /// Why the collector takes no changes from this app (settings, min/max resets, cooler screen pictures), or null when
     /// it does. The collector decides when the app connects: only the user at this PC's screen and programs run as
     /// administrator may change machine-wide state (docs/PROTOCOL.md, Permissions). Older collectors never refuse.
@@ -322,6 +352,7 @@ public sealed partial class SensorStore : ObservableObject
     partial void OnConnectionStateChanged(ConnectionState value)
     {
         OnPropertyChanged(nameof(SupportsMinMaxReset));
+        OnPropertyChanged(nameof(SupportsRestartSensors));
         OnPropertyChanged(nameof(SupportsScreens));
     }
 
@@ -331,6 +362,7 @@ public sealed partial class SensorStore : ObservableObject
         OnPropertyChanged(nameof(SupportsScreens));
         OnPropertyChanged(nameof(SupportsLongHistory));
         OnPropertyChanged(nameof(SupportsMinMaxReset));
+        OnPropertyChanged(nameof(SupportsRestartSensors));
         OnPropertyChanged(nameof(MinMaxSinceText));
     }
 

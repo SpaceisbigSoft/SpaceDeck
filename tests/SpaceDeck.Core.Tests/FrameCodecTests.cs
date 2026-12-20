@@ -56,6 +56,8 @@ public class FrameCodecTests
             new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", null, StartedUnixMs: 5, MinMaxResetUnixMs: 6, DiskHistory: true),
             new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", "refused", ChangesRefused: "refused"),
             new ScreenFrameRequest("lianli:/LianLi/0", [0xFF, 0xD8, 0xFF, 0xD9]),
+            new RestartSensorsRequest(),
+            new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", null, CanRestartSensors: true),
             new CatalogMessage(new SensorCatalog(4, [new HardwareInfo("lianli:/LianLi/0", "Lian Li GA II LCD", HardwareKind.Cooler, null, "lianli", new ScreenInfo(480, 480))], [])),
             SampleStability(),
         ];
@@ -175,14 +177,16 @@ public class FrameCodecTests
     [Fact]
     public void CollectorStatus_FromAnOlderCollector_WithoutChangesRefused_ReadsAsAllowed()
     {
-        // The same status as an older collector writes it: 12 fields, no ChangesRefused (key 12).
+        // The same status as an older collector writes it: 12 fields, no ChangesRefused (key 12), no CanRestartSensors (13).
         var current = FrameCodec.Serialize(new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", null, 5, 6, true));
-        Assert.Equal(new byte[] { 0x92, 0x07, 0x9D }, current[..3]); // union [7, array of 13]
-        Assert.Equal(0xC0, current[^1]); // ChangesRefused: nil
-        byte[] older = [0x92, 0x07, 0x9C, .. current[3..^1]];
+        Assert.Equal(new byte[] { 0x92, 0x07, 0x9E }, current[..3]); // union [7, array of 14]
+        Assert.Equal(0xC0, current[^2]); // ChangesRefused: nil
+        Assert.Equal(0xC2, current[^1]); // CanRestartSensors: false
+        byte[] older = [0x92, 0x07, 0x9C, .. current[3..^2]];
 
         var status = Assert.IsType<CollectorStatusMessage>(FrameCodec.Deserialize(older));
         Assert.Null(status.ChangesRefused);
+        Assert.False(status.CanRestartSensors); // the app hides "Restart sensors"
         Assert.True(status.DiskHistory);
         Assert.Equal(6, status.MinMaxResetUnixMs);
     }

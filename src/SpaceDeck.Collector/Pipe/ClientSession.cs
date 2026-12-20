@@ -22,7 +22,7 @@ namespace SpaceDeck.Collector.Pipe;
 /// queueing answers in memory forever.</para>
 /// <para>The stability logbook (<see cref="StabilityMessage"/>) goes out on the control lane too: after the catalog when
 /// connecting, then whenever the stability monitor publishes (at most every few seconds).</para>
-/// <para>Changes to machine-wide state (settings, min/max, cooler screen pictures) are taken only from a client
+/// <para>Changes to machine-wide state (settings, min/max, cooler screen pictures, restarting the sensors) are taken only from a client
 /// <see cref="ClientAccess"/> allows, decided when it connected. Every collector status the client gets says whether it
 /// may (<see cref="CollectorStatusMessage.ChangesRefused"/>), and a refused request is answered with that status, its
 /// <see cref="CollectorStatusMessage.ConfigError"/> set to the reason (at most one such answer waits at a time).</para>
@@ -377,6 +377,10 @@ internal sealed partial class ClientSession
                     RefuseChange(nameof(ResetMinMaxRequest));
                     break;
 
+                case RestartSensorsRequest when !MayChange():
+                    RefuseChange(nameof(RestartSensorsRequest));
+                    break;
+
                 case ScreenFrameRequest when !MayChange():
                     // The app doesn't send while refused (it shows why instead); counted as dropped, never answered.
                     _screens?.RefuseNotAllowed();
@@ -399,6 +403,11 @@ internal sealed partial class ClientSession
                 case ScreenFrameRequest frame:
                     // Checked, kept to one sender per screen, rate-limited and kept (newest only) by the relay; never answered.
                     _screens?.Submit(frame, _id, SenderName());
+                    break;
+
+                case RestartSensorsRequest:
+                    LogRestartSensorsRequested(_logger, _id);
+                    _hub.RequestRestartSensors();
                     break;
 
                 case SetConfigRequest config:
@@ -496,6 +505,9 @@ internal sealed partial class ClientSession
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Client {Id} reset min/max ({Count} sensors; empty = all).")]
     private static partial void LogResetRequested(ILogger logger, int id, int? count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {Id} asked to restart the sensors.")]
+    private static partial void LogRestartSensorsRequested(ILogger logger, int id);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Client {Id}: history query failed.")]
     private static partial void LogHistoryFailed(ILogger logger, Exception ex, int id);
