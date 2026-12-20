@@ -72,6 +72,21 @@ public static class Monitors
         }
     }
 
+    /// <summary>
+    /// Each monitor's work area in the units of a window's Left and Top there:
+    /// SpaceDeck is per-monitor DPI aware, so a window on a monitor counts its physical pixels divided by that monitor's
+    /// scale.
+    /// </summary>
+    public static IEnumerable<SpaceDeck.Core.Screens.PixelRect> WorkAreas()
+    {
+        foreach (var monitor in All())
+        {
+            var scale = ScaleOf(monitor);
+            var area = monitor.WorkArea;
+            yield return new SpaceDeck.Core.Screens.PixelRect(area.Left / scale, area.Top / scale, area.Width / scale, area.Height / scale);
+        }
+    }
+
     private static Point CenterOf(MonitorInfo monitor) => new()
     {
         X = monitor.Bounds.Left + (monitor.Bounds.Width / 2),

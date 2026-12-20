@@ -226,8 +226,8 @@ public partial class DashboardWindow : Window
             _state.Top,
             Math.Clamp(_state.Width, MinWidth, Math.Max(MinWidth, screen.Width)),
             Math.Clamp(_state.Height, MinHeight, Math.Max(MinHeight, screen.Height)));
-        var visible = Rect.Intersect(screen, saved);
-        if (_state.HasPosition && !visible.IsEmpty && visible.Width >= 80 && visible.Height >= 80)
+        if (_state.HasPosition && SpaceDeck.Core.Layout.WindowPlacementRules.IsOnAMonitor(
+                new SpaceDeck.Core.Screens.PixelRect(saved.Left, saved.Top, saved.Width, saved.Height), Monitors.WorkAreas()))
         {
             WindowStartupLocation = WindowStartupLocation.Manual;
             Left = saved.Left;
