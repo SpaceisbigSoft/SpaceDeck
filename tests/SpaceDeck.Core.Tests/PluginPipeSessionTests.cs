@@ -426,6 +426,7 @@ public class PluginPipeSessionTests
 
         Assert.Equal(PluginLineResult.Ignored, Send(session, """{"t":"health"}"""));
         Assert.Equal(PluginLineResult.Ignored, Send(session, """{"t":"health","devices":"all"}"""));
+        Assert.Equal(PluginLineResult.Ignored, Send(session, """{"t":"health","devices":[{"id":"\ud800","state":"ok"}]}"""));
     }
 
     [Fact]

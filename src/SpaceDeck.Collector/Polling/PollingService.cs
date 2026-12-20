@@ -277,6 +277,10 @@ public sealed partial class PollingService : BackgroundService
                 }
             }
         }
+        catch (Exception)
+        {
+            // Windows' event log can refuse a line, and the logger then throws: on a timer that would end the service.
+        }
         finally
         {
             watchLock.Exit();

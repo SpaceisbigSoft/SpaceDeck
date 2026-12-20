@@ -118,6 +118,23 @@ public sealed class PollingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AStuckPollThatCantBeLogged_DoesntEndTheProcess()
+    {
+        // Windows' event log can refuse a line; thrown from the watch's timer, that would end the service.
+        var logger = new ListLogger { ThrowOn = "Poll stuck" };
+        using var service = Service(logger: logger);
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => _values.Count >= 2);
+
+        _source.Delay = TimeSpan.FromSeconds(7);
+        await Until(() => logger.Lines.Any(l => l.StartsWith("Poll stuck", StringComparison.Ordinal)));
+        _source.Delay = TimeSpan.Zero;
+        _values.Clear();
+        await Until(() => _values.Count >= 2); // still polling
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TheLogFile_IsTriedAgainAfterAFailure()
     {
         // A folder in the log file's place: it can't be opened, as if it were locked.
@@ -151,13 +168,22 @@ public sealed class PollingServiceTests : IDisposable
     {
         public ConcurrentQueue<string> Lines { get; } = new();
 
+        public string? ThrowOn { get; init; }
+
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => null;
 
         public bool IsEnabled(LogLevel logLevel) => true;
 
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Lines.Enqueue(formatter(state, exception));
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            var line = formatter(state, exception);
+            Lines.Enqueue(line);
+            if (ThrowOn is { } start && line.StartsWith(start, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("The event log doesn't answer.");
+            }
+        }
     }
 
     /// <summary>One voltage that keeps its lowest value, like LibreHardwareMonitor's sensors.</summary>
