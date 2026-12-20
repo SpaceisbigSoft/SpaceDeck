@@ -105,8 +105,8 @@ plugin owns and replaces the line before. It counts towards the 5 lines a second
 |---|---|
 | `id` | The hardware id, as in the catalog. |
 | `state` | `ok`; `recovering` (a short outage, such as a normal wake; not shown to the user); `notAnswering` (Windows lists the device, but it hasn't answered for a while); `missing` (Windows doesn't list it: unplugged). |
-| `seconds` | How long it has been in this state (0–2592000; more is cut, missing or not a number is 0). A duration, not a clock time. |
-| `reason` | Optional, for the log. One of `write-timeout`, `read-timeout`, `no-reply`, `open-failed`, `not-found`, `access-denied`, `device-error`. Any other word is ignored (the entry still counts), so no free text reaches the log. |
+| `seconds` | How long since the device last worked; for `ok`, how long it has been fine (0–2592000; more is cut, missing or not a number is 0). A duration, not a clock time. |
+| `reason` | Optional, for the log. One of `write-timeout`, `read-timeout`, `transfer-failed`, `no-reply`, `open-failed`, `not-found`, `access-denied`, `device-error`. Any other word is ignored (the entry still counts), so no free text reaches the log. |
 
 Nothing in this line disconnects the client: without a `devices` list it is ignored, and an entry with an invalid id, an
 unknown `state` or an id already listed is skipped. At most 32 devices are kept.

@@ -32,7 +32,7 @@ public static class PluginPipeProtocol
     /// <summary>The words a <c>health</c> line may give as the reason; any other is ignored, so no text of a client reaches the log.</summary>
     public static readonly IReadOnlySet<string> HealthReasons = new HashSet<string>(StringComparer.Ordinal)
     {
-        "write-timeout", "read-timeout", "no-reply", "open-failed", "not-found", "access-denied", "device-error",
+        "write-timeout", "read-timeout", "transfer-failed", "no-reply", "open-failed", "not-found", "access-denied", "device-error",
     };
 
     /// <summary>True if <paramref name="value"/> is a plausible reading for <paramref name="kind"/>; others are stored as null.</summary>
