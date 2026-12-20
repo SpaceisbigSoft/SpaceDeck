@@ -26,6 +26,15 @@ public static class PluginPipeProtocol
 
     public const int MaxSensors = 512;
 
+    /// <summary>Longest <c>seconds</c> kept from a <c>health</c> line (30 days).</summary>
+    public const long MaxHealthSeconds = 30L * 86_400;
+
+    /// <summary>The words a <c>health</c> line may give as the reason; any other is ignored, so no text of a client reaches the log.</summary>
+    public static readonly IReadOnlySet<string> HealthReasons = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "write-timeout", "read-timeout", "no-reply", "open-failed", "not-found", "access-denied", "device-error",
+    };
+
     /// <summary>True if <paramref name="value"/> is a plausible reading for <paramref name="kind"/>; others are stored as null.</summary>
     public static bool InRange(PluginSensorKind kind, double value) => kind switch
     {
@@ -74,6 +83,29 @@ public sealed record PluginCatalog(IReadOnlyList<PluginHardware> Hardware, IRead
 
 /// <summary>One reading per catalog sensor, in catalog order. Null = not measured, or out of range for the kind.</summary>
 public sealed record PluginValues(IReadOnlyList<double?> Values) : PluginMessage;
+
+/// <summary>How a device the plugin owns is doing (<c>health</c> line).</summary>
+public enum PluginDeviceState
+{
+    Ok,
+
+    /// <summary>A short outage the plugin is still handling (a normal wake): not shown to the user.</summary>
+    Recovering,
+
+    /// <summary>The device is there but hasn't answered for a while.</summary>
+    NotAnswering,
+
+    /// <summary>Windows doesn't list the device (unplugged).</summary>
+    Missing,
+}
+
+/// <param name="Id">The hardware id as in the catalog (<c>LianLi/1</c>).</param>
+/// <param name="Seconds">How long the device has been in this state when the line was sent.</param>
+/// <param name="Reason">One of <see cref="PluginPipeProtocol.HealthReasons"/>, or null (none, or a word this collector doesn't know).</param>
+public sealed record PluginDeviceHealth(string Id, PluginDeviceState State, long Seconds, string? Reason);
+
+/// <summary>The state of every device the plugin owns; replaces the one before. Sent on change and every 30 s.</summary>
+public sealed record PluginHealth(IReadOnlyList<PluginDeviceHealth> Devices) : PluginMessage;
 
 /// <summary>
 /// What a line turned out to be: a message, nothing (an unknown type or a blank line, ignored), or an error that must
