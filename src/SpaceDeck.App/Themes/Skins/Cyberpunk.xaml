@@ -29,7 +29,7 @@
   <!-- Status -->
   <SolidColorBrush x:Key="Skin.Ok" Color="#00F0FF" />
   <SolidColorBrush x:Key="Skin.Warning" Color="#FF9E00" />
-  <SolidColorBrush x:Key="Skin.Critical" Color="#FF003C" />
+  <SolidColorBrush x:Key="Skin.Critical" Color="#FD3249" />
   <SolidColorBrush x:Key="Skin.Unknown" Color="#6C6491" />
   <SolidColorBrush x:Key="Skin.Connected" Color="#00F0FF" />
   <SolidColorBrush x:Key="Skin.Connecting" Color="#6C6491" />
@@ -38,7 +38,7 @@
   <SolidColorBrush x:Key="Skin.Series.0" Color="#FCEE0A" />
   <SolidColorBrush x:Key="Skin.Series.1" Color="#FF2A6D" />
   <SolidColorBrush x:Key="Skin.Series.2" Color="#00F0FF" />
-  <SolidColorBrush x:Key="Skin.Series.3" Color="#D300C5" />
+  <SolidColorBrush x:Key="Skin.Series.3" Color="#DC1BCD" />
   <SolidColorBrush x:Key="Skin.Series.4" Color="#FF9E00" />
   <SolidColorBrush x:Key="Skin.Series.5" Color="#9B5CFF" />
 
