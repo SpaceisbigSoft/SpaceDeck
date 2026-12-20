@@ -65,9 +65,14 @@ public sealed class LhmSource : ISensorSource
     /// <summary>The hardware groups this source opens.</summary>
     public LhmOptions Options => _options;
 
-    public SourceStatus Status { get; private set; } = SourceStatus.NotOpened;
+    // Set on the hardware thread, read on the poll thread: one snapshot, so a status never comes with another's message.
+    private sealed record StatusSnapshot(SourceStatus Status, string? Message);
 
-    public string? StatusMessage { get; private set; }
+    private volatile StatusSnapshot _status = new(SourceStatus.NotOpened, null);
+
+    public SourceStatus Status => _status.Status;
+
+    public string? StatusMessage => _status.Message;
 
     public SensorCatalog Catalog { get; private set; } = SensorCatalog.Empty;
 
@@ -381,11 +386,7 @@ public sealed class LhmSource : ISensorSource
 
     private void OnSensorChanged(ISensor sensor) => _catalogDirty = true;
 
-    private void SetStatus(SourceStatus status, string? message)
-    {
-        Status = status;
-        StatusMessage = message;
-    }
+    private void SetStatus(SourceStatus status, string? message) => _status = new StatusSnapshot(status, message);
 
     private void ReadDevices(Computer computer) =>
         _devices.Update(Roots(computer), _options.MemoryTemperatures ? null : IsMemoryModule);

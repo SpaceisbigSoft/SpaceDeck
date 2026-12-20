@@ -53,9 +53,10 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     private string? _slowDevices;
     private ExceptionDispatchInfo? _readError;
     private ExceptionDispatchInfo? _updateError;
+    private ReadResult? _statusFrom; // the status taken with the last read, on the hardware thread (null: ask the source)
 
     private sealed record ReadResult(SensorCatalog Catalog, SensorReading[] Readings, string? Notice, string? SlowDevices,
-        ExceptionDispatchInfo? UpdateError, ExceptionDispatchInfo? ReadError);
+        ExceptionDispatchInfo? UpdateError, ExceptionDispatchInfo? ReadError, SourceStatus Status, string? StatusMessage);
 
     /// <param name="wait">How long a poll waits for its read (tests); null for <see cref="DefaultWait"/>.</param>
     /// <param name="hold">How long old values are shown while a read runs (tests); null for <see cref="DefaultHold"/>.</param>
@@ -79,9 +80,10 @@ internal sealed partial class HardwareThreadSource : ISensorSource
 
     public string Name => _inner.Name;
 
-    public SourceStatus Status => _inner.Status;
+    // Taken on the hardware thread with the readings: asking the source from here could pair a status with another's message.
+    public SourceStatus Status => _statusFrom?.Status ?? _inner.Status;
 
-    public string? StatusMessage => _inner.StatusMessage;
+    public string? StatusMessage => _statusFrom is { } from ? from.StatusMessage : _inner.StatusMessage;
 
     public SensorCatalog Catalog => _catalog;
 
@@ -117,6 +119,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
         _catalog = opened.Catalog;
         _readings = opened.Readings;
         _pending = null;
+        _statusFrom = opened;
     }
 
     public void Update()
@@ -282,7 +285,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
             readError = ExceptionDispatchInfo.Capture(ex);
         }
 
-        return new ReadResult(catalog, readings, notice, slowDevices, updateError, readError);
+        return new ReadResult(catalog, readings, notice, slowDevices, updateError, readError, _inner.Status, _inner.StatusMessage);
     }
 
     /// <summary>Takes a finished read: its values now, or with its new catalog once the poll asks for that.</summary>
@@ -292,6 +295,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
         _slowDevices = result.SlowDevices;
         _readError = result.ReadError ?? _readError;
         _updateError = result.UpdateError ?? _updateError;
+        _statusFrom = result;
         if (ReferenceEquals(result.Catalog, _catalog))
         {
             _readings = result.Readings;

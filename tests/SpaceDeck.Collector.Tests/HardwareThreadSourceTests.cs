@@ -116,6 +116,21 @@ public sealed class HardwareThreadSourceTests : IDisposable
     }
 
     [Fact]
+    public void TheStatus_IsTakenWithTheRead_OnTheHardwareThread()
+    {
+        // Set on the hardware thread: the poll sees it with the read that set it, never half of a change.
+        _inner.Gate.Reset();
+        _source.Update();
+        _inner.Message = "device gone";
+        Assert.Null(_source.StatusMessage);
+
+        _inner.Gate.Set();
+        Assert.True(SpinWait.SpinUntil(() => !_source.IsBusy, TimeSpan.FromSeconds(5)));
+        _source.Update();
+        Assert.Equal("device gone", _source.StatusMessage);
+    }
+
+    [Fact]
     public void EveryCall_RunsOnOneThread_NotThePollThread()
     {
         _source.Update();
@@ -203,7 +218,9 @@ public sealed class HardwareThreadSourceTests : IDisposable
 
         public SourceStatus Status => SourceStatus.Ok;
 
-        public string? StatusMessage => null;
+        public volatile string? Message;
+
+        public string? StatusMessage => Message;
 
         public SensorCatalog Catalog => _catalog;
 
