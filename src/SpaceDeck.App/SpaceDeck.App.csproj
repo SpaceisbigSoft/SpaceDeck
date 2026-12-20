@@ -51,6 +51,10 @@
     <ProjectReference Include="..\SpaceDeck.Integrations.FanControl\SpaceDeck.Integrations.FanControl.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="SpaceDeck.App.Tests" />
+  </ItemGroup>
+
   <!-- License, notices and privacy note ship next to the program (About opens them). -->
   <ItemGroup>
     <None Include="..\..\LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />

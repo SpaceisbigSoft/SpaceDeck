@@ -24,5 +24,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/SpaceDeck.Core.Tests/SpaceDeck.Core.Tests.csproj" />
     <Project Path="tests/SpaceDeck.Collector.Tests/SpaceDeck.Collector.Tests.csproj" />
+    <Project Path="tests/SpaceDeck.App.Tests/SpaceDeck.App.Tests.csproj" />
   </Folder>
 </Solution>
