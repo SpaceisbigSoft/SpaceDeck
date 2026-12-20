@@ -15,6 +15,18 @@ public class AlertReachTests
         return guard.Counts("rail", SensorKind.Voltage, volts, at);
     }
 
+    [Theory]
+    [InlineData(SensorKind.Temperature, true)]
+    [InlineData(SensorKind.TemperatureDifference, true)]
+    [InlineData(SensorKind.Fan, true)]
+    [InlineData(SensorKind.Flow, true)]
+    [InlineData(SensorKind.Voltage, false)]
+    [InlineData(SensorKind.Level, false)]
+    [InlineData(SensorKind.Load, false)]
+    [InlineData(SensorKind.Other, false)]
+    public void OnlyHeatFanAndPumpAlerts_DriveTheFanProfile(SensorKind kind, bool drives) =>
+        Assert.Equal(drives, CoolingAlerts.DrivesFans(kind));
+
     [Fact]
     public void Guard_ThirteenSecondsOfZeroVoltsAfterAWake_RaiseNothing()
     {

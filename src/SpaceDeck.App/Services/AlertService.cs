@@ -107,10 +107,11 @@ public sealed class AlertService : IDisposable
     public event Action<AlertLevel>? AlertRaised;
 
     /// <summary>
-    /// The worst level any sensor is at right now (drives fan profiles; "Monitoring stopped" is no reading, so it
-    /// doesn't count).
+    /// The worst level of the alerts that more cooling can help (drives fan profiles: <see cref="CoolingAlerts"/>;
+    /// "Monitoring stopped" is no reading, so it doesn't count).
     /// </summary>
-    public AlertLevel HighestLevel => Active.Where(a => a.Sensor.Id != MonitoringId).Select(a => a.Level).DefaultIfEmpty(AlertLevel.Normal).Max();
+    public AlertLevel HighestLevel => Active.Where(a => a.Sensor.Id != MonitoringId && CoolingAlerts.DrivesFans(a.Sensor.Kind))
+        .Select(a => a.Level).DefaultIfEmpty(AlertLevel.Normal).Max();
 
     public static string LogFilePath => Path.Combine(AppSettings.Directory, "alerts.log");
 
