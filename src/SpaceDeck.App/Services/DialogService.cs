@@ -13,6 +13,7 @@ public sealed class DialogService
 {
     private readonly SensorStore _store;
     private readonly AppSettings _settings;
+    private readonly FanProfileService _fans;
     private readonly List<DashboardWindow> _dashboardWindows = [];
 
     /// <summary>Every dashboard (set by the dashboard page) — dashboard windows can switch between them.</summary>
@@ -61,10 +62,11 @@ public sealed class DialogService
         }
     }
 
-    public DialogService(SensorStore store, AppSettings settings)
+    public DialogService(SensorStore store, AppSettings settings, FanProfileService fans)
     {
         _store = store;
         _settings = settings;
+        _fans = fans;
     }
 
     private static Window? Owner =>
@@ -123,8 +125,9 @@ public sealed class DialogService
     /// <summary>Add (<paramref name="existing"/> null) or edit an automation rule. Null if cancelled.</summary>
     public SpaceDeck.Core.Automation.AutomationRule? EditAutomationRule(SpaceDeck.Core.Automation.AutomationRule? existing)
     {
-        var fans = new FanProfileService(_settings);
-        fans.Refresh();
+        // The app's own service: a second one would take in a profile picked in FanControl first, and automation and the
+        // pickers would never hear of it.
+        _fans.Refresh();
         IReadOnlyList<string> running;
         try
         {
@@ -135,7 +138,7 @@ public sealed class DialogService
             running = [];
         }
 
-        var model = new RuleEditorViewModel(_store, fans.Configs.Select(c => c.Name), running, existing);
+        using var model = new RuleEditorViewModel(_store, _fans.Configs.Select(c => c.Name), running, existing);
         var window = new RuleEditorWindow(model) { Owner = Owner };
         return window.ShowDialog() == true ? model.Result : null;
     }
@@ -259,7 +262,7 @@ public sealed class DialogService
         state.Open = true;
         _settings.Save();
 
-        var window = new DashboardWindow(state, _settings.Save, dashboard, AllDashboards);
+        var window = new DashboardWindow(state, _settings.Save, dashboard, AllDashboards, _store);
         window.Closed += (_, _) => _dashboardWindows.Remove(window);
         _dashboardWindows.Add(window);
         window.Show();

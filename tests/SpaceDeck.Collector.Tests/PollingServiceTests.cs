@@ -1,0 +1,301 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using SpaceDeck.Collector.Logging;
+using SpaceDeck.Collector.Polling;
+using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Protocol;
+
+namespace SpaceDeck.Collector.Tests;
+
+/// <summary>The poll loop without a pipe: sleep and resume, unexpected errors, disk problems, slow polls.</summary>
+public sealed class PollingServiceTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("spacedeck-poll-").FullName;
+    private readonly SensorHub _hub = new(100, 250);
+    private readonly ConcurrentQueue<ValuesMessage> _values = new();
+    private readonly FakeSource _source = new();
+
+    public PollingServiceTests() => _hub.ValuesPublished += _values.Enqueue;
+
+    public void Dispose() => Directory.Delete(_dir, recursive: true);
+
+    private string ConfigPath => Path.Combine(_dir, "collector.json");
+
+    private PollingService Service(ISensorSourceFactory? factory = null, Action? fatalExit = null, Func<TimeSpan>? sleepClock = null, ILogger<PollingService>? logger = null) =>
+        new(_hub, factory ?? new Factory(_ => [_source]), Options.Create(new CollectorOptions { PollIntervalMs = 250 }),
+            logger ?? NullLogger<PollingService>.Instance, ConfigPath, fatalExit: fatalExit, sleepClock: sleepClock ?? (() => TimeSpan.Zero),
+            recoverDelay: TimeSpan.FromMilliseconds(50));
+
+    private static async Task Until(Func<bool> done)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (!done())
+        {
+            await Task.Delay(20, timeout.Token);
+        }
+    }
+
+    [Fact]
+    public async Task AfterAResume_NothingIsReadOrRecordedUntilTheHardwareIsAwake()
+    {
+        long asleep = 0;
+        using var service = Service(sleepClock: () => TimeSpan.FromSeconds(Interlocked.Read(ref asleep)));
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => _values.Count >= 2);
+
+        Interlocked.Exchange(ref asleep, 3600);
+        await Until(() => _source.Resumes == 1);
+        _source.Value = 0; // what a chip reads while it wakes up
+        _values.Clear();
+        await Until(() => _values.Count >= 3);
+        Assert.All(_values, v => Assert.Null(v.Values[0]));
+
+        _source.Value = 12;
+        await Until(() => _values.Last().Values[0] is not null);
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.Equal(12f, _values.Last().Values[0]);
+        Assert.Equal(12f, _values.Last().Min[0]);
+        Assert.Equal(1, _source.Resumes);
+        Assert.DoesNotContain(_values, v => v.Values[0] == 0f);
+    }
+
+    [Fact]
+    public async Task OneUnexpectedError_OpensTheSourcesAgain()
+    {
+        var factory = new Factory(n => n == 1 ? throw new InvalidOperationException("odd") : [_source]);
+        var exits = 0;
+        using var service = Service(factory, () => Interlocked.Increment(ref exits));
+        await service.StartAsync(CancellationToken.None);
+
+        await Until(() => !_values.IsEmpty);
+        await service.StopAsync(CancellationToken.None);
+        Assert.Equal((2, 0), (factory.Calls, exits));
+    }
+
+    [Fact]
+    public async Task ASecondError_EndsTheProcess_SoWindowsRestartsIt()
+    {
+        var exits = 0;
+        var factory = new Factory(_ => throw new InvalidOperationException("odd"));
+        using var service = Service(factory, () => Interlocked.Increment(ref exits));
+        await service.StartAsync(CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.Equal((2, 1), (factory.Calls, exits));
+    }
+
+    [Fact]
+    public async Task ASettingsFileWithADuplicateKey_IsAConfigError_NotTheEnd()
+    {
+        File.WriteAllText(ConfigPath, """{"Collector":{"PollIntervalMs":500,"PollIntervalMs":500}}""");
+        using var service = Service();
+        await service.StartAsync(CancellationToken.None);
+        _hub.RequestConfig(new SetConfigRequest(300, null, null, Persist: true));
+
+        await Until(() => _hub.CollectorStatus?.ConfigError is not null);
+        _values.Clear();
+        await Until(() => !_values.IsEmpty); // still polling
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ASlowPoll_IsLoggedWithTheDeviceItWaitedFor()
+    {
+        var logger = new ListLogger();
+        using var service = Service(logger: logger);
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => _values.Count >= 2);
+
+        _source.Delay = TimeSpan.FromMilliseconds(700); // over twice the 250 ms interval
+        await Until(() => logger.Lines.Any(l => l.StartsWith("Slow poll:", StringComparison.Ordinal)));
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.Matches(@"^Slow poll: \d+ ms\. (open \d+, )?fake\.update \d+ \[DIMM #1 700\].* Plugin: no plugin data\.$",
+            logger.Lines.First(l => l.StartsWith("Slow poll:", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task AStuckPollThatCantBeLogged_DoesntEndTheProcess()
+    {
+        // Windows' event log can refuse a line; thrown from the watch's timer, that would end the service.
+        var logger = new ListLogger { ThrowOn = "Poll stuck" };
+        using var service = Service(logger: logger);
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => _values.Count >= 2);
+
+        _source.Delay = TimeSpan.FromSeconds(7);
+        await Until(() => logger.Lines.Any(l => l.StartsWith("Poll stuck", StringComparison.Ordinal)));
+        _source.Delay = TimeSpan.Zero;
+        _values.Clear();
+        await Until(() => _values.Count >= 2); // still polling
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ALoggerThatAlwaysThrows_DoesntStopThePolling()
+    {
+        long asleep = 0;
+        var logger = new ListLogger { ThrowOn = "" }; // every line
+        var factory = new Factory(n => n == 1 ? throw new InvalidOperationException("odd") : [_source]);
+        var exits = 0;
+        using var service = Service(factory, () => Interlocked.Increment(ref exits), () => TimeSpan.FromSeconds(Interlocked.Read(ref asleep)), logger);
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => _values.Count >= 2); // past the failed start
+
+        _source.Delay = TimeSpan.FromMilliseconds(700);
+        await Until(() => logger.Lines.Any(l => l.StartsWith("Slow poll:", StringComparison.Ordinal)));
+        _source.Delay = TimeSpan.Zero;
+        Interlocked.Exchange(ref asleep, 3600);
+        await Until(() => logger.Lines.Any(l => l.StartsWith("The PC was asleep", StringComparison.Ordinal)));
+        _values.Clear();
+        await Until(() => _values.Count >= 2); // still polling
+        await service.StopAsync(CancellationToken.None);
+        Assert.Equal((2, 0), (factory.Calls, exits));
+    }
+
+    [Fact]
+    public async Task ACrashThatCantBeLogged_StillEndsTheProcessForARestart()
+    {
+        var exits = 0;
+        var factory = new Factory(_ => throw new InvalidOperationException("odd"));
+        using var service = Service(factory, () => Interlocked.Increment(ref exits), logger: new ListLogger { ThrowOn = "" });
+        await service.StartAsync(CancellationToken.None);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.Equal(("odd", 1), (error.Message, exits));
+    }
+
+    [Fact]
+    public void ALogThatRefusesALine_IsNoErrorForAnyPart_AndTheOtherLogsGetIt()
+    {
+        var refusing = new ListLogger { ThrowOn = "" };
+        var other = new ListLogger();
+        var builder = Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Logging.AddProvider(new OneLogger(refusing)).AddProvider(new OneLogger(other));
+        builder.Logging.SetMinimumLevel(LogLevel.Information);
+        SafeLoggerFactory.Register(builder.Services);
+        using var host = builder.Build();
+
+        var logger = host.Services.GetRequiredService<ILogger<PollingServiceTests>>();
+        logger.Log(LogLevel.Debug, default, "filtered", null, (s, _) => s);
+        logger.Log(LogLevel.Warning, default, "kept", null, (s, _) => s);
+
+        Assert.Equal(["kept"], refusing.Lines);
+        Assert.Equal(["kept"], other.Lines);
+    }
+
+    private sealed class OneLogger(ILogger logger) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) => logger;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    [Fact]
+    public async Task TheLogFile_IsTriedAgainAfterAFailure()
+    {
+        // A folder in the log file's place: it can't be opened, as if it were locked.
+        var file = Path.Combine(_dir, $"collector-{DateTime.Now:yyyyMMdd}.log");
+        Directory.CreateDirectory(file);
+        using (var provider = new FileLoggerProvider(_dir, retryAfter: TimeSpan.FromMilliseconds(50)))
+        {
+            var logger = provider.CreateLogger("test");
+            Write(logger, "lost");
+            await Task.Delay(300);
+            Directory.Delete(file);
+            Write(logger, "kept");
+            await Until(() => File.Exists(file));
+        }
+
+        var text = File.ReadAllText(file);
+        Assert.Contains("1 lines are missing here", text, StringComparison.Ordinal);
+        Assert.Contains("kept", text, StringComparison.Ordinal);
+
+        static void Write(ILogger logger, string text) => logger.Log(LogLevel.Information, default, text, null, (s, _) => s);
+    }
+
+    private sealed class Factory(Func<int, IReadOnlyList<ISensorSource>> create) : ISensorSourceFactory
+    {
+        public int Calls { get; private set; }
+
+        public IReadOnlyList<ISensorSource> Create(CollectorOptions options) => create(++Calls);
+    }
+
+    private sealed class ListLogger : ILogger<PollingService>
+    {
+        public ConcurrentQueue<string> Lines { get; } = new();
+
+        public string? ThrowOn { get; init; }
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            var line = formatter(state, exception);
+            Lines.Enqueue(line);
+            if (ThrowOn is { } start && line.StartsWith(start, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("The event log doesn't answer.");
+            }
+        }
+    }
+
+    /// <summary>One voltage that keeps its lowest value, like LibreHardwareMonitor's sensors.</summary>
+    private sealed class FakeSource : ISensorSource
+    {
+        private float _read;
+        private float _min = float.MaxValue;
+        private volatile float _value = 12;
+        private int _resumes;
+
+        public float Value { get => _value; set => _value = value; }
+
+        public TimeSpan Delay { get; set; }
+
+        public int Resumes => Volatile.Read(ref _resumes);
+
+        public string Name => "fake";
+
+        public SourceStatus Status => SourceStatus.Ok;
+
+        public string? StatusMessage => null;
+
+        public string? SlowDevices => Delay > TimeSpan.Zero ? "DIMM #1 700" : null;
+
+        public SensorCatalog Catalog { get; } = new(1,
+            [new HardwareInfo("fake:/board", "Board", HardwareKind.Motherboard, null, "fake")],
+            [new SensorInfo("fake:/board/voltage/0", "fake:/board", "+12V", SensorKind.Voltage, "V", "fake", 12.0)]);
+
+        public void Open()
+        {
+        }
+
+        public void Update()
+        {
+            Thread.Sleep(Delay);
+            _read = _value;
+            _min = Math.Min(_min, _read);
+        }
+
+        public bool TryRefreshCatalog() => false;
+
+        public void Read(Span<SensorReading> into) => into[0] = new SensorReading(_read, _min, 12);
+
+        public void OnResumed() => Interlocked.Increment(ref _resumes);
+
+        public void Dispose()
+        {
+        }
+    }
+}

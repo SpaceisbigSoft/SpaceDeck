@@ -19,10 +19,13 @@
     <File Path="scripts/Publish-Release.ps1" />
     <File Path="scripts/Build-Installer.ps1" />
     <File Path="scripts/Get-ReleaseNotes.ps1" />
+    <File Path="scripts/Invoke-Tests.ps1" />
+    <File Path="scripts/Test-ReleaseExists.ps1" />
     <File Path="scripts/Uninstall-Collector.ps1" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/SpaceDeck.Core.Tests/SpaceDeck.Core.Tests.csproj" />
     <Project Path="tests/SpaceDeck.Collector.Tests/SpaceDeck.Collector.Tests.csproj" />
+    <Project Path="tests/SpaceDeck.App.Tests/SpaceDeck.App.Tests.csproj" />
   </Folder>
 </Solution>

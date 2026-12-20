@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 
@@ -23,7 +24,7 @@ public sealed record HistoryLegendEntry(SensorItem Sensor, Brush Brush);
 /// <summary>
 /// History page: pick up to six sensors and a window and see them on one chart. Up to an hour comes from each
 /// sensor's live <see cref="TimeSeries"/>; longer ranges (6 h – 7 d) are loaded from the collector's disk history,
-/// averaged to a few hundred points, and refreshed every minute.
+/// averaged to a few hundred points (with each point's lowest and highest, drawn as a faint band), and refreshed every minute.
 /// </summary>
 public sealed partial class HistoryViewModel : ObservableObject
 {
@@ -36,7 +37,7 @@ public sealed partial class HistoryViewModel : ObservableObject
     private readonly AppSettings _settings;
     private readonly DialogService _dialogs;
     private readonly DispatcherTimer _longRefresh;
-    private Dictionary<string, TimeSeries> _longSeries = new(StringComparer.Ordinal);
+    private Dictionary<string, LongSeries> _longSeries = new(StringComparer.Ordinal);
     private int _loadVersion;
     private CancellationTokenSource? _export;
 
@@ -160,6 +161,7 @@ public sealed partial class HistoryViewModel : ObservableObject
         {
             _longRefresh.Stop();
             _longSeries = new(StringComparer.Ordinal);
+            CancelLoad();
             Hint = null;
             RebuildSeries();
         }
@@ -202,12 +204,22 @@ public sealed partial class HistoryViewModel : ObservableObject
                 return; // a newer load started meanwhile
             }
 
-            var series = new Dictionary<string, TimeSeries>(StringComparer.Ordinal);
+            var series = new Dictionary<string, LongSeries>(StringComparer.Ordinal);
             for (var i = 0; i < sensors.Count && i < response.Values.Length; i++)
             {
-                var ts = new TimeSeries(Math.Max(2, response.TimestampsUnixMs.Length));
-                ts.Backfill(response.TimestampsUnixMs, sensors[i].CorrectRaw(response.Values[i]));
-                series[sensors[i].Id] = ts;
+                TimeSeries Points(float?[] raw)
+                {
+                    var ts = new TimeSeries(Math.Max(2, response.TimestampsUnixMs.Length));
+                    ts.Backfill(response.TimestampsUnixMs, sensors[i].CorrectRaw(raw));
+                    return ts;
+                }
+
+                // (A correction with a negative scale swaps lowest and highest; the band between them is the same.)
+                var hasRange = i < response.Min?.Length && i < response.Max?.Length;
+                series[sensors[i].Id] = new LongSeries(
+                    Points(response.Values[i]),
+                    hasRange ? Points(response.Min![i]) : null,
+                    hasRange ? Points(response.Max![i]) : null);
             }
 
             _longSeries = series;
@@ -325,8 +337,17 @@ public sealed partial class HistoryViewModel : ObservableObject
     private void Clear()
     {
         Legend.Clear();
+        CancelLoad();
         RebuildSeries();
-        Save();
+        _settings.HistorySensors = []; // everything, also sensors that are missing right now
+        _settings.Save();
+    }
+
+    /// <summary>A load still under way no longer counts (its answer or error belongs to another chart).</summary>
+    private void CancelLoad()
+    {
+        _loadVersion++;
+        IsLoading = false;
     }
 
     private void RebuildSeries()
@@ -344,16 +365,23 @@ public sealed partial class HistoryViewModel : ObservableObject
             Legend.Add(entry);
         }
 
-        Series = [.. entries.Select(e => new ChartSeries(e.Sensor.Name, SeriesFor(e.Sensor), e.Brush, e.Sensor.Kind, _store.Display))];
+        Series = [.. entries.Select(e =>
+        {
+            var series = SeriesFor(e.Sensor);
+            return new ChartSeries(e.Sensor.Name, series.Values, e.Brush, e.Sensor.Kind, _store.Display, series.Low, series.High);
+        })];
     }
 
     /// <summary>Live history up to an hour; the loaded long-range data otherwise (empty until it arrives).</summary>
-    private TimeSeries SeriesFor(SensorItem sensor) =>
-        !IsLongWindow ? sensor.History
+    private LongSeries SeriesFor(SensorItem sensor) =>
+        !IsLongWindow ? new LongSeries(sensor.History, null, null)
         : _longSeries.TryGetValue(sensor.Id, out var series) ? series
         : EmptySeries;
 
-    private static readonly TimeSeries EmptySeries = new(2);
+    private static readonly LongSeries EmptySeries = new(new TimeSeries(2), null, null);
+
+    /// <summary>A charted sensor's points, with each point's lowest and highest reading when the points are averages.</summary>
+    private sealed record LongSeries(TimeSeries Values, TimeSeries? Low, TimeSeries? High);
 
     private void Restore()
     {
@@ -362,12 +390,9 @@ public sealed partial class HistoryViewModel : ObservableObject
             : DefaultIds();
 
         Legend.Clear();
-        foreach (var id in ids.Take(MaxSeries))
+        foreach (var sensor in ids.Select(id => _store.SensorsById.GetValueOrDefault(id)).OfType<SensorItem>().Distinct().Take(MaxSeries))
         {
-            if (_store.Sensors.FirstOrDefault(s => s.Id == id) is { } sensor)
-            {
-                Legend.Add(new HistoryLegendEntry(sensor, Brushes.Transparent));
-            }
+            Legend.Add(new HistoryLegendEntry(sensor, Brushes.Transparent));
         }
 
         RebuildSeries();
@@ -390,7 +415,9 @@ public sealed partial class HistoryViewModel : ObservableObject
 
     private void Save()
     {
-        _settings.HistorySensors = [.. Legend.Select(e => e.Sensor.Id)];
+        // Charted sensors that are missing right now (a graphics card after a driver crash) stay for when they return.
+        _settings.HistorySensors = KeptOrder.MergeKept(
+            _settings.HistorySensors, [.. Legend.Select(e => e.Sensor.Id)], _store.SensorsById.ContainsKey);
         _settings.Save();
     }
 

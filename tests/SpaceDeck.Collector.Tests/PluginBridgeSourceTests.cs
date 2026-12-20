@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using SpaceDeck.Collector.Pipe;
 using SpaceDeck.Collector.Plugins;
 using SpaceDeck.Collector.Polling;
@@ -285,6 +286,99 @@ public class PluginBridgeSourceTests
 }
 
 /// <summary>A clock tests move by hand (Microsoft.Extensions.TimeProvider.Testing isn't referenced).</summary>
+public class PluginHealthTests
+{
+    private static readonly PluginCatalog Cooler = new(
+        [
+            new PluginHardware("LianLi/1", "Lian Li GA II LCD", PluginHardwareKind.Cooler, new ScreenInfo(480, 480)),
+            new PluginHardware("LianLi/2", "Lian Li SL-INF", PluginHardwareKind.Fans),
+        ],
+        []);
+
+    private readonly ManualTimeProvider _time = new();
+    private readonly PluginBridgeSource _source;
+
+    public PluginHealthTests()
+    {
+        _source = new PluginBridgeSource(_time);
+        _source.Open();
+        _source.ApplyCatalog(1, Cooler);
+    }
+
+    private static PluginHealth Health(string id, PluginDeviceState state, long seconds = 0) => new([new PluginDeviceHealth(id, state, seconds, null)]);
+
+    [Fact]
+    public void ACoolerThatDoesntAnswer_IsAnError_UntilItDoes()
+    {
+        _source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.Recovering, 3));
+        Assert.Equal(SourceStatus.Ok, _source.Status); // a normal wake stays quiet
+
+        Assert.Single(_source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.NotAnswering, 420)));
+        Assert.Equal(SourceStatus.Error, _source.Status);
+        Assert.Equal("The cooler stopped answering 7 minutes ago. Its temperature and screen are off. Check the pump speed in FanControl.", _source.StatusMessage);
+
+        _time.Advance(TimeSpan.FromMinutes(1)); // the age goes on between lines
+        Assert.Contains("8 minutes ago", _source.StatusMessage, StringComparison.Ordinal);
+        Assert.Empty(_source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.NotAnswering, 480))); // repeated: not logged again
+
+        _source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.Ok));
+        Assert.Equal(SourceStatus.Ok, _source.Status);
+        Assert.Null(_source.StatusMessage);
+    }
+
+    [Theory]
+    [InlineData(20, "less than a minute ago")]
+    [InlineData(60, "1 minute ago")]
+    [InlineData(7200, "2 hours ago")]
+    [InlineData(200_000, "2 days ago")]
+    public void TheAge_IsInPlainWords(long seconds, string expected)
+    {
+        _source.ApplyHealth(1, Health("LianLi/2", PluginDeviceState.NotAnswering, seconds));
+        Assert.Equal($"Lian Li SL-INF stopped answering {expected}. Check its fans in FanControl.", _source.StatusMessage);
+    }
+
+    [Fact]
+    public void OnlyTheFeedingConnection_Counts_AndItsStateGoesWithIt()
+    {
+        Assert.Empty(_source.ApplyHealth(2, Health("LianLi/1", PluginDeviceState.NotAnswering)));
+        Assert.Equal(SourceStatus.Ok, _source.Status);
+
+        _source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.NotAnswering));
+        _source.ApplyCatalog(1, Cooler); // the same connection's new catalog keeps it
+        Assert.Equal(SourceStatus.Error, _source.Status);
+
+        _source.ApplyCatalog(2, Cooler); // another plugin takes over
+        Assert.Equal(SourceStatus.Ok, _source.Status);
+        _source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.NotAnswering));
+        Assert.Equal(SourceStatus.Ok, _source.Status);
+
+        _source.ApplyHealth(2, Health("LianLi/1", PluginDeviceState.NotAnswering));
+        _source.Disconnect(2);
+        Assert.Equal(PluginBridgeSource.NotConnectedMessage, _source.StatusMessage);
+        _source.ApplyCatalog(3, Cooler);
+        Assert.Equal(SourceStatus.Ok, _source.Status);
+    }
+
+    [Fact]
+    public void TheScreenStatus_IsntOkWhileItsCoolerIsAway()
+    {
+        var relay = new ScreenRelay(_source, NullLogger<ScreenRelay>.Instance);
+        relay.SetConnected(true);
+        Assert.Equal(SourceStatus.Ok, Assert.Single(relay.StatusEntries()).Status);
+
+        _source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.NotAnswering));
+        var entry = Assert.Single(relay.StatusEntries());
+        Assert.Equal(SourceStatus.Error, entry.Status);
+        Assert.Equal("The cooler isn't answering: nothing is being shown on its screen · 0 frames sent · 0 dropped · 0.0 frames/s", entry.Message);
+
+        _source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.Missing));
+        Assert.Equal(SourceStatus.DeviceNotFound, Assert.Single(relay.StatusEntries()).Status);
+
+        _source.ApplyHealth(1, Health("LianLi/2", PluginDeviceState.NotAnswering)); // a fan hub has no screen
+        Assert.Equal(SourceStatus.Ok, Assert.Single(relay.StatusEntries()).Status);
+    }
+}
+
 internal sealed class ManualTimeProvider : TimeProvider
 {
     private long _ticks;

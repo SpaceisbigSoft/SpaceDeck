@@ -52,6 +52,11 @@ try
     while (input.Read(requests) > 0)
     {
         source.Update();
+        if (source.TakeNotice() is { } notice)
+        {
+            Console.Error.WriteLine(notice); // the collector logs it
+        }
+
         if (source.TryRefreshCatalog())
         {
             FrameCodec.Write(output, new CatalogMessage(source.Catalog));

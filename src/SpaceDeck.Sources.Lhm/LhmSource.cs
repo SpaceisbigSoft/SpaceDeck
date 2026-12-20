@@ -15,6 +15,10 @@ public sealed class LhmSource : ISensorSource
     private readonly LhmOptions _options;
     private Computer? _computer;
     private ISensor[] _sensors = [];
+
+    /// <summary>The device each of <see cref="_sensors"/> belongs to.</summary>
+    private IHardware[] _owners = [];
+    private readonly DeviceUpdater _devices = new();
     private volatile bool _catalogDirty;
 
     // Every device (and sub-device) whose SensorAdded/SensorRemoved we listen to. LHM adds a sensor only once it has
@@ -36,7 +40,9 @@ public sealed class LhmSource : ISensorSource
     // Status after Open, restored when Update works again after a failure (a device that glitched once).
     private SourceStatus _openStatus = SourceStatus.NotOpened;
     private string? _openStatusMessage;
-    private bool _updateFailed;
+
+    /// <summary>What <see cref="StatusMessage"/> says went wrong in reading; null while reading works.</summary>
+    private string? _problem;
 
     public LhmSource(LhmOptions? options = null)
     {
@@ -108,12 +114,21 @@ public sealed class LhmSource : ISensorSource
             _openedAt = Stopwatch.GetTimestamp();
 
             // Prime values so the first Read isn't all nulls.
-            UpdateAll(Roots(computer));
+            ReadDevices(computer);
             RebuildCatalog();
         }
         catch (Exception ex)
         {
-            if (_computer is null && computer is not null)
+            if (_computer is not null)
+            {
+                // Opened, but the first look at it failed: the next poll tries again and then clears this.
+                _catalogDirty = true;
+                _problem = ex.Message;
+                SetStatus(SourceStatus.Error, $"Update failed: {ex.Message}");
+                return;
+            }
+
+            if (computer is not null)
             {
                 // Open itself failed: release whatever it did open (driver handles) rather than leak it.
                 computer.HardwareAdded -= OnHardwareChanged;
@@ -147,20 +162,19 @@ public sealed class LhmSource : ISensorSource
                 RedetectMotherboard(_computer);
             }
 
-            UpdateAll(Roots(_computer));
-            if (_updateFailed)
-            {
-                _updateFailed = false;
-                SetStatus(_openStatus, _openStatusMessage);
-            }
+            ReadDevices(_computer);
+            SetProblem(_devices.Problem);
         }
         catch (Exception ex)
         {
-            // One misbehaving device shouldn't stop polling; keep last values and report until it works again.
-            _updateFailed = true;
-            SetStatus(SourceStatus.Error, $"Update failed: {ex.Message}");
+            // Not one device (those are handled one by one): keep polling and report until it works again.
+            SetProblem($"Update failed: {ex.Message}");
         }
     }
+
+    public string? CurrentDevice => _devices.CurrentDevice;
+
+    public string? SlowDevices => _devices.SlowDevices;
 
     public bool TryRefreshCatalog()
     {
@@ -175,7 +189,7 @@ public sealed class LhmSource : ISensorSource
 
     public string? TakeNotice()
     {
-        var notice = _notice;
+        var notice = _notice ?? _devices.TakeNotice();
         _notice = null;
         return notice;
     }
@@ -190,7 +204,8 @@ public sealed class LhmSource : ISensorSource
         for (var i = 0; i < _sensors.Length; i++)
         {
             var s = _sensors[i];
-            into[i] = new SensorReading(s.Value, s.Min, s.Max);
+            // A device that failed still holds its last values: blank, not frozen.
+            into[i] = new SensorReading(_devices.HasFailed(_owners[i]) ? null : s.Value, s.Min, s.Max);
         }
     }
 
@@ -263,13 +278,29 @@ public sealed class LhmSource : ISensorSource
         StatusMessage = message;
     }
 
-    private static void UpdateAll(IEnumerable<IHardware> hardware)
+    private void ReadDevices(Computer computer) =>
+        _devices.Update(Roots(computer), _options.MemoryTemperatures ? null : IsMemoryModule);
+
+    /// <summary>A memory module (<c>/memory/dimm/0</c>), not the memory load. Reading one only refreshes its temperature.</summary>
+    internal static bool IsMemoryModule(IHardware hardware) =>
+        hardware.Identifier?.ToString().StartsWith("/memory/dimm/", StringComparison.Ordinal) == true;
+
+    /// <summary>Shows what goes wrong, or the status from <see cref="Open"/> again once nothing does.</summary>
+    private void SetProblem(string? problem)
     {
-        foreach (var hw in hardware)
+        if (problem == _problem)
         {
-            hw.Update();
-            // Super I/O chips (motherboard voltages, temps, fans) live under the motherboard as sub-hardware.
-            UpdateAll(hw.SubHardware);
+            return;
+        }
+
+        _problem = problem;
+        if (problem is null)
+        {
+            SetStatus(_openStatus, _openStatusMessage);
+        }
+        else
+        {
+            SetStatus(SourceStatus.Error, problem);
         }
     }
 
@@ -279,6 +310,7 @@ public sealed class LhmSource : ISensorSource
         var hardware = new List<HardwareInfo>();
         var sensorInfos = new List<SensorInfo>();
         var sensors = new List<ISensor>();
+        var owners = new List<IHardware>();
 
         void Walk(IHardware hw, string? parentId)
         {
@@ -302,6 +334,7 @@ public sealed class LhmSource : ISensorSource
                 var sensorName = DisplayNames.Sanitize(sensor.Name, $"{kind} #{sensor.Index + 1}");
                 sensorInfos.Add(new SensorInfo(LhmMapping.SensorId(sensor), hwId, sensorName, kind, Units.For(kind), Name, nominal));
                 sensors.Add(sensor);
+                owners.Add(hw);
             }
 
             foreach (var sub in hw.SubHardware)
@@ -338,7 +371,9 @@ public sealed class LhmSource : ISensorSource
             _watched.Remove(gone);
         }
 
+        _devices.Keep(current);
         _sensors = [.. sensors];
+        _owners = [.. owners];
         Catalog = new SensorCatalog(++_catalogVersion, hardware, sensorInfos);
     }
 }

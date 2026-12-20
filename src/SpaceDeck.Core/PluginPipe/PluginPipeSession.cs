@@ -104,6 +104,16 @@ public sealed class PluginPipeSession
 
                 return ReadValues(root, Catalog);
 
+            case "health":
+                try
+                {
+                    return ReadHealth(root);
+                }
+                catch (InvalidOperationException)
+                {
+                    return PluginLineResult.Ignored; // text that isn't valid Unicode: no reason to lose the readings
+                }
+
             default:
                 // A newer plugin's message type: skipped, so plugins can add types without breaking older collectors.
                 return PluginLineResult.Ignored;
@@ -299,6 +309,55 @@ public sealed class PluginPipeSession
         }
 
         return new PluginLineResult(new PluginValues(values), null);
+    }
+
+    /// <summary>
+    /// The state of the plugin's devices. Extra information, so nothing in it disconnects: a malformed line is ignored
+    /// and an entry with an invalid id or a state this collector doesn't know is skipped.
+    /// </summary>
+    private static PluginLineResult ReadHealth(JsonElement root)
+    {
+        if (!root.TryGetProperty("devices", out var list) || list.ValueKind != JsonValueKind.Array)
+        {
+            return PluginLineResult.Ignored;
+        }
+
+        var devices = new List<PluginDeviceHealth>();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in list.EnumerateArray())
+        {
+            if (devices.Count >= PluginPipeProtocol.MaxHardware)
+            {
+                break;
+            }
+
+            if (item.ValueKind != JsonValueKind.Object || ReadId(item, "id") is not { } id)
+            {
+                continue;
+            }
+
+            PluginDeviceState? state = ReadString(item, "state") switch
+            {
+                "ok" => PluginDeviceState.Ok,
+                "recovering" => PluginDeviceState.Recovering,
+                "notAnswering" => PluginDeviceState.NotAnswering,
+                "missing" => PluginDeviceState.Missing,
+                _ => null,
+            };
+            if (state is not { } known || !ids.Add(id))
+            {
+                continue;
+            }
+
+            var seconds = item.TryGetProperty("seconds", out var s) && s.ValueKind == JsonValueKind.Number && s.TryGetDouble(out var value)
+                && double.IsFinite(value)
+                    ? (long)Math.Clamp(value, 0, PluginPipeProtocol.MaxHealthSeconds)
+                    : 0;
+            var reason = ReadString(item, "reason") is { } word && PluginPipeProtocol.HealthReasons.Contains(word) ? word : null;
+            devices.Add(new PluginDeviceHealth(id, known, seconds, reason));
+        }
+
+        return new PluginLineResult(new PluginHealth(devices), null);
     }
 
     private static string? ReadString(JsonElement item, string property) =>

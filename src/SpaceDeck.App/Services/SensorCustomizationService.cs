@@ -1,5 +1,6 @@
 using System.IO;
 using SpaceDeck.Core.Customization;
+using SpaceDeck.Core.Storage;
 
 namespace SpaceDeck.App.Services;
 
@@ -9,12 +10,16 @@ namespace SpaceDeck.App.Services;
 /// </summary>
 public sealed class SensorCustomizationService
 {
-    private readonly string _path = Path.Combine(AppSettings.Directory, "sensors.json");
+    private readonly SafeJsonFile _file = new(Path.Combine(AppSettings.Directory, "sensors.json"));
     private readonly SensorCustomizations _data;
 
     public SensorCustomizationService()
     {
-        _data = CustomizationStore.Load(_path);
+        _data = CustomizationStore.Load(_file);
+        if (_file.Problem("your sensor names, hidden sensors and corrections") is { } problem)
+        {
+            StorageNotices.Shared.Report("sensors.json", problem);
+        }
     }
 
     /// <summary>Raised with the sensor id whose customization changed (null = many changed, e.g. a profile import).</summary>
@@ -107,15 +112,6 @@ public sealed class SensorCustomizationService
         return profile.Overrides.Count;
     }
 
-    private void Save()
-    {
-        try
-        {
-            CustomizationStore.Save(_path, _data);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Kept in memory; next save retries.
-        }
-    }
+    // A failed save shows in the notice bar; the changes stay in memory and the next save retries.
+    private void Save() => StorageNotices.Shared.Save(_file, CustomizationStore.Serialize(_data));
 }

@@ -178,7 +178,7 @@ public sealed partial class AutomationService : ObservableObject
         // Live readings: connected, and some arrived lately (a few poll intervals; none come while the collector
         // restarts or the PC sleeps). Without them sensor rules keep their last state (see AutomationInputs).
         var staleAfter = TimeSpan.FromMilliseconds(Math.Max(5_000, 3 * _store.PollIntervalMs));
-        var sensorData = connected && DateTime.UtcNow - _lastValuesUtc < staleAfter;
+        var sensorData = connected && !_store.IsStale && DateTime.UtcNow - _lastValuesUtc < staleAfter;
         var input = new AutomationInputs(
             now,
             _processes,

@@ -90,6 +90,13 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         _dispatcher = Dispatcher.CurrentDispatcher;
         store.ValuesApplied += OnValues;
         store.CatalogApplied += Reload;
+        store.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SensorStore.IsStale) && store.IsStale)
+            {
+                OnValues(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); // blank on the phones too
+            }
+        };
         Themes.SkinManager.SkinChanged += Reload;
         RefreshDevices();
     }
@@ -310,7 +317,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         return next();
     }
 
-    private static bool IsDataPath(PathString path) =>
+    internal static bool IsDataPath(PathString path) =>
         path.Equals("/data.json", StringComparison.OrdinalIgnoreCase) || path.Equals("/metrics", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
@@ -331,8 +338,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
             return Task.CompletedTask;
         }
 
-        var host = ctx.Request.Host.Host;
-        if (!IPAddress.TryParse(host.Trim('[', ']'), out _) && !_hostNames.Contains(host))
+        if (!IsAllowedHost(ctx.Request.Host.Host, _hostNames))
         {
             ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
             return Task.CompletedTask;
@@ -341,12 +347,16 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         return next();
     }
 
+    /// <summary>The Host header's name is an IP address or one of <paramref name="hostNames"/>.</summary>
+    internal static bool IsAllowedHost(string host, IReadOnlySet<string> hostNames) =>
+        IPAddress.TryParse(host.Trim('[', ']'), out _) || hostNames.Contains(host);
+
     /// <summary>
     /// "localhost", this PC's name, and the name with a home-network suffix ("mypc.local", "mypc.lan"). Not
     /// "mypc." + anything: "mypc.attacker.example" would let a web page rebind. The network's own DNS suffixes aren't
     /// added either: they come from DHCP, so a hostile DHCP server could pick one. IP addresses always work.
     /// </summary>
-    private static HashSet<string> HostNames()
+    internal static HashSet<string> HostNames()
     {
         var machine = Environment.MachineName;
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "localhost", machine };
@@ -359,7 +369,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         return names;
     }
 
-    private static bool IsLocalNetwork(IPAddress address)
+    internal static bool IsLocalNetwork(IPAddress address)
     {
         if (address.IsIPv4MappedToIPv6)
         {

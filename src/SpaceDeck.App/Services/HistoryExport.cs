@@ -30,7 +30,8 @@ public static class HistoryExport
 
     /// <summary>
     /// Writes every stored sample of <paramref name="sensors"/> between two times (paging through the collector's
-    /// answers), corrected like the app shows them. Returns the number of rows written.
+    /// answers), corrected like the app shows them. Returns the number of rows written. The file appears only when it is
+    /// complete: a cancelled or failed export leaves an older file of that name as it was.
     /// </summary>
     public static async Task<int> ExportAsync(
         CollectorClient client,
@@ -43,6 +44,37 @@ public static class HistoryExport
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(sensors);
+        var partial = path + ".partial";
+        try
+        {
+            var rows = await WriteAsync(client, sensors, fromUnixMs, toUnixMs, partial, progress, cancellationToken).ConfigureAwait(false);
+            File.Move(partial, path, overwrite: true);
+            return rows;
+        }
+        catch
+        {
+            try
+            {
+                File.Delete(partial);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The export's own problem is the one to report.
+            }
+
+            throw;
+        }
+    }
+
+    private static async Task<int> WriteAsync(
+        CollectorClient client,
+        IReadOnlyList<SensorItem> sensors,
+        long fromUnixMs,
+        long toUnixMs,
+        string path,
+        IProgress<long>? progress,
+        CancellationToken cancellationToken)
+    {
         var ids = sensors.Select(s => s.Id).ToArray();
         var rows = 0;
         await using var writer = new StreamWriter(path, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));

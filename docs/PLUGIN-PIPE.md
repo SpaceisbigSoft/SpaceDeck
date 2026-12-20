@@ -10,8 +10,9 @@ fans and pumps; FanControl, through the plugin, does all fan control.
 - Pipe `\\.\pipe\SpaceDeck.Plugins`, hosted by the collector (the `SpaceDeckCollector` service, LocalSystem). The
   plugin is the client and may run in FanControl.exe (the user's session) or FanControl.Service.exe (LocalSystem).
 - ACL: SYSTEM, Administrators and the collector's own account only (FanControl always runs elevated or as its
-  service), so Windows refuses everyone else before the collector looks at them. Created with `FirstPipeInstance`
-  whenever the collector holds no instance; at most 2 instances (FanControl's app and service can overlap briefly while
+  service), so Windows refuses everyone else before the collector looks at them. Network sign-ins (another PC, or
+  `\\localhost`) are denied whatever the account. Created with `FirstPipeInstance`
+  whenever the collector holds no instance (if another process has the name, the collector tries again every 5 s); at most 2 instances (FanControl's app and service can overlap briefly while
   control moves between them). An instance whose wait for a client fails is kept until the next one listens, and when
   both are connected the collector creates the next listener the moment one closes, so the name is never left free
   for another process to take.
@@ -90,11 +91,37 @@ before `hello`, and `values` before the first `catalog`, disconnect the client.
 - More than 5 lines a second disconnects the client: on average, with bursts of up to 10 lines allowed, because lines
   queue in the pipe while the collector checks a new client (a token bucket: 10 lines, refilled at 5 a second).
 
+### `health` — how the plugin's devices are doing
+
+```json
+{"t":"health","devices":[{"id":"LianLi/1","state":"notAnswering","seconds":420,"reason":"write-timeout"}]}
+```
+
+Optional; a collector that doesn't know it ignores the line (like any unknown type), and a plugin that doesn't send it
+is treated as before. Sent after the catalog, whenever a state changes and every 30 s; each line lists every device the
+plugin owns and replaces the line before. It counts towards the 5 lines a second.
+
+| Field | Meaning |
+|---|---|
+| `id` | The hardware id, as in the catalog. |
+| `state` | `ok`; `recovering` (a short outage, such as a normal wake; not shown to the user); `notAnswering` (Windows lists the device, but it hasn't answered for a while); `missing` (Windows doesn't list it: unplugged). |
+| `seconds` | How long since the device last worked; for `ok`, how long it has been fine (0–2592000; more is cut, missing or not a number is 0). A duration, not a clock time. |
+| `reason` | Optional, for the log. One of `write-timeout`, `read-timeout`, `transfer-failed`, `no-reply`, `open-failed`, `not-found`, `access-denied`, `device-error`. Any other word is ignored (the entry still counts), so no free text reaches the log. |
+
+Nothing in this line disconnects the client: without a `devices` list it is ignored, and an entry with an invalid id, an
+unknown `state` or an id already listed is skipped. At most 32 devices are kept.
+
 ## Collector behaviour
 
 - Source name `lianli` (`SourceStatus` and Diagnostics show it). Before any plugin has connected: `DeviceNotFound`,
   "FanControl's Lian Li plugin isn't connected". The same once the feeding client disconnects; `Ok` while a client
   that has sent a valid catalog is connected (even if its values have gone stale).
+- While a device is `notAnswering`, the status is `Error` with a message for the user ("The cooler stopped answering 7
+  minutes ago. Its temperature and screen are off. Check the pump speed in FanControl."), which the app shows in its
+  notice bar and in Diagnostics; the age goes on between lines. The screen pipe's status (`lianli-screen`) is then `Error`
+  too if that cooler has a screen, and `DeviceNotFound` while it is `missing`. `recovering` shows nothing. Only the
+  feeding connection's `health` counts, and it is forgotten when that connection ends or another takes over. The
+  collector only shows this: it never restarts a device.
 - Values go blank 3 s after the last `values` line, and on disconnect. The catalog is kept for the collector's
   lifetime (sensors that are gone read blank), so dashboards stay laid out across plugin restarts; a new catalog
   adds sensors. An id keeps its first name, kind and hardware until the collector restarts. Over the collector's

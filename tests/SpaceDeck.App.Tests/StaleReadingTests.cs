@@ -1,0 +1,103 @@
+using SpaceDeck.App.Services;
+using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Model;
+
+namespace SpaceDeck.App.Tests;
+
+/// <summary>Readings that stop and come back: blank while gone, history and min/max kept.</summary>
+public class StaleReadingTests
+{
+    private static SensorItem Item(SensorKind kind = SensorKind.Temperature, string unit = "°C") =>
+        new(new SensorInfo("lhm:/cpu/t", "lhm:/cpu", "CPU Package", kind, unit, "lhm", null), "CPU", HardwareKind.Cpu, new DisplayOptions());
+
+    private static List<(long Time, float Value)> Samples(TimeSeries series)
+    {
+        var list = new List<(long, float)>();
+        series.ForEach((t, v) => list.Add((t, v)));
+        return list;
+    }
+
+    [Fact]
+    public void Blank_ClearsTheValueOnly()
+    {
+        var item = Item();
+        item.Update(95, 30, 96, 1000);
+        Assert.Equal(ValueLevel.Critical, item.Level);
+
+        item.Blank();
+        item.Blank();
+
+        Assert.Null(item.Value);
+        Assert.True(item.IsStale);
+        Assert.Equal(ValueLevel.Normal, item.Level);
+        Assert.Equal(30, item.Min);
+        Assert.Equal(96, item.Max);
+        Assert.Equal([(1000L, 95f), (1001L, float.NaN)], Samples(item.History));
+
+        item.Update(50, 30, 96, 9000);
+        Assert.Equal(50, item.Value);
+        Assert.False(item.IsStale);
+        Assert.Equal(3, item.History.Count);
+    }
+
+    [Fact]
+    public void ContinueFrom_KeepsWhatTheSensorShowed()
+    {
+        var old = Item();
+        old.Update(50, 30, 60, 1000);
+        var item = Item();
+
+        item.ContinueFrom(old, keepValue: true);
+
+        Assert.Equal(50, item.Value);
+        Assert.Equal(30, item.Min);
+        Assert.Equal(60, item.Max);
+        Assert.Single(Samples(item.History));
+
+        var later = Item();
+        later.ContinueFrom(old, keepValue: false);
+        Assert.Null(later.Value);
+        Assert.Equal(60, later.Max);
+        Assert.Equal(2, later.History.Count); // the reading and a gap
+    }
+
+    [Fact]
+    public void ContinueFrom_IgnoresAnotherKindOfSensor()
+    {
+        var old = Item();
+        old.Update(50, 30, 60, 1000);
+        var item = Item(SensorKind.Load, "%");
+
+        item.ContinueFrom(old, keepValue: true);
+
+        Assert.Null(item.Value);
+        Assert.Equal(0, item.History.Count);
+    }
+
+    [Fact]
+    public void StoppedFanTurnsCriticalWhenItsMaximumArrives()
+    {
+        var fan = Item(SensorKind.Fan, "RPM");
+        fan.Rule = new AlertRule { SensorId = fan.Id, CriticalBelow = 200 };
+        fan.Update(0, 0, 0, 1000);
+        Assert.Equal(ValueLevel.Normal, fan.Level);
+
+        fan.Update(0, 0, 1200, 2000);
+
+        Assert.Equal(ValueLevel.Critical, fan.Level);
+    }
+
+    [Fact]
+    public void Backfill_KeepsSamplesOlderAndNewerThanTheCollectors()
+    {
+        var series = new TimeSeries(10);
+        series.Add(1000, 1);
+        series.AddGap();
+        series.Add(5000, 5);
+        series.Add(7000, 7);
+
+        series.Backfill([4000, 5000, 6000], [40, 50, 60]);
+
+        Assert.Equal([(1000L, 1f), (1001L, float.NaN), (4000L, 40f), (5000L, 50f), (6000L, 60f), (7000L, 7f)], Samples(series));
+    }
+}

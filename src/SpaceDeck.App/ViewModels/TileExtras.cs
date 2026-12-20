@@ -96,7 +96,8 @@ public sealed partial class ClockTile : ObservableObject, IDisposable
         Uptime = up.TotalDays >= 1
             ? $"{(int)up.TotalDays} d {up.Hours} h {up.Minutes:00} min"
             : $"{up.Hours} h {up.Minutes:00} min";
-        Since = $"since {(now - up).ToString("d", CultureInfo.CurrentCulture)} {Appearance.Time(now - up)}";
+        var started = (DateTime.UtcNow - up).ToLocalTime(); // via UTC: the clocks may have changed since
+        Since = $"since {started.ToString("d", CultureInfo.CurrentCulture)} {Appearance.Time(started)}";
     }
 }
 
@@ -306,7 +307,8 @@ public static partial class CoreMap
             .ToHashSet();
 
         var cells = parsed
-            .Where(x => x.Sensor.Kind == kind)
+            // Hidden sensors are left out here only: the others still tell P-cores from E-cores.
+            .Where(x => x.Sensor.Kind == kind && !x.Sensor.IsHidden)
             // A core-level reading next to per-thread ones would show the core twice.
             .Where(x => x.Match.Groups["thread"].Success || !withThreads.Contains(Key(x.Match)))
             .Select(x => (

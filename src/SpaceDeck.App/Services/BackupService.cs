@@ -6,7 +6,9 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Protocol;
+using SpaceDeck.Core.Storage;
 
 namespace SpaceDeck.App.Services;
 
@@ -55,10 +57,10 @@ public sealed partial class BackupService
     private const long MaxMediaTotalBytes = 256L * 1024 * 1024;
 
     /// <summary>Top-level settings.json keys a restore never takes from the backup (see the remarks).</summary>
-    private static readonly string[] MachineLocalKeys = ["FanControlExePath", "UpdateFeedUrl"];
+    private static readonly string[] MachineLocalKeys = ["FanControlExePath", "UpdateFeedUrl", "FansSeenSpinning"];
 
     /// <summary>Network dashboard settings that grant access: always this PC's own, never the backup's.</summary>
-    private static readonly string[] RemoteAccessKeys = ["Devices", "Pin", "DataWithoutPairing"];
+    private static readonly string[] RemoteAccessKeys = ["Devices", "Pin", "DataWithoutPairing", "AllowControl"];
 
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
@@ -114,6 +116,7 @@ public sealed partial class BackupService
         var temp = path + ".tmp";
         try
         {
+            TryDelete(temp); // from a backup that was cut off: creating the zip would fail on it
             using (var zip = ZipFile.Open(temp, ZipArchiveMode.Create))
             {
                 Write(zip, ManifestEntry, JsonSerializer.Serialize(new
@@ -133,6 +136,10 @@ public sealed partial class BackupService
                     if (name.Equals("settings.json", StringComparison.OrdinalIgnoreCase))
                     {
                         text = WithoutSecrets(text);
+                    }
+                    else if (!IsJson(text))
+                    {
+                        continue; // a damaged dashboard (the notice bar named it): with it, the whole backup would be refused later
                     }
 
                     Write(zip, name, text);
@@ -255,6 +262,7 @@ public sealed partial class BackupService
                     }
                 }
 
+                CheckReadable(entry.FullName, text);
                 if (entry.FullName != ManifestEntry)
                 {
                     files++;
@@ -276,6 +284,45 @@ public sealed partial class BackupService
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
         {
             throw new InvalidDataException($"The backup is damaged: {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>
+    /// Refuses settings or sensor names this version can't load, e.g. with a value only a newer one knows: they would be
+    /// "restored" and then start as defaults.
+    /// </summary>
+    private static void CheckReadable(string entry, string text)
+    {
+        try
+        {
+            if (entry.Equals("settings.json", StringComparison.OrdinalIgnoreCase))
+            {
+                _ = AppSettings.Parse(text);
+            }
+            else if (entry.Equals("sensors.json", StringComparison.OrdinalIgnoreCase))
+            {
+                _ = CustomizationStore.Parse(text);
+            }
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException(
+                $"This version of SpaceDeck can't read the backup's {entry}. If the backup is from a newer SpaceDeck, update first, then restore it.", ex);
+        }
+    }
+
+    private static bool IsJson(string text)
+    {
+        try
+        {
+            using (JsonDocument.Parse(text))
+            {
+                return true;
+            }
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 
@@ -307,10 +354,18 @@ public sealed partial class BackupService
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 File.Move(file, target);
                 moved.Add((file, target));
+
+                // Its last good copy belongs to it, not to the restored setup.
+                if (File.Exists(file + ".bak"))
+                {
+                    File.Move(file + ".bak", target + ".bak");
+                    moved.Add((file + ".bak", target + ".bak"));
+                }
             }
 
             var mediaFolder = Path.Combine(dir, MediaFolder);
             var networkPaths = 0;
+            var hasCollector = false;
             using (var zip = ZipFile.OpenRead(pending))
             {
                 // Pictures first, so the settings and dashboards can be pointed at them.
@@ -340,6 +395,7 @@ public sealed partial class BackupService
                         var collectorFile = Path.Combine(dir, CollectorRestoreFile);
                         written.Add(collectorFile);
                         File.WriteAllText(collectorFile, text);
+                        hasCollector = true;
                         continue;
                     }
 
@@ -350,11 +406,23 @@ public sealed partial class BackupService
 
                     text = WithLocalMediaPaths(text, mediaFolder);
                     text = WithoutNetworkMediaPaths(text, entry.FullName, ref networkPaths);
-                    var target = Path.Combine(dir, entry.FullName.Replace('/', Path.DirectorySeparatorChar));
+                    // Inspect only lets known names through; checked again where it counts, so nothing is ever written elsewhere.
+                    var target = Path.GetFullPath(Path.Combine(dir, entry.FullName.Replace('/', Path.DirectorySeparatorChar)));
+                    if (!target.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidDataException($"The backup contains an unexpected file ({entry.FullName}); it won't be restored.");
+                    }
+
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                     written.Add(target);
-                    File.WriteAllText(target, text);
+                    SafeJsonFile.WriteAtomic(target, text);
                 }
+            }
+
+            if (!hasCollector)
+            {
+                // Collector settings still waiting from an earlier restore aren't part of this one.
+                TryDelete(Path.Combine(dir, CollectorRestoreFile));
             }
 
             File.Delete(pending);

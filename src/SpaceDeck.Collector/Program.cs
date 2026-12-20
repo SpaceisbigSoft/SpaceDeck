@@ -84,6 +84,7 @@ if (dataDirectoryUsable)
 builder.Configuration.AddCommandLine(args, switchMappings);
 
 builder.Services.AddWindowsService(options => options.ServiceName = "SpaceDeckCollector");
+SafeLoggerFactory.Register(builder.Services);
 builder.Services.Configure<CollectorOptions>(builder.Configuration.GetSection(CollectorOptions.SectionName));
 builder.Services.PostConfigure<CollectorOptions>(o =>
 {
@@ -102,6 +103,7 @@ var dataDirectory = isReplay
     : CollectorConfigFile.DataDirectory;
 
 DiskHistory? disk = null;
+string? diskProblem = null;
 if (collectorOptions.DiskHistoryEnabled && !isReplay && dataDirectoryUsable)
 {
     try
@@ -116,6 +118,7 @@ if (collectorOptions.DiskHistoryEnabled && !isReplay && dataDirectoryUsable)
     }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
     {
+        diskProblem = ex.Message;
         Console.Error.WriteLine($"Disk history disabled: {ex.Message}");
     }
 }
@@ -139,7 +142,7 @@ if (collectorOptions.CrashRecorderEnabled && crashReportDirectory is not null)
 }
 
 var persistBlockedReason = dataDirectoryProblem is null ? null : $"Settings can't be saved: {dataDirectoryProblem}";
-builder.Services.AddSingleton(new SensorHub(collectorOptions.HistoryCapacity(), collectorOptions.PollIntervalMs, disk, crashRing));
+builder.Services.AddSingleton(new SensorHub(collectorOptions.HistoryCapacity(), collectorOptions.PollIntervalMs, disk, crashRing) { DiskProblem = diskProblem });
 
 // Readings from SpaceDeck's FanControl plugin (docs/PLUGIN-PIPE.md). One bridge source for the collector's lifetime,
 // shared by the plugin pipe server (which feeds it) and the source factory (which hands the same instance to every
@@ -163,6 +166,18 @@ if (!isReplay)
         sp.GetRequiredService<ILogger<ScreenPipeServer>>()));
 }
 
+FileLoggerProvider? fileLogger = null;
+
+// A failing background service makes the host stop cleanly, which Windows doesn't count as a crash: the service would
+// stay stopped. Ending the process with an error code instead lets Windows restart it. What is queued is written first.
+void ExitAfterCrash()
+{
+    disk?.Dispose();
+    crashRing?.Dispose();
+    fileLogger?.Dispose();
+    Environment.Exit(1);
+}
+
 builder.Services.AddSingleton<ISensorSourceFactory>(sp => new DefaultSensorSourceFactory(sp.GetService<PluginBridgeSource>(), sp.GetRequiredService<ILoggerFactory>()));
 builder.Services.AddHostedService(sp => new PollingService(
     sp.GetRequiredService<SensorHub>(),
@@ -171,7 +186,8 @@ builder.Services.AddHostedService(sp => new PollingService(
     sp.GetRequiredService<ILogger<PollingService>>(),
     configPath: null,
     persistBlockedReason: persistBlockedReason,
-    extraStatuses: sp.GetService<ScreenRelay>() is { } screens ? screens.StatusEntries : null));
+    extraStatuses: sp.GetService<ScreenRelay>() is { } screens ? screens.StatusEntries : null,
+    fatalExit: isReplay ? null : ExitAfterCrash));
 builder.Services.AddHostedService<PipeServer>();
 
 // WHEA logbook and crash reports from the System log; off the poll thread. A replay plays a recording: not this PC.
@@ -182,14 +198,15 @@ if (!isReplay)
         new WindowsStabilityEventLog(),
         crashReportDirectory,
         crashRing?.LastRunFiles ?? [],
-        sp.GetRequiredService<ILogger<StabilityMonitor>>()));
+        sp.GetRequiredService<ILogger<StabilityMonitor>>(),
+        olderRunFiles: crashRing?.OlderRunFiles));
 }
 if (parentProcessId is { } parentPid)
 {
     builder.Services.AddHostedService(sp => new ParentProcessWatcher(parentPid, sp.GetRequiredService<IHostApplicationLifetime>()));
 }
 
-FileLoggerProvider? fileLogger = null;
+string? fileLogProblem = null;
 if (dataDirectoryUsable)
 {
     try
@@ -199,6 +216,7 @@ if (dataDirectoryUsable)
     }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
     {
+        fileLogProblem = ex.Message;
         Console.Error.WriteLine($"File logging disabled: {ex.Message}");
     }
 }
@@ -223,6 +241,12 @@ foreach (var path in removedEntries)
 if (configProblem is not null)
 {
     CollectorConfigFile.LogIgnored(startupLogger, CollectorConfigFile.DefaultPath, configProblem);
+}
+
+if (fileLogProblem is not null)
+{
+    // Goes to Windows' event log, the only other place a service can write to.
+    FileLoggerProvider.LogDisabled(startupLogger, fileLogProblem);
 }
 
 if (crashRingProblem is not null)

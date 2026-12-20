@@ -6,7 +6,9 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Calculated;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -90,6 +92,24 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
         (Chosen.Select(c => c.Kind).Distinct().Count() > 1 ? "The inputs measure different things; the result uses the first input's unit. " : "")
         + (MissingInputs > 0 ? $"{MissingInputs} input(s) aren't available right now and are kept." : "");
 
+    /// <summary>
+    /// The inputs to save: the chosen ones, with inputs that aren't present right now (device unplugged, collector not
+    /// connected) in their old place. "A − B − C" stays that while A is missing.
+    /// </summary>
+    private List<string> Inputs() => KeptOrder.MergeKeptFirst(_sensor.Inputs, [.. Chosen.Select(c => c.Id)], _store.SensorsById.ContainsKey);
+
+    /// <summary>The result's kind and unit, from the first input; while that one is missing, as they were saved.</summary>
+    private (SensorKind Kind, string Unit) ResultOf(string firstInput)
+    {
+        var present = _store.SensorsById.GetValueOrDefault(firstInput);
+        var kind = present?.Kind
+            ?? (_sensor is { Operation: CalcOperation.Difference, Kind: SensorKind.TemperatureDifference } ? SensorKind.Temperature : _sensor.Kind);
+
+        // Temperature minus temperature is a gap, not a temperature (10 °C apart = 18 °F apart, not 50 °F).
+        var isGap = SelectedOperation.Operation == CalcOperation.Difference && kind == SensorKind.Temperature;
+        return (isGap ? SensorKind.TemperatureDifference : kind, present?.Unit ?? _sensor.Unit);
+    }
+
     private int MissingInputs => _sensor.Inputs.Count(id => !_store.SensorsById.ContainsKey(id));
 
     public CalculatedSensor? Result { get; private set; }
@@ -138,13 +158,14 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
     [RelayCommand]
     private void Save()
     {
-        if (Chosen.Count == 0)
+        var inputs = Inputs();
+        if (inputs.Count == 0)
         {
             Error = "Pick at least one input sensor.";
             return;
         }
 
-        if (SelectedOperation.Operation == CalcOperation.Difference && Chosen.Count < 2)
+        if (SelectedOperation.Operation == CalcOperation.Difference && inputs.Count < 2)
         {
             Error = "A difference needs two or more inputs.";
             return;
@@ -156,19 +177,13 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
             return;
         }
 
-        var first = Chosen[0];
-        _sensor.Name = string.IsNullOrWhiteSpace(Name) ? DefaultName() : Name.Trim();
+        // A default name lists the inputs, so with one missing the old name is the better one.
+        _sensor.Name = !string.IsNullOrWhiteSpace(Name) ? Name.Trim() : MissingInputs > 0 ? _sensor.Name : DefaultName();
+        (_sensor.Kind, _sensor.Unit) = ResultOf(inputs[0]); // reads the old operation and kind: before those change
         _sensor.Operation = SelectedOperation.Operation;
-        // Keep inputs that aren't present right now (device unplugged, collector not connected).
-        var missing = _sensor.Inputs.Where(id => !_store.SensorsById.ContainsKey(id)).ToList();
-        _sensor.Inputs = [.. Chosen.Select(c => c.Id), .. missing];
+        _sensor.Inputs = inputs;
         _sensor.Factor = factor;
         _sensor.Offset = offset;
-
-        // Temperature minus temperature is a gap, not a temperature (10 °C apart = 18 °F apart, not 50 °F).
-        var isGap = SelectedOperation.Operation == CalcOperation.Difference && first.Kind == Core.Model.SensorKind.Temperature;
-        _sensor.Kind = isGap ? Core.Model.SensorKind.TemperatureDifference : first.Kind;
-        _sensor.Unit = first.Unit;
         Result = _sensor;
         RequestClose?.Invoke();
     }
@@ -196,7 +211,8 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
 
     private void UpdatePreview()
     {
-        if (Chosen.Count == 0)
+        var inputs = Inputs();
+        if (inputs.Count == 0)
         {
             Preview = "Pick input sensors on the right.";
             return;
@@ -208,11 +224,8 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
         }
 
         TryParse(OffsetText, out var offset);
-        var value = CalculatedSensor.Evaluate(SelectedOperation.Operation, [.. Chosen.Select(c => (double?)c.Value)], factor, offset);
-        var kind = SelectedOperation.Operation == CalcOperation.Difference && Chosen[0].Kind == Core.Model.SensorKind.Temperature
-            ? Core.Model.SensorKind.TemperatureDifference
-            : Chosen[0].Kind;
-        Preview = $"Now: {UnitFormatter.Format(kind, value is { } v ? (float)v : null, _store.TemperatureUnit)}";
+        var value = CalculatedSensor.Evaluate(SelectedOperation.Operation, [.. inputs.Select(id => (double?)_store.SensorsById.GetValueOrDefault(id)?.Value)], factor, offset);
+        Preview = $"Now: {UnitFormatter.Format(ResultOf(inputs[0]).Kind, value is { } v ? (float)v : null, _store.TemperatureUnit)}";
     }
 
     private string DefaultName() => SelectedOperation.Operation switch

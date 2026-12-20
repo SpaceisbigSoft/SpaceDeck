@@ -29,6 +29,9 @@ public sealed partial class UpdateService : ObservableObject
     public const string DefaultFeedUrl = "https://api.github.com/repos/SpaceisbigSoft/SpaceDeck/releases/latest";
 
     private static readonly TimeSpan CheckEvery = TimeSpan.FromHours(20);
+
+    /// <summary>A download that sends nothing for this long has stalled (Wi-Fi gone, laptop slept).</summary>
+    private static readonly TimeSpan DownloadSilence = TimeSpan.FromSeconds(60);
     private const int MaxResponseBytes = 1024 * 1024;
 
     private readonly AppSettings _settings;
@@ -302,7 +305,7 @@ public sealed partial class UpdateService : ObservableObject
             AppLifetime.IsExiting = true;
             System.Windows.Application.Current?.Shutdown();
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or UnauthorizedAccessException
                                        or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             ReleaseHeldInstaller();
@@ -311,9 +314,12 @@ public sealed partial class UpdateService : ObservableObject
                 TryDelete(path + ".partial");
             }
 
-            InstallStatus = ex is System.ComponentModel.Win32Exception
-                ? "Couldn't open the installer. It's in " + DownloadFolder + " if you want to run it yourself."
-                : "The download failed (" + ex.Message + "). Check your connection and try again.";
+            InstallStatus = ex switch
+            {
+                System.ComponentModel.Win32Exception => "Couldn't open the installer. It's in " + DownloadFolder + " if you want to run it yourself.",
+                OperationCanceledException => "The download stopped. Try again.",
+                _ => "The download failed (" + ex.Message + "). Check your connection and try again.",
+            };
         }
         finally
         {
@@ -334,8 +340,11 @@ public sealed partial class UpdateService : ObservableObject
     /// <summary>Streams the installer to <paramref name="path"/> (via a .partial file) and returns its lower-case SHA-256.</summary>
     private async Task<string> DownloadInstallerAsync(ReleaseAsset installer, string path)
     {
+        // The client's own timeout ends with the headers, so the body needs one. It limits the silence, not the whole
+        // download: a slow line still gets there.
         using var http = CreateClient(TimeSpan.FromMinutes(30), null);
-        using var response = await http.GetAsync(installer.Url, HttpCompletionOption.ResponseHeadersRead);
+        using var stalled = new CancellationTokenSource(DownloadSilence);
+        using var response = await http.GetAsync(installer.Url, HttpCompletionOption.ResponseHeadersRead, stalled.Token);
         EnsureAllowedResponse(response);
 
         var length = response.Content.Headers.ContentLength;
@@ -347,15 +356,16 @@ public sealed partial class UpdateService : ObservableObject
         var total = length ?? installer.Size;
         var partial = path + ".partial";
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        await using (var source = await response.Content.ReadAsStreamAsync())
+        await using (var source = await response.Content.ReadAsStreamAsync(stalled.Token))
         await using (var target = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true))
         {
             var buffer = new byte[1 << 16];
             long received = 0;
             var lastPercent = -1;
             int read;
-            while ((read = await source.ReadAsync(buffer)) > 0)
+            while ((read = await source.ReadAsync(buffer, stalled.Token)) > 0)
             {
+                stalled.CancelAfter(DownloadSilence);
                 received += read;
                 if (received > UpdateDownloadPolicy.MaxInstallerBytes || (installer.Size > 0 && received > installer.Size))
                 {
@@ -384,7 +394,7 @@ public sealed partial class UpdateService : ObservableObject
     }
 
     /// <summary>The request must succeed and end on one of GitHub's release hosts (after any redirects).</summary>
-    private static void EnsureAllowedResponse(HttpResponseMessage response)
+    internal static void EnsureAllowedResponse(HttpResponseMessage response)
     {
         response.EnsureSuccessStatusCode();
         if (response.RequestMessage?.RequestUri is not { } final || !UpdateDownloadPolicy.IsAllowedAddress(final))

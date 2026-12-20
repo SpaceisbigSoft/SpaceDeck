@@ -1,3 +1,7 @@
+using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Protocol;
+using SpaceDeck.Core.Screens;
+
 namespace SpaceDeck.Core.Alerts;
 
 /// <summary>How a notice in the app-wide notice bar is marked (glyph and colour).</summary>
@@ -12,10 +16,35 @@ public enum NoticeSeverity
 /// <param name="ActionText">The bar's button ("View", "Resume"), or null for none.</param>
 public sealed record AppNotice(NoticeSeverity Severity, string Text, string? ActionText);
 
+/// <summary>What the notice bar shows (<see cref="AppNotices.Pick"/>).</summary>
+public enum NoticeKind
+{
+    None,
+    System,
+    Storage,
+    Alerts,
+    PausedAutomation,
+}
+
+/// <summary>How much a collector or sensor-source problem matters next to the other notices.</summary>
+public enum SystemNoticeRank
+{
+    /// <summary>The collector is stopped, missing or not connected: what is on screen, alerts included, is old.</summary>
+    NoReadings,
+
+    /// <summary>A replay plays: its alerts aren't about this PC, so the bar keeps saying so.</summary>
+    Replay,
+
+    /// <summary>Some sensors can't be read.</summary>
+    Error,
+
+    /// <summary>Only information about a working collector.</summary>
+    Info,
+}
+
 /// <summary>
-/// The app state notices the notice bar shows when the collector is fine: active alerts, then paused automation.
-/// Only state, never confirmations of something the user just did. Collector and sensor-source problems come first and
-/// are decided by the app (they need service queries).
+/// The notices of the notice bar and their order. Only state, never confirmations of something the user just did.
+/// Collector problems are worded by the app (they need service queries).
 /// </summary>
 public static class AppNotices
 {
@@ -52,10 +81,49 @@ public static class AppNotices
             ? new(NoticeSeverity.Info, until is null ? "Automation rules are paused until you resume them." : $"Automation rules are paused until {until}.", "Resume")
             : null;
 
-    /// <summary>The first notice that is set, in priority order (most important first); null when none.</summary>
-    public static AppNotice? First(params AppNotice?[] notices)
+    /// <summary>A problem with the user's own files (settings not read or not saved), until the user closes it; null when none.</summary>
+    public static AppNotice? ForStorage(string? problem) => problem is null ? null : new(NoticeSeverity.Warning, problem, "OK");
+
+    /// <summary>The status entry (and catalog source) of FanControl's Lian Li plugin.</summary>
+    private const string PluginSource = "lianli";
+
+    /// <summary>
+    /// The sensor source whose problem the notice bar shows: the most severe one, or null. The cooler screen pipe isn't
+    /// a sensor source (its state is in Diagnostics), and a Lian Li plugin that never connected isn't a problem: most
+    /// PCs have no such hardware.
+    /// </summary>
+    /// <param name="hardware">The catalog's hardware; it keeps the plugin's once it has connected.</param>
+    public static SourceStatusEntry? SourceProblem(IEnumerable<SourceStatusEntry> sources, IEnumerable<HardwareInfo> hardware)
     {
-        ArgumentNullException.ThrowIfNull(notices);
-        return notices.FirstOrDefault(n => n is not null);
+        ArgumentNullException.ThrowIfNull(sources);
+        ArgumentNullException.ThrowIfNull(hardware);
+        return sources
+            .Where(s => s.Status != SourceStatus.Ok && s.Source != ScreenPipeProtocol.StatusSource
+                && !(s.Source == PluginSource && s.Status == SourceStatus.DeviceNotFound && !hardware.Any(h => h.Source == PluginSource)))
+            .OrderBy(s => s.Status switch
+            {
+                SourceStatus.Error => 0,
+                SourceStatus.DriverMissing => 1,
+                SourceStatus.NotElevated => 2,
+                _ => 3,
+            })
+            .FirstOrDefault();
     }
+
+    /// <summary>
+    /// What the notice bar shows, most important first: no readings at all (anything else on screen is old then),
+    /// critical alerts, the user's files, sensor-source errors, warnings, information, paused rules. An alert's level has
+    /// its own debounce and hysteresis (<see cref="AlertTracker"/>), so the bar doesn't flip with a reading at its limit.
+    /// </summary>
+    /// <param name="system">The collector or sensor-source problem there is, or null.</param>
+    /// <param name="alerts">The highest active alert level.</param>
+    public static NoticeKind Pick(SystemNoticeRank? system, bool storage, AlertLevel alerts, bool paused) =>
+        system == SystemNoticeRank.NoReadings ? NoticeKind.System
+        : alerts == AlertLevel.Critical && system != SystemNoticeRank.Replay ? NoticeKind.Alerts
+        : storage ? NoticeKind.Storage
+        : system is SystemNoticeRank.Replay or SystemNoticeRank.Error ? NoticeKind.System
+        : alerts != AlertLevel.Normal ? NoticeKind.Alerts
+        : system is not null ? NoticeKind.System
+        : paused ? NoticeKind.PausedAutomation
+        : NoticeKind.None;
 }

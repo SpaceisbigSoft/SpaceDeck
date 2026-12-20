@@ -7,6 +7,7 @@ using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Screens;
+using SpaceDeck.Core.Storage;
 using SpaceDeck.Integrations.FanControl;
 
 namespace SpaceDeck.App.ViewModels;
@@ -26,8 +27,8 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly AutomationService _automation;
     private Action? _bannerAction;
 
-    /// <summary>A collector or sensor-source problem is in the notice bar; it outranks alert and automation notices.</summary>
-    private bool _systemBanner;
+    /// <summary>The collector or sensor-source problem there is, or null; its rank decides what it goes before.</summary>
+    private (string Text, string? ActionText, Action? Action, NoticeSeverity Severity, SystemNoticeRank Rank)? _systemNotice;
     private bool _suppressProfileSwitch;
 
     /// <summary>False while the main window is hidden (see <see cref="SetWindowShown"/>).</summary>
@@ -126,7 +127,11 @@ public sealed partial class MainViewModel : ObservableObject
         history.IsPageVisible = SelectedNav?.Page == history;
 
         store.PropertyChanged += OnStorePropertyChanged;
-        store.CatalogApplied += UpdateConnectionText;
+        store.CatalogApplied += () =>
+        {
+            UpdateConnectionText();
+            UpdateBanner(); // whether the Lian Li plugin matters depends on the hardware
+        };
         fans.ProfileSwitched += OnProfileSwitched;
         tray.NotificationClicked += () => SelectedNav = NavItems.First(n => n.Key == "alerts");
         _alerts.Active.CollectionChanged += (_, _) => UpdateNotices();
@@ -139,6 +144,8 @@ public sealed partial class MainViewModel : ObservableObject
             OnPropertyChanged(nameof(AlertsBadgeLevel));
         };
         RefreshFanProfiles();
+        var dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        StorageNotices.Shared.Changed += () => dispatcher.BeginInvoke(UpdateBanner); // a save can fail anywhere
         UpdateBanner();
     }
 
@@ -249,6 +256,25 @@ public sealed partial class MainViewModel : ObservableObject
             SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig => $"FanControl: {_fans.LastProfile ?? value}",
             _ => result.Message,
         };
+
+        if (result.Outcome is not (SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig))
+        {
+            // Back to the profile in use, once the picker has finished its own update; the reason stays in the status.
+            _ = System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(ShowCurrentProfile);
+        }
+    }
+
+    private void ShowCurrentProfile()
+    {
+        _suppressProfileSwitch = true;
+        try
+        {
+            SelectedFanProfile = FanProfiles.FirstOrDefault(p => p.Equals(_fans.LastProfile, StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            _suppressProfileSwitch = false;
+        }
     }
 
     /// <summary>Re-reads FanControl's configs (called when the picker opens) without switching anything.</summary>
@@ -290,12 +316,17 @@ public sealed partial class MainViewModel : ObservableObject
             UpdateBanner();
             UpdateConnectionText();
         }
+        else if (e.PropertyName == nameof(SensorStore.IsStale))
+        {
+            UpdateConnectionText();
+        }
     }
 
     private void UpdateConnectionText()
     {
         ConnectionText = _store.ConnectionState switch
         {
+            ConnectionState.Connected when _store.IsStale => "No data",
             ConnectionState.Connected when AppMode.IsReplay => $"Replay · {_store.Sensors.Count} sensors",
             ConnectionState.Connected => $"Live · {_store.Sensors.Count} sensors",
             ConnectionState.Connecting => "Connecting…",
@@ -325,7 +356,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
             else
             {
-                SetBanner($"Replay of {AppMode.ReplayName}: recorded values, not this PC. Dashboards and settings here are separate from your real ones.", null, null, isError: false);
+                SetBanner($"Replay of {AppMode.ReplayName}: recorded values, not this PC. Dashboards and settings here are separate from your real ones.", null, null, isError: false, SystemNoticeRank.Replay);
             }
 
             return;
@@ -362,15 +393,15 @@ public sealed partial class MainViewModel : ObservableObject
                     : $"The collector service is newer than this app (protocol {collectorProtocol}, app {ProtocolInfo.Version}). Update SpaceDeck so everything works.",
                 "Details",
                 () => SelectedNav = NavItems.First(n => n.Key == "diagnostics"),
-                isError: false);
+                isError: false,
+                SystemNoticeRank.Info);
             return;
         }
 
-        // The cooler screen pipe isn't a sensor source: its state is in Diagnostics, not a banner.
-        var problem = _store.SourceStatuses.FirstOrDefault(s => s.Status != SourceStatus.Ok && s.Source != ScreenPipeProtocol.StatusSource);
+        var problem = AppNotices.SourceProblem(_store.SourceStatuses, _store.Hardware);
         if (problem is null)
         {
-            _systemBanner = false;
+            _systemNotice = null;
             UpdateNotices();
             return;
         }
@@ -378,18 +409,19 @@ public sealed partial class MainViewModel : ObservableObject
         switch (problem.Status)
         {
             case SourceStatus.DriverMissing:
-                SetBanner(problem.Message ?? "The PawnIO driver isn't installed, so motherboard and CPU sensors are missing.", "Get PawnIO", () => CollectorServiceStatus.OpenUrl(PawnIoUrl), isError: true);
+                SetBanner(problem.Message ?? "The PawnIO driver isn't installed, so motherboard and CPU sensors are missing.", "Get PawnIO", () => CollectorServiceStatus.OpenUrl(PawnIoUrl), isError: true, SystemNoticeRank.Error);
                 break;
             default:
-                SetBanner(problem.Message ?? $"Sensor source '{problem.Source}': {problem.Status}.", null, null, isError: problem.Status == SourceStatus.Error);
+                SetBanner(problem.Message ?? $"Sensor source '{problem.Source}': {problem.Status}.", null, null, isError: problem.Status == SourceStatus.Error,
+                    problem.Status == SourceStatus.Error ? SystemNoticeRank.Error : SystemNoticeRank.Info);
                 break;
         }
     }
 
-    private void SetBanner(string text, string? actionText, Action? action, bool isError)
+    private void SetBanner(string text, string? actionText, Action? action, bool isError, SystemNoticeRank rank = SystemNoticeRank.NoReadings)
     {
-        _systemBanner = true;
-        ShowNotice(text, actionText, action, isError ? NoticeSeverity.Critical : NoticeSeverity.Info);
+        _systemNotice = (text, actionText, action, isError ? NoticeSeverity.Critical : NoticeSeverity.Info, rank);
+        UpdateNotices();
     }
 
     private void ShowNotice(string text, string? actionText, Action? action, NoticeSeverity severity)
@@ -402,8 +434,8 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>
-    /// The Alerts badge, and the notice bar when no collector or sensor problem holds it: active alerts first, then
-    /// paused automation rules (AppNotices).
+    /// The Alerts badge, and the notice bar: the most important of the collector or sensor problem, active alerts, the
+    /// user's files and paused automation rules (<see cref="AppNotices.Pick"/>).
     /// </summary>
     private void UpdateNotices()
     {
@@ -412,35 +444,45 @@ public sealed partial class MainViewModel : ObservableObject
         AlertsBadge = active.Count == 0 ? null : active.Count.ToString(System.Globalization.CultureInfo.CurrentCulture);
         AlertsBadgeLevel = level;
 
-        if (_systemBanner)
-        {
-            return;
-        }
-
         var settings = _automation.Settings;
         var rulesInUse = settings.Enabled && settings.Rules.Any(r => r.Enabled);
         var until = _automation.HoldUntil is { } hold && hold != DateTimeOffset.MaxValue ? Appearance.Time(hold.LocalDateTime) : null;
-        var notice = AppNotices.First(
-            AppNotices.ForAlerts(active),
-            AppNotices.ForPausedAutomation(_automation.IsHolding, rulesInUse, until));
-        if (notice is null)
+        var storage = AppNotices.ForStorage(StorageNotices.Shared.Current);
+        var paused = AppNotices.ForPausedAutomation(_automation.IsHolding, rulesInUse, until);
+
+        switch (AppNotices.Pick(_systemNotice?.Rank, storage is not null, level, paused is not null))
         {
-            ShowBanner = false;
-            return;
+            case NoticeKind.System when _systemNotice is { } system:
+                ShowNotice(system.Text, system.ActionText, system.Action, system.Severity);
+                break;
+            case NoticeKind.Storage:
+                Show(storage, StorageNotices.Shared.Dismiss); // "OK" shows whatever else there is
+                break;
+            case NoticeKind.Alerts:
+                Show(AppNotices.ForAlerts(active), () => SelectedNav = NavItems.First(n => n.Key == "alerts"));
+                break;
+            case NoticeKind.PausedAutomation:
+                Show(paused, _automation.Resume);
+                break;
+            default:
+                ShowBanner = false;
+                break;
         }
 
-        // Alert notices are Warning/Critical ("View" opens Alerts); the paused-rules notice is Info ("Resume").
-        Action action = notice.Severity == NoticeSeverity.Info
-            ? new Action(_automation.Resume)
-            : new Action(() => SelectedNav = NavItems.First(n => n.Key == "alerts"));
-        ShowNotice(notice.Text, notice.ActionText, action, notice.Severity);
+        void Show(AppNotice? notice, Action action)
+        {
+            if (notice is not null)
+            {
+                ShowNotice(notice.Text, notice.ActionText, action, notice.Severity);
+            }
+        }
     }
 
     private void StartService()
     {
         if (!CollectorServiceStatus.TryStart(out var error))
         {
-            BannerText = $"Couldn't start the collector: {error}";
+            SetBanner($"Couldn't start the collector: {error}", "Start service", StartService, isError: true);
         }
     }
 }

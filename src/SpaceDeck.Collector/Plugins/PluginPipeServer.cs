@@ -100,8 +100,19 @@ public sealed partial class PluginPipeServer : BackgroundService
             }
             catch (UnauthorizedAccessException ex) when (!started)
             {
-                LogPipeTaken(_logger, ex, _pipeName);
-                break;
+                // Another collector, or a program squatting on the name. It may leave: keep trying, still with
+                // FirstPipeInstance, or the plugin could never connect until the service restarts.
+                if (FirstTime("taken", _pipeName))
+                {
+                    LogPipeTaken(_logger, ex, _pipeName);
+                }
+
+                if (!await DelayAsync(PipeServer.TakenRetryDelay, stoppingToken).ConfigureAwait(false))
+                {
+                    break;
+                }
+
+                continue;
             }
             catch (Exception ex)
             {
@@ -349,6 +360,14 @@ public sealed partial class PluginPipeServer : BackgroundService
                 case PluginValues values:
                     _bridge.ApplyValues(connection.Id, values.Values);
                     break;
+
+                case PluginHealth health:
+                    foreach (var device in _bridge.ApplyHealth(connection.Id, health))
+                    {
+                        LogHealth(_logger, connection.Id, device.Id, device.State, device.Seconds, device.Reason ?? "no reason given");
+                    }
+
+                    break;
             }
         }
     }
@@ -404,7 +423,7 @@ public sealed partial class PluginPipeServer : BackgroundService
     [LoggerMessage(Level = LogLevel.Information, Message = "Listening for FanControl plugins on named pipe '{PipeName}'.")]
     private static partial void LogListening(ILogger logger, string pipeName);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Named pipe '{PipeName}' is already owned by another process; FanControl plugin readings are off. Is another collector running?")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Named pipe '{PipeName}' is already owned by another process; FanControl plugin readings are off until it is free (tried every 5 s). Is another collector running?")]
     private static partial void LogPipeTaken(ILogger logger, Exception ex, string pipeName);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to create or connect a plugin pipe instance (further identical errors are not logged).")]
@@ -418,6 +437,9 @@ public sealed partial class PluginPipeServer : BackgroundService
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin client {Id} sent a catalog: {HardwareCount} hardware, {SensorCount} sensors.")]
     private static partial void LogCatalog(ILogger logger, long id, int hardwareCount, int sensorCount);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin client {Id}: device {Device} is now {State} (for {Seconds} s, {Reason}).")]
+    private static partial void LogHealth(ILogger logger, long id, string device, PluginDeviceState state, long seconds, string reason);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Plugin client {OldId} is replaced by client {NewId}.")]
     private static partial void LogReplaced(ILogger logger, long oldId, long newId);

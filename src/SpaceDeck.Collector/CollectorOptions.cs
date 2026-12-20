@@ -47,6 +47,12 @@ public sealed class CollectorOptions
     public bool ControllersEnabled { get; set; }
 
     /// <summary>
+    /// Read the memory modules' temperatures. Off leaves them blank: a way round (and a test) when polls get stuck on the
+    /// memory bus, which other programs use too. Set in collector.json only.
+    /// </summary>
+    public bool MemoryTemperaturesEnabled { get; set; } = true;
+
+    /// <summary>
     /// Where GPUs are read (<c>docs/GPU-READER.md</c>). Default <see cref="GpuReaderMode.SeparateProcess"/>: a crash in a
     /// vendor library (NVIDIA's NVML) then ends the GPU reader, which the collector restarts, instead of the collector.
     /// Set in collector.json only (<c>"GpuReader": "InCollector"</c> or <c>"Off"</c>); the app doesn't change it.

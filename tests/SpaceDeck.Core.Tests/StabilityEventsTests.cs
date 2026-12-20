@@ -323,6 +323,7 @@ public class StabilityEventsTests
     [InlineData(0xD1u, "DRIVER_IRQL_NOT_LESS_OR_EQUAL")]
     [InlineData(0xEFu, "CRITICAL_PROCESS_DIED")]
     [InlineData(0x101u, "CLOCK_WATCHDOG_TIMEOUT")]
+    [InlineData(0xB8u, "ATTEMPTED_SWITCH_FROM_DPC")]
     [InlineData(0x1000007Eu, "SYSTEM_THREAD_EXCEPTION_NOT_HANDLED_M")]
     public void BugChecks_NameTheCommonCodes(uint code, string name)
     {
@@ -335,10 +336,15 @@ public class StabilityEventsTests
     public void BugChecks_UnknownCode_IsJustTheCode()
     {
         Assert.Null(BugChecks.Name(0x12345));
+        Assert.Null(BugChecks.Name(0x1E0));
         Assert.Null(BugChecks.Meaning(0x12345));
         Assert.Equal("0x00012345", BugChecks.Title(0x12345));
         Assert.Equal(new[] { "", "", "", "" }, BugChecks.ParameterNotes(0x12345, [1, 2, 3, 4]));
     }
+
+    [Fact]
+    public void BugChecks_AHardwareErrorMayBeAFaultyPart() =>
+        Assert.Contains("may be faulty", BugChecks.Meaning(0x124), StringComparison.Ordinal);
 
     [Fact]
     public void BugChecks_DecodeParameters()

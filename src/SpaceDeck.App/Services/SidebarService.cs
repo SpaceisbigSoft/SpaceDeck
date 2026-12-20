@@ -9,14 +9,16 @@ public sealed class SidebarService
 {
     private readonly AppSettings _settings;
     private readonly DashboardViewModel _dashboards;
+    private readonly SensorStore _store;
     private SidebarWindow? _window;
 
-    public SidebarService(AppSettings settings, DashboardViewModel dashboards)
+    public SidebarService(AppSettings settings, DashboardViewModel dashboards, SensorStore store)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(dashboards);
         _settings = settings;
         _dashboards = dashboards;
+        _store = store;
 
         // A deleted dashboard, or the first one arriving on a fresh install.
         dashboards.Dashboards.CollectionChanged += (_, e) =>
@@ -47,7 +49,7 @@ public sealed class SidebarService
 
         if (_window is null)
         {
-            var window = new SidebarWindow(Settings, SaveAndNotify, () => _dashboards.Dashboards, () => SetEnabled(false));
+            var window = new SidebarWindow(Settings, SaveAndNotify, () => _dashboards.Dashboards, () => SetEnabled(false), _store);
             window.Closed += (_, _) =>
             {
                 if (!ReferenceEquals(_window, window))

@@ -40,13 +40,22 @@ internal sealed partial class StabilityMonitor : BackgroundService
 
     private static readonly TimeSpan RescanInterval = TimeSpan.FromMinutes(1);
 
+    /// <summary>
+    /// When the log is read again after the collector's start, whatever the first read found: right after a boot the
+    /// Event Log service may not answer yet, or the crash may not be in the log yet.
+    /// </summary>
+    internal static readonly IReadOnlyList<TimeSpan> ScansAfterStart =
+        [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15)];
+
     /// <summary>A Kernel-Power 41 logged this close after the boot belongs to this start.</summary>
     private static readonly TimeSpan BootSlack = TimeSpan.FromMinutes(10);
 
     private readonly SensorHub _hub;
     private readonly IStabilityEventLog _log;
     private readonly string? _reportDirectory;
-    private readonly IReadOnlyList<string> _lastRunFiles;
+
+    /// <summary>The recorder's files per earlier run, newest run first.</summary>
+    private readonly IReadOnlyList<IReadOnlyList<string>> _earlierRunFiles;
     private readonly ILogger _logger;
     private readonly TimeProvider _time;
     private readonly long _bootUnixMs;
@@ -57,11 +66,14 @@ internal sealed partial class StabilityMonitor : BackgroundService
     private readonly WheaLogbook _whea;
     private readonly Dictionary<string, CrashReport> _reports = new(StringComparer.Ordinal);
     private readonly HashSet<string> _loggedProblems = new(StringComparer.Ordinal);
-    private IReadOnlyList<CrashRingData>? _lastRun;
+    private List<IReadOnlyList<CrashRingData>>? _earlierRuns;
     private long? _lastUnexpectedUnixMs;
     private long _logbookFromUnixMs;
     private long? _wheaTruncatedFromUnixMs;
-    private string? _problem;
+
+    /// <summary>What can't be read from the System log, per kind of read; a later read that works takes its entry out.</summary>
+    private readonly Dictionary<string, string> _problems = new(StringComparer.Ordinal);
+    private bool _watching;
     private bool _scanning = true;
     private bool _dirty = true;
     private bool _awaitingDump;
@@ -72,8 +84,10 @@ internal sealed partial class StabilityMonitor : BackgroundService
     /// write to).</param>
     /// <param name="lastRunFiles">The crash recorder's files from before this start (<see cref="CrashRingRecorder.LastRunFiles"/>).</param>
     /// <param name="bootUnixMs">When Windows started (tests); from the tick count otherwise.</param>
+    /// <param name="olderRunFiles">The files of the runs before that (<see cref="CrashRingRecorder.OlderRunFiles"/>).</param>
     public StabilityMonitor(SensorHub hub, IStabilityEventLog log, string? reportDirectory, IReadOnlyList<string> lastRunFiles,
-        ILogger<StabilityMonitor> logger, TimeProvider? time = null, long? bootUnixMs = null)
+        ILogger<StabilityMonitor> logger, TimeProvider? time = null, long? bootUnixMs = null,
+        IReadOnlyList<IReadOnlyList<string>>? olderRunFiles = null)
     {
         ArgumentNullException.ThrowIfNull(hub);
         ArgumentNullException.ThrowIfNull(log);
@@ -82,7 +96,7 @@ internal sealed partial class StabilityMonitor : BackgroundService
         _hub = hub;
         _log = log;
         _reportDirectory = reportDirectory;
-        _lastRunFiles = lastRunFiles;
+        _earlierRunFiles = [lastRunFiles, .. olderRunFiles ?? []];
         _logger = logger;
         _time = time ?? TimeProvider.System;
         _startedUnixMs = Now();
@@ -98,11 +112,17 @@ internal sealed partial class StabilityMonitor : BackgroundService
             await Task.Run(Initialize, stoppingToken).ConfigureAwait(false);
             using var timer = new PeriodicTimer(PublishInterval, _time);
             var nextRescan = Now() + (long)RescanInterval.TotalMilliseconds;
+            var scansDone = 0;
             do
             {
                 try
                 {
-                    if (_awaitingDump && Now() >= nextRescan)
+                    if (scansDone < ScansAfterStart.Count && Now() - _startedUnixMs >= (long)ScansAfterStart[scansDone].TotalMilliseconds)
+                    {
+                        scansDone++;
+                        Rescan();
+                    }
+                    else if (_awaitingDump && Now() >= nextRescan)
                     {
                         nextRescan = Now() + (long)RescanInterval.TotalMilliseconds;
                         ScanCrashes();
@@ -142,15 +162,7 @@ internal sealed partial class StabilityMonitor : BackgroundService
         PublishIfChanged(); // the saved reports, and "reading the log" for the app, while the log is read
 
         // Watch first, then read the past: an event logged in between shows up in both and is counted once.
-        try
-        {
-            _log.Watch(StabilityEvents.LiveQuery(StabilityEvents.WheaProvider), OnLiveEvent, ex => LogOnce("watch", ex));
-        }
-        catch (Exception ex) when (IsLogProblem(ex))
-        {
-            LogOnce("watch", ex);
-        }
-
+        StartWatching();
         ScanWhea();
         ScanCrashes();
         lock (_lock)
@@ -160,6 +172,42 @@ internal sealed partial class StabilityMonitor : BackgroundService
         }
 
         PublishIfChanged();
+    }
+
+    /// <summary>Looks for crashes again, and repeats whatever else couldn't be read before.</summary>
+    internal void Rescan()
+    {
+        bool wheaFailed;
+        lock (_lock)
+        {
+            wheaFailed = _problems.ContainsKey("whea");
+        }
+
+        if (!_watching)
+        {
+            StartWatching();
+        }
+
+        if (wheaFailed)
+        {
+            ScanWhea();
+        }
+
+        ScanCrashes();
+    }
+
+    private void StartWatching()
+    {
+        try
+        {
+            _log.Watch(StabilityEvents.LiveQuery(StabilityEvents.WheaProvider), OnLiveEvent, ex => LogOnce("watch", ex));
+            _watching = true;
+            Works("watch");
+        }
+        catch (Exception ex) when (IsLogProblem(ex))
+        {
+            LogOnce("watch", ex);
+        }
     }
 
     /// <summary>The WHEA events of the last 30 days.</summary>
@@ -196,6 +244,8 @@ internal sealed partial class StabilityMonitor : BackgroundService
 
                 _dirty = true;
             }
+
+            Works("whea");
         }
         catch (Exception ex) when (IsLogProblem(ex))
         {
@@ -205,6 +255,7 @@ internal sealed partial class StabilityMonitor : BackgroundService
 
     private void OnLiveEvent(RawEvent raw)
     {
+        Works("watch");
         if (StabilityEvents.Whea(SystemEvent.Parse(raw.Xml), raw.Description) is not { } whea)
         {
             return;
@@ -239,6 +290,7 @@ internal sealed partial class StabilityMonitor : BackgroundService
                     _awaitingDump = false;
                 }
 
+                Works("crash");
                 return;
             }
 
@@ -246,8 +298,11 @@ internal sealed partial class StabilityMonitor : BackgroundService
             var dirty = Read(StabilityEvents.EventLogProvider, StabilityEvents.DirtyShutdown).Select(StabilityEvents.Dirty).OfType<DirtyShutdownEvent>().ToList();
             var cleanStops = Read(StabilityEvents.EventLogProvider, StabilityEvents.CleanStop).Select(e => e.TimeUnixMs).ToList();
 
+            var records = CrashReports.Match(kernelPower, bugChecks, dirty);
+
             var now = Now();
             var awaiting = false;
+            var dumpsUsed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (var i = 0; i < kernelPower.Count; i++)
             {
                 var kp = kernelPower[i];
@@ -258,23 +313,35 @@ internal sealed partial class StabilityMonitor : BackgroundService
                     _reports.TryGetValue(id, out existing);
                 }
 
-                if (existing is { DumpWritten: not null })
+                var (bugCheck, dirtyShutdown) = records[i];
+
+                // Complete, unless Windows logged a stop code after all for what looked like a power cut.
+                if (existing is { DumpWritten: not null } && (existing.BugCheckCode != 0 || bugCheck is not { Code: not 0 }))
                 {
-                    continue; // complete
+                    if (existing.DumpPath is { } used)
+                    {
+                        dumpsUsed.Add(used);
+                    }
+
+                    continue;
                 }
 
                 var logged = kp.Time.ToUnixTimeMilliseconds();
                 var thisStart = logged >= _bootUnixMs - (long)BootSlack.TotalMilliseconds;
                 var mayStillCome = thisStart && now - _startedUnixMs < (long)DumpWait.TotalMilliseconds;
                 long? next = i + 1 < kernelPower.Count ? kernelPower[i + 1].Time.ToUnixTimeMilliseconds() : null;
-                var (bugCheck, dirtyShutdown) = CrashReports.Match(kp, next, bugChecks, dirty);
+                long? previous = i > 0 ? kernelPower[i - 1].Time.ToUnixTimeMilliseconds() : null;
 
-                // A report written earlier keeps its readings: after a restart of the collector the recorder's files are
-                // from this start, not from before the crash.
+                // A report written earlier keeps its readings: the recorder's files of that time may be gone by now.
                 var sensors = existing is not null
                     ? new CrashSensorSummary(existing.Sensors, existing.LastReadingUnixMs, existing.SensorWindowSeconds, existing.SensorNote)
-                    : SensorsFor(logged, thisStart, cleanStops);
-                var dump = FindDump(kp, bugCheck, sensors.LastReadingUnixMs, mayStillCome);
+                    : SensorsFor(logged, previous, thisStart, cleanStops);
+                var dump = FindDump(kp, bugCheck, sensors.LastReadingUnixMs, previous, next, dumpsUsed, mayStillCome);
+                if (dump.Path is { } path)
+                {
+                    dumpsUsed.Add(path);
+                }
+
                 int wheaNearby;
                 lock (_lock)
                 {
@@ -304,6 +371,8 @@ internal sealed partial class StabilityMonitor : BackgroundService
                 _awaitingDump = awaiting;
                 _dirty = true;
             }
+
+            Works("crash");
         }
         catch (Exception ex) when (IsLogProblem(ex))
         {
@@ -311,70 +380,85 @@ internal sealed partial class StabilityMonitor : BackgroundService
         }
     }
 
-    /// <summary>The recorder's readings for a crash, or why there are none.</summary>
-    private CrashSensorSummary SensorsFor(long loggedUnixMs, bool thisStart, IReadOnlyList<long> cleanStops)
+    /// <summary>The recorder's readings for a crash, from the run that ended with it, or why there are none.</summary>
+    private CrashSensorSummary SensorsFor(long loggedUnixMs, long? previousLoggedUnixMs, bool thisStart, IReadOnlyList<long> cleanStops)
     {
-        if (!thisStart)
+        var any = false;
+        foreach (var run in EarlierRuns())
         {
-            return CrashSensorSummary.None("No readings: SpaceDeck's crash recorder only keeps the minutes before the latest start.");
+            if (run.All(d => d.Rows.Count == 0))
+            {
+                continue;
+            }
+
+            any = true;
+            var summary = CrashReports.Summarize(run, CrashReports.SensorWindow);
+            if (summary.LastReadingUnixMs is { } last && CrashReports.RingBelongsToCrash(last, loggedUnixMs, cleanStops, previousLoggedUnixMs))
+            {
+                return summary;
+            }
         }
 
-        var data = LastRun();
-        if (data.Count == 0 || data.All(d => d.Rows.Count == 0))
-        {
-            return CrashSensorSummary.None("No readings: SpaceDeck's collector wasn't recording before this crash.");
-        }
-
-        var summary = CrashReports.Summarize(data, CrashReports.SensorWindow);
-        if (summary.LastReadingUnixMs is not { } last || !CrashReports.RingBelongsToCrash(last, loggedUnixMs, cleanStops))
-        {
-            return CrashSensorSummary.None("No readings: SpaceDeck's last readings are from before an earlier clean shutdown or restart.");
-        }
-
-        return summary;
+        return CrashSensorSummary.None(
+            !thisStart ? "No readings: SpaceDeck's crash recorder only keeps the minutes before its latest starts."
+            : !any ? "No readings: SpaceDeck's collector wasn't recording before this crash."
+            : "No readings: SpaceDeck's last readings are from before an earlier clean shutdown or restart.");
     }
 
-    /// <summary>The recorder's files from before this start, read once.</summary>
-    private IReadOnlyList<CrashRingData> LastRun()
+    /// <summary>The recorder's files from before this start, newest run first, read once.</summary>
+    private List<IReadOnlyList<CrashRingData>> EarlierRuns()
     {
-        if (_lastRun is not null)
+        if (_earlierRuns is not null)
         {
-            return _lastRun;
+            return _earlierRuns;
         }
 
-        var parts = new List<CrashRingData>();
-        foreach (var path in _lastRunFiles)
+        var runs = new List<IReadOnlyList<CrashRingData>>();
+        foreach (var files in _earlierRunFiles)
         {
-            try
+            var parts = new List<CrashRingData>();
+            foreach (var path in files)
             {
-                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                parts.Add(CrashRing.Read(stream));
+                try
+                {
+                    using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    parts.Add(CrashRing.Read(stream));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    LogOnce("ring-read", ex);
+                }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-            {
-                LogOnce("ring-read", ex);
-            }
+
+            runs.Add(parts);
         }
 
-        _lastRun = parts;
-        return parts;
+        _earlierRuns = runs;
+        return runs;
     }
 
     /// <summary>
     /// The dump of a crash: the file 1001 names, else a minidump or MEMORY.DMP written between the last reading (or an hour
-    /// before the log) and half an hour after the start.
+    /// before the log) and half an hour after the start, not reaching into the crash before or after it. Only a blue
+    /// screen writes one, so without a stop code none is looked for: it would be another crash's.
     /// </summary>
-    private static DumpInfo FindDump(KernelPowerEvent kp, BugCheckEvent? bugCheck, long? lastReadingUnixMs, bool mayStillCome)
+    private static DumpInfo FindDump(KernelPowerEvent kp, BugCheckEvent? bugCheck, long? lastReadingUnixMs, long? previousLoggedUnixMs,
+        long? nextLoggedUnixMs, IReadOnlySet<string> usedByEarlier, bool mayStillCome)
     {
         if (bugCheck?.DumpPath is { } named && SafeExists(named))
         {
             return new DumpInfo(true, named);
         }
 
+        if (kp.BugCheckCode == 0 && bugCheck is null)
+        {
+            return new DumpInfo(false, null); // no blue screen: nothing to dump
+        }
+
         var logged = kp.Time.ToUnixTimeMilliseconds();
-        var from = DateTimeOffset.FromUnixTimeMilliseconds((lastReadingUnixMs ?? logged - 3_600_000L) - 60_000L).UtcDateTime;
-        var to = DateTimeOffset.FromUnixTimeMilliseconds(logged + 1_800_000L).UtcDateTime;
-        if (FindDumpFile(from, to) is { } found)
+        var from = Math.Max((lastReadingUnixMs ?? logged - 3_600_000L) - 60_000L, previousLoggedUnixMs ?? 0);
+        var to = Math.Min(logged + 1_800_000L, nextLoggedUnixMs ?? long.MaxValue);
+        if (FindDumpFile(DateTimeOffset.FromUnixTimeMilliseconds(from).UtcDateTime, DateTimeOffset.FromUnixTimeMilliseconds(to).UtcDateTime, usedByEarlier) is { } found)
         {
             return new DumpInfo(true, found);
         }
@@ -384,15 +468,10 @@ internal sealed partial class StabilityMonitor : BackgroundService
             return new DumpInfo(true, gone); // Windows saved it; it has been deleted or moved since
         }
 
-        if (kp.BugCheckCode == 0 && bugCheck is null)
-        {
-            return new DumpInfo(false, null); // no blue screen: nothing to dump
-        }
-
         return mayStillCome ? new DumpInfo(null, null) : new DumpInfo(false, null);
     }
 
-    private static string? FindDumpFile(DateTime fromUtc, DateTime toUtc)
+    private static string? FindDumpFile(DateTime fromUtc, DateTime toUtc, IReadOnlySet<string> usedByEarlier)
     {
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         if (string.IsNullOrEmpty(windows))
@@ -416,7 +495,7 @@ internal sealed partial class StabilityMonitor : BackgroundService
             }
 
             return candidates
-                .Where(f => f.LastWriteTimeUtc >= fromUtc && f.LastWriteTimeUtc <= toUtc)
+                .Where(f => f.LastWriteTimeUtc >= fromUtc && f.LastWriteTimeUtc <= toUtc && !usedByEarlier.Contains(f.FullName))
                 .OrderBy(f => f.LastWriteTimeUtc)
                 .FirstOrDefault()?.FullName;
         }
@@ -534,7 +613,7 @@ internal sealed partial class StabilityMonitor : BackgroundService
                 _whea.PerDay(),
                 _whea.Recent(),
                 [.. _reports.Values.OrderByDescending(r => r.LoggedUnixMs).Take(MaxReportsSent)],
-                _problem,
+                _problems.Values.FirstOrDefault(),
                 _scanning);
         }
 
@@ -555,7 +634,7 @@ internal sealed partial class StabilityMonitor : BackgroundService
             first = _loggedProblems.Add(kind);
             if (kind is "watch" or "whea" or "crash")
             {
-                _problem = $"Windows' System log couldn't be read: {ex.Message}";
+                _problems[kind] = $"Windows' System log couldn't be read: {ex.Message}";
                 _dirty = true;
             }
         }
@@ -563,6 +642,15 @@ internal sealed partial class StabilityMonitor : BackgroundService
         if (first)
         {
             LogProblem(_logger, ex, kind);
+        }
+    }
+
+    /// <summary>This kind of read worked: the app no longer shows that it failed before.</summary>
+    private void Works(string kind)
+    {
+        lock (_lock)
+        {
+            _dirty |= _problems.Remove(kind);
         }
     }
 

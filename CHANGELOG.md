@@ -6,6 +6,79 @@ About → Updates.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-20
+
+A release about trust: numbers that stopped no longer look live, settings are never lost to a bad read, and warnings
+reach you. Nothing about the look changes, except larger labels on the cooler screen. To get the cooler fixes, also
+install the new plugin zip in FanControl. If the cooler's readings are gone after the update, install that plugin or
+restart FanControl: the older plugin can give up on SpaceDeck while it is being updated.
+After installing a plugin, look at the Lian Li controls in FanControl: the active profile can come back with them switched
+off and without their curve.
+
+### Added
+- **Pump and CPU fan alert from a cold start**: a pump or CPU fan that has run on this PC before and doesn't start now
+  raises an alert.
+- **"Monitoring stopped" alert** when readings stop for over a minute.
+- Critical alerts repeat while they last, less and less often: after 15 minutes, after another hour, then every 4 hours
+  (change the first wait or turn it off on the Alerts page). Voltages notify once. One that quiet hours held back is
+  told when they end, if it still lasts.
+- "Silence until it clears" on the Alerts page stops the notifications of one critical alert.
+- The Alerts page shows whether the last phone alert was sent, or why not.
+- A message when settings, sensor names or a dashboard couldn't be read or saved. The last good copy of each is kept
+  next to the file as `.bak`.
+- History shows each point's lowest and highest as a faint band on long ranges (with one or two sensors).
+- SpaceDeck says when the cooler stops answering and what to check (needs the new plugin).
+- The collector's log names the device behind slow or stuck readings, and `"MemoryTemperaturesEnabled": false` in
+  `collector.json` leaves out the memory modules' temperatures.
+
+### Changed
+- Phone alerts no longer depend on the Windows notifications switch, and failed ones are tried again. Nothing that was
+  off is switched on.
+- Cooler screen: titles and units on big numbers are much larger.
+- Other PCs can no longer connect to the collector.
+- After Remote Desktop or a user switch, SpaceDeck's permissions follow without reconnecting.
+- Restoring a backup no longer turns on fan-profile control from phones; this PC's own choice stays.
+- Settings a newer version added are kept when you run an older one (from 0.2.2 on).
+- The main window says "No data" when the collector is connected but silent.
+- The installer includes .NET 10.0.16 with Microsoft's December security fixes, and says so when Windows is too old
+  (older than Windows 10 version 2004).
+
+### Fixed
+- When readings stop, SpaceDeck shows a dash instead of the last numbers in the sidebar, dashboards, tray and phone page,
+  with "No data since 9:14 PM". `/metrics` leaves the values out; `/data.json` sends "-".
+- A settings or sensor-names file that was locked or damaged at start could be replaced by defaults, and a power cut
+  during a save could leave it empty.
+- One failing device no longer freezes the readings of the others.
+- Waking from sleep no longer records false zeros or raises false 0 V alerts.
+- Fans with a jumpy speed sensor no longer learn a wrong full speed, and wrong ones correct themselves.
+- History no longer draws a line through time the PC was off.
+- Voltages no longer says all rails are fine when some have no reading.
+- PCs without the Lian Li plugin no longer get a permanent notice, and such notices no longer hide active alerts.
+- Recordings survive a PC crash and are marked as cut off. Sleep during a recording no longer counts as time past a
+  limit, and SpaceDeck says when the end of a CSV couldn't be saved.
+- Crash reports and recordings no longer name a fixed limit or "Distance to TjMax" as the hottest temperature, and two
+  crashes close together no longer get the same report.
+- Updating the sidebar keeps your order and sections whose hardware is missing. Editing charts, text tiles or
+  calculated sensors keeps missing sensors in place.
+- A short reconnect no longer blanks dashboards or restarts calculated sensors' history.
+- An error during startup left SpaceDeck running without a window.
+- Applying shortcuts could erase a saved one that another app was using.
+- A profile picked in FanControl could go unnoticed by automation, and after a failed switch the picker showed the wrong
+  profile.
+- A backup this version can't read is refused instead of restoring as defaults, and a damaged dashboard no longer makes
+  a backup unusable.
+- A cancelled or failed CSV export no longer overwrites the old file. A stalled update download stops after a minute and
+  can be tried again.
+- A critical alert shows in the notice bar even when some sensors can't be read or settings couldn't be saved.
+- The Stability page names stop code 0xB8 correctly, and no longer says that a hardware error (0x124) is rarely a failing
+  part.
+- A line that Windows' event log refuses no longer ends the service.
+- The service restarts after an unexpected error. History and log write failures are no longer silent.
+- Phone page: charts follow °F, and retries no longer pile up.
+- Dashboard windows could reopen off-screen with monitors of different sizes. Dashboard tabs wrap in a narrow window.
+- The privacy note now says that a backup includes the pictures and videos you use, your folder paths and your ntfy
+  topic.
+
 ## [0.2.1] - 2026-12-05
 
 ### Added

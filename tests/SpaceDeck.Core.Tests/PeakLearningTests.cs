@@ -94,6 +94,86 @@ public sealed class PeakLearningTests
         Assert.Null(learner.Add("fan", 11_000, 1800, null, Limit));
     }
 
+    /// <summary>A fan at 1,791 RPM whose header reports double for one reading in <paramref name="every"/>.</summary>
+    private static float Misreading(int t, int every) => t % every == every / 2 ? 3582 : 1791;
+
+    private static float Run(FullSpeedLearner learner, float stored, int seconds, Func<int, float> rpm)
+    {
+        for (var t = 0; t <= seconds; t++)
+        {
+            stored = learner.Learn("fan", t * 1000, rpm(t), 100, Limit, stored) ?? stored;
+        }
+
+        return stored;
+    }
+
+    [Fact]
+    public void FullSpeed_ConstantReading_IsLearned() =>
+        Assert.Equal(1791, Run(new FullSpeedLearner(), 0, 10, _ => 1791));
+
+    [Fact]
+    public void FullSpeed_OneReadingEvery5Seconds_IsLearned()
+    {
+        var learner = new FullSpeedLearner();
+        float? full = null;
+        for (var i = 0; i < 7; i++)
+        {
+            full = learner.Add("fan", i * 5010, 1791, 100, Limit);
+        }
+
+        Assert.Equal(1791, full);
+    }
+
+    [Theory]
+    [InlineData(2000)]
+    [InlineData(5000)]
+    public void SlowUpdateRate_TwoMisreadsInARow_TeachNothing(int pollMs)
+    {
+        var learner = new FullSpeedLearner();
+        var level = new SustainedLevel();
+        float stored = 0, highest = 0;
+        for (var i = 0; i < 100; i++)
+        {
+            var rpm = i % 50 is 20 or 21 ? 3582f : 1791f;
+            stored = learner.Learn("fan", i * (pollMs + 10L), rpm, 100, Limit, stored) ?? stored;
+            highest = Math.Max(highest, level.Add("fan", i * (pollMs + 10L), rpm, Limit) ?? 0);
+        }
+
+        Assert.Equal(1791, stored);
+        Assert.Equal(1791, highest);
+    }
+
+    [Fact]
+    public void FullSpeed_LongPause_StartsOver()
+    {
+        var learner = new FullSpeedLearner();
+        learner.Add("fan", 0, 1791, 100, Limit);
+        learner.Add("fan", 1000, 1791, 100, Limit);
+        Assert.Null(learner.Add("fan", 3_600_000, 1791, 100, Limit));
+        Assert.Null(learner.Add("fan", 3_601_000, 1791, 100, Limit));
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(5)]
+    public void FullSpeed_SingleDoubledReadings_DontCount(int every) =>
+        Assert.Equal(1791, Run(new FullSpeedLearner(), 0, 2157, t => Misreading(t, every)));
+
+    [Fact]
+    public void FullSpeed_WrongStoredSpeed_CorrectsItselfForAMisreadingFan()
+    {
+        Assert.Equal(1970, Run(new FullSpeedLearner(), 1970, 250, t => Misreading(t, 100))); // not enough readings yet
+        Assert.Equal(1791, Run(new FullSpeedLearner(), 1970, 400, t => Misreading(t, 100)));
+    }
+
+    [Fact]
+    public void FullSpeed_SteadyButSlower_KeepsItsStoredSpeed() // the pump: duty always 100 %, its speed set over USB
+        => Assert.Equal(3300, Run(new FullSpeedLearner(), 3300, 2000, _ => 2000));
+
+    [Fact]
+    public void FullSpeed_FasterThanStored_IsRaised() =>
+        Assert.Equal(3300, Run(new FullSpeedLearner(), 2000, 60, t => t < 20 ? 2000 : 3300));
+
     [Theory]
     [InlineData("lhm:/lpc/nct6687d/0/fan/5", "lhm:/lpc/nct6687d/0/control/5")]
     [InlineData("lhm:/gpu-nvidia/0/fan/1", "lhm:/gpu-nvidia/0/control/1")]

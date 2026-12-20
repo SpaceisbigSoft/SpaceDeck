@@ -74,6 +74,22 @@ public sealed class CrashRingRecorderTests : IDisposable
     }
 
     [Fact]
+    public void TheTwoRunsBeforeTheLast_AreKeptToo()
+    {
+        for (var run = 0; run < 4; run++)
+        {
+            using var recorder = new CrashRingRecorder(_dir, startTimer: false);
+            recorder.SetSensors(Catalog(1, ("temp", SensorKind.Temperature)));
+            recorder.Append(T0 + (run * 60_000), [50f]);
+        }
+
+        using var now = new CrashRingRecorder(_dir, startTimer: false);
+
+        long[] times = [.. new[] { now.LastRunFiles }.Concat(now.OlderRunFiles).Select(files => Assert.Single(ReadFile(Assert.Single(files)).Rows).TimeUnixMs)];
+        Assert.Equal([T0 + 180_000, T0 + 120_000, T0 + 60_000], times);
+    }
+
+    [Fact]
     public void WrapsAround_KeepingTheNewestSlots()
     {
         using (var recorder = new CrashRingRecorder(_dir, startTimer: false))

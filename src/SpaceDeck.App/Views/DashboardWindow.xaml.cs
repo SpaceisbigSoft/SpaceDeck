@@ -25,7 +25,7 @@ public partial class DashboardWindow : Window
 
     /// <param name="home">The dashboard this window was opened for (its placement is saved under it).</param>
     /// <param name="all">Every dashboard, for ←/→, 1–9 and rotation.</param>
-    public DashboardWindow(DashboardWindowState state, Action save, DashboardDocumentViewModel home, Func<IReadOnlyList<DashboardDocumentViewModel>> all)
+    public DashboardWindow(DashboardWindowState state, Action save, DashboardDocumentViewModel home, Func<IReadOnlyList<DashboardDocumentViewModel>> all, SensorStore store)
     {
         ArgumentNullException.ThrowIfNull(state);
         _state = state;
@@ -34,6 +34,7 @@ public partial class DashboardWindow : Window
         Home = home;
         DataContext = home;
         InitializeComponent();
+        NoData.DataContext = store;
         Appearance.Attach(this);
         GlassEffect.Attach(this);
         Restore();
@@ -226,8 +227,8 @@ public partial class DashboardWindow : Window
             _state.Top,
             Math.Clamp(_state.Width, MinWidth, Math.Max(MinWidth, screen.Width)),
             Math.Clamp(_state.Height, MinHeight, Math.Max(MinHeight, screen.Height)));
-        var visible = Rect.Intersect(screen, saved);
-        if (_state.HasPosition && !visible.IsEmpty && visible.Width >= 80 && visible.Height >= 80)
+        if (_state.HasPosition && SpaceDeck.Core.Layout.WindowPlacementRules.IsOnAMonitor(
+                new SpaceDeck.Core.Screens.PixelRect(saved.Left, saved.Top, saved.Width, saved.Height), Monitors.WorkAreas()))
         {
             WindowStartupLocation = WindowStartupLocation.Manual;
             Left = saved.Left;

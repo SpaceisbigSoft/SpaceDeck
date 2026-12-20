@@ -1,4 +1,5 @@
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.PluginPipe;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Screens;
 
@@ -129,7 +130,8 @@ public sealed partial class ScreenRelay
 
     /// <summary>
     /// The status entry next to the <c>lianli</c> source: shown once the plugin has listed a screen or the pipe was used,
-    /// so PCs without a screen cooler see nothing new. Ok while a plugin is connected; DeviceNotFound otherwise. The counts
+    /// so PCs without a screen cooler see nothing new. Ok while a plugin is connected and the cooler answers it (the plugin's
+    /// <c>health</c> line); Error while the cooler doesn't; DeviceNotFound when it or the plugin is gone. The counts
     /// are <see cref="ScreenPipeCounts.Format"/>'s, with the frames a second over the last few seconds, the frames refused
     /// for another sender and the programs sending now.
     /// </summary>
@@ -144,10 +146,15 @@ public sealed partial class ScreenRelay
 
         var senders = _gate.Senders();
         var counts = new ScreenPipeCounts(Sent, Dropped, FramesPerSecond, RefusedOtherSender, senders.Count == 0 ? null : string.Join(", ", senders)).Format();
-        yield return connected
-            ? new SourceStatusEntry(ScreenPipeProtocol.StatusSource, SourceStatus.Ok, $"Screen pipe connected · {counts}")
-            : new SourceStatusEntry(ScreenPipeProtocol.StatusSource, SourceStatus.DeviceNotFound,
-                $"Screen pipe: FanControl's Lian Li plugin isn't connected · {counts}");
+        var (status, text) = connected
+            ? _bridge.ScreenHealth() switch
+            {
+                PluginDeviceState.NotAnswering => (SourceStatus.Error, "The cooler isn't answering: nothing is being shown on its screen"),
+                PluginDeviceState.Missing => (SourceStatus.DeviceNotFound, "Windows doesn't see the cooler: nothing is being shown on its screen"),
+                _ => (SourceStatus.Ok, "Screen pipe connected"),
+            }
+            : (SourceStatus.DeviceNotFound, "Screen pipe: FanControl's Lian Li plugin isn't connected");
+        yield return new SourceStatusEntry(ScreenPipeProtocol.StatusSource, status, $"{text} · {counts}");
     }
 
     private void Refuse(string reason)

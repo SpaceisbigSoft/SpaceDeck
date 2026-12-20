@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Options;
+using SpaceDeck.Collector.Logging;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 
@@ -13,7 +14,7 @@ public sealed partial class PollingService : BackgroundService
 {
     private readonly SensorHub _hub;
     private readonly ISensorSourceFactory _factory;
-    private readonly ILogger<PollingService> _logger;
+    private readonly SafeLogger _logger;
     private readonly CollectorOptions _settings;
     private readonly HashSet<string> _loggedErrors = new(StringComparer.Ordinal);
     private readonly string _configPath;
@@ -27,6 +28,41 @@ public sealed partial class PollingService : BackgroundService
     /// often however fast clients toggle the sensor groups; a later change waits for the next slot.
     /// </summary>
     private static readonly TimeSpan MinReopenInterval = TimeSpan.FromSeconds(5);
+
+    /// <summary>Right after a resume devices can read 0 until they are awake again: nothing is read or recorded this long.</summary>
+    internal static readonly TimeSpan SettleAfterResume = TimeSpan.FromSeconds(5);
+
+    /// <summary>Sleep shorter than this isn't a resume (and covers rounding of the two clocks).</summary>
+    private static readonly TimeSpan ShortestSleep = TimeSpan.FromSeconds(2);
+
+    /// <summary>A wait this much longer than planned means the PC stood still, whatever Windows says about sleep.</summary>
+    private static readonly TimeSpan LongestOversleep = TimeSpan.FromSeconds(30);
+
+    /// <summary>After an unexpected error the sources are closed, and opened again after this long.</summary>
+    private static readonly TimeSpan RecoverDelay = TimeSpan.FromSeconds(5);
+
+    /// <summary>A second unexpected error this soon after the first ends the service (Windows restarts it).</summary>
+    private static readonly TimeSpan RecoverWindow = TimeSpan.FromMinutes(10);
+
+    /// <summary>A poll slower than this (or than twice the interval) is logged with its steps.</summary>
+    private static readonly TimeSpan SlowPoll = TimeSpan.FromSeconds(2);
+
+    private const int SlowPollLinesPerHour = 20;
+
+    /// <summary>Disk history must fail this long before the app is told: a file locked for a moment isn't news.</summary>
+    private static readonly TimeSpan DiskProblemShownAfter = TimeSpan.FromMinutes(1);
+
+    /// <summary>Source name of the status entry for disk history that can't be written.</summary>
+    internal const string HistoryStatusSource = "history";
+
+    private readonly Action? _fatalExit;
+    private readonly Func<TimeSpan> _sleepClock;
+    private readonly TimeSpan _recoverDelay;
+    private readonly PollTrace _trace = new(TimeProvider.System);
+    private readonly HourlyLogLimit _slowLines = new(SlowPollLinesPerHour, TimeProvider.System);
+    private TimeSpan _asleep;
+    private long? _resumedAt;
+    private long? _diskProblemSince;
 
     private bool _reopenDue;
     private long _lastReopenTimestamp;
@@ -47,16 +83,24 @@ public sealed partial class PollingService : BackgroundService
     /// <param name="persistBlockedReason">When set, saving settings is refused with this message (the data folder isn't safe).</param>
     /// <param name="extraStatuses">Status entries that aren't sensor sources, published with theirs every poll (the cooler
     /// screen pipe next to <c>lianli</c>).</param>
+    /// <param name="fatalExit">Ends the process with an error code after the poll thread failed for good, so Windows restarts
+    /// the service (a host that stops by itself looks like a clean stop to Windows). Null: the host stops.</param>
+    /// <param name="sleepClock">Time the PC has been asleep (tests); null for <see cref="SleepClock"/>.</param>
+    /// <param name="recoverDelay">Wait before the sources are opened again after an unexpected error (tests).</param>
     public PollingService(SensorHub hub, ISensorSourceFactory factory, IOptions<CollectorOptions> options, ILogger<PollingService> logger,
-        string? configPath = null, string? persistBlockedReason = null, Func<IEnumerable<SourceStatusEntry>>? extraStatuses = null)
+        string? configPath = null, string? persistBlockedReason = null, Func<IEnumerable<SourceStatusEntry>>? extraStatuses = null,
+        Action? fatalExit = null, Func<TimeSpan>? sleepClock = null, TimeSpan? recoverDelay = null)
     {
+        _fatalExit = fatalExit;
+        _sleepClock = sleepClock ?? SleepClock.Asleep;
+        _recoverDelay = recoverDelay ?? RecoverDelay;
         _configPath = configPath ?? CollectorConfigFile.DefaultPath;
         _persistBlockedReason = persistBlockedReason;
         _extraStatuses = extraStatuses;
         ArgumentNullException.ThrowIfNull(options);
         _hub = hub;
         _factory = factory;
-        _logger = logger;
+        _logger = new SafeLogger(logger); // nothing on the poll thread, its crash path included, may stop at a log line
 
         // Copy so runtime changes (SetConfig) don't mutate the shared options instance.
         var o = options.Value;
@@ -68,6 +112,7 @@ public sealed partial class PollingService : BackgroundService
             NetworkEnabled = o.NetworkEnabled,
             ControllersEnabled = o.ControllersEnabled,
             GpuReader = o.GpuReader,
+            MemoryTemperaturesEnabled = o.MemoryTemperaturesEnabled,
             PipeName = o.PipeName,
             ReplayFile = o.ReplayFile,
         };
@@ -86,6 +131,7 @@ public sealed partial class PollingService : BackgroundService
             catch (Exception ex)
             {
                 LogPollThreadCrashed(_logger, ex);
+                _fatalExit?.Invoke();
                 done.TrySetException(ex);
             }
         })
@@ -99,76 +145,184 @@ public sealed partial class PollingService : BackgroundService
 
     private void Run(CancellationToken token)
     {
+        var watch = new StuckPollWatch(_trace, TimeProvider.System);
+        var watchLock = new Lock();
+        using var watchTimer = new Timer(_ => LookForStuckPoll(watch, watchLock), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+
+        long? failedAt = null;
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                PollUntilStopped(token);
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested
+                && (failedAt is not { } last || Stopwatch.GetElapsedTime(last) > RecoverWindow))
+            {
+                // One more try with fresh sources before the service gives up.
+                failedAt = Stopwatch.GetTimestamp();
+                LogPollFailed(_logger, ex, _recoverDelay.TotalSeconds);
+            }
+            catch (Exception ex) when (token.IsCancellationRequested)
+            {
+                LogOnce("poll", ex); // stopping anyway
+            }
+            finally
+            {
+                _trace.EndStep(null);
+                CloseSources();
+            }
+
+            if (!token.IsCancellationRequested)
+            {
+                token.WaitHandle.WaitOne(_recoverDelay);
+            }
+        }
+    }
+
+    /// <summary>Opens the sources and polls them until the service stops (or something unexpected throws).</summary>
+    private void PollUntilStopped(CancellationToken token)
+    {
         _hub.SetPollInterval(_settings.PollIntervalMs);
         PublishCollectorStatus();
+        _trace.Begin(StuckPollWatch.OpenStep, CurrentDevice);
         OpenSources();
+        _trace.EndStep(null);
         _lastReopenTimestamp = Stopwatch.GetTimestamp();
+        _asleep = _sleepClock();
+
+        var planned = TimeSpan.Zero;
+        var waited = TimeSpan.Zero;
+        while (!token.IsCancellationRequested)
+        {
+            var cpu = Environment.CpuUsage.TotalTime;
+            var gc = GC.GetTotalPauseDuration();
+            var resumedAt = _resumedAt;
+            _trace.Start();
+
+            NoticeResume(waited - planned);
+            _trace.Begin("config");
+            ApplyPendingConfig();
+            ReopenIfDue();
+            Tick();
+            var elapsed = _trace.End();
+
+            NoticeResume(TimeSpan.Zero);
+            if (resumedAt == _resumedAt) // a poll the PC slept through isn't slow
+            {
+                LogIfSlow(elapsed, waited, planned, Environment.CpuUsage.TotalTime - cpu, GC.GetTotalPauseDuration() - gc);
+            }
+
+            planned = TimeSpan.FromMilliseconds(_hub.PollIntervalMs) - elapsed;
+            planned = planned > TimeSpan.Zero ? planned : TimeSpan.Zero;
+            var waitStarted = Stopwatch.GetTimestamp();
+            var wait = planned;
+            // Wait in short slices so a settings change from the app applies promptly even at a 5 s interval.
+            while (wait > TimeSpan.Zero && !token.IsCancellationRequested && !_hub.HasPendingConfig)
+            {
+                var slice = wait < WaitSlice ? wait : WaitSlice;
+                token.WaitHandle.WaitOne(slice);
+                wait -= slice;
+            }
+
+            waited = Stopwatch.GetElapsedTime(waitStarted);
+        }
+    }
+
+    /// <summary>
+    /// After the PC slept: logs it, tells the sources, and blanks the readings for <see cref="SettleAfterResume"/>, so a
+    /// voltage or fan that reads 0 while its chip wakes up isn't shown, recorded or alerted on.
+    /// </summary>
+    private void NoticeResume(TimeSpan oversleep)
+    {
+        var asleep = _sleepClock();
+        var slept = asleep - _asleep;
+        _asleep = asleep;
+        slept = slept >= ShortestSleep ? slept : oversleep >= LongestOversleep ? oversleep : TimeSpan.Zero;
+        if (slept == TimeSpan.Zero || _settings.IsReplay)
+        {
+            return;
+        }
+
+        LogResumed(_logger, (long)slept.TotalSeconds, SettleAfterResume.TotalSeconds);
+        _resumedAt = Stopwatch.GetTimestamp();
+        foreach (var source in _sources)
+        {
+            source.OnResumed();
+        }
+    }
+
+    private bool IsSettling => _resumedAt is { } at && Stopwatch.GetElapsedTime(at) < SettleAfterResume;
+
+    /// <summary>The device the sources are reading now (any thread).</summary>
+    private string? CurrentDevice() => _sources.Select(s => s.CurrentDevice).FirstOrDefault(d => d is not null);
+
+    private void LookForStuckPoll(StuckPollWatch watch, Lock watchLock)
+    {
+        if (!watchLock.TryEnter())
+        {
+            return; // the look before this one is still logging
+        }
 
         try
         {
-            while (!token.IsCancellationRequested)
+            if (watch.Look() is { } report)
             {
-                var started = Stopwatch.GetTimestamp();
-
-                ApplyPendingConfig();
-                ReopenIfDue();
-                Tick();
-
-                var elapsed = Stopwatch.GetElapsedTime(started);
-                var wait = TimeSpan.FromMilliseconds(_hub.PollIntervalMs) - elapsed;
-                // Wait in short slices so a settings change from the app applies promptly even at a 5 s interval.
-                while (wait > TimeSpan.Zero && !token.IsCancellationRequested && !_hub.HasPendingConfig)
+                if (report.Stuck)
                 {
-                    var slice = wait < WaitSlice ? wait : WaitSlice;
-                    token.WaitHandle.WaitOne(slice);
-                    wait -= slice;
+                    LogStuck(_logger, report.Seconds, report.Step);
+                }
+                else
+                {
+                    LogRunningAgain(_logger, report.Seconds, report.Step);
                 }
             }
         }
+        catch (Exception)
+        {
+            // Only a watch: anything thrown on a timer would end the service.
+        }
         finally
         {
-            CloseSources();
+            watchLock.Exit();
         }
+    }
+
+    /// <summary>One line with the steps of a slow poll, or of one the PC was late for: which device or file it waited on.</summary>
+    private void LogIfSlow(TimeSpan elapsed, TimeSpan waited, TimeSpan planned, TimeSpan cpu, TimeSpan gc)
+    {
+        if (_slowLines.TakeLeftOut() is > 0 and var leftOut)
+        {
+            LogSlowLeftOut(_logger, leftOut);
+        }
+
+        var twice = TimeSpan.FromMilliseconds(2L * _hub.PollIntervalMs);
+        var limit = twice < SlowPoll ? twice : SlowPoll;
+        if ((elapsed <= limit && waited - planned <= SlowPoll) || !_slowLines.TryTake())
+        {
+            return;
+        }
+
+        LogSlowPoll(_logger, (long)elapsed.TotalMilliseconds, _trace.Steps, (long)waited.TotalMilliseconds, (long)planned.TotalMilliseconds,
+            (long)cpu.TotalMilliseconds, (long)gc.TotalMilliseconds,
+            _sources.OfType<Plugins.PluginBridgeSource>().FirstOrDefault()?.DescribeLastValues() ?? "no plugin data");
     }
 
     private void Tick()
     {
-        var catalogChanged = false;
-        foreach (var source in _sources)
+        // Not read at all while the hardware wakes up: LibreHardwareMonitor would keep a 0 as the lowest value for good.
+        if (!IsSettling)
         {
-            try
-            {
-                source.Update();
-                if (source.TakeNotice() is { } notice)
-                {
-                    LogSourceNotice(_logger, source.Name, notice);
-                }
-
-                catalogChanged |= source.TryRefreshCatalog();
-            }
-            catch (Exception ex)
-            {
-                LogOnce(source.Name, ex);
-            }
+            ReadSources();
         }
 
-        if (catalogChanged)
+        // Asked again after reading: the PC may have gone to sleep in the middle of it.
+        NoticeResume(TimeSpan.Zero);
+        if (IsSettling)
         {
-            PublishCatalog();
-        }
-
-        for (var i = 0; i < _sources.Count; i++)
-        {
-            var count = _sources[i].Catalog.Sensors.Count;
-            var slice = _buffer.AsSpan(_offsets[i], count);
-            try
+            for (var i = 0; i < _buffer.Length; i++)
             {
-                _sources[i].Read(slice);
-            }
-            catch (Exception ex)
-            {
-                slice.Clear();
-                LogOnce(_sources[i].Name, ex);
+                _buffer[i] = _buffer[i] with { Value = null };
             }
         }
 
@@ -195,8 +349,59 @@ public sealed partial class PollingService : BackgroundService
             }
         }
 
-        _hub.PublishValues(new ValuesMessage(_catalogVersion, ++_sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), values, min, max));
+        _hub.PublishValues(new ValuesMessage(_catalogVersion, ++_sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), values, min, max), _trace);
+        _trace.Begin("status");
         PublishStatus();
+    }
+
+    /// <summary>Updates every source and copies its readings into the buffer.</summary>
+    private void ReadSources()
+    {
+        var catalogChanged = false;
+        foreach (var source in _sources)
+        {
+            try
+            {
+                _trace.Begin($"{source.Name}.update", CurrentDevice);
+                source.Update();
+                _trace.EndStep(source.SlowDevices);
+                if (source.TakeNotice() is { } notice)
+                {
+                    LogSourceNotice(_logger, source.Name, notice);
+                }
+
+                _trace.Begin($"{source.Name}.catalog");
+                catalogChanged |= source.TryRefreshCatalog();
+            }
+            catch (Exception ex)
+            {
+                LogOnce(source.Name, ex);
+            }
+        }
+
+        if (catalogChanged)
+        {
+            _trace.Begin("catalog");
+            PublishCatalog();
+        }
+
+        for (var i = 0; i < _sources.Count; i++)
+        {
+            var count = _sources[i].Catalog.Sensors.Count;
+            var slice = _buffer.AsSpan(_offsets[i], count);
+            try
+            {
+                _trace.Begin($"{_sources[i].Name}.read");
+                _sources[i].Read(slice);
+            }
+            catch (Exception ex)
+            {
+                slice.Clear();
+                LogOnce(_sources[i].Name, ex);
+            }
+        }
+
+        _trace.EndStep(null);
     }
 
     /// <summary>Starts min/max over for the requested sensors (null = all, which also stamps the reset time).</summary>
@@ -284,8 +489,9 @@ public sealed partial class PollingService : BackgroundService
                 CollectorConfigFile.Save(_configPath, _settings);
                 LogConfigSaved(_logger, _configPath);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex)
             {
+                // Anything (a hand-edited file with the same key twice, say): a file must not end the poll thread.
                 configError = $"Couldn't save {_configPath}: {ex.Message}";
                 LogConfigSaveFailed(_logger, ex, _configPath);
             }
@@ -303,9 +509,11 @@ public sealed partial class PollingService : BackgroundService
         }
 
         _reopenDue = false;
+        _trace.Begin(StuckPollWatch.OpenStep, CurrentDevice);
         LogReopening(_logger, _settings.StorageEnabled, _settings.NetworkEnabled, _settings.ControllersEnabled);
         CloseSources();
         OpenSources();
+        _trace.EndStep(null);
         _lastReopenTimestamp = Stopwatch.GetTimestamp();
     }
 
@@ -408,6 +616,11 @@ public sealed partial class PollingService : BackgroundService
     private void PublishStatus()
     {
         var statuses = _sources.Select(s => new SourceStatusEntry(s.Name, s.Status, s.StatusMessage)).ToList();
+        if (CheckDisk() is { } disk)
+        {
+            statuses.Add(disk);
+        }
+
         if (_extraStatuses is not null)
         {
             try
@@ -421,6 +634,26 @@ public sealed partial class PollingService : BackgroundService
         }
 
         _hub.PublishStatus([.. statuses]);
+    }
+
+    /// <summary>Logs a disk history problem once per message; a status entry for the app once it has lasted.</summary>
+    private SourceStatusEntry? CheckDisk()
+    {
+        if (_hub.DiskProblem is not { } problem)
+        {
+            _diskProblemSince = null;
+            return null;
+        }
+
+        if (_loggedErrors.Count < 1000 && _loggedErrors.Add($"{HistoryStatusSource}|{problem}"))
+        {
+            LogDiskProblem(_logger, problem);
+        }
+
+        _diskProblemSince ??= Stopwatch.GetTimestamp();
+        return Stopwatch.GetElapsedTime(_diskProblemSince.Value) < DiskProblemShownAfter
+            ? null
+            : new SourceStatusEntry(HistoryStatusSource, SourceStatus.Error, $"History isn't being saved to disk: {problem}");
     }
 
     /// <summary>Logs each distinct error once as a warning, so a failing sensor doesn't flood the log every second.</summary>
@@ -450,6 +683,27 @@ public sealed partial class PollingService : BackgroundService
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Source '{Source}' error (further identical errors are not logged).")]
     private static partial void LogSourceError(ILogger logger, Exception ex, string source);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Long history can't be saved to disk: {Problem} (logged once per problem).")]
+    private static partial void LogDiskProblem(ILogger logger, string problem);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The PC was asleep for {Seconds} s. Readings stay blank for {Settle} s while the hardware wakes up.")]
+    private static partial void LogResumed(ILogger logger, long seconds, double settle);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Slow poll: {TotalMs} ms. {Steps}. Wait before it: {WaitedMs} of {PlannedMs} ms. Process CPU {CpuMs} ms, GC {GcMs} ms. Plugin: {Plugin}.")]
+    private static partial void LogSlowPoll(ILogger logger, long totalMs, string steps, long waitedMs, long plannedMs, long cpuMs, long gcMs, string plugin);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} more slow polls in the last hour weren't logged.")]
+    private static partial void LogSlowLeftOut(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Poll stuck for {Seconds} s in {Step}.")]
+    private static partial void LogStuck(ILogger logger, long seconds, string step);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Poll running again after {Seconds} s in {Step}.")]
+    private static partial void LogRunningAgain(ILogger logger, long seconds, string step);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The poll thread failed; opening the sensors again in {Seconds} s.")]
+    private static partial void LogPollFailed(ILogger logger, Exception ex, double seconds);
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "The poll thread crashed.")]
     private static partial void LogPollThreadCrashed(ILogger logger, Exception ex);

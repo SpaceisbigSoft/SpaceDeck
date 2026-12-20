@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
 
@@ -39,11 +40,13 @@ public sealed partial class SectionChoice : ObservableObject
     [ObservableProperty]
     private bool _isChecked;
 
-    public SectionChoice(SectionCandidate candidate, TileSpec? existing = null, bool editing = false)
+    /// <param name="isMissing">The sidebar has this section, but its hardware isn't there right now.</param>
+    public SectionChoice(SectionCandidate candidate, TileSpec? existing = null, bool editing = false, bool isMissing = false)
     {
         ArgumentNullException.ThrowIfNull(candidate);
         Candidate = candidate;
         Existing = existing;
+        IsMissing = isMissing;
         IsChecked = editing ? existing is not null : candidate.Recommended;
         Options = SectionOptionChoice.For(candidate.Kind, existing?.Rows);
     }
@@ -53,7 +56,10 @@ public sealed partial class SectionChoice : ObservableObject
 
     public SectionCandidate Candidate { get; }
 
-    public string Label => Candidate.Label;
+    /// <summary>The section stays as it is until its hardware is back (or the user unticks it).</summary>
+    public bool IsMissing { get; }
+
+    public string Label => IsMissing ? $"{Candidate.Label} (not found right now)" : Candidate.Label;
 
     public string Glyph => Candidate.Kind.Glyph;
 
@@ -67,6 +73,8 @@ public sealed partial class SectionChoice : ObservableObject
 public sealed partial class SidebarBuilderViewModel : ObservableObject
 {
     private readonly SensorStore _store;
+    private readonly DashboardDocument? _existing;
+    private readonly Option<string> _savedFanNumbers;
 
     [ObservableProperty]
     private bool _includeClock = true;
@@ -86,26 +94,29 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
     /// <summary>Fan numbers for every section: RPM or percent of the fan's maximum (bars are set per section, in its editor).</summary>
     public IReadOnlyList<Option<string>> FanNumberChoices => SectionBarChoices.FanNumbers;
 
+    /// <param name="columns">The sidebar's width now.</param>
     /// <param name="existing">The sidebar dashboard to update (its sections come pre-ticked), or null to make a new one.</param>
     public SidebarBuilderViewModel(SensorStore store, int columns, DashboardDocument? existing = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         _store = store;
         IsUpdate = existing is not null;
-        var sections = existing?.Tiles.Where(t => t.Type == WidgetType.Section).ToList() ?? new List<TileSpec>();
-        var used = new HashSet<TileSpec>();
-        var choices = new List<SectionChoice>();
-        foreach (var candidate in Sections.Available(store.Sensors))
-        {
-            // Same section kind and hardware; a section without a chosen hardware is the first one of its kind.
-            var match = sections.FirstOrDefault(t => !used.Contains(t) && t.Section == candidate.Kind.Key
-                && (t.Hardware == candidate.HardwareId || (t.Hardware is null && choices.All(c => c.Candidate.Kind != candidate.Kind))));
-            if (match is not null)
-            {
-                used.Add(match);
-            }
+        _existing = existing;
 
-            choices.Add(new SectionChoice(candidate, match, IsUpdate));
+        // The sidebar's own sections first, in their order, then what else this PC can show.
+        var candidates = Sections.Available(store.Sensors);
+        var choices = new List<SectionChoice>();
+        foreach (var entry in SidebarUpdate.Entries(existing?.Tiles ?? [], [.. candidates.Select(c => (c.Kind.Key, c.HardwareId))]))
+        {
+            if (entry.Available is { } index)
+            {
+                choices.Add(new SectionChoice(candidates[index], entry.Tile, IsUpdate));
+            }
+            else if (entry.Tile is { } tile && Sections.Find(tile.Section) is { } kind)
+            {
+                var label = string.IsNullOrWhiteSpace(tile.Title) ? kind.Title : $"{kind.Title} · {tile.Title}";
+                choices.Add(new SectionChoice(new SectionCandidate(kind, tile.Hardware, label, true), tile, IsUpdate, isMissing: true));
+            }
         }
 
         Choices = [.. choices];
@@ -113,15 +124,14 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
         {
             Name = existing.Name;
             IncludeClock = existing.Tiles.Any(t => t.Type == WidgetType.Clock);
-            if (sections.FirstOrDefault(t => t.Section is "gpu" or "motherboard") is { } fanSection)
+            if (existing.Tiles.FirstOrDefault(t => t.Type == WidgetType.Section && t.Section is "gpu" or "motherboard") is { } fanSection)
             {
                 FanNumbers = SectionBarChoices.FanNumber(SectionBars.Of(fanSection).FanNumbers);
             }
-
-            columns = sections.Select(t => t.ColSpan).DefaultIfEmpty(columns).Max();
         }
 
-        Width = Widths.FirstOrDefault(w => w.Value == columns) ?? Widths[0];
+        _savedFanNumbers = FanNumbers;
+        Width = Widths.MinBy(w => Math.Abs(w.Value - columns))!;
     }
 
     /// <summary>Updating the sidebar's current dashboard (rather than making a new one).</summary>
@@ -139,7 +149,7 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
     public bool HasNoSensors => _store.Sensors.Count == 0;
 
     public IReadOnlyList<Option<int>> Widths { get; } =
-        [new("Normal (3 columns)", 3), new("Wide (4 columns)", 4), new("Extra wide (6 columns)", 6)];
+        [new("Narrow (2 columns)", 2), new("Normal (3 columns)", 3), new("Wide (4 columns)", 4), new("Extra wide (6 columns)", 6)];
 
     /// <summary>Set when Create was pressed.</summary>
     public DashboardDocument? Result { get; private set; }
@@ -149,48 +159,57 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
     [RelayCommand]
     private void Create()
     {
-        var columns = Width.Value;
         var doc = new DashboardDocument { Name = string.IsNullOrWhiteSpace(Name) ? "Sidebar" : Name.Trim() };
-        var row = 0;
-        if (IncludeClock)
+        var tiles = new List<TileSpec>();
+        if (IncludeClock && _existing?.Tiles.Any(t => t.Type == WidgetType.Clock) != true)
         {
-            doc.Tiles.Add(new TileSpec { Type = WidgetType.Clock, Col = 0, Row = row, ColSpan = columns, RowSpan = 2 });
-            row += 2;
+            tiles.Add(new TileSpec { Type = WidgetType.Clock, RowSpan = 2 });
         }
 
-        foreach (var choice in Choices.Where(c => c.IsChecked))
+        // What the sidebar has, in its order: clocks and sections stay where they are unless unticked.
+        foreach (var tile in SidebarUpdate.InOrder(_existing?.Tiles ?? []))
         {
-            var spec = new TileSpec
+            if (Choices.FirstOrDefault(c => ReferenceEquals(c.Existing, tile)) is { } choice)
             {
-                Type = WidgetType.Section,
-                Section = choice.Candidate.Kind.Key,
-                Hardware = choice.Candidate.HardwareId,
-                Rows = [.. choice.Options.Where(o => o.IsChecked).Select(o => o.Key)],
-                Title = choice.Existing?.Title,
-                Labels = choice.Existing?.Labels is { } labels ? new Dictionary<string, string>(labels, StringComparer.Ordinal) : null,
-                HiddenRows = choice.Existing?.HiddenRows?.ToList(),
-                BarRows = choice.Existing?.BarRows?.ToList(),
-                BarNumberRows = choice.Existing?.BarNumberRows?.ToList(),
-                Accent = choice.Existing?.Accent, // its bar colour, near-maximum mode and thresholds, and number colour stay as set
-                NearMax = choice.Existing?.NearMax,
-                NearMaxWarn = choice.Existing?.NearMaxWarn,
-                NearMaxCritical = choice.Existing?.NearMaxCritical,
-                TextColor = choice.Existing?.TextColor,
-                TextAccent = choice.Existing?.TextAccent,
-                Col = 0,
-                Row = row,
-                ColSpan = columns,
-            };
-            // An updated section keeps its bars (its bar rows and style, or an older section's kind settings, set in its
-            // editor); the fan numbers are the builder's choice.
-            var bars = choice.Existing is { } existing ? SectionBars.Of(existing) : SectionBars.Default;
-            (bars with { FanNumbers = FanNumbers.Value }).ApplyTo(spec);
-            spec.RowSpan = Sections.FitRowSpan(Sections.Plan(spec, _store.Sensors), showTitle: true);
-            doc.Tiles.Add(spec);
-            row += spec.RowSpan;
+                if (choice.IsChecked)
+                {
+                    tiles.Add(SectionOf(choice));
+                }
+            }
+            else if (tile.Type != WidgetType.Clock || IncludeClock)
+            {
+                tiles.Add(tile.Clone()); // also a section kind from a newer version, which isn't listed
+            }
         }
 
+        tiles.AddRange(Choices.Where(c => c.Existing is null && c.IsChecked).Select(SectionOf));
+        doc.Tiles = SidebarUpdate.Stack(tiles, Width.Value);
         Result = doc;
         RequestClose?.Invoke();
+    }
+
+    /// <summary>The tile for a ticked section: the sidebar's own with all its settings, or a new one.</summary>
+    private TileSpec SectionOf(SectionChoice choice)
+    {
+        var spec = choice.Existing?.Clone()
+            ?? new TileSpec { Type = WidgetType.Section, Section = choice.Candidate.Kind.Key, Hardware = choice.Candidate.HardwareId };
+        var known = choice.Options.Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
+        spec.Rows = KeptOrder.MergeKept(spec.Rows ?? [], [.. choice.Options.Where(o => o.IsChecked).Select(o => o.Key)], known.Contains);
+
+        // An updated section keeps its bars (its bar rows and style, or an older section's kind settings, set in its
+        // editor); the fan numbers are the builder's choice when the user made one.
+        var bars = choice.Existing is { } existing ? SectionBars.Of(existing) : SectionBars.Default;
+        if (choice.Existing is null || FanNumbers != _savedFanNumbers)
+        {
+            bars = bars with { FanNumbers = FanNumbers.Value };
+        }
+
+        bars.ApplyTo(spec);
+        if (!choice.IsMissing) // without its sensors the rows can't be counted: it keeps the height it had
+        {
+            spec.RowSpan = Sections.FitRowSpan(Sections.Plan(spec, _store.Sensors), showTitle: true);
+        }
+
+        return spec;
     }
 }

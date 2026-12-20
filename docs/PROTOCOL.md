@@ -5,8 +5,8 @@ How the UI (or any client) talks to the collector service. Implementation: `src/
 ## Transport
 
 - Named pipe **`\\.\pipe\SpaceDeck`**, duplex, byte mode, local machine only.
-- Access: any authenticated (signed-in) user can connect, read and write. Only SYSTEM, administrators and the account running the collector can create pipe instances. The first instance uses `FirstPipeInstance`, so the collector refuses to start if another process already owns the name.
-- **What a client may change** is decided once per connection, when it connects (see [Permissions](#permissions)): every client may read (sensors, history, status), but settings changes, min/max resets and cooler screen pictures are taken only from SYSTEM, an elevated administrator, the account the collector runs as, or the user signed in at the PC's screen (the active console session).
+- Access: any authenticated (signed-in) user can connect, read and write. Only SYSTEM, administrators and the account running the collector can create pipe instances. The first instance uses `FirstPipeInstance`, so the collector never joins a pipe another process created: if the name is taken, it logs that once and tries again every 5 s. Network sign-ins are denied (the `NETWORK` group, on all three collector pipes): another PC can't connect through file sharing, nor can a program using `\\localhost\pipe\SpaceDeck`. Programs and services on this PC are not affected, but `spacedeck-cli` inside an SSH or remote PowerShell session is refused, and a collector started from one can't serve its own pipe.
+- **What a client may change** is decided when it connects and again at each change it asks for (see [Permissions](#permissions)): every client may read (sensors, history, status), but settings changes, min/max resets and cooler screen pictures are taken only from SYSTEM, an elevated administrator, the account the collector runs as, or the user signed in at the PC's screen (the active console session).
 - **Clients check the server** (`SpaceDeck.Core.Protocol.PipeServerIdentity`, used by the app and `spacedeck-cli connect`). While the service is stopped any local program could create the pipe name and feed forged readings (which drive alerts, ntfy pushes and automation), so right after connecting the client gets the server's process id (`GetNamedPipeServerProcessId`) and accepts it only if:
   - **Normal pipe, service has a process** (running, starting or stopping): the pid equals the `SpaceDeckCollector` service's process id (`QueryServiceStatusEx`, `SERVICE_QUERY_STATUS` only). Nothing else is accepted then.
   - **Normal pipe, service stopped or not installed** (developer running `dotnet run --project src/SpaceDeck.Collector` from an elevated terminal): the server's image (`QueryFullProcessImageName`) is `SpaceDeck.Collector.exe` under `%ProgramFiles%`, `%ProgramFiles(x86)%`, or `<root>\src\SpaceDeck.Collector\bin\` — the last only when the client itself runs from `<root>\src\<its project>\bin\` — **and** the process is elevated: `TokenElevation` if its token can be opened for query, or, when opening the token is refused with access denied (normal for an elevated process seen from an unelevated client), it runs in the client's own Windows session (another user's processes never do, and an unelevated process of this user always has a readable, non-elevated token). Network paths and `.`/`..` segments are never trusted.
@@ -63,9 +63,9 @@ Any signed-in user may connect and read, but requests that change machine-wide s
 - the **account the collector runs as** (a replay or development collector started by this user; for the service that is SYSTEM), or
 - a user in the **active console session**: the client's token session id equals `WTSGetActiveConsoleSessionId()`, i.e. whoever is signed in at the PC's own screen. Not over Remote Desktop, and not another user signed in in the background (fast user switching).
 
-The collector decides once per connection, when it is accepted, from the client's token: it impersonates the client (`ImpersonateNamedPipeClient`, through `RunAsClient`; the identification level SpaceDeck's clients connect with is enough to read a token) and reads the thread token as itself; if Windows doesn't allow that yet (it may refuse before the client has written anything), it reads the token of the client's process (`GetNamedPipeClientProcessId`, `OpenProcessToken`). A token it can't read counts as refused. The decision holds for the connection and is made again only when the client reconnects (e.g. after the collector restarts): an app that connected while its user was at the screen keeps its rights after a switch to another user, and one that connected while another user was at the screen stays refused until it reconnects. The log says who connected and whether it may change things ("Client 3 connected (session 1 (console); may change …)").
+The collector decides when a client connects, from its token: it impersonates the client (`ImpersonateNamedPipeClient`, through `RunAsClient`; the identification level SpaceDeck's clients connect with is enough to read a token) and reads the thread token as itself. If Windows doesn't allow that yet (it may refuse before the client has written anything), it reads the token of the client's process (`GetNamedPipeClientProcessId`, `OpenProcessToken`); that is only what the client is *told*. Before the first change such a client asks for is applied, the collector reads the token of the connection itself, which works once a request has been read, and that one counts. A token it can't read counts as refused. The rule is applied again at every change request and once a poll, with the console session of that moment: an app that was refused over Remote Desktop may change things as soon as its user is back at the PC's screen, and one whose user was switched to the background no longer may. Each time the answer changes the client gets a fresh `CollectorStatusMessage`. The log says who connected and whether it may change things ("Client 3 connected (session 1 (console); may change …)").
 
-A client that may not change things learns it up front: every `CollectorStatusMessage` it gets carries `ChangesRefused` (the reason, for the user). The app then disables the sensor-group switches and the poll interval, shows the reason in Settings, under the min/max reset and for a cooler screen that is on, and doesn't send. If it sends anyway, a refused `SetConfigRequest` or `ResetMinMaxRequest` is not applied and is answered with the current `CollectorStatusMessage` whose `ConfigError` is the reason (at most one such answer waits to be written per client; the first refusal per connection is logged); a refused `ScreenFrameRequest` is dropped and counted, never answered. A restored backup's collector settings are sent only when the collector takes changes from the app; otherwise the app says why and drops them.
+A client that may not change things learns it without asking: every `CollectorStatusMessage` it gets carries `ChangesRefused` (the reason, for the user). The app then disables the sensor-group switches and the poll interval, shows the reason in Settings, under the min/max reset and for a cooler screen that is on, and doesn't send. If it sends anyway, a refused `SetConfigRequest` or `ResetMinMaxRequest` is not applied and is answered with the current `CollectorStatusMessage` whose `ConfigError` is the reason (at most one such answer waits to be written per client; the first refusal per connection is logged); a refused `ScreenFrameRequest` is dropped and counted, never answered. A restored backup's collector settings are sent only when the collector takes changes from the app; otherwise the app says why and drops them.
 
 **Data folder:** `%ProgramData%` lets every user create files, so at start the service (and `Install-Collector.ps1`) gives `%ProgramData%\SpaceDeck` a protected ACL — SYSTEM and Administrators full control, Users read — and takes out of use anything inside that is a link (junction, symlink) or not owned by SYSTEM, Administrators or TrustedInstaller (links are deleted — only the link, never its target; files and folders are renamed to `*.untrusted`, never deleted; a `collector.json` written by a normal user ends up as `collector.json.untrusted`). Entries owned by SYSTEM, Administrators or TrustedInstaller are never touched, and every change is logged as a warning. A folder set aside as `*.untrusted` is locked at every start (its owner can still read it but no longer write to it or change its ACL, and the data folder's ACL no longer propagates into it), and links inside it are removed too, so re-applying the ACL can never reach a hard link's target. `Install-Collector.ps1` first makes Administrators the owner of entries owned by the admin running it (e.g. history from an elevated test run), so they aren't set aside. If the folder itself is a link or owned by someone else, the service doesn't use it: no `collector.json`, no logs, no disk history, and `Persist` reports a `ConfigError`. Run `Install-Collector.ps1` again (it makes Administrators the owner) and restart the service; don't delete the folder, it holds the history.
 
@@ -86,14 +86,15 @@ The collector (not a replay) reads Windows' System log on its own thread pool wo
   still in the System log when that's younger. "N hours clean" (the app) is the time since the newest of
   `LastWheaUnixMs`, `LastUnexpectedShutdownUnixMs` and `LogbookFromUnixMs`.
 - **Crash reports.** For every Kernel-Power 41 of the last 30 days without a full report, the collector matches the
-  BugCheck 1001 (`Microsoft-Windows-WER-SystemErrorReporting`) and EventLog 6008 logged around the same start (10 min
-  before to 30 min after, before the next 41) and writes a `CrashReport` to
+  BugCheck 1001 (`Microsoft-Windows-WER-SystemErrorReporting`) and EventLog 6008 logged around the same start (up to
+  30 min after the 41, or 10 min before it; each record belongs to one crash only) and writes a `CrashReport` to
   `%ProgramData%\SpaceDeck\crash-reports\crash-<yyyyMMdd-HHmmss>-<record id>.json` (UTC time of the 41; indented JSON,
   enums by name). The stop code and its four parameters come from the 41 (`BugcheckCode` is decimal there), or from 1001
   when the 41 has none; known codes get a name, a plain-English meaning and notes per parameter (`BugChecks`). A
   non-zero `PowerButtonTimestamp` (or `LongPowerButtonPressDetected`) means the power button was held; code 0 without it
   means power loss or a hard reset. The dump is the file 1001 names, else a `%SystemRoot%\Minidump\*.dmp` or
-  `MEMORY.DMP` written between the last reading and 30 min after the start; `DumpWritten` stays null while Windows may
+  `MEMORY.DMP` written between the last reading and 30 min after the start (only for a blue screen, and never reaching
+  into the crash before or after); `DumpWritten` stays null while Windows may
   still log 1001 (the report of this start is looked at again every minute for 15 minutes after the collector starts).
   `WheaNearby` counts WHEA events from an hour before the crash to 10 min after the start (a fatal one is logged then).
   `StabilityMessage.CrashReports` carries the newest 20; older files stay on disk.
@@ -103,13 +104,14 @@ The collector (not a replay) reads Windows' System log on its own thread pool wo
   survives a blue screen or power cut, which the disk history (written into the Windows file cache) doesn't. Format:
   `"SDR1"`, Int32 slots, Int32 sensors, per sensor id/name/hardware (BinaryWriter strings) and Int32 kind, then slots of
   Int64 ms + Float32 per sensor + the same Int64 again (a slot whose two times differ was cut off and is skipped). A
-  catalog change moves it to `previous.sdr`; at start both are moved to `last-run.sdr` / `last-run-previous.sdr`. A
-  report of the start right after the crash summarizes the 5 minutes before the last reading (last, min, max with its
+  catalog change moves it to `previous.sdr`; at start both are moved to `last-run.sdr` / `last-run-previous.sdr`, and the
+  two runs before that are kept as `…-2.sdr` and `…-3.sdr`, so a collector that restarts before the report is written
+  doesn't lose them. A report takes the newest run that fits the crash and summarizes the 5 minutes before the last reading (last, min, max with its
   time, average per sensor, at most 400) — only when that reading is before the 41, at most 24 h before it, with no
-  clean stop (EventLog 6006) in between; otherwise `SensorNote` says why there are none. A report written once keeps its
+  clean stop (EventLog 6006) and no other 41 in between; otherwise `SensorNote` says why there are none. A report written once keeps its
   readings when the collector restarts.
-- **Problems.** A log that can't be read (access, a missing channel) is logged once per kind and sent as `Problem`; the
-  collector carries on. Recorder write errors are logged once per distinct message; the recorder retries with a new file.
+- **Problems.** A log that can't be read (access, a missing channel) is logged once per kind and sent as `Problem` until it
+  can be read again; the collector carries on and looks again 1, 5 and 15 minutes after its start. Recorder write errors are logged once per distinct message; the recorder retries with a new file.
 
 ### Ordering guarantees
 
@@ -151,6 +153,7 @@ Optional file `%ProgramData%\SpaceDeck\collector.json`:
     "NetworkEnabled": false,
     "ControllersEnabled": false,
     "GpuReader": "SeparateProcess",
+    "MemoryTemperaturesEnabled": true,
     "DiskHistoryEnabled": true,
     "DiskRawHours": 24,
     "DiskMinuteDays": 7,
@@ -166,6 +169,7 @@ Optional file `%ProgramData%\SpaceDeck\collector.json`:
 - `CrashRecorderEnabled` keeps the last minutes of readings for crash reports (a few hundred bytes written through to the disk every 2 s); off, reports still show what Windows logged, without readings.
 - `ControllersEnabled` stays **false** on machines where FanControl (or its plugins) owns USB fan/AIO controllers.
 - `GpuReader` says where GPUs are read: `SeparateProcess` (default) in the GPU reader child process, which the collector restarts after a crash in a GPU driver library such as NVIDIA's NVML; `InCollector` in the collector itself (such a crash then ends the collector); `Off` not at all. File only (the app doesn't change it); takes effect when the collector restarts. See [GPU-READER.md](GPU-READER.md).
+- `MemoryTemperaturesEnabled`: `false` leaves the memory modules' temperatures blank and off the memory bus (SMBus), which other programs (FanControl, RGB tools) use too and whose lock LibreHardwareMonitor waits for without a limit. For PCs whose log shows slow or stuck polls at a DIMM. The modules' other values stay. File only; takes effect when the collector restarts.
 - The app's Settings page edits `PollIntervalMs` and the three sensor groups through `SetConfigRequest(Persist: true)`; the collector rewrites the file atomically.
 - A file the collector can't read or bind (a syntax error, a duplicate key, `"PollIntervalMs": "fast"`) is ignored: the service starts on its defaults and logs the error. (A bad `Logging:LogLevel` value still stops it.)
 - Logs: `%ProgramData%\SpaceDeck\logs\collector-yyyyMMdd.log`, kept 7 days, at most 20 MB per day and 100 MB in total.
@@ -182,6 +186,22 @@ The command line overrides `collector.json`. `ReplayFile` and `ParentProcessId` 
 the same keys in `collector.json` are ignored, so the file can't put the service into replay mode. The app's Diagnostics → *Open replay…* starts
 `SpaceDeck.exe --replay <file>`, which runs its own collector with `--replay <file> --pipe SpaceDeck-replay-<pid> --parent-pid <pid>`
 and keeps its settings in `%AppData%\SpaceDeck\replay-profiles\<file name>`.
+
+## Slow, stuck and interrupted polls
+
+Everything is read on one thread, so one device can hold up all the others. The collector's log says which:
+
+- `Slow poll: 6843 ms. lhm.update 6790 [DIMM #1 3388, DIMM #3 3394], gpu.read 41. Wait before it: 1004 of 1000 ms. …` after a poll
+  over 2 s (or twice the interval), or when the wait before it ran over by 2 s (the whole PC stood still). Steps under
+  20 ms and devices under 200 ms are left out. At most 20 lines an hour, then one with the number left out.
+- `Poll stuck for 30 s in lhm.update (DIMM #1).` while a read hasn't returned (at 5 s, 30 s, then every 10 min), and
+  `Poll running again after …` when it has.
+
+A device whose read fails is blank until it works again, is logged once, and is named in the `lhm` status after three
+failures in a row; the others are read as usual. After sleep or hibernation nothing is read for 5 s and `Values` are
+all null, so a chip that still reads 0 isn't recorded. After an unexpected error the collector opens its sources again;
+a second one within 10 minutes ends the process with exit code 1, so Windows restarts the service. Disk history that
+can't be written for a minute is reported as a source status `history` (`Error`).
 
 ## Recordings (`.sdrec`)
 

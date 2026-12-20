@@ -58,6 +58,7 @@ public sealed partial class DefaultSensorSourceFactory(PluginBridgeSource? plugi
                 Storage = options.StorageEnabled,
                 Network = options.NetworkEnabled,
                 Controller = options.ControllersEnabled,
+                MemoryTemperatures = options.MemoryTemperaturesEnabled,
             }),
         };
 

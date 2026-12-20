@@ -8,9 +8,14 @@ turn on one of the optional features below, and each of those only talks to the 
 - Sensor readings, history and recordings: `%ProgramData%\SpaceDeck` (collector: settings, logs, history) and
   `%AppData%\SpaceDeck` (app: settings, dashboards, alert rules, sensor names, recordings, replay profiles, logs).
 - Hardware reports, diagnostics text, recordings (`.sdrec`) and backups (`.zip`) are only created when you ask, and
-  saved where you choose. Nothing is uploaded. If you send one to someone, it contains sensor names and readings and
-  your hardware model names (a backup also contains your PC's name); it contains no personal files.
-- Backups leave out paired network-dashboard devices, the pairing PIN and the ntfy access token.
+  saved where you choose. Nothing is uploaded. Hardware reports, diagnostics text and recordings contain sensor names
+  and readings and your hardware model names, and no personal files.
+- **A backup can contain personal files:** copies of the pictures, GIFs and videos used on your dashboards and the cooler
+  screen (up to 64 MB each, 256 MB together). It also holds all your settings, with your PC's name, folder paths (which
+  often include your Windows user name) and your ntfy topic; anyone who knows the topic can read your phone alerts on a
+  public server. Look at what is in it before you send one to someone.
+- Backups leave out paired network-dashboard devices, the pairing PIN, the ntfy access token, recordings and slideshow
+  folders.
 
 ## Optional features that use the network (all off by default)
 

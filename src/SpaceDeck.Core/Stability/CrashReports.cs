@@ -39,39 +39,50 @@ public static class CrashReports
 
     /// <summary>True when the recorder's last reading can be the last sign of life before this crash.</summary>
     /// <param name="cleanStopsUnixMs">When the event log service stopped cleanly (EventLog 6006).</param>
-    public static bool RingBelongsToCrash(long lastReadingUnixMs, long loggedUnixMs, IEnumerable<long> cleanStopsUnixMs)
+    /// <param name="previousLoggedUnixMs">When the crash before this one was logged: earlier readings belong to that one.</param>
+    public static bool RingBelongsToCrash(long lastReadingUnixMs, long loggedUnixMs, IEnumerable<long> cleanStopsUnixMs, long? previousLoggedUnixMs = null)
     {
         ArgumentNullException.ThrowIfNull(cleanStopsUnixMs);
         return lastReadingUnixMs < loggedUnixMs
+            && (previousLoggedUnixMs is not { } previous || lastReadingUnixMs > previous)
             && loggedUnixMs - lastReadingUnixMs <= (long)MaxGapBeforeLog.TotalMilliseconds
             && !cleanStopsUnixMs.Any(t => t > lastReadingUnixMs && t < loggedUnixMs);
     }
 
     /// <summary>
-    /// The 1001 and 6008 events that belong to a Kernel-Power 41: logged around the same start, before the next one.
+    /// The 1001 and 6008 events of each Kernel-Power 41, in the order given. Every record belongs to one crash at most, so
+    /// two crashes minutes apart (an unstable overclock) never share a stop code: normally the 41 logged before it, as
+    /// Windows logs all three during the start after the crash and the 1001 only once the dump has been saved.
     /// </summary>
-    /// <param name="nextLoggedUnixMs">When the next Kernel-Power 41 was logged; null when this is the newest.</param>
-    public static (BugCheckEvent? BugCheck, DirtyShutdownEvent? Dirty) Match(
-        KernelPowerEvent kernelPower, long? nextLoggedUnixMs, IEnumerable<BugCheckEvent> bugChecks, IEnumerable<DirtyShutdownEvent> dirty)
+    /// <param name="kernelPower">Every Kernel-Power 41, oldest first.</param>
+    public static IReadOnlyList<(BugCheckEvent? BugCheck, DirtyShutdownEvent? Dirty)> Match(
+        IReadOnlyList<KernelPowerEvent> kernelPower, IEnumerable<BugCheckEvent> bugChecks, IEnumerable<DirtyShutdownEvent> dirty)
     {
         ArgumentNullException.ThrowIfNull(kernelPower);
         ArgumentNullException.ThrowIfNull(bugChecks);
         ArgumentNullException.ThrowIfNull(dirty);
 
-        // All three are logged during the same start; 1001 only once the dump has been saved, which can take minutes.
-        var logged = kernelPower.Time.ToUnixTimeMilliseconds();
-        var from = logged - (long)TimeSpan.FromMinutes(10).TotalMilliseconds;
-        var to = logged + (long)TimeSpan.FromMinutes(30).TotalMilliseconds;
-        if (nextLoggedUnixMs is { } next && next - 1 < to)
+        var logged = kernelPower.Select(k => k.Time.ToUnixTimeMilliseconds()).ToArray();
+        var bugChecksOf = bugChecks.ToLookup(b => Owner(logged, b.Time.ToUnixTimeMilliseconds()));
+        var dirtyOf = dirty.ToLookup(d => Owner(logged, d.Time.ToUnixTimeMilliseconds()));
+        return [.. logged.Select((time, i) => (
+            bugChecksOf[i].MinBy(b => Math.Abs(b.Time.ToUnixTimeMilliseconds() - time)),
+            dirtyOf[i].MinBy(d => Math.Abs(d.Time.ToUnixTimeMilliseconds() - time))))];
+    }
+
+    /// <summary>Which Kernel-Power 41 (index) a record logged at <paramref name="time"/> belongs to; -1 for none.</summary>
+    private static int Owner(long[] logged, long time)
+    {
+        var before = Array.FindLastIndex(logged, l => l <= time && time - l <= (long)TimeSpan.FromMinutes(30).TotalMilliseconds);
+        var after = Array.FindIndex(logged, l => l > time && l - time <= (long)TimeSpan.FromMinutes(10).TotalMilliseconds);
+        if (before < 0 || after < 0)
         {
-            to = next - 1;
+            return Math.Max(before, after);
         }
 
-        bool Near(DateTimeOffset time) => time.ToUnixTimeMilliseconds() >= from && time.ToUnixTimeMilliseconds() <= to;
-        long Distance(DateTimeOffset time) => Math.Abs(time.ToUnixTimeMilliseconds() - logged);
-        return (
-            bugChecks.Where(b => Near(b.Time)).OrderBy(b => Distance(b.Time)).FirstOrDefault(),
-            dirty.Where(d => Near(d.Time)).OrderBy(d => Distance(d.Time)).FirstOrDefault());
+        // The records of one start can be logged seconds apart in either order.
+        var untilNext = logged[after] - time;
+        return untilNext <= 30_000 && untilNext < time - logged[before] ? after : before;
     }
 
     /// <summary>
@@ -197,7 +208,7 @@ public static class CrashReports
         var parts = new List<string>();
         foreach (var kind in new[] { SensorKind.Temperature, SensorKind.Power })
         {
-            var top = report.Sensors.Where(s => s.Kind == kind && s.Max is not null).MaxBy(s => s.Max);
+            var top = MeasuredSensors(report).Where(s => s.Kind == kind && s.Max is not null).MaxBy(s => s.Max);
             if (top is not null)
             {
                 parts.Add($"{top.Name} max {UnitFormatter.Format(kind, top.Max, unit, culture)}");
@@ -205,6 +216,27 @@ public static class CrashReports
         }
 
         return parts.Count == 0 ? null : string.Join(" · ", parts);
+    }
+
+    /// <summary>
+    /// The report's sensors without the fixed limits and headroom that only look like temperatures. Left out when shown
+    /// rather than when recorded, so reports saved earlier (or by an older collector) read right too.
+    /// </summary>
+    public static IEnumerable<CrashSensorPeak> MeasuredSensors(CrashReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return report.Sensors.Where(s => s.Kind != SensorKind.Temperature || TemperatureNames.IsRealTemperature(s.Name));
+    }
+
+    /// <summary>
+    /// True when a recording that was never finished, and whose last sign of life was at <paramref name="lastUnixMs"/>
+    /// (refreshed every 30 s), was cut off by one of these crashes.
+    /// </summary>
+    public static bool EndedInCrash(IEnumerable<CrashReport> reports, long lastUnixMs)
+    {
+        ArgumentNullException.ThrowIfNull(reports);
+        return reports.Any(r => r.LastReadingUnixMs is { } last
+            && last >= lastUnixMs - 10_000 && last <= lastUnixMs + 60_000);
     }
 
     private static int KindOrder(SensorKind kind) => kind switch

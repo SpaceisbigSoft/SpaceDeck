@@ -102,7 +102,7 @@ public partial class MainWindow : Window
             placement.Top,
             Math.Clamp(placement.Width, MinWidth, Math.Max(MinWidth, screen.Width)),
             Math.Clamp(placement.Height, MinHeight, Math.Max(MinHeight, screen.Height)));
-        if (WindowPlacementRules.IsOnAMonitor(new SpaceDeck.Core.Screens.PixelRect(saved.Left, saved.Top, saved.Width, saved.Height), MonitorWorkAreas()))
+        if (WindowPlacementRules.IsOnAMonitor(new SpaceDeck.Core.Screens.PixelRect(saved.Left, saved.Top, saved.Width, saved.Height), Monitors.WorkAreas()))
         {
             WindowStartupLocation = WindowStartupLocation.Manual;
             Left = saved.Left;
@@ -115,21 +115,6 @@ public partial class MainWindow : Window
         {
             // Maximize on the monitor the window was on, once it exists there.
             SourceInitialized += (_, _) => WindowState = WindowState.Maximized;
-        }
-    }
-
-    /// <summary>
-    /// Each monitor's work area in the units of a window's <see cref="Window.Left"/> and <see cref="Window.Top"/> there:
-    /// SpaceDeck is per-monitor DPI aware, so a window on a monitor counts its physical pixels divided by that monitor's
-    /// scale.
-    /// </summary>
-    private static IEnumerable<SpaceDeck.Core.Screens.PixelRect> MonitorWorkAreas()
-    {
-        foreach (var monitor in Monitors.All())
-        {
-            var scale = Monitors.ScaleOf(monitor);
-            var area = monitor.WorkArea;
-            yield return new SpaceDeck.Core.Screens.PixelRect(area.Left / scale, area.Top / scale, area.Width / scale, area.Height / scale);
         }
     }
 

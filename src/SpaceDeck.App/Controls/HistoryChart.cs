@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Media;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.History;
 using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.Controls;
@@ -11,7 +12,10 @@ namespace SpaceDeck.App.Controls;
 /// One line on a <see cref="HistoryChart"/>. <c>Series</c> holds base-unit values (°C);
 /// <c>Kind</c> and <c>Display</c> let the chart show temperatures in °F when the app does.
 /// </summary>
-public sealed record ChartSeries(string Label, TimeSeries Series, Brush Brush, SensorKind Kind = SensorKind.Other, DisplayOptions? Display = null);
+/// <param name="Low">With averaged points: each point's lowest reading, at the same times as <c>Series</c>; else null.</param>
+/// <param name="High">Each point's highest reading, likewise.</param>
+public sealed record ChartSeries(string Label, TimeSeries Series, Brush Brush, SensorKind Kind = SensorKind.Other, DisplayOptions? Display = null,
+    TimeSeries? Low = null, TimeSeries? High = null);
 
 /// <summary>
 /// A time-series chart for one or more sensors over the last N seconds: hairline grid, Y labels on the left,
@@ -46,6 +50,12 @@ public sealed class HistoryChart : FrameworkElement
     private const double LabelSize = 11;
     private const double LeftAxis = 48;
     private const double BottomAxis = 20;
+
+    /// <summary>How faint the lowest-to-highest band behind a line is.</summary>
+    private const double BandOpacity = 0.18;
+
+    /// <summary>With more lines than this, no bands: they would cover each other.</summary>
+    private const int MaxBands = 2;
 
     public HistoryChart()
     {
@@ -130,12 +140,23 @@ public sealed class HistoryChart : FrameworkElement
 
         var since = now - (Math.Max(1, WindowSeconds) * 1000L); // a zero window would divide by zero in X()
 
-        // Shared Y range across all series.
+        var showBands = series.Count <= MaxBands;
+
+        // Shared Y range across all series (with their bands, so a short peak isn't cut off).
         var lo = double.NaN;
         var hi = double.NaN;
         foreach (var s in series)
         {
             var (min, max) = s.Series.Range(since);
+            if (showBands && s is { Low: { } low, High: { } high })
+            {
+                // Both of both: a correction with a negative scale swaps lowest and highest.
+                var (lowMin, lowMax) = low.Range(since);
+                var (highMin, highMax) = high.Range(since);
+                min = MathF.Min(min, NumberOr(MathF.Min(lowMin, highMin), min));
+                max = MathF.Max(max, NumberOr(MathF.Max(lowMax, highMax), max));
+            }
+
             if (!float.IsNaN(min))
             {
                 var a = Shown(s, min); // monotonic, so min and max stay ordered
@@ -181,29 +202,31 @@ public sealed class HistoryChart : FrameworkElement
             dc.DrawText(text, new Point(tx, plot.Bottom + 5));
         }
 
-        // Lines.
+        // Lines, each with its faint band behind it.
         dc.PushClip(new RectangleGeometry(new Rect(plot.Left, plot.Top - 2, plot.Width, plot.Height + 4)));
         foreach (var s in series)
         {
+            var (times, values) = Samples(s.Series, since);
+            var usualStep = HistoryGaps.UsualStep(times);
+            if (showBands && s is { Low: { } low, High: { } high })
+            {
+                DrawBand(dc, s, times, Samples(low, since).Values, Samples(high, since).Values, usualStep, X, Y);
+            }
+
             var geometry = new StreamGeometry();
             using (var ctx = geometry.Open())
             {
                 var inFigure = false;
-                s.Series.ForEach((t, v) =>
+                for (var i = 0; i < times.Count; i++)
                 {
-                    if (t < since)
-                    {
-                        return;
-                    }
-
-                    if (float.IsNaN(v))
+                    if (float.IsNaN(values[i]))
                     {
                         inFigure = false;
-                        return;
+                        continue;
                     }
 
-                    var p = new Point(X(t), Y(Shown(s, v)));
-                    if (!inFigure)
+                    var p = new Point(X(times[i]), Y(Shown(s, values[i])));
+                    if (!inFigure || HistoryGaps.IsBefore(times, i, usualStep))
                     {
                         ctx.BeginFigure(p, isFilled: false, isClosed: false);
                         inFigure = true;
@@ -212,7 +235,7 @@ public sealed class HistoryChart : FrameworkElement
                     {
                         ctx.LineTo(p, isStroked: true, isSmoothJoin: true);
                     }
-                });
+                }
             }
 
             geometry.Freeze();
@@ -223,6 +246,70 @@ public sealed class HistoryChart : FrameworkElement
 
         dc.Pop();
     }
+
+    /// <summary>The samples from <paramref name="since"/> on, oldest first.</summary>
+    private static (List<long> Times, List<float> Values) Samples(TimeSeries series, long since)
+    {
+        var times = new List<long>(series.Count);
+        var values = new List<float>(series.Count);
+        series.ForEach((t, v) =>
+        {
+            if (t >= since)
+            {
+                times.Add(t);
+                values.Add(v);
+            }
+        });
+        return (times, values);
+    }
+
+    /// <summary>Fills from each point's lowest to its highest reading, broken where the line is.</summary>
+    private static void DrawBand(DrawingContext dc, ChartSeries s, List<long> times, List<float> lows, List<float> highs, long usualStep,
+        Func<long, double> x, Func<double, double> y)
+    {
+        if (lows.Count != times.Count || highs.Count != times.Count)
+        {
+            return; // not the same points
+        }
+
+        var geometry = new StreamGeometry();
+        using (var ctx = geometry.Open())
+        {
+            var start = 0;
+            for (var i = 0; i <= times.Count; i++)
+            {
+                var ends = i == times.Count || float.IsNaN(lows[i]) || float.IsNaN(highs[i]);
+                if (!ends && !(i > start && HistoryGaps.IsBefore(times, i, usualStep)))
+                {
+                    continue;
+                }
+
+                // Along the highs, back along the lows.
+                if (i - start > 1)
+                {
+                    ctx.BeginFigure(new Point(x(times[start]), y(Shown(s, highs[start]))), isFilled: true, isClosed: true);
+                    for (var k = start + 1; k < i; k++)
+                    {
+                        ctx.LineTo(new Point(x(times[k]), y(Shown(s, highs[k]))), isStroked: false, isSmoothJoin: false);
+                    }
+
+                    for (var k = i - 1; k >= start; k--)
+                    {
+                        ctx.LineTo(new Point(x(times[k]), y(Shown(s, lows[k]))), isStroked: false, isSmoothJoin: false);
+                    }
+                }
+
+                start = ends ? i + 1 : i;
+            }
+        }
+
+        geometry.Freeze();
+        dc.PushOpacity(BandOpacity);
+        dc.DrawGeometry(s.Brush, null, geometry);
+        dc.Pop();
+    }
+
+    private static float NumberOr(float value, float fallback) => float.IsNaN(value) ? fallback : value;
 
     private FormattedText Text(string text, Typeface typeface, double dpi) =>
         new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, LabelSize, LabelBrush, dpi);

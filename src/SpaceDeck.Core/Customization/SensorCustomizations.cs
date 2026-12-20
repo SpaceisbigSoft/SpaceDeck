@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Storage;
 
 namespace SpaceDeck.Core.Customization;
 
@@ -20,15 +21,19 @@ public sealed class SensorOverride
 
     public double Offset { get; set; }
 
+    /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
+
     [JsonIgnore]
     public bool HasCorrection => Scale != 1 || Offset != 0;
 
     [JsonIgnore]
-    public bool IsEmpty => string.IsNullOrWhiteSpace(Name) && !Hidden && !HasCorrection;
+    public bool IsEmpty => string.IsNullOrWhiteSpace(Name) && !Hidden && !HasCorrection && OtherKeys is not { Count: > 0 };
 
     public double Apply(double raw) => (raw * Scale) + Offset;
 
-    public SensorOverride Clone() => new() { Name = Name, Hidden = Hidden, Scale = Scale, Offset = Offset };
+    public SensorOverride Clone() => new() { Name = Name, Hidden = Hidden, Scale = Scale, Offset = Offset, OtherKeys = OtherKeys };
 }
 
 /// <summary>What a sensor was last seen as, so a sensor that disappears (hardware swapped) can be matched to a new one.</summary>
@@ -50,6 +55,10 @@ public sealed class SensorCustomizations
     public Dictionary<string, SensorOverride> Overrides { get; set; } = new(StringComparer.Ordinal);
 
     public Dictionary<string, KnownSensor> Known { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? OtherKeys { get; set; }
 }
 
 /// <summary>
@@ -77,31 +86,28 @@ public static class CustomizationStore
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public static SensorCustomizations Load(string path)
-    {
-        try
-        {
-            if (File.Exists(path) && JsonSerializer.Deserialize<SensorCustomizations>(File.ReadAllText(path), JsonOptions) is { } loaded)
-            {
-                return Repair(loaded);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            // Unreadable: start fresh rather than fail.
-        }
+    public static SensorCustomizations Load(string path) => Load(new SafeJsonFile(path));
 
-        return new SensorCustomizations();
+    /// <summary>
+    /// The customizations in <paramref name="file"/>, or its last good copy; empty when there are none to read. Keep using
+    /// the same <paramref name="file"/> to save: it refuses when the real file couldn't be read.
+    /// </summary>
+    public static SensorCustomizations Load(SafeJsonFile file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        return file.Load(Parse) ?? new SensorCustomizations();
     }
 
-    /// <summary>Writes via a temp file so a crash mid-write can't leave a half file.</summary>
+    /// <exception cref="JsonException">Not a sensors.json this version can read.</exception>
+    public static SensorCustomizations? Parse(string json) =>
+        JsonSerializer.Deserialize<SensorCustomizations>(json, JsonOptions) is { } loaded ? Repair(loaded) : null;
+
+    public static string Serialize(SensorCustomizations customizations) => JsonSerializer.Serialize(customizations, JsonOptions);
+
     public static void Save(string path, SensorCustomizations customizations)
     {
         ArgumentNullException.ThrowIfNull(customizations);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(customizations, JsonOptions));
-        File.Move(temp, path, overwrite: true);
+        SafeJsonFile.WriteAtomic(path, Serialize(customizations));
     }
 
     public static void ExportProfile(string path, BoardProfile profile) =>

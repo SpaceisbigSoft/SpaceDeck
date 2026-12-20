@@ -1,11 +1,12 @@
 using System.Text.Json;
 using SpaceDeck.Core.Screens;
+using SpaceDeck.Core.Storage;
 
 namespace SpaceDeck.Core.Dashboards;
 
 /// <summary>
 /// Stores dashboards as one JSON file each (<c>&lt;id&gt;.json</c>) in a folder — normally
-/// <c>%AppData%\SpaceDeck\dashboards</c>. Unreadable files are skipped, never fatal.
+/// <c>%AppData%\SpaceDeck\dashboards</c>. Unreadable files are skipped, never fatal, and never written over.
 /// </summary>
 public sealed class DashboardRepository
 {
@@ -33,18 +34,41 @@ public sealed class DashboardRepository
 
     public string Directory { get; }
 
+    /// <summary>The dashboards' files by id (Windows ignores case): each knows whether it may be written.</summary>
+    private readonly Dictionary<string, SafeJsonFile> _files = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What to tell the user after <see cref="LoadAll"/>: dashboards that couldn't be read. Null when all were.</summary>
+    public string? LoadProblem { get; private set; }
+
     /// <summary>Every readable dashboard, in tab order.</summary>
     public IReadOnlyList<DashboardDocument> LoadAll()
     {
+        LoadProblem = null;
+        _files.Clear();
         if (!System.IO.Directory.Exists(Directory))
         {
             return [];
         }
 
+        // Locked files are tried again for a moment: for as long as one file would get, however many there are.
+        var retryUntil = DateTime.UtcNow + SafeJsonFile.DefaultRetry;
+        var problems = new List<string>();
         var result = new List<DashboardDocument>();
-        foreach (var path in System.IO.Directory.EnumerateFiles(Directory, "*.json"))
+        foreach (var path in System.IO.Directory.EnumerateFiles(Directory, "*.json").ToList())
         {
-            var doc = TryRead(path);
+            var left = retryUntil - DateTime.UtcNow;
+            var file = new SafeJsonFile(path, left > TimeSpan.Zero ? left : TimeSpan.Zero);
+            // A damaged one stays where it is: nothing writes to it, and the version that made it may still read it.
+            var doc = file.Load(Deserialize, keepDamaged: false);
+            if (file.State == StoredFileState.Recovered || file.State == StoredFileState.Locked && file.UsedCopy)
+            {
+                problems.Add(file.Problem($"the dashboard \"{doc?.Name}\"")!);
+            }
+            else if (doc is null)
+            {
+                problems.Add($"The dashboard file {Path.GetFileName(path)} couldn't be {(file.State == StoredFileState.Locked ? "opened (another program may be using it)" : "read")}, so it isn't shown. It was left as it is in {Directory}.");
+            }
+
             if (doc is null)
             {
                 continue;
@@ -52,7 +76,11 @@ public sealed class DashboardRepository
 
             // The file name is the id (a hand-edited "id" inside the file can't point somewhere else).
             doc.Id = Path.GetFileNameWithoutExtension(path);
-            if (!IsValidId(doc.Id))
+            if (IsValidId(doc.Id))
+            {
+                _files[doc.Id] = file;
+            }
+            else
             {
                 // A hand-copied file like "Main copy.json": move it to a proper id so saves and deletes find it.
                 doc.Id = DashboardDocument.NewId();
@@ -70,10 +98,17 @@ public sealed class DashboardRepository
             result.Add(doc);
         }
 
+        LoadProblem = problems.Count switch
+        {
+            0 => null,
+            1 => problems[0],
+            _ => $"{problems[0]} {problems.Count - 1} more dashboard file(s) had a problem too.",
+        };
         return [.. result.OrderBy(d => d.Order).ThenBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase)];
     }
 
-    /// <summary>Writes the dashboard (via a temp file, so a crash mid-write can't leave a half file).</summary>
+    /// <summary>Writes the dashboard, keeping the version before it as a copy (<see cref="SafeJsonFile"/>).</summary>
+    /// <exception cref="IOException">It couldn't be written, or its file couldn't be read when SpaceDeck started.</exception>
     public void Save(DashboardDocument doc)
     {
         ArgumentNullException.ThrowIfNull(doc);
@@ -82,11 +117,15 @@ public sealed class DashboardRepository
             doc.Id = DashboardDocument.NewId();
         }
 
-        System.IO.Directory.CreateDirectory(Directory);
-        var path = PathFor(doc.Id);
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, Serialize(doc));
-        File.Move(temp, path, overwrite: true);
+        if (!_files.TryGetValue(doc.Id, out var file))
+        {
+            _files[doc.Id] = file = new SafeJsonFile(PathFor(doc.Id));
+        }
+
+        if (!file.Save(Serialize(doc)))
+        {
+            throw new IOException($"its file {Path.GetFileName(file.FilePath)} couldn't be read when SpaceDeck started. Restart SpaceDeck and change it then.");
+        }
     }
 
     public void Delete(string id)
@@ -94,6 +133,15 @@ public sealed class DashboardRepository
         if (IsValidId(id) && File.Exists(PathFor(id)))
         {
             File.Delete(PathFor(id));
+            _files.Remove(id);
+            try
+            {
+                File.Delete(PathFor(id) + ".bak");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Never read without its dashboard.
+            }
         }
     }
 
@@ -184,16 +232,4 @@ public sealed class DashboardRepository
         !string.IsNullOrEmpty(id) && id.Length <= 64 && id.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-' or '_');
 
     private string PathFor(string id) => Path.Combine(Directory, id + ".json");
-
-    private static DashboardDocument? TryRead(string path)
-    {
-        try
-        {
-            return Deserialize(File.ReadAllText(path));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return null;
-        }
-    }
 }

@@ -14,6 +14,13 @@ public sealed record LhmOptions
     /// read through <see cref="Motherboard"/> and are safe to share.
     /// </summary>
     public bool Controller { get; init; }
+
+    /// <summary>
+    /// Read the memory modules' temperatures. They sit on the SMBus, whose lock LibreHardwareMonitor shares with other
+    /// programs and waits for without a limit. Off: the modules stay listed and their temperature reads blank.
+    /// </summary>
+    public bool MemoryTemperatures { get; init; } = true;
+
     public bool Psu { get; init; } = true;
     public bool Battery { get; init; } = true;
     /// <summary>Off by default: SMART polling can wake sleeping HDDs.</summary>

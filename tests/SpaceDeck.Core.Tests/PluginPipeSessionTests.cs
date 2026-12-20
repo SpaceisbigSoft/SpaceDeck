@@ -391,4 +391,49 @@ public class PluginPipeSessionTests
         AssertValues(values, 1500);
         Assert.True(Send(session, """{"t":"values","values":[1,2,3]}""").IsError);
     }
+
+    [Fact]
+    public void Health_IsRead()
+    {
+        var health = Assert.IsType<PluginHealth>(Send(Connected(),
+            """{"t":"health","devices":[{"id":"LianLi/1","state":"notAnswering","seconds":420,"reason":"write-timeout"},{"id":"LianLi/0","state":"ok"}]}""").Message);
+
+        Assert.Equal(new PluginDeviceHealth("LianLi/1", PluginDeviceState.NotAnswering, 420, "write-timeout"), health.Devices[0]);
+        Assert.Equal(new PluginDeviceHealth("LianLi/0", PluginDeviceState.Ok, 0, null), health.Devices[1]);
+    }
+
+    [Fact]
+    public void Health_SkipsWhatItDoesntKnow_AndNeverDisconnects()
+    {
+        var session = Connected();
+        var health = Assert.IsType<PluginHealth>(Send(session, """
+            {"t":"health","devices":[
+              {"id":"a","state":"onFire","seconds":1},
+              {"id":"b b","state":"ok"},
+              7,
+              {"state":"ok"},
+              {"id":"c","state":"missing","seconds":-5,"reason":"my own words"},
+              {"id":"c","state":"ok"},
+              {"id":"d","state":"recovering","seconds":1e300,"extra":true}]}
+            """).Message);
+
+        Assert.Equal(
+            [
+                new PluginDeviceHealth("c", PluginDeviceState.Missing, 0, null),
+                new PluginDeviceHealth("d", PluginDeviceState.Recovering, PluginPipeProtocol.MaxHealthSeconds, null),
+            ],
+            health.Devices);
+
+        Assert.Equal(PluginLineResult.Ignored, Send(session, """{"t":"health"}"""));
+        Assert.Equal(PluginLineResult.Ignored, Send(session, """{"t":"health","devices":"all"}"""));
+        Assert.Equal(PluginLineResult.Ignored, Send(session, """{"t":"health","devices":[{"id":"\ud800","state":"ok"}]}"""));
+    }
+
+    [Fact]
+    public void Health_KeepsAtMostTheHardwareLimit()
+    {
+        var entries = string.Join(",", Enumerable.Range(0, 1000).Select(i => $$"""{"id":"d{{i}}","state":"ok"}"""));
+        var health = Assert.IsType<PluginHealth>(Send(Connected(), $$"""{"t":"health","devices":[{{entries}}]}""").Message);
+        Assert.Equal(PluginPipeProtocol.MaxHardware, health.Devices.Count);
+    }
 }
