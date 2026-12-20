@@ -179,6 +179,45 @@ public class AlertReachTests
     }
 
     [Fact]
+    public void Reminders_LaptopBatteryIsToldOnce() =>
+        Assert.Equal(ReminderPace.Once, AlertReminders.PaceFor(SensorKind.Level, HardwareKind.Battery));
+
+    [Fact]
+    public void Reminders_AMissedPhoneMessage_IsSentAgainLater_UntilItGoesOut()
+    {
+        var reminders = new AlertReminders();
+        reminders.Raised("cmos", Noon, notified: true, ReminderPace.Once);
+        reminders.PhoneMissed("cmos", Noon.AddMinutes(2), wasRepeat: false);
+
+        Assert.Empty(reminders.PhoneDue(Noon.AddMinutes(16), _ => true));
+        Assert.Equal(new[] { ("cmos", false) }, reminders.PhoneDue(Noon.AddMinutes(17), _ => true));
+        Assert.Empty(reminders.PhoneDue(Noon.AddHours(3), _ => true)); // went out this time
+
+        // Missed again: again later. Not while the reading isn't critical, nor once silenced or cleared.
+        reminders.PhoneMissed("cmos", Noon.AddHours(3), wasRepeat: false);
+        Assert.Empty(reminders.PhoneDue(Noon.AddHours(4), _ => false));
+        reminders.Silence("cmos");
+        Assert.Empty(reminders.PhoneDue(Noon.AddHours(4), _ => true));
+        reminders.Cleared("cmos");
+        reminders.PhoneMissed("cmos", Noon.AddHours(4), wasRepeat: false);
+        Assert.Empty(reminders.PhoneDue(Noon.AddHours(5), _ => true));
+        Assert.Empty(reminders.Due(Noon.AddHours(5), TimeSpan.FromMinutes(15), _ => true));
+    }
+
+    [Fact]
+    public void Reminders_AMissedPhoneMessage_RidesWithTheNextReminder()
+    {
+        var reminders = new AlertReminders();
+        reminders.Raised("cpu", Noon, notified: true);
+        reminders.PhoneMissed("cpu", Noon.AddMinutes(1), wasRepeat: false);
+        Assert.Equal(new[] { "cpu" }, reminders.Due(Noon.AddMinutes(15), TimeSpan.FromMinutes(15), _ => true));
+        Assert.Empty(reminders.PhoneDue(Noon.AddMinutes(16), _ => true));
+
+        reminders.PhoneMissed("cpu", Noon.AddMinutes(17), wasRepeat: true);
+        Assert.Equal(new[] { ("cpu", true) }, reminders.PhoneDue(Noon.AddMinutes(32), _ => true));
+    }
+
+    [Fact]
     public void Reminders_HeldBackAlert_IsToldAtOnce_ThenFollowsItsOwnGaps()
     {
         var reminders = new AlertReminders();
