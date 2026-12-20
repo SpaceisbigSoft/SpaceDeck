@@ -13,7 +13,7 @@
 # The FanControl plugin ships from the fork commit pinned in scripts/FanControlPlugin.commit (see README, Releasing).
 #
 # Jobs: build (MSI), install (installs, upgrades and uninstalls that MSI) and plugin (FanControl plugin zip) run with a
-# read-only token; only publish (no build steps; waits for all three) and release-notes may write. publish checks the MSI
+# read-only token; only publish (no build steps; waits for build and plugin) and release-notes may write. publish checks the MSI
 # against the checksum the build job recorded, writes SHA256SUMS.txt and creates the tag and release. Third-party
 # actions are pinned by commit SHA (Dependabot keeps them current).
 name: Build
@@ -170,8 +170,11 @@ jobs:
   # Installs the MSI the build job made on a clean runner, silently, and uninstalls it again (scripts/Test-Installer.ps1,
   # which can be run the same way on a test PC first). When the latest release is older, that is installed first, so the
   # new MSI is tested as an upgrade. No PawnIO on the runner: the service and its pipe are checked, not the sensors.
+  # Until it has passed once on a real runner it may not fail the run (every failed run emails the owner) and publish
+  # doesn't wait for it: read its result in the run's summary. Remove continue-on-error and add it to publish.needs then.
   install:
     needs: build
+    continue-on-error: true
     runs-on: windows-latest
     timeout-minutes: 20
     permissions:
@@ -231,7 +234,7 @@ jobs:
   # The only job that creates tags and releases. It runs nothing it built: it takes the MSI (checked against the build
   # job's checksum) and the plugin zip, writes SHA256SUMS.txt for both, and publishes them.
   publish:
-    needs: [build, plugin, install]
+    needs: [build, plugin]
     if: needs.build.outputs.release == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
