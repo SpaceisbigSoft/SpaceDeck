@@ -15,8 +15,14 @@
     (docs/GPU-READER.md). Debug symbols are embedded in the DLLs (stack traces keep line numbers) and only
     English resources ship.
 
+    The .NET runtime in both folders is the one that comes with the SDK; Windows Update never patches it. Its version is
+    printed, and one older than MinRuntime (the latest .NET security update) stops the build.
+
 .PARAMETER Version
     Release version, e.g. 0.1.0 or 0.2.0-beta.1. Defaults to the <Version> in Directory.Build.props.
+
+.PARAMETER MinRuntime
+    Oldest .NET runtime that may ship. Raise it with each .NET security update.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Publish-Release.ps1 -Version 0.1.0
@@ -24,7 +30,8 @@
 param(
     [string]$Version = "",
     [string]$OutDir = "",
-    [string]$Runtime = "win-x64"
+    [string]$Runtime = "win-x64",
+    [version]$MinRuntime = "10.0.16"
 )
 
 $ErrorActionPreference = "Stop"
@@ -49,10 +56,10 @@ if ($Version) {
 if (Test-Path -LiteralPath $OutDir) { Remove-Item -LiteralPath $OutDir -Recurse -Force }
 
 $targets = @(
-    @{ Project = "src/SpaceDeck.App/SpaceDeck.App.csproj";             Dest = "App" },
-    @{ Project = "src/SpaceDeck.Collector/SpaceDeck.Collector.csproj"; Dest = "Collector" },
-    @{ Project = "src/SpaceDeck.GpuHost/SpaceDeck.GpuHost.csproj";     Dest = "Collector" },
-    @{ Project = "src/SpaceDeck.Cli/SpaceDeck.Cli.csproj";             Dest = "Collector" }
+    @{ Project = "src/SpaceDeck.App/SpaceDeck.App.csproj";             Dest = "App";       Exe = "SpaceDeck" },
+    @{ Project = "src/SpaceDeck.Collector/SpaceDeck.Collector.csproj"; Dest = "Collector"; Exe = "SpaceDeck.Collector" },
+    @{ Project = "src/SpaceDeck.GpuHost/SpaceDeck.GpuHost.csproj";     Dest = "Collector"; Exe = "SpaceDeck.GpuHost" },
+    @{ Project = "src/SpaceDeck.Cli/SpaceDeck.Cli.csproj";             Dest = "Collector"; Exe = "spacedeck-cli" }
 )
 
 foreach ($t in $targets) {
@@ -61,6 +68,20 @@ foreach ($t in $targets) {
     Write-Host "Publishing $($t.Project) -> $dest"
     dotnet publish $project @common -o $dest
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for $($t.Project)." }
+}
+
+# Each program's runtimeconfig.json names the .NET frameworks published with it.
+foreach ($t in $targets) {
+    $config = Join-Path (Join-Path $OutDir $t.Dest) "$($t.Exe).runtimeconfig.json"
+    if (-not (Test-Path -LiteralPath $config)) { throw "Missing $config; can't check the bundled .NET version." }
+    $frameworks = @((Get-Content -LiteralPath $config -Raw | ConvertFrom-Json).runtimeOptions.includedFrameworks | Where-Object { $_ })
+    if ($frameworks.Count -eq 0) { throw "$config lists no bundled .NET runtime; the build isn't self-contained." }
+    foreach ($f in $frameworks) {
+        Write-Host ("{0,-20} {1} {2}" -f $t.Exe, $f.name, $f.version)
+        if ([version](($f.version -split '-')[0]) -lt $MinRuntime) {
+            throw "$($t.Exe) would ship $($f.name) $($f.version); $MinRuntime or later is needed. Install the latest .NET 10 SDK and build again."
+        }
+    }
 }
 
 foreach ($d in @("App", "Collector")) {
