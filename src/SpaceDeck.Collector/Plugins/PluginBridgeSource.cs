@@ -80,7 +80,7 @@ public sealed class PluginBridgeSource : ISensorSource
 
     public SourceStatus Status => !_opened ? SourceStatus.NotOpened
         : _snapshot is not { Connected: true } snapshot ? SourceStatus.DeviceNotFound
-        : snapshot.Health.Any(d => d.State == PluginDeviceState.NotAnswering) ? SourceStatus.Error
+        : snapshot.Health.Any(d => d.State is PluginDeviceState.NotAnswering or PluginDeviceState.Missing) ? SourceStatus.Error
         : SourceStatus.Ok;
 
     public string? StatusMessage => !_opened ? null
@@ -155,13 +155,25 @@ public sealed class PluginBridgeSource : ISensorSource
         return snapshot.Catalog.Hardware.FirstOrDefault(h => string.Equals(h.Id, id, StringComparison.Ordinal));
     }
 
-    /// <summary>One sentence or two per device that isn't answering, for the app's notice bar; null when all are.</summary>
+    /// <summary>One sentence or two per device that isn't answering or that Windows no longer lists, for the app's notice
+    /// bar; null when all are fine. A missing cooler matters as much as a silent one: its pump readings are gone.</summary>
     private string? DescribeNotAnswering(Snapshot snapshot)
     {
         List<string>? messages = null;
-        foreach (var device in snapshot.Health.Where(d => d.State == PluginDeviceState.NotAnswering))
+        foreach (var device in snapshot.Health.Where(d => d.State is PluginDeviceState.NotAnswering or PluginDeviceState.Missing))
         {
             var ago = Ago(TimeSpan.FromSeconds(device.Seconds) + _time.GetElapsedTime(snapshot.HealthTimestamp));
+            if (device.State == PluginDeviceState.Missing)
+            {
+                (messages ??= []).Add(Find(snapshot, device.Id) switch
+                {
+                    { Kind: HardwareKind.Cooler } => $"Windows stopped seeing the cooler {ago}. Its readings are off. Check its USB cable and the pump speed in FanControl.",
+                    { Name: var name } => $"Windows stopped seeing {name} {ago}. Check its USB cable and its fans in FanControl.",
+                    null => $"Windows stopped seeing a Lian Li device {ago}. Check its USB cable and your fans and pump in FanControl.",
+                });
+                continue;
+            }
+
             (messages ??= []).Add(Find(snapshot, device.Id) switch
             {
                 { Kind: HardwareKind.Cooler, Screen: not null } => $"The cooler stopped answering {ago}. Its temperature and screen are off. Check the pump speed in FanControl.",

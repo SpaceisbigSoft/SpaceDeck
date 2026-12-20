@@ -326,6 +326,18 @@ public class PluginHealthTests
         Assert.Null(_source.StatusMessage);
     }
 
+    [Fact]
+    public void ACoolerWindowsNoLongerLists_IsAnError_UntilItIsBack()
+    {
+        _source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.Missing, 120));
+        Assert.Equal(SourceStatus.Error, _source.Status);
+        Assert.Equal("Windows stopped seeing the cooler 2 minutes ago. Its readings are off. Check its USB cable and the pump speed in FanControl.", _source.StatusMessage);
+
+        _source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.Ok));
+        Assert.Equal(SourceStatus.Ok, _source.Status);
+        Assert.Null(_source.StatusMessage);
+    }
+
     [Theory]
     [InlineData(20, "less than a minute ago")]
     [InlineData(60, "1 minute ago")]
