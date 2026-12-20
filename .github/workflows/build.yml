@@ -8,7 +8,8 @@
 #   - Publish a release with a new v* tag on GitHub's website: the run for that tag attaches the files to it.
 # A version with a suffix (0.2.0-beta.1) gives a pre-release, which the app's update check ignores.
 # Release notes come from the version's section in CHANGELOG.md (scripts/Get-ReleaseNotes.ps1): write it before
-# raising the version. Every push to main also brings the notes of existing releases in line with CHANGELOG.md.
+# raising the version. A push to main never changes the files of a release that exists; only a tag or Run workflow can
+# attach them again. Every push to main also brings the notes of existing releases in line with CHANGELOG.md.
 # The FanControl plugin ships from the fork commit pinned in scripts/FanControlPlugin.commit (see README, Releasing).
 #
 # Jobs: build (MSI) and plugin (FanControl plugin zip) run with a read-only token; only publish (no build steps) and
@@ -28,12 +29,19 @@ on:
         required: false
         default: ''
 
+# A newer push to a pull request stops its older run. Every other run is a group of its own, so it is never cancelled;
+# publishing the same version twice at once is prevented on the publish job.
+concurrency:
+  group: build-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read    # jobs that create tags and releases widen this for themselves
 
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 45
     outputs:
       version: ${{ steps.version.outputs.version }}
       release: ${{ steps.version.outputs.release }}
@@ -64,9 +72,8 @@ jobs:
             $v = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
             # A push to main with a version that has no release yet publishes it.
             if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/main') {
-              gh release view "v$v" *> $null
-              if ($LASTEXITCODE -ne 0) { $release = 'true' }
-              $global:LASTEXITCODE = 0
+              # Only GitHub's own "not found" counts as none; any other failure stops the run.
+              if (-not (./scripts/Test-ReleaseExists.ps1 -Version $v)) { $release = 'true' }
             }
           }
           if ($v -notmatch '^\d+\.\d+\.\d+([-+][0-9A-Za-z.\-]+)?$') { throw "Not a version: '$v'" }
@@ -97,7 +104,16 @@ jobs:
         run: dotnet build SpaceDeck.slnx -c Release
 
       - name: Test
-        run: dotnet test SpaceDeck.slnx -c Release --no-build
+        shell: pwsh
+        run: ./scripts/Invoke-Tests.ps1 -ResultsDir artifacts/test-results
+
+      - name: Test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results
+          path: artifacts/test-results/*.trx
+          if-no-files-found: warn
 
       - name: Installer
         shell: pwsh
@@ -127,6 +143,7 @@ jobs:
   # token and never shares a workspace with the MSI.
   plugin:
     runs-on: windows-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -155,6 +172,10 @@ jobs:
     needs: [build, plugin]
     if: needs.build.outputs.release == 'true'
     runs-on: windows-latest
+    timeout-minutes: 30
+    concurrency:    # one at a time per version; a running one always finishes
+      group: publish-${{ needs.build.outputs.version }}
+      cancel-in-progress: false
     permissions:
       contents: write   # creating tags and releases
     steps:
@@ -207,8 +228,13 @@ jobs:
           $tag = "v$v"
           $files = (Get-ChildItem artifacts/installer/*).FullName
           ./scripts/Get-ReleaseNotes.ps1 -Version $v -OutFile release-notes.md
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) {
+          if (./scripts/Test-ReleaseExists.ps1 -Version $v) {
+            # It was missing when the build started, so something else published it meanwhile. Its files stay: people may
+            # have them already, and its checksums must keep matching.
+            if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/main') {
+              Write-Host "::warning::Release $tag was published in the meantime; its files were left as they are."
+              exit 0
+            }
             Write-Host "Release $tag exists: attaching the installer"
             gh release upload $tag @files --clobber
           } else {
@@ -227,6 +253,7 @@ jobs:
       && needs.build.result == 'success' && needs.plugin.result == 'success'
       && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write   # editing release notes
     steps:
