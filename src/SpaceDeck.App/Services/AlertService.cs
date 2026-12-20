@@ -312,12 +312,12 @@ public sealed class AlertService : IDisposable
         // Not while a reading can't be trusted: what is shown then is old. Quiet hours hold reminders back until they end.
         if (!_settings.IsQuietNow(critical: true))
         {
-            foreach (var id in _reminders.Due(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(_settings.AlertRepeatMinutes), IsStillCritical))
+            foreach (var (id, repeat) in _reminders.Due(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(_settings.AlertRepeatMinutes), IsStillCritical))
             {
                 if (Active.FirstOrDefault(a => a.Sensor.Id == id) is { } alert)
                 {
                     var text = id == MonitoringId ? StoppedText() : Format(alert.Sensor, alert.Sensor.Value ?? double.NaN);
-                    Queue($"Still critical: {alert.Sensor.Name}", $"{text}, since {Appearance.Time(alert.Since)}\n{alert.Sensor.GroupName}", critical: true, id, repeat: true);
+                    Queue($"{(repeat ? "Still critical" : "Critical")}: {alert.Sensor.Name}", $"{text}, since {Appearance.Time(alert.Since)}\n{alert.Sensor.GroupName}", critical: true, id, repeat);
                 }
             }
 

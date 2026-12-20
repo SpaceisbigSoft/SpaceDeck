@@ -92,7 +92,8 @@ public sealed class AlertReminders
     /// </summary>
     /// <param name="repeatEvery">The first gap. Zero = never repeat (held-back alerts are still told once).</param>
     /// <param name="stillCritical">False for an alert whose reading isn't critical or known right now: it waits.</param>
-    public IReadOnlyList<string> Due(DateTimeOffset now, TimeSpan repeatEvery, Func<string, bool> stillCritical)
+    /// <returns>Repeat: false for an alert nobody was told about yet (quiet hours): that one is told as new.</returns>
+    public IReadOnlyList<(string Id, bool Repeat)> Due(DateTimeOffset now, TimeSpan repeatEvery, Func<string, bool> stillCritical)
     {
         ArgumentNullException.ThrowIfNull(stillCritical);
         if (_critical.Count == 0)
@@ -116,7 +117,7 @@ public sealed class AlertReminders
             _critical[id] = entry with { ToldAt = now, Repeats = entry.ToldAt is null ? 0 : entry.Repeats + 1, PhoneRetry = null };
         }
 
-        return due.Select(a => a.Key).ToList();
+        return due.Select(a => (a.Key, a.Value.ToldAt is not null)).ToList();
 
         bool IsDue(Entry entry, DateTimeOffset at) =>
             entry.ToldAt is not { } told

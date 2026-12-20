@@ -210,7 +210,7 @@ public class AlertReachTests
         var reminders = new AlertReminders();
         reminders.Raised("cpu", Noon, notified: true);
         reminders.PhoneMissed("cpu", Noon.AddMinutes(1), wasRepeat: false);
-        Assert.Equal(new[] { "cpu" }, reminders.Due(Noon.AddMinutes(15), TimeSpan.FromMinutes(15), _ => true));
+        Assert.Equal(new[] { ("cpu", true) }, reminders.Due(Noon.AddMinutes(15), TimeSpan.FromMinutes(15), _ => true));
         Assert.Empty(reminders.PhoneDue(Noon.AddMinutes(16), _ => true));
 
         reminders.PhoneMissed("cpu", Noon.AddMinutes(17), wasRepeat: true);
@@ -255,7 +255,7 @@ public class AlertReachTests
             var due = reminders.Due(Noon.AddMinutes(minute), TimeSpan.FromMinutes(every), _ => true);
             if (due.Count > 0)
             {
-                told.Add($"{minute}:{string.Join('+', due.Order())}");
+                told.Add($"{minute}:{string.Join('+', due.Select(d => d.Id).Order())}");
             }
         }
 
@@ -269,8 +269,17 @@ public class AlertReachTests
         reminders.Raised("night", Noon, notified: false);
         reminders.Raised("told", Noon, notified: true);
 
-        Assert.Equal(new[] { "night" }, reminders.Due(Noon.AddHours(5), TimeSpan.Zero, _ => true));
+        Assert.Equal(new[] { ("night", false) }, reminders.Due(Noon.AddHours(5), TimeSpan.Zero, _ => true));
         Assert.Empty(reminders.Due(Noon.AddHours(9), TimeSpan.Zero, _ => true));
+    }
+
+    [Fact]
+    public void Reminders_AlertFromQuietHours_IsToldAsNew_ThenAsReminders()
+    {
+        var reminders = new AlertReminders();
+        reminders.Raised("night", Noon, notified: false);
+        Assert.Equal(new[] { ("night", false) }, reminders.Due(Noon.AddHours(5), TimeSpan.FromMinutes(15), _ => true));
+        Assert.Equal(new[] { ("night", true) }, reminders.Due(Noon.AddHours(5).AddMinutes(15), TimeSpan.FromMinutes(15), _ => true));
     }
 
     [Fact]
