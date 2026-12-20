@@ -344,10 +344,22 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     {
         var driverMissing = _store.SourceStatuses.Any(s => s.Status == SourceStatus.DriverMissing);
         var (state, detail) = QueryPawnIo();
+        var canRestart = _store.SupportsRestartSensors;
+        if (driverMissing && state is "running" or "stopped")
+        {
+            // Installed after the collector opened the hardware: it reads it only once the sensors are opened again.
+            return canRestart
+                ? new DiagnosticCheck("PawnIO driver", DiagnosticState.Warning, "PawnIO installed — restart sensors to start reading.",
+                    "Restart sensors", RestartSensorsCommand)
+                : new DiagnosticCheck("PawnIO driver", DiagnosticState.Warning,
+                    "PawnIO installed — restart the collector service (or the PC) to start reading.");
+        }
+
         if (driverMissing || state == "missing")
         {
             return new DiagnosticCheck("PawnIO driver", DiagnosticState.Error,
-                "PawnIO isn't installed. It's the signed driver LibreHardwareMonitor uses to read motherboard and CPU sensors. Install it, then restart the collector.",
+                "PawnIO isn't installed. It's the signed driver LibreHardwareMonitor uses to read motherboard and CPU sensors. Install it, then "
+                + (canRestart ? "restart sensors." : "restart the collector."),
                 "Get PawnIO", new RelayCommand(() => CollectorServiceStatus.OpenUrl(PawnIoUrl)));
         }
 

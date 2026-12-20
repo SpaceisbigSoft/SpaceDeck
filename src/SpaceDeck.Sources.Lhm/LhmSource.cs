@@ -37,6 +37,10 @@ public sealed class LhmSource : ISensorSource
     private long _openedAt;
     private string? _notice;
 
+    // PawnIO installed after this source opened: LHM uses the driver only from hardware opened after it is there, so it
+    // is looked for again while missing, and once it is there the collector reopens the sources (WantsReopen).
+    private long _pawnIoCheckedAt;
+
     // Status after Open, restored when Update works again after a failure (a device that glitched once).
     private SourceStatus _openStatus = SourceStatus.NotOpened;
     private string? _openStatusMessage;
@@ -60,8 +64,13 @@ public sealed class LhmSource : ISensorSource
 
     public SensorCatalog Catalog { get; private set; } = SensorCatalog.Empty;
 
-    /// <summary>Result of the PawnIO check made in <see cref="Open"/>.</summary>
+    /// <summary>Result of the PawnIO check made in <see cref="Open"/> (and again while it was missing).</summary>
     public PawnIoInfo? PawnIo { get; private set; }
+
+    /// <summary>While PawnIO is missing it is looked for again this often (a quick query of the driver services).</summary>
+    internal static readonly TimeSpan PawnIoRecheck = TimeSpan.FromSeconds(30);
+
+    public bool WantsReopen { get; private set; }
 
     public void Open()
     {
@@ -112,6 +121,7 @@ public sealed class LhmSource : ISensorSource
             computer.Open();
             _computer = computer;
             _openedAt = Stopwatch.GetTimestamp();
+            _pawnIoCheckedAt = _openedAt;
 
             // Prime values so the first Read isn't all nulls.
             ReadDevices(computer);
@@ -154,6 +164,7 @@ public sealed class LhmSource : ISensorSource
             return;
         }
 
+        CheckPawnIoAgain();
         try
         {
             if (_options.Motherboard
@@ -260,6 +271,31 @@ public sealed class LhmSource : ISensorSource
             : _superIoSchedule.IsFinished
                 ? $"The motherboard's Super I/O chip is still missing after {_superIoSchedule.Attempts} looks; motherboard voltages, fans and temperatures stay missing until the collector restarts (or this board has none LibreHardwareMonitor supports)."
                 : $"The motherboard's Super I/O chip is missing; looked again ({_superIoSchedule.Attempts}), will look once more later.";
+    }
+
+    /// <summary>While PawnIO is missing, looks for it every <see cref="PawnIoRecheck"/>; once there, asks to be reopened.</summary>
+    private void CheckPawnIoAgain()
+    {
+        if (_openStatus != SourceStatus.DriverMissing || WantsReopen
+            || Stopwatch.GetElapsedTime(_pawnIoCheckedAt) < PawnIoRecheck)
+        {
+            return;
+        }
+
+        _pawnIoCheckedAt = Stopwatch.GetTimestamp();
+        var pawnIo = PawnIoDetector.Detect();
+        if (pawnIo.State is PawnIoState.Running or PawnIoState.Stopped)
+        {
+            PawnIo = pawnIo;
+            WantsReopen = true;
+            _openStatusMessage = "PawnIO installed — restart sensors to start reading.";
+            if (_problem is null)
+            {
+                SetStatus(_openStatus, _openStatusMessage);
+            }
+
+            _notice = "The PawnIO driver is installed now; reopening the hardware to read it.";
+        }
     }
 
     /// <summary>The top-level hardware this source reads and lists: all of it, or only the GPUs (<see cref="LhmOptions.GpusOnly"/>).</summary>
