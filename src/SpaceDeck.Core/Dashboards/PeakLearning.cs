@@ -12,6 +12,12 @@ public sealed class SustainedLevel
     /// <summary>How long a reading must hold before it can become a new highest (5 s).</summary>
     public static readonly TimeSpan DefaultHold = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// Samples needed, however far apart: at the slowest update rate (5 s) two would cover the hold, and a header that
+    /// misreads one reading in 100 misreads two in a row every day or two.
+    /// </summary>
+    private const int MinSamples = 3;
+
     private readonly Dictionary<string, Queue<(long Ms, float Value)>> _samples = new(StringComparer.Ordinal);
     private readonly long _holdMs;
 
@@ -62,7 +68,7 @@ public sealed class SustainedLevel
 
         // Keep one sample at or before the window's start: it proves the window is covered and its value held until the next.
         var start = nowMs - _holdMs;
-        while (queue.Count > 1 && SecondMs(queue) <= start)
+        while (queue.Count > MinSamples && SecondMs(queue) <= start)
         {
             queue.Dequeue();
         }
@@ -75,7 +81,7 @@ public sealed class SustainedLevel
 
     private float? Held(Queue<(long Ms, float Value)> queue, long nowMs)
     {
-        if (queue.Count < 2 || queue.Peek().Ms > nowMs - _holdMs)
+        if (queue.Count < MinSamples || queue.Peek().Ms > nowMs - _holdMs)
         {
             return null;
         }
@@ -111,7 +117,7 @@ public sealed class SustainedLevel
 
 /// <summary>
 /// A fan's speed at full duty, learned while its control (duty %) sits at <see cref="FullDuty"/> or more: the average RPM
-/// over <see cref="Window"/>, leaving out readings far from the window's median. For fans FanControl hasn't calibrated
+/// over <see cref="Window"/> (longer at a slow update rate), leaving out readings far from the window's median. For fans FanControl hasn't calibrated
 /// this is a truer 100 % than the highest speed seen, which sits above a steady fan's wobble, so a fan at 100 % duty read
 /// 96–98 % (owner, 2026-12-05).
 /// </summary>
@@ -133,6 +139,12 @@ public sealed class FullSpeedLearner
     /// at one reading a second.
     /// </summary>
     public const int CorrectAfter = 300;
+
+    /// <summary>
+    /// Readings needed, however far apart: with the three that a 5-second update rate gives in 10 s, two misreads would be
+    /// the median and teach a doubled full speed.
+    /// </summary>
+    private const int MinSamples = 7;
 
     /// <summary>Readings further than this share from the window's median are misreads, left out of the average.</summary>
     private const float Outlier = 0.15f;
@@ -211,18 +223,18 @@ public sealed class FullSpeedLearner
         // The samples of the last window, and one at or before its start: it proves the window is covered, also when a
         // reading comes only every 5 seconds.
         var start = nowMs - _windowMs;
-        while (queue.Count > 1 && queue.ElementAt(1).Ms <= start)
+        while (queue.Count > MinSamples && queue.ElementAt(1).Ms <= start)
         {
             queue.Dequeue();
         }
 
-        if (queue.Count < 3 || nowMs - queue.Peek().Ms < _windowMs * 9 / 10)
+        if (queue.Count < MinSamples || nowMs - queue.Peek().Ms < _windowMs * 9 / 10)
         {
             return null;
         }
 
         var sorted = queue.Select(s => s.Rpm).Order().ToArray();
-        var median = sorted[sorted.Length / 2];
+        var median = sorted[(sorted.Length - 1) / 2]; // the lower middle: misreads are too high
         return sorted.Where(v => Math.Abs(v - median) <= median * Outlier).Average();
     }
 

@@ -56,7 +56,9 @@ public sealed record ScreenTileText(double Label, double Number, double MinMax, 
             _ => 16,
         };
         var label = Math.Floor(Math.Clamp(width / 5.5, 12, byHeight));
-        double minMax = rowSpan >= 5 ? 24 : 12;
+
+        // "min 1,791 RPM · max 3,582 RPM" in the skins' monospace font is about 17.5 times its size wide; it is cut with "…".
+        var minMax = rowSpan >= 5 ? Math.Floor(Math.Clamp(width / 17.5, 12, 24)) : 12;
 
         var left = height - BarGap - BarHeight
             - (hasTitle ? (label * TextLine) + TitleGap : 0)

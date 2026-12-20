@@ -16,7 +16,8 @@ install the new plugin zip in FanControl.
 - **Pump and CPU fan alert from a cold start**: a pump or CPU fan that has run on this PC before and doesn't start now
   raises an alert.
 - **"Monitoring stopped" alert** when readings stop for over a minute.
-- Critical alerts repeat while they last (every 15 minutes; Alerts page, 0 = off), and are told after quiet hours.
+- Critical alerts repeat while they last (every 15 minutes; change it or turn it off on the Alerts page). One that
+  quiet hours held back is told when they end, if it still lasts.
 - The Alerts page shows whether the last phone alert was sent, or why not.
 - A message when settings, sensor names or a dashboard couldn't be read or saved. The last good copy of each is kept
   next to the file as `.bak`.
@@ -38,7 +39,7 @@ install the new plugin zip in FanControl.
   (older than Windows 10 version 2004).
 
 ### Fixed
-- When readings stop, SpaceDeck shows "–" instead of the last numbers in the sidebar, dashboards, tray and phone page,
+- When readings stop, SpaceDeck shows a dash instead of the last numbers in the sidebar, dashboards, tray and phone page,
   with "No data since 9:14 PM". `/metrics` leaves the values out; `/data.json` sends "-".
 - A settings or sensor-names file that was locked or damaged at start could be replaced by defaults, and a power cut
   during a save could leave it empty.
