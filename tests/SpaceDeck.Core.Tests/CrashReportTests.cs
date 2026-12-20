@@ -204,6 +204,33 @@ public class CrashReportTests
     }
 
     [Fact]
+    public void Highlights_AndTable_LeaveOutLimitsAndHeadroom()
+    {
+        var limit = CpuTemp with { Id = "dimm/limit", Name = "Thermal Sensor Critical High Limit" };
+        var headroom = CpuTemp with { Id = "cpu/tjmax", Name = "P-Core #1 Distance to TjMax" };
+        var summary = CrashReports.Summarize(
+            [new CrashRingData([limit, headroom, CpuTemp, GpuPower], [(T0, [85f, 62f, 48f, 60f])])], CrashReports.SensorWindow);
+        var report = CrashReports.Build(Kp(T0 + 60_000), null, null, summary, new DumpInfo(false, null), 0, T0);
+
+        Assert.Equal("CPU Package max 48.0 °C · GPU Power max 60.0 W",
+            CrashReports.Highlights(report, TemperatureUnit.Celsius, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(new[] { "CPU Package", "GPU Power" }, CrashReports.MeasuredSensors(report).Select(s => s.Name));
+        Assert.Equal(4, report.Sensors.Length); // the saved report keeps everything
+    }
+
+    [Fact]
+    public void EndedInCrash_MatchesTheLastReading()
+    {
+        var summary = CrashReports.Summarize([new CrashRingData([CpuTemp], [(T0, [83f])])], CrashReports.SensorWindow);
+        var report = CrashReports.Build(Kp(T0 + 60_000), null, null, summary, new DumpInfo(false, null), 0, T0);
+
+        Assert.True(CrashReports.EndedInCrash([report], T0 - 30_000)); // saved up to 30 s before
+        Assert.False(CrashReports.EndedInCrash([report], T0 - 600_000)); // the app was closed long before
+        Assert.False(CrashReports.EndedInCrash([report], T0 + 600_000));
+        Assert.False(CrashReports.EndedInCrash([], T0));
+    }
+
+    [Fact]
     public void Json_RoundTripsAReport()
     {
         var summary = CrashReports.Summarize([new CrashRingData([CpuTemp], [(T0, [83f])])], CrashReports.SensorWindow);

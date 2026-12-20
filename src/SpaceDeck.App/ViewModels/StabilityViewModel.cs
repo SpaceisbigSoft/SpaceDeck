@@ -234,7 +234,7 @@ public sealed partial class StabilityViewModel : ObservableObject
             ? "WHEA errors around the crash: none"
             : $"WHEA errors around the crash: {report.WheaNearby} (from an hour before until just after the next start)");
 
-        var sensors = report.Sensors.Select(s => new CrashSensorRow(
+        var sensors = CrashReports.MeasuredSensors(report).Select(s => new CrashSensorRow(
             s.Name,
             s.Hardware,
             UnitFormatter.Format(s.Kind, s.Last, unit),

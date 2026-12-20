@@ -197,7 +197,7 @@ public static class CrashReports
         var parts = new List<string>();
         foreach (var kind in new[] { SensorKind.Temperature, SensorKind.Power })
         {
-            var top = report.Sensors.Where(s => s.Kind == kind && s.Max is not null).MaxBy(s => s.Max);
+            var top = MeasuredSensors(report).Where(s => s.Kind == kind && s.Max is not null).MaxBy(s => s.Max);
             if (top is not null)
             {
                 parts.Add($"{top.Name} max {UnitFormatter.Format(kind, top.Max, unit, culture)}");
@@ -205,6 +205,27 @@ public static class CrashReports
         }
 
         return parts.Count == 0 ? null : string.Join(" · ", parts);
+    }
+
+    /// <summary>
+    /// The report's sensors without the fixed limits and headroom that only look like temperatures. Left out when shown
+    /// rather than when recorded, so reports saved earlier (or by an older collector) read right too.
+    /// </summary>
+    public static IEnumerable<CrashSensorPeak> MeasuredSensors(CrashReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return report.Sensors.Where(s => s.Kind != SensorKind.Temperature || TemperatureNames.IsRealTemperature(s.Name));
+    }
+
+    /// <summary>
+    /// True when a recording that was never finished, and whose last sign of life was at <paramref name="lastUnixMs"/>
+    /// (refreshed every 30 s), was cut off by one of these crashes.
+    /// </summary>
+    public static bool EndedInCrash(IEnumerable<CrashReport> reports, long lastUnixMs)
+    {
+        ArgumentNullException.ThrowIfNull(reports);
+        return reports.Any(r => r.LastReadingUnixMs is { } last
+            && last >= lastUnixMs - 10_000 && last <= lastUnixMs + 60_000);
     }
 
     private static int KindOrder(SensorKind kind) => kind switch
