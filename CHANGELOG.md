@@ -36,6 +36,10 @@ them switched off and without their curve.
   second is cut short so it can't hold up the pump and fan commands; frames then pause for 15 seconds.
 
 ### Fixed
+- Fan and pump speeds no longer show single misreadings: a header that now and then reads one sample at double or
+  about two thirds of the real speed (the Lian Li TL wireless fans' header, ~50 times an hour) now shows the steady
+  speed, in the live value, min/max, charts, history and alerts. A large real change in speed shows one reading later.
+  The collector log counts the misreadings it left out, once an hour.
 - GPU sensors no longer stay blank until a reboot after repeated GPU reader crashes, a graphics driver that wasn't
   ready at start, or sleep. GPU values that stop changing because the driver stopped answering go blank instead of
   showing a calm false number.

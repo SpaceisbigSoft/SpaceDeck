@@ -53,6 +53,9 @@ public sealed partial class PollingService : BackgroundService
 
     private const int SlowPollLinesPerHour = 20;
 
+    /// <summary>How often the misread fan speeds dropped since the last line are logged (only when there were any).</summary>
+    private static readonly TimeSpan GlitchLogEvery = TimeSpan.FromHours(1);
+
     /// <summary>Disk history must fail this long before the app is told: a file locked for a moment isn't news.</summary>
     private static readonly TimeSpan DiskProblemShownAfter = TimeSpan.FromMinutes(1);
 
@@ -89,6 +92,11 @@ public sealed partial class PollingService : BackgroundService
     private int _catalogVersion;
     private long _sequence;
     private string[] _ids = [];
+    private string[] _names = [];
+
+    // Single misread fan and pump speeds are held back a reading and dropped when the next one snaps back.
+    private readonly SpeedGlitchFilter _glitches = new();
+    private long _glitchLogDueMs = Environment.TickCount64 + (long)GlitchLogEvery.TotalMilliseconds;
 
     // Min/max restarted by a client ("reset min/max"): tracked here instead of the source's since-start values.
     private readonly Dictionary<string, (float Min, float Max)> _resetMinMax = new(StringComparer.Ordinal);
@@ -375,7 +383,7 @@ public sealed partial class PollingService : BackgroundService
         var tracked = _resetMinMax.Count > 0 && _ids.Length == _buffer.Length;
         for (var i = 0; i < _buffer.Length; i++)
         {
-            values[i] = _buffer[i].Value;
+            values[i] = _glitches.Filter(i, _buffer[i].Value);
             min[i] = _buffer[i].Min;
             max[i] = _buffer[i].Max;
             if (tracked && _resetMinMax.TryGetValue(_ids[i], out var range))
@@ -392,6 +400,7 @@ public sealed partial class PollingService : BackgroundService
         }
 
         _hub.PublishValues(new ValuesMessage(_catalogVersion, ++_sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), values, min, max), _trace);
+        LogDroppedGlitches();
         if (_hub.Disk?.TakeNotice() is { } diskNotice)
         {
             LogSourceNotice(_logger, HistoryStatusSource, diskNotice);
@@ -671,8 +680,11 @@ public sealed partial class PollingService : BackgroundService
             sensors.AddRange(catalog.Sensors);
         }
 
+        LogDroppedGlitches(force: true); // before the ids change: the counts are by the old catalog's order
         _buffer = new SensorReading[sensors.Count];
         _ids = [.. sensors.Select(s => s.Id)];
+        _names = [.. sensors.Select(s => s.Name)];
+        _glitches.SetSensors(sensors);
 
         // Keep resets only for sensors that still exist; after a "reset all", new sensors start fresh too.
         var current = _ids.ToHashSet(StringComparer.Ordinal);
@@ -686,6 +698,16 @@ public sealed partial class PollingService : BackgroundService
             foreach (var id in _ids)
             {
                 _resetMinMax.TryAdd(id, (float.NaN, float.NaN));
+            }
+        }
+
+        // Fan and pump speeds always keep their min/max here, from the filtered values: the source's own would keep a
+        // misread (a doubled speed as the maximum) for as long as it runs.
+        for (var i = 0; i < _ids.Length; i++)
+        {
+            if (_glitches.Applies(i))
+            {
+                _resetMinMax.TryAdd(_ids[i], (float.NaN, float.NaN));
             }
         }
         var merged = new SensorCatalog(++_catalogVersion, hardware, sensors);
@@ -741,6 +763,27 @@ public sealed partial class PollingService : BackgroundService
             : new SourceStatusEntry(HistoryStatusSource, SourceStatus.Error, $"History isn't being saved to disk: {problem}");
     }
 
+    /// <summary>Once an hour (or before the catalog changes), logs the misread fan speeds dropped, when there were any.</summary>
+    private void LogDroppedGlitches(bool force = false)
+    {
+        var now = Environment.TickCount64;
+        if (!force && now < _glitchLogDueMs)
+        {
+            return;
+        }
+
+        _glitchLogDueMs = now + (long)GlitchLogEvery.TotalMilliseconds;
+        var dropped = _glitches.TakeDropped();
+        if (dropped.Count == 0)
+        {
+            return;
+        }
+
+        var text = string.Join(", ", dropped.Select(d =>
+            $"{(d.Index < _names.Length ? _names[d.Index] : "?")} ({(d.Index < _ids.Length ? _ids[d.Index] : "?")}) {d.Count}"));
+        LogGlitchesDropped(_logger, text);
+    }
+
     /// <summary>Logs each distinct error once as a warning, so a failing sensor doesn't flood the log every second.</summary>
     private void LogOnce(string source, Exception ex)
     {
@@ -759,6 +802,9 @@ public sealed partial class PollingService : BackgroundService
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Catalog v{Version}: {HardwareCount} hardware, {SensorCount} sensors.")]
     private static partial void LogCatalogPublished(ILogger logger, int version, int hardwareCount, int sensorCount);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Fan and pump speeds: single misreadings left out since the last such line: {Dropped}.")]
+    private static partial void LogGlitchesDropped(ILogger logger, string dropped);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Poll interval set to {IntervalMs} ms.")]
     private static partial void LogIntervalChanged(ILogger logger, int intervalMs);
