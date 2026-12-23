@@ -1,0 +1,244 @@
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using SpaceDeck.App.Controls;
+using SpaceDeck.App.Services;
+using SpaceDeck.App.ViewModels;
+using SpaceDeck.App.Views;
+using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Readings;
+using SpaceDeck.Core.Status;
+
+namespace SpaceDeck.App.Tests;
+
+/// <summary>The "Closest to limit" and "Warnings" tiles.</summary>
+public sealed class LimitsTilesTests
+{
+    private const string Card = "lhm:/gpu-nvidia/0";
+    private const string Core = Card + "/temperature/0";
+    private const string HotSpot = Card + "/temperature/1";
+    private const string Vram = Card + "/load/3";
+    private const string Memory = "lhm:/ram";
+    private const string Ram = Memory + "/load/0";
+    private const string Clock = Card + "/clock/0";
+
+    /// <summary>A PC with an alert service and a status, on the calling thread, without the real settings.</summary>
+    private sealed class Pc : IDisposable
+    {
+        private readonly string _folder = Path.Combine(Path.GetTempPath(), "SpaceDeck.App.Tests." + Guid.NewGuid().ToString("N"));
+        private readonly string _previous = AppSettings.Directory;
+        private readonly CollectorClient _client = new("SpaceDeck.App.Tests.None");
+        private readonly AlertService _alerts;
+
+        public Pc()
+        {
+            AppSettings.UseDirectory(_folder);
+            var settings = new AppSettings();
+            var customizations = new SensorCustomizationService();
+            Store = new SensorStore(_client, settings, customizations);
+            ReadingStates.Attach(Store);
+            var fans = new FanProfileService(settings);
+            var linker = new SensorLinker(customizations, settings);
+            var tray = (TrayService)RuntimeHelpers.GetUninitializedObject(typeof(TrayService));
+            _alerts = new AlertService(Store, settings, tray, linker, new NtfyService(settings));
+            var dashboards = new DashboardViewModel(Store, fans, new DashboardRepository(Path.Combine(_folder, "dashboards")), new DialogService(Store, settings, fans), settings, linker);
+            var recorder = new RecordingService(Store);
+            Status = new StatusLineService(Store, _alerts, new AutomationService(settings, fans, Store, _alerts, recorder), recorder, dashboards);
+            ActiveWarningsTile.Attach(Status, Done.Add, Edited.Add);
+            Store.ApplyCatalog(new SensorCatalog(1,
+                [
+                    new HardwareInfo(Card, "NVIDIA GeForce RTX 3060 Ti", HardwareKind.Gpu, null, "lhm"),
+                    new HardwareInfo(Memory, "Generic Memory", HardwareKind.Memory, null, "lhm"),
+                ],
+                [
+                    new SensorInfo(Core, Card, "GPU Core", SensorKind.Temperature, "°C", "lhm", null),
+                    new SensorInfo(HotSpot, Card, "GPU Hot Spot", SensorKind.Temperature, "°C", "lhm", null),
+                    new SensorInfo(Vram, Card, "GPU Memory", SensorKind.Load, "%", "lhm", null),
+                    new SensorInfo(Ram, Memory, "Memory", SensorKind.Load, "%", "lhm", null),
+                    new SensorInfo(Clock, Card, "GPU Core", SensorKind.Clock, "MHz", "lhm", null),
+                ]));
+            Store.ShowSettling(false);
+            Read(Core, 40);
+            Read(HotSpot, 57);
+            Read(Vram, 87);
+            Read(Ram, 72);
+            Read(Clock, 2700);
+        }
+
+        public SensorStore Store { get; }
+
+        public StatusLineService Status { get; }
+
+        public List<StatusAction> Done { get; } = [];
+
+        public List<SensorItem> Edited { get; } = [];
+
+        public void Read(string id, float? value) => Store.SensorsById[id].Update(value, value, value, DateTimeOffset.Now.ToUnixTimeMilliseconds());
+
+        public TileViewModel Tile(WidgetType type, int colSpan, int rowSpan) => new(new TileSpec { Type = type, ColSpan = colSpan, RowSpan = rowSpan }, Store, null!);
+
+        public void Dispose()
+        {
+            _alerts.Dispose();
+            _client.Dispose();
+            AppSettings.UseDirectory(_previous);
+            if (Directory.Exists(_folder))
+            {
+                Directory.Delete(_folder, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void Closest_ShowsEachReadingAgainstItsOwnWarning() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        using var tile = pc.Tile(WidgetType.ClosestToLimit, 7, 2);
+        var closest = tile.Closest!;
+        Assert.Equal(["VRAM", "RAM", "Hot spot", "GPU core"], closest.Shown.Select(r => r.Name)); // no clock
+        Assert.Equal(["past it", "90 %", "60 %", "50 %"], closest.Shown.Select(r => r.ShareText));
+        var vram = closest.Shown[0];
+        Assert.Equal((1d, true, BarState.Warning, "87 %", "87 % · warns at 80"), (vram.Position, vram.IsPast, vram.State, vram.ValueText, vram.DetailText));
+
+        // The same objects, moved: a bar must not jump to another reading's place.
+        var core = closest.Shown[3];
+        pc.Read(Core, 79);
+        closest.Refresh();
+        Assert.Same(core, closest.Shown[1]);
+        Assert.Same(vram, closest.Shown[0]);
+        closest.Fits = 2;
+        Assert.Equal(["VRAM", "GPU core"], closest.Shown.Select(r => r.Name));
+
+        // In °F the share is still measured from 0 °C.
+        pc.Store.TemperatureUnit = SpaceDeck.Core.Formatting.TemperatureUnit.Fahrenheit;
+        Assert.Equal(("99 %", "174 °F"), (core.ShareText, core.ValueText));
+    });
+
+    [Fact]
+    public void Closest_NamesAReadingThatIsGone() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        using var tile = pc.Tile(WidgetType.ClosestToLimit, 7, 2);
+        for (var i = 0; i < SensorAdvisories.StaleAfterMissedReadings; i++)
+        {
+            pc.Read(HotSpot, null);
+        }
+
+        tile.Closest!.Refresh();
+        Assert.Equal("No reading: Hot spot", tile.Closest.Caption);
+        Assert.DoesNotContain("Hot spot", tile.Closest.Shown.Select(r => r.Name));
+    });
+
+    [Fact]
+    public void Warnings_AreTheRowsOfActiveNow_WithTheirButtons() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        using var tile = pc.Tile(WidgetType.ActiveWarnings, 5, 2);
+        var warnings = tile.Warnings!;
+        pc.Status.Alerts.Clear();
+        pc.Status.Alerts.Add(Row(Core, AlertLevel.Critical, new(StatusActionKind.Silence, "Silence until it clears", Core)));
+        pc.Status.Alerts.Add(Row(Vram, AlertLevel.Warning, new(StatusActionKind.ShowGraph, "Show graph", Vram)));
+        warnings.Refresh();
+        Assert.Equal((2, true, StatusSeverity.Critical, ""), (warnings.Count, warnings.HasWarnings, warnings.Mark, warnings.MoreText));
+        Assert.Equal(["Show graph", "Edit limit", "Silence"], warnings.Shown[0].Actions.Select(a => a.Text));
+        Assert.Equal(["Show graph"], warnings.Shown[1].Actions.Select(a => a.Text)); // its limit is the section's
+
+        foreach (var action in warnings.Shown[0].Actions)
+        {
+            warnings.RunCommand.Execute(action);
+        }
+
+        Assert.Equal([StatusActionKind.ShowGraph, StatusActionKind.Silence], pc.Done.Select(a => a.Kind));
+        Assert.Equal(Core, Assert.Single(pc.Edited).Id);
+
+        warnings.Fits = 1;
+        Assert.Equal(("and 1 more", true, "and 1 more"), (warnings.MoreText, warnings.HasMore, warnings.MoreThanFirstText));
+
+        pc.Status.Alerts.Clear();
+        warnings.Refresh();
+        Assert.Null(warnings.First);
+        Assert.False(warnings.HasWarnings);
+        Assert.NotEmpty(warnings.CalmText);
+    });
+
+    private static StatusAlertItem Row(string id, AlertLevel level, StatusAction action) =>
+        new(new StatusAlertRow(id, level, $"{id} is past its limit.", "Since 9:12 PM. Silencing stops reminders. The mark stays.", action, null)) { Hardware = "NVIDIA GeForce RTX 3060 Ti" };
+
+    /// <summary>Both looks, from the smallest size to a tall one, with and without something to show.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheTiles_LoadWithoutBindingErrors(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        using var pc = new Pc();
+        foreach (var (type, colSpan, rowSpan) in new[]
+        {
+            (WidgetType.ClosestToLimit, 7, 2), (WidgetType.ClosestToLimit, 4, 5), (WidgetType.ActiveWarnings, 5, 2), (WidgetType.ActiveWarnings, 3, 2), (WidgetType.ActiveWarnings, 5, 5),
+        })
+        {
+            using var tile = pc.Tile(type, colSpan, rowSpan);
+            WpfApp.Settle();
+            foreach (var isEmpty in new[] { false, true })
+            {
+                // Again once it is shown: the status fills its list itself every second.
+                void Fill()
+                {
+                    pc.Status.Alerts.Clear();
+                    if (!isEmpty)
+                    {
+                        pc.Status.Alerts.Add(Row(Core, AlertLevel.Critical, new(StatusActionKind.Silence, "Silence until it clears", Core)));
+                        pc.Status.Alerts.Add(Row("problem:gpu", AlertLevel.Warning, new(StatusActionKind.ShowChecks, "Show checks")));
+                        pc.Status.Alerts.Add(Row(Vram, AlertLevel.Warning, new(StatusActionKind.ShowGraph, "Show graph", Vram)));
+                    }
+
+                    tile.Warnings?.Refresh();
+                }
+
+                Fill();
+                Assert.Empty(WpfApp.Show(() => View(tile), (colSpan * GridLayout.ColumnPitchPx) - GridLayout.GapPx, (rowSpan * GridLayout.RowPitchPx) - GridLayout.GapPx, shown =>
+                {
+                    Fill();
+                    WpfApp.Settle();
+                    var panel = Below(shown).OfType<FitPanel>().First();
+                    if (type == WidgetType.ClosestToLimit)
+                    {
+                        Assert.Equal(tile.Closest!.Fits, panel.Fits);
+                        Assert.Equal(Math.Min(4, panel.Fits), tile.Closest.Shown.Count);
+                    }
+                    else if (!isEmpty)
+                    {
+                        Assert.Equal(tile.Warnings!.Fits, panel.Fits);
+                        Assert.Equal(Math.Min(3, panel.Fits), tile.Warnings.Shown.Count);
+                        Assert.Equal(rowSpan == 2, tile.Warnings.HasMore); // two rows: the worst, and how many more
+                        Assert.Contains(Below(shown).OfType<Button>(), b => b.IsVisible && b.Command == tile.Warnings.RunCommand && b.CommandParameter is StatusAction);
+                    }
+                }));
+            }
+        }
+    });
+
+    private static ContentControl View(TileViewModel tile)
+    {
+        var view = new ContentControl { Focusable = false, Content = tile };
+        view.Resources.MergedDictionaries.Add((ResourceDictionary)Application.LoadComponent(new Uri("/SpaceDeck;component/Views/Styles/Limits.xaml", UriKind.Relative)));
+        view.ContentTemplate = Assert.IsType<DataTemplate>(view.TryFindResource("New." + TileTemplateSelector.KeyOf(tile)));
+        return view;
+    }
+
+    private static IEnumerable<DependencyObject> Below(DependencyObject parent)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            yield return child;
+            foreach (var deeper in Below(child))
+            {
+                yield return deeper;
+            }
+        }
+    }
+}

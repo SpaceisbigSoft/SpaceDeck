@@ -48,6 +48,9 @@ public enum StatusActionKind
 
     /// <summary>The dashboard <see cref="StatusAction.DashboardId"/>, where a tile's sensor or device isn't found.</summary>
     ShowDashboard,
+
+    /// <summary>The limits of <see cref="StatusAction.SensorId"/>; only the Warnings tile offers it (<see cref="WarningTexts"/>).</summary>
+    EditLimit,
 }
 
 /// <summary>A button beside a message.</summary>
@@ -55,6 +58,10 @@ public sealed record StatusAction(StatusActionKind Kind, string Text, string? Se
 {
     /// <summary>It repairs what the message is about: the one kind of button that is drawn filled.</summary>
     public bool IsRepair => Kind is StatusActionKind.StartService or StatusActionKind.Fix or StatusActionKind.GetPawnIo;
+
+    /// <summary>It opens a page of the main window, which may be hidden.</summary>
+    public bool LeadsToAPage => Kind is StatusActionKind.ShowGraph or StatusActionKind.ShowAll or StatusActionKind.Fix or StatusActionKind.ShowChecks
+        or StatusActionKind.ShowDashboard;
 }
 
 /// <summary>A message with its mark and, at most, one button.</summary>

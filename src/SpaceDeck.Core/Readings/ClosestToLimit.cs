@@ -1,0 +1,185 @@
+using System.Globalization;
+using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Status;
+
+namespace SpaceDeck.Core.Readings;
+
+/// <summary>One reading as <see cref="ClosestToLimit"/> weighs it.</summary>
+/// <param name="Value">Null when there is none right now.</param>
+/// <param name="Lowest">The lowest and highest since they were last reset, for the peak; null = unknown.</param>
+public sealed record LimitReading(ReadingFacts Facts, string HardwareId, double? Value, double? Lowest = null, double? Highest = null);
+
+/// <summary>A reading and how much of the way to its warning it has gone.</summary>
+/// <param name="Key">Its part and kind ("sticks"); stays the same while the reading that stands for it changes.</param>
+/// <param name="Share">1 = at the warning limit, more = past it.</param>
+/// <param name="PeakShare">The same for the peak; null when unknown.</param>
+/// <param name="State">The state its mark has everywhere else.</param>
+public sealed record ClosestEntry(string Key, ReadingFacts Facts, double Value, double Share, double? PeakShare, BarState State)
+{
+    private const string PastIt = "past it";
+
+    /// <summary>By the rule's own comparison, so it never contradicts the mark.</summary>
+    public bool IsPast => State >= BarState.Warning;
+
+    /// <summary>"88 %", or "past it". Never "100 %" for a reading that is still within its limit.</summary>
+    public string ShareText(IFormatProvider? culture = null) => IsPast ? PastIt : Percent(Share, culture);
+
+    /// <summary>"92 %", "past it", or empty.</summary>
+    public string PeakText(IFormatProvider? culture = null) => PeakShare is not { } peak ? "" : peak >= 1 ? PastIt : Percent(peak, culture);
+
+    private static string Percent(double share, IFormatProvider? culture) =>
+        Math.Min(99, Math.Round(share * 100)).ToString("0", culture ?? CultureInfo.CurrentCulture) + " %";
+}
+
+/// <summary>
+/// The readings nearest to their warning limit, nearest first. Each is measured against its own warning level, not against
+/// what it could reach at most: 70 % of memory that warns at 80 % has gone 88 % of the way. The limits are those of
+/// <see cref="ReadingRules.LimitsOf"/>, so what is switched off or has no limit isn't here.
+/// </summary>
+/// <remarks>Not thread-safe: it remembers the order, so that two readings side by side don't keep changing places.</remarks>
+public sealed class ClosestToLimit
+{
+    /// <summary>A reading passes the one before it only when it is this much nearer to its limit.</summary>
+    public const double Margin = 0.02;
+
+    private readonly List<string> _order = [];
+    private readonly Dictionary<string, string> _named = new(StringComparer.Ordinal);
+
+    /// <summary>Call with every reading.</summary>
+    public IReadOnlyList<ClosestEntry> Update(IEnumerable<LimitReading> readings)
+    {
+        ArgumentNullException.ThrowIfNull(readings);
+        var entries = readings.Select(EntryOf).OfType<ClosestEntry>()
+            .GroupBy(e => e.Key, StringComparer.Ordinal).Select(OneOf).ToDictionary(e => e.Key, StringComparer.Ordinal);
+
+        _order.RemoveAll(k => !entries.ContainsKey(k));
+        foreach (var gone in _named.Keys.Where(k => !entries.ContainsKey(k)).ToList())
+        {
+            _named.Remove(gone);
+        }
+
+        foreach (var fresh in entries.Values.Where(e => !_order.Contains(e.Key)).OrderByDescending(e => e.Share).ThenBy(e => e.Key, StringComparer.Ordinal).ToList())
+        {
+            var at = _order.FindIndex(k => entries[k].Share < fresh.Share);
+            _order.Insert(at < 0 ? _order.Count : at, fresh.Key);
+        }
+
+        // Every exchange puts a nearer one first, so this comes to an end.
+        for (var isMoving = true; isMoving;)
+        {
+            isMoving = false;
+            for (var i = 1; i < _order.Count; i++)
+            {
+                if (entries[_order[i]].Share > entries[_order[i - 1]].Share + Margin)
+                {
+                    (_order[i - 1], _order[i]) = (_order[i], _order[i - 1]);
+                    isMoving = true;
+                }
+            }
+        }
+
+        return [.. _order.Select(k => entries[k])];
+    }
+
+    /// <summary>
+    /// How much of the way to its warning a value has gone; 1 = there. From 0 (temperatures: 0 °C) to an upper limit; for a
+    /// voltage from its nominal value, to the limit on that side. Null when that can't be said: no limit, or only a lower
+    /// one without a nominal value (a pump's smallest speed: any start would be made up).
+    /// </summary>
+    public static double? ShareOf(ReadingFacts reading, double? value)
+    {
+        ArgumentNullException.ThrowIfNull(reading);
+        if (value is not { } v || !double.IsFinite(v) || ReadingRules.LimitsOf(reading) is not { } limits
+            || (limits.Source == LimitSource.AlertRule && !reading.IsRuleArmed))
+        {
+            return null;
+        }
+
+        // The critical limit stands in for a warning that isn't set, as on the scales (ReadingScale.Mark).
+        var above = limits.Rule.WarningAbove ?? limits.Rule.CriticalAbove;
+        var below = limits.Rule.WarningBelow ?? limits.Rule.CriticalBelow;
+        double? high = above is not { } a ? null
+            : reading.Nominal is { } from && from < a ? (v - from) / (a - from)
+            : a > 0 ? v / a : null;
+        double? low = below is { } b && reading.Nominal is { } nominal && nominal > b ? (nominal - v) / (nominal - b) : null;
+        return high is null && low is null ? null : Math.Max(0, Math.Max(high ?? 0, low ?? 0));
+    }
+
+    /// <summary>The short name in the list: the row's own words ("RAM", "VRAM"), else as sentences name it.</summary>
+    public static string NameOf(ReadingFacts reading)
+    {
+        ArgumentNullException.ThrowIfNull(reading);
+        var isFilling = ReadingRules.NearMaximumOf(reading) == NearMaximum.FillingUp;
+        return (reading.Hardware, reading.Name) switch
+        {
+            (HardwareKind.Memory, _) when isFilling => "RAM",
+            (HardwareKind.Gpu, _) when isFilling => "VRAM",
+            (HardwareKind.Storage, _) when isFilling => DisplayNames.Short(reading.HardwareName),
+            (HardwareKind.Gpu, "GPU Hot Spot") => "Hot spot",
+            _ => StatusNames.For(reading.Name, reading.Kind, reading.Hardware, DisplayNames.Short(reading.HardwareName)),
+        };
+    }
+
+    /// <summary>A limit the hardware reports as a temperature is nothing that could come closer to one.</summary>
+    private static bool IsReading(ReadingFacts facts) => facts.Kind != SensorKind.Temperature || TemperatureNames.IsRealTemperature(facts.Name);
+
+    private static ClosestEntry? EntryOf(LimitReading reading)
+    {
+        var facts = reading.Facts;
+        if (!IsReading(facts) || ShareOf(facts, reading.Value) is not { } share)
+        {
+            return null;
+        }
+
+        var state = ReadingRules.Decide(facts, reading.Value, isFullLoad: false).State;
+        if (state >= BarState.Warning)
+        {
+            share = Math.Max(share, 1);
+        }
+
+        if (share <= 0)
+        {
+            return null;
+        }
+
+        // A voltage's worst can be its lowest.
+        var peaks = new[] { ShareOf(facts, reading.Highest), facts.Nominal is null ? null : ShareOf(facts, reading.Lowest) }.OfType<double>().ToList();
+        return new(KeyOf(facts, reading.HardwareId), facts, reading.Value!.Value, share, peaks.Count == 0 ? null : Math.Max(share, peaks.Max()), state);
+    }
+
+    /// <summary>
+    /// One entry per part and kind: a processor's temperatures, all memory sticks, all drives, the rails. A graphics card's
+    /// temperatures have limits of their own and stay apart.
+    /// </summary>
+    private static string KeyOf(ReadingFacts facts, string hardwareId) => (facts.Kind, facts.Hardware) switch
+    {
+        _ when ReadingRules.NearMaximumOf(facts) == NearMaximum.FillingUp => facts.Hardware == HardwareKind.Storage ? "drive space" : "memory of " + hardwareId,
+        (SensorKind.Temperature, HardwareKind.Cpu) => "temperature of " + hardwareId,
+        (SensorKind.Temperature, HardwareKind.Memory) => "sticks",
+        (SensorKind.Temperature, HardwareKind.Storage) => "drives",
+        (SensorKind.Temperature, HardwareKind.SuperIo or HardwareKind.Motherboard or HardwareKind.EmbeddedController) => "board",
+        (SensorKind.Voltage, _) when facts.Nominal is { } nominal && !VoltageRails.IsBattery(nominal) => "rails",
+        _ => facts.Id,
+    };
+
+    /// <summary>The nearest of a group; the one named before stays while it is about as near.</summary>
+    private ClosestEntry OneOf(IGrouping<string, ClosestEntry> group)
+    {
+        // Used memory comes in GB and in percent: the percentage is what its limit is set in.
+        var all = group.Where(e => e.Facts.Kind == SensorKind.Load).ToList();
+        if (all.Count == 0)
+        {
+            all = [.. group];
+        }
+
+        var nearest = all.Max(e => e.Share);
+        var chosen = all.Find(e => e.Facts.Id == _named.GetValueOrDefault(group.Key) && e.Share >= nearest - Margin)
+            ?? all.OrderByDescending(e => e.Share).ThenBy(e => ReadingRules.IsCpuCore(e.Facts.Kind, e.Facts.Hardware, e.Facts.Name))
+                .ThenBy(e => e.Facts.Id, StringComparer.Ordinal).First();
+        _named[group.Key] = chosen.Facts.Id;
+
+        // The peak of the kind, whichever of them had it.
+        return chosen with { PeakShare = all.Max(e => e.PeakShare) };
+    }
+}
