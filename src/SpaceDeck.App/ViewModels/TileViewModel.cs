@@ -5,6 +5,7 @@ using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -27,6 +28,9 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     private int _rowSpan;
 
     private readonly bool _fillNumbers;
+    private readonly SensorStore _store;
+    private readonly string? _missingName;
+    private readonly string? _missingDevice;
 
     /// <summary>The big number is drawn for a cooler screen layout: large title and unit (<see cref="ScreenText"/>).</summary>
     public bool IsForScreen => _fillNumbers && Type == WidgetType.BigNumber;
@@ -57,7 +61,15 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
             : spec.Sensors.Select(id => byId.TryGetValue(id, out var s) ? s : null).OfType<SensorItem>().ToList();
         Readings = [.. sensors.Select(s => new TileReading(s, spec, store.Display))];
         MissingCount = Math.Max(0, spec.Sensors.Count - sensors.Count);
-        IsWaiting = store.Sensors.Count == 0;
+        _store = store;
+        var known = spec.Sensors.Count > 0 && sensors.Count == 0 ? store.Customizations.Known(spec.Sensors[0]) : null;
+        _missingName = known?.Name;
+        _missingDevice = known is null ? null : Core.Formatting.DisplayNames.Short(known.Hardware);
+        store.PropertyChanged += OnStoreChanged;
+        if (Reading is { } first)
+        {
+            first.PropertyChanged += OnFirstReadingChanged;
+        }
 
         switch (spec.Type)
         {
@@ -83,6 +95,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
                 break;
             case WidgetType.Section:
                 Section = new SectionTile(spec, store);
+                Section.PropertyChanged += OnSectionChanged;
                 break;
             case WidgetType.Text:
                 foreach (var reading in Readings)
@@ -173,7 +186,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         WidgetType.Text => "",
         WidgetType.Image => "",
         WidgetType.Section => Section?.HardwareName ?? Sections.Find(Spec.Section)?.Title ?? "Section", // "Intel Core i9-14900K" beats "CPU"
-        _ => Reading?.Name ?? "Sensor",
+        _ => Reading?.Name ?? _missingName ?? "Sensor",
     };
 
     public bool HasTitle => Title.Length > 0;
@@ -197,13 +210,53 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     /// <summary>True when the tile needs sensors and none of them exist (e.g. hardware removed).</summary>
     public bool IsMissing => !TileSpec.NeedsNoSensor(Spec.Type) && Readings.Count == 0;
 
-    /// <summary>No catalog yet (collector not connected): sensors aren't "missing", just not loaded.</summary>
-    public bool IsWaiting { get; }
+    /// <summary>No sensor list yet, or the first half minute after a start or wake: sensors aren't "missing", just not there yet.</summary>
+    public bool IsWaiting => _store.Sensors.Count == 0 || _store.IsSettling;
+
+    /// <summary>
+    /// What the tile says in place of its number: its section's state, its (first) sensor's, or why it has none. Several
+    /// sensors in one tile each have their own (<see cref="TileReading.State"/>).
+    /// </summary>
+    public ReadingState State =>
+        Section is not null ? Section.State
+        : Reading is not null ? TileSpec.IsMultiSensor(Spec.Type) ? ReadingState.Live : Reading.State
+        : !IsMissing ? ReadingState.Live
+        : _store.Sensors.Count == 0 ? ReadingState.WaitingForSensors
+        : Spec.Sensors.Count == 0 ? ReadingState.NotChosen
+        : _store.IsSettling ? ReadingState.WaitingFor(ReadingState.KindOfId(Spec.Sensors[0]))
+        : ReadingState.NotFound(_missingDevice);
+
+    private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SensorStore.IsSettling))
+        {
+            OnPropertyChanged(nameof(IsWaiting));
+            OnPropertyChanged(nameof(CanReplace));
+            OnPropertyChanged(nameof(MissingText));
+            OnPropertyChanged(nameof(State));
+        }
+    }
+
+    private void OnFirstReadingChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(TileReading.State))
+        {
+            OnPropertyChanged(nameof(State));
+        }
+    }
+
+    private void OnSectionChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SectionTile.State))
+        {
+            OnPropertyChanged(nameof(State));
+        }
+    }
 
     /// <summary>The tile's sensors are gone (not just never chosen), so "Replace sensor…" makes sense.</summary>
     public bool CanReplace => !IsWaiting && Spec.Sensors.Count > 0;
 
-    public string MissingText => IsWaiting ? "Waiting for sensors…" : Spec.Sensors.Count == 0 ? "No sensor chosen" : "Sensor not found";
+    public string MissingText => State.TextWithDevice;
 
     public string? Text => Spec.Text;
 
@@ -277,6 +330,17 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _store.PropertyChanged -= OnStoreChanged;
+        if (Reading is { } first)
+        {
+            first.PropertyChanged -= OnFirstReadingChanged;
+        }
+
+        if (Section is not null)
+        {
+            Section.PropertyChanged -= OnSectionChanged;
+        }
+
         foreach (var reading in Readings)
         {
             reading.PropertyChanged -= OnReadingChanged;

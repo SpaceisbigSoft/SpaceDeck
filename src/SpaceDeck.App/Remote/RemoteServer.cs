@@ -96,6 +96,10 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
             {
                 OnValues(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); // blank on the phones too
             }
+            else if (e.PropertyName == nameof(SensorStore.IsSettling) && !store.IsSettling)
+            {
+                Reload(); // what is still missing now says "Not found" instead of "Waiting"
+            }
         };
         Themes.SkinManager.SkinChanged += Reload;
         RefreshDevices();

@@ -195,6 +195,40 @@ public sealed class SensorItem : ObservableObject
     /// </summary>
     public bool IsStale => SensorAdvisories.IsStale(_hadReading, _missedReadings);
 
+    private DateTime? _lastReading;
+    private bool _settling;
+
+    /// <summary>What to say instead of the value ("No reading since 9:14 PM"…); <see cref="ReadingState.Live"/> while there is one.</summary>
+    public ReadingState State { get; private set; } = ReadingState.Live;
+
+    /// <summary>A fan's duty sensor, set with every new sensor list: tells a fan that stopped on purpose from a stalled one.</summary>
+    internal SensorItem? Duty { get; set; }
+
+    /// <summary>The first half minute after a start, a collector restart or a wake (<see cref="SensorStore.IsSettling"/>).</summary>
+    internal void SetSettling(bool settling)
+    {
+        _settling = settling;
+        RefreshState();
+    }
+
+    /// <summary>Works out <see cref="State"/> again (also after midnight, when "since" gets its date).</summary>
+    internal void RefreshState()
+    {
+        var hasValue = Value is { } v && float.IsFinite(v);
+        var state = hasValue && Kind == SensorKind.Fan && Level == ValueLevel.Normal && SensorAdvisories.IsStoppedOnPurpose(Value, Duty?.Value)
+            && !OriginalName.Contains("pump", StringComparison.OrdinalIgnoreCase) // a pump never stops on purpose
+                ? ReadingState.StoppedFan
+                : ReadingState.OfSensor(hasValue, _settling, IsStale, _lastReading, HardwareKind, DateTime.Now, t => Appearance.Time(t));
+        if (state != State)
+        {
+            State = state;
+            OnPropertyChanged(nameof(State));
+        }
+    }
+
+    /// <summary>When the last good value came in (local time); null when there was none since SpaceDeck started.</summary>
+    public DateTime? LastReading => _lastReading;
+
     public float? Min { get; private set; }
 
     public float? Max { get; private set; }
@@ -327,6 +361,11 @@ public sealed class SensorItem : ObservableObject
         var wasStale = IsStale;
         var hasReading = value is { } reading && float.IsFinite(reading);
         _hadReading |= hasReading;
+        if (hasReading)
+        {
+            _lastReading = DateTimeOffset.FromUnixTimeMilliseconds(timestampUnixMs).LocalDateTime;
+        }
+
         _missedReadings = SensorAdvisories.CountMissed(_missedReadings, hasReading);
         if (IsStale != wasStale)
         {
@@ -349,6 +388,12 @@ public sealed class SensorItem : ObservableObject
             OnPropertyChanged(nameof(DisplayMax));
             GrowScale(max);
             UpdateLevel(); // a fan's first maximum arms its rule, also while the value stays 0
+        }
+
+        // Not for a sensor that stays silent: its words stay the same. A fan's duty may change while it stays at 0 RPM.
+        if (hasReading ? !ReferenceEquals(State, ReadingState.Live) || Kind == SensorKind.Fan : State.HasValue)
+        {
+            RefreshState();
         }
     }
 
@@ -389,6 +434,7 @@ public sealed class SensorItem : ObservableObject
         }
 
         SetValue(null);
+        RefreshState();
     }
 
     /// <summary>
@@ -406,6 +452,7 @@ public sealed class SensorItem : ObservableObject
         History.CopyFrom(earlier.History);
         _hadReading = earlier._hadReading;
         _missedReadings = earlier._missedReadings;
+        _lastReading = earlier._lastReading;
         _scaleMaximum = Math.Max(_scaleMaximum, earlier._scaleMaximum);
         Min = earlier.Min;
         Max = earlier.Max;
@@ -419,6 +466,7 @@ public sealed class SensorItem : ObservableObject
         }
 
         UpdateLevel();
+        RefreshState();
     }
 
     /// <summary>Re-renders all text and colors, e.g. after switching °C/°F or the skin.</summary>

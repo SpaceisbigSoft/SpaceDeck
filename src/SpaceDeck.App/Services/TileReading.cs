@@ -33,6 +33,9 @@ public sealed class TileReading : ObservableObject, IDisposable
 
     public float? Value => Sensor.Value;
 
+    /// <summary>What to say instead of the value (<see cref="SensorItem.State"/>).</summary>
+    public Core.Model.ReadingState State => Sensor.State;
+
     public TimeSeries History => Sensor.History;
 
     public SparklineSpan SparklineSpan => Sensor.SparklineSpan;
@@ -100,6 +103,9 @@ public sealed class TileReading : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(DisplayMin));
                 OnPropertyChanged(nameof(DisplayMax));
                 OnPropertyChanged(nameof(MinMaxText));
+                break;
+            case nameof(SensorItem.State):
+                OnPropertyChanged(nameof(State));
                 break;
             case nameof(SensorItem.ScaleMaximum):
                 OnPropertyChanged(nameof(ScaleMaximum));

@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.ViewModels;
@@ -59,7 +60,7 @@ public sealed partial class SectionChoice : ObservableObject
     /// <summary>The section stays as it is until its hardware is back (or the user unticks it).</summary>
     public bool IsMissing { get; }
 
-    public string Label => IsMissing ? $"{Candidate.Label} (not found right now)" : Candidate.Label;
+    public string Label => IsMissing ? $"{Candidate.Label} (not found)" : Candidate.Label;
 
     public string Glyph => Candidate.Kind.Glyph;
 
@@ -106,7 +107,8 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
         // The sidebar's own sections first, in their order, then what else this PC can show.
         var candidates = Sections.Available(store.Sensors);
         var choices = new List<SectionChoice>();
-        foreach (var entry in SidebarUpdate.Entries(existing?.Tiles ?? [], [.. candidates.Select(c => (c.Kind.Key, c.HardwareId))]))
+        foreach (var entry in SidebarUpdate.Entries(existing?.Tiles ?? [], [.. candidates.Select(c => (c.Kind.Key, c.HardwareId))],
+            tile => Sections.IsGone(tile, store.Sensors, store.Customizations.FirstHardware, out _)))
         {
             if (entry.Available is { } index)
             {
@@ -114,7 +116,9 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
             }
             else if (entry.Tile is { } tile && Sections.Find(tile.Section) is { } kind)
             {
-                var label = string.IsNullOrWhiteSpace(tile.Title) ? kind.Title : $"{kind.Title} · {tile.Title}";
+                Sections.IsGone(tile, store.Sensors, store.Customizations.FirstHardware, out var gone);
+                var which = !string.IsNullOrWhiteSpace(tile.Title) ? tile.Title : gone is null ? null : DisplayNames.Short(gone);
+                var label = which is null ? kind.Title : $"{kind.Title} · {which}";
                 choices.Add(new SectionChoice(new SectionCandidate(kind, tile.Hardware, label, true), tile, IsUpdate, isMissing: true));
             }
         }
@@ -192,7 +196,7 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
     private TileSpec SectionOf(SectionChoice choice)
     {
         var spec = choice.Existing?.Clone()
-            ?? new TileSpec { Type = WidgetType.Section, Section = choice.Candidate.Kind.Key, Hardware = choice.Candidate.HardwareId };
+            ?? new TileSpec { Type = WidgetType.Section, Section = choice.Candidate.Kind.Key, Hardware = choice.Candidate.HardwareId, HardwareName = Sections.DeviceName(choice.Candidate.HardwareId, _store.Sensors) };
         var known = choice.Options.Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
         spec.Rows = KeptOrder.MergeKept(spec.Rows ?? [], [.. choice.Options.Where(o => o.IsChecked).Select(o => o.Key)], known.Contains);
 
@@ -207,7 +211,7 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
         bars.ApplyTo(spec);
         if (!choice.IsMissing) // without its sensors the rows can't be counted: it keeps the height it had
         {
-            spec.RowSpan = Sections.FitRowSpan(Sections.Plan(spec, _store.Sensors), showTitle: true);
+            spec.RowSpan = Sections.FitRowSpan(Sections.Plan(spec, _store.Sensors, firstNames: _store.Customizations.FirstHardware), showTitle: true);
         }
 
         return spec;

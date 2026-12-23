@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
@@ -31,7 +32,14 @@ public sealed record SectionRowPlan(string Label, IReadOnlyList<SensorItem?> Val
 }
 
 /// <summary>What a section tile will show, worked out from the current sensors.</summary>
-public sealed record SectionPlan(SectionKind Kind, string? HardwareName, IReadOnlyList<SectionRowPlan> Rows);
+public sealed record SectionPlan(SectionKind Kind, string? HardwareName, IReadOnlyList<SectionRowPlan> Rows)
+{
+    /// <summary>The section is set to a processor or graphics card that isn't there: no rows, never another device's.</summary>
+    public bool IsMissing { get; init; }
+
+    /// <summary>With <see cref="IsMissing"/>: the device's name as it was chosen or first seen, or null.</summary>
+    public string? MissingName { get; init; }
+}
 
 /// <summary>A section the builder can offer on this PC (one per CPU/GPU, one each for the rest).</summary>
 public sealed record SectionCandidate(SectionKind Kind, string? HardwareId, string Label, bool Recommended);
@@ -161,7 +169,8 @@ public static class Sections
     /// <summary>Works out the rows a section tile shows right now.</summary>
     /// <param name="includeHidden">Also list rows the user hid (the tile editor shows them so they can be shown again).</param>
     /// <param name="boardName">The motherboard's name from the catalog (its sensors sit on the Super I/O chip, so they don't carry it).</param>
-    public static SectionPlan Plan(TileSpec spec, IReadOnlyList<SensorItem> sensors, bool includeHidden = false, string? boardName = null)
+    /// <param name="firstNames">The name first seen for a hardware id (<see cref="SensorCustomizationService.FirstHardware"/>), for sections saved without one.</param>
+    public static SectionPlan Plan(TileSpec spec, IReadOnlyList<SensorItem> sensors, bool includeHidden = false, string? boardName = null, Func<string, string?>? firstNames = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(sensors);
@@ -169,6 +178,10 @@ public static class Sections
         var on = (spec.Rows ?? kind.Defaults).ToHashSet(StringComparer.Ordinal);
         var rows = new List<SectionRowPlan>();
         string? name = null;
+        if (IsGone(spec, sensors, firstNames, out var missingName))
+        {
+            return new SectionPlan(kind, null, []) { IsMissing = true, MissingName = missingName };
+        }
 
         void Row(string key, string label, params SensorItem?[] values)
         {
@@ -182,7 +195,7 @@ public static class Sections
         {
             case "cpu":
             {
-                var cpu = Hardware(spec, sensors, HardwareKind.Cpu);
+                var cpu = Hardware(spec, sensors, HardwareKind.Cpu, firstNames);
                 name = cpu.FirstOrDefault()?.GroupName;
                 // Fixed columns for the core rows (only the switched-on ones): clock · temperature · load.
                 var columns = new[] { "core_clock", "core_temp", "core_load" }.Where(on.Contains).ToList();
@@ -235,7 +248,7 @@ public static class Sections
 
             case "gpu":
             {
-                var gpu = Hardware(spec, sensors, HardwareKind.Gpu);
+                var gpu = Hardware(spec, sensors, HardwareKind.Gpu, firstNames);
                 name = gpu.FirstOrDefault()?.GroupName;
                 Row("temp", "Temperature", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, DefaultDashboard.GpuTemperatureNames));
                 Row("hotspot", "Hot spot", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, ["GPU Hot Spot"], anyFallback: false));
@@ -408,10 +421,59 @@ public static class Sections
             ?? temperatures.FirstOrDefault(s => !s.IsAdvanced);
     }
 
-    /// <summary>The sensors of the chosen (or main) CPU/GPU.</summary>
-    private static List<SensorItem> Hardware(TileSpec spec, IReadOnlyList<SensorItem> sensors, HardwareKind kind)
+    /// <summary>The kind of device a section can be set to, or null (RAM, drives… show everything there is).</summary>
+    public static HardwareKind? DeviceKind(string? section) => section switch
     {
-        if (spec.Hardware is { } id && sensors.Any(s => s.HardwareId == id))
+        "cpu" => HardwareKind.Cpu,
+        "gpu" => HardwareKind.Gpu,
+        _ => null,
+    };
+
+    /// <summary>What a CPU or GPU section can be set to: the main one, or each device there is.</summary>
+    public static List<Option<string?>> Devices(string? section, IReadOnlyList<SensorItem> sensors)
+    {
+        ArgumentNullException.ThrowIfNull(sensors);
+        return
+        [
+            new("Main (automatic)", null),
+            .. sensors.Where(s => s.HardwareKind == DeviceKind(section)).GroupBy(s => s.HardwareId).Select(g => new Option<string?>(g.First().GroupName, g.Key)),
+        ];
+    }
+
+    /// <summary>The name to save with a chosen device (<see cref="TileSpec.HardwareName"/>).</summary>
+    public static string? DeviceName(string? hardwareId, IReadOnlyList<SensorItem> sensors) =>
+        hardwareId is null ? null : sensors.FirstOrDefault(s => s.HardwareId == hardwareId)?.GroupName;
+
+    /// <summary>
+    /// The device a section shows now: the one it was set to (<see cref="TiedHardware"/>), or null when that one is gone or
+    /// the section picks one automatically.
+    /// </summary>
+    public static string? DeviceId(TileSpec spec, IReadOnlyList<SensorItem> sensors, Func<string, string?>? firstNames)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        return spec.Hardware is not { } id || DeviceKind(spec.Section) is not { } kind ? null
+            : TiedHardware.Resolve(id, spec.HardwareName ?? firstNames?.Invoke(id),
+                sensors.Where(s => s.HardwareKind == kind).Select(s => (s.HardwareId, s.GroupName)).Distinct());
+    }
+
+    /// <summary>The section was set to a device that isn't there now.</summary>
+    public static bool IsGone(TileSpec spec, IReadOnlyList<SensorItem> sensors, Func<string, string?>? firstNames, out string? name)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        name = null;
+        if (spec.Hardware is not { } id || DeviceKind(spec.Section) is null || DeviceId(spec, sensors, firstNames) is not null)
+        {
+            return false;
+        }
+
+        name = spec.HardwareName ?? firstNames?.Invoke(id);
+        return true;
+    }
+
+    /// <summary>The sensors of the chosen (or, for a section never set to one, the main) CPU/GPU.</summary>
+    private static List<SensorItem> Hardware(TileSpec spec, IReadOnlyList<SensorItem> sensors, HardwareKind kind, Func<string, string?>? firstNames)
+    {
+        if (DeviceId(spec, sensors, firstNames) is { } id)
         {
             return [.. sensors.Where(s => s.HardwareId == id)];
         }
@@ -657,6 +719,11 @@ public sealed class SectionValue : ObservableObject, IDisposable
     {
         get
         {
+            if (Reading.Value is not { } value || !float.IsFinite(value))
+            {
+                return double.NaN; // no reading: an empty bar at once, not one easing down from the old value
+            }
+
             var share = _bar?.Kind == SectionBars.FansKey && Kind == SensorKind.Fan ? FanShare() : ShareOf(Reading.Value);
             var fraction = double.IsNaN(share) ? 0 : share;
             return BarStyle == FanBarStyle.Segments ? fraction : SectionBars.RoundToStep(fraction);
@@ -903,8 +970,13 @@ public sealed class SectionRow : IDisposable
 }
 
 /// <summary>The live content of a section tile.</summary>
-public sealed class SectionTile : IDisposable
+public sealed class SectionTile : ObservableObject, IDisposable
 {
+    private readonly SensorStore _store;
+    private readonly SectionPlan _plan;
+    private readonly List<SensorItem> _sensors;
+    private bool _checking;
+
     // Sidebar numbers read better without decimals for these kinds ("5,677 MHz", "62 °C", "14 %"). Both carry the
     // tile's colour (the editor's "Color"), so the section's numbers and bars take it like any other tile's values.
     private readonly TileSpec _whole;
@@ -916,7 +988,9 @@ public sealed class SectionTile : IDisposable
         ArgumentNullException.ThrowIfNull(store);
         _whole = new TileSpec { Decimals = 0, Accent = spec.Accent };
         _automatic = new TileSpec { Accent = spec.Accent };
-        var plan = Sections.Plan(spec, store.Sensors, boardName: store.MotherboardName);
+        var plan = Sections.Plan(spec, store.Sensors, boardName: store.MotherboardName, firstNames: store.Customizations.FirstHardware);
+        _store = store;
+        _plan = plan;
         var bars = SectionBars.Of(spec);
         var colours = SectionColours.Of(spec);
         Glyph = plan.Kind.Glyph;
@@ -925,6 +999,80 @@ public sealed class SectionTile : IDisposable
             [.. r.Values.Select(s => s is null ? null : new SectionValue(new TileReading(s, SpecFor(s.Kind), store.Display), bars, BarOf(spec, r, s), r.Total, colours))],
             r.GapBefore, r.Key))];
         IsEmpty = Rows.Count == 0;
+        _sensors = [.. plan.Rows.SelectMany(r => r.Values).OfType<SensorItem>().Distinct()];
+        foreach (var sensor in _sensors)
+        {
+            sensor.PropertyChanged += OnSensorChanged;
+        }
+
+        store.PropertyChanged += OnStoreChanged;
+        State = FindState();
+    }
+
+    /// <summary>
+    /// The section as a whole: live while anything in it has a value, else "Not found" (its device is gone), "Waiting for
+    /// the graphics card" or "No reading since…".
+    /// </summary>
+    public ReadingState State { get; private set; }
+
+    /// <summary>In place of the rows when there are none.</summary>
+    public string EmptyText => State.HasValue ? "Nothing to show: no matching sensors, or every row is switched off." : State.TextWithDevice;
+
+    /// <summary>"Choose another graphics card": the full name of the button a missing device gets.</summary>
+    public string ChooseText => _plan.Kind == Sections.Gpu ? "Choose another graphics card" : "Choose another processor";
+
+    /// <summary>The state of a planned section without a tile (the network dashboard).</summary>
+    internal static ReadingState StateOf(SectionPlan plan, SensorStore store)
+    {
+        if (store.Sensors.Count == 0)
+        {
+            return ReadingState.WaitingForSensors;
+        }
+
+        var device = Sections.DeviceKind(plan.Kind.Key);
+        if (plan.IsMissing || (plan.Rows.Count == 0 && device is { } kind && store.Sensors.All(s => s.HardwareKind != kind)))
+        {
+            return store.IsSettling ? ReadingState.WaitingFor(device!.Value)
+                : plan.IsMissing ? ReadingState.NotFound(plan.MissingName is { } name ? DisplayNames.Short(name) : null)
+                : ReadingState.Live; // automatic, and this PC has none: nothing is missing
+        }
+
+        return ReadingState.OfDevice([.. plan.Rows.SelectMany(r => r.Values).OfType<SensorItem>().Select(s => (s.State, s.LastReading))]);
+    }
+
+    private ReadingState FindState() => StateOf(_plan, _store);
+
+    private void OnSensorChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // All sensors change together when the readings stop: look once, after the last of them.
+        if (e.PropertyName == nameof(SensorItem.State) && !_checking)
+        {
+            _checking = true;
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeAsync(() =>
+            {
+                _checking = false;
+                UpdateState();
+            });
+        }
+    }
+
+    private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SensorStore.IsSettling))
+        {
+            UpdateState();
+        }
+    }
+
+    private void UpdateState()
+    {
+        var state = FindState();
+        if (state != State)
+        {
+            State = state;
+            OnPropertyChanged(nameof(State));
+            OnPropertyChanged(nameof(EmptyText));
+        }
     }
 
     public string Glyph { get; }
@@ -952,6 +1100,12 @@ public sealed class SectionTile : IDisposable
 
     public void Dispose()
     {
+        _store.PropertyChanged -= OnStoreChanged;
+        foreach (var sensor in _sensors)
+        {
+            sensor.PropertyChanged -= OnSensorChanged;
+        }
+
         foreach (var row in Rows)
         {
             row.Dispose();

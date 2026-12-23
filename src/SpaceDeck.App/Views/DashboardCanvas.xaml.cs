@@ -297,6 +297,25 @@ public partial class DashboardCanvas : UserControl
         e.Handled = true;
     }
 
+    /// <summary>"Choose another…" in a section whose device is gone: the devices there are now.</summary>
+    private void ChooseDevice_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: TileViewModel tile } button || DataContext is not DashboardDocumentViewModel dashboard)
+        {
+            return;
+        }
+
+        var menu = new ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var device in dashboard.DevicesFor(tile))
+        {
+            var item = new MenuItem { Header = SectionRowMenu.MenuText(device.Label) };
+            item.Click += (_, _) => dashboard.SetDevice(tile, device.Value);
+            menu.Items.Add(item);
+        }
+
+        menu.IsOpen = true;
+    }
+
     private void Panel_Loaded(object sender, RoutedEventArgs e)
     {
         _panel = (DashboardGridPanel)sender;

@@ -336,8 +336,7 @@ public sealed class AlertService : IDisposable
         FlushNotifications();
     }
 
-    private string StoppedText() =>
-        _store.StaleSince is { } since ? $"No readings since {Appearance.Time(since.LocalDateTime)}" : "No readings";
+    private string StoppedText() => _store.StaleText ?? "No readings";
 
     private bool IsStillCritical(string sensorId)
     {

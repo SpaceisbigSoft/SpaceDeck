@@ -394,8 +394,11 @@
             <TextBlock Text="{Binding Title}" FontSize="{DynamicResource Skin.Size.Body}" FontWeight="{DynamicResource Skin.Weight.Strong}"
                        Foreground="{DynamicResource Skin.Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
           </StackPanel>
-          <TextBlock Text="Nothing to show: no matching sensors, or every row is switched off." Style="{StaticResource Caption}"
+          <TextBlock Text="{Binding Section.EmptyText}" Style="{StaticResource Caption}"
                      TextWrapping="Wrap" TextTrimming="None" Visibility="{Binding Section.IsEmpty, Converter={StaticResource VisibleWhen}}" />
+          <Button Content="Choose another…" HorizontalAlignment="Left" Margin="0,8,0,4" Padding="12,4" Click="ChooseDevice_Click"
+                  ToolTip="{Binding Section.ChooseText}" AutomationProperties.Name="{Binding Section.ChooseText}"
+                  Visibility="{Binding State.CanChooseAnother, Converter={StaticResource VisibleWhen}}" />
           <ItemsControl ItemsSource="{Binding Section.Rows}" Focusable="False">
             <ItemsControl.ItemTemplate>
               <DataTemplate>

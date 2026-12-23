@@ -394,7 +394,12 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         edited.Col = tile.Spec.Col;
         edited.Row = tile.Spec.Row;
         edited.ColSpan = tile.Spec.ColSpan;
-        edited.RowSpan = edited.Type == WidgetType.Section ? FitSection(edited) : tile.Spec.RowSpan;
+        edited.RowSpan = tile.Spec.RowSpan;
+        if (edited.Type == WidgetType.Section)
+        {
+            edited.RowSpan = FitSection(edited);
+        }
+
         GridLayout.Clamp(edited);
 
         var index = Document.Tiles.IndexOf(tile.Spec);
@@ -412,9 +417,34 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     private TileViewModel NewTile(TileSpec spec) => new(spec, _services.Store, _services.FanProfiles, fillNumbers: IsScreenLayout);
 
     /// <summary>A section's height follows its rows (24 cores need more room than 3 RAM lines).</summary>
-    private int FitSection(TileSpec spec) => _services.Store.Sensors.Count == 0
-        ? Math.Max(spec.RowSpan, TileSpec.DefaultSize(WidgetType.Section, 0).RowSpan) // no sensors yet: don't shrink it to nothing
-        : Sections.FitRowSpan(Sections.Plan(spec, _services.Store.Sensors, boardName: _services.Store.MotherboardName), showTitle: spec.Title != "");
+    private int FitSection(TileSpec spec)
+    {
+        var store = _services.Store;
+        var plan = Sections.Plan(spec, store.Sensors, boardName: store.MotherboardName, firstNames: store.Customizations.FirstHardware);
+        return store.Sensors.Count == 0 || plan.IsMissing
+            ? Math.Max(spec.RowSpan, TileSpec.DefaultSize(WidgetType.Section, 0).RowSpan) // no sensors yet, or its device is gone: don't shrink it to nothing
+            : Sections.FitRowSpan(plan, showTitle: spec.Title != "");
+    }
+
+    /// <summary>Sets a CPU or GPU section to another device (null = the main one, picked automatically), then saves.</summary>
+    public void SetDevice(TileViewModel tile, string? hardwareId)
+    {
+        ArgumentNullException.ThrowIfNull(tile);
+        tile.SyncSpec();
+        tile.Spec.Hardware = hardwareId;
+        tile.Spec.HardwareName = Sections.DeviceName(hardwareId, _services.Store.Sensors);
+        tile.Spec.RowSpan = FitSection(tile.Spec);
+        GridLayout.ResolveCollisions(Document.Tiles, tile.Spec);
+        Rebuild();
+        Save();
+    }
+
+    /// <summary>What <see cref="SetDevice"/> can set this section to.</summary>
+    public IReadOnlyList<Option<string?>> DevicesFor(TileViewModel tile)
+    {
+        ArgumentNullException.ThrowIfNull(tile);
+        return Sections.Devices(tile.Spec.Section, _services.Store.Sensors);
+    }
 
     [RelayCommand]
     private void DuplicateTile(TileViewModel? tile)

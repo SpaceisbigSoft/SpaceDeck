@@ -263,9 +263,14 @@ internal static class RemoteSnapshot
                 break;
 
             case WidgetType.Section:
-                var plan = Sections.Plan(tile, store.Sensors, boardName: store.MotherboardName);
+                var plan = Sections.Plan(tile, store.Sensors, boardName: store.MotherboardName, firstNames: store.Customizations.FirstHardware);
                 w.WriteStartObject(tile.Id);
                 w.WriteString("title", plan.Kind.Title);
+                if (ViewModels.SectionTile.StateOf(plan, store) is { HasValue: false } state)
+                {
+                    w.WriteString("state", state.TextWithDevice); // shown when there are no rows
+                }
+
                 if (plan.HardwareName is { } hardwareName)
                 {
                     w.WriteString("name", hardwareName);
