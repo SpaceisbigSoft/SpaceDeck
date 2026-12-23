@@ -96,6 +96,13 @@ public static class SectionRowMenu
             items.Add(reset);
         }
 
+        if (tile.Section is not null && Themes.SkinManager.NewLook)
+        {
+            var choose = new MenuItem { Header = "Choose rows…" };
+            choose.Click += (_, _) => dashboard.ChooseRowsCommand.Execute(tile);
+            items.Add(choose);
+        }
+
         var edit = new MenuItem { Header = tile.Type == Core.Dashboards.WidgetType.Section ? "Edit this section…" : "Edit this tile…" };
         edit.Click += (_, _) => dashboard.EditTileCommand.Execute(tile);
         items.Add(edit);

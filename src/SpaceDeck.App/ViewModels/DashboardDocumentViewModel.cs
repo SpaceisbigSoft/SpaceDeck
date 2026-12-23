@@ -363,6 +363,98 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Save(step);
     }
 
+    /// <summary>
+    /// "Choose rows…" of a section tile: the tile shows the choices while its window is open. Done saves them as one step,
+    /// Cancel puts the tile back; without a change nothing is saved.
+    /// </summary>
+    [RelayCommand]
+    private void ChooseRows(TileViewModel? tile)
+    {
+        if (tile?.Section is not { } section)
+        {
+            return;
+        }
+
+        SaveNudges();
+        tile.SyncSpec();
+        var spec = tile.Spec;
+        var step = $"choose rows of {NameOf(tile)}";
+        var model = new ChooseRowsViewModel(_services.Store, spec, SectionLayouts.IsPart(spec.Layout) ? section.Part.PartName : section.Look.PartName);
+        model.Changed += () => PreviewRows(spec, model.Result());
+        var isDone = _services.Dialogs.ChooseRows(model);
+        PreviewRows(spec, null);
+        if (isDone && model.IsChanged)
+        {
+            SaveRows(spec, model.Result(), step);
+        }
+    }
+
+    /// <summary>The section "Choose rows…" is open for, and how it looks meanwhile; the document itself keeps the saved one.</summary>
+    private (TileSpec Saved, TileSpec Shown)? _preview;
+
+    /// <summary>Shows a section with other rows without saving anything; null = as it is saved again.</summary>
+    internal void PreviewRows(TileSpec saved, TileSpec? shown)
+    {
+        if (shown is null && _preview is null)
+        {
+            return;
+        }
+
+        _preview = shown is null ? null : (saved, shown);
+        ShowPreview(Document.Tiles.IndexOf(saved));
+    }
+
+    private void ShowPreview(int index)
+    {
+        if (index < 0 || index >= Tiles.Count)
+        {
+            return;
+        }
+
+        // The other tiles only move on screen: their specs are copies here.
+        var layout = Document.Tiles.ToList();
+        if (_preview is { } preview)
+        {
+            layout = [.. Document.Tiles.Select(t => t.Clone())];
+            layout[index] = preview.Shown;
+            FitRows(preview.Saved, preview.Shown, layout);
+        }
+
+        var old = Tiles[index];
+        Tiles[index] = NewTile(layout[index]);
+        old.Dispose();
+        for (var i = 0; i < Tiles.Count; i++)
+        {
+            (Tiles[i].Col, Tiles[i].Row, Tiles[i].ColSpan, Tiles[i].RowSpan) = (layout[i].Col, layout[i].Row, layout[i].ColSpan, layout[i].RowSpan);
+        }
+    }
+
+    /// <summary>The height follows the rows only when there are others than before: a size the user gave the tile stays.</summary>
+    private void FitRows(TileSpec before, TileSpec now, List<TileSpec> tiles)
+    {
+        static bool Same(List<string>? a, List<string>? b) => (a ?? []).ToHashSet(StringComparer.Ordinal).SetEquals(b ?? []);
+        if (!Same(before.HiddenRows, now.HiddenRows) || !Same(before.BigRows, now.BigRows))
+        {
+            now.RowSpan = FitSection(now);
+            GridLayout.ResolveCollisions(tiles, now);
+        }
+    }
+
+    /// <summary>Saves a section's new rows as one step.</summary>
+    internal void SaveRows(TileSpec before, TileSpec now, string step)
+    {
+        var index = Document.Tiles.IndexOf(before);
+        if (index < 0)
+        {
+            return; // the tile went away while the window was open
+        }
+
+        Document.Tiles[index] = now;
+        FitRows(before, now, Document.Tiles);
+        Rebuild();
+        Save(step);
+    }
+
     /// <summary>Swaps in a whole new layout (the sidebar builder updating this dashboard) and saves it.</summary>
     public void ReplaceLayout(IEnumerable<TileSpec> tiles, string name)
     {
@@ -391,6 +483,11 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         foreach (var spec in Document.Tiles)
         {
             Tiles.Add(NewTile(spec));
+        }
+
+        if (_preview is { } preview)
+        {
+            ShowPreview(Document.Tiles.IndexOf(preview.Saved)); // new sensors came while "Choose rows…" is open
         }
 
         OnPropertyChanged(nameof(IsEmpty));
@@ -751,6 +848,11 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             _nudgeTimer?.Stop();
             _nudged = null;
             (step, repeatKey) = step is null ? (nudged.Step, nudged.RepeatKey) : (step, repeatKey);
+        }
+
+        if (_preview is { } preview)
+        {
+            PreviewRows(preview.Saved, null); // what "Choose rows…" shows is not saved before Done
         }
 
         foreach (var tile in Tiles)

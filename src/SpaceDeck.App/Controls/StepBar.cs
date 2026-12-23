@@ -17,9 +17,13 @@ public sealed class StepBar : FrameworkElement, IPixelGridElement
     private const double CriticalHeight = 10;
     private const double MarkHeight = 14;
     private const double MarkWidth = 2;
+    private const double PeakWidth = 1;
 
     /// <summary>0–1; NaN = no reading.</summary>
     public static readonly DependencyProperty FractionProperty = Register(nameof(Fraction), double.NaN);
+
+    /// <summary>0–1: a thin mark at the highest reading; NaN = none.</summary>
+    public static readonly DependencyProperty PeakProperty = Register(nameof(Peak), double.NaN);
 
     /// <summary>The section's bar style (<see cref="SectionBars.Styles"/>). The marker style of the classic look has an end mark here.</summary>
     public static readonly DependencyProperty BarStyleProperty = Register(nameof(BarStyle), SectionBars.Steps5);
@@ -56,6 +60,12 @@ public sealed class StepBar : FrameworkElement, IPixelGridElement
     {
         get => (double)GetValue(FractionProperty);
         set => SetValue(FractionProperty, value);
+    }
+
+    public double Peak
+    {
+        get => (double)GetValue(PeakProperty);
+        set => SetValue(PeakProperty, value);
     }
 
     public string BarStyle
@@ -128,6 +138,12 @@ public sealed class StepBar : FrameworkElement, IPixelGridElement
         {
             var mark = PixelGrid.Whole(MarkWidth, scale);
             Draw((Brush?)GetValue(MarkProperty), Math.Clamp(last.X + last.Width - (mark / 2), 0, Math.Max(0, width - mark)), mark, MarkHeight);
+        }
+
+        if (double.IsFinite(Peak))
+        {
+            var mark = PixelGrid.Whole(PeakWidth, scale);
+            Draw((Brush?)GetValue(MarkProperty), Math.Clamp((int)Math.Round(Peak * width) - mark, 0, Math.Max(0, width - mark)), mark, CriticalHeight);
         }
 
         dc.Pop();

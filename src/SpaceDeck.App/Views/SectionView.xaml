@@ -64,7 +64,7 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" SharedSizeGroup="SectionNumber" />
           </Grid.ColumnDefinitions>
-          <c:StepBar Margin="3,0,0,0" VerticalAlignment="Center" Fraction="{Binding Fraction}" BarStyle="{Binding BarStyle, Mode=OneTime}"
+          <c:StepBar Margin="3,0,0,0" VerticalAlignment="Center" Fraction="{Binding Fraction}" Peak="{Binding PeakFraction}" BarStyle="{Binding BarStyle, Mode=OneTime}"
                      Decision="{Binding State}" WarnPercent="{Binding WarnPercent, Mode=OneTime}" CriticalPercent="{Binding CriticalPercent, Mode=OneTime}"
                      Fill="{Binding BarBrush}" Visibility="{Binding HasBar, Converter={StaticResource VisibleWhen}}" />
           <Grid Grid.Column="1" Margin="8,0,0,0" Visibility="{Binding ShowsNumber, Converter={StaticResource VisibleWhen}}">

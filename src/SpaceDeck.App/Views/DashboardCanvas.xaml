@@ -700,17 +700,23 @@
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <Border Background="{DynamicResource Skin.Surface}" CornerRadius="4">
               <Button Content="Change…" Style="{DynamicResource Ui.Button.Small}"
                       Command="{Binding DataContext.EditTileCommand, ElementName=Root}" CommandParameter="{Binding}" />
             </Border>
-            <Border Grid.Column="1" Margin="6,0,0,0" Background="{DynamicResource Skin.Surface}" CornerRadius="4">
+            <Border Grid.Column="1" Margin="6,0,0,0" Background="{DynamicResource Skin.Surface}" CornerRadius="4"
+                    Visibility="{Binding Section, Converter={StaticResource VisibleWhen}}">
+              <Button Content="Choose rows…" Style="{DynamicResource Ui.Button.Small}"
+                      Command="{Binding DataContext.ChooseRowsCommand, ElementName=Root}" CommandParameter="{Binding}" />
+            </Border>
+            <Border Grid.Column="2" Margin="6,0,0,0" Background="{DynamicResource Skin.Surface}" CornerRadius="4">
               <Button Content="Duplicate" Style="{DynamicResource Ui.Button.Small}"
                       Command="{Binding DataContext.DuplicateTileCommand, ElementName=Root}" CommandParameter="{Binding}" />
             </Border>
-            <Border Grid.Column="2" Margin="6,0,0,0" HorizontalAlignment="Right" Background="{DynamicResource Skin.Surface}" CornerRadius="4">
+            <Border Grid.Column="3" Margin="6,0,0,0" HorizontalAlignment="Right" Background="{DynamicResource Skin.Surface}" CornerRadius="4">
               <Button Content="Remove tile" Style="{DynamicResource Ui.Button.Small}"
                       Command="{Binding DataContext.DeleteTileCommand, ElementName=Root}" CommandParameter="{Binding}" />
             </Border>
