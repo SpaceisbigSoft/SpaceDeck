@@ -12,6 +12,7 @@ using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.History;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Status;
 
@@ -274,6 +275,144 @@ public class PagesTests
         Assert.Empty(app.Settings.AlertRules);
     });
 
+    [Theory]
+    [InlineData(632)]
+    [InlineData(1040)]
+    public void History_HasAChartPerUnit_ATable_MarksAndRecordings(double width) => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        app.History.ToggleCommand.Execute(app.Store.SensorsById["lhm:/lpc/voltage/0"]);
+        app.History.ToggleCommand.Execute(app.Store.SensorsById["lhm:/lpc/fan/0"]);
+        var range = app.History.Range;
+        var errors = app.Show("history", width, content =>
+        {
+            range.IsShown = false; // nothing is loaded over what the test puts there
+            var to = DateTimeOffset.Now.ToUnixTimeMilliseconds();
+            var from = to - 3_600_000;
+            range.Take(new HistoryLoad(new HistoryRangeData(from, to, 6000, [.. range.Rows.Select(r => Line(r.Sensor.Id, from, 40, 50, 60))]), "Only 7 days.", null));
+            range.TakeMarks(
+            [
+                new(HistoryMarkKind.Recording, from + 60_000, from + 600_000, "Benchmark"),
+                new(HistoryMarkKind.Crash, from + 900_000, null, "Windows crashed"),
+                new(HistoryMarkKind.Warning, from + 1_200_000, from + 1_300_000, "CPU Package 86 °C, warns at 85", "lhm:/cpu/0"),
+            ]);
+            WpfApp.Settle();
+
+            var charts = Descendants(content).OfType<RangeChart>().ToList();
+            Assert.Equal([(SensorKind.Temperature, 220d), (SensorKind.Fan, 100d), (SensorKind.Voltage, 100d)], charts.Select(c => (c.Kind, c.ActualHeight)));
+            Assert.All(charts, c => Assert.Equal((from, to), (c.FromUnixMs, c.ToUnixMs)));
+            Assert.Equal([2, 1, 1], charts.Select(c => c.Marks?.Count)); // the alert is the processor's
+            Assert.Equal([0, 2, 1], charts.Select(c => c.Lines!.Single().ColourIndex)); // as in the table
+            charts[0].HoverUnixMs = from + 5000;
+            Assert.All(charts, c => Assert.Equal(from + 5000, c.HoverUnixMs));
+
+            var texts = Descendants(content).OfType<TextBlock>().Where(t => t.IsVisible).Select(t => t.Text).ToList();
+            Assert.Contains("Benchmark", texts);
+            Assert.Contains("Windows crashed", texts);
+            Assert.Contains("Only 7 days.", texts);
+            Assert.Equal(width < 800, texts.Contains(range.Rows[0].WhenLine));
+            Assert.Equal(("40.0", "50.0", "60.0"), (range.Rows[0].Lowest, range.Rows[0].Average, range.Rows[0].Highest));
+            Assert.Null(range.EmptyText);
+
+            range.ShowsMarks = false;
+            WpfApp.Settle();
+            Assert.All(charts, c => Assert.Null(c.Marks));
+            Assert.Empty(range.MarkEntries);
+            Assert.True(app.Settings.HistoryHidesMarks);
+        });
+        Assert.Empty(errors);
+    });
+
+    [Fact]
+    public void History_ZoomsAndGoesBack_AndOnlyARangeButtonIsRemembered() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        var range = app.History.Range;
+        Assert.Equal(300, range.ChosenSeconds); // as chosen in the classic look
+        range.ChosenSeconds = 30 * 24 * 3600;
+        range.ChosenSeconds = 3600;
+        Assert.Equal((3600, 300), (app.Settings.HistoryRangeSeconds, app.Settings.HistoryWindowSeconds));
+
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Assert.False(range.BackCommand.CanExecute(null));
+        range.ZoomCommand.Execute(new RangeSelection(now - 900_000, now - 600_000));
+        range.ZoomCommand.Execute(new RangeSelection(now - 800_000, now - 700_000));
+        Assert.Equal(0, range.ChosenSeconds);
+        range.BackCommand.Execute(null);
+        range.BackCommand.Execute(null);
+        Assert.Equal(3600, range.ChosenSeconds);
+        Assert.False(range.BackCommand.CanExecute(null));
+
+        range.EarlierCommand.Execute(null);
+        Assert.Equal(0, range.ChosenSeconds);
+        range.LaterCommand.Execute(null);
+        Assert.Equal(3600, range.ChosenSeconds); // at the present again, so it goes on with the readings
+
+        range.IsPicking = true;
+        range.PickFromDate = "nonsense";
+        range.ShowPickedCommand.Execute(null);
+        Assert.Equal("“nonsense” isn’t a date.", range.PickProblem);
+        Assert.True(range.IsPicking);
+        range.PickFromDate = DateTime.Now.AddDays(-3).ToString("d", System.Globalization.CultureInfo.CurrentCulture);
+        range.ShowPickedCommand.Execute(null);
+        Assert.False(range.IsPicking);
+        Assert.Equal((0, 3600), (range.ChosenSeconds, app.Settings.HistoryRangeSeconds));
+    });
+
+    [Fact]
+    public void ShowGraph_BringsOutTheSensor_WithoutChangingTheChoice() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        var fan = app.Store.SensorsById["lhm:/lpc/fan/0"];
+        app.History.Show(fan); // before the page was ever opened
+        var range = app.History.Range;
+        Assert.Equal((fan.Id, 2), (range.ActiveSensorId, range.Rows.Count));
+        range.ActiveSensorId = null; // the mouse left a chart
+        Assert.Equal(fan.Id, range.ActiveSensorId);
+        Assert.Empty(app.Settings.HistorySensors);
+
+        // While the user looks at another time: the reading is one of now. Also for a sensor that is there already.
+        range.ZoomCommand.Execute(new RangeSelection(1_000_000, 2_000_000));
+        app.History.Show(app.Store.SensorsById["lhm:/cpu/0"]);
+        Assert.Equal(("lhm:/cpu/0", 300), (range.ActiveSensorId, range.ChosenSeconds));
+        Assert.All(range.Charts[0].Limits, l => Assert.Null(l.SensorId)); // its limit shows whatever the mouse does
+
+        app.History.Show(fan);
+        app.History.IsPageVisible = false;
+        Assert.Equal(["lhm:/cpu/0"], range.Rows.Select(r => r.Sensor.Id));
+        Assert.Null(range.ActiveSensorId);
+    });
+
+    [Fact]
+    public void History_SaysWhenNothingWasStored_AndWithoutSensors() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        var range = app.History.Range;
+        HistoryRangeData Data(params HistoryPoint[] points) => new(0, 1000, 10, [new HistoryLine("lhm:/cpu/0", points)]);
+
+        range.Take(new HistoryLoad(Data(new HistoryPoint(5, float.NaN, float.NaN, float.NaN)), null, null));
+        Assert.Equal("Nothing was stored for this time.", range.EmptyText);
+        range.Take(new HistoryLoad(Data(new HistoryPoint(5, 1, 1, 1)), null, null));
+        Assert.Null(range.EmptyText);
+        range.Take(new HistoryLoad(Data(), null, "Not connected to the collector."), quiet: true);
+        Assert.Equal("Not connected to the background service.", range.Notice);
+        Assert.Single(range.Charts[0].Lines[0].Line.Points); // what was drawn stays
+        Assert.Equal(7, HistoryRangeViewModel.FirstReading(Data(new HistoryPoint(5, float.NaN, 0, 0), new HistoryPoint(7, 1, 1, 1))));
+
+        app.History.ClearCommand.Execute(null);
+        Assert.Equal((0, 0, "Add a sensor to see its history."), (range.Charts.Count, range.Rows.Count, range.EmptyText));
+    });
+
+    private static HistoryLine Line(string id, long from, float low, float average, float high) =>
+        new(id, [new HistoryPoint(from + 1000, average, low, high), new HistoryPoint(from + 3000, average, low, high)])
+        {
+            Lowest = new HistoryPoint(from + 1000, average, low, high), Highest = new HistoryPoint(from + 3000, average, low, high), Average = average,
+        };
+
     private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
     {
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
@@ -323,7 +462,7 @@ public class PagesTests
                 ["sensors"] = Sensors,
                 ["fans"] = Fans,
                 ["voltages"] = Voltages = new VoltagesViewModel(Store, Sensors),
-                ["history"] = new HistoryViewModel(Store, Settings, linker, dialogs, Recordings),
+                ["history"] = History = new HistoryViewModel(Store, Settings, linker, dialogs, Recordings, marks: new HistoryMarks(_alertService, Store, Recordings)),
                 ["recordings"] = Recordings,
                 ["alerts"] = Alerts,
                 ["automation"] = new AutomationViewModel(automation, fans, Store, dialogs),
@@ -350,6 +489,8 @@ public class PagesTests
         public DashboardRepository Repository { get; }
 
         public RecordingsViewModel Recordings { get; }
+
+        public HistoryViewModel History { get; }
 
         public StabilityViewModel Stability { get; }
 

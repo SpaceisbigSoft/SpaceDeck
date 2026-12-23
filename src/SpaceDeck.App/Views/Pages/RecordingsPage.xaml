@@ -99,7 +99,7 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
         <TextBlock Style="{DynamicResource Ui.Caption}" Margin="0,24,0,0"
-                   Text="Recordings run while SpaceDeck is open, also in the tray. For any time in the last 24 hours, “Export CSV…” beside the charts works too, even without a recording." />
+                   Text="Recordings run while SpaceDeck is open, also in the tray. For any time that History still has, “Export…” under Charts works too, even without a recording." />
       </StackPanel>
     </Grid>
   </ScrollViewer>
