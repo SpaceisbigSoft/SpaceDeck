@@ -27,6 +27,17 @@
       <ListView.ItemContainerStyle>
         <Style TargetType="ListViewItem" BasedOn="{StaticResource {x:Type ListViewItem}}">
           <Setter Property="Focusable" Value="False" />
+          <!-- The Fluent theme's row knows no columns: it would write the whole row as one text. -->
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ListViewItem">
+                <Border Background="Transparent" Padding="6,7">
+                  <GridViewRowPresenter Content="{TemplateBinding Content}" Columns="{TemplateBinding GridView.ColumnCollection}"
+                                        VerticalAlignment="Center" />
+                </Border>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
           <Style.Triggers>
             <DataTrigger Binding="{Binding HasAlert}" Value="True">
               <Setter Property="Foreground" Value="{DynamicResource Skin.Warning}" />

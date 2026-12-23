@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using SpaceDeck.App.Themes;
 
 namespace SpaceDeck.App.Tests;
@@ -51,5 +53,29 @@ public class NewLookTests
             Assert.All(panel.Children.OfType<Control>(), c => Assert.NotNull(c.Template));
             Assert.Equal(32, panel.Children.OfType<Button>().First(b => b.Style == controls["Ui.Button"]).ActualHeight);
         }
+    });
+
+    /// <summary>The Fluent theme aligns every toggle button left and center, also the one inside a drop-down, which then was a dot.</summary>
+    [Fact]
+    public void ADropDown_OpensWithAClickAnywhere_WithTheFluentThemesButtonStyle() => WpfApp.Run(() =>
+    {
+        var panel = new StackPanel();
+        foreach (var file in new[] { "Skins/MonochromeDark", "NewLook/MonochromeDark", "NewLookControls" })
+        {
+            panel.Resources.MergedDictionaries.Add(
+                (ResourceDictionary)Application.LoadComponent(new Uri($"/SpaceDeck;component/Themes/{file}.xaml", UriKind.Relative)));
+        }
+
+        var fluent = new Style(typeof(ToggleButton));
+        fluent.Setters.Add(new Setter(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left));
+        fluent.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center));
+        panel.Resources[typeof(ToggleButton)] = fluent;
+        var box = new ComboBox { Width = 200 };
+        box.SetResourceReference(FrameworkElement.StyleProperty, "Ui.ComboBox");
+        panel.Children.Add(box);
+        panel.Measure(new Size(400, double.PositiveInfinity));
+        panel.Arrange(new Rect(panel.DesiredSize));
+
+        Assert.All(new[] { 10d, 100, 190 }, x => Assert.NotNull(VisualTreeHelper.HitTest(box, new Point(x, box.ActualHeight / 2))));
     });
 }

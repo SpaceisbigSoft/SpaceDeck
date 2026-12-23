@@ -391,8 +391,9 @@
       <Setter.Value>
         <ControlTemplate TargetType="ComboBox">
           <Grid SnapsToDevicePixels="True">
-            <!-- The whole box opens the list; what lies on top lets the mouse through, except the text box of an editable one. -->
-            <ToggleButton Focusable="False" ClickMode="Press" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+            <!-- The whole box opens the list; what lies on top lets the mouse through, except the text box of an editable one.
+                 Stretch: the Fluent theme's own button style says Left and Center, which leaves a dot without a border. -->
+            <ToggleButton HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Focusable="False" ClickMode="Press" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                           BorderThickness="{TemplateBinding BorderThickness}"
                           IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
               <ToggleButton.Template>

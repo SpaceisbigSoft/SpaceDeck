@@ -73,6 +73,9 @@ In the new look only:
 - The sidebar fits itself to the height without text smaller than 12 pixels. If that isn't enough, it scrolls.
 - The phone page follows the look you chose on the PC.
 
+### Fixed
+- A recording's details are a table again; each sensor was one long line of program text.
+
 ## [0.2.3] - 2026-12-23
 
 Steadier readings and sensors that come back by themselves. To get the plugin fixes, also install the new plugin zip in
