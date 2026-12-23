@@ -1,3 +1,4 @@
+using SpaceDeck.Core.Dashboards;
 using System.Text.Json;
 using SpaceDeck.Core.Layout;
 using SpaceDeck.Core.Screens;
@@ -513,5 +514,19 @@ public class WindowHomeTests
         Assert.NotEqual(first, MonitorMatch.Fingerprint(edid));
         Assert.Null(MonitorMatch.Fingerprint(new byte[128]));
         Assert.Null(MonitorMatch.Fingerprint([]));
+    }
+
+    [Fact]
+    public void ALayoutForASmallMonitor_OpensFullScreenOnIt()
+    {
+        var small = Monitor(3, SideId, "Small", -1920, 200, 1920, 480, scale: 1.25);
+        var place = PlacedWindows.FullScreenFor(new DashboardScreen { Width = 1920, Height = 480 }, [Main, small])!;
+        Assert.True(place.IsUsable && place.Maximized);
+        var target = new WindowHome(place).Start([Main, small])!;
+        Assert.Equal(("Small", true, small.Bounds), (target.Monitor.Name, target.Maximized, target.Normal));
+
+        Assert.Null(PlacedWindows.FullScreenFor(new DashboardScreen { Width = 480, Height = 1920 }, [Main, small])); // no such monitor
+        Assert.Null(PlacedWindows.FullScreenFor(new DashboardScreen(), [Main, small])); // a cooler's screen
+        Assert.Null(PlacedWindows.FullScreenFor(null, [Main, small]));
     }
 }

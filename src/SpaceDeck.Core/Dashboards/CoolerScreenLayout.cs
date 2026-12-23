@@ -80,8 +80,8 @@ public static class CoolerScreenLayout
         ArgumentNullException.ThrowIfNull(picks);
         var screen = new DashboardScreen
         {
-            Width = Math.Clamp(width, 1, DashboardScreen.MaxSide),
-            Height = Math.Clamp(height, 1, DashboardScreen.MaxSide),
+            Width = Math.Clamp(width, 1, DashboardScreen.CoolerMaxSide),
+            Height = Math.Clamp(height, 1, DashboardScreen.CoolerMaxSide),
         };
         var doc = new DashboardDocument { Name = Name, Screen = screen };
 

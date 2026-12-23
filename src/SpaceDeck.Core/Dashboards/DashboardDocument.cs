@@ -176,11 +176,22 @@ public sealed class DashboardBackground
 /// <summary>The screen a screen layout is made for, in its own pixels (the GA II LCD: 480 × 480).</summary>
 public sealed class DashboardScreen
 {
-    public const int MaxSide = 1024;
+    /// <summary>Of a small monitor in the case (1920 × 480) or any other.</summary>
+    public const int MaxSide = 7680;
+
+    /// <summary>Of a cooler's screen (<see cref="Model.ScreenInfo"/>).</summary>
+    public const int CoolerMaxSide = 1024;
 
     public int Width { get; set; } = 480;
 
     public int Height { get; set; } = 480;
+
+    /// <summary>
+    /// Too large for a cooler, so a Windows monitor: the dashboard's window draws the layout as large as fits. A cooler
+    /// screen's layout keeps its size there, as before 0.3.0.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsMonitor => Width > CoolerMaxSide || Height > CoolerMaxSide;
 
     public DashboardScreen Clone() => new() { Width = Width, Height = Height, OtherKeys = OtherKeys };
 
