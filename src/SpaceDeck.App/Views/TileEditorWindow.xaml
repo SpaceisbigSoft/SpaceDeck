@@ -1,12 +1,199 @@
 <Window x:Class="SpaceDeck.App.Views.TileEditorWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:SpaceDeck.App.Controls"
+        xmlns:t="clr-namespace:SpaceDeck.App.Themes"
+        xmlns:v="clr-namespace:SpaceDeck.App.Views"
         x:Name="Root"
         Title="{Binding WindowTitle}"
         Width="980" Height="680" MinWidth="820" MinHeight="520"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource Skin.Background}" Foreground="{DynamicResource Skin.Text}"
         FontFamily="{DynamicResource Skin.Font.Body}">
+  <Window.Resources>
+    <!-- A section's settings as they were before 0.3. -->
+    <DataTemplate x:Key="SectionSettings.Classic">
+      <StackPanel>
+        <TextBlock Text="Section" Style="{StaticResource Caption}" Margin="0,12,0,4" />
+        <ComboBox ItemsSource="{Binding SectionKinds}" SelectedItem="{Binding SectionKind}" DisplayMemberPath="Label" AutomationProperties.Name="Section" />
+        <TextBlock Text="Hardware" Style="{StaticResource Caption}" Margin="0,12,0,4" />
+        <ComboBox ItemsSource="{Binding SectionHardwareOptions}" SelectedItem="{Binding SectionHardware}" DisplayMemberPath="Label"
+                  AutomationProperties.Name="Section hardware" />
+        <TextBlock Text="Bar style" Style="{StaticResource Caption}" Margin="0,12,0,4" />
+        <ComboBox ItemsSource="{Binding Bars.BarStyles}" SelectedItem="{Binding Bars.BarStyle}" DisplayMemberPath="Label" AutomationProperties.Name="Bar style" />
+        <TextBlock Text="Fan numbers as" Style="{StaticResource Caption}" Margin="0,12,0,4" />
+        <ComboBox ItemsSource="{Binding Bars.FanNumberChoices}" SelectedItem="{Binding Bars.FanNumbers}" DisplayMemberPath="Label"
+                  AutomationProperties.Name="Fan numbers as" />
+        <TextBlock Text="Near maximum" Style="{StaticResource Caption}" Margin="0,12,0,4" />
+        <ComboBox ItemsSource="{Binding Bars.NearMaxChoices}" SelectedItem="{Binding Bars.NearMax}" DisplayMemberPath="Label"
+                  AutomationProperties.Name="Near maximum" />
+        <Grid Margin="0,6,0,0" Visibility="{Binding Bars.HasNearMaxThresholds, Converter={StaticResource VisibleWhen}}">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="24" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <TextBlock Text="Amber from (%)" Style="{StaticResource Caption}" Margin="0,0,0,4" />
+          <TextBlock Grid.Column="2" Text="Red from (%)" Style="{StaticResource Caption}" Margin="0,0,0,4" />
+          <TextBox Grid.Row="1" Text="{Binding Bars.NearMaxWarnText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5"
+                   AutomationProperties.Name="Amber from percent" ToolTip="Percent of the bar from which it turns amber (blank = 80)" />
+          <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding Bars.NearMaxCriticalText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5"
+                   AutomationProperties.Name="Red from percent" ToolTip="Percent of the bar from which it turns red (blank = 90)" />
+        </Grid>
+        <TextBlock Text="Number colour" Style="{StaticResource Caption}" Margin="0,12,0,4" />
+        <ComboBox ItemsSource="{Binding Bars.TextColorChoices}" SelectedItem="{Binding Bars.TextColor}" DisplayMemberPath="Label"
+                  AutomationProperties.Name="Number colour" />
+        <ComboBox ItemsSource="{Binding Bars.TextAccentOptions}" SelectedItem="{Binding Bars.TextAccent}" Margin="0,6,0,0"
+                  AutomationProperties.Name="Number colour of its own"
+                  Visibility="{Binding Bars.HasOwnTextColor, Converter={StaticResource VisibleWhen}}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate>
+              <StackPanel Orientation="Horizontal">
+                <Rectangle Width="14" Height="3" VerticalAlignment="Center" Margin="0,0,8,0"
+                           Fill="{Binding Value, Converter={StaticResource SeriesBrush}}" />
+                <TextBlock Text="{Binding Label}" />
+              </StackPanel>
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.TextFaint}"
+                   Text="Choose bars per row under Rows. 100 %: load and fan duty 100 %; temperature 100 °C; a fan its maximum from FanControl's calibration, or else the highest speed seen; memory used its total; power, clocks, voltages and the rest the highest seen. Near maximum colours only bars with a real 100 % (not power, clocks, voltages or fans without a FanControl calibration); alert limits colour every row." />
+        <TextBlock Text="Show" Style="{StaticResource Caption}" Margin="0,12,0,4" />
+        <ItemsControl ItemsSource="{Binding SectionOptions}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" Margin="0,2" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="The tile's height adjusts to its rows when you save." Style="{StaticResource Caption}" Margin="0,6,0,0"
+                   TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.TextFaint}" />
+        <TextBlock Text="Rows (untick to hide; blank name = automatic)" Style="{StaticResource Caption}" Margin="0,14,0,4" />
+        <!-- Same columns as the rows below: show, automatic name, new name, Bar, Number (after the bar). -->
+        <Grid Margin="0,0,0,2">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="104" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="32" />
+            <ColumnDefinition Width="50" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Grid.Column="3" Text="Bar" Style="{StaticResource Caption}" HorizontalAlignment="Center" />
+          <TextBlock Grid.Column="4" Text="Number" Style="{StaticResource Caption}" HorizontalAlignment="Center"
+                     ToolTip="The number after the bar" />
+        </Grid>
+        <ItemsControl ItemsSource="{Binding RowChoices.Rows}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Grid Margin="0,2">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="104" />
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="32" />
+                  <ColumnDefinition Width="50" />
+                </Grid.ColumnDefinitions>
+                <CheckBox IsChecked="{Binding IsShown}" VerticalAlignment="Center" Margin="0,0,4,0" MinWidth="0"
+                          AutomationProperties.Name="{Binding Automatic, StringFormat='Show {0}'}" />
+                <TextBlock Grid.Column="1" Text="{Binding Automatic}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource Skin.TextMuted}" ToolTip="{Binding Automatic}" />
+                <TextBox Grid.Column="2" Text="{Binding Custom, UpdateSourceTrigger=PropertyChanged}" Padding="6,3"
+                         AutomationProperties.Name="{Binding Automatic, StringFormat='New name for {0}'}" />
+                <CheckBox Grid.Column="3" IsChecked="{Binding IsBar}" IsEnabled="{Binding CanBeBar}" HorizontalAlignment="Center"
+                          VerticalAlignment="Center" MinWidth="0" ToolTip="{Binding BarHint}" ToolTipService.ShowOnDisabled="True"
+                          AutomationProperties.Name="{Binding Automatic, StringFormat='{}{0} as a bar'}" />
+                <CheckBox Grid.Column="4" IsChecked="{Binding ShowNumber}" IsEnabled="{Binding IsBar}" HorizontalAlignment="Center"
+                          VerticalAlignment="Center" MinWidth="0"
+                          AutomationProperties.Name="{Binding Automatic, StringFormat='Number after the {0} bar'}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </DataTemplate>
+
+    <!-- The new look: a section has no sensors to pick, so its settings take that room too. -->
+    <DataTemplate x:Key="SectionSettings.New">
+      <StackPanel>
+        <Grid Margin="0,16,0,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="16" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <StackPanel>
+            <TextBlock Text="Section" Style="{DynamicResource Ui.Label}" Margin="0,0,0,4" />
+            <ComboBox ItemsSource="{Binding SectionKinds}" SelectedItem="{Binding SectionKind}" DisplayMemberPath="Label" Style="{DynamicResource Ui.ComboBox}"
+                      AutomationProperties.Name="Section" />
+          </StackPanel>
+          <StackPanel Grid.Column="2">
+            <TextBlock Text="Hardware" Style="{DynamicResource Ui.Label}" Margin="0,0,0,4" />
+            <ComboBox ItemsSource="{Binding SectionHardwareOptions}" SelectedItem="{Binding SectionHardware}" DisplayMemberPath="Label" Style="{DynamicResource Ui.ComboBox}"
+                      AutomationProperties.Name="Section hardware" />
+          </StackPanel>
+        </Grid>
+        <TextBlock Text="Show" Style="{DynamicResource Ui.Label}" Margin="0,16,0,4" />
+        <ItemsControl ItemsSource="{Binding SectionOptions}" Focusable="False">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel ItemWidth="300" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" Style="{DynamicResource Ui.CheckBox}" Margin="0,2" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="The tile’s height follows its rows when you save." Style="{DynamicResource Ui.Caption}" Margin="0,4,0,0" />
+        <v:BarChoicesView DataContext="{Binding Bars}" Margin="0,24,0,0" />
+        <v:RowBarsView DataContext="{Binding RowChoices}" Margin="0,24,0,0" />
+      </StackPanel>
+    </DataTemplate>
+
+    <!-- A section in the new look: the sensor column gives its place to the settings. -->
+    <Style x:Key="SensorColumn" TargetType="Grid">
+      <Style.Triggers>
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding HasSection}" Value="True" />
+            <Condition Binding="{Binding Path=(t:SkinManager.NewLook)}" Value="True" />
+          </MultiDataTrigger.Conditions>
+          <Setter Property="Visibility" Value="Collapsed" />
+        </MultiDataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="SettingsColumn" TargetType="Grid">
+      <Setter Property="Grid.Column" Value="4" />
+      <Style.Triggers>
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding HasSection}" Value="True" />
+            <Condition Binding="{Binding Path=(t:SkinManager.NewLook)}" Value="True" />
+          </MultiDataTrigger.Conditions>
+          <Setter Property="Grid.Column" Value="2" />
+          <Setter Property="Grid.ColumnSpan" Value="3" />
+        </MultiDataTrigger>
+      </Style.Triggers>
+    </Style>
+    <!-- Its bar colour stands with the other bar choices there. -->
+    <Style x:Key="ColourChoice" TargetType="StackPanel">
+      <Style.Triggers>
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding HasSection}" Value="True" />
+            <Condition Binding="{Binding Path=(t:SkinManager.NewLook)}" Value="True" />
+          </MultiDataTrigger.Conditions>
+          <Setter Property="Visibility" Value="Collapsed" />
+        </MultiDataTrigger>
+      </Style.Triggers>
+    </Style>
+  </Window.Resources>
+
   <Grid Margin="28,24,28,20">
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="210" />
@@ -38,7 +225,7 @@
     </DockPanel>
 
     <!-- 2 · Sensors -->
-    <Grid Grid.Column="2">
+    <Grid Grid.Column="2" Style="{StaticResource SensorColumn}">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
@@ -144,7 +331,8 @@
     </Grid>
 
     <!-- 3 · Settings -->
-    <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <Grid Style="{StaticResource SettingsColumn}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="0,0,14,0">
         <TextBlock Text="Settings" Style="{StaticResource SectionTitle}" Margin="0,0,0,10" />
 
@@ -166,107 +354,8 @@
           <TextBlock Text="Example: CPU {1} · GPU {2} · {3} total" Style="{StaticResource Caption}" Foreground="{DynamicResource Skin.TextFaint}" Margin="0,4,0,0" />
         </StackPanel>
 
-        <StackPanel Visibility="{Binding HasSection, Converter={StaticResource VisibleWhen}}">
-          <TextBlock Text="Section" Style="{StaticResource Caption}" Margin="0,12,0,4" />
-          <ComboBox ItemsSource="{Binding SectionKinds}" SelectedItem="{Binding SectionKind}" DisplayMemberPath="Label" AutomationProperties.Name="Section" />
-          <TextBlock Text="Hardware" Style="{StaticResource Caption}" Margin="0,12,0,4" />
-          <ComboBox ItemsSource="{Binding SectionHardwareOptions}" SelectedItem="{Binding SectionHardware}" DisplayMemberPath="Label"
-                    AutomationProperties.Name="Section hardware" />
-          <TextBlock Text="Bar style" Style="{StaticResource Caption}" Margin="0,12,0,4" />
-          <ComboBox ItemsSource="{Binding BarStyles}" SelectedItem="{Binding BarStyle}" DisplayMemberPath="Label" AutomationProperties.Name="Bar style" />
-          <TextBlock Text="Fan numbers as" Style="{StaticResource Caption}" Margin="0,12,0,4" />
-          <ComboBox ItemsSource="{Binding FanNumberChoices}" SelectedItem="{Binding FanNumbers}" DisplayMemberPath="Label"
-                    AutomationProperties.Name="Fan numbers as" />
-          <TextBlock Text="Near maximum" Style="{StaticResource Caption}" Margin="0,12,0,4" />
-          <ComboBox ItemsSource="{Binding NearMaxChoices}" SelectedItem="{Binding NearMax}" DisplayMemberPath="Label"
-                    AutomationProperties.Name="Near maximum" />
-          <Grid Margin="0,6,0,0" Visibility="{Binding HasNearMaxThresholds, Converter={StaticResource VisibleWhen}}">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="24" />
-              <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <Grid.RowDefinitions>
-              <RowDefinition Height="Auto" />
-              <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-            <TextBlock Text="Amber from (%)" Style="{StaticResource Caption}" Margin="0,0,0,4" />
-            <TextBlock Grid.Column="2" Text="Red from (%)" Style="{StaticResource Caption}" Margin="0,0,0,4" />
-            <TextBox Grid.Row="1" Text="{Binding NearMaxWarnText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5"
-                     AutomationProperties.Name="Amber from percent" ToolTip="Percent of the bar from which it turns amber (blank = 80)" />
-            <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding NearMaxCriticalText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5"
-                     AutomationProperties.Name="Red from percent" ToolTip="Percent of the bar from which it turns red (blank = 90)" />
-          </Grid>
-          <TextBlock Text="Number colour" Style="{StaticResource Caption}" Margin="0,12,0,4" />
-          <ComboBox ItemsSource="{Binding TextColorChoices}" SelectedItem="{Binding TextColor}" DisplayMemberPath="Label"
-                    AutomationProperties.Name="Number colour" />
-          <ComboBox ItemsSource="{Binding TextAccentOptions}" SelectedItem="{Binding TextAccent}" Margin="0,6,0,0"
-                    AutomationProperties.Name="Number colour of its own"
-                    Visibility="{Binding HasOwnTextColor, Converter={StaticResource VisibleWhen}}">
-            <ComboBox.ItemTemplate>
-              <DataTemplate>
-                <StackPanel Orientation="Horizontal">
-                  <Rectangle Width="14" Height="3" VerticalAlignment="Center" Margin="0,0,8,0"
-                             Fill="{Binding Value, Converter={StaticResource SeriesBrush}}" />
-                  <TextBlock Text="{Binding Label}" />
-                </StackPanel>
-              </DataTemplate>
-            </ComboBox.ItemTemplate>
-          </ComboBox>
-          <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.TextFaint}"
-                     Text="Choose bars per row under Rows. 100 %: load and fan duty 100 %; temperature 100 °C; a fan its maximum from FanControl's calibration, or else the highest speed seen; memory used its total; power, clocks, voltages and the rest the highest seen. Near maximum colours only bars with a real 100 % (not power, clocks, voltages or fans without a FanControl calibration); alert limits colour every row." />
-          <TextBlock Text="Show" Style="{StaticResource Caption}" Margin="0,12,0,4" />
-          <ItemsControl ItemsSource="{Binding SectionOptions}" Focusable="False">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate>
-                <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" Margin="0,2" />
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <TextBlock Text="The tile's height adjusts to its rows when you save." Style="{StaticResource Caption}" Margin="0,6,0,0"
-                     TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.TextFaint}" />
-          <TextBlock Text="Rows (untick to hide; blank name = automatic)" Style="{StaticResource Caption}" Margin="0,14,0,4" />
-          <!-- Same columns as the rows below: show, automatic name, new name, Bar, Number (after the bar). -->
-          <Grid Margin="0,0,0,2">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="Auto" />
-              <ColumnDefinition Width="104" />
-              <ColumnDefinition Width="*" />
-              <ColumnDefinition Width="32" />
-              <ColumnDefinition Width="50" />
-            </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column="3" Text="Bar" Style="{StaticResource Caption}" HorizontalAlignment="Center" />
-            <TextBlock Grid.Column="4" Text="Number" Style="{StaticResource Caption}" HorizontalAlignment="Center"
-                       ToolTip="The number after the bar" />
-          </Grid>
-          <ItemsControl ItemsSource="{Binding RowNames}" Focusable="False">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate>
-                <Grid Margin="0,2">
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="104" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="32" />
-                    <ColumnDefinition Width="50" />
-                  </Grid.ColumnDefinitions>
-                  <CheckBox IsChecked="{Binding IsShown}" VerticalAlignment="Center" Margin="0,0,4,0" MinWidth="0"
-                            AutomationProperties.Name="{Binding Automatic, StringFormat='Show {0}'}" />
-                  <TextBlock Grid.Column="1" Text="{Binding Automatic}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                             Foreground="{DynamicResource Skin.TextMuted}" ToolTip="{Binding Automatic}" />
-                  <TextBox Grid.Column="2" Text="{Binding Custom, UpdateSourceTrigger=PropertyChanged}" Padding="6,3"
-                           AutomationProperties.Name="{Binding Automatic, StringFormat='New name for {0}'}" />
-                  <CheckBox Grid.Column="3" IsChecked="{Binding IsBar}" IsEnabled="{Binding CanBeBar}" HorizontalAlignment="Center"
-                            VerticalAlignment="Center" MinWidth="0" ToolTip="{Binding BarHint}" ToolTipService.ShowOnDisabled="True"
-                            AutomationProperties.Name="{Binding Automatic, StringFormat='{}{0} as a bar'}" />
-                  <CheckBox Grid.Column="4" IsChecked="{Binding ShowNumber}" IsEnabled="{Binding IsBar}" HorizontalAlignment="Center"
-                            VerticalAlignment="Center" MinWidth="0"
-                            AutomationProperties.Name="{Binding Automatic, StringFormat='Number after the {0} bar'}" />
-                </Grid>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </StackPanel>
+        <c:LookSwitch Content="{Binding}" ClassicTemplate="{StaticResource SectionSettings.Classic}" NewTemplate="{StaticResource SectionSettings.New}"
+                      Visibility="{Binding HasSection, Converter={StaticResource VisibleWhen}}" />
 
         <StackPanel Visibility="{Binding IsImage, Converter={StaticResource VisibleWhen}}">
           <TextBlock Text="Picture or GIF" Style="{StaticResource Caption}" Margin="0,12,0,4" />
@@ -329,26 +418,29 @@
                      TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0" Foreground="{DynamicResource Skin.TextFaint}" />
         </StackPanel>
 
-        <TextBlock Text="{Binding ColorCaption}" Style="{StaticResource Caption}" Margin="0,12,0,4" />
-        <ComboBox ItemsSource="{Binding AccentOptions}" SelectedItem="{Binding Accent}">
-          <ComboBox.ItemTemplate>
-            <DataTemplate>
-              <StackPanel Orientation="Horizontal">
-                <Rectangle Width="14" Height="3" VerticalAlignment="Center" Margin="0,0,8,0"
-                           Fill="{Binding Value, Converter={StaticResource SeriesBrush}}" />
-                <TextBlock Text="{Binding Label}" />
-              </StackPanel>
-            </DataTemplate>
-          </ComboBox.ItemTemplate>
-        </ComboBox>
+        <StackPanel Style="{StaticResource ColourChoice}">
+          <TextBlock Text="{Binding ColorCaption}" Style="{StaticResource Caption}" Margin="0,12,0,4" />
+          <ComboBox ItemsSource="{Binding Bars.AccentOptions}" SelectedItem="{Binding Bars.Accent}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Orientation="Horizontal">
+                  <Rectangle Width="14" Height="3" VerticalAlignment="Center" Margin="0,0,8,0"
+                             Fill="{Binding Value, Converter={StaticResource SeriesBrush}}" />
+                  <TextBlock Text="{Binding Label}" />
+                </StackPanel>
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </StackPanel>
       </StackPanel>
     </ScrollViewer>
+    </Grid>
 
     <!-- Footer -->
     <DockPanel Grid.Row="1" Grid.ColumnSpan="5" Margin="0,18,0,0">
-      <Button DockPanel.Dock="Right" Content="Cancel" IsCancel="True" Padding="16,6" Margin="10,0,0,0" />
+      <Button DockPanel.Dock="Right" Content="Cancel" IsCancel="True" Style="{DynamicResource Ui.Button}" Padding="16,6" Margin="10,0,0,0" />
       <Button DockPanel.Dock="Right" Content="{Binding SaveText}" IsDefault="True" Padding="16,6"
-              Command="{Binding SaveCommand}" Style="{DynamicResource AccentButtonStyle}" />
+              Command="{Binding SaveCommand}" Style="{DynamicResource Ui.Button.Filled}" />
       <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Skin.Critical}" VerticalAlignment="Center" TextWrapping="Wrap" />
     </DockPanel>
   </Grid>

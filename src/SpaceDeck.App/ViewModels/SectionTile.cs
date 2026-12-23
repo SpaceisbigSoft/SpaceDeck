@@ -395,6 +395,13 @@ public static class Sections
         return new SectionPlan(kind, on.Contains("name") ? name : null, renamed);
     }
 
+    /// <summary>A row of the per-core list ("P-Core 1", "E-Core 16", "Core 3"), by its automatic name (<see cref="CoreMap.Cores"/>).</summary>
+    internal static bool IsCoreRow(string key)
+    {
+        var number = key.IndexOf("Core ", StringComparison.Ordinal);
+        return number >= 0 && int.TryParse(key.AsSpan(number + 5), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _);
+    }
+
     /// <summary>Grid rows a section needs to show every line (estimated from the skin's normal text size).</summary>
     public static int FitRowSpan(SectionPlan plan, bool showTitle)
     {
@@ -956,6 +963,9 @@ public sealed class SectionRow : IDisposable
 
     public bool HasWideBar => WideBar is not null;
 
+    /// <summary>For a memory row: the sensors whose sum is the memory's total; else null.</summary>
+    internal IReadOnlyList<SensorItem>? Total { get; init; }
+
     /// <summary>The row's values in order (null for an empty column).</summary>
     public IReadOnlyList<SectionValue?> Values { get; }
 
@@ -981,11 +991,14 @@ public sealed class SectionTile : ObservableObject, IDisposable
     // tile's colour (the editor's "Color"), so the section's numbers and bars take it like any other tile's values.
     private readonly TileSpec _whole;
     private readonly TileSpec _automatic;
+    private readonly TileSpec _spec;
+    private SectionLook? _look;
 
     public SectionTile(TileSpec spec, SensorStore store)
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(store);
+        _spec = spec;
         _whole = new TileSpec { Decimals = 0, Accent = spec.Accent };
         _automatic = new TileSpec { Accent = spec.Accent };
         var plan = Sections.Plan(spec, store.Sensors, boardName: store.MotherboardName, firstNames: store.Customizations.FirstHardware);
@@ -997,7 +1010,7 @@ public sealed class SectionTile : ObservableObject, IDisposable
         HardwareName = plan.HardwareName;
         Rows = [.. plan.Rows.Select(r => new SectionRow(r.Label, r.IsHeading,
             [.. r.Values.Select(s => s is null ? null : new SectionValue(new TileReading(s, SpecFor(s.Kind), store.Display), bars, BarOf(spec, r, s), r.Total, colours))],
-            r.GapBefore, r.Key))];
+            r.GapBefore, r.Key) { Total = r.Total })];
         IsEmpty = Rows.Count == 0;
         _sensors = [.. plan.Rows.SelectMany(r => r.Values).OfType<SensorItem>().Distinct()];
         foreach (var sensor in _sensors)
@@ -1082,6 +1095,9 @@ public sealed class SectionTile : ObservableObject, IDisposable
 
     public IReadOnlyList<SectionRow> Rows { get; }
 
+    /// <summary>The same section for the new look's view; made when that asks for it, so the classic look pays nothing.</summary>
+    public SectionLook Look => _look ??= new SectionLook(this, _plan.Kind, _spec, _store);
+
     /// <summary>No rows switched on, or this PC doesn't report them.</summary>
     public bool IsEmpty { get; }
 
@@ -1100,6 +1116,7 @@ public sealed class SectionTile : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _look?.Dispose();
         _store.PropertyChanged -= OnStoreChanged;
         foreach (var sensor in _sensors)
         {

@@ -1,6 +1,7 @@
 <Window x:Class="SpaceDeck.App.Views.SidebarWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:SpaceDeck.App.Controls"
         xmlns:v="clr-namespace:SpaceDeck.App.Views"
         Title="SpaceDeck sidebar"
         Width="270" Height="600" ShowInTaskbar="False" Topmost="True" ShowActivated="False"
@@ -41,11 +42,44 @@
   <Window.Resources>
     <!-- No divider lines between the stacked sections; spacing alone separates them. -->
     <Thickness x:Key="Skin.Card.BorderThickness">0</Thickness>
+
+    <DataTemplate x:Key="Header.Classic">
+      <TextBlock Text="{Binding Store.StaleText}" Style="{StaticResource Caption}" Margin="0,4,16,0"
+                 Visibility="{Binding Store.StaleText, Converter={StaticResource VisibleWhen}}" AutomationProperties.LiveSetting="Polite" />
+    </DataTemplate>
+
+    <!-- Always there and always 20 px high: a state never moves the rows under it. -->
+    <DataTemplate x:Key="Header.New">
+      <DockPanel Height="20" Margin="0,8,16,4" LastChildFill="True">
+        <DockPanel.Resources>
+          <Style x:Key="HeaderText" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{DynamicResource Skin.Font.Body}" />
+            <Setter Property="FontSize" Value="{DynamicResource Skin.Size.Row}" />
+            <Setter Property="Foreground" Value="{DynamicResource Skin.TextMuted}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+          </Style>
+        </DockPanel.Resources>
+        <TextBlock DockPanel.Dock="Right" Text="{Binding Clock}" Style="{StaticResource HeaderText}" Typography.NumeralAlignment="Tabular" Margin="8,0,0,0"
+                   Visibility="{Binding IsCalm, Converter={StaticResource VisibleWhen}}" />
+        <c:StateMark DockPanel.Dock="Left" State="{Binding Mark}" VerticalAlignment="Center" Margin="0,0,7,0"
+                     Visibility="{Binding IsProblem, Converter={StaticResource VisibleWhen}}" />
+        <TextBlock Text="{Binding Text}" ToolTip="{Binding Text}" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock" BasedOn="{StaticResource HeaderText}">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding IsProblem}" Value="True">
+                  <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
+      </DockPanel>
+    </DataTemplate>
   </Window.Resources>
   <!-- The margin is on the root: the UI-size scale applies inside it (Dock relies on that). -->
   <DockPanel x:Name="Root" Margin="10,4,0,0">
-    <TextBlock x:Name="NoData" DockPanel.Dock="Top" Text="{Binding StaleText}" Style="{StaticResource Caption}" Margin="0,4,16,0"
-               Visibility="{Binding StaleText, Converter={StaticResource VisibleWhen}}" AutomationProperties.LiveSetting="Polite" />
+    <c:LookSwitch x:Name="Header" DockPanel.Dock="Top" ClassicTemplate="{StaticResource Header.Classic}" NewTemplate="{StaticResource Header.New}" />
     <v:DashboardCanvas x:Name="DashCanvas" IsEditable="False" Stacked="True" RowMenus="False" />
   </DockPanel>
 </Window>

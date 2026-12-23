@@ -49,6 +49,17 @@ public static class ReadingStates
         };
     }
 
+    /// <summary>
+    /// A processor core has no alert of its own: its mark and line follow the package's limits. Only for drawing: it never
+    /// notifies and the status line doesn't count it.
+    /// </summary>
+    /// <param name="package">The processor's own temperature (<see cref="DefaultDashboard.CpuPackage"/>); null = no limits.</param>
+    public static ReadingFacts FactsOfCore(SensorItem core, SensorItem? package, TileSpec? tile = null)
+    {
+        var facts = FactsOf(core, tile);
+        return core.Rule is null && package is not null ? facts with { Rule = package.Rule, IsRuleArmed = package.IsRuleArmed } : facts;
+    }
+
     /// <summary>The bar's state now.</summary>
     public static BarDecision StateOf(SensorItem sensor, ReadingFacts facts)
     {

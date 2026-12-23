@@ -40,7 +40,7 @@ public partial class SidebarWindow : Window
     private SectionRow? _menuRow;
     private readonly List<Control> _tileItems = [];
 
-    public SidebarWindow(SidebarSettings settings, Action save, Func<IReadOnlyList<DashboardDocumentViewModel>> dashboards, Action turnOff, SensorStore store)
+    public SidebarWindow(SidebarSettings settings, Action save, Func<IReadOnlyList<DashboardDocumentViewModel>> dashboards, Action turnOff, SensorStore store, StatusLineService status)
     {
         ArgumentNullException.ThrowIfNull(settings);
         _settings = settings;
@@ -48,7 +48,8 @@ public partial class SidebarWindow : Window
         _dashboards = dashboards;
         _turnOff = turnOff;
         InitializeComponent();
-        NoData.DataContext = store;
+        var header = new SidebarHeader(store, status);
+        Header.Content = header;
         Appearance.Attach(this);
         GlassEffect.Attach(this);
         Opacity = ClampOpacity(settings.Opacity);
@@ -75,6 +76,7 @@ public partial class SidebarWindow : Window
         Closed += (_, _) =>
         {
             Appearance.Changed -= ScheduleDock;
+            header.Dispose();
             _dockTimer.Stop();
             _appBar?.Dispose(); // gives the screen space back
             _appBar = null;

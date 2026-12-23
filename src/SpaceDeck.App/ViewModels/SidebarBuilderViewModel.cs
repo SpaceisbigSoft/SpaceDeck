@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
+using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
@@ -42,7 +43,7 @@ public sealed partial class SectionChoice : ObservableObject
     private bool _isChecked;
 
     /// <param name="isMissing">The sidebar has this section, but its hardware isn't there right now.</param>
-    public SectionChoice(SectionCandidate candidate, TileSpec? existing = null, bool editing = false, bool isMissing = false)
+    public SectionChoice(SectionCandidate candidate, SensorStore store, TileSpec? existing = null, bool editing = false, bool isMissing = false)
     {
         ArgumentNullException.ThrowIfNull(candidate);
         Candidate = candidate;
@@ -50,7 +51,35 @@ public sealed partial class SectionChoice : ObservableObject
         IsMissing = isMissing;
         IsChecked = editing ? existing is not null : candidate.Recommended;
         Options = SectionOptionChoice.For(candidate.Kind, existing?.Rows);
+
+        // The classic builder has no bar choices: there a section's bars are set in its editor.
+        if (SkinManager.NewLook)
+        {
+            RowChoices = new SectionRowChoices(store) { StartsWithBars = existing is null };
+            if (existing is not null)
+            {
+                RowChoices.Load(existing);
+            }
+
+            foreach (var option in Options)
+            {
+                option.PropertyChanged += (_, _) => ListRows();
+            }
+
+            ListRows();
+        }
     }
+
+    /// <summary>Which rows show a bar; null in the classic look.</summary>
+    public SectionRowChoices? RowChoices { get; }
+
+    private void ListRows() => RowChoices?.Show(new TileSpec
+    {
+        Type = WidgetType.Section,
+        Section = Candidate.Kind.Key,
+        Hardware = IsMissing ? null : Candidate.HardwareId, // the main one's rows stand in for a missing device's
+        Rows = [.. Options.Where(o => o.IsChecked).Select(o => o.Key)],
+    });
 
     /// <summary>The section tile this choice came from when updating a sidebar (keeps its title and row names).</summary>
     public TileSpec? Existing { get; }
@@ -89,11 +118,15 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
     [ObservableProperty]
     private bool _saveAsNew;
 
+    /// <summary>Why the sidebar can't be made as chosen, or null.</summary>
     [ObservableProperty]
-    private Option<string> _fanNumbers = SectionBarChoices.FanNumber(SectionBars.Rpm);
+    private string? _error;
 
-    /// <summary>Fan numbers for every section: RPM or percent of the fan's maximum (bars are set per section, in its editor).</summary>
-    public IReadOnlyList<Option<string>> FanNumberChoices => SectionBarChoices.FanNumbers;
+    /// <summary>
+    /// For every section: fan numbers in both looks, and the bars in the new one (in the classic look those are set per
+    /// section, in its editor). A section already in the sidebar gets only what was changed here.
+    /// </summary>
+    public BarChoicesViewModel Bars { get; } = new();
 
     /// <param name="columns">The sidebar's width now.</param>
     /// <param name="existing">The sidebar dashboard to update (its sections come pre-ticked), or null to make a new one.</param>
@@ -112,14 +145,14 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
         {
             if (entry.Available is { } index)
             {
-                choices.Add(new SectionChoice(candidates[index], entry.Tile, IsUpdate));
+                choices.Add(new SectionChoice(candidates[index], store, entry.Tile, IsUpdate));
             }
             else if (entry.Tile is { } tile && Sections.Find(tile.Section) is { } kind)
             {
                 Sections.IsGone(tile, store.Sensors, store.Customizations.FirstHardware, out var gone);
                 var which = !string.IsNullOrWhiteSpace(tile.Title) ? tile.Title : gone is null ? null : DisplayNames.Short(gone);
                 var label = which is null ? kind.Title : $"{kind.Title} · {which}";
-                choices.Add(new SectionChoice(new SectionCandidate(kind, tile.Hardware, label, true), tile, IsUpdate, isMissing: true));
+                choices.Add(new SectionChoice(new SectionCandidate(kind, tile.Hardware, label, true), store, tile, IsUpdate, isMissing: true));
             }
         }
 
@@ -128,13 +161,19 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
         {
             Name = existing.Name;
             IncludeClock = existing.Tiles.Any(t => t.Type == WidgetType.Clock);
+            if (existing.Tiles.FirstOrDefault(t => t.Type == WidgetType.Section) is { } section)
+            {
+                Bars.Load(section);
+            }
+
             if (existing.Tiles.FirstOrDefault(t => t.Type == WidgetType.Section && t.Section is "gpu" or "motherboard") is { } fanSection)
             {
-                FanNumbers = SectionBarChoices.FanNumber(SectionBars.Of(fanSection).FanNumbers);
+                Bars.FanNumbers = SectionBarChoices.FanNumber(SectionBars.Of(fanSection).FanNumbers);
             }
         }
 
-        _savedFanNumbers = FanNumbers;
+        _savedFanNumbers = Bars.FanNumbers;
+        Bars.Settle();
         Width = Widths.MinBy(w => Math.Abs(w.Value - columns))!;
     }
 
@@ -163,6 +202,12 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
     [RelayCommand]
     private void Create()
     {
+        if (SkinManager.NewLook && !Bars.Check(out var problem))
+        {
+            Error = problem;
+            return;
+        }
+
         var doc = new DashboardDocument { Name = string.IsNullOrWhiteSpace(Name) ? "Sidebar" : Name.Trim() };
         var tiles = new List<TileSpec>();
         if (IncludeClock && _existing?.Tiles.Any(t => t.Type == WidgetType.Clock) != true)
@@ -203,12 +248,29 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
         // An updated section keeps its bars (its bar rows and style, or an older section's kind settings, set in its
         // editor); the fan numbers are the builder's choice when the user made one.
         var bars = choice.Existing is { } existing ? SectionBars.Of(existing) : SectionBars.Default;
-        if (choice.Existing is null || FanNumbers != _savedFanNumbers)
+        if (choice.Existing is null || Bars.FanNumbers != _savedFanNumbers)
         {
-            bars = bars with { FanNumbers = FanNumbers.Value };
+            bars = bars with { FanNumbers = Bars.FanNumbers.Value };
         }
 
         bars.ApplyTo(spec);
+        if (choice.RowChoices is { } rows)
+        {
+            if (choice.Existing is null)
+            {
+                Bars.ApplyTo(spec);
+            }
+            else if (Bars.IsChanged)
+            {
+                Bars.ApplyChangesTo(spec);
+            }
+
+            if (choice.Existing is null || rows.IsChanged)
+            {
+                rows.ApplyTo(spec);
+            }
+        }
+
         if (!choice.IsMissing) // without its sensors the rows can't be counted: it keeps the height it had
         {
             spec.RowSpan = Sections.FitRowSpan(Sections.Plan(spec, _store.Sensors, firstNames: _store.Customizations.FirstHardware), showTitle: true);

@@ -64,7 +64,7 @@
       Big number on a cooler screen layout: title, unit and warning sign large enough to read on a 480-pixel LCD
       (ScreenTileText). The Viewboxes only ever shrink: a long title or value gets smaller instead of being cut off.
     -->
-    <DataTemplate x:Key="Tile.BigNumber.Screen">
+    <DataTemplate x:Key="Tile.BigNumber.Screen.Classic">
       <Border Style="{StaticResource TileFrame}">
         <StackPanel>
           <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,0,0,2"
@@ -91,6 +91,15 @@
                      Visibility="{Binding ShowMinMax, Converter={StaticResource VisibleWhen}}" />
         </StackPanel>
       </Border>
+    </DataTemplate>
+
+    <DataTemplate x:Key="Tile.BigNumber.Screen.New">
+      <v:ScreenNumberView />
+    </DataTemplate>
+
+    <DataTemplate x:Key="Tile.BigNumber.Screen">
+      <c:LookSwitch Content="{Binding}" ClassicTemplate="{StaticResource Tile.BigNumber.Screen.Classic}"
+                    NewTemplate="{StaticResource Tile.BigNumber.Screen.New}" />
     </DataTemplate>
 
     <!-- Gauge -->
@@ -390,7 +399,7 @@
     </DataTemplate>
 
     <!-- Hardware section (sidebar style): icon heading, hardware name, aligned rows -->
-    <DataTemplate x:Key="Tile.Section">
+    <DataTemplate x:Key="Tile.Section.Classic">
       <Border Style="{StaticResource TileFrame}">
         <StackPanel Grid.IsSharedSizeScope="True">
           <StackPanel Orientation="Horizontal" Margin="0,0,0,4" Visibility="{Binding HasTitle, Converter={StaticResource VisibleWhen}}">
@@ -457,6 +466,15 @@
           </ItemsControl>
         </StackPanel>
       </Border>
+    </DataTemplate>
+
+    <DataTemplate x:Key="Tile.Section.New">
+      <v:SectionView IsPlain="{Binding Stacked, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}}"
+                     ShowsRepairs="{Binding ShowsRepairs, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}}" />
+    </DataTemplate>
+
+    <DataTemplate x:Key="Tile.Section">
+      <c:LookSwitch Content="{Binding}" ClassicTemplate="{StaticResource Tile.Section.Classic}" NewTemplate="{StaticResource Tile.Section.New}" />
     </DataTemplate>
 
     <!-- Per-core heat map -->
@@ -602,6 +620,11 @@
           </StackPanel>
         </StackPanel>
       </Border>
+    </DataTemplate>
+
+    <!-- The same on a cooler screen: the new look says it in words large enough to read there. -->
+    <DataTemplate x:Key="Tile.Missing.Screen">
+      <c:LookSwitch Content="{Binding}" ClassicTemplate="{StaticResource Tile.Missing}" NewTemplate="{StaticResource Tile.BigNumber.Screen.New}" />
     </DataTemplate>
 
     <!-- Small square icon button used on the tile toolbar. The icon font is set on the ContentPresenter, not the
