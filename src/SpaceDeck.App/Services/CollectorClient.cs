@@ -66,6 +66,9 @@ public sealed class CollectorClient : IDisposable
     /// <summary>The stability logbook and crash reports (from a collector that sends them; older ones never do).</summary>
     public event Action<StabilityMessage>? StabilityReceived;
 
+    /// <summary>Whether the cooler's USB connection may be restarted (collectors from 0.3.0; older ones never send it).</summary>
+    public event Action<CoolerRestartMessage>? CoolerRestartReceived;
+
     /// <summary>
     /// Why the last connection was refused (another program answered on the pipe, see <see cref="PipeServerIdentity"/>);
     /// null while connected or when nothing answered. Raised only when it changes, so a squatter is reported once.
@@ -120,6 +123,11 @@ public sealed class CollectorClient : IDisposable
     /// <see cref="CollectorStatusMessage.CanRestartSensors"/>; never answered except by a refusal.</summary>
     public Task RestartSensorsAsync(CancellationToken cancellationToken = default) =>
         SendAsync(new RestartSensorsRequest(), cancellationToken);
+
+    /// <summary>The user pressed "Restart cooler USB". Only for a collector that sent a <see cref="CoolerRestartMessage"/>, which
+    /// is also its answer.</summary>
+    public Task RestartCoolerUsbAsync(CancellationToken cancellationToken = default) =>
+        SendAsync(new RestartCoolerUsbRequest(), cancellationToken);
 
     /// <summary>Sends one cooler screen frame (protocol 4). Throws if not connected; the collector never answers it.</summary>
     public Task SendScreenFrameAsync(string hardwareId, byte[] jpeg, CancellationToken cancellationToken = default) =>
@@ -249,6 +257,9 @@ public sealed class CollectorClient : IDisposable
                     break;
                 case StabilityMessage stability:
                     StabilityReceived?.Invoke(stability);
+                    break;
+                case CoolerRestartMessage coolerRestart:
+                    CoolerRestartReceived?.Invoke(coolerRestart);
                     break;
                 case HistoryResponse history:
                     if (_pendingHistory.TryRemove(history.RequestId, out var tcs))

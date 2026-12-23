@@ -83,6 +83,10 @@ public sealed partial class SensorStore : ObservableObject
     [ObservableProperty]
     private StabilityMessage? _stability;
 
+    /// <summary>Whether the cooler's USB connection may be restarted; null until the collector says (an older one never does).</summary>
+    [ObservableProperty]
+    private CoolerRestartMessage? _coolerRestart;
+
     /// <summary>Protocol version the collector reported in Hello (0 before connecting).</summary>
     [ObservableProperty]
     private int _collectorProtocolVersion;
@@ -108,6 +112,7 @@ public sealed partial class SensorStore : ObservableObject
             if (state != ConnectionState.Connected)
             {
                 CollectorStatus = null; // stale once disconnected; a fresh one follows the next Hello
+                CoolerRestart = null;
             }
         });
         client.ConnectionProblemChanged += problem => Post(() => ConnectionProblem = problem);
@@ -124,11 +129,17 @@ public sealed partial class SensorStore : ObservableObject
             CollectorProtocolVersion = hello.ProtocolVersion;
             CollectorStatus = null; // a newer one follows (or never, from an older collector)
             Stability = null; // likewise
+            CoolerRestart = null; // likewise
             ServerVersion = hello.ServerVersion;
             PollIntervalMs = hello.PollIntervalMs;
         });
         client.StatusReceived += statuses => Post(() => SourceStatuses = statuses);
         client.StabilityReceived += stability => Post(() => Stability = stability);
+        client.CoolerRestartReceived += state => Post(() =>
+        {
+            CoolerRestart = state;
+            CoolerRestartReceived?.Invoke(); // also when nothing changed: it may be the answer to a press
+        });
         client.CatalogReceived += catalog => Post(() => ApplyCatalog(catalog));
         client.ValuesReceived += OnValues;
         _freshnessTimer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(1) };
@@ -335,6 +346,36 @@ public sealed partial class SensorStore : ObservableObject
         catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException)
         {
             return "Couldn't reach the collector.";
+        }
+    }
+
+    /// <summary>Raised on the UI thread for every <see cref="CoolerRestart"/> from the collector.</summary>
+    public event Action? CoolerRestartReceived;
+
+    /// <summary>
+    /// Asks the collector to restart the cooler's USB connection (only on the user's press). Null when the request went out;
+    /// otherwise why not, for the user.
+    /// </summary>
+    public async Task<string?> RestartCoolerUsbAsync()
+    {
+        if (CoolerRestart is null)
+        {
+            return SpaceDeck.Core.Cooling.CoolerRestartText.OlderCollector;
+        }
+
+        if (CollectorChangesRefused is { } refused)
+        {
+            return refused;
+        }
+
+        try
+        {
+            await _client.RestartCoolerUsbAsync();
+            return null;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException)
+        {
+            return "Couldn't reach SpaceDeck's background service.";
         }
     }
 
