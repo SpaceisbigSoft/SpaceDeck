@@ -29,6 +29,8 @@ public sealed class ShareBar : RulerBase
         set => SetValue(PeakProperty, value);
     }
 
+    protected override string Words => RulerWords.OfShare(Value);
+
     protected override Size MeasureOverride(Size availableSize) => new(double.IsInfinity(availableSize.Width) ? 100 : 0, CriticalThickness);
 
     protected override void Draw(DrawingContext dc, int width, int middle, double unit)
