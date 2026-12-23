@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
@@ -54,8 +55,18 @@ public readonly record struct BarDecision(BarState State, bool TopOnly = false);
 /// The new look's one place that decides a reading's bar state. The classic look keeps its own logic (SensorItem.Level,
 /// SectionValue.BarLevel), because nobody's look changes by updating.
 /// </summary>
-public static class ReadingRules
+public static partial class ReadingRules
 {
+    /// <summary>
+    /// The temperature of one processor core. It has no alert rule of its own: its mark and line go by the processor's own
+    /// temperature ("CPU Package"), without an alert and without being counted.
+    /// </summary>
+    public static bool IsCpuCore(SensorKind kind, HardwareKind hardware, string name) =>
+        kind == SensorKind.Temperature && hardware == HardwareKind.Cpu && CoreName().IsMatch(name);
+
+    [GeneratedRegex(@"^(CPU )?([PE]-)?Core #[0-9]+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex CoreName();
+
     /// <summary>What being near 100 % means for this reading.</summary>
     public static NearMaximum NearMaximumOf(ReadingFacts reading)
     {

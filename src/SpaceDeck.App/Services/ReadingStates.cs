@@ -39,7 +39,7 @@ public static class ReadingStates
             MaximumIsReal = sensor.Kind == SensorKind.Fan
                 ? FanScale.MaxFor(sensor).Source is FanMaxSource.Calibration or FanMaxSource.FullDuty
                 : total is not null,
-            Rule = sensor.Rule,
+            Rule = sensor.Rule ?? PackageRule(sensor),
             IsRuleArmed = sensor.IsRuleArmed,
             TileWarning = tile?.Warning,
             TileCritical = tile?.Critical,
@@ -71,6 +71,13 @@ public static class ReadingStates
         SensorKind.Data or SensorKind.SmallData => total ?? BarPeakScale.MaxFor(sensor),
         _ => BarPeakScale.MaxFor(sensor),
     };
+
+    /// <summary>A core's limits are its processor's (<see cref="ReadingRules.IsCpuCore"/>); null for any other sensor.</summary>
+    private static Core.Alerts.AlertRule? PackageRule(SensorItem sensor) =>
+        _store is { } store && ReadingRules.IsCpuCore(sensor.Kind, sensor.HardwareKind, sensor.OriginalName)
+            ? DefaultDashboard.Pick([.. store.Sensors.Where(s => s.HardwareId == sensor.HardwareId)], HardwareKind.Cpu, SensorKind.Temperature,
+                DefaultDashboard.CpuTemperatureNames, anyFallback: false)?.Rule
+            : null;
 
     /// <summary>All of the memory that a "… Used" or "… Available" reading is a part of; null when it isn't known.</summary>
     private static double? TotalOf(SensorItem sensor)
