@@ -64,6 +64,10 @@ public sealed partial class StatusLineService : ObservableObject
     [ObservableProperty]
     private StatusBadge? _badge;
 
+    /// <summary>How many sensors the line speaks of ("All 156 sensors reading"), for pages that count others too.</summary>
+    [ObservableProperty]
+    private int _sensorCount;
+
     public StatusLineService(SensorStore store, AlertService alerts, AutomationService automation, RecordingService recorder, DashboardViewModel dashboards)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -171,7 +175,9 @@ public sealed partial class StatusLineService : ObservableObject
         }
 
         _refreshedMs = Environment.TickCount64;
-        var report = StatusPicker.Pick(Input(DateTime.Now));
+        var input = Input(DateTime.Now);
+        SensorCount = input.Sensors.Count;
+        var report = StatusPicker.Pick(input);
         Line = report.Line;
         Header = report.Header;
         Badge = report.Badge;
