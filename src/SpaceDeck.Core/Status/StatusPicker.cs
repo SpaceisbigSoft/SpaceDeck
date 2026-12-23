@@ -1,0 +1,425 @@
+using System.Globalization;
+using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Model;
+
+namespace SpaceDeck.Core.Status;
+
+/// <summary>
+/// Words the always-present status line, the sidebar's header, the menu's badge and the "Active now" rows. Worst first,
+/// others counted. The calm line needs every shown sensor to deliver, so a lost reading always has its own line.
+/// </summary>
+public static class StatusPicker
+{
+    /// <summary>Waiting this long for the first reading is no start any more.</summary>
+    public static readonly TimeSpan StartTakes = TimeSpan.FromSeconds(60);
+
+    /// <summary>The plugin that reads Lian Li coolers.</summary>
+    private const string PluginSource = "lianli";
+
+    /// <summary>The separate process that reads the graphics cards; their sensors keep other ids.</summary>
+    private const string GpuSource = "gpu";
+
+    /// <summary>These problems cost no readings: history on disk, and the collector's own restarts.</summary>
+    private static readonly string[] OtherSources = ["history", "collector"];
+
+    private const string Service = "SpaceDeck’s background service";
+
+    public static StatusReport Pick(StatusInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var alerts = input.Alerts
+            .Where(a => a.Level != AlertLevel.Normal)
+            .OrderByDescending(a => a.Level).ThenBy(a => a.Since).ThenBy(a => a.Name, StringComparer.Ordinal)
+            .ToList();
+        var rows = alerts.Select(a => Row(a, input)).ToList();
+        var badge = Badge(alerts);
+
+        // Without readings everything else on screen is old: one sentence, nothing counted.
+        if (NoReadings(input) is { } none)
+        {
+            return new(none.Line, none.Header, badge, rows);
+        }
+
+        if (input.Replay is { } replay)
+        {
+            return new(
+                new(StatusSeverity.Info, $"Replay of {replay}: recorded readings, not this PC."),
+                new(StatusSeverity.Info, "Replay, not this PC"), badge, rows);
+        }
+
+        alerts.RemoveAll(a => a.IsMonitoring); // the readings are back; it clears within seconds
+        var lost = Lost(input, alerts);
+        return new(Line(input, alerts, lost), Header(input, alerts, lost), badge, rows);
+    }
+
+    private static StatusLine Line(StatusInput input, List<StatusAlert> alerts, List<LostGroup> lost)
+    {
+        var problems = new List<Problem>();
+        if (input.Storage is { } storage)
+        {
+            problems.Add(new(StatusSeverity.Warning, storage, new(StatusActionKind.Dismiss, "OK")));
+        }
+
+        problems.AddRange(lost.Select(g => new Problem(StatusSeverity.Warning, Sentence(g, input),
+            g.IsCooler ? new(StatusActionKind.Fix, "Fix…") : ShowChecks)));
+        problems.AddRange(SourceProblems(input, lost));
+
+        // Critical alerts first; a lost reading or another problem lasts and goes before warnings.
+        var firstAlert = alerts.FirstOrDefault();
+        var firstProblem = problems.Find(p => p.Severity == StatusSeverity.Warning);
+        var count = problems.Count(p => p.Severity == StatusSeverity.Warning);
+        if (firstAlert is not null && (firstAlert.Level == AlertLevel.Critical || firstProblem is null))
+        {
+            var others = alerts.Count - 1 + count;
+            var more = others == 0 ? "" : count == 0 ? $" {Count(others, "more alert")}." : $" {Count(others, "more problem")}.";
+            return new(
+                firstAlert.Level == AlertLevel.Critical ? StatusSeverity.Critical : StatusSeverity.Warning,
+                Sentence(firstAlert, input) + (firstAlert.IsLost ? "" : $" Since {When(firstAlert.Since, input)}.") + more,
+                others == 0 ? ShowGraph(firstAlert.SensorId) : new(StatusActionKind.ShowAll, "Show all"));
+        }
+
+        if (firstProblem is not null)
+        {
+            var more = alerts.Count == 0 && count == 1 ? ""
+                : count == 1 ? $" Also {Count(alerts.Count, "alert")}."
+                : $" {Count(alerts.Count + count - 1, "more problem")}.";
+            return new(StatusSeverity.Warning, firstProblem.Text + more, firstProblem.Action);
+        }
+
+        if (input.Recording is { } recording)
+        {
+            return new(StatusSeverity.Info, $"Recording “{recording.Name}” since {When(recording.Since, input)}.", new(StatusActionKind.StopRecording, "Stop recording"));
+        }
+
+        if (input.RulesPaused)
+        {
+            var until = input.PausedUntil is { } end ? $" until {When(end, input)}" : "";
+            return new(StatusSeverity.Info, $"Automatic fan switching is paused{until}.", new(StatusActionKind.Resume, "Resume"));
+        }
+
+        if (problems.Find(p => p.Severity == StatusSeverity.Info) is { } information)
+        {
+            return new(StatusSeverity.Info, information.Text, information.Action);
+        }
+
+        if (input.ServiceAge != 0)
+        {
+            return new(StatusSeverity.Info,
+                input.ServiceAge < 0 ? $"{Service} is older than the app, so some features are off." : $"{Service} is newer than the app. Update SpaceDeck.",
+                ShowChecks);
+        }
+
+        if (input.Sensors.Count == 0)
+        {
+            return new(StatusSeverity.Waiting, "No sensor has delivered a reading yet.", ShowChecks);
+        }
+
+        // "None past a limit" would claim too much when nothing has one.
+        var sensors = input.Sensors.Count == 1 ? "1 sensor" : $"All {input.Sensors.Count.ToString("N0", input.Culture)} sensors";
+        return new(StatusSeverity.Calm, input.Sensors.Any(s => s.HasLimit) ? $"{sensors} reading, none past a limit." : $"{sensors} reading.");
+    }
+
+    private static StatusLine Header(StatusInput input, List<StatusAlert> alerts, List<LostGroup> lost)
+    {
+        var critical = alerts.Count(a => a.Level == AlertLevel.Critical);
+        var warnings = alerts.Count - critical;
+        var severity = critical > 0 ? StatusSeverity.Critical : StatusSeverity.Warning;
+        if (alerts.Count > 0)
+        {
+            var parts = new List<string>();
+            if (critical > 0)
+            {
+                parts.Add($"{critical} critical");
+            }
+
+            if (warnings > 0)
+            {
+                parts.Add(Count(warnings, "warning"));
+            }
+
+            if (lost.Count > 0)
+            {
+                parts.Add($"{lost.Count} missing");
+            }
+
+            return new(severity, string.Join(", ", parts));
+        }
+
+        if (lost.Count > 0)
+        {
+            return new(severity, lost.Count == 1 ? lost[0].Short : $"{lost.Count} missing");
+        }
+
+        if (SourceProblems(input, lost).Any(p => p.CostsReadings && p.Severity == StatusSeverity.Warning))
+        {
+            return new(severity, "Some readings missing");
+        }
+
+        return input.Sensors.Count == 0 ? new(StatusSeverity.Waiting, "Waiting for readings")
+            : new(StatusSeverity.Calm, input.Sensors.Any(s => s.HasLimit) ? "All within limits" : "All sensors reading");
+    }
+
+    /// <summary>The line and header while there are no readings at all; null when there are.</summary>
+    private static (StatusLine Line, StatusLine Header)? NoReadings(StatusInput input)
+    {
+        if (input.HasReadings && !input.IsStale)
+        {
+            return null;
+        }
+
+        if (WhyNoReadings(input) is not { } reason)
+        {
+            return (new(StatusSeverity.Waiting, input.Replay is null ? "Starting: waiting for the first readings." : "Starting the replay."),
+                new(StatusSeverity.Waiting, "Waiting for readings"));
+        }
+
+        var since = input.IsStale && input.StaleSince is { } last ? $" since {When(last, input)}" : "";
+        return (new(StatusSeverity.Critical, $"No readings{since}. {reason.Text}", reason.Action), new(StatusSeverity.Critical, $"No readings{since}"));
+    }
+
+    /// <summary>What keeps the readings away, or null while the app has only just started.</summary>
+    private static (string Text, StatusAction? Action)? WhyNoReadings(StatusInput input)
+    {
+        if (input.Replay is not null)
+        {
+            return input.Refused is { } failed ? (failed, null) : input.IsStale ? ("The replay has stopped.", null) : null;
+        }
+
+        var overdue = input.IsStale || input.WaitingFor >= StartTakes;
+        if (input.IsConnected)
+        {
+            return overdue ? ($"{Service} is running but sends none.", ShowChecks) : null;
+        }
+
+        if (input.Refused is { } refused)
+        {
+            return (refused, ShowChecks);
+        }
+
+        if (input.Service == StatusService.NotInstalled)
+        {
+            return ($"{Service} isn’t installed.", ShowChecks);
+        }
+
+        if (input.Service == StatusService.Stopped)
+        {
+            var text = input.StartProblem is { } problem ? $"{Service} didn’t start: {problem}"
+                : input.HasReadings ? $"{Service} has stopped."
+                : $"{Service} isn’t running.";
+            return (text, new(StatusActionKind.StartService, "Start service"));
+        }
+
+        return overdue ? ($"{Service} isn’t answering.", ShowChecks) : null;
+    }
+
+    private static StatusBadge? Badge(List<StatusAlert> alerts)
+    {
+        if (alerts.Count == 0)
+        {
+            return null;
+        }
+
+        var level = alerts[0].Level;
+        var count = alerts.Count(a => a.Level == level);
+        return new(level, level == AlertLevel.Critical ? $"{count} critical" : Count(count, "warning"));
+    }
+
+    private static StatusAlertRow Row(StatusAlert alert, StatusInput input)
+    {
+        var text = Sentence(alert, input);
+
+        // Those sentences already say since when there is no reading.
+        var since = alert.IsMonitoring || alert.IsLost ? "" : $"Since {When(alert.Since, input)}. ";
+        var graph = alert.IsMonitoring ? null : ShowGraph(alert.SensorId);
+        if (alert.IsHeld)
+        {
+            return new(alert.SensorId, alert.Level, text, since + "It keeps coming back.", graph, null);
+        }
+
+        if (alert.IsSilenced)
+        {
+            return new(alert.SensorId, alert.Level, text, since.TrimEnd(), null, "Silenced until it clears");
+        }
+
+        // Only critical alerts are repeated, so only those can be silenced.
+        return alert.Level == AlertLevel.Critical
+            ? new(alert.SensorId, alert.Level, text, since + "Silencing stops reminders. The mark stays.",
+                new(StatusActionKind.Silence, "Silence until it clears", alert.SensorId), null)
+            : new(alert.SensorId, alert.Level, text, since + "Warnings send no reminders.", graph, null);
+    }
+
+    private static string Sentence(StatusAlert alert, StatusInput input)
+    {
+        if (alert.IsMonitoring)
+        {
+            return input.StaleSince is { } stale ? $"No readings since {When(stale, input)}." : "No readings.";
+        }
+
+        var value = alert.Value is { } v && double.IsFinite(v) ? Value(alert.Kind, v, input) : null;
+        var limit = Limit(alert, input);
+        if (alert.IsLost)
+        {
+            var since = alert.LastReading is { } last ? $" since {When(last, input)}" : "";
+            return $"No {alert.Name} reading{since}." + (value is null ? "" : $" It was {value}{limit}.");
+        }
+
+        return value is null ? $"{alert.Name}: no reading." : $"{alert.Name} is {value}{limit}.";
+    }
+
+    /// <summary>", warns at 95", ", critical below 200": the limit it is past; empty when the rule has none for this level.</summary>
+    private static string Limit(StatusAlert alert, StatusInput input)
+    {
+        var critical = alert.Level == AlertLevel.Critical;
+        var above = critical ? alert.Rule?.CriticalAbove : alert.Rule?.WarningAbove;
+        var below = critical ? alert.Rule?.CriticalBelow : alert.Rule?.WarningBelow;
+        if (above is { } a && below is { } b && alert.Value is { } v)
+        {
+            // A rail with limits on both sides: the nearer one (the reading may be just back inside it).
+            var isHigh = Math.Abs(v - a) <= Math.Abs(v - b);
+            above = isHigh ? a : null;
+            below = isHigh ? null : b;
+        }
+
+        return above is { } high ? $", {(critical ? "critical from" : "warns at")} {LimitValue(alert.Kind, high, input)}"
+            : below is { } low ? $", {(critical ? "critical below" : "warns below")} {LimitValue(alert.Kind, low, input)}"
+            : "";
+    }
+
+    private static string Value(SensorKind kind, double value, StatusInput input) => kind switch
+    {
+        // Whole numbers: the sentence is read at a glance, the tile has the decimals.
+        SensorKind.Temperature or SensorKind.TemperatureDifference or SensorKind.Load or SensorKind.Control or SensorKind.Level or SensorKind.Humidity
+            or SensorKind.Power => UnitFormatter.Format(kind, (float)value, decimals: 0, input.TemperatureUnit, input.Culture),
+        SensorKind.Voltage => UnitFormatter.Format(kind, (float)value, Math.Abs(value) < 2 ? 3 : 2, input.TemperatureUnit, input.Culture),
+        _ => UnitFormatter.Format(kind, (float)value, input.TemperatureUnit, input.Culture),
+    };
+
+    /// <summary>The limit as it was typed, without the unit the value just had.</summary>
+    private static string LimitValue(SensorKind kind, double limit, StatusInput input)
+    {
+        if (kind is SensorKind.Throughput)
+        {
+            return UnitFormatter.Format(kind, (float)limit, input.TemperatureUnit, input.Culture); // the unit scales by itself
+        }
+
+        var shown = input.TemperatureUnit != TemperatureUnit.Fahrenheit ? limit
+            : kind == SensorKind.Temperature ? (limit * 9 / 5) + 32
+            : kind == SensorKind.TemperatureDifference ? limit * 9 / 5
+            : limit;
+        return shown.ToString("#,0.###", input.Culture);
+    }
+
+    /// <summary>
+    /// Lost readings, one entry per device: a cooler that stops takes its coolant, pump and fan readings along, and that is
+    /// one problem. A sensor with an alert is left to its alert, which then says that the reading is gone.
+    /// </summary>
+    private static List<LostGroup> Lost(StatusInput input, List<StatusAlert> alerts)
+    {
+        var alerting = alerts.Select(a => a.SensorId).ToHashSet(StringComparer.Ordinal);
+        return [.. input.Sensors
+            .GroupBy(s => s.HardwareId, StringComparer.Ordinal)
+            .Select(g => (All: g.Count(), Lost: g.Where(s => s.IsLost && !alerting.Contains(s.Id)).ToList()))
+            .Where(g => g.Lost.Count > 0)
+            .Select(g => new LostGroup(g.Lost, g.Lost.Count == g.All))
+            .OrderBy(g => g.Coolant is not null ? 0 : g.First.HardwareKind switch
+            {
+                HardwareKind.Cooler => 1,
+                HardwareKind.Cpu => 2,
+                HardwareKind.Gpu => 3,
+                _ => 4,
+            })];
+    }
+
+    private static string Sentence(LostGroup group, StatusInput input)
+    {
+        var since = group.Since is { } last ? $" since {When(last, input)}" : "";
+        if (group.Coolant is not null)
+        {
+            return $"No {group.Label} reading{since}.{Pump(input)}";
+        }
+
+        return group.Lost.Count == 1 ? $"No {group.Label} reading{since}."
+            : group.IsWhole ? $"No readings from {group.First.HardwareName}{since}."
+            : $"No reading from {group.Lost.Count} sensors of {group.First.HardwareName}{since}.";
+    }
+
+    /// <summary>Whether water still moves, the first question then. Said only from a reading of the motherboard that is there now.</summary>
+    private static string Pump(StatusInput input) =>
+        input.Sensors.FirstOrDefault(s => !s.IsLost && s.Value >= 1 && StatusNames.IsPumpHeader(s.Kind, s.HardwareKind, s.OriginalName)) is { Value: { } rpm }
+            ? $" The pump is running at {Value(SensorKind.Fan, rpm, input)}."
+            : "";
+
+    /// <summary>What the collector reports about its sources, without what the lost readings already say.</summary>
+    private static IEnumerable<Problem> SourceProblems(StatusInput input, List<LostGroup> lost)
+    {
+        foreach (var source in input.Sources)
+        {
+            // Not opened yet is part of starting.
+            if (source.Status is SourceStatus.Ok or SourceStatus.NotOpened
+                || (source.Source == PluginSource && lost.Exists(g => g.First.HardwareId.StartsWith(PluginSource + ":", StringComparison.Ordinal)))
+                || (source.Source == GpuSource && lost.Exists(g => g.First.HardwareKind == HardwareKind.Gpu)))
+            {
+                continue;
+            }
+
+            var costsReadings = !OtherSources.Contains(source.Source, StringComparer.Ordinal);
+            if (source.Status == SourceStatus.DriverMissing)
+            {
+                // The collector's words for a driver that is there but doesn't run: "… is installed but Stopped."
+                yield return source.Message?.Contains("is installed", StringComparison.OrdinalIgnoreCase) == true
+                    ? new(StatusSeverity.Warning, "The PawnIO driver isn’t running, so motherboard and CPU readings are missing.", ShowChecks, costsReadings)
+                    : new(StatusSeverity.Warning, "The PawnIO driver isn’t installed, so motherboard and CPU readings are missing.",
+                        new(StatusActionKind.GetPawnIo, "Get PawnIO"), costsReadings);
+                continue;
+            }
+
+            yield return new(
+                source.Status == SourceStatus.DeviceNotFound ? StatusSeverity.Info : StatusSeverity.Warning,
+                source.Message ?? $"Sensor source “{source.Source}” has a problem.",
+                source is { Source: PluginSource, Status: SourceStatus.Error } ? new(StatusActionKind.Fix, "Fix…") : ShowChecks,
+                costsReadings);
+        }
+    }
+
+    private static StatusAction ShowChecks { get; } = new(StatusActionKind.ShowChecks, "Show checks");
+
+    private static StatusAction ShowGraph(string sensorId) => new(StatusActionKind.ShowGraph, "Show graph", sensorId);
+
+    private static string When(DateTime moment, StatusInput input) => StatusNames.When(moment, input.Now, input.Time, input.Culture);
+
+    private static string Count(int count, string what) => string.Create(CultureInfo.InvariantCulture, $"{count} {what}{(count == 1 ? "" : "s")}");
+
+    private sealed record Problem(StatusSeverity Severity, string Text, StatusAction? Action, bool CostsReadings = false);
+
+    /// <summary>The lost sensors of one device. IsWhole: it delivers nothing any more.</summary>
+    private sealed record LostGroup(List<StatusSensor> Lost, bool IsWhole)
+    {
+        public StatusSensor First => Lost[0];
+
+        public StatusSensor? Coolant { get; } = Lost.Find(s => StatusNames.IsCoolant(s.Kind, s.OriginalName));
+
+        public bool IsCooler => First.HardwareKind == HardwareKind.Cooler;
+
+        /// <summary>When the device's last reading came.</summary>
+        public DateTime? Since => Coolant is { } coolant ? coolant.LastReading : Lost.Max(s => s.LastReading);
+
+        /// <summary>The sensor inside a sentence: "coolant", unless the user named it.</summary>
+        public string Label => Coolant is not { } coolant ? First.Name : coolant.Name == coolant.OriginalName ? "coolant" : coolant.Name;
+
+        /// <summary>For the narrow sidebar: "Coolant: no reading", "GPU: no readings".</summary>
+        public string Short => Coolant is not null ? $"{(Label == "coolant" ? "Coolant" : Label)}: no reading"
+            : Lost.Count == 1 ? $"{First.Name}: no reading"
+            : First.HardwareKind switch
+            {
+                HardwareKind.Cpu => "CPU: no readings",
+                HardwareKind.Gpu => "GPU: no readings",
+                HardwareKind.Memory => "RAM: no readings",
+                HardwareKind.Cooler => "Cooler: no readings",
+                HardwareKind.Storage => "Drive: no readings",
+                HardwareKind.Network => "Network: no readings",
+                HardwareKind.Motherboard or HardwareKind.SuperIo or HardwareKind.EmbeddedController => "Motherboard: no readings",
+                _ => "1 missing",
+            };
+    }
+}

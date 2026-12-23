@@ -1,0 +1,308 @@
+using System.Globalization;
+using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Protocol;
+using SpaceDeck.Core.Status;
+
+namespace SpaceDeck.Core.Tests;
+
+public class StatusPickerTests
+{
+    private static readonly DateTime Now = new(2026, 12, 22, 22, 42, 0);
+
+    private static readonly StatusSensor Pump =
+        new("lhm:/lpc/fan/1", "lhm:/lpc", "PRO Z790-A · NCT6687D", HardwareKind.SuperIo, SensorKind.Fan, "Pump Fan", "Pump Fan", 2910, false, null, true);
+
+    private static StatusInput Input() => new()
+    {
+        Now = Now,
+        Time = t => t.ToString("h:mm tt", CultureInfo.InvariantCulture),
+        Culture = CultureInfo.InvariantCulture,
+        HasReadings = true,
+        IsConnected = true,
+        Sensors = Many(270),
+    };
+
+    private static DateTime At(int hour, int minute, int day = 22) => new(2026, 12, day, hour, minute, 0);
+
+    private static List<StatusSensor> Many(int count, bool limits = true) =>
+        [.. Enumerable.Range(0, count).Select(i => new StatusSensor($"s{i}", "lhm:/cpu", "Core i9", HardwareKind.Cpu, SensorKind.Load, $"Core {i}", $"Core {i}", 5, false, null, limits && i == 0))];
+
+    private static StatusSensor Cooler(string name, SensorKind kind, DateTime? last) =>
+        new("lianli:/LianLi/1/" + name, "lianli:/LianLi/1", "Lian Li Galahad II LCD", HardwareKind.Cooler, kind, name, name, null, true, last, false);
+
+    private static List<StatusSensor> LostCooler(DateTime? last) =>
+        [Cooler("Pump", SensorKind.Fan, last), Cooler("Coolant", SensorKind.Temperature, last), Cooler("Fan", SensorKind.Fan, last)];
+
+    private static StatusAlert HotSpot(double value = 96) => new("hot", "GPU hot spot", SensorKind.Temperature, AlertLevel.Warning, value,
+        new AlertRule { WarningAbove = 95, CriticalAbove = 105 }, At(21, 10));
+
+    private static StatusAlert Package() => new("pkg", "CPU package", SensorKind.Temperature, AlertLevel.Critical, 97,
+        new AlertRule { WarningAbove = 85, CriticalAbove = 95 }, At(21, 12));
+
+    private static void Check(StatusInput input, StatusSeverity severity, string text, string? button, string header)
+    {
+        var report = StatusPicker.Pick(input);
+        Assert.Equal((severity, text, button), (report.Line.Severity, report.Line.Text, report.Line.Action?.Text));
+        Assert.Equal(header, report.Header.Text);
+    }
+
+    [Fact]
+    public void Calm_WhenEverySensorDelivers()
+    {
+        Check(Input(), StatusSeverity.Calm, "All 270 sensors reading, none past a limit.", null, "All within limits");
+        Check(Input() with { Sensors = Many(270, limits: false) }, StatusSeverity.Calm, "All 270 sensors reading.", null, "All sensors reading");
+    }
+
+    [Fact]
+    public void Calm_NotWithoutAnySensor() =>
+        Check(Input() with { Sensors = [] }, StatusSeverity.Waiting, "No sensor has delivered a reading yet.", "Show checks", "Waiting for readings");
+
+    [Fact]
+    public void OneAlert()
+    {
+        Check(Input() with { Alerts = [HotSpot()] }, StatusSeverity.Warning,
+            "GPU hot spot is 96 °C, warns at 95. Since 9:10 PM.", "Show graph", "1 warning");
+        Assert.Equal("hot", StatusPicker.Pick(Input() with { Alerts = [HotSpot()] }).Line.Action?.SensorId);
+    }
+
+    [Fact]
+    public void SeveralAlerts_WorstFirstOthersCounted()
+    {
+        var core = Package() with { SensorId = "core", Name = "P-Core 5", Since = At(21, 13) };
+        var input = Input() with { Alerts = [HotSpot(), core, Package()] };
+
+        Check(input, StatusSeverity.Critical, "CPU package is 97 °C, critical from 95. Since 9:12 PM. 2 more alerts.", "Show all", "2 critical, 1 warning");
+        Assert.Equal(new StatusBadge(AlertLevel.Critical, "2 critical"), StatusPicker.Pick(input).Badge);
+        Assert.Equal(new StatusBadge(AlertLevel.Warning, "1 warning"), StatusPicker.Pick(Input() with { Alerts = [HotSpot()] }).Badge);
+        Assert.Null(StatusPicker.Pick(Input()).Badge);
+    }
+
+    [Fact]
+    public void Since_HasTheDateWhenOlder()
+    {
+        Check(Input() with { Alerts = [HotSpot() with { Since = At(21, 14, day: 21) }] }, StatusSeverity.Warning,
+            "GPU hot spot is 96 °C, warns at 95. Since 21 Dec, 9:14 PM.", "Show graph", "1 warning");
+        Assert.Equal("31 Dec 2025, 21:14", StatusNames.When(new(2025, 12, 31, 21, 14, 0), Now, t => t.ToString("HH:mm", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture));
+    }
+
+    [Theory]
+    [InlineData(SensorKind.Voltage, 11.28, 12.6, 11.4, "Rail is 11.28 V, warns below 11.4.")]
+    [InlineData(SensorKind.Voltage, 12.63, 12.6, 11.4, "Rail is 12.63 V, warns at 12.6.")]
+    [InlineData(SensorKind.Fan, 0d, null, 1200d, "Rail is 0 RPM, warns below 1,200.")]
+    [InlineData(SensorKind.Load, 91.4, 80d, null, "Rail is 91 %, warns at 80.")]
+    public void Alert_NamesTheLimitItIsPast(SensorKind kind, double value, double? above, double? below, string text)
+    {
+        var alert = new StatusAlert("x", "Rail", kind, AlertLevel.Warning, value, new AlertRule { WarningAbove = above, WarningBelow = below }, At(21, 10));
+
+        Assert.Equal(text, StatusPicker.Pick(Input() with { Alerts = [alert] }).Alerts[0].Text);
+    }
+
+    [Fact]
+    public void Alert_InFahrenheit() =>
+        Assert.Equal("GPU hot spot is 205 °F, warns at 203.",
+            StatusPicker.Pick(Input() with { Alerts = [HotSpot()], TemperatureUnit = TemperatureUnit.Fahrenheit }).Alerts[0].Text);
+
+    [Fact]
+    public void LostCooler_IsOneProblemWithThePumpFromTheMotherboard()
+    {
+        var input = Input() with { Sensors = [.. Many(3), .. LostCooler(At(22, 16)), Pump] };
+
+        Check(input, StatusSeverity.Warning, "No coolant reading since 10:16 PM. The pump is running at 2,910 RPM.", "Fix…", "Coolant: no reading");
+        Assert.True(StatusPicker.Pick(input).Line.Action?.IsRepair);
+        Check(input with { Alerts = [HotSpot()] }, StatusSeverity.Warning,
+            "No coolant reading since 10:16 PM. The pump is running at 2,910 RPM. Also 1 alert.", "Fix…", "1 warning, 1 missing");
+        Check(input with { Alerts = [HotSpot(), Package()] }, StatusSeverity.Critical,
+            "CPU package is 97 °C, critical from 95. Since 9:12 PM. 2 more problems.", "Show all", "1 critical, 1 warning, 1 missing");
+    }
+
+    [Fact]
+    public void LostCooler_SaysNothingAboutAPumpItCannotSee()
+    {
+        // The cooler's own pump speed, a header that stopped too, one that reads 0 RPM, and none at all.
+        var ownPump = Cooler("Pump", SensorKind.Fan, null) with { HardwareId = "lianli:/LianLi/2", Value = 3000, IsLost = false };
+        foreach (var pump in new StatusSensor[] { ownPump, Pump with { Value = null }, Pump with { Value = 0 }, Many(1)[0] })
+        {
+            Assert.Equal("No coolant reading since 10:16 PM.",
+                StatusPicker.Pick(Input() with { Sensors = [.. LostCooler(At(22, 16)), pump] }).Line.Text);
+        }
+
+        Assert.Equal("No coolant reading.", StatusPicker.Pick(Input() with { Sensors = LostCooler(null) }).Line.Text);
+    }
+
+    [Fact]
+    public void LostReadings_OfOtherHardware()
+    {
+        var sensors = Many(3);
+        sensors[1] = sensors[1] with { IsLost = true, Value = null, LastReading = At(21, 0), Name = "CPU package" };
+        Check(Input() with { Sensors = sensors }, StatusSeverity.Warning, "No CPU package reading since 9:00 PM.", "Show checks", "CPU package: no reading");
+
+        sensors[2] = sensors[1] with { Id = "s2" };
+        Check(Input() with { Sensors = sensors }, StatusSeverity.Warning, "No reading from 2 sensors of Core i9 since 9:00 PM.", "Show checks", "CPU: no readings");
+
+        sensors[0] = sensors[1] with { Id = "s0" };
+        Check(Input() with { Sensors = sensors }, StatusSeverity.Warning, "No readings from Core i9 since 9:00 PM.", "Show checks", "CPU: no readings");
+    }
+
+    [Fact]
+    public void LostReadingWithAnAlert_IsCountedOnce()
+    {
+        var sensors = Many(2);
+        sensors[1] = sensors[1] with { Id = "pkg", IsLost = true, Value = null, LastReading = At(21, 20) };
+
+        Check(Input() with { Sensors = sensors, Alerts = [Package() with { IsLost = true, LastReading = At(21, 20) }] }, StatusSeverity.Critical,
+            "No CPU package reading since 9:20 PM. It was 97 °C, critical from 95.", "Show graph", "1 critical");
+    }
+
+    [Theory]
+    [InlineData(false, StatusService.Stopped, "SpaceDeck’s background service has stopped.", "Start service")]
+    [InlineData(false, StatusService.NotInstalled, "SpaceDeck’s background service isn’t installed.", "Show checks")]
+    [InlineData(false, StatusService.Running, "SpaceDeck’s background service isn’t answering.", "Show checks")]
+    [InlineData(true, StatusService.Unknown, "SpaceDeck’s background service is running but sends none.", "Show checks")]
+    public void NoReadings_GoBeforeEverything(bool connected, StatusService service, string why, string button) =>
+        Check(Input() with { IsStale = true, StaleSince = At(21, 14), IsConnected = connected, Service = service, Alerts = [Package()], Storage = "x" },
+            StatusSeverity.Critical, $"No readings since 9:14 PM. {why}", button, "No readings since 9:14 PM");
+
+    [Fact]
+    public void ALostConnectionAloneChangesNothing() =>
+        Check(Input() with { IsConnected = false, Service = StatusService.Stopped }, StatusSeverity.Calm,
+            "All 270 sensors reading, none past a limit.", null, "All within limits");
+
+    [Fact]
+    public void Starting()
+    {
+        var starting = Input() with { HasReadings = false, IsConnected = false, Sensors = [], Service = StatusService.Running };
+        Check(starting, StatusSeverity.Waiting, "Starting: waiting for the first readings.", null, "Waiting for readings");
+        Check(starting with { WaitingFor = StatusPicker.StartTakes }, StatusSeverity.Critical,
+            "No readings. SpaceDeck’s background service isn’t answering.", "Show checks", "No readings");
+        Check(starting with { Service = StatusService.Stopped }, StatusSeverity.Critical,
+            "No readings. SpaceDeck’s background service isn’t running.", "Start service", "No readings");
+        Check(starting with { Service = StatusService.Stopped, StartProblem = "The administrator prompt was cancelled." }, StatusSeverity.Critical,
+            "No readings. SpaceDeck’s background service didn’t start: The administrator prompt was cancelled.", "Start service", "No readings");
+    }
+
+    [Fact]
+    public void Replay_IsAboutAnotherPc()
+    {
+        Check(Input() with { Replay = "crash.csv", Alerts = [Package()] }, StatusSeverity.Info,
+            "Replay of crash.csv: recorded readings, not this PC.", null, "Replay, not this PC");
+        Check(Input() with { Replay = "crash.csv", HasReadings = false }, StatusSeverity.Waiting, "Starting the replay.", null, "Waiting for readings");
+    }
+
+    [Fact]
+    public void Information_OnlyWithoutProblems()
+    {
+        var paused = Input() with { RulesPaused = true };
+        Check(paused, StatusSeverity.Info, "Automatic fan switching is paused.", "Resume", "All within limits");
+        Check(paused with { PausedUntil = At(23, 30) }, StatusSeverity.Info, "Automatic fan switching is paused until 11:30 PM.", "Resume", "All within limits");
+        Check(paused with { Recording = ("Heaven", At(21, 40)) }, StatusSeverity.Info, "Recording “Heaven” since 9:40 PM.", "Stop recording", "All within limits");
+        Check(paused with { Alerts = [HotSpot()] }, StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95. Since 9:10 PM.", "Show graph", "1 warning");
+        Check(Input() with { ServiceAge = -1 }, StatusSeverity.Info,
+            "SpaceDeck’s background service is older than the app, so some features are off.", "Show checks", "All within limits");
+    }
+
+    [Fact]
+    public void Sources()
+    {
+        var pawnIo = Input() with { Sources = [new("lhm", SourceStatus.DriverMissing, "PawnIO driver not found. Install it from https://pawnio.eu.")] };
+        Check(pawnIo, StatusSeverity.Warning, "The PawnIO driver isn’t installed, so motherboard and CPU readings are missing.", "Get PawnIO", "Some readings missing");
+        Check(Input() with { Sources = [new("lhm", SourceStatus.DriverMissing, "PawnIO driver is installed but Stopped.")] }, StatusSeverity.Warning,
+            "The PawnIO driver isn’t running, so motherboard and CPU readings are missing.", "Show checks", "Some readings missing");
+        Check(Input() with { Sources = [new("history", SourceStatus.Error, "History isn't being saved to disk: full")] }, StatusSeverity.Warning,
+            "History isn't being saved to disk: full", "Show checks", "All within limits");
+
+        // The plugin says the same as the lost coolant; without that it speaks for itself.
+        SourceStatusEntry plugin = new("lianli", SourceStatus.Error, "The cooler stopped answering 5 minutes ago.");
+        Check(Input() with { Sources = [plugin], Sensors = LostCooler(At(22, 16)) }, StatusSeverity.Warning,
+            "No coolant reading since 10:16 PM.", "Fix…", "Coolant: no reading");
+        Check(Input() with { Sources = [plugin] }, StatusSeverity.Warning, plugin.Message!, "Fix…", "Some readings missing");
+    }
+
+    [Fact]
+    public void AlertRows()
+    {
+        var alerts = StatusPicker.Pick(Input() with { Alerts = [HotSpot(), Package() with { SensorId = "p5", Name = "P-Core 5", IsSilenced = true, Since = At(21, 13) }, Package()] }).Alerts;
+
+        Assert.Equal(
+            [
+                new("pkg", AlertLevel.Critical, "CPU package is 97 °C, critical from 95.", "Since 9:12 PM. Silencing stops reminders. The mark stays.",
+                    new(StatusActionKind.Silence, "Silence until it clears", "pkg"), null),
+                new("p5", AlertLevel.Critical, "P-Core 5 is 97 °C, critical from 95.", "Since 9:13 PM.", null, "Silenced until it clears"),
+                new("hot", AlertLevel.Warning, "GPU hot spot is 96 °C, warns at 95.", "Since 9:10 PM. Warnings send no reminders.",
+                    new(StatusActionKind.ShowGraph, "Show graph", "hot"), null),
+            ],
+            alerts);
+    }
+
+    [Fact]
+    public void AlertRow_MonitoringStopped()
+    {
+        var stopped = new StatusAlert("app:monitoring", "Monitoring stopped", SensorKind.Other, AlertLevel.Critical, null, null, At(21, 15), IsMonitoring: true);
+        var row = StatusPicker.Pick(Input() with { IsStale = true, StaleSince = At(21, 14), Alerts = [stopped] }).Alerts[0];
+
+        Assert.Equal("No readings since 9:14 PM.", row.Text);
+        Assert.Equal("Silencing stops reminders. The mark stays.", row.Detail);
+        Assert.Equal(StatusSeverity.Calm, StatusPicker.Pick(Input() with { Alerts = [stopped] }).Line.Severity);
+    }
+
+    [Fact]
+    public void Names_AsASentenceUsesThem()
+    {
+        Assert.Equal("CPU package", StatusNames.For("CPU Package", SensorKind.Temperature, HardwareKind.Cpu, "Core i9"));
+        Assert.Equal("Samsung 990 PRO temperature", StatusNames.For("Composite Temperature", SensorKind.Temperature, HardwareKind.Storage, "Samsung 990 PRO"));
+        Assert.Equal("System Fan #5", StatusNames.For("System Fan #5", SensorKind.Fan, HardwareKind.SuperIo, "Board"));
+    }
+}
+
+public class AlertSpellsTests
+{
+    private static readonly DateTime Start = new(2026, 12, 22, 21, 10, 0);
+
+    private readonly AlertSpells _spells = new();
+
+    private IReadOnlyList<AlertSpell> At(int seconds, AlertLevel level, int since = 0) => level == AlertLevel.Normal
+        ? _spells.Update([], Start.AddSeconds(seconds))
+        : _spells.Update([("a", level, Start.AddSeconds(since))], Start.AddSeconds(seconds));
+
+    [Fact]
+    public void OneAlertGoesAtOnce()
+    {
+        Assert.Equal([new("a", AlertLevel.Warning, Start, false)], At(0, AlertLevel.Warning));
+        Assert.Empty(At(10, AlertLevel.Normal));
+        Assert.Equal([new("a", AlertLevel.Warning, Start.AddSeconds(100), false)], At(100, AlertLevel.Warning, 100));
+    }
+
+    [Fact]
+    public void AFlappingAlertStaysOneAlert()
+    {
+        At(0, AlertLevel.Warning);
+        At(10, AlertLevel.Normal);
+        Assert.Equal([new("a", AlertLevel.Warning, Start, false)], At(20, AlertLevel.Warning, 20));
+        Assert.Equal([new("a", AlertLevel.Warning, Start, true)], At(30, AlertLevel.Normal));
+        Assert.Equal([new("a", AlertLevel.Warning, Start, true)], At(89, AlertLevel.Normal));
+        Assert.Empty(At(90, AlertLevel.Normal));
+        Assert.Empty(At(91, AlertLevel.Normal));
+    }
+
+    [Fact]
+    public void SinceFollowsTheLevel()
+    {
+        At(0, AlertLevel.Warning);
+        Assert.Equal(Start.AddSeconds(120), At(120, AlertLevel.Critical, 120)[0].Since);
+        Assert.Equal(Start, At(130, AlertLevel.Warning, 130)[0].Since);
+        Assert.Equal(Start.AddSeconds(120), At(140, AlertLevel.Critical, 140)[0].Since);
+        At(150, AlertLevel.Warning, 150);
+        Assert.Equal(Start.AddSeconds(300), At(300, AlertLevel.Critical, 300)[0].Since);
+    }
+
+    [Fact]
+    public void AClockSetBackHoldsNothing()
+    {
+        At(0, AlertLevel.Warning);
+        At(10, AlertLevel.Normal);
+        At(20, AlertLevel.Warning, 20);
+        At(30, AlertLevel.Normal);
+        Assert.Empty(At(-3600, AlertLevel.Normal));
+    }
+}

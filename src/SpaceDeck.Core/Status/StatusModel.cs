@@ -1,0 +1,180 @@
+using System.Globalization;
+using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Protocol;
+
+namespace SpaceDeck.Core.Status;
+
+/// <summary>How the status line is marked: check, ring, ring, triangle, octagon.</summary>
+public enum StatusSeverity
+{
+    /// <summary>Every shown sensor delivers and nothing is past a limit.</summary>
+    Calm,
+
+    /// <summary>The first readings aren't there yet.</summary>
+    Waiting,
+    Info,
+    Warning,
+    Critical,
+}
+
+/// <summary>What a status button does.</summary>
+public enum StatusActionKind
+{
+    /// <summary>The chart of <see cref="StatusAction.SensorId"/>.</summary>
+    ShowGraph,
+
+    /// <summary>The Alerts page.</summary>
+    ShowAll,
+    StartService,
+
+    /// <summary>The panel for a cooler that stopped answering.</summary>
+    Fix,
+
+    /// <summary>The automation rules take over again.</summary>
+    Resume,
+
+    /// <summary>Closes a message about the user's own files.</summary>
+    Dismiss,
+    GetPawnIo,
+
+    /// <summary>The page with the service and driver checks.</summary>
+    ShowChecks,
+    StopRecording,
+
+    /// <summary>No more reminders about <see cref="StatusAction.SensorId"/> until its alert has cleared.</summary>
+    Silence,
+}
+
+/// <summary>A button beside a message.</summary>
+public sealed record StatusAction(StatusActionKind Kind, string Text, string? SensorId = null)
+{
+    /// <summary>It repairs what the message is about: the one kind of button that is drawn filled.</summary>
+    public bool IsRepair => Kind is StatusActionKind.StartService or StatusActionKind.Fix or StatusActionKind.GetPawnIo;
+}
+
+/// <summary>A message with its mark and, at most, one button.</summary>
+public sealed record StatusLine(StatusSeverity Severity, string Text, StatusAction? Action = null);
+
+/// <summary>The menu's mark on Alerts: "1 warning", "2 critical".</summary>
+public sealed record StatusBadge(AlertLevel Level, string Text);
+
+/// <summary>One alert on the Alerts page, under "Active now".</summary>
+/// <param name="Detail">The small line under it: since when, and what a button does or why there is none.</param>
+/// <param name="State">Shown instead of a button ("Silenced until it clears"), or null.</param>
+public sealed record StatusAlertRow(string SensorId, AlertLevel Level, string Text, string Detail, StatusAction? Action, string? State);
+
+/// <summary>Everything the picker says about one moment.</summary>
+/// <param name="Header">The sidebar's first line, in short words.</param>
+/// <param name="Alerts">Worst first, then the oldest.</param>
+public sealed record StatusReport(StatusLine Line, StatusLine Header, StatusBadge? Badge, IReadOnlyList<StatusAlertRow> Alerts);
+
+/// <summary>What Windows says about the collector's service.</summary>
+public enum StatusService
+{
+    Unknown,
+    Running,
+    Stopped,
+    NotInstalled,
+}
+
+/// <summary>One shown sensor that has delivered readings.</summary>
+/// <param name="Name">As sentences use it: <see cref="StatusNames.For"/>, or the user's own name for it.</param>
+/// <param name="Value">The reading in the base unit; null when there is none right now.</param>
+/// <param name="IsLost">Its readings stopped, judged by the age of the last one.</param>
+/// <param name="LastReading">When the last one came, if known (local time).</param>
+/// <param name="HasLimit">An alert rule with a limit watches it.</param>
+public sealed record StatusSensor(
+    string Id,
+    string HardwareId,
+    string HardwareName,
+    HardwareKind HardwareKind,
+    SensorKind Kind,
+    string OriginalName,
+    string Name,
+    float? Value,
+    bool IsLost,
+    DateTime? LastReading,
+    bool HasLimit);
+
+/// <summary>One alert in warning or critical.</summary>
+/// <param name="Value">The reading, or the last known one when <paramref name="IsLost"/>.</param>
+/// <param name="Since">Since when it has been at least at this level.</param>
+/// <param name="IsHeld">Over for the moment, but it keeps coming back (<see cref="AlertSpells"/>).</param>
+/// <param name="IsMonitoring">The "Monitoring stopped" alert: about no sensor at all.</param>
+public sealed record StatusAlert(
+    string SensorId,
+    string Name,
+    SensorKind Kind,
+    AlertLevel Level,
+    double? Value,
+    AlertRule? Rule,
+    DateTime Since,
+    bool IsSilenced = false,
+    bool IsLost = false,
+    DateTime? LastReading = null,
+    bool IsHeld = false,
+    bool IsMonitoring = false);
+
+/// <summary>The state the picker words. Times are local.</summary>
+public sealed record StatusInput
+{
+    public required DateTime Now { get; init; }
+
+    /// <summary>A clock time in the format the user chose ("9:14 PM", "21:14").</summary>
+    public required Func<DateTime, string> Time { get; init; }
+
+    public CultureInfo Culture { get; init; } = CultureInfo.CurrentCulture;
+
+    public TemperatureUnit TemperatureUnit { get; init; }
+
+    /// <summary>Some reading has come in since the app started.</summary>
+    public bool HasReadings { get; init; }
+
+    /// <summary>The readings stopped (<see cref="ReadingFreshness"/>). Being connected doesn't count, only their age.</summary>
+    public bool IsStale { get; init; }
+
+    /// <summary>When the last reading came, while <see cref="IsStale"/>.</summary>
+    public DateTime? StaleSince { get; init; }
+
+    /// <summary>Only used to say why there are no readings.</summary>
+    public bool IsConnected { get; init; }
+
+    public StatusService Service { get; init; }
+
+    /// <summary>Why the connection was refused (another program answered), or null.</summary>
+    public string? Refused { get; init; }
+
+    /// <summary>Why "Start service" didn't work, or null.</summary>
+    public string? StartProblem { get; init; }
+
+    /// <summary>How long the app has waited for its first reading.</summary>
+    public TimeSpan WaitingFor { get; init; }
+
+    /// <summary>The replay's name, or null for this PC's own readings.</summary>
+    public string? Replay { get; init; }
+
+    /// <summary>The sensors the user can see that have delivered readings; calculated ones only repeat those.</summary>
+    public IReadOnlyList<StatusSensor> Sensors { get; init; } = [];
+
+    public IReadOnlyList<StatusAlert> Alerts { get; init; } = [];
+
+    /// <summary>From <see cref="AppNotices.SourceProblems"/>.</summary>
+    public IReadOnlyList<SourceStatusEntry> Sources { get; init; } = [];
+
+    /// <summary>A problem with the user's own files, or null.</summary>
+    public string? Storage { get; init; }
+
+    /// <summary>The background service is older (below 0) or newer (above 0) than the app.</summary>
+    public int ServiceAge { get; init; }
+
+    /// <summary>Automation rules are in use and paused.</summary>
+    public bool RulesPaused { get; init; }
+
+    /// <summary>When the pause ends; null = when the user resumes them.</summary>
+    public DateTime? PausedUntil { get; init; }
+
+    /// <summary>The running recording, or null.</summary>
+    public (string Name, DateTime Since)? Recording { get; init; }
+}

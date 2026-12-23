@@ -105,11 +105,15 @@ public static class AppNotices
     /// PCs have no such hardware.
     /// </summary>
     /// <param name="hardware">The catalog's hardware; it keeps the plugin's once it has connected.</param>
-    public static SourceStatusEntry? SourceProblem(IEnumerable<SourceStatusEntry> sources, IEnumerable<HardwareInfo> hardware)
+    public static SourceStatusEntry? SourceProblem(IEnumerable<SourceStatusEntry> sources, IEnumerable<HardwareInfo> hardware) =>
+        SourceProblems(sources, hardware).FirstOrDefault();
+
+    /// <summary>All problems <see cref="SourceProblem"/> picks from, most severe first.</summary>
+    public static IReadOnlyList<SourceStatusEntry> SourceProblems(IEnumerable<SourceStatusEntry> sources, IEnumerable<HardwareInfo> hardware)
     {
         ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(hardware);
-        return sources
+        return [.. sources
             .Where(s => s.Status != SourceStatus.Ok && s.Source != ScreenPipeProtocol.StatusSource
                 && !(s.Source == PluginSource && s.Status == SourceStatus.DeviceNotFound && !hardware.Any(h => h.Source == PluginSource)))
             .OrderBy(s => s.Status switch
@@ -118,8 +122,7 @@ public static class AppNotices
                 SourceStatus.DriverMissing => 1,
                 SourceStatus.NotElevated => 2,
                 _ => 3,
-            })
-            .FirstOrDefault();
+            })];
     }
 
     /// <summary>
