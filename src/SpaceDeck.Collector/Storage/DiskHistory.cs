@@ -69,6 +69,10 @@ public sealed class DiskHistory : IDisposable
     private long _rolledUpTo = long.MinValue;
     private bool _rolledUpKnown;
     private bool _backfilling;
+
+    // Days before this were checked for hours saved without some of their sensors (once per start, see RepairOneDay).
+    private long _repairedTo = long.MinValue;
+    private bool _repairDone;
     private string? _notice;
     private long _lastCleanupHour = long.MinValue;
 
@@ -86,8 +90,33 @@ public sealed class DiskHistory : IDisposable
         System.IO.Directory.CreateDirectory(options.Directory);
     }
 
-    /// <summary>Oldest raw sample kept (by retention), for choosing a tier.</summary>
-    public long RawHorizonUnixMs(long nowUnixMs) => nowUnixMs - (_options.RawHours * 3_600_000L);
+    /// <summary>
+    /// Time of the first row at or after <paramref name="fromUnixMs"/> that is still on disk (long.MaxValue: none), for
+    /// choosing a tier by what exists: retention deletes whole files, and the size cap can delete them much earlier.
+    /// </summary>
+    public long FirstTime(HistoryTier tier, long fromUnixMs)
+    {
+        FlushForRead();
+        var first = long.MaxValue;
+        foreach (var file in Files(tier).Where(f => f.End > fromUnixMs).OrderBy(f => f.Start))
+        {
+            if (file.Start >= first)
+            {
+                break;
+            }
+
+            try
+            {
+                first = Math.Min(first, FirstTimeInFile(file.Path, tier, fromUnixMs));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                // Deleted meanwhile, or damaged: reading skips it too.
+            }
+        }
+
+        return first;
+    }
 
     /// <summary>Starts writing a new column layout (the catalog changed).</summary>
     public void SetSensors(IReadOnlyList<string> ids)
@@ -208,6 +237,44 @@ public sealed class DiskHistory : IDisposable
     public HistoryTable Read(HistoryTier tier, IReadOnlyList<string> ids, long fromUnixMs, long toUnixMs, int maxRows = int.MaxValue)
     {
         ArgumentNullException.ThrowIfNull(ids);
+        FlushForRead();
+        return ReadFiles(tier, ids, fromUnixMs, toUnixMs, maxRows);
+    }
+
+    /// <summary>
+    /// Hour rows up to <paramref name="toUnixMs"/>: from the hour files, and from the minute rows for hours not in them
+    /// yet (the hour that is running, or the days a backfill hasn't reached).
+    /// </summary>
+    public HistoryTable ReadHours(IReadOnlyList<string> ids, long fromUnixMs, long toUnixMs, int maxRows = int.MaxValue)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        FlushForRead();
+        long saved;
+        lock (_lock)
+        {
+            saved = _rolledUpKnown ? _rolledUpTo : LastRolledUp();
+        }
+
+        var table = saved > fromUnixMs
+            ? ReadFiles(HistoryTier.Hour, ids, fromUnixMs, Math.Min(toUnixMs, saved - 1), maxRows)
+            : new HistoryTable(ids.Count, withRange: true);
+        var restFrom = Math.Max(fromUnixMs, saved);
+        if (restFrom <= toUnixMs)
+        {
+            var rest = HourRollup.Build(ReadFiles(HistoryTier.Minute, ids, restFrom, toUnixMs, maxRows));
+            if (rest.Count > 0)
+            {
+                rest.Times[0] = Math.Max(rest.Times[0], fromUnixMs); // never before what was asked for
+            }
+
+            table.Append(rest);
+        }
+
+        return table;
+    }
+
+    private void FlushForRead()
+    {
         lock (_lock)
         {
             Guard(() =>
@@ -216,8 +283,6 @@ public sealed class DiskHistory : IDisposable
                 _minute?.Flush();
             });
         }
-
-        return ReadFiles(tier, ids, fromUnixMs, toUnixMs, maxRows);
     }
 
     private HistoryTable ReadFiles(HistoryTier tier, IReadOnlyList<string> ids, long fromUnixMs, long toUnixMs, int maxRows = int.MaxValue)
@@ -231,9 +296,13 @@ public sealed class DiskHistory : IDisposable
             }
 
             // Whole periods are done once enough rows were found before this file's start (later files are later).
-            if (table.Count >= maxRows && table.Times.Max() < file.Start)
+            if (table.Count >= maxRows)
             {
-                break;
+                Tidy(table);
+                if (table.Count >= maxRows && table.Times[^1] < file.Start)
+                {
+                    break;
+                }
             }
 
             try
@@ -246,8 +315,21 @@ public sealed class DiskHistory : IDisposable
             }
         }
 
-        table.SortByTime();
+        Tidy(table);
         return table;
+    }
+
+    /// <summary>
+    /// Sorted, and one row per minute or hour: a restart or a changed sensor list within a minute leaves two rows for it
+    /// (each without the other's sensors), and repaired hours are in a file of their own (<see cref="RepairOneDay"/>).
+    /// </summary>
+    private static void Tidy(HistoryTable table)
+    {
+        table.SortByTime();
+        if (table.Min is not null)
+        {
+            table.MergeSameTimes();
+        }
     }
 
     /// <summary>Total size of the history folder.</summary>
@@ -278,6 +360,7 @@ public sealed class DiskHistory : IDisposable
 
         if (_rolledUpTo >= currentHourStart)
         {
+            RepairOneDay();
             return;
         }
 
@@ -292,29 +375,14 @@ public sealed class DiskHistory : IDisposable
 
         var from = Math.Max(_rolledUpTo, dayStart);
         var to = Math.Min(dayStart + 86_400_000L, currentHourStart);
-        var hours = HourRollup.Build(ReadFiles(HistoryTier.Minute, _ids, from, to - 1));
 
-        // Opened only while writing (about once an hour), so no hour file stays open for retention or the size cap.
-        Segment? segment = null;
-        try
-        {
-            for (var r = 0; r < hours.Count; r++)
-            {
-                var month = MonthOf(hours.Times[r]);
-                if (segment is null || segment.Period != month)
-                {
-                    segment?.Dispose();
-                    segment = null;
-                    segment = Segment.Open(_options.Directory, HistoryTier.Hour, month, _ids, _hash);
-                }
-
-                segment.Write(RangeRecord(hours.Times[r], hours.Min![r], hours.Values[r], hours.Max![r]));
-            }
-        }
-        finally
-        {
-            SafeDispose(ref segment);
-        }
+        // By the sensors in the minute files, not only today's: one that went away since (a memory stick or USB device
+        // missing after a crash) keeps the hour it was there for. Today's list comes first and whole, so that normally
+        // the same hour file goes on.
+        string[] ids = [.. _ids, .. IdsInMinuteFiles(from, to).Except(_ids, StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        var hours = HourRollup.Build(ReadFiles(HistoryTier.Minute, ids, from, to - 1));
+        int[] columns = [.. Enumerable.Range(0, ids.Length).Where(c => c < _ids.Length || hours.Values.Any(row => !float.IsNaN(row[c])))];
+        WriteHours(hours.Select(columns), [.. columns.Select(c => ids[c])]);
 
         _rolledUpTo = to;
 
@@ -330,6 +398,94 @@ public sealed class DiskHistory : IDisposable
             _backfilling |= from < currentHourStart - HourRollup.HourMs;
             EndBackfill();
         }
+    }
+
+    /// <summary>Appends rows to the hour files of these sensors, which are open only meanwhile (about once an hour), so no
+    /// hour file stays open for retention or the size cap.</summary>
+    /// <param name="mark">Added to the file name, for a file apart from the usual one.</param>
+    private void WriteHours(HistoryTable hours, string[] ids, string mark = "")
+    {
+        var hash = Hash(ids) + mark;
+        Segment? segment = null;
+        try
+        {
+            for (var r = 0; r < hours.Count; r++)
+            {
+                var month = MonthOf(hours.Times[r]);
+                if (segment is null || segment.Period != month)
+                {
+                    segment?.Dispose();
+                    segment = null;
+                    segment = Segment.Open(_options.Directory, HistoryTier.Hour, month, ids, hash);
+                }
+
+                segment.Write(RangeRecord(hours.Times[r], hours.Min![r], hours.Values[r], hours.Max![r]));
+            }
+
+            // Here and not only in SafeDispose, which hides a full disk: these hours must then be tried again.
+            segment?.Flush();
+        }
+        finally
+        {
+            SafeDispose(ref segment);
+        }
+    }
+
+    /// <summary>All sensors in the minute files that overlap [from, to).</summary>
+    private HashSet<string> IdsInMinuteFiles(long from, long to)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in Files(HistoryTier.Minute).Where(f => f.End > from && f.Start < to))
+        {
+            try
+            {
+                using var stream = new FileStream(file.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+                ids.UnionWith(ReadHeader(reader));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                // Damaged: its rows can't be read either.
+            }
+        }
+
+        return ids;
+    }
+
+    /// <summary>
+    /// Until 0.3.0 an hour was saved with the sensors there at that moment, so the others lost it. While the minute files
+    /// still have it, the missing values are added in a file of their own (<c>hour-yyyyMM-hash-fix.sdh</c>): nothing
+    /// written before is touched, and reading puts the rows together. One day a minute, once per start; a day without
+    /// anything missing writes nothing.
+    /// </summary>
+    private void RepairOneDay()
+    {
+        if (_repairDone)
+        {
+            return;
+        }
+
+        var day = Files(HistoryTier.Minute).Select(f => f.Start).Where(start => start >= _repairedTo && start < _rolledUpTo)
+            .DefaultIfEmpty(long.MaxValue).Min();
+        if (day == long.MaxValue)
+        {
+            _repairDone = true;
+            return;
+        }
+
+        _repairedTo = day + 86_400_000L; // first, so a day that can't be written isn't tried every minute
+        var end = Math.Min(_repairedTo, _rolledUpTo);
+        string[] ids = [.. IdsInMinuteFiles(day, end).Order(StringComparer.Ordinal)];
+        var missing = HourRollup.Missing(HourRollup.Build(ReadFiles(HistoryTier.Minute, ids, day, end - 1)), ReadFiles(HistoryTier.Hour, ids, day, end - 1));
+        if (missing.Count == 0)
+        {
+            return;
+        }
+
+        int[] columns = [.. Enumerable.Range(0, ids.Length).Where(c => missing.Values.Any(row => !float.IsNaN(row[c])))];
+        WriteHours(missing.Select(columns), [.. columns.Select(c => ids[c])], "-fix");
+        _notice = string.Create(CultureInfo.InvariantCulture,
+            $"Hour history: added {columns.Length} sensors missing from {missing.Count} hours of {DateTimeOffset.FromUnixTimeMilliseconds(day):yyyy-MM-dd} UTC, from the minute files.");
     }
 
     private void EndBackfill()
@@ -462,7 +618,9 @@ public sealed class DiskHistory : IDisposable
             TryDelete(file.Path);
         }
 
-        foreach (var file in Files(HistoryTier.Minute).Where(f => f.End <= minuteCutoff))
+        // Not before they are in the hour files: after more than a week without the collector they are all past retention
+        // at the first cleanup, and the backfill takes one day a minute.
+        foreach (var file in Files(HistoryTier.Minute).Where(f => f.End <= minuteCutoff && RolledUp(f)))
         {
             TryDelete(file.Path);
         }
@@ -502,7 +660,7 @@ public sealed class DiskHistory : IDisposable
         }
 
         var victims = Files(HistoryTier.Raw).OrderBy(f => f.Start)
-            .Concat(Files(HistoryTier.Minute).OrderBy(f => f.Start))
+            .Concat(Files(HistoryTier.Minute).OrderBy(f => RolledUp(f) ? 0 : 1).ThenBy(f => f.Start))
             .Concat(Files(HistoryTier.Hour).OrderBy(f => f.Start))
             .Where(Deletable);
         foreach (var file in victims)
@@ -519,6 +677,9 @@ public sealed class DiskHistory : IDisposable
             }
         }
     }
+
+    /// <summary>True when every finished hour of this minute file is in the hour files.</summary>
+    private bool RolledUp((string Path, long Start, long End) file) => _rolledUpKnown && file.End <= _rolledUpTo;
 
     private static long Length(string path)
     {
@@ -682,6 +843,35 @@ public sealed class DiskHistory : IDisposable
                 break;
             }
         }
+    }
+
+    /// <summary>Time of the first record at or after <paramref name="from"/> (long.MaxValue: none). Records are in time order.</summary>
+    private static long FirstTimeInFile(string path, HistoryTier tier, long from)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+        var count = ReadHeader(reader).Length;
+        var headerEnd = stream.Position;
+        var recordSize = 8 + (count * (tier == HistoryTier.Raw ? 4L : 12L));
+        long low = 0, high = (stream.Length - headerEnd) / recordSize;
+        var first = long.MaxValue;
+        while (low < high)
+        {
+            var middle = low + ((high - low) / 2);
+            stream.Position = headerEnd + (middle * recordSize);
+            var time = reader.ReadInt64();
+            if (time >= from)
+            {
+                first = time;
+                high = middle;
+            }
+            else
+            {
+                low = middle + 1;
+            }
+        }
+
+        return first;
     }
 
     private static string[] ReadHeader(BinaryReader reader)

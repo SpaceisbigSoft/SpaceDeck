@@ -84,6 +84,41 @@ public static class HourRollup
         return result;
     }
 
+    /// <summary>
+    /// What <paramref name="saved"/> (hour rows of the same sensors, one per hour) lacks of <paramref name="built"/>: only
+    /// hours with something missing, NaN where the value is saved already.
+    /// </summary>
+    public static HistoryTable Missing(HistoryTable built, HistoryTable saved)
+    {
+        ArgumentNullException.ThrowIfNull(built);
+        ArgumentNullException.ThrowIfNull(saved);
+        var rowOf = new Dictionary<long, int>();
+        for (var r = 0; r < saved.Count; r++)
+        {
+            rowOf[saved.Times[r]] = r;
+        }
+
+        var result = new HistoryTable(built.Columns, withRange: true);
+        for (var r = 0; r < built.Count; r++)
+        {
+            var have = rowOf.TryGetValue(built.Times[r], out var s) ? saved.Values[s] : null;
+            var any = false;
+            float[] Lacking(float[] values) => [.. values.Select((v, c) => have is null || float.IsNaN(have[c]) ? v : float.NaN)];
+            var average = Lacking(built.Values[r]);
+            foreach (var v in average)
+            {
+                any |= !float.IsNaN(v);
+            }
+
+            if (any)
+            {
+                result.Add(built.Times[r], average, Lacking(built.Min?[r] ?? built.Values[r]), Lacking(built.Max?[r] ?? built.Values[r]));
+            }
+        }
+
+        return result;
+    }
+
     /// <summary>Start of the UTC hour holding this time (also for times before 1970).</summary>
     public static long HourStart(long unixMs) => unixMs - (((unixMs % HourMs) + HourMs) % HourMs);
 }

@@ -56,6 +56,25 @@ public class HourRollupTests
     }
 
     [Fact]
+    public void Missing_IsOnlyWhatIsNotSaved()
+    {
+        var built = new HistoryTable(2, withRange: true);
+        built.Add(0, [1, 2], [0, 1], [2, 3]);
+        built.Add(Hour, [3, 4], [2, 3], [4, 5]);
+        built.Add(2 * Hour, [5, float.NaN]);
+        var saved = new HistoryTable(2, withRange: true);
+        saved.Add(0, [1, float.NaN]);
+        saved.Add(2 * Hour, [5, float.NaN]);
+
+        var missing = HourRollup.Missing(built, saved);
+
+        Assert.Equal(new[] { 0L, Hour }, missing.Times);
+        Assert.Equal(new[] { float.NaN, 2f }, missing.Values[0]);
+        Assert.Equal(new[] { float.NaN, 1f }, missing.Min![0]);
+        Assert.Equal(new[] { 4f, 5f }, missing.Max![1]);
+    }
+
+    [Fact]
     public void Build_Empty() => Assert.Equal(0, HourRollup.Build(new HistoryTable(3, withRange: true)).Count);
 
     [Theory]
