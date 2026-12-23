@@ -1,0 +1,31 @@
+<UserControl x:Class="SpaceDeck.App.Views.SettingsShortcutsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:SpaceDeck.App.Controls">
+  <StackPanel>
+    <controls:SettingRow Key="shortcut-windows" Title="Show or hide dashboard windows" Help="Works in games too. Empty: off."
+                         Reason="{Binding NotInReplay, Mode=OneTime}" Status="{Binding Settings.HotkeyStatus}">
+      <StackPanel Orientation="Horizontal">
+        <TextBox Style="{DynamicResource NewPages.TextBox}" Width="180" Text="{Binding Settings.OverlayHotkey, UpdateSourceTrigger=PropertyChanged}"
+                 AutomationProperties.Name="Shortcut to show or hide dashboard windows">
+          <TextBox.InputBindings><KeyBinding Key="Return" Command="{Binding Settings.ApplyHotkeyCommand}" /></TextBox.InputBindings>
+        </TextBox>
+        <Button Style="{DynamicResource Ui.Button}" Margin="8,0,0,0" Content="Apply" Command="{Binding Settings.ApplyHotkeyCommand}"
+                AutomationProperties.Name="Apply the shortcut to show or hide dashboard windows" />
+      </StackPanel>
+    </controls:SettingRow>
+    <controls:SettingRow Key="shortcut-click-through" Title="Click-through for dashboard windows" Help="Turns it on or off: clicks then go to whatever is behind the window. Empty: off."
+                         Reason="{Binding NotInReplay, Mode=OneTime}" Status="{Binding Settings.ClickThroughHotkeyStatus}">
+      <StackPanel Orientation="Horizontal">
+        <TextBox Style="{DynamicResource NewPages.TextBox}" Width="180" Text="{Binding Settings.ClickThroughHotkey, UpdateSourceTrigger=PropertyChanged}"
+                 AutomationProperties.Name="Click-through shortcut">
+          <TextBox.InputBindings><KeyBinding Key="Return" Command="{Binding Settings.ApplyHotkeyCommand}" /></TextBox.InputBindings>
+        </TextBox>
+        <Button Style="{DynamicResource Ui.Button}" Margin="8,0,0,0" Content="Apply" Command="{Binding Settings.ApplyHotkeyCommand}"
+                AutomationProperties.Name="Apply the click-through shortcut" />
+      </StackPanel>
+    </controls:SettingRow>
+    <controls:SettingRow Key="shortcuts-fixed" Title="Other shortcuts"
+                         Help="Main window: Ctrl+1 to 9 opens a dashboard; Ctrl+Z and Ctrl+Y undo and redo while you edit a layout. Dashboard window: left and right arrow, or 1 to 9, switch dashboards." />
+  </StackPanel>
+</UserControl>

@@ -1,0 +1,34 @@
+<UserControl x:Class="SpaceDeck.App.Views.PhoneAlertsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:themes="clr-namespace:SpaceDeck.App.Themes"
+             xmlns:controls="clr-namespace:SpaceDeck.App.Controls">
+  <UserControl.Resources>
+    <themes:VisibleWhenConverter x:Key="VisibleWhen" />
+  </UserControl.Resources>
+  <!-- Alerts through ntfy; DataContext = RemoteSettingsViewModel. On its own, so that the Alerts page can show it too. -->
+  <StackPanel>
+    <controls:SettingRow Title="Send alerts to my phone"
+                         Help="Through ntfy, a free app for Android and iPhone: install it, tap +, and subscribe to the topic below. The alert's text (sensor name and reading) leaves this PC for the ntfy server. Quiet hours apply.">
+      <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding NtfyEnabled}" />
+    </controls:SettingRow>
+    <controls:SettingRow Title="Topic" Help="Keep it long and random: on ntfy.sh, anyone who knows a topic can read it. Empty: a new one is made.">
+      <TextBox Style="{DynamicResource NewPages.TextBox}" Width="280" FontFamily="{DynamicResource Skin.Font.Mono}" Text="{Binding NtfyTopic}" />
+    </controls:SettingRow>
+    <controls:SettingRow Title="Server">
+      <TextBox Style="{DynamicResource NewPages.TextBox}" Width="280" Text="{Binding NtfyServer}" />
+    </controls:SettingRow>
+    <controls:SettingRow Title="Access token" Help="Only for protected servers or your own.">
+      <!-- A PasswordBox can't bind: the code-behind fills it and saves it, like the classic page. -->
+      <PasswordBox x:Name="TokenBox" Style="{DynamicResource NewPages.PasswordBox}" Width="280" Loaded="TokenBox_Loaded" LostFocus="TokenBox_LostFocus" />
+    </controls:SettingRow>
+    <controls:SettingRow Title="The access token is sent unencrypted" Visibility="{Binding NtfyTokenSentInClear, Converter={StaticResource VisibleWhen}}"
+                         Problem="The server is an http:// address. Use https:// unless the server is on your home network." />
+    <controls:SettingRow Title="Test" Status="{Binding NtfyStatus}" Help="Works while the switch above is off, too.">
+      <StackPanel Orientation="Horizontal">
+        <Button Style="{DynamicResource Ui.Button}" Content="Send test" Command="{Binding TestNtfyCommand}" />
+        <Button Style="{DynamicResource Ui.Button}" Margin="8,0,0,0" Content="Open topic in browser" Command="{Binding OpenTopicCommand}" />
+      </StackPanel>
+    </controls:SettingRow>
+  </StackPanel>
+</UserControl>

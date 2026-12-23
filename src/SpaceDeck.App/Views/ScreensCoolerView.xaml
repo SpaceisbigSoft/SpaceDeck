@@ -1,0 +1,115 @@
+<UserControl x:Class="SpaceDeck.App.Views.ScreensCoolerView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:themes="clr-namespace:SpaceDeck.App.Themes"
+             xmlns:controls="clr-namespace:SpaceDeck.App.Controls"
+             xmlns:views="clr-namespace:SpaceDeck.App.Views">
+  <UserControl.Resources>
+    <themes:VisibleWhenConverter x:Key="VisibleWhen" />
+    <controls:ReasonUnlessConverter x:Key="ReasonUnless" />
+    <controls:PlainWordsConverter x:Key="PlainWords" />
+  </UserControl.Resources>
+  <!-- Screens → Cooler screen: the USB connection when the cooler stopped answering, then every option of the classic Settings → Cooler screen. -->
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <Grid Margin="0,0,18,24">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" MaxWidth="960" />
+      </Grid.ColumnDefinitions>
+      <StackPanel>
+        <views:CoolerRestartPanel x:Name="RestartPanel" DataContext="{Binding Restart}" />
+
+        <Border Style="{DynamicResource Ui.SettingRow}">
+          <TextBlock Style="{DynamicResource Ui.Caption}"
+                     Text="SpaceDeck draws the picture, and FanControl's Lian Li plugin passes it to the cooler (Lian Li GA II LCD). When SpaceDeck stops, the cooler shows its own screen again after about 20 seconds." />
+        </Border>
+        <Border Style="{DynamicResource Ui.SettingRow}" Visibility="{Binding Screens.IsEmpty, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{DynamicResource Ui.Label}"
+                     Text="No cooler with a screen is connected. It appears here once FanControl runs with SpaceDeck's Lian Li plugin and the plugin reports the screen." />
+        </Border>
+
+        <ItemsControl ItemsSource="{Binding Screens.Screens}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <StackPanel>
+                <Border Style="{DynamicResource NewPages.BlockTitle}"><TextBlock Text="{Binding Title}" Style="{DynamicResource Ui.Heading}" /></Border>
+                <controls:SettingRow Title="Use this screen" Status="{Binding Status, Converter={StaticResource PlainWords}}" Help="At the right: the last frame sent, upright.">
+                  <StackPanel Orientation="Horizontal">
+                    <Border Width="136" Height="136" Margin="0,0,24,0" BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="1" Background="{DynamicResource Skin.Background}">
+                      <Grid>
+                        <Image Source="{Binding Preview}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Cooler screen preview" />
+                        <TextBlock Text="Preview" Style="{DynamicResource Ui.Caption}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Visibility="{Binding Preview, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+                      </Grid>
+                    </Border>
+                    <CheckBox Style="{DynamicResource Ui.Switch}" VerticalAlignment="Center" IsChecked="{Binding Enabled}" AutomationProperties.Name="Use this screen" />
+                  </StackPanel>
+                </controls:SettingRow>
+                <controls:SettingRow Title="What it shows" Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                  <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding ContentModes}" SelectedItem="{Binding ContentMode}" DisplayMemberPath="Label" />
+                </controls:SettingRow>
+
+                <!-- A dashboard -->
+                <StackPanel Visibility="{Binding IsDashboardMode, Converter={StaticResource VisibleWhen}}">
+                  <controls:SettingRow Title="Dashboard" Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                    <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Dashboards}" SelectedItem="{Binding Dashboard}" DisplayMemberPath="Name" />
+                  </controls:SettingRow>
+                  <controls:SettingRow Title="Layout" Help="Edit it in a frame of the screen's shape. The default has large numbers: CPU, GPU, coolant, pump."
+                                       Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                    <WrapPanel HorizontalAlignment="Right">
+                      <Button Style="{DynamicResource Ui.Button}" Content="Edit layout" Command="{Binding EditLayoutCommand}" />
+                      <Button Style="{DynamicResource Ui.Button}" Margin="8,0,0,0" Content="Reset to default layout…" Command="{Binding ResetLayoutCommand}" />
+                    </WrapPanel>
+                  </controls:SettingRow>
+                  <controls:SettingRow Title="Update" Help="A dashboard with an animated GIF is sent more often, up to the frames a second below."
+                                       Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                    <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Intervals}" SelectedItem="{Binding Interval}" DisplayMemberPath="Label" />
+                  </controls:SettingRow>
+                </StackPanel>
+
+                <!-- A picture, or a GIF / video -->
+                <StackPanel Visibility="{Binding IsFileMode, Converter={StaticResource VisibleWhen}}">
+                  <controls:SettingRow Title="{Binding FileText}" Help="{Binding FileHint}"
+                                       Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                    <Button Style="{DynamicResource Ui.Button}" Content="Choose…" Command="{Binding ChooseFileCommand}" AutomationProperties.Name="Choose the file for the cooler screen" />
+                  </controls:SettingRow>
+                </StackPanel>
+
+                <!-- A slideshow -->
+                <StackPanel Visibility="{Binding IsSlideshowMode, Converter={StaticResource VisibleWhen}}">
+                  <controls:SettingRow Title="{Binding FolderText}" Help="Its pictures and GIFs in name order. Files added later show from the next start."
+                                       Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                    <Button Style="{DynamicResource Ui.Button}" Content="Choose folder…" Command="{Binding ChooseFolderCommand}" AutomationProperties.Name="Choose the slideshow folder" />
+                  </controls:SettingRow>
+                  <controls:SettingRow Title="Each picture for" Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                    <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding SlideDurations}" SelectedItem="{Binding SlideDuration}" DisplayMemberPath="Label" />
+                  </controls:SettingRow>
+                </StackPanel>
+
+                <!-- How pictures fill the screen -->
+                <StackPanel Visibility="{Binding IsMediaMode, Converter={StaticResource VisibleWhen}}">
+                  <controls:SettingRow Title="Fit" Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                    <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Fits}" SelectedItem="{Binding Fit}" DisplayMemberPath="Label" />
+                  </controls:SettingRow>
+                  <controls:SettingRow Title="Background colour" Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                    <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Backgrounds}" SelectedItem="{Binding Background}" DisplayMemberPath="Label" />
+                  </controls:SettingRow>
+                </StackPanel>
+
+                <controls:SettingRow Title="Most frames a second" Help="For GIFs, videos, and dashboards with a GIF."
+                                     Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                  <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding FrameRates}" SelectedItem="{Binding MaxFrameRate}" DisplayMemberPath="Label" />
+                </controls:SettingRow>
+                <controls:SettingRow Title="Rotation" Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                  <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Rotations}" SelectedItem="{Binding Rotation}" DisplayMemberPath="Label" />
+                </controls:SettingRow>
+                <controls:SettingRow Title="Picture quality (JPEG)" Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                  <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Qualities}" SelectedItem="{Binding Quality}" DisplayMemberPath="Label" />
+                </controls:SettingRow>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Grid>
+  </ScrollViewer>
+</UserControl>
