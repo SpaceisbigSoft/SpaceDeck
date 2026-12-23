@@ -7,7 +7,7 @@ scales are keyed on sensor ids, so an update needs a quick before/after check.
 ## Routine
 
 1. **Before:** with the current build, save a hardware report under a steady, idle load.
-   - App: Diagnostics → *Save hardware report…* → `before.json`, or
+   - App: Diagnostics (new look: Settings → Troubleshooting) → *Save hardware report…* → `before.json`, or
    - CLI (elevated): `spacedeck-cli json > before.json`
 2. **Update the package** in `Directory.Packages.props` (`LibreHardwareMonitorLib`) and read LHM's release notes
    for breaking changes (renamed sensor types, removed hardware, PawnIO changes).
@@ -26,7 +26,7 @@ scales are keyed on sensor ids, so an update needs a quick before/after check.
      per-sensor scale in the app's sensor editor.
    - *Nominal voltage changed*: rail tolerance bars and default voltage alerts use the nominal; check
      `VoltageRails` name rules.
-6. **Replay check:** open `after.json` with Diagnostics → *Open replay…* and confirm the default dashboard still
+6. **Replay check:** open `after.json` with Diagnostics (new look: Settings → Troubleshooting) → *Open replay…* and confirm the default dashboard still
    looks right (a fresh replay profile builds one from scratch). Do the same with the sample in
    `samples/amd-laptop-report.json` to cover AMD, laptop and two-GPU fallbacks.
 7. **Update the About page / THIRD-PARTY-NOTICES** if LHM's license or bundled dependencies changed (HidSharp etc.).

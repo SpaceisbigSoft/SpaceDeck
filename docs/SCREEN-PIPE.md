@@ -12,7 +12,7 @@ SpaceDeck.App ──app pipe (ScreenFrame)──► Collector ──\\.\pipe\Spa
 ```
 
 **Note (pictures, GIFs, videos):** besides a dashboard, the app can show a still picture, an animated GIF, a video
-or a slideshow (Settings → Cooler screen). Those are drawn, scaled and turned in the app and arrive here as the same
+or a slideshow (Screens → Cooler screen; classic look: Settings → Cooler screen). Those are drawn, scaled and turned in the app and arrive here as the same
 ScreenFrame JPEGs, at most 30 a second (the app's own "max frames a second", 24 by default); nothing on this pipe
 changes, and every rule below (one sender per screen, never a repeated frame, the 20 s failsafe) applies as it is.
 
@@ -22,9 +22,9 @@ JPEG's, as the payload of 0x0E SendJpeg (`docs/registers/lianli-galahad2-screen-
 
 **Failsafe:** the cooler drops a frame and shows its built-in screen about 20 s after the last one. Every stage only
 ever passes *new* frames on and never repeats an old one, so when the app stops drawing (closed, crashed, the screen
-turned off in Settings), the cooler shows its own screen again within ~25 s. Nothing has to be undone. When the readings stop while a
-dashboard is on, the app sends one last new frame with dashes and "No readings since 9:14 PM", then nothing until they
-are back.
+turned off in Settings), the cooler shows its own screen again within ~25 s. Nothing has to be undone. When the readings
+stop while a dashboard is on, the app (new look only; the classic look goes on with dashes) sends one last new frame
+with dashes and "No readings since 9:14 PM", then nothing until they are back.
 
 ## 1. Which coolers have a screen — plugin pipe catalog
 
@@ -39,7 +39,7 @@ The plugin's `catalog` line (`docs/PLUGIN-PIPE.md`, version 1) gets an optional 
 - The plugin lists it only for a cooler it can drive a screen on (product 0x7391, 0x7395).
 
 The collector shows it to the app as part of the hardware info (hardware id `lianli:/LianLi/0`, screen size), so
-Settings can list "Cooler screens".
+the app can list the cooler screens.
 
 ## 2. App → collector
 
