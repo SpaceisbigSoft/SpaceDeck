@@ -214,7 +214,7 @@ public sealed class LimitsTilesTests
                         Assert.Equal(tile.Warnings!.Fits, panel.Fits);
                         Assert.Equal(Math.Min(3, panel.Fits), tile.Warnings.Shown.Count);
                         Assert.Equal(rowSpan == 2, tile.Warnings.HasMore); // two rows: the worst, and how many more
-                        Assert.Contains(Below(shown).OfType<Button>(), b => b.IsVisible && b.Command == tile.Warnings.RunCommand && b.CommandParameter is StatusAction);
+                        Assert.Contains(Below(shown).OfType<Button>(), b => b.ActualWidth > 0 && b.Command == tile.Warnings.RunCommand && b.CommandParameter is StatusAction);
                     }
                 }));
             }
