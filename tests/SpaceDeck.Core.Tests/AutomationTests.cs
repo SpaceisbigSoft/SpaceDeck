@@ -332,6 +332,49 @@ public class AutomationTests
         Assert.Equal(expected, TimeWindow.Contains(from, to, TimeOnly.Parse(now, System.Globalization.CultureInfo.InvariantCulture)));
 
     [Theory]
+    [InlineData("22:30", "22:30")]
+    [InlineData("7:05", "07:05")]
+    [InlineData("10:30 PM", "22:30")]
+    [InlineData(" 10:30pm ", "22:30")]
+    [InlineData("10:30\u202FPM", "22:30")]
+    [InlineData("12:15 AM", "00:15")]
+    [InlineData("7 am", "07:00")]
+    [InlineData("22:30 PM", null)]
+    [InlineData("24:00", null)]
+    [InlineData("half past", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void TimeWindow_TakesBothClocks_AndSavesOneForm(string? typed, string? saved)
+    {
+        var culture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        Assert.Equal(saved is not null, TimeWindow.TryParse(typed, out var time, culture));
+        if (saved is not null)
+        {
+            Assert.Equal(saved, TimeWindow.Saved(time));
+        }
+    }
+
+    /// <summary>What is shown is read back when the rule is saved again: it must never become another time.</summary>
+    [Fact]
+    public void TimeWindow_ShowsATimeOnlyInAFormItCanReadBack()
+    {
+        var english = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        Assert.Equal("10:30 PM", TimeWindow.Shown("22:30", t => t.ToString("h:mm tt", english), english));
+        Assert.Equal("22:30", TimeWindow.Shown("22:30", t => t.ToString("HH:mm", english), english));
+        Assert.Equal("22:30", TimeWindow.Shown("22:30", t => t.ToString("h:mm ", english), english)); // no word for PM
+        Assert.Equal("soon", TimeWindow.Shown("soon", t => t.ToString("h:mm tt", english), english));
+
+        foreach (var culture in System.Globalization.CultureInfo.GetCultures(System.Globalization.CultureTypes.SpecificCultures))
+        {
+            foreach (var pattern in new[] { "t", "h:mm tt", "HH:mm" })
+            {
+                var shown = TimeWindow.Shown("22:30", t => t.ToString(pattern, culture), culture);
+                Assert.True(TimeWindow.TryParse(shown, out var back, culture) && back == new TimeOnly(22, 30), $"{culture.Name} {pattern}: {shown}");
+            }
+        }
+    }
+
+    [Theory]
     [InlineData("Game.exe", "GAME")]
     [InlineData(@"C:\Games\Cyberpunk2077.EXE", "CYBERPUNK2077")]
     [InlineData(" \"eldenring\" ", "ELDENRING")]

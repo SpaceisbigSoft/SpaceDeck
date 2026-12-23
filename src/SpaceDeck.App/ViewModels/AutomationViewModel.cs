@@ -63,7 +63,7 @@ public sealed partial class AutomationRuleRow : ObservableObject
             case TriggerKind.Process:
                 return rule.Processes.Count == 0 ? "No programs chosen" : $"While {string.Join(" or ", rule.Processes)} is running";
             case TriggerKind.TimeOfDay:
-                return $"Every day {rule.From}–{rule.To}";
+                return $"Every day {Appearance.TimeOfDay(rule.From ?? "")}–{Appearance.TimeOfDay(rule.To ?? "")}";
             default:
                 var sign = rule.Trigger == TriggerKind.SensorAbove ? "≥" : "≤";
                 if (rule.SensorId is null || !store.SensorsById.TryGetValue(rule.SensorId, out var sensor))
@@ -119,6 +119,8 @@ public sealed partial class AutomationViewModel : ObservableObject
                 RefreshSummaries();
             }
         };
+        Appearance.Changed += RefreshSummaries; // 12- or 24-hour clock
+        Themes.SkinManager.NewLookChanged += (_, _) => RefreshSummaries();
         LoadProfiles();
         RebuildRows();
     }

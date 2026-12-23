@@ -83,8 +83,8 @@ public sealed partial class RuleEditorViewModel : ObservableObject, IDisposable
         SelectedSensor = _rule.SensorId is { } id && store.SensorsById.TryGetValue(id, out var sensor) ? sensor : null;
         ThresholdText = IsNew ? "" : ToShown(_rule.Threshold).ToString("0.####", CultureInfo.CurrentCulture);
         ForSecondsText = _rule.ForSeconds.ToString(CultureInfo.CurrentCulture);
-        FromText = _rule.From ?? "22:00";
-        ToText = _rule.To ?? "07:00";
+        FromText = Appearance.TimeOfDay(_rule.From ?? "22:00");
+        ToText = Appearance.TimeOfDay(_rule.To ?? "07:00");
         SelectedProfile = Profiles.FirstOrDefault(p => p.Equals(_rule.Profile, StringComparison.OrdinalIgnoreCase)) ?? Profiles.FirstOrDefault();
         store.ValuesApplied += OnValues;
     }
@@ -194,7 +194,7 @@ public sealed partial class RuleEditorViewModel : ObservableObject, IDisposable
             case TriggerKind.TimeOfDay:
                 if (!TimeWindow.TryParse(FromText, out var from) || !TimeWindow.TryParse(ToText, out var to))
                 {
-                    Error = "Use 24-hour times like 22:30.";
+                    Error = Themes.LookWords.Pick("Use 24-hour times like 22:30.", "Use times like 22:30 or 10:30 PM.");
                     return;
                 }
 
@@ -204,8 +204,8 @@ public sealed partial class RuleEditorViewModel : ObservableObject, IDisposable
                     return;
                 }
 
-                rule.From = from.ToString("HH:mm", CultureInfo.InvariantCulture);
-                rule.To = to.ToString("HH:mm", CultureInfo.InvariantCulture);
+                rule.From = TimeWindow.Saved(from);
+                rule.To = TimeWindow.Saved(to);
                 break;
 
             default:

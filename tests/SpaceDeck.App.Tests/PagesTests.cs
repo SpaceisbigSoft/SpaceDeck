@@ -9,6 +9,8 @@ using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.App.Views.Pages;
 using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Automation;
+using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
@@ -272,6 +274,86 @@ public class PagesTests
         app.Alerts.RemoveMissingCommand.Execute(app.Alerts.MissingRules.Single());
         Assert.Empty(app.Alerts.MissingRules);
         Assert.Empty(app.Settings.AlertRules);
+    });
+
+    [Fact]
+    public void TheAlertsSearch_FiltersTheLimitsToo_AndKeepsANewOneInSight() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Settings.AlertRules.Add(new AlertRule { SensorId = "lhm:/gpu-nvidia/0/temperature/0", WarningAbove = 80 });
+        app.Fill();
+        string[] Shown() => [.. app.Alerts.ShownRows.Cast<AlertRuleRow>().Select(r => r.Sensor.Id)];
+        Assert.Equal(app.Alerts.Rows.Count, Shown().Length);
+        Assert.Contains("lhm:/lpc/voltage/0", Shown());
+
+        app.Alerts.SearchText = "cpu package";
+        Assert.Equal(["lhm:/cpu/0"], Shown());
+        Assert.Empty(app.Alerts.MissingRules);
+        Assert.Empty(app.Alerts.Candidates);
+        Assert.Null(app.Alerts.NoMatches); // the row is the answer
+
+        app.Alerts.SearchText = "system fan";
+        var fan = app.Store.SensorsById["lhm:/lpc/fan/1"];
+        Assert.Empty(Shown());
+        Assert.Contains(fan, app.Alerts.Candidates);
+        app.Alerts.AddCommand.Execute(fan);
+        Assert.Equal("system fan", app.Alerts.SearchText);
+        Assert.Equal([fan.Id], Shown());
+
+        app.Alerts.SearchText = "xyzzy";
+        Assert.Equal("No sensor matches “xyzzy”.", app.Alerts.NoMatches?.Text);
+        app.Alerts.ClearSearchCommand.Execute(null);
+        Assert.Null(app.Alerts.NoMatches);
+        Assert.Single(app.Alerts.MissingRules);
+        Assert.Equal(app.Alerts.Rows.Count, Shown().Length);
+    });
+
+    [Fact]
+    public void QuietHoursAndTimeRules_FollowTheClock_AndAreSavedAsBefore() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        try
+        {
+            Appearance.Set(1, "12");
+            Assert.Equal("11:00 PM", app.Alerts.QuietFrom);
+            app.Alerts.QuietFrom = "10:30 PM";
+            Assert.Equal(("22:30", "10:30 PM", null), (app.Settings.QuietFrom, app.Alerts.QuietFrom, app.Alerts.QuietError));
+            app.Alerts.QuietTo = "6:15";
+            Assert.Equal(("06:15", "6:15 AM"), (app.Settings.QuietTo, app.Alerts.QuietTo));
+            app.Alerts.QuietTo = "late";
+            Assert.Equal("06:15", app.Settings.QuietTo);
+            Assert.NotNull(app.Alerts.QuietError);
+
+            var rule = new AutomationRule { Name = "Night", Trigger = TriggerKind.TimeOfDay, From = "23:00", To = "07:00", Profile = "Quiet" };
+            Assert.Equal("Every day 11:00 PM–7:00 AM", AutomationRuleRow.Describe(rule, app.Store));
+            using (var editor = new RuleEditorViewModel(app.Store, ["Quiet"], [], rule))
+            {
+                Assert.Equal(("11:00 PM", "7:00 AM"), (editor.FromText, editor.ToText));
+                editor.SaveCommand.Execute(null); // nothing was changed
+                Assert.Equal(("23:00", "07:00"), (editor.Result?.From, editor.Result?.To));
+            }
+
+            Appearance.Set(1, "24");
+            Assert.Equal("22:30", app.Alerts.QuietFrom);
+            Appearance.Set(1, "12");
+            SkinManager.Apply("MonochromeDark", newLook: false);
+            Assert.Equal("22:30", app.Alerts.QuietFrom); // the classic page stays as it was
+            Assert.Equal("Every day 23:00–07:00", AutomationRuleRow.Describe(rule, app.Store));
+        }
+        finally
+        {
+            Appearance.Set(1, "system");
+        }
+    });
+
+    [Fact]
+    public void TheSensorCount_SaysHowManyAreCalculated() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        Assert.Equal($"Sensors shown: {app.Sensors.VisibleCount}", app.Sensors.CountText);
+        app.Store.SaveCalculated(new CalculatedSensor { Id = "sum", Name = "Both", Inputs = ["lhm:/cpu/0", "lhm:/cpu/1"] });
+        Assert.Equal($"Sensors shown: {app.Sensors.VisibleCount}, 1 calculated", app.Sensors.CountText);
     });
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
