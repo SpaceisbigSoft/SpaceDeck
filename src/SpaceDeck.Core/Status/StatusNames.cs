@@ -1,5 +1,6 @@
 using System.Globalization;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Readings;
 
 namespace SpaceDeck.Core.Status;
 
@@ -20,6 +21,12 @@ public static class StatusNames
 
         // A drive's only name for it is "Temperature": say which drive.
         "Temperature" or "Composite Temperature" when kind == SensorKind.Temperature => $"{hardwareName} temperature",
+        // The rows' own words for used memory: "VRAM used", "RAM used".
+        "GPU Memory Used" or "D3D Dedicated Memory Used" => "VRAM used",
+        "Memory" or "Memory Used" when hardware == HardwareKind.Memory && kind is SensorKind.Load or SensorKind.Data
+            && !hardwareName.Contains("Virtual", StringComparison.OrdinalIgnoreCase) => "RAM used",
+        "Used Space" when hardware == HardwareKind.Storage => $"{hardwareName} used space",
+        _ when ReadingRules.IsCpuCore(kind, hardware, originalName) => originalName.Replace("#", "", StringComparison.Ordinal), // "P-Core 5", as in the sidebar
         _ => originalName,
     };
 

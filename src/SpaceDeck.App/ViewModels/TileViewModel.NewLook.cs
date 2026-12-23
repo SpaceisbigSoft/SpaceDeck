@@ -77,6 +77,16 @@ public sealed partial class TileViewModel
     public IReadOnlyList<object> ListRows =>
         [.. Slots().Select(s => s.Missing ?? (object?)Readings.FirstOrDefault(r => r.Sensor == s.Sensor)).OfType<object>()];
 
+    /// <summary>Every reading this tile may mark, with what decides its mark: the tile's settings (a core map has none) and a memory's total.</summary>
+    internal IEnumerable<(SensorItem Sensor, TileSpec? Tile, double? Total)> ShownReadings() => Type switch
+    {
+        WidgetType.Section => Section!.Plan.Rows.SelectMany(row => row.Values.OfType<SensorItem>()
+            .Select(s => (s, (TileSpec?)Spec, row.Total is { } parts && parts.All(p => p.Value is not null) ? parts.Sum(p => (double)p.Value!.Value) : (double?)null))),
+        WidgetType.CoreMap => CoreGroups.SelectMany(g => g.Cells).Select(c => (c.Sensor, (TileSpec?)null, (double?)null)),
+        WidgetType.Text => [], // words without marks
+        _ => Readings.Select(r => (r.Sensor, (TileSpec?)Spec, (double?)null)),
+    };
+
     /// <summary>A row's height: 28, or a little less where the tile was sized for the classic look's rows.</summary>
     public double ListRowHeight
     {
@@ -107,7 +117,34 @@ public sealed partial class TileViewModel
     public bool HasLegend => Readings.Count > 1 || !HasTitle;
 
     /// <summary>The scale of a chart with several readings: the one that reaches highest.</summary>
-    public ReadingBar? ChartScale => _chartScale ??= Readings.Select(r => r.Bar).MaxBy(b => double.IsFinite(b.Maximum) ? b.Maximum : double.MaxValue);
+    public ReadingBar? ChartScale
+    {
+        get
+        {
+            if (!_followsScales)
+            {
+                _followsScales = true;
+                foreach (var reading in Readings)
+                {
+                    reading.Bar.PropertyChanged += OnScaleChanged; // it goes with the tile
+                }
+            }
+
+            return _chartScale ??= Readings.Select(r => r.Bar).MaxBy(b => double.IsFinite(b.Maximum) ? b.Maximum : double.MaxValue);
+        }
+    }
+
+    private bool _followsScales;
+
+    /// <summary>A clock's or transfer rate's 100 % was learned: another reading may reach highest now.</summary>
+    private void OnScaleChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ReadingBar.Maximum))
+        {
+            _chartScale = null;
+            OnPropertyChanged(nameof(ChartScale));
+        }
+    }
 
     private ReadingBar? _chartScale;
 

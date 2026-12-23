@@ -19,7 +19,7 @@
             <DataTemplate>
               <Border Style="{DynamicResource Ui.SettingRow}">
                 <DockPanel>
-                  <c:StateMark DockPanel.Dock="Left" State="{Binding Row.Level}" VerticalAlignment="Center" Margin="0,0,18,0" />
+                  <c:StateMark DockPanel.Dock="Left" State="{Binding Row.Mark}" VerticalAlignment="Center" Margin="0,0,18,0" />
                   <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="{Binding Row.Action.Text}" VerticalAlignment="Center" Margin="12,0,0,0"
                           Command="{Binding DataContext.RunActionCommand, ElementName=Root}" CommandParameter="{Binding Row.Action}"
                           AutomationProperties.HelpText="{Binding Row.Text}"
@@ -28,7 +28,8 @@
                              VerticalAlignment="Center" Margin="12,0,0,0" Visibility="{Binding Row.State, Converter={StaticResource VisibleWhen}}" />
                   <StackPanel VerticalAlignment="Center">
                     <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Row.Text}" />
-                    <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Row.Detail}" Margin="0,2,0,0" />
+                    <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Row.Detail}" Margin="0,2,0,0"
+                               Visibility="{Binding Row.Detail, Converter={StaticResource VisibleWhen}}" />
                     <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Hardware}" Margin="0,2,0,0"
                                Visibility="{Binding Hardware, Converter={StaticResource VisibleWhen}}" />
                   </StackPanel>

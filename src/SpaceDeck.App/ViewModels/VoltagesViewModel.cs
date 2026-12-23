@@ -29,6 +29,13 @@ public sealed partial class VoltagesViewModel : ObservableObject
         view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SensorItem.GroupName)));
         view.Filter = o => o is SensorItem { Kind: SensorKind.Voltage, IsHidden: false };
         View = view;
+        Themes.SkinManager.NewLookChanged += (_, _) =>
+        {
+            if (!Themes.SkinManager.NewLook)
+            {
+                view.SortDescriptions.Clear(); // sorted by the new table's headings; the classic page may have none to undo it
+            }
+        };
 
         store.CatalogApplied += view.Refresh;
         store.CustomizationApplied += _ =>

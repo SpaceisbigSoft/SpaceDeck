@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
+using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -34,6 +35,14 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
 
     private DashboardScreen? _screenUse;
     private bool _disposed;
+
+    /// <summary>A held arrow key repeats 30 times a second: the layout is saved once, this long after the last press.</summary>
+    private static readonly TimeSpan NudgeSaveDelay = TimeSpan.FromMilliseconds(300);
+
+    private DispatcherTimer? _nudgeTimer;
+
+    /// <summary>The step of arrow keys that isn't saved yet; null = everything is.</summary>
+    private (string Step, string RepeatKey)? _nudged;
 
     public DashboardDocumentViewModel(DashboardDocument document, DashboardServices services)
     {
@@ -392,14 +401,68 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     /// </summary>
     public void CommitLayout(TileViewModel tile, CellRect target)
     {
+        SaveNudges();
+        if (Place(tile, target) is { } done)
+        {
+            Save(done.Step, done.RepeatKey);
+        }
+    }
+
+    /// <summary>The same for an arrow key: the tile moves at once and is saved shortly after the last press (<see cref="SaveNudges"/>).</summary>
+    public void Nudge(TileViewModel tile, CellRect target)
+    {
+        ArgumentNullException.ThrowIfNull(tile);
+        if (_nudged is { } earlier && earlier.RepeatKey != RepeatKeyOf(tile, target))
+        {
+            SaveNudges(); // another tile, or a new size after a move: a step of its own
+        }
+
+        if (Place(tile, target) is not { } done)
+        {
+            return;
+        }
+
+        _nudged = done;
+        if (_nudgeTimer is null)
+        {
+            _nudgeTimer = new DispatcherTimer { Interval = NudgeSaveDelay };
+            _nudgeTimer.Tick += (_, _) => SaveNudges();
+        }
+
+        _nudgeTimer.Stop(); // starts over
+        _nudgeTimer.Start();
+    }
+
+    /// <summary>Tiles were moved with the arrow keys and that isn't saved yet.</summary>
+    public bool HasUnsavedNudges => _nudged is not null;
+
+    /// <summary>Saves what the arrow keys moved, if anything: also before every other change, when editing ends and when the app closes.</summary>
+    public void SaveNudges()
+    {
+        _nudgeTimer?.Stop();
+        if (_nudged is { } done)
+        {
+            _nudged = null;
+            Save(done.Step, done.RepeatKey);
+        }
+    }
+
+    /// <summary>The saved size: the tile itself already shows the new one while it is being resized.</summary>
+    private static string StepOf(TileViewModel tile, CellRect target) =>
+        target.ColSpan != tile.Spec.ColSpan || target.RowSpan != tile.Spec.RowSpan ? "resize" : "move";
+
+    private static string RepeatKeyOf(TileViewModel tile, CellRect target) => $"{StepOf(tile, target)} {tile.Id}";
+
+    /// <summary>Moves the tile and what it pushes away; the step's name and repeat key, or null when the tile is gone.</summary>
+    private (string Step, string RepeatKey)? Place(TileViewModel tile, CellRect target)
+    {
         ArgumentNullException.ThrowIfNull(tile);
         if (!Document.Tiles.Contains(tile.Spec))
         {
-            return; // undone while it was being dragged
+            return null; // undone while it was being dragged
         }
 
-        // The saved size: the tile itself already shows the new one while it is being resized.
-        var step = target.ColSpan != tile.Spec.ColSpan || target.RowSpan != tile.Spec.RowSpan ? "resize" : "move";
+        var (step, repeatKey) = (StepOf(tile, target), RepeatKeyOf(tile, target));
         foreach (var t in Tiles)
         {
             t.SyncSpec();
@@ -415,12 +478,13 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             t.LoadPosition();
         }
 
-        Save($"{step} {NameOf(tile)}", $"{step} {tile.Id}");
+        return ($"{step} {NameOf(tile)}", repeatKey);
     }
 
     [RelayCommand]
     public void AddTile()
     {
+        SaveNudges();
         var spec = _services.Dialogs.EditTile(null);
         if (spec is null)
         {
@@ -448,6 +512,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         }
 
         tile.SyncSpec();
+        SaveNudges();
         var edited = _services.Dialogs.EditTile(tile.Spec);
         if (edited is null)
         {
@@ -578,6 +643,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return;
         }
 
+        SaveNudges();
         tile.SyncSpec();
         var copy = tile.Spec.Clone();
         (copy.Col, copy.Row) = GridLayout.FindFreeSpot(Document.Tiles, copy.ColSpan, copy.RowSpan, ScreenGrid?.Columns ?? GridLayout.Columns);
@@ -595,6 +661,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return;
         }
 
+        SaveNudges();
         var step = $"remove {NameOf(tile)}";
         Document.Tiles.Remove(tile.Spec);
         Tiles.Remove(tile);
@@ -678,6 +745,14 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     /// <param name="repeatKey">See <see cref="LayoutHistory.Record"/>.</param>
     public void Save(string? step = null, string? repeatKey = null)
     {
+        if (_nudged is { } nudged)
+        {
+            // This save takes the arrow keys' moves along.
+            _nudgeTimer?.Stop();
+            _nudged = null;
+            (step, repeatKey) = step is null ? (nudged.Step, nudged.RepeatKey) : (step, repeatKey);
+        }
+
         foreach (var tile in Tiles)
         {
             tile.SyncSpec();
@@ -700,6 +775,8 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     public void Dispose()
     {
         _disposed = true;
+        _nudgeTimer?.Stop();
+        _nudged = null; // deleted: saving would bring the file back
         foreach (var tile in Tiles)
         {
             tile.Dispose();

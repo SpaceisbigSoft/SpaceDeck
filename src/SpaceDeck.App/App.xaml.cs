@@ -241,6 +241,7 @@ public partial class App : Application
         SessionEnding += (_, _) =>
         {
             AppLifetime.IsExiting = true;
+            _services.GetRequiredService<DashboardViewModel>().SaveNudges();
             _services.GetRequiredService<DialogService>().SaveDashboardWindowsForExit();
             window.RememberPlacement();
             settings.Save();
@@ -419,6 +420,7 @@ public partial class App : Application
     {
         if (_started)
         {
+            _services?.GetService<DashboardViewModel>()?.SaveNudges();
             _services?.GetService<AppSettings>()?.Save();
             _services?.Dispose();
         }

@@ -117,8 +117,18 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
     }
 
+    /// <summary>Saves what the arrow keys moved a moment ago: before anything that looks at the steps, and when the app closes.</summary>
+    public void SaveNudges()
+    {
+        foreach (var dashboard in Dashboards)
+        {
+            dashboard.SaveNudges();
+        }
+    }
+
     partial void OnIsEditingChanged(bool value)
     {
+        SaveNudges();
         if (Selected is not null)
         {
             Selected.IsEditing = value;
@@ -144,15 +154,16 @@ public sealed partial class DashboardViewModel : ObservableObject
     /// <summary>For the redo button: "Redo: remove GPU power", or "Redo".</summary>
     public string RedoText => _history.RedoName is { } name ? $"Redo: {name}" : "Redo";
 
-    private bool CanUndo => _history.UndoName is not null;
+    private bool CanUndo => _history.UndoName is not null || Dashboards.Any(d => d.HasUnsavedNudges);
 
     private bool CanRedo => _history.RedoName is not null;
 
-    private bool CanDiscard => _history.HasEditChanges;
+    private bool CanDiscard => _history.HasEditChanges || Dashboards.Any(d => d.HasUnsavedNudges);
 
     [RelayCommand(CanExecute = nameof(CanUndo))]
     private void Undo()
     {
+        SaveNudges();
         _history.Undo(ApplyChanges);
         ShowLayoutSaved = false; // offered once
         OnHistoryChanged();
@@ -161,6 +172,7 @@ public sealed partial class DashboardViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRedo))]
     private void Redo()
     {
+        SaveNudges();
         _history.Redo(ApplyChanges);
         ShowLayoutSaved = false;
         OnHistoryChanged();
@@ -170,6 +182,7 @@ public sealed partial class DashboardViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanDiscard))]
     private void DiscardChanges()
     {
+        SaveNudges();
         if (ApplyChanges(_history.ChangesToEditStart()))
         {
             _history.Record("discard changes", Capture());

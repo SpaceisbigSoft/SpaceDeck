@@ -31,34 +31,57 @@ public static class StatusPicker
     public static StatusReport Pick(StatusInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        var alerts = input.Alerts
+        var all = input.Alerts
             .Where(a => a.Level != AlertLevel.Normal)
-            .OrderByDescending(a => a.Level).ThenBy(a => a.Since).ThenBy(a => a.Name, StringComparer.Ordinal)
+            .OrderByDescending(a => a.Level).ThenBy(a => a.IsOnlyShown).ThenBy(a => a.Since).ThenBy(a => a.Name, StringComparer.Ordinal)
             .ToList();
-        var rows = alerts.Select(a => Row(a, input)).ToList();
+
+        // Counted is what has a mark on screen; one that is back within its limit has none.
+        var alerts = all.Where(a => !a.IsHeld).ToList();
+        var back = all.Where(a => a.IsHeld).ToList();
         var badge = Badge(alerts);
 
         // Without readings everything else on screen is old: one sentence, nothing counted.
         if (NoReadings(input) is { } none)
         {
-            return new(none.Line, none.Header, badge, rows);
+            var isListed = none.Line.Severity != StatusSeverity.Critical || all.Exists(a => a.IsMonitoring);
+            return new(none.Line, none.Header, badge, Rows(input, alerts, back, isListed ? [] : [new(none.Line.Severity, none.Line.Text, none.Line.Action, "readings")]));
         }
 
         if (input.Replay is { } replay)
         {
             return new(
                 new(StatusSeverity.Info, $"Replay of {replay}: recorded readings, not this PC."),
-                new(StatusSeverity.Info, "Replay, not this PC"), badge, rows);
+                new(StatusSeverity.Info, "Replay, not this PC"), badge, Rows(input, alerts, back, []));
         }
 
         alerts.RemoveAll(a => a.IsMonitoring); // the readings are back; it clears within seconds
         var lost = Lost(input, alerts);
-        return new(Line(input, alerts, lost), Header(input, alerts, lost), badge, rows);
+        var problems = Problems(input, lost);
+        var listed = input.IsSettling || NotFound(input) is not { } missing ? problems : [.. problems, missing];
+        return new(Line(input, alerts, back, lost, problems), Header(input, alerts, back, lost), badge, Rows(input, alerts, back, listed));
     }
 
-    private static StatusLine Line(StatusInput input, List<StatusAlert> alerts, List<LostGroup> lost)
+    /// <summary>Everything that is wrong, each with its button: the line and the header count nothing that isn't here.</summary>
+    private static List<StatusAlertRow> Rows(StatusInput input, List<StatusAlert> alerts, List<StatusAlert> back, List<Problem> problems)
     {
-        var problems = Problems(input, lost);
+        List<StatusAlertRow> Of(StatusSeverity severity) => [.. problems.Where(p => p.Severity == severity).Select(p => new StatusAlertRow(
+            "problem:" + p.Key,
+            severity switch { StatusSeverity.Critical => AlertLevel.Critical, StatusSeverity.Warning => AlertLevel.Warning, _ => AlertLevel.Normal },
+            p.Text, "", p.Action, null))];
+        return
+        [
+            .. alerts.Where(a => a.Level == AlertLevel.Critical).Select(a => Row(a, input)), // in the order of the line
+            .. Of(StatusSeverity.Critical),
+            .. Of(StatusSeverity.Warning),
+            .. alerts.Where(a => a.Level != AlertLevel.Critical).Select(a => Row(a, input)),
+            .. back.Select(a => Row(a, input)),
+            .. Of(StatusSeverity.Info),
+        ];
+    }
+
+    private static StatusLine Line(StatusInput input, List<StatusAlert> alerts, List<StatusAlert> back, List<LostGroup> lost, List<Problem> problems)
+    {
         var bad = problems.Where(p => p.Severity >= StatusSeverity.Warning).ToList();
 
         // Critical alerts first; a lost reading or another problem lasts and goes before warnings.
@@ -70,7 +93,7 @@ public static class StatusPicker
             return new(
                 firstAlert.Level == AlertLevel.Critical ? StatusSeverity.Critical : StatusSeverity.Warning,
                 Sentence(firstAlert, input) + (firstAlert.IsLost ? "" : $" Since {When(firstAlert.Since, input)}.") + more,
-                others == 0 ? ShowGraph(firstAlert.SensorId) : new(StatusActionKind.ShowAll, "Show all"));
+                others == 0 ? LooksAt(firstAlert, input) : new(StatusActionKind.ShowAll, "Show all"));
         }
 
         if (bad.Count > 0)
@@ -79,6 +102,11 @@ public static class StatusPicker
                 : bad.Count == 1 ? $" Also {Count(alerts.Count, "alert")}."
                 : $" {Count(alerts.Count + bad.Count - 1, "more problem")}.";
             return new(bad[0].Severity, bad[0].Text + more, bad[0].Action);
+        }
+
+        if (back.Count > 0)
+        {
+            return new(StatusSeverity.Info, $"{Sentence(back[0], input)} {WhyListed(back[0])}", ShowGraph(back[0].SensorId));
         }
 
         // From here nothing is wrong. What isn't found is always named, also behind something the user started himself.
@@ -128,12 +156,12 @@ public static class StatusPicker
         var problems = new List<Problem>();
         if (input.Storage is { } storage)
         {
-            problems.Add(new(StatusSeverity.Warning, storage, new(StatusActionKind.Dismiss, "OK")));
+            problems.Add(new(StatusSeverity.Warning, storage, new(StatusActionKind.Dismiss, "OK"), "storage"));
         }
 
         if (!input.IsSettling)
         {
-            problems.AddRange(lost.Select(g => new Problem(g.Severity, Sentence(g, input), ActionFor(g))));
+            problems.AddRange(lost.Select(g => new Problem(g.Severity, Sentence(g, input), ActionFor(g), g.First.HardwareId)));
         }
 
         problems.AddRange(SourceProblems(input, lost));
@@ -148,7 +176,7 @@ public static class StatusPicker
 
     /// <summary>"Not found: RTX 3060 Ti." Information, no warning: the user may have taken the device out himself.</summary>
     private static Problem? NotFound(StatusInput input) => input.Missing.Count == 0 ? null
-        : new(StatusSeverity.Info, $"Not found: {List(MissingNames(input))}.", new(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: input.Missing[0].DashboardId));
+        : new(StatusSeverity.Info, $"Not found: {List(MissingNames(input))}.", new(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: input.Missing[0].DashboardId), "missing");
 
     private static List<string> MissingNames(StatusInput input) => [.. input.Missing.Select(m => m.Name).Distinct(StringComparer.Ordinal)];
 
@@ -164,7 +192,7 @@ public static class StatusPicker
         _ => string.Create(CultureInfo.InvariantCulture, $"{names[0]}, {names[1]} and {names.Count - 2} more"),
     };
 
-    private static StatusLine Header(StatusInput input, List<StatusAlert> alerts, List<LostGroup> lost)
+    private static StatusLine Header(StatusInput input, List<StatusAlert> alerts, List<StatusAlert> back, List<LostGroup> lost)
     {
         var critical = alerts.Count(a => a.Level == AlertLevel.Critical);
         var warnings = alerts.Count - critical;
@@ -224,7 +252,9 @@ public static class StatusPicker
             return new(costly, "Some readings missing");
         }
 
-        return input.Sensors.Count == 0 ? new(StatusSeverity.Waiting, "Waiting for readings")
+        // Not "All within limits" beside a line that says what was past one a moment ago.
+        return back.Count > 0 ? new(StatusSeverity.Info, "Back within limits")
+            : input.Sensors.Count == 0 ? new(StatusSeverity.Waiting, "Waiting for readings")
             : new(StatusSeverity.Calm, input.Sensors.Any(s => s.HasLimit) ? "All within limits" : "All sensors reading");
     }
 
@@ -299,23 +329,33 @@ public static class StatusPicker
 
         // Those sentences already say since when there is no reading.
         var since = alert.IsMonitoring || alert.IsLost ? "" : $"Since {When(alert.Since, input)}. ";
-        var graph = alert.IsMonitoring ? null : ShowGraph(alert.SensorId);
-        if (alert.IsHeld)
-        {
-            return new(alert.SensorId, alert.Level, text, since + "It keeps coming back.", graph, null);
-        }
-
+        var level = alert.IsHeld ? AlertLevel.Normal : alert.Level; // no mark here either
         if (alert.IsSilenced)
         {
-            return new(alert.SensorId, alert.Level, text, since.TrimEnd(), null, "Silenced until it clears");
+            return new(alert.SensorId, level, text, (since + (alert.IsHeld ? WhyListed(alert) : "")).TrimEnd(), null, "Silenced until it clears");
         }
 
         // Only critical alerts are repeated, so only those can be silenced.
-        return alert.Level == AlertLevel.Critical
-            ? new(alert.SensorId, alert.Level, text, since + "Silencing stops reminders. The mark stays.",
-                new(StatusActionKind.Silence, "Silence until it clears", alert.SensorId), null)
-            : new(alert.SensorId, alert.Level, text, since + "Warnings send no reminders.", graph, null);
+        var action = alert.CanSilence ? new(StatusActionKind.Silence, "Silence until it clears", alert.SensorId)
+            : alert.IsMonitoring ? null
+            : LooksAt(alert, input);
+        var detail = alert.IsHeld ? WhyListed(alert)
+            : alert.IsOnlyShown ? "Sends no notifications."
+            : alert.CanSilence ? "Silencing stops reminders. The mark stays."
+            : alert.Level == AlertLevel.Warning ? "Warnings send no reminders."
+            : ""; // critical for a moment only: no alert yet
+        return new(alert.SensorId, level, text, (since + detail).TrimEnd(), action, null);
     }
+
+    /// <summary>Why a reading within its limit is still in the list.</summary>
+    private static string WhyListed(StatusAlert alert) =>
+        alert.Raised is > AlertLevel.Normal ? "Its alert ends once it is clearly back." : "It keeps coming back.";
+
+    /// <summary>The chart; for a cooler's reading that stopped the panel that can bring it back.</summary>
+    private static StatusAction LooksAt(StatusAlert alert, StatusInput input) =>
+        alert.IsLost && input.Sensors.FirstOrDefault(s => s.Id == alert.SensorId) is { HardwareKind: HardwareKind.Cooler } sensor
+            && SeverityOf(sensor, input) == StatusSeverity.Warning
+            ? new(StatusActionKind.Fix, "Fix…") : ShowGraph(alert.SensorId);
 
     private static string Sentence(StatusAlert alert, StatusInput input)
     {
@@ -324,7 +364,9 @@ public static class StatusPicker
             return input.StaleSince is { } stale ? $"No readings since {When(stale, input)}." : "No readings.";
         }
 
-        var value = alert.Value is { } v && double.IsFinite(v) ? Value(alert.Kind, v, input) : null;
+        var value = alert.Value is not { } v || !double.IsFinite(v) ? null
+            : alert.Total is { } total ? ReadingText.Memory(alert.Kind, v, total, input.Culture)
+            : Value(alert.Kind, v, input);
         var limit = Limit(alert, input);
         if (alert.IsLost)
         {
@@ -332,7 +374,7 @@ public static class StatusPicker
             return $"No {alert.Name} reading{since}." + (value is null ? "" : $" It was {value}{limit}.");
         }
 
-        return value is null ? $"{alert.Name}: no reading." : $"{alert.Name} is {value}{limit}.";
+        return value is null ? $"{alert.Name}: no reading." : $"{alert.Name} is {(alert.IsHeld ? "back at " : "")}{value}{limit}.";
     }
 
     /// <summary>", warns at 95", ", critical below 200": the limit it is past; empty when the rule has none for this level.</summary>
@@ -349,9 +391,12 @@ public static class StatusPicker
             below = isHigh ? null : b;
         }
 
-        return above is { } high ? $", {(critical ? "critical from" : "warns at")} {LimitValue(alert.Kind, high, input)}"
-            : below is { } low ? $", {(critical ? "critical below" : "warns below")} {LimitValue(alert.Kind, low, input)}"
+        return above is { } high ? $", {(critical ? "critical from" : "warns at")} {Number(high)}"
+            : below is { } low ? $", {(critical ? "critical below" : "warns below")} {Number(low)}"
             : "";
+
+        // Used memory in GB: its limits are set in percent.
+        string Number(double limit) => alert.Total is { } total ? (limit / total * 100).ToString("0", input.Culture) + " %" : LimitValue(alert.Kind, limit, input);
     }
 
     private static string Value(SensorKind kind, double value, StatusInput input) => kind switch
@@ -469,9 +514,9 @@ public static class StatusPicker
             {
                 // The collector's words for a driver that is there but doesn't run: "… is installed but Stopped."
                 yield return source.Message?.Contains("is installed", StringComparison.OrdinalIgnoreCase) == true
-                    ? new(StatusSeverity.Critical, "The PawnIO driver isn’t running, so motherboard and CPU readings are missing.", ShowChecks, costsReadings)
+                    ? new(StatusSeverity.Critical, "The PawnIO driver isn’t running, so motherboard and CPU readings are missing.", ShowChecks, source.Source, costsReadings)
                     : new(StatusSeverity.Critical, "The PawnIO driver isn’t installed, so motherboard and CPU readings are missing.",
-                        new(StatusActionKind.GetPawnIo, "Get PawnIO"), costsReadings);
+                        new(StatusActionKind.GetPawnIo, "Get PawnIO"), source.Source, costsReadings);
                 continue;
             }
 
@@ -479,7 +524,7 @@ public static class StatusPicker
                 source.Status == SourceStatus.Error ? StatusSeverity.Critical : StatusSeverity.Info,
                 source.Message ?? $"Sensor source “{source.Source}” has a problem.",
                 source is { Source: PluginSource, Status: SourceStatus.Error } ? new(StatusActionKind.Fix, "Fix…") : ShowChecks,
-                costsReadings);
+                source.Source, costsReadings);
         }
     }
 
@@ -491,7 +536,8 @@ public static class StatusPicker
 
     private static string Count(int count, string what) => string.Create(CultureInfo.InvariantCulture, $"{count} {what}{(count == 1 ? "" : "s")}");
 
-    private sealed record Problem(StatusSeverity Severity, string Text, StatusAction? Action, bool CostsReadings = false);
+    /// <param name="Key">Stays the same while the text changes: for its row.</param>
+    private sealed record Problem(StatusSeverity Severity, string Text, StatusAction? Action, string Key, bool CostsReadings = false);
 
     /// <summary>The lost sensors of one device. IsWhole: it delivers nothing any more.</summary>
     private sealed record LostGroup(List<StatusSensor> Lost, bool IsWhole, StatusSeverity Severity)

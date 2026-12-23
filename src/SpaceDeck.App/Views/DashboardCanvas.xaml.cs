@@ -775,7 +775,7 @@ public partial class DashboardCanvas : UserControl
             return;
         }
 
-        dashboard.CommitLayout(tile, target);
+        dashboard.Nudge(tile, target);
         if (TilesHost.ItemContainerGenerator.ContainerFromItem(tile) is FrameworkElement container)
         {
             UpdateLayout();
