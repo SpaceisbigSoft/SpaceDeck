@@ -67,6 +67,13 @@ public sealed partial class SettingsViewModel : ObservableObject
                 OnPropertyChanged(nameof(CollectorModeText));
             }
         };
+        SkinManager.SkinChanged += () =>
+        {
+            foreach (var accent in Accents)
+            {
+                accent.Refresh(); // each look and skin shows an accent in its own shade
+            }
+        };
         UpdateFanControlLocation();
     }
 
@@ -557,9 +564,16 @@ public sealed partial class SettingsViewModel : ObservableObject
 }
 
 /// <summary>An accent color choice (null hex = the skin's own).</summary>
-public sealed record AccentChoice(string Name, string? Hex)
+public sealed class AccentChoice(string name, string? hex) : ObservableObject
 {
+    public string Name => name;
+
+    public string? Hex => hex;
+
+    /// <summary>As the skin and look in use show it.</summary>
     public System.Windows.Media.Brush Brush => Appearance.TryParseColor(Hex, out var c)
         ? new System.Windows.Media.SolidColorBrush(SpaceDeck.App.Themes.SkinManager.AccentFor(c))
         : SpaceDeck.App.Themes.SkinManager.SkinAccent;
+
+    internal void Refresh() => OnPropertyChanged(nameof(Brush));
 }

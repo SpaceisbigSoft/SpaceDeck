@@ -29,7 +29,8 @@ public sealed partial class StatusAlertItem : ObservableObject
 
 /// <summary>
 /// Feeds <see cref="StatusPicker"/> from the app's live state, for the status line, the sidebar's header, the menu's badge
-/// and the Alerts page. It only shows: it never notifies and never changes an alert.
+/// and the Alerts page. It only shows: it never notifies and never changes an alert. The classic look shows nothing of it, so
+/// there it rests.
 /// </summary>
 public sealed partial class StatusLineService : ObservableObject
 {
@@ -41,7 +42,7 @@ public sealed partial class StatusLineService : ObservableObject
     private readonly AutomationService _automation;
     private readonly RecordingService _recorder;
     private readonly DashboardViewModel _dashboards;
-    private readonly AlertSpells _spells = new();
+    private AlertSpells _spells = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly long _startedMs = Environment.TickCount64;
     private long? _serviceAskedMs;
@@ -75,7 +76,6 @@ public sealed partial class StatusLineService : ObservableObject
         // With the readings, so the line and the tiles agree; the timer is for what changes without them.
         store.ValuesApplied += _ => Refresh();
         _timer.Tick += (_, _) => Refresh();
-        _timer.Start();
 
         store.PropertyChanged += (_, e) =>
         {
@@ -109,7 +109,8 @@ public sealed partial class StatusLineService : ObservableObject
             OnPropertyChanged(nameof(Header));
             OnPropertyChanged(nameof(Badge));
         };
-        Refresh();
+        Themes.SkinManager.NewLookChanged += (_, _) => FollowLook();
+        FollowLook();
     }
 
     /// <summary>The Alerts page's "Active now", worst first.</summary>
@@ -121,6 +122,20 @@ public sealed partial class StatusLineService : ObservableObject
         _startProblem = CollectorServiceStatus.TryStart(out var error) ? null : error;
         _serviceAskedMs = null;
         Refresh();
+    }
+
+    private void FollowLook()
+    {
+        if (Themes.SkinManager.NewLook)
+        {
+            _spells = new AlertSpells(); // nothing was followed meanwhile
+            _timer.Start();
+            Refresh();
+        }
+        else
+        {
+            _timer.Stop();
+        }
     }
 
     /// <summary>Several alerts can change in one pass, and the list is half changed in between.</summary>
@@ -141,6 +156,11 @@ public sealed partial class StatusLineService : ObservableObject
 
     private void Refresh()
     {
+        if (!Themes.SkinManager.NewLook)
+        {
+            return;
+        }
+
         var report = StatusPicker.Pick(Input(DateTime.Now));
         Line = report.Line;
         Header = report.Header;
