@@ -62,6 +62,7 @@ public class PagesTests
     public void TheStatusLine_RestsInTheClassicLook_AndCatchesUp() => WpfApp.Run(() =>
     {
         using var app = new TestApp();
+        app.Store.ConnectionState = ConnectionState.Connected; // or a PC without the service, like the build's, has a row for that
         app.Fill();
         WpfApp.Settle();
         Assert.Empty(app.Status.Alerts);
@@ -76,6 +77,7 @@ public class PagesTests
     public void AHotCoreAndFullMemory_AreCountedWithoutAnAlert() => WpfApp.Run(true, () =>
     {
         using var app = new TestApp();
+        app.Store.ConnectionState = ConnectionState.Connected; // no row about the service
         ReadingStates.Attach(app.Store); // the cores' limits and the memory's total
         app.Store.ApplyCatalog(new SensorCatalog(1,
             [

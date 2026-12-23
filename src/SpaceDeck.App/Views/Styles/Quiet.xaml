@@ -598,7 +598,10 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
           <StackPanel Style="{StaticResource Quiet.Scrolled}">
             <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource Quiet.Part.Empty}" />
-            <ContentPresenter Content="{Binding Part.Hero}" ContentTemplate="{StaticResource Quiet.Hero}" Visibility="{Binding Part.HasHero, Converter={StaticResource Quiet.VisibleWhen}}" />
+            <!-- The presenter's own data is the reading, so what shows it is asked around it. -->
+            <Border Visibility="{Binding Part.HasHero, Converter={StaticResource Quiet.VisibleWhen}}">
+              <ContentPresenter Content="{Binding Part.Hero}" ContentTemplate="{StaticResource Quiet.Hero}" />
+            </Border>
             <ItemsControl ItemsSource="{Binding Part.Others}" ItemTemplate="{StaticResource Quiet.Stat}" Focusable="False" Margin="0,0,0,6" />
             <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource Quiet.Cores}" />
             <ItemsControl ItemsSource="{Binding Part.Rails}" ItemTemplate="{StaticResource Quiet.Rail}" ItemsPanel="{StaticResource Quiet.Rails.Panel}" Focusable="False" />
