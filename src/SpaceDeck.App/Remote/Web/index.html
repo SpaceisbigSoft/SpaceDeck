@@ -69,6 +69,38 @@
   .center p { color: var(--muted); }
   .center input { width: 100%; font-size: 28px; letter-spacing: .3em; text-align: center; margin: 12px 0; }
   .err { color: var(--critical); min-height: 1.4em; }
+
+  /* The new look: numbers stay white, the bar and a symbol carry the state (as on the PC). */
+  #status { display: flex; align-items: center; gap: 10px; padding: 10px 18px; font-size: 14px; border-bottom: 1px solid var(--rule); }
+  #status[hidden] { display: none; }
+  #status svg, .sym { width: 16px; height: 16px; flex: none; }
+  .head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .head .title { flex: 1; min-width: 0; margin: 0; font-size: 14px; }
+  .head .word { font-size: 13px; white-space: nowrap; }
+  .head .sym { width: 14px; height: 14px; }
+  .main { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  .main .peaks { font-size: 12px; color: var(--muted); line-height: 1.3; white-space: nowrap; }
+  .main .hero { text-align: right; min-width: 0; text-overflow: ellipsis; }
+  .scale { position: relative; height: 16px; flex: none; }
+  .scale > * { position: absolute; }
+  .scale .line { left: 0; right: 0; top: 7px; height: 2px; background: var(--track); border-right: 2px solid var(--track); }
+  .scale .end { right: 0; top: 4px; width: 2px; height: 8px; background: var(--track); }
+  .scale .fill { left: 0; top: 5px; height: 6px; background: var(--text); }
+  .scale.s1 .fill { background: var(--full-load); } .scale.s2 .fill { background: var(--warning); }
+  .scale.s3 .fill { background: var(--critical); top: 3px; height: 10px; }
+  .scale .mark { top: 1px; width: 2px; height: 14px; margin-left: -1px; background: var(--text); outline: 2px solid var(--bg); }
+  .scale .at { top: 2px; width: 4px; height: 12px; margin-left: -2px; background: var(--text); }
+  .scale.s2 .at { background: var(--warning); } .scale.s3 .at { background: var(--critical); }
+  .ends { display: flex; gap: 12px; font-size: 12px; color: var(--muted); }
+  .ends .limit { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ends .limit:empty + span { margin-left: auto; } .ends.mid { justify-content: space-between; } .ends.mid .limit { margin: 0; }
+  .says { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row.new { grid-template-columns: minmax(0, 1fr) 14px 64px 104px; gap: 8px; }
+  .row.new.wide { grid-template-columns: minmax(0, 2fr) 14px minmax(40px, 3fr) minmax(72px, auto); }
+  .row.new .sym { width: 14px; height: 14px; } .row.new .val { font-family: var(--font-body); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .val.off, .section-val.off { color: var(--muted); font-weight: 400; }
+  .lined { border-bottom: 2px solid transparent; } .lined.s1 { border-color: var(--full-load); } .lined.s2 { border-color: var(--warning); } .lined.s3 { border-color: var(--critical); }
+  .section-val .sym { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; }
   @media (max-width: 640px) {
     header { padding: 8px 10px 0; } main { padding: 10px; }
     .brand { flex: 1; }
@@ -88,6 +120,7 @@
   </div>
 </header>
 <div id="note" role="status" hidden></div>
+<div id="status" role="status" hidden></div>
 <main id="main"></main>
 
 <script>
@@ -99,7 +132,7 @@ const svg = (tag, attrs) => { const e = document.createElementNS(SVGNS, tag); fo
 
 let token = localStorage.getItem("sd.token") || "";
 let latest = 0, clockOffset = 0; // PC time of the newest frame; PC clock − this device's clock
-let state = null, values = {}, history = {}, updaters = [], stream = null, current = localStorage.getItem("sd.dashboard");
+let state = null, values = {}, bars = {}, history = {}, updaters = [], stream = null, current = localStorage.getItem("sd.dashboard");
 const MAX_POINTS = 3600;
 let startRun = 0;                    // only the newest start() may go on
 let live = false, lastFrameAt = 0;   // readings are coming in; when the last came (this device's clock)
@@ -116,7 +149,7 @@ function guessName() {
 function showPairing(message) {
   if (stream) { stream.close(); stream = null; }
   startRun++; state = null; live = false; updaters = [];
-  $("#bar").hidden = true; $("#note").hidden = true;
+  $("#bar").hidden = true; $("#note").hidden = true; $("#status").hidden = true;
   const main = $("#main"); main.replaceChildren();
   const box = el("form", "center");
   box.append(el("h1", null, "Connect to SpaceDeck"),
@@ -172,7 +205,8 @@ async function start() {
   await loadHistory(run);
   if (run !== startRun) return;
   render();
-  if (state.since) showNoData(state.since);
+  if (state.st) showStatus(state.st[0], state.st[1]); else $("#status").hidden = true;
+  if (state.since) showNoData(state.since, state.st);
   openStream();
   // Opened before SpaceDeck had its sensor list (just started, or the collector reconnecting): ask again shortly.
   if (!Object.keys(state.sensors).length) again();
@@ -183,14 +217,15 @@ function openStream() {
   stream = new EventSource("/api/stream?token=" + encodeURIComponent(token));
   stream.addEventListener("values", (e) => {
     const frame = JSON.parse(e.data);
-    values = frame.v; latest = frame.t;
+    values = frame.v; bars = frame.b || {}; latest = frame.t;
     for (const id in history) {
       const h = history[id], x = values[id];
       if (!x) continue;
       h.t.push(frame.t); h.v.push(x[0]);
       if (h.t.length > MAX_POINTS) { h.t.shift(); h.v.shift(); }
     }
-    if (frame.since) showNoData(frame.since);
+    if (frame.st) showStatus(frame.st[0], frame.st[1]);
+    if (frame.since) showNoData(frame.since, frame.st);
     else {
       live = true; lastFrameAt = Date.now();
       $("#note").hidden = true; dot(true, "Live");
@@ -210,14 +245,26 @@ function dot(on, title) { const d = $("#dot"); d.classList.toggle("live", on); d
 const hour12 = () => state.clock === "12" ? true : state.clock === "24" ? false : undefined;
 
 // The readings stopped (SpaceDeck says so, or nothing reaches this device): no value may look current.
-function showNoData(since) {
+// status: SpaceDeck's own sentence about it (new look); without one nothing reaches this device any more.
+function showNoData(since, status) {
   live = false;
+  for (const id in bars) for (const b of bars[id]) {
+    b[0] = 0; b[1] = null; b[7] = ""; // state, position, words for the state
+    if (b[8] !== "Not found") b[8] = b[9] = null; // "0 RPM, stopped" is old too
+  }
   for (const id in values) values[id] = [null, "–", 0, values[id][3], values[id][4]];
   for (const id in history) { const h = history[id]; if (h.v.length && h.v.at(-1) != null) { h.t.push(h.t.at(-1) + 1); h.v.push(null); } }
   const at = new Date(since), time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: hour12() });
-  $("#note").textContent = "No readings since " + (at.toDateString() === new Date().toDateString() ? time : at.toLocaleDateString() + " " + time);
-  $("#note").hidden = false;
-  dot(false, "No readings");
+  const today = at.toDateString() === new Date().toDateString();
+  if (state.newLook) {
+    const day = today ? "" : `${at.getDate()} ${at.toLocaleDateString([], { month: "short" })}, `; // as SpaceDeck writes it
+    if (!status) showStatus("Critical", `No readings since ${day}${time}. SpaceDeck can’t be reached.`);
+    $("#note").hidden = true;
+  } else {
+    $("#note").textContent = "No data since " + (today ? time : at.toLocaleDateString() + " " + time);
+    $("#note").hidden = false;
+  }
+  dot(false, state.newLook ? "No readings" : "No data");
   for (const u of updaters) u();
 }
 
@@ -234,7 +281,7 @@ setInterval(() => {
 async function loadHistory(run) {
   const ids = new Set(); let seconds = 60;
   for (const d of state.dashboards) for (const t of d.tiles) {
-    if (t.type === "Chart" || t.type === "Sparkline") { (t.sensors || []).forEach(id => ids.add(id)); seconds = Math.max(seconds, t.windowSeconds || 300); }
+    if (t.type === "Chart" || t.type === "Sparkline") { (t.sensors || []).forEach(id => id && ids.add(id)); seconds = Math.max(seconds, t.windowSeconds || 300); }
   }
   if (!ids.size) { history = {}; return; }
   const loaded = {};
@@ -260,6 +307,27 @@ function applySkin(s) {
   // No mono font set: the page's own mono default, not "Segoe UI".
   root.setProperty("--font-mono", `${fonts(s.fontMono || "Cascadia Mono, Consolas")}, ui-monospace, monospace`);
   document.querySelector('meta[name="theme-color"]').content = s.bg;
+}
+
+// ── New look: symbols and the status line ────────────────────────────
+// Triangle = warning, octagon = critical, check = all well, ring = information or waiting. Shape and colour, never colour alone.
+function symbol(kind) {
+  const s = svg("svg", { viewBox: "0 0 16 16", class: "sym", "aria-hidden": "true" });
+  const bang = () => s.append(svg("rect", { x: 7.2, y: 5, width: 1.6, height: 5, fill: "var(--bg)" }), svg("rect", { x: 7.2, y: 11, width: 1.6, height: 1.6, fill: "var(--bg)" }));
+  if (kind === "Warning") { s.append(svg("path", { d: "M8 1.5 15.2 14.5H.8Z", fill: "var(--warning)" })); bang(); }
+  else if (kind === "Critical") { s.append(svg("path", { d: "M5 .8h6L15.2 5v6L11 15.2H5L.8 11V5Z", fill: "var(--critical)" })); s.append(svg("rect", { x: 7.2, y: 3.8, width: 1.6, height: 5.2, fill: "var(--bg)" }), svg("rect", { x: 7.2, y: 10.4, width: 1.6, height: 1.6, fill: "var(--bg)" })); }
+  else if (kind === "Calm") s.append(svg("path", { d: "M2.5 8.5 6.2 12 13.5 4", fill: "none", stroke: "var(--muted)", "stroke-width": 1.6 }));
+  else s.append(svg("circle", { cx: 8, cy: 8, r: 5.5, fill: "none", stroke: "var(--muted)", "stroke-width": 1.8 }));
+  return s;
+}
+
+function showStatus(severity, sentence) {
+  const line = $("#status");
+  line.hidden = !state?.newLook;
+  // Only what changed: a screen reader reads the line out each time it is rewritten.
+  if (line.dataset.shown === severity + sentence) return;
+  line.dataset.shown = severity + sentence;
+  line.replaceChildren(symbol(severity), el("span", null, sentence));
 }
 
 // ── Chrome ───────────────────────────────────────────────────────────
@@ -385,15 +453,144 @@ function defaultTitle(t) {
   }
 }
 
+// ── New look: tiles ──────────────────────────────────────────────────
+// A tile's rows as SpaceDeck decided them (RemoteSnapshot.WriteBars), so the phone and the PC never disagree.
+const STATE = 0, POSITION = 1, MARK = 2, MIN = 3, MAX = 4, MIDDLE = 5, LIMIT = 6, WORD = 7, SHORT = 8, FULL = 9, FROM = 10, TO = 11;
+const NO_ROW = [0, null, null, "", "", null, "", "", null, null, null, null];
+const B = (t, i) => bars[t.id]?.[i] || NO_ROW;
+const missingName = (t, i) => (state.dashboards.find(d => d.id === current)?.missing || {})[t.id]?.[i] || "Sensor";
+const setSymbol = (slot, s) => { if (slot.dataset.s !== String(s)) { slot.dataset.s = s; slot.replaceChildren(...(s >= 2 ? [symbol(s === 3 ? "Critical" : "Warning")] : [])); } };
+
+function scaleBar(t, i, limitShown) {
+  const b = el("div", "scale"), line = el("i", "line"), end = el("i", "end"), fill = el("i", "fill"), mark = el("i", "mark"), at = el("i", "at");
+  b.append(line, end, fill, mark, at);
+  updaters.push(() => {
+    const r = B(t, i), pos = r[POSITION], middle = r[MIDDLE] != null;
+    b.className = "scale s" + r[STATE];
+    b.style.visibility = r[MAX] || pos != null ? "" : "hidden"; // the CMOS battery has no scale
+    fill.hidden = pos == null || middle; at.hidden = pos == null || !middle;
+    // Past its limit a bar always shows a little beyond the mark.
+    fill.style.width = pos == null ? "0" : r[STATE] >= 2 && r[MARK] != null && pos >= r[MARK] ? `max(${pos * 100}%, min(100%, ${r[MARK] * 100}% + 5px))` : pos * 100 + "%";
+    at.style.left = (pos ?? 0) * 100 + "%";
+    mark.hidden = !limitShown || r[MARK] == null; mark.style.left = (r[MARK] ?? 0) * 100 + "%";
+  });
+  return b;
+}
+
+function head(node, t, i, title) {
+  const h = el("div", "head"), slot = el("span"), word = el("span", "word");
+  slot.style.display = "flex";
+  h.append(el("div", "title", title), slot, word); node.append(h);
+  updaters.push(() => { const r = B(t, i); setSymbol(slot, r[STATE]); word.textContent = r[WORD] || ""; });
+}
+
+// The reading, or the words in its place ("Not found"); a stopped sensor shows a dash and says why below.
+function valueOf(t, i, id) {
+  const r = B(t, i);
+  return !id || !S(id) ? r[SHORT] || (Object.keys(state.sensors).length ? "Not found" : "–") : text(id) === "—" ? "–" : text(id);
+}
+
+function newTile(t, title, ids) {
+  const node = el("div", "tile"), id = ids[0];
+  const row = (i, wide, sub) => {
+    const sid = ids[i], r = el("div", "row new" + (wide ? " wide" : "")), left = el("div"), slot = el("span"), val = el("div", "val"), caption = el("div", "caption");
+    left.style.minWidth = "0"; slot.style.display = "flex";
+    left.append(el("div", "name", S(sid)?.n || missingName(t, i)), caption); r.append(left, slot, scaleBar(t, i, false), val);
+    updaters.push(() => { const b = B(t, i), off = b[SHORT] && !(sid && V(sid)?.[0]); // also "0 RPM, stopped"
+      setSymbol(slot, b[STATE]); val.textContent = off ? b[SHORT] : valueOf(t, i, sid); val.classList.toggle("off", !!off);
+      caption.textContent = sub?.(sid) || ""; caption.style.display = caption.textContent ? "" : "none"; });
+    return r;
+  };
+  switch (t.type) {
+    case "BigNumber": case "Bar": {
+      if (title) head(node, t, 0, title);
+      const line = el("div", "main"), peaks = el("div", "peaks"), hero = el("div", "hero"), num = el("span"), unit = el("span", "unit");
+      const size = t.type === "Bar" ? 26 : t.rowSpan >= 5 ? 64 : t.rowSpan === 4 ? 52 : 34;
+      hero.append(num, unit); line.append(peaks, hero); node.append(line, scaleBar(t, 0, true));
+      const ends = el("div", "ends"), min = el("span"), limit = el("span", "limit"), max = el("span"), says = el("div", "says");
+      ends.append(min, limit, max); node.append(ends, says);
+      updaters.push(() => {
+        const r = B(t, 0), shown = valueOf(t, 0, id), there = id && V(id)?.[0] != null, x = id && V(id);
+        const [n, u] = there ? split(shown) : [shown, ""];
+        num.textContent = n; unit.textContent = u; hero.style.fontSize = (there || n === "–" ? size : Math.min(size, 28)) + "px";
+        peaks.replaceChildren(...(x && t.showMinMax !== false && t.type !== "Bar" ? [el("div", null, "Peak " + x[4]), el("div", null, "Low " + x[3])] : []));
+        ends.className = r[MIDDLE] != null ? "ends mid" : "ends";
+        min.textContent = r[MIN] || ""; max.textContent = r[MAX] || ""; limit.textContent = r[MIDDLE] ?? r[LIMIT] ?? "";
+        says.textContent = there && !r[SHORT] ? "" : r[FULL] || ""; ends.hidden = !!says.textContent && !there; ends.style.display = ends.hidden ? "none" : "";
+      });
+      return node;
+    }
+    case "Gauge": {
+      if (title) head(node, t, 0, title);
+      const s = svg("svg", { viewBox: "0 0 100 86" }), r0 = 40, angle = (f) => Math.PI * (0.75 + f * 1.5);
+      const p = (f, r) => `${50 + r * Math.cos(angle(f))} ${50 + r * Math.sin(angle(f))}`;
+      const arc = (f) => f <= 0.0005 ? "" : `M ${p(0, r0)} A ${r0} ${r0} 0 ${f > 2 / 3 ? 1 : 0} 1 ${p(f, r0)}`;
+      const track = svg("path", { d: arc(1), fill: "none", stroke: "var(--track)", "stroke-width": 2 }), fill = svg("path", { fill: "none" });
+      const mark = svg("path", { stroke: "var(--text)", "stroke-width": 1.5 });
+      const num = svg("text", { x: 50, y: 52, "text-anchor": "middle", fill: "var(--text)", "font-family": "var(--font-display)" });
+      const unit = svg("text", { x: 50, y: 66, "text-anchor": "middle", "font-size": 8, fill: "var(--muted)" });
+      const limit = svg("text", { x: 50, y: 84, "text-anchor": "middle", "font-size": 7, fill: "var(--muted)" });
+      s.append(track, fill, mark, num, unit, limit); node.append(s);
+      updaters.push(() => {
+        const r = B(t, 0), there = id && V(id)?.[0] != null, [n, u] = there ? split(valueOf(t, 0, id)) : [valueOf(t, 0, id), ""];
+        fill.setAttribute("d", r[POSITION] == null ? "" : arc(r[POSITION])); fill.setAttribute("stroke-width", r[STATE] === 3 ? 10 : 6);
+        fill.setAttribute("stroke", ["var(--text)", "var(--full-load)", "var(--warning)", "var(--critical)"][r[STATE]]);
+        mark.setAttribute("d", r[MARK] == null ? "" : `M ${p(r[MARK], 34)} L ${p(r[MARK], 46)}`);
+        num.textContent = n; num.setAttribute("font-size", there ? 18 : 11); unit.textContent = u; limit.textContent = there ? r[LIMIT] || "" : r[FULL] || "";
+      });
+      return node;
+    }
+    case "Sparkline": {
+      if (title) head(node, t, 0, title);
+      const v = el("div", "hero"); v.style.fontSize = (t.rowSpan >= 6 ? 52 : 26) + "px";
+      const s = svg("svg", { preserveAspectRatio: "none" }), says = el("div", "says"); node.append(v, s, says);
+      updaters.push(() => { const r = B(t, 0); v.textContent = valueOf(t, 0, id); drawSmall(s, id, t.windowSeconds || 300, r);
+                            says.textContent = id && V(id)?.[0] != null ? "" : r[FULL] || ""; });
+      return node;
+    }
+    case "Rails": case "Fans": case "List": {
+      if (title) node.append(el("div", "title", title));
+      const box = el("div", "rows"), duty = state.dashboards.find(d => d.id === current)?.extras[t.id];
+      ids.forEach((_, i) => box.append(row(i, t.type === "Rails", t.type === "Fans" ? (sid) => duty?.[sid] ? text(duty[sid]) : "" : null)));
+      node.append(box);
+      return node;
+    }
+  }
+  return null;
+}
+
+// Fixed from the scale's start to its end, with the limit as a dashed line and a dot on the value printed above.
+function drawSmall(s, id, windowSeconds, r) {
+  const w = s.clientWidth || 300, h = s.clientHeight || 60, hs = history[id];
+  s.setAttribute("viewBox", `0 0 ${w} ${h}`); s.replaceChildren();
+  if (!hs || r[FROM] == null || r[TO] == null) return;
+  const now = Math.max(hs.t.at(-1) ?? 0, latest, Date.now() + clockOffset - 2000), since = now - windowSeconds * 1000, right = w - 40;
+  const X = (t) => (t - since) / (now - since) * (right - 4), Y = (v) => 3 + (1 - Math.max(0, Math.min(1, (v - r[FROM]) / (r[TO] - r[FROM])))) * (h - 6);
+  const rule = (y, dash) => s.append(svg("line", Object.assign({ x1: 0, x2: right, y1: y, y2: y, stroke: dash ? "var(--muted)" : "var(--rule)", "stroke-width": 1 }, dash ? { "stroke-dasharray": "3 3" } : {})));
+  rule(Y(r[FROM])); rule(Y(r[TO])); if (r[MARK] != null) rule(Y(r[FROM] + r[MARK] * (r[TO] - r[FROM])), true);
+  for (const [v, label] of [[r[FROM], r[MIN]], [r[TO], r[MAX]]]) {
+    const x = svg("text", { x: right + 4, y: v === r[TO] ? 10 : h - 1, "font-size": 11, fill: "var(--muted)" }); x.textContent = label; s.append(x);
+  }
+  let d = "", pen = false, last = null;
+  hs.t.forEach((t, i) => { const v = hs.v[i]; if (t < since || v == null) { pen = false; last = null; return; } last = [X(t), Y(v)]; d += (pen ? "L" : "M") + last[0].toFixed(1) + " " + last[1].toFixed(1) + " "; pen = true; });
+  s.append(svg("path", { d, fill: "none", stroke: "var(--text)", "stroke-width": 1.6, "stroke-linejoin": "round" }));
+  if (last) s.append(svg("circle", { cx: last[0], cy: last[1], r: 2.5, fill: "var(--text)" }));
+}
+
 const NO_SENSOR = ["Label", "FanProfiles", "CoreMap", "Clock", "Uptime", "Throughput", "Section", "Image"];
 
 function tile(t, extra) {
   const node = el("div", "tile");
   const title = t.title ?? defaultTitle(t);
   const ids = (t.sensors || []).filter(id => S(id));
+  if (state.newLook && !NO_SENSOR.includes(t.type) && (t.sensors || []).length) {
+    const single = t.type !== "Rails" && t.type !== "Fans" && t.type !== "List";
+    const drawn = newTile(t, single && !ids.length && t.title == null && t.type !== "Text" && t.type !== "Chart" ? missingName(t, 0) : title, t.sensors);
+    if (drawn) return drawn; // charts and text tiles look the same in both
+  }
   if (title && t.type !== "Label") node.append(el("div", "title", title));
   if (!NO_SENSOR.includes(t.type) && !ids.length) {
-    node.append(el("div", "missing", extra?.state ? extra.state : Object.keys(state.sensors).length ? "Not found" : "Waiting for sensors…"));
+    node.append(el("div", "missing", extra?.state ? extra.state : !Object.keys(state.sensors).length ? "Waiting for sensors…" : state.newLook ? "Not found" : "Sensor not found"));
     return node;
   }
   const id = ids[0];
@@ -438,7 +635,9 @@ function tile(t, extra) {
       const s = svg("svg", { preserveAspectRatio: "none" }); node.append(s);
       const colors = ids.map((_, i) => state.skin.series[((t.accent ?? 0) + i) % 6]);
       const legend = el("div", "legend"); ids.forEach((x, i) => { const sp = el("span", null, S(x).n); sp.style.setProperty("--c", colors[i]); legend.append(sp); });
-      if (ids.length > 1) node.append(legend);
+      if (state.newLook) t.sensors.forEach((x, i) => { if (!S(x)) { const sp = el("span", "missing"); sp.style.setProperty("--c", "transparent"); legend.append(sp);
+        updaters.push(() => { sp.textContent = `${missingName(t, i)}: ${B(t, i)[SHORT] || "Not found"}`; }); } });
+      if (legend.childElementCount > 1) node.append(legend);
       updaters.push(() => drawLines(s, ids, t.windowSeconds || 300, colors, true));
       break;
     }
@@ -474,16 +673,20 @@ function tile(t, extra) {
       break;
     }
     case "CoreMap": {
-      const wrap = el("div", "cores");
+      const wrap = el("div", "cores"); let coreIndex = 0;
       if (!extra || !extra.groups.some(g => g.cells.length)) wrap.append(el("div", "missing", "No per-core sensors found."));
       for (const g of extra?.groups || []) {
         if (g.label) wrap.append(el("div", "caption", g.label));
         const cells = el("div", "cells");
         for (const [cid, label] of g.cells) {
-          const c = el("div", "cell"), b = el("b"), sm = el("small", null, label); c.append(b, sm); c.title = S(cid)?.n || cid; cells.append(c);
+          const c = el("div", "cell"), b = el("b"), sm = el("small", null, label); c.append(b, sm); c.title = S(cid)?.n || cid; c.dataset.i = coreIndex++; cells.append(c);
           updaters.push(() => { const x = V(cid); const v = x?.[0];
             b.textContent = v == null ? "–" : S(cid).k === "Clock" ? (v / 1000).toFixed(1) : S(cid).k === "Temperature" ? split(text(cid))[0].split(/[.,]/)[0] + "°" : Math.round(v);
             const f = v == null ? 0 : Math.max(0, Math.min(1, (v - extra.low) / Math.max(1e-6, extra.high - extra.low)));
+            if (state.newLook) { // the processor's own limits, as on the PC; "!" so that colour isn't alone
+              const s = B(t, c.dataset.i)[STATE]; sm.textContent = s >= 2 ? label + " !" : label;
+              c.style.background = s >= 2 ? css(s === 3 ? "--critical" : "--warning") : mix(css("--bg"), css("--track"), v == null ? 0.2 : 0.25 + 0.75 * f);
+              c.style.color = css(s >= 2 ? "--bg" : "--text"); return; }
             const hot = S(cid).k === "Temperature" && v >= 95 ? "critical" : S(cid).k === "Temperature" && v >= 85 ? "warning" : "accent";
             c.style.background = mix(css("--track"), css("--" + hot), 0.15 + 0.85 * f);
             c.style.color = f > 0.55 ? css("--on-accent") : css("--text"); });
@@ -513,7 +716,7 @@ function tile(t, extra) {
       const line = el("div"); line.style.fontFamily = "var(--font-mono)"; line.style.fontSize = "18px"; node.append(line); node.style.justifyContent = "center";
       updaters.push(() => {
         line.textContent = t.text
-          ? t.text.replace(/\{(\d+)(:name)?\}/g, (m, n, nm) => { const sid = (t.sensors || [])[n - 1]; return !sid || !S(sid) ? "–" : nm ? S(sid).n : text(sid); })
+          ? t.text.replace(/\{(\d+)(:name)?\}/g, (m, n, nm) => { const sid = (t.sensors || [])[n - 1]; return !sid || !S(sid) ? (state.newLook && n <= (t.sensors || []).length && n > 0 ? B(t, n - 1)[SHORT] || "–" : "–") : nm ? S(sid).n : text(sid); })
           : ids.map(x => `${S(x).n} ${text(x)}`).join("   ·   ");
       });
       break;
@@ -521,7 +724,7 @@ function tile(t, extra) {
     case "Section": {
       // Rows of label + up to three values, right-aligned in shared columns (like the desktop sidebar).
       if (extra?.name && t.title == null) { const h = node.querySelector(".title"); if (h) h.textContent = extra.name; }
-      const grid = el("div", "section");
+      const grid = el("div", "section"); let index = 0; // of the section's readings, as SpaceDeck counts them
       if (!extra || !extra.rows.length) { const m = el("div", "missing", extra?.state || "Nothing to show"); m.style.gridColumn = "1 / -1"; grid.append(m); }
       for (const r of extra?.rows || []) {
         if (r.heading) { const h = el("div", "section-heading", r.label); grid.append(h); continue; }
@@ -530,7 +733,12 @@ function tile(t, extra) {
         const ids3 = [null, null, null]; r.ids.slice(0, 3).forEach((sid, i, all) => { ids3[3 - all.length + i] = sid; });
         for (const sid of ids3) {
           const v = el("div", "section-val"); grid.append(v); if (r.gap) v.style.marginTop = "8px";
-          if (sid) updaters.push(() => { v.textContent = S(sid) ? text(sid) : "–"; v.style.color = color({}, sid); });
+          if (sid && state.newLook) {
+            const i = index++, slot = el("span"), value = el("span", "lined"); v.append(slot, value);
+            updaters.push(() => { const b = B(t, i), off = b[SHORT] && !V(sid)?.[0]; setSymbol(slot, b[STATE]);
+                                  value.textContent = off ? b[SHORT] : valueOf(t, i, sid); value.className = "lined s" + b[STATE]; v.classList.toggle("off", !!off); });
+          }
+          else if (sid) updaters.push(() => { v.textContent = S(sid) ? text(sid) : "–"; v.style.color = color({}, sid); });
         }
       }
       node.append(grid);

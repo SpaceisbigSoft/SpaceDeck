@@ -56,6 +56,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     private readonly SensorStore _store;
     private readonly FanProfileService _fans;
     private readonly DialogService _dialogs;
+    private readonly StatusLineService _statusLine;
     private readonly Dispatcher _dispatcher;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Lock _clientsLock = new();
@@ -81,9 +82,10 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _pairingLocked;
 
-    public RemoteServer(AppSettings settings, SensorStore store, FanProfileService fans, DialogService dialogs)
+    public RemoteServer(AppSettings settings, SensorStore store, FanProfileService fans, DialogService dialogs, StatusLineService status)
     {
         _settings = settings;
+        _statusLine = status;
         _store = store;
         _fans = fans;
         _dialogs = dialogs;
@@ -99,6 +101,14 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
             else if (e.PropertyName == nameof(SensorStore.IsSettling) && !store.IsSettling)
             {
                 Reload(); // what is still missing now says "Not found" instead of "Waiting"
+            }
+        };
+        status.PropertyChanged += (_, e) =>
+        {
+            // With readings the next frame brings it along.
+            if (e.PropertyName == nameof(StatusLineService.Line) && store.IsStale && Themes.SkinManager.NewLook)
+            {
+                OnValues(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             }
         };
         Themes.SkinManager.SkinChanged += Reload;
@@ -600,7 +610,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
                     _fans.Refresh();
                 }
 
-                return RemoteSnapshot.State(_store, _dialogs.AllDashboards(), _fans, Settings);
+                return RemoteSnapshot.State(_store, _dialogs.AllDashboards(), _fans, Settings, _statusLine.Line, Themes.SkinManager.NewLook);
             },
             DispatcherPriority.Normal,
             ctx.RequestAborted);
@@ -719,7 +729,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     {
         if (ClientCount > 0)
         {
-            Broadcast($"event: values\ndata: {RemoteSnapshot.Values(_store, timestamp)}\n\n");
+            Broadcast($"event: values\ndata: {RemoteSnapshot.Values(_store, timestamp, _dialogs.AllDashboards(), _statusLine.Line, Themes.SkinManager.NewLook)}\n\n");
         }
     }
 
