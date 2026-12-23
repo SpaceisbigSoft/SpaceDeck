@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Threading;
 using SpaceDeck.Core.Readings;
 
 namespace SpaceDeck.App.Controls;
@@ -128,7 +127,7 @@ public sealed class QuietHead : Panel
 
 /// <summary>
 /// Equal columns with whole-pixel edges, as many as have room (at most <see cref="MaxColumns"/>); a row is as high as its
-/// highest item. With <see cref="OnlyWhole"/> (items of one height) what doesn't fit the height isn't drawn, and <see cref="Fits"/> says how many do.
+/// highest item. For items that may not all fit there is <see cref="FitPanel"/>.
 /// </summary>
 public sealed class QuietGrid : Panel
 {
@@ -139,12 +138,6 @@ public sealed class QuietGrid : Panel
     public static readonly DependencyProperty GapProperty = Register(nameof(Gap), 8d);
 
     public static readonly DependencyProperty RowGapProperty = Register(nameof(RowGap), 8d);
-
-    public static readonly DependencyProperty OnlyWholeProperty = Register(nameof(OnlyWhole), false);
-
-    /// <summary>How many items there is room for; bind it OneWayToSource, which hands on the first guess at once: never 0.</summary>
-    public static readonly DependencyProperty FitsProperty = DependencyProperty.Register(
-        nameof(Fits), typeof(int), typeof(QuietGrid), new FrameworkPropertyMetadata(3));
 
     private int _columns = 1;
     private double[] _rows = [];
@@ -173,18 +166,6 @@ public sealed class QuietGrid : Panel
         set => SetValue(RowGapProperty, value);
     }
 
-    public bool OnlyWhole
-    {
-        get => (bool)GetValue(OnlyWholeProperty);
-        set => SetValue(OnlyWholeProperty, value);
-    }
-
-    public int Fits
-    {
-        get => (int)GetValue(FitsProperty);
-        set => SetValue(FitsProperty, value);
-    }
-
     protected override Size MeasureOverride(Size availableSize)
     {
         var count = InternalChildren.Count;
@@ -198,18 +179,8 @@ public sealed class QuietGrid : Panel
             _rows[i / _columns] = Math.Max(_rows[i / _columns], InternalChildren[i].DesiredSize.Height);
         }
 
-        if (OnlyWhole && _rows.Length > 0 && double.IsFinite(availableSize.Height))
-        {
-            // After this pass: the items may change with it. They are of one height, or this would go back and forth.
-            var fits = Math.Max(1, (int)((availableSize.Height + RowGap) / Math.Max(1, _rows.Max() + RowGap))) * _columns;
-            if (fits != Fits)
-            {
-                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => SetCurrentValue(FitsProperty, fits));
-            }
-        }
-
         var height = _rows.Sum() + (RowGap * Math.Max(0, _rows.Length - 1));
-        return new Size(double.IsInfinity(availableSize.Width) ? width : 0, OnlyWhole ? Math.Min(height, availableSize.Height) : height);
+        return new Size(double.IsInfinity(availableSize.Width) ? width : 0, height);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
@@ -224,8 +195,7 @@ public sealed class QuietGrid : Panel
                 top += _rows[row - 1] + RowGap;
             }
 
-            var isShown = !OnlyWhole || row == 0 || top + _rows[row] <= finalSize.Height + 0.5;
-            InternalChildren[i].Arrange(new Rect(isShown ? Edge(column) : QuietHead.Aside, top, Math.Max(0, Edge(column + 1) - Gap - Edge(column)), _rows[row]));
+            InternalChildren[i].Arrange(new Rect(Edge(column), top, Math.Max(0, Edge(column + 1) - Gap - Edge(column)), _rows[row]));
         }
 
         return finalSize;

@@ -26,8 +26,8 @@ public sealed class HeadroomRow
     /// <summary>A line of words above the first row of a kind ("Fans"); empty for the others.</summary>
     public string Heading { get; init; } = "";
 
-    /// <summary>The section's row: hiding and renaming are keyed on it. Null in a list.</summary>
-    public SectionRow? Row { get; init; }
+    /// <summary>The row's automatic name; empty in a list.</summary>
+    public string Key { get; init; } = "";
 }
 
 /// <summary>A processor's cores of one kind, as the chart and the cells need them.</summary>
@@ -161,8 +161,7 @@ public sealed class HeadroomSection : ObservableObject
         var tag = TagOf(Tile.Spec.Section);
         Tag = Title.StartsWith(tag, StringComparison.CurrentCultureIgnoreCase) ? "" : tag;
 
-        var keys = _section.Rows.GroupBy(r => r.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        HeadroomRow Of(PartRow row, string heading = "") => new()
+        static HeadroomRow Of(PartRow row, string heading = "") => new()
         {
             Label = row.Label,
             Bar = row.Bar,
@@ -170,7 +169,7 @@ public sealed class HeadroomSection : ObservableObject
             ShowsNumber = row.ShowsNumber || !row.ShowsBar,
             ShowsPeak = row.ShowsPeak,
             Heading = heading,
-            Row = keys.GetValueOrDefault(row.Key),
+            Key = row.Key,
         };
 
         List<PartRow> all = [.. Part.Big, .. Part.Rows];

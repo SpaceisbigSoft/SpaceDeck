@@ -161,6 +161,7 @@ public sealed partial class PartLook : ObservableObject, IDisposable
         var letter = key switch { PartRules.PCores => "P", PartRules.ECores => "E", _ => "" };
         var group = new PartCoreGroup
         {
+            Key = key,
             Title = _spec.Labels is { } labels && labels.TryGetValue(key, out var custom) && !string.IsNullOrWhiteSpace(custom) ? custom : key,
             Cores =
             [
@@ -364,7 +365,10 @@ public sealed record PartRow(string Key, string Label, ReadingBar Bar, bool Show
 /// <summary>The cores of one kind.</summary>
 public sealed partial class PartCoreGroup : ObservableObject
 {
-    /// <summary>"P-cores", "E-cores" or "Cores".</summary>
+    /// <summary>The automatic name ("P-cores", "E-cores" or "Cores"), which the tile's choices go by.</summary>
+    public string Key { get; init; } = "";
+
+    /// <summary>The user's name for them, else the automatic one.</summary>
     public string Title { get; init; } = "";
 
     public IReadOnlyList<PartCore> Cores { get; init; } = [];

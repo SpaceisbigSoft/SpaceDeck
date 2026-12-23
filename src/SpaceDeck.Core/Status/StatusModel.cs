@@ -49,6 +49,9 @@ public enum StatusActionKind
     /// <summary>The dashboard <see cref="StatusAction.DashboardId"/>, where a tile's sensor or device isn't found.</summary>
     ShowDashboard,
 
+    /// <summary>On that dashboard, which is open: the list of cards or processors to take instead of the one that isn't found.</summary>
+    ChooseDevice,
+
     /// <summary>The limits of <see cref="StatusAction.SensorId"/>; only the Warnings tile offers it (<see cref="WarningTexts"/>).</summary>
     EditLimit,
 }
@@ -61,7 +64,7 @@ public sealed record StatusAction(StatusActionKind Kind, string Text, string? Se
 
     /// <summary>It opens a page of the main window, which may be hidden.</summary>
     public bool LeadsToAPage => Kind is StatusActionKind.ShowGraph or StatusActionKind.ShowAll or StatusActionKind.Fix or StatusActionKind.ShowChecks
-        or StatusActionKind.ShowDashboard;
+        or StatusActionKind.ShowDashboard or StatusActionKind.ChooseDevice;
 }
 
 /// <summary>A message with its mark and, at most, one button.</summary>
@@ -164,7 +167,8 @@ public sealed record StatusAlert(
 /// <summary>A tile or section whose sensor or device isn't there.</summary>
 /// <param name="Name">What is missing, as a sentence uses it: "RTX 3060 Ti", or the sensor's name.</param>
 /// <param name="DashboardId">Where it is shown.</param>
-public sealed record StatusMissing(string Name, string DashboardId);
+/// <param name="Device">A graphics card or processor that another one of this PC can stand in for; else null.</param>
+public sealed record StatusMissing(string Name, string DashboardId, HardwareKind? Device = null);
 
 /// <summary>The state the picker words. Times are local.</summary>
 public sealed record StatusInput

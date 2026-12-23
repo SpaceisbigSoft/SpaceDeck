@@ -151,7 +151,8 @@ public static class DefaultDashboard
     {
         ArgumentNullException.ThrowIfNull(sensors);
         var facts = sensors.Select(s => new StarterSensor(s.Id, s.HardwareId, s.GroupName, s.HardwareKind, s.Kind, s.OriginalName, s.Name,
-            s.HasNominal, s.IsHidden || s.IsAdvanced, Runs: s is { Kind: SensorKind.Fan, Value: > 0 })).ToList();
+            s.HasNominal, s.IsHidden || s.IsAdvanced, Runs: s is { Kind: SensorKind.Fan, Value: > 0 },
+            IsDriven: s.Duty is not null, HasTurned: s.Kind == SensorKind.Fan ? Sections.HasTurned(s) : null)).ToList();
         var result = DashboardStarters.Create(starter, facts, style);
         foreach (var tile in result.Document.Tiles)
         {

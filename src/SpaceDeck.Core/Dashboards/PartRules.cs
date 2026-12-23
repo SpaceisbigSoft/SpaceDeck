@@ -178,18 +178,6 @@ public static partial class PartRules
         return [.. shown.Select(s => differ && s == highest)];
     }
 
-    /// <summary>Height of a group in pixels, with the cores in lines of <paramref name="coresPerLine"/>: what a new one is sized by.</summary>
-    /// <param name="coreGroups">The number of cores of each kind.</param>
-    public static double Height(int bigRows, IReadOnlyList<int> coreGroups, int rows, int coresPerLine = 8)
-    {
-        ArgumentNullException.ThrowIfNull(coreGroups);
-        return 34 // the line above and the heading
-            + (bigRows > 0 ? 134 : 0)
-            + coreGroups.Sum(cores => 21 + (21 * Math.Ceiling(cores / (double)coresPerLine)))
-            + (rows * 26)
-            + 8;
-    }
-
     private static int IndexOf(IReadOnlyList<string> names, string key)
     {
         for (var i = 0; i < names.Count; i++)

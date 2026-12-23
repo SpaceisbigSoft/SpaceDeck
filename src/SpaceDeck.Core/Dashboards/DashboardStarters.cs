@@ -22,8 +22,10 @@ public enum DashboardStarter
 /// <param name="HasNominal">A voltage rail with a known right value.</param>
 /// <param name="IsExtra">Hidden by the user, or an advanced reading that sections leave out.</param>
 /// <param name="Runs">A fan that turns now: it comes first where there is no room for all.</param>
+/// <param name="IsDriven">A fan whose duty is known (<see cref="CoolingFan"/>).</param>
+/// <param name="HasTurned">A fan that has been seen turning; null = not known yet.</param>
 public sealed record StarterSensor(string Id, string HardwareId, string HardwareName, HardwareKind HardwareKind, SensorKind Kind,
-    string OriginalName, string Name, bool HasNominal = false, bool IsExtra = false, bool Runs = false);
+    string OriginalName, string Name, bool HasNominal = false, bool IsExtra = false, bool Runs = false, bool IsDriven = false, bool? HasTurned = null);
 
 /// <summary>A ready-made dashboard, and in words what it does without on this PC.</summary>
 /// <param name="Missing">Parts it would show that this PC has no readings for.</param>
@@ -50,10 +52,9 @@ public static partial class DashboardStarters
     /// <summary>A small screen shows this many parts at most: more would be too small to read from a distance.</summary>
     private const int MaxScreenParts = 4;
 
-    private static readonly string[] CoolantWords = ["Coolant", "Liquid", "Water"];
-
-    /// <summary>One part of the PC as a section, and how many readings it has to show.</summary>
-    private sealed record Part(string Section, string Name, int Rows, string? Hardware = null, string? HardwareName = null);
+    /// <summary>One part of the PC as a section.</summary>
+    /// <param name="Readings">The rows it can show, each with the option that switches it on (<see cref="TileSpec.Rows"/>).</param>
+    private sealed record Part(string Section, string Name, IReadOnlyList<(string Option, PartReading Row)> Readings, PartCoreCounts Cores, string? Hardware = null, string? HardwareName = null);
 
     /// <summary>The names in the dialog, which are also the names the new dashboards get.</summary>
     public static string NameOf(DashboardStarter starter) => starter switch
@@ -119,10 +120,10 @@ public static partial class DashboardStarters
         switch (starter)
         {
             case DashboardStarter.Headroom:
-                Headroom(doc, sensors, big, cooling, memory, voltages, battery);
+                Headroom(doc, sensors, cpus, gpus, cooling, memory, voltages, battery);
                 break;
             case DashboardStarter.QuietRuler:
-                Quiet(doc, sensors, big, cooling, memory, voltages, battery);
+                Quiet(doc, big, cooling, memory, voltages, battery);
                 break;
             default:
                 ByPart(doc, sensors, big, [.. new[] { cooling, memory, voltages, battery }.OfType<Part>()], missing);
@@ -132,14 +133,12 @@ public static partial class DashboardStarters
         return result;
     }
 
-    // ── The dashboards. The pixel heights are those of the approved pictures. ──
+    // ── The dashboards. Every part is as high as its rows need (PartHeight); the least heights are those of the pictures. ──
 
     private static void ByPart(DashboardDocument doc, IReadOnlyList<StarterSensor> sensors, List<Part> big, List<Part> small, List<string> missing)
     {
-        // The heading and the three numbers, a line per eight cores, and Vcore. 7 rows hold 24 cores.
-        var bigHeight = Math.Max(7, RowsFor(173 + (CoreGroupLines(sensors) * 20) + 26));
-        var row = BigRows(doc, big, small, bigHeight, SmallRows, 0);
-        row = PartRows(doc, small, row, SmallRows);
+        var row = BigRows(doc, big, small, 7, 0);
+        row = PartRows(doc, small, row, 5);
 
         var temperatures = sensors.Where(s => s.HardwareKind == HardwareKind.Cpu).GroupBy(s => s.HardwareId)
             .Select(g => Pick(g, HardwareKind.Cpu, SensorKind.Temperature, CoolerScreenLayout.CpuTemperatureNames))
@@ -161,109 +160,103 @@ public static partial class DashboardStarters
             Sensors = [.. temperatures.Select(s => s.Id)],
             WindowSeconds = ChartSeconds,
         });
-
-        static int SmallRows(Part part) => Math.Max(5, RowsFor(30 + (part.Rows * 26)));
     }
 
-    private static void Headroom(DashboardDocument doc, IReadOnlyList<StarterSensor> sensors, List<Part> big, Part? cooling, Part? memory, Part? voltages, Part? battery)
+    private static void Headroom(DashboardDocument doc, IReadOnlyList<StarterSensor> sensors, List<Part> cpus, List<Part> gpus, Part? cooling, Part? memory, Part? voltages, Part? battery)
     {
-        doc.Tiles.Add(new TileSpec { Type = WidgetType.ActiveWarnings, ColSpan = 5, RowSpan = 2 });
-        doc.Tiles.Add(new TileSpec { Type = WidgetType.ClosestToLimit, Col = 5, ColSpan = 7, RowSpan = 2 });
-        if (cooling is not null)
-        {
-            big.Add(cooling);
-        }
+        doc.Tiles.Add(new TileSpec { Type = WidgetType.ActiveWarnings, ColSpan = 5, RowSpan = 3 });
+        doc.Tiles.Add(new TileSpec { Type = WidgetType.ClosestToLimit, Col = 5, ColSpan = 7, RowSpan = 3 });
+        List<Part> big = [.. cpus, .. gpus, .. new[] { cooling }.OfType<Part>()];
 
-        // Every reading on a track of its own: about a row each.
-        var row = PartRows(doc, big, 2, p => p == cooling ? Math.Max(10, p.Rows + 4) : 10);
+        // A processor's cores have a panel of their own; the map stands in for several processors, or with only loads.
+        var hasPanel = cpus.Count == 1 && cpus[0].Cores.Counts.Count > 0;
+        var row = PartRows(doc, big, 3, 10, (tile, part) =>
+        {
+            // The large temperature with every reading on its track; the graphics card's memory card is large enough.
+            tile.BigRows = part.Section switch { "cpu" => ["Temperature"], "gpu" => [], _ => null };
+            if (part.Section == "cpu" && hasPanel && !part.Cores.HaveTemperatures)
+            {
+                tile.Rows = ["name", "temp", "load", "power", "vcore"]; // without a chart to draw it would show the same cells
+            }
+        });
         List<Part> small = [.. new[] { memory, voltages, battery }.OfType<Part>()];
         if (CoreMetric(sensors) is { } metric)
         {
             // The cores, with one or two parts beside them; what is left goes below.
             var beside = small.Take(2).ToList();
-            var height = beside.Select(SmallRows).Append(Math.Max(6, RowsFor(40 + (CoreGroupLines(sensors) * 45)))).Max();
-            doc.Tiles.Add(new TileSpec
-            {
-                Type = WidgetType.CoreMap, Metric = metric,
-                Row = row, ColSpan = beside.Count == 0 ? GridLayout.Columns : 6, RowSpan = height,
-            });
-            AddRow(doc, beside, 6, 6, row, height);
-            row += height;
+            var cores = hasPanel
+                ? new TileSpec
+                {
+                    Type = WidgetType.Section, Section = "cpu", Layout = SectionLayouts.Part, Title = cpus[0].Cores.HaveTemperatures ? "Cores: MHz, temperature, peak" : "Cores: MHz",
+                    Rows = ["core_clock", "core_temp"],
+                }
+                : new TileSpec { Type = WidgetType.CoreMap, Metric = metric };
+            (cores.Row, cores.ColSpan) = (row, beside.Count == 0 ? GridLayout.Columns : 6);
+            var height = hasPanel ? RowsOf(cores, cpus[0], doc.Style) : PartHeight.RowsFor(40 + (CoreGroupLines(sensors) * 45));
+            doc.Tiles.Add(cores);
+            cores.RowSpan = AddRow(doc, beside, 6, 6, row, Math.Max(6, height));
+            row += cores.RowSpan;
             small.RemoveRange(0, beside.Count);
         }
 
-        PartRows(doc, small, row, SmallRows);
-
-        static int SmallRows(Part part) => Math.Max(6, part.Section == "voltages"
-            ? RowsFor(80 + (part.Rows * 29))
-            : RowsFor(150 + (Math.Max(0, part.Rows - 2) * 54))); // the total, then a stick each
+        PartRows(doc, small, row, 6);
     }
 
-    private static void Quiet(DashboardDocument doc, IReadOnlyList<StarterSensor> sensors, List<Part> big, Part? cooling, Part? memory, Part? voltages, Part? battery)
+    private static void Quiet(DashboardDocument doc, List<Part> big, Part? cooling, Part? memory, Part? voltages, Part? battery)
     {
         doc.Tiles.Add(new TileSpec { Type = WidgetType.ActiveWarnings, ColSpan = GridLayout.Columns, RowSpan = 2 });
         List<Part> small = [.. new[] { cooling, memory, battery }.OfType<Part>()];
-
-        // Three columns of cores under four boxes: 8 lines for 24 cores.
-        var lines = (CoreCounts(sensors).Sum() + 2) / 3;
-        var row = BigRows(doc, big, small, Math.Max(10, RowsFor(260 + (lines * 21))), SmallRows, 2);
-        row = PartRows(doc, small, row, SmallRows);
+        var row = BigRows(doc, big, small, 10, 2);
+        row = PartRows(doc, small, row, 6);
         if (voltages is not null)
         {
-            AddRow(doc, [voltages], 0, GridLayout.Columns, row, 2 + ((voltages.Rows + 5) / 6)); // six boxes a line
+            AddRow(doc, [voltages], 0, GridLayout.Columns, row, 3);
         }
-
-        static int SmallRows(Part part) => Math.Max(6, part.Section == "cooling"
-            ? RowsFor(165 + (Math.Max(0, part.Rows - 2) * 33))
-            : RowsFor(180 + ((Math.Max(0, part.Rows - 2) + 1) / 2 * 90))); // two sticks beside each other
     }
 
     /// <summary>
     /// Processors and graphics cards two a row. The odd one gets a small part beside it (taken out of
     /// <paramref name="small"/>), or the whole row when there is none.
     /// </summary>
-    private static int BigRows(DashboardDocument doc, List<Part> big, List<Part> small, int height, Func<Part, int> smallRows, int row)
+    private static int BigRows(DashboardDocument doc, List<Part> big, List<Part> small, int least, int row)
     {
         foreach (var pair in big.Chunk(2))
         {
             List<Part> parts = [.. pair];
-            var rowHeight = height;
             if (parts.Count == 1 && big.Count > 1 && small.Count > 0)
             {
                 parts.Add(small[0]);
                 small.RemoveAt(0);
-                rowHeight = Math.Max(height, smallRows(parts[1]));
             }
 
-            AddRow(doc, parts, 0, GridLayout.Columns, row, rowHeight);
-            row += rowHeight;
+            row += AddRow(doc, parts, 0, GridLayout.Columns, row, least);
         }
 
         return row;
     }
 
     /// <summary>Parts beside each other, up to three a row (four: two and two), each row as high as its longest part needs.</summary>
-    private static int PartRows(DashboardDocument doc, IReadOnlyList<Part> parts, int row, Func<Part, int> rows)
+    private static int PartRows(DashboardDocument doc, IReadOnlyList<Part> parts, int row, int least, Action<TileSpec, Part>? change = null)
     {
         for (var i = 0; i < parts.Count;)
         {
             var line = parts.Skip(i).Take(parts.Count - i == 4 ? 2 : 3).ToList();
-            var height = line.Max(rows);
-            AddRow(doc, line, 0, GridLayout.Columns, row, height);
-            row += height;
+            row += AddRow(doc, line, 0, GridLayout.Columns, row, least, change);
             i += line.Count;
         }
 
         return row;
     }
 
-    /// <summary>Parts that share the columns from <paramref name="col"/> on evenly.</summary>
-    private static void AddRow(DashboardDocument doc, IReadOnlyList<Part> parts, int col, int columns, int row, int height)
+    /// <summary>Parts that share the columns from <paramref name="col"/> on evenly, as high as the longest needs; returns that height.</summary>
+    private static int AddRow(DashboardDocument doc, IReadOnlyList<Part> parts, int col, int columns, int row, int least, Action<TileSpec, Part>? change = null)
     {
+        var tiles = new List<TileSpec>();
+        var height = least;
         for (var i = 0; i < parts.Count; i++)
         {
             var (from, to) = (columns * i / parts.Count, columns * (i + 1) / parts.Count);
-            doc.Tiles.Add(new TileSpec
+            var tile = new TileSpec
             {
                 Type = WidgetType.Section,
                 Section = parts[i].Section,
@@ -273,9 +266,29 @@ public static partial class DashboardStarters
                 Col = col + from,
                 Row = row,
                 ColSpan = to - from,
-                RowSpan = height,
-            });
+            };
+            change?.Invoke(tile, parts[i]);
+            height = Math.Max(height, RowsOf(tile, parts[i], doc.Style));
+            tiles.Add(tile);
         }
+
+        foreach (var tile in tiles)
+        {
+            tile.RowSpan = height;
+            doc.Tiles.Add(tile);
+        }
+
+        return height;
+    }
+
+    /// <summary>The grid rows a part needs with the tile's choices and at its width.</summary>
+    private static int RowsOf(TileSpec tile, Part part, string? style) => PartHeight.RowsFor(HeightOf(tile, part, style));
+
+    private static int HeightOf(TileSpec tile, Part part, string? style)
+    {
+        bool IsOn(string option) => tile.Rows?.Contains(option) != false;
+        var cores = tile.Section == "cpu" && (IsOn("core_clock") || IsOn("core_temp")) ? part.Cores : PartCoreCounts.None;
+        return PartHeight.Of(style, tile, [.. part.Readings.Where(r => IsOn(r.Option) && tile.HiddenRows?.Contains(r.Row.Key) != true).Select(r => r.Row)], cores);
     }
 
     /// <summary>One big number and a few rows per part, side by side on a wide screen and below each other on a tall one.</summary>
@@ -295,13 +308,14 @@ public static partial class DashboardStarters
         var grid = ScreenLayoutGrid.For(doc.Screen!);
         if (doc.Screen!.Width > doc.Screen.Height)
         {
-            AddRow(doc, parts, 0, grid.Columns, 0, grid.Rows);
+            AddRow(doc, parts, 0, grid.Columns, 0, 1);
+            doc.Tiles.ForEach(t => t.RowSpan = grid.Rows);
         }
         else
         {
             // The rows left over by dividing go to the parts with the most to show.
             var heights = parts.Select(_ => grid.Rows / parts.Count).ToArray();
-            foreach (var i in Enumerable.Range(0, parts.Count).OrderByDescending(i => parts[i].Section is "cooling" or "memory" ? parts[i].Rows : 3).Take(grid.Rows % parts.Count))
+            foreach (var i in Enumerable.Range(0, parts.Count).OrderByDescending(i => parts[i].Section is "cooling" or "memory" ? parts[i].Readings.Count : 3).Take(grid.Rows % parts.Count))
             {
                 heights[i]++;
             }
@@ -309,55 +323,84 @@ public static partial class DashboardStarters
             var row = 0;
             for (var i = 0; i < parts.Count; i++)
             {
-                AddRow(doc, [parts[i]], 0, grid.Columns, row, heights[i]);
+                AddRow(doc, [parts[i]], 0, grid.Columns, row, 1);
+                doc.Tiles[^1].RowSpan = heights[i];
                 row += heights[i];
             }
         }
 
-        foreach (var tile in doc.Tiles)
+        for (var i = 0; i < parts.Count; i++)
         {
-            // Below the big number and its bar (128 px) a row with a bar takes 33 px.
-            FitForScreen(tile, sensors, Math.Max(1, ((tile.RowSpan * GridLayout.RowPitchPx) - GridLayout.GapPx - 128) / 33), noRoom);
+            FitForScreen(doc.Tiles[i], parts[i], sensors, doc.Style, noRoom);
         }
     }
 
-    /// <summary>Chooses the big number and at most <paramref name="room"/> rows below it.</summary>
-    private static void FitForScreen(TileSpec tile, IReadOnlyList<StarterSensor> sensors, int room, List<string> noRoom)
+    /// <summary>Chooses the big number and as many rows below it as the tile has room for in this style.</summary>
+    private static void FitForScreen(TileSpec tile, Part part, IReadOnlyList<StarterSensor> sensors, string? style, List<string> noRoom)
     {
+        bool Fits() => HeightOf(tile, part, style) <= PartHeight.PixelsOf(tile.RowSpan);
+
+        // Leaves out one row after the other until the rest fits.
+        void Shorten(params (string Option, string Name)[] rows)
+        {
+            foreach (var (option, name) in rows)
+            {
+                if (Fits())
+                {
+                    return;
+                }
+
+                if (tile.Rows!.Remove(option) && part.Readings.Any(r => r.Option == option))
+                {
+                    noRoom.Add(name);
+                }
+            }
+        }
+
         switch (tile.Section)
         {
             case "cpu":
                 tile.Rows = ["temp", "load", "power"];
                 tile.BigRows = ["Temperature"];
+                Shorten(("power", "processor power"), ("load", "processor load"));
                 break;
             case "gpu":
-                var hotSpot = sensors.Any(s => s.HardwareId == tile.Hardware && s.Kind == SensorKind.Temperature && Is(s, "GPU Hot Spot"));
+                var hotSpot = part.Readings.Any(r => r.Option == "hotspot");
                 tile.Rows = [hotSpot ? "hotspot" : "temp", "load", "power", "vram"];
                 tile.BigRows = [hotSpot ? "Hot spot" : "Temperature"];
+                Shorten(("power", "graphics card power"), ("vram", "graphics memory"), ("load", "graphics card load"));
                 break;
             case "cooling":
-                var coolant = Coolant(sensors) is not null;
-                var pump = Pump(sensors) is not null;
-                var fans = Fans(sensors).OrderByDescending(f => f.Runs).ToList(); // those that turn, in their order
+                var fans = part.Readings.Where(r => r.Option == "fans").Select(r => r.Row.Key).ToList();
                 tile.Rows = ["coolant", "pump", "fans"];
-                tile.BigRows = [coolant ? "Coolant" : pump ? "Pump" : fans[0].Name];
-                var fanRoom = room - (coolant && pump ? 1 : 0) + (coolant || pump ? 0 : 1);
-                var hidden = fans.Skip(Math.Max(0, fanRoom)).Select(f => f.Name).ToList();
+                tile.BigRows = [part.Readings.Any(r => r.Option == "coolant") ? "Coolant" : part.Readings.Any(r => r.Option == "pump") ? "Pump" : fans[0]];
+
+                // Those that turn stay longest, in their order.
+                var hidden = new List<string>();
+                foreach (var fan in fans.Where(f => f != tile.BigRows[0]).OrderByDescending(f => sensors.Any(s => s.Kind == SensorKind.Fan && s.Name == f && s.Runs)).Reverse().ToList())
+                {
+                    if (Fits())
+                    {
+                        break;
+                    }
+
+                    hidden.Insert(0, fan);
+                    tile.HiddenRows = hidden;
+                }
+
                 if (hidden.Count > 0)
                 {
-                    tile.HiddenRows = hidden;
                     noRoom.Add(hidden.Count == 1 ? "one fan" : $"{hidden.Count} fans");
                 }
 
                 break;
             case "memory":
-                var fits = MemorySticks(sensors) <= room;
-                var used = HasMemoryUsed(sensors);
-                tile.Rows = !used ? ["temps"] : fits ? ["used", "temps"] : ["used"];
+                var used = part.Readings.Any(r => r.Option == "used");
+                tile.Rows = used ? ["used", "temps"] : ["temps"];
                 tile.BigRows = used ? ["Used"] : [];
-                if (used && !fits)
+                if (used)
                 {
-                    noRoom.Add("memory stick temperatures");
+                    Shorten(("temps", "memory stick temperatures"));
                 }
 
                 break;
@@ -404,9 +447,27 @@ public static partial class DashboardStarters
 
         // A single one stays automatic, so it is still right after the processor was changed.
         return all.Count == 1
-            ? [new Part("cpu", "processor", 0)]
-            : [.. all.Select(g => new Part("cpu", g.First().HardwareName, 0, g.Key, g.First().HardwareName))];
+            ? [Processor([.. all[0]], sensors, "processor", null)]
+            : [.. all.Select(g => Processor([.. g], sensors, g.First().HardwareName, g.Key))];
     }
+
+    private static Part Processor(List<StarterSensor> cpu, IReadOnlyList<StarterSensor> sensors, string name, string? hardware)
+    {
+        var temperatures = Cores(cpu, SensorKind.Temperature);
+        var cores = new PartCoreCounts(temperatures.Count > 0 || Cores(cpu, SensorKind.Clock).Count > 0 ? CoreCounts(cpu) : [], temperatures.Count > 0);
+        var hasVcore = sensors.Any(s => s.Kind == SensorKind.Voltage && !s.HasNominal
+            && (s.HardwareKind == HardwareKind.SuperIo ? Is(s, "Vcore") || Is(s, "CPU Vcore") || Is(s, "CPU Core") : s.HardwareId == cpu[0].HardwareId && (Is(s, "CPU Core") || Is(s, "Core (SVI2 TFN)"))));
+        return new Part("cpu", name,
+            Rows(cpu[0].HardwareKind,
+                ("temp", "Temperature", SensorKind.Temperature, cpu.Any(s => s.Kind == SensorKind.Temperature)),
+                ("load", "Load", SensorKind.Load, cpu.Any(s => s.Kind == SensorKind.Load)),
+                ("power", "Power", SensorKind.Power, cpu.Any(s => s.Kind == SensorKind.Power)),
+                ("vcore", "Vcore", SensorKind.Voltage, hasVcore)),
+            cores, hardware, hardware is null ? null : cpu[0].HardwareName);
+    }
+
+    private static List<(string, PartReading)> Rows(HardwareKind hardware, params (string Option, string Key, SensorKind Kind, bool IsThere)[] rows) =>
+        [.. rows.Where(r => r.IsThere).Select(r => (r.Option, new PartReading(r.Key, r.Kind, hardware, HasTotal: true)))];
 
     /// <summary>
     /// The main card, and further ones that report a temperature: graphics inside the processor report little, so beside
@@ -417,29 +478,78 @@ public static partial class DashboardStarters
         var all = GpusByImportance(sensors).Where(g => g.Any(s => s.Kind is SensorKind.Temperature or SensorKind.Load or SensorKind.Power or SensorKind.SmallData)).ToList();
         var shown = all.Where((g, i) => i == 0 || g.Any(s => s.Kind == SensorKind.Temperature)).ToList();
         leftOut.AddRange(all.Except(shown).Select(g => g[0].HardwareName));
-        return [.. shown.Select(g => new Part("gpu", g[0].HardwareName, 0, g[0].HardwareId, g[0].HardwareName))];
+        return [.. shown.Select(g => new Part("gpu", g[0].HardwareName, CardRows(g), PartCoreCounts.None, g[0].HardwareId, g[0].HardwareName))];
     }
 
+    private static List<(string, PartReading)> CardRows(List<StarterSensor> card)
+    {
+        bool Any(SensorKind kind) => card.Any(s => s.Kind == kind);
+        return Rows(HardwareKind.Gpu,
+            ("temp", "Temperature", SensorKind.Temperature, Any(SensorKind.Temperature)),
+            ("hotspot", "Hot spot", SensorKind.Temperature, card.Any(s => s.Kind == SensorKind.Temperature && Is(s, "GPU Hot Spot"))),
+            ("load", "Load", SensorKind.Load, Any(SensorKind.Load)),
+            ("vram", "VRAM used", SensorKind.SmallData, card.Any(s => s.Kind == SensorKind.SmallData && (Is(s, "GPU Memory Used") || Is(s, "D3D Dedicated Memory Used")))),
+            ("power", "Power", SensorKind.Power, Any(SensorKind.Power)),
+            ("fan", "Fan", SensorKind.Fan, Any(SensorKind.Fan) || Any(SensorKind.Control)),
+            ("core_clock", "Core clock", SensorKind.Clock, Any(SensorKind.Clock)),
+            ("mem_clock", "Memory clock", SensorKind.Clock, card.Any(s => s.Kind == SensorKind.Clock && Is(s, "GPU Memory"))));
+    }
+
+    /// <summary>The coolant, the pump and the driven fans, as the section finds them: without headers where nothing turns.</summary>
     private static Part? Cooling(IReadOnlyList<StarterSensor> sensors)
     {
-        var rows = (Coolant(sensors) is null ? 0 : 1) + (Pump(sensors) is null ? 0 : 1) + Fans(sensors).Count;
-        return rows == 0 ? null : new Part("cooling", "cooling", rows);
+        var fans = sensors.Where(s => s is { Kind: SensorKind.Fan, IsExtra: false } && s.HardwareKind != HardwareKind.Gpu).ToList();
+        var chosen = CoolingParts.Choose([.. fans.Select(f => new CoolingFan(f.OriginalName, f.HardwareKind == HardwareKind.Cooler, f.IsDriven, f.HasTurned))]);
+        List<(string, PartReading)> rows = [];
+        if (Coolant(sensors) is { } coolant)
+        {
+            rows.Add(("coolant", new PartReading("Coolant", SensorKind.Temperature, coolant.HardwareKind)));
+        }
+
+        if (chosen.Pump is { } pump)
+        {
+            rows.Add(("pump", new PartReading("Pump", SensorKind.Fan, fans[pump].HardwareKind)));
+        }
+
+        rows.AddRange(chosen.Fans.Select(i => ("fans", new PartReading(fans[i].Name, SensorKind.Fan, fans[i].HardwareKind))));
+        return rows.Count == 0 ? null : new Part("cooling", "cooling", rows, PartCoreCounts.None);
     }
 
     private static Part? Memory(IReadOnlyList<StarterSensor> sensors)
     {
-        var rows = MemorySticks(sensors) + (HasMemoryUsed(sensors) ? 2 : 0); // used and available
-        return rows == 0 ? null : new Part("memory", "memory", rows);
+        List<(string, PartReading)> rows =
+        [
+            .. HasMemoryUsed(sensors) ? Rows(HardwareKind.Memory, ("used", "Used", SensorKind.Data, true), ("free", "Available", SensorKind.Data, true)) : [],
+            .. Enumerable.Range(1, MemorySticks(sensors)).Select(n => ("temps", new PartReading($"Module {n}", SensorKind.Temperature, HardwareKind.Memory))),
+        ];
+        return rows.Count == 0 ? null : new Part("memory", "memory", rows, PartCoreCounts.None);
     }
 
     private static Part? Voltages(IReadOnlyList<StarterSensor> sensors)
     {
-        var rows = sensors.Count(s => s is { HardwareKind: HardwareKind.SuperIo, Kind: SensorKind.Voltage, IsExtra: false } && (s.HasNominal || Has(s, "CMOS")));
-        return rows == 0 ? null : new Part("voltages", "voltages", rows);
+        var rails = sensors.Where(s => s is { Kind: SensorKind.Voltage, HasNominal: true, IsExtra: false }).ToList();
+        if (rails.Any(s => s.HardwareKind != HardwareKind.Psu))
+        {
+            rails.RemoveAll(s => s.HardwareKind == HardwareKind.Psu); // the same rails again
+        }
+
+        // Only whether it is the battery matters here, not the value itself.
+        List<(string, PartReading)> rows = [.. rails.Where(s => !IsCmos(s)).Select(s => ("rails", new PartReading(s.Name, SensorKind.Voltage, s.HardwareKind, Nominal: 12)))];
+        if (rails.Any(IsCmos))
+        {
+            rows.Add(("battery", new PartReading(PartRules.CmosBattery, SensorKind.Voltage, HardwareKind.SuperIo, Nominal: 3)));
+        }
+
+        return rows.Count == 0 ? null : new Part("voltages", "voltages", rows, PartCoreCounts.None);
+
+        static bool IsCmos(StarterSensor s) => Has(s, "CMOS") || Has(s, "VBAT") || Has(s, "Battery");
     }
 
     private static Part? Battery(IReadOnlyList<StarterSensor> sensors) =>
-        sensors.Any(s => s is { HardwareKind: HardwareKind.Battery, Kind: SensorKind.Level } && Has(s, "Charge")) ? new Part("battery", "battery", 3) : null;
+        sensors.Any(s => s is { HardwareKind: HardwareKind.Battery, Kind: SensorKind.Level } && Has(s, "Charge"))
+            ? new Part("battery", "battery",
+                Rows(HardwareKind.Battery, ("charge", "Charge", SensorKind.Level, true), ("rate", "Rate", SensorKind.Power, true), ("time", "Time left", SensorKind.TimeSpan, true)), PartCoreCounts.None)
+            : null;
 
     private static List<List<StarterSensor>> GpusByImportance(IReadOnlyList<StarterSensor> sensors) =>
         [.. sensors.Where(s => s.HardwareKind == HardwareKind.Gpu)
@@ -453,19 +563,14 @@ public static partial class DashboardStarters
         card.FirstOrDefault(s => s.Kind == SensorKind.Temperature && Is(s, "GPU Hot Spot"))
         ?? Pick(card, HardwareKind.Gpu, SensorKind.Temperature, CoolerScreenLayout.GpuTemperatureNames);
 
-    private static StarterSensor? Coolant(IReadOnlyList<StarterSensor> sensors)
-    {
-        var cooler = sensors.Where(s => s is { HardwareKind: HardwareKind.Cooler, Kind: SensorKind.Temperature }).ToList();
-        return cooler.FirstOrDefault(s => CoolantWords.Any(w => Has(s, w))) ?? cooler.FirstOrDefault(s => !s.IsExtra);
-    }
+    /// <summary>The coolant's own temperature; another one of the cooler may not be the liquid's.</summary>
+    private static StarterSensor? Coolant(IReadOnlyList<StarterSensor> sensors) =>
+        sensors.Where(s => s is { Kind: SensorKind.Temperature, IsExtra: false, HardwareKind: HardwareKind.Cooler or HardwareKind.SuperIo or HardwareKind.EmbeddedController } && CoolingParts.IsCoolant(s.OriginalName))
+            .OrderBy(s => s.HardwareKind == HardwareKind.Cooler ? 0 : 1).FirstOrDefault();
 
     /// <summary>The cooler's own pump speed before the motherboard's.</summary>
     private static StarterSensor? Pump(IReadOnlyList<StarterSensor> sensors) =>
         sensors.Where(s => s.Kind == SensorKind.Fan && Has(s, "Pump")).OrderByDescending(s => s.HardwareKind == HardwareKind.Cooler).FirstOrDefault();
-
-    /// <summary>The fans of the case and the cooler; a graphics card's stand in its own section.</summary>
-    private static List<StarterSensor> Fans(IReadOnlyList<StarterSensor> sensors) =>
-        [.. sensors.Where(s => s is { Kind: SensorKind.Fan, IsExtra: false, HardwareKind: HardwareKind.SuperIo or HardwareKind.Cooler } && !Has(s, "Pump"))];
 
     private static bool HasMemoryUsed(IReadOnlyList<StarterSensor> sensors) =>
         sensors.Any(s => s is { HardwareKind: HardwareKind.Memory, Kind: SensorKind.Data } && Has(s, "Used") && !s.HardwareName.Contains("Virtual", StringComparison.OrdinalIgnoreCase));
@@ -497,9 +602,6 @@ public static partial class DashboardStarters
 
     /// <summary>Lines of eight cores, and a heading for each kind.</summary>
     private static int CoreGroupLines(IReadOnlyList<StarterSensor> sensors) => CoreCounts(sensors).Sum(n => 1 + ((n + 7) / 8));
-
-    /// <summary>Grid rows for this many pixels.</summary>
-    private static int RowsFor(int height) => Math.Min(40, (height + GridLayout.GapPx + GridLayout.RowPitchPx - 1) / GridLayout.RowPitchPx);
 
     private static void AddMissing(List<string> missing, params (bool IsMissing, string Name)[] parts) =>
         missing.AddRange(parts.Where(p => p.IsMissing).Select(p => p.Name));

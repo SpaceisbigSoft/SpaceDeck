@@ -72,6 +72,9 @@
         <DockPanel MinHeight="20">
           <TextBlock x:Name="Word" DockPanel.Dock="Right" Margin="6,0,0,0" Text="{Binding Bar.StateText}" Style="{StaticResource PartSmall}"
                      Foreground="{DynamicResource Skin.Text}" />
+          <!-- In a narrow group, which has no line for low and peak. -->
+          <TextBlock x:Name="NarrowPeak" DockPanel.Dock="Right" Margin="6,0,0,0" Text="{Binding Bar.PeakText, Converter={StaticResource PeakWords}}" ToolTip="{Binding Bar.ExtremesToolTip}"
+                     Style="{StaticResource PartSmall}" Visibility="Collapsed" />
           <TextBlock Text="{Binding Label, Mode=OneTime}" Style="{StaticResource PartLabel}" />
         </DockPanel>
         <Grid Height="{Binding Sizes.NumberHeight, RelativeSource={RelativeSource AncestorType=v:PartView}}">
@@ -143,6 +146,19 @@
           <Setter TargetName="Word" Property="Visibility" Value="Collapsed" />
           <Setter TargetName="Mark" Property="State" Value="{x:Null}" />
         </DataTrigger>
+        <DataTrigger Binding="{Binding Sizes.HasPeaks, RelativeSource={RelativeSource AncestorType=v:PartView}}" Value="False">
+          <Setter TargetName="Extremes" Property="Visibility" Value="Collapsed" />
+        </DataTrigger>
+        <!-- Not beside a word for the state. -->
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding Sizes.HasPeaks, RelativeSource={RelativeSource AncestorType=v:PartView}}" Value="False" />
+            <Condition Binding="{Binding ShowsPeak, Mode=OneTime}" Value="True" />
+            <Condition Binding="{Binding Bar.IsLive}" Value="True" />
+            <Condition Binding="{Binding Bar.StateText}" Value="" />
+          </MultiDataTrigger.Conditions>
+          <Setter TargetName="NarrowPeak" Property="Visibility" Value="Visible" />
+        </MultiDataTrigger>
       </DataTemplate.Triggers>
     </DataTemplate>
 

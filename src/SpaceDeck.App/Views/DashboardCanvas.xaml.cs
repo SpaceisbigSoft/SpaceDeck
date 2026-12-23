@@ -455,6 +455,15 @@ public partial class DashboardCanvas : UserControl
     /// <summary>The same for a tile view of its own; <paramref name="button"/>'s DataContext is the tile.</summary>
     internal void ChooseDevice(FrameworkElement? button) => ChooseDevice(button, button?.DataContext as TileViewModel);
 
+    /// <summary>From the status line, on the page only: the choices open at the button that asked for them.</summary>
+    private void OnChooseDeviceRequested(TileViewModel tile)
+    {
+        if (IsEditable && IsVisible && !Stacked && ShowsRepairs)
+        {
+            ChooseDevice(Keyboard.FocusedElement as System.Windows.Controls.Primitives.ButtonBase ?? (FrameworkElement)this, tile);
+        }
+    }
+
     private void ChooseDevice(FrameworkElement? button, TileViewModel? tile)
     {
         if (button is null || tile is null || DataContext is not DashboardDocumentViewModel dashboard)
@@ -462,7 +471,11 @@ public partial class DashboardCanvas : UserControl
             return;
         }
 
-        var menu = new ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        var menu = new ContextMenu
+        {
+            PlacementTarget = button,
+            Placement = button == this ? System.Windows.Controls.Primitives.PlacementMode.Center : System.Windows.Controls.Primitives.PlacementMode.Bottom,
+        };
         void Add(string text, Action choose)
         {
             var item = new MenuItem { Header = SectionRowMenu.MenuText(text) };
@@ -516,12 +529,14 @@ public partial class DashboardCanvas : UserControl
             if (_watched is not null)
             {
                 _watched.PropertyChanged -= OnDashboardPropertyChanged;
+                _watched.ChooseDeviceRequested -= OnChooseDeviceRequested;
             }
 
             _watched = dashboard;
             if (dashboard is not null)
             {
                 dashboard.PropertyChanged += OnDashboardPropertyChanged;
+                dashboard.ChooseDeviceRequested += OnChooseDeviceRequested;
             }
         }
 

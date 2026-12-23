@@ -20,8 +20,9 @@ public sealed class HeadroomConverter : IValueConverter
         ("lines", IReadOnlyList<TrendLine> lines) when Lines.Count > 0 => lines.Select((l, i) => l with { Brush = Lines[i % Lines.Count] }).ToList(),
         ("short", string text) => Short(text),
         ("number", string text) => text[(text.IndexOf(' ', StringComparison.Ordinal) + 1)..], // "Peak 51"
+        ("peak", string { Length: > 0 } text) => "pk " + text[(text.IndexOf(' ', StringComparison.Ordinal) + 1)..], // "pk 51", in a core's cell
         ("share", double share) => double.IsFinite(share) ? string.Create(culture, $"{share * 100:0} %") : "",
-        ("number" or "short" or "share", _) => "",
+        ("number" or "short" or "share" or "peak", _) => "",
         _ => value,
     };
 

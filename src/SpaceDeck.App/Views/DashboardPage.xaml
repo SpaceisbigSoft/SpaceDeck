@@ -49,8 +49,6 @@
                 ToolTip="Adds a dashboard from a file" />
         <Button Content="Export…" Command="{Binding ExportDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
                 ToolTip="Saves this dashboard to a file" />
-        <Button Content="Reset lows and peaks" Command="{Binding ResetMinMaxCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
-                ToolTip="The lows and peaks of every sensor on this dashboard start again from now. History keeps its readings." />
         <Button Content="Move tab left" Command="{Binding MoveLeftCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4" />
         <Button Content="Move tab right" Command="{Binding MoveRightCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,0,4" />
       </WrapPanel>

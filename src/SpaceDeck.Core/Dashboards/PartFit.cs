@@ -21,6 +21,9 @@ public sealed record PartFit
 
     private const double LeastBar = 40;
 
+    /// <summary>The same without a column of peaks: "System Fan #3" tells the fans apart only when it is whole.</summary>
+    private const double LeastNarrowBar = 32;
+
     /// <summary>"100 °C" with its smaller unit, in widths of the digits' size; also in a fixed-width font.</summary>
     private const double NumberEms = 2.3;
 
@@ -28,6 +31,11 @@ public sealed record PartFit
 
     /// <summary>Between two big numbers.</summary>
     public double BigGap { get; private init; }
+
+    /// <summary>Above the big numbers, and below each line of them.</summary>
+    public double BigTop { get; private init; }
+
+    public double BigBottom { get; private init; }
 
     public double NumberSize { get; private init; }
 
@@ -55,7 +63,7 @@ public sealed record PartFit
     /// <summary>Rows say "peak 182" and "of 287"; else the peak stands alone under a heading.</summary>
     public bool IsWide { get; private init; }
 
-    /// <summary>There is room for a column of peaks.</summary>
+    /// <summary>There is room for a column of peaks, and for a line of low and peak below a big number (else its peak stands beside the name).</summary>
     public bool HasPeaks { get; private init; }
 
     /// <summary>There is room for bars in the rows.</summary>
@@ -77,7 +85,7 @@ public sealed record PartFit
         var value = (wide ? 88 : 78) * text;
         var peak = !peaks ? 0 : (!wide ? 40 : limits ? 72 : 86) * text;
         var limit = limits ? 72 * text : 0;
-        var taken = (Symbol * text) + value + peak + limit + (bars ? LeastBar : 0)
+        var taken = (Symbol * text) + value + peak + limit + (!bars ? 0 : peaks ? LeastBar : LeastNarrowBar)
             + (ColumnGap * (2 + (peaks ? 1 : 0) + (limits ? 1 : 0)));
         var labelMax = Math.Max(48, width - taken);
 
@@ -87,8 +95,10 @@ public sealed record PartFit
         var number = Math.Max(20, Math.Floor(Math.Min(heroSize, (column - 22) / NumberEms))); // 22: the symbol beside it
         return new PartFit
         {
-            BigColumns = columns,
+            BigColumns = peaks ? columns : Math.Clamp(content.BigCount, 1, 2), // a single one's ruler takes a narrow group's whole width
             BigGap = gap,
+            BigTop = peaks ? 6 : 0,
+            BigBottom = peaks ? 12 : 6,
             NumberSize = number,
             NumberHeight = Math.Round(number * 54 / 44),
             UnitSize = Math.Max(12, Math.Round(number * 0.41)),

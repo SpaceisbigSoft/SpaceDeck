@@ -1247,7 +1247,7 @@
         <ItemsControl ItemsSource="{Binding Tile.Closest.Shown}" ItemTemplate="{StaticResource Quiet.ClosestItem}" Focusable="False">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
-              <c:QuietGrid MinItemWidth="118" MaxColumns="12" Gap="16" RowGap="6" OnlyWhole="True" Fits="{Binding Tile.Closest.Fits, Mode=OneWayToSource}" />
+              <c:FitPanel MinItemWidth="118" Gap="16" RowGap="6" Fits="{Binding Tile.Closest.Fits, Mode=OneWayToSource}" />
             </ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
         </ItemsControl>
@@ -1302,7 +1302,7 @@
         <ItemsControl ItemsSource="{Binding Tile.Warnings.Shown}" ItemTemplate="{StaticResource Quiet.WarningItem}" Focusable="False">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
-              <c:QuietGrid MinItemWidth="1" MaxColumns="1" RowGap="6" OnlyWhole="True" Fits="{Binding Tile.Warnings.Fits, Mode=OneWayToSource}" />
+              <c:FitPanel MaxColumns="1" RowGap="6" Fits="{Binding Tile.Warnings.Fits, Mode=OneWayToSource}" />
             </ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
         </ItemsControl>

@@ -497,8 +497,8 @@ public static class Sections
         return number >= 0 && int.TryParse(key.AsSpan(number + 5), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _);
     }
 
-    /// <summary>The same for a dashboard group: its cores stand beside each other and its rows are taller.</summary>
-    public static int FitRowSpan(SectionPlan plan, TileSpec spec)
+    /// <summary>The same for a dashboard group, in the style its dashboard is drawn in (<see cref="PartHeight"/>).</summary>
+    public static int FitRowSpan(SectionPlan plan, TileSpec spec, string? style = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(spec);
@@ -507,11 +507,18 @@ public static class Sections
             return FitRowSpan(plan, showTitle: spec.Title != "");
         }
 
-        var cores = plan.Rows.Select(r => PartRules.CoreGroupOf(r.Key)).OfType<string>().GroupBy(g => g).Select(g => g.Count()).ToList();
-        var keys = plan.Rows.Where(r => !r.IsHeading && PartRules.CoreGroupOf(r.Key) is null).Select(r => r.Key).ToList();
-        var big = PartRules.Big(keys, spec).Count;
-        var span = (int)Math.Ceiling((PartRules.Height(big, cores, keys.Count - big) + GridLayout.GapPx) / GridLayout.RowPitchPx);
-        return Math.Clamp(span, TileSpec.MinimumSize(WidgetType.Section).RowSpan, 40);
+        // As PartLook sorts them: a core without a clock or a temperature isn't shown.
+        var cores = plan.Kind != Sections.Cpu ? [] : plan.Rows.Where(r => PartRules.CoreGroupOf(r.Key) is not null)
+            .Where(r => r.Values.Any(v => v?.Kind is SensorKind.Clock or SensorKind.Temperature)).ToList();
+        var counts = new PartCoreCounts([.. cores.GroupBy(r => PartRules.CoreGroupOf(r.Key)).Select(g => g.Count())],
+            cores.Any(r => r.Values.Any(v => v?.Kind == SensorKind.Temperature)));
+        List<PartReading> rows =
+        [
+            .. plan.Rows.Where(r => !r.IsHeading && (plan.Kind != Sections.Cpu || PartRules.CoreGroupOf(r.Key) is null))
+                .Select(r => (r.Key, Sensor: r.Values.OfType<SensorItem>().FirstOrDefault(), HasTotal: r.Total is not null)).Where(r => r.Sensor is not null)
+                .Select(r => new PartReading(r.Key, r.Sensor!.Kind, r.Sensor.HardwareKind, r.Sensor.Nominal, r.HasTotal)),
+        ];
+        return Math.Clamp(PartHeight.RowsFor(PartHeight.Of(style, spec, rows, counts)), TileSpec.MinimumSize(WidgetType.Section).RowSpan, 40);
     }
 
     /// <summary>Grid rows a section needs to show every line (estimated from the skin's normal text size).</summary>
@@ -1216,6 +1223,15 @@ public sealed class SectionTile : ObservableObject, IDisposable
     public string? HardwareName { get; }
 
     public IReadOnlyList<SectionRow> Rows { get; }
+
+    /// <summary>
+    /// The row with this key, for hiding and renaming; also a group of cores ("P-cores"), and a fan a cooling group found
+    /// later. Null when the section doesn't show it.
+    /// </summary>
+    internal SectionRow? RowOf(string key) => Rows.FirstOrDefault(r => r.Key == key)
+        ?? (Part.CoreGroups.FirstOrDefault(g => g.Key == key) is { } cores ? new SectionRow(cores.Title, false, [], key: key)
+            : Part.Big.Concat(Part.Rows).FirstOrDefault(r => r.Key == key) is { } row ? new SectionRow(row.Label, false, [], key: key)
+            : null);
 
     /// <summary>The same section for the new look's view; made when that asks for it, so the classic look pays nothing.</summary>
     public SectionLook Look => _look ??= new SectionLook(this, _plan.Kind, _spec, _store);

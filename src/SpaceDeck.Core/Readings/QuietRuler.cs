@@ -85,6 +85,9 @@ public static class QuietRuler
         return new(full, brief, second, middle, middle is null ? Centre(texts.ShortMiddle) : null);
     }
 
+    /// <summary>The columns a table of cores may have in a group this many grid columns wide.</summary>
+    public static int CoreColumns(int colSpan) => Math.Clamp(colSpan / 2, 1, colSpan >= 12 ? 6 : 3);
+
     /// <summary>How many rows a table of cores needs when every kind starts a column of its own.</summary>
     /// <param name="groups">The number of cores of each kind.</param>
     /// <param name="columns">The most columns there may be (at least one per kind).</param>

@@ -287,7 +287,7 @@ public sealed partial class StatusLineService : ObservableObject
             Alerts = alerts,
             HasUncountedMarks = _watch.HasUncounted,
             CoolerRestart = _store.CoolerRestart,
-            Missing = [.. _dashboards.Dashboards.SelectMany(d => d.Tiles.SelectMany(t => t.MissingNames).Select(name => new StatusMissing(name, d.Id)))],
+            Missing = [.. _dashboards.Dashboards.SelectMany(d => d.Tiles.SelectMany(t => t.MissingNames.Select(name => new StatusMissing(name, d.Id, t.ReplaceableDevice))))],
             OpenDashboardId = OpenDashboardId,
             IsSettling = _store.IsSettling,
             Sources = AppNotices.SourceProblems(_store.SourceStatuses, _store.Hardware),

@@ -375,6 +375,11 @@ public class StatusPickerTests
 
         // While that dashboard is open there is no button to it; from another dashboard there is.
         Check(one with { OpenDashboardId = "main" }, StatusSeverity.Info, "Not found: RTX 3060 Ti.", null, "Not found: RTX 3060 Ti");
+        var card = one with { Missing = [new("System Fan #5", "main"), new("RTX 3060 Ti", "main", HardwareKind.Gpu)], OpenDashboardId = "main" };
+        Check(card, StatusSeverity.Info, "Not found: System Fan #5 and RTX 3060 Ti.", "Choose card…", "2 not found"); // another one is there to choose
+        Assert.Equal((StatusActionKind.ChooseDevice, "main", true), (StatusPicker.Pick(card).Line.Action!.Kind, StatusPicker.Pick(card).Line.Action!.DashboardId, StatusPicker.Pick(card).Line.Action!.LeadsToAPage));
+        Check(card with { Missing = [new("Ryzen 5 7600", "main", HardwareKind.Cpu)] }, StatusSeverity.Info, "Not found: Ryzen 5 7600.", "Choose processor…", "Not found: Ryzen 5 7600");
+        Check(card with { OpenDashboardId = "other" }, StatusSeverity.Info, "Not found: System Fan #5 and RTX 3060 Ti.", "Show dashboard", "2 not found");
         Check(one with { OpenDashboardId = "other" }, StatusSeverity.Info, "Not found: RTX 3060 Ti.", "Show dashboard", "Not found: RTX 3060 Ti");
 
         // Named also behind what the user started himself, and counted beside alerts.
