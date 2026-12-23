@@ -27,7 +27,7 @@
                         Visibility="{Binding IsCurrent, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0"
                             Visibility="{Binding IsCurrent, Converter={StaticResource VisibleWhen}}">
-                  <c:StatusMark Status="{x:Static s:StatusSeverity.Calm}" Margin="0,0,8,0" />
+                  <c:StateMark State="{x:Static s:StatusSeverity.Calm}" Margin="0,0,8,0" />
                   <TextBlock Text="In use" Foreground="{DynamicResource Skin.TextMuted}" FontSize="{DynamicResource Skin.Size.Body}" VerticalAlignment="Center" />
                 </StackPanel>
                 <TextBlock Text="{Binding Name}" Style="{DynamicResource Ui.Label}" VerticalAlignment="Center" />

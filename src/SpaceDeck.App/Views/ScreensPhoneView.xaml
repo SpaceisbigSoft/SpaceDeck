@@ -21,13 +21,13 @@
         <StackPanel Visibility="{Binding Remote.Server.IsRunning, Converter={StaticResource VisibleWhen}}">
           <controls:SettingRow Title="Open this on the other device" Help="Android: Chrome menu, then “Add to Home screen”. Steam Deck: the ⛶ button on the page fills the screen.">
             <StackPanel>
-              <TextBox Style="{DynamicResource NewPages.CopyText}" Text="{Binding Remote.AddressText, Mode=OneWay}" AutomationProperties.Name="Address" />
+              <TextBox Style="{DynamicResource Ui.CopyText}" Text="{Binding Remote.AddressText, Mode=OneWay}" AutomationProperties.Name="Address" />
               <Button Style="{DynamicResource Ui.Button}" HorizontalAlignment="Right" Margin="0,8,0,0" Content="Open here" Command="{Binding Remote.OpenInBrowserCommand}" />
             </StackPanel>
           </controls:SettingRow>
           <controls:SettingRow Title="PIN" Help="A new device asks for it once.">
             <StackPanel Orientation="Horizontal">
-              <TextBox Style="{DynamicResource NewPages.CopyText}" FontSize="{DynamicResource Skin.Size.Title}" VerticalAlignment="Center"
+              <TextBox Style="{DynamicResource Ui.CopyText}" FontSize="{DynamicResource Skin.Size.Title}" VerticalAlignment="Center"
                        Text="{Binding Remote.Pin, Mode=OneWay}" AutomationProperties.Name="PIN" />
               <Button Style="{DynamicResource Ui.Button}" Margin="16,0,0,0" VerticalAlignment="Center" Content="New PIN" Command="{Binding Remote.NewPinCommand}" />
             </StackPanel>
@@ -41,7 +41,7 @@
         </controls:SettingRow>
         <controls:SettingRow Title="Port" Help="1024 to 65535." Status="{Binding Remote.PortStatus}">
           <StackPanel Orientation="Horizontal">
-            <TextBox Style="{DynamicResource NewPages.TextBox}" Width="90" Text="{Binding Remote.PortText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Port">
+            <TextBox Style="{DynamicResource Ui.TextBox}" Width="90" Text="{Binding Remote.PortText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Port">
               <TextBox.InputBindings><KeyBinding Key="Return" Command="{Binding Remote.ApplyPortCommand}" /></TextBox.InputBindings>
             </TextBox>
             <Button Style="{DynamicResource Ui.Button}" Margin="8,0,0,0" Content="Apply" Command="{Binding Remote.ApplyPortCommand}" AutomationProperties.Name="Apply the port" />

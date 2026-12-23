@@ -1,7 +1,7 @@
 namespace SpaceDeck.Core.Readings;
 
-/// <summary>A stretch of a ruler's bar in one colour, in whole device pixels from the left edge.</summary>
-public readonly record struct RulerPiece(int From, int To, BarState State);
+/// <summary>A stretch of a ruler's bar, in whole device pixels from the left edge.</summary>
+public readonly record struct RulerPiece(int From, int To);
 
 /// <summary>
 /// Where the parts of a ruler go, in whole device pixels: the bar and the one mark for the limit. Past the limit the mark
@@ -16,9 +16,7 @@ public sealed record RulerGeometry(IReadOnlyList<RulerPiece> Bar, int? Mark, boo
     /// <param name="beyond">The least length of bar shown beyond the mark once the limit is reached.</param>
     /// <param name="position">The reading on the scale (0–1); NaN without a reading.</param>
     /// <param name="mark">The limit on the scale (0–1); NaN without one.</param>
-    /// <param name="warnFrom">With <see cref="BarDecision.TopOnly"/>: the share of the scale from which the warning colour starts.</param>
-    /// <param name="criticalFrom">Likewise for the critical colour, and for full load.</param>
-    public static RulerGeometry Of(int width, int markWidth, int beyond, double position, double mark, BarDecision decision, double warnFrom = 0.8, double criticalFrom = 0.9)
+    public static RulerGeometry Of(int width, int markWidth, int beyond, double position, double mark)
     {
         int? markAt = double.IsFinite(mark) && width > markWidth
             ? Math.Clamp((int)Math.Round((mark * width) - (markWidth / 2.0)), 0, width - markWidth)
@@ -36,47 +34,9 @@ public sealed record RulerGeometry(IReadOnlyList<RulerPiece> Bar, int? Mark, boo
             end = isPast ? Math.Min(width, Math.Max(end, at + markWidth + beyond)) : Math.Min(end, at);
         }
 
-        var pieces = new List<RulerPiece>(4);
-        void Add(int from, int to, BarState state)
-        {
-            to = Math.Min(to, end);
-            if (isPast && markAt is { } cut && from < cut + markWidth && to > cut)
-            {
-                AddPart(from, cut, state);
-                from = cut + markWidth;
-            }
-
-            AddPart(from, to, state);
-        }
-
-        void AddPart(int from, int to, BarState state)
-        {
-            if (to > from)
-            {
-                pieces.Add(new(from, to, state));
-            }
-        }
-
-        if (!decision.TopOnly || decision.State == BarState.Normal)
-        {
-            Add(0, end, decision.State);
-            return new(pieces, markAt, isPast);
-        }
-
-        var critical = (int)Math.Round(Math.Clamp(criticalFrom, 0, 1) * width);
-        var warning = decision.State == BarState.FullLoad ? critical : Math.Min(critical, (int)Math.Round(Math.Clamp(warnFrom, 0, 1) * width));
-        Add(0, warning, BarState.Normal);
-        if (decision.State == BarState.Critical)
-        {
-            Add(warning, critical, BarState.Warning);
-            Add(critical, end, BarState.Critical);
-        }
-        else
-        {
-            Add(warning, end, decision.State);
-        }
-
-        return new(pieces, markAt, isPast);
+        // A mark at the very start of the scale leaves nothing before it, one at the very end nothing after it.
+        RulerPiece[] pieces = isPast ? [new(0, markAt!.Value), new(markAt.Value + markWidth, end)] : [new(0, end)];
+        return new([.. pieces.Where(p => p.To > p.From)], markAt, isPast);
     }
 
     /// <summary>

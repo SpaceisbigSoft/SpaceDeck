@@ -230,6 +230,7 @@ public static class SkinManager
         ("Ui.Radio", typeof(RadioButton)),
         ("Ui.Segment", typeof(RadioButton)),
         ("Ui.TextBox", typeof(TextBox)),
+        ("Ui.CopyText", typeof(TextBox)),
         ("Ui.Expander", typeof(Expander)),
         ("Ui.ColumnHead", typeof(Button)),
         ("Ui.ComboBox", typeof(ComboBox)),

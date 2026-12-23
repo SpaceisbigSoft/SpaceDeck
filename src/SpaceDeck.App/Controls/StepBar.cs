@@ -10,7 +10,7 @@ namespace SpaceDeck.App.Controls;
 /// 8 px high, critical ones 10. At full load the gaps close (<see cref="BarPieces"/>). It jumps to a new reading instead of
 /// easing: a step is lit or it isn't, and an animated sidebar would redraw itself 30 times a second.
 /// </summary>
-public sealed class StepBar : FrameworkElement
+public sealed class StepBar : FrameworkElement, IPixelGridElement
 {
     private const double UnlitHeight = 2;
     private const double LitHeight = 8;
@@ -45,7 +45,12 @@ public sealed class StepBar : FrameworkElement
         SetResourceReference(FullLoadProperty, "Skin.FullLoad");
         SetResourceReference(WarningProperty, "Skin.Warning");
         SetResourceReference(CriticalProperty, "Skin.Critical");
+        PixelGrid.Follow(this);
     }
+
+    double IPixelGridElement.DrawnUnit => _drawnUnit;
+
+    private double _drawnUnit;
 
     public double Fraction
     {
@@ -90,12 +95,12 @@ public sealed class StepBar : FrameworkElement
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
         base.OnDpiChanged(oldDpi, newDpi);
-        InvalidateVisual();
+        PixelGrid.RedrawLater(this);
     }
 
     protected override void OnRender(DrawingContext dc)
     {
-        var scale = DevicePixels.ScaleOf(this);
+        var scale = _drawnUnit = PixelGrid.UnitOf(this);
         var width = (int)Math.Floor((ActualWidth * scale) + 0.001);
         var height = (int)Math.Floor((ActualHeight * scale) + 0.001);
         if (width <= 0 || height <= 0)
@@ -104,8 +109,8 @@ public sealed class StepBar : FrameworkElement
         }
 
         var style = SectionBars.NormalizeStyle(BarStyle);
-        var pieces = BarPieces.Of(width, DevicePixels.Of(1, scale), SectionBars.StepsOf(style) ?? 0, Fraction, Decision, WarnPercent, CriticalPercent);
-        DevicePixels.PushCorner(dc);
+        var pieces = BarPieces.Of(width, PixelGrid.Whole(1, scale), SectionBars.StepsOf(style) ?? 0, Fraction, Decision, WarnPercent, CriticalPercent);
+        PixelGrid.PushCorner(dc);
         foreach (var piece in pieces)
         {
             var (brush, tall) = piece.State switch
@@ -121,7 +126,7 @@ public sealed class StepBar : FrameworkElement
 
         if (HasEndMark && pieces.LastOrDefault(p => p.State is not null) is { Width: > 0 } last)
         {
-            var mark = DevicePixels.Of(MarkWidth, scale);
+            var mark = PixelGrid.Whole(MarkWidth, scale);
             Draw((Brush?)GetValue(MarkProperty), Math.Clamp(last.X + last.Width - (mark / 2), 0, Math.Max(0, width - mark)), mark, MarkHeight);
         }
 
@@ -129,7 +134,7 @@ public sealed class StepBar : FrameworkElement
 
         void Draw(Brush? brush, int x, int wide, double tall)
         {
-            var pixels = Math.Min(height, DevicePixels.Of(tall, scale));
+            var pixels = Math.Min(height, PixelGrid.Whole(tall, scale));
             dc.DrawRectangle(brush, null, new Rect(x / scale, (height - pixels) / 2 / scale, wide / scale, pixels / scale));
         }
     }

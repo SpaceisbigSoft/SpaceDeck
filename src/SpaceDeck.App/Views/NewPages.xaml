@@ -33,8 +33,7 @@
                 <TextBlock x:Name="HelpLine" Text="{TemplateBinding Help}" Margin="0,2,0,0" Style="{DynamicResource Ui.Caption}" TextWrapping="Wrap" />
                 <TextBlock x:Name="StatusLine" Text="{TemplateBinding Status}" Margin="0,4,0,0" Style="{DynamicResource Ui.Label}" TextWrapping="Wrap" />
                 <DockPanel x:Name="ProblemLine" Margin="0,4,0,0">
-                  <Path Data="M7,0 L14,13 L0,13 Z M6.25,4 L6.25,8.5 L7.75,8.5 L7.75,4 Z M6.25,10 L6.25,11.5 L7.75,11.5 L7.75,10 Z" Margin="0,2,8,0"
-                        VerticalAlignment="Top" Fill="{DynamicResource Skin.Warning}" />
+                  <controls:StateMark State="Warning" Size="14" Margin="0,2,8,0" VerticalAlignment="Top" />
                   <TextBlock Text="{TemplateBinding Problem}" Style="{DynamicResource Ui.Label}" TextWrapping="Wrap" />
                 </DockPanel>
               </StackPanel>
@@ -73,46 +72,7 @@
     </Setter>
   </Style>
 
-  <!-- ── Text boxes. ── -->
-  <Style x:Key="NewPages.TextBox" TargetType="TextBox">
-    <Setter Property="OverridesDefaultStyle" Value="True" />
-    <Setter Property="FocusVisualStyle" Value="{DynamicResource Ui.FocusRing}" />
-    <Setter Property="FontFamily" Value="{DynamicResource Skin.Font.Body}" />
-    <Setter Property="FontSize" Value="{DynamicResource Skin.Size.Body}" />
-    <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
-    <Setter Property="CaretBrush" Value="{DynamicResource Skin.Text}" />
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Skin.Control.Edge}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="Padding" Value="10,0" />
-    <Setter Property="MinHeight" Value="32" />
-    <Setter Property="VerticalContentAlignment" Value="Center" />
-    <Setter Property="Template">
-      <Setter.Value>
-        <ControlTemplate TargetType="TextBox">
-          <Border x:Name="Box" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                  BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4" SnapsToDevicePixels="True">
-            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                          Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
-          </Border>
-          <ControlTemplate.Triggers>
-            <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Skin.Text}" />
-            </Trigger>
-            <Trigger Property="IsEnabled" Value="False">
-              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Skin.Rule}" />
-            </Trigger>
-          </ControlTemplate.Triggers>
-        </ControlTemplate>
-      </Setter.Value>
-    </Setter>
-    <Style.Triggers>
-      <Trigger Property="IsEnabled" Value="False">
-        <Setter Property="Foreground" Value="{DynamicResource Skin.TextFaint}" />
-      </Trigger>
-    </Style.Triggers>
-  </Style>
-
+  <!-- ── A password box, like Ui.TextBox. ── -->
   <Style x:Key="NewPages.PasswordBox" TargetType="PasswordBox">
     <Setter Property="OverridesDefaultStyle" Value="True" />
     <Setter Property="FocusVisualStyle" Value="{DynamicResource Ui.FocusRing}" />
@@ -136,15 +96,6 @@
         </ControlTemplate>
       </Setter.Value>
     </Setter>
-  </Style>
-
-  <!-- Text to select and copy (addresses, the PIN): no frame until it has the focus. -->
-  <Style x:Key="NewPages.CopyText" TargetType="TextBox" BasedOn="{StaticResource NewPages.TextBox}">
-    <Setter Property="FontFamily" Value="{DynamicResource Skin.Font.Mono}" />
-    <Setter Property="IsReadOnly" Value="True" />
-    <Setter Property="TextWrapping" Value="Wrap" />
-    <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="Padding" Value="0" />
   </Style>
 
   <!-- A heading above a block of rows. -->

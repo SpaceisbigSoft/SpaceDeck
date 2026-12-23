@@ -6,23 +6,23 @@
   <!-- New look of Views/VoltagesView: the same view model. -->
   <DockPanel>
     <DockPanel DockPanel.Dock="Top" Margin="0,0,18,4">
-      <c:StateSymbol VerticalAlignment="Top" Margin="0,2,10,0">
-        <c:StateSymbol.Style>
-          <Style TargetType="c:StateSymbol">
+      <c:StateMark VerticalAlignment="Top" Margin="0,2,10,0">
+        <c:StateMark.Style>
+          <Style TargetType="c:StateMark">
             <Setter Property="Visibility" Value="Collapsed" />
             <Style.Triggers>
               <DataTrigger Binding="{Binding OverallStatus}" Value="Warning">
-                <Setter Property="Level" Value="Warning" />
+                <Setter Property="State" Value="Warning" />
                 <Setter Property="Visibility" Value="Visible" />
               </DataTrigger>
               <DataTrigger Binding="{Binding OverallStatus}" Value="Critical">
-                <Setter Property="Level" Value="Critical" />
+                <Setter Property="State" Value="Critical" />
                 <Setter Property="Visibility" Value="Visible" />
               </DataTrigger>
             </Style.Triggers>
           </Style>
-        </c:StateSymbol.Style>
-      </c:StateSymbol>
+        </c:StateMark.Style>
+      </c:StateMark>
       <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Summary}" />
     </DockPanel>
     <TextBlock DockPanel.Dock="Top" Style="{DynamicResource Ui.Caption}" Margin="0,0,18,8"

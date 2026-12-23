@@ -28,7 +28,7 @@
         </controls:SettingRow>
         <controls:SettingRow Title="Addresses" Visibility="{Binding Remote.HasDataEndpoints, Converter={StaticResource VisibleWhen}}"
                              Reason="{Binding Remote.Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Serve on the home network” first.'}">
-          <TextBox Style="{DynamicResource NewPages.CopyText}" Text="{Binding Remote.DataAddressText, Mode=OneWay}" />
+          <TextBox Style="{DynamicResource Ui.CopyText}" Text="{Binding Remote.DataAddressText, Mode=OneWay}" />
         </controls:SettingRow>
         <controls:SettingRow Title="Allow without pairing" Help="Any device on your home network can then read every sensor. They can only read."
                              Reason="{Binding Remote.Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Serve on the home network” first.'}">
@@ -37,7 +37,7 @@
         <controls:SettingRow Title="Extra port" Help="Empty: none. LibreHardwareMonitor uses 8085." Status="{Binding Remote.DataPortStatus}"
                              Reason="{Binding Remote.Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Serve on the home network” first.'}">
           <StackPanel Orientation="Horizontal">
-            <TextBox Style="{DynamicResource NewPages.TextBox}" Width="90" Text="{Binding Remote.DataPortText, UpdateSourceTrigger=PropertyChanged}"
+            <TextBox Style="{DynamicResource Ui.TextBox}" Width="90" Text="{Binding Remote.DataPortText, UpdateSourceTrigger=PropertyChanged}"
                      AutomationProperties.Name="Extra port">
               <TextBox.InputBindings><KeyBinding Key="Return" Command="{Binding Remote.ApplyDataPortCommand}" /></TextBox.InputBindings>
             </TextBox>

@@ -6,7 +6,7 @@
     <controls:SettingRow Key="shortcut-windows" Title="Show or hide dashboard windows" Help="Works in games too. Empty: off."
                          Reason="{Binding NotInReplay, Mode=OneTime}" Status="{Binding Settings.HotkeyStatus}">
       <StackPanel Orientation="Horizontal">
-        <TextBox Style="{DynamicResource NewPages.TextBox}" Width="180" Text="{Binding Settings.OverlayHotkey, UpdateSourceTrigger=PropertyChanged}"
+        <TextBox Style="{DynamicResource Ui.TextBox}" Width="180" Text="{Binding Settings.OverlayHotkey, UpdateSourceTrigger=PropertyChanged}"
                  AutomationProperties.Name="Shortcut to show or hide dashboard windows">
           <TextBox.InputBindings><KeyBinding Key="Return" Command="{Binding Settings.ApplyHotkeyCommand}" /></TextBox.InputBindings>
         </TextBox>
@@ -17,7 +17,7 @@
     <controls:SettingRow Key="shortcut-click-through" Title="Click-through for dashboard windows" Help="Turns it on or off: clicks then go to whatever is behind the window. Empty: off."
                          Reason="{Binding NotInReplay, Mode=OneTime}" Status="{Binding Settings.ClickThroughHotkeyStatus}">
       <StackPanel Orientation="Horizontal">
-        <TextBox Style="{DynamicResource NewPages.TextBox}" Width="180" Text="{Binding Settings.ClickThroughHotkey, UpdateSourceTrigger=PropertyChanged}"
+        <TextBox Style="{DynamicResource Ui.TextBox}" Width="180" Text="{Binding Settings.ClickThroughHotkey, UpdateSourceTrigger=PropertyChanged}"
                  AutomationProperties.Name="Click-through shortcut">
           <TextBox.InputBindings><KeyBinding Key="Return" Command="{Binding Settings.ApplyHotkeyCommand}" /></TextBox.InputBindings>
         </TextBox>

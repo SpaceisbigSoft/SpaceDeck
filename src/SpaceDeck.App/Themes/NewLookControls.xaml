@@ -513,6 +513,15 @@
     </Style.Triggers>
   </Style>
 
+  <!-- Text to select and copy (addresses, the PIN): no frame until it has the focus. -->
+  <Style x:Key="Ui.CopyText" TargetType="TextBox" BasedOn="{StaticResource Ui.TextBox}">
+    <Setter Property="FontFamily" Value="{DynamicResource Skin.Font.Mono}" />
+    <Setter Property="IsReadOnly" Value="True" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+
   <!-- ── Column heading of a table that sorts by it. ── -->
   <Style x:Key="Ui.ColumnHead" TargetType="Button" BasedOn="{StaticResource Ui.Button.Quiet}">
     <Setter Property="FontSize" Value="{DynamicResource Skin.Size.Small}" />
