@@ -404,6 +404,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         if (Dashboards.Count == 0 && _services.Store.Sensors.Count > 0)
         {
             var doc = DefaultDashboard.Create(_services.Store.Sensors);
+            doc.MoveGroups = true;
             Selected = Add(doc);
             _history.Track(Capture()); // not a step: there was nothing before it
             return;
@@ -451,7 +452,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             return;
         }
 
-        AsStep($"add dashboard {name}", () => Selected = Add(new DashboardDocument { Name = name }));
+        AsStep($"add dashboard {name}", () => Selected = Add(new DashboardDocument { Name = name, MoveGroups = true }));
         IsEditing = true;
     }
 
@@ -512,6 +513,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             {
                 // Never leave the page empty: start over from the detected hardware.
                 var doc = DefaultDashboard.Create(_services.Store.Sensors);
+                doc.MoveGroups = true;
                 Selected = Add(doc);
             }
             else
@@ -657,6 +659,11 @@ public sealed partial class DashboardViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(doc);
         doc.Name = UniqueName(doc.Name);
+        if (doc.Screen is null)
+        {
+            doc.MoveGroups = true;
+        }
+
         var vm = Add(doc);
         if (!_busy)
         {

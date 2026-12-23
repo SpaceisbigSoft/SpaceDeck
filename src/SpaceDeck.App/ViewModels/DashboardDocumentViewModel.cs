@@ -130,6 +130,25 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         }
     }
 
+    /// <summary>"Move groups to fill a wide window", for this dashboard; off = every tile stays in its place.</summary>
+    public bool MoveGroups
+    {
+        get => Document.MoveGroups == true;
+        set
+        {
+            if (value != MoveGroups)
+            {
+                Document.MoveGroups = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(MovesGroups));
+                Save(value ? "move groups on" : "move groups off");
+            }
+        }
+    }
+
+    /// <summary><see cref="MoveGroups"/>, except on a screen layout: its tiles belong to the frame.</summary>
+    public bool MovesGroups => MoveGroups && !IsScreenLayout;
+
     public bool HasBackground => Document.Background is not null;
 
     public string? BackgroundPath => Document.Background?.Path;
@@ -193,6 +212,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         document.Id = Id;
         Document = document;
         OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(MoveGroups));
         OnBackgroundChanged();
         OnScreenChanged(rebuild: false);
         Rebuild();
@@ -274,6 +294,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         OnPropertyChanged(nameof(ScreenGrid));
         OnPropertyChanged(nameof(ScreenCaption));
         OnPropertyChanged(nameof(IsMarkedScreenLayout));
+        OnPropertyChanged(nameof(MovesGroups));
         if (rebuild)
         {
             Rebuild();

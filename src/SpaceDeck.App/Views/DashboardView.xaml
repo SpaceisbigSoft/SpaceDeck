@@ -91,6 +91,8 @@
                         IsEnabled="{Binding Selected.HasBackground}" />
               <MenuItem Header="Square layout for a cooler screen" IsCheckable="True" IsChecked="{Binding Selected.IsMarkedScreenLayout}"
                         ToolTip="Edit it in a frame of the cooler screen's shape; the cooler shows exactly that area" />
+              <MenuItem Header="Move groups to fill a wide window" IsCheckable="True" IsChecked="{Binding Selected.MoveGroups}"
+                        ToolTip="Only when you resize the window. Tiles keep their size. Off keeps every tile in place." />
               <Separator />
               <MenuItem Header="Export…" Command="{Binding ExportDashboardCommand}" />
               <MenuItem Header="Import…" Command="{Binding ImportDashboardCommand}" />

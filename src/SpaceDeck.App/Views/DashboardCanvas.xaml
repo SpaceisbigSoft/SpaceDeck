@@ -668,7 +668,7 @@
           <ItemsControl x:Name="TilesHost" ItemsSource="{Binding Tiles}" Focusable="False">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
-                <c:DashboardGridPanel Loaded="Panel_Loaded" />
+                <c:DashboardGridPanel Loaded="Panel_Loaded" MoveGroups="{Binding MovesGroups}" />
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemContainerStyle>

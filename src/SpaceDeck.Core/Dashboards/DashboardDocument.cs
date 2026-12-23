@@ -91,6 +91,12 @@ public sealed class DashboardDocument
     /// </summary>
     public DashboardScreen? Screen { get; set; }
 
+    /// <summary>
+    /// "Move groups to fill a wide window" (<see cref="GroupFlow"/>). Null (dashboards from before 0.3.0) = false: every
+    /// tile stays where it was put.
+    /// </summary>
+    public bool? MoveGroups { get; set; }
+
     /// <summary>Replaces a sensor id in every tile. Returns true if anything changed.</summary>
     public bool ReplaceSensor(string oldId, string newId)
     {
@@ -128,6 +134,7 @@ public sealed class DashboardDocument
         Tiles = [.. Tiles.Select(t => t.Clone())],
         Background = Background?.Clone(),
         Screen = Screen?.Clone(),
+        MoveGroups = MoveGroups,
         OtherKeys = OtherKeys,
     };
 

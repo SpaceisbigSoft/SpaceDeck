@@ -40,7 +40,7 @@ public class LayoutHistoryTests
     [Fact]
     public void ADeletedTile_ComesBackExactly()
     {
-        var doc = new DashboardDocument { Id = "main", Name = "Main" };
+        var doc = new DashboardDocument { Id = "main", Name = "Main", MoveGroups = false };
         doc.Tiles.Add(new TileSpec
         {
             Type = WidgetType.Section,
