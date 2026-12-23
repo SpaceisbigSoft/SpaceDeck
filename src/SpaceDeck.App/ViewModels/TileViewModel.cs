@@ -210,6 +210,9 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
 
     public WidgetType Type => Spec.Type;
 
+    /// <summary>The style of the dashboard it is on (<see cref="DashboardStyles"/>); null = the chosen look.</summary>
+    public string? DashboardStyle { get; internal init; }
+
     /// <summary>The tile's heading: the override if set (empty hides it), else the first sensor's name.</summary>
     public string Title => Spec.Title ?? Spec.Type switch
     {
@@ -225,6 +228,8 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         WidgetType.Throughput => SkinManager.NewLook ? "Network and drives" : "Network & disk",
         WidgetType.Text => "",
         WidgetType.Image => "",
+        WidgetType.ClosestToLimit => "Closest to limit",
+        WidgetType.ActiveWarnings => "Warnings",
         WidgetType.Section => Section?.HardwareName ?? Sections.Find(Spec.Section)?.Title ?? "Section", // "Intel Core i9-14900K" beats "CPU"
         _ => Reading?.Name ?? (KeepsClassicWords ? null : _missingName) ?? "Sensor",
     };

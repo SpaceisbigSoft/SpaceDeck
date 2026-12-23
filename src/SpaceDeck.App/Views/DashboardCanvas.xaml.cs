@@ -26,8 +26,38 @@ public sealed class TileTemplateSelector : DataTemplateSelector
             return null;
         }
 
+        return KeysOf(tile, SkinManager.NewLook).Select(element.TryFindResource).OfType<DataTemplate>().FirstOrDefault();
+    }
+
+    /// <summary>
+    /// The templates to try, best first. In the new look a dashboard's own style comes before the look's tiles; a style has
+    /// only the tiles it draws differently. The kinds that came with 0.3.0 have one template for both looks.
+    /// </summary>
+    internal static IEnumerable<string> KeysOf(TileViewModel tile, bool newLook)
+    {
         var key = KeyOf(tile);
-        return (SkinManager.NewLook ? element.TryFindResource("New." + key) as DataTemplate : null) ?? element.TryFindResource(key) as DataTemplate;
+        if (newLook)
+        {
+            switch (DashboardStyles.Normalize(tile.DashboardStyle))
+            {
+                case DashboardStyles.Headroom:
+                    yield return "Headroom." + key;
+                    break;
+                case DashboardStyles.QuietRuler:
+                    yield return "Quiet." + key;
+                    break;
+            }
+
+            if (tile.Type == WidgetType.Section && SectionLayouts.IsPart(tile.Spec.Layout))
+            {
+                yield return "Part." + key;
+            }
+
+            yield return "New." + key;
+        }
+
+        yield return key;
+        yield return "New." + key;
     }
 
     internal static string KeyOf(TileViewModel tile) =>

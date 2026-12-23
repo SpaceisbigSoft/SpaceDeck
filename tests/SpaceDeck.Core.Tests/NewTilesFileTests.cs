@@ -13,7 +13,7 @@ public partial class NewTilesFileTests
     public void EveryTile_HasANewTemplate()
     {
         // A heading and a picture look the same in both; sections have their own file.
-        var expected = Enum.GetValues<WidgetType>().Except([WidgetType.Label, WidgetType.Image, WidgetType.Section]);
+        var expected = Enum.GetValues<WidgetType>().Except([WidgetType.Label, WidgetType.Image, WidgetType.Section, WidgetType.ClosestToLimit, WidgetType.ActiveWarnings]);
         Assert.All(expected, type => Assert.Contains($"x:Key=\"New.Tile.{type}\"", Tiles, StringComparison.Ordinal));
         Assert.Contains("x:Key=\"New.Tile.Missing\"", Tiles, StringComparison.Ordinal);
     }

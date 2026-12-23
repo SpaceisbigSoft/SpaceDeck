@@ -39,6 +39,17 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
     [ObservableProperty]
     private double _mark = double.NaN;
 
+    /// <summary>The second (critical) limit's share of the scale; NaN without one.</summary>
+    [ObservableProperty]
+    private double _criticalMark = double.NaN;
+
+    /// <summary>The lowest and highest reading's share of the scale since they were last reset; NaN without one.</summary>
+    [ObservableProperty]
+    private double _lowPosition = double.NaN;
+
+    [ObservableProperty]
+    private double _peakPosition = double.NaN;
+
     [ObservableProperty]
     private bool _hasRuler;
 
@@ -228,12 +239,16 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
             Minimum = scale.HasScale ? scale.Minimum : double.NaN;
             Maximum = scale.HasScale ? scale.Maximum : double.NaN;
             Mark = scale.Mark ?? double.NaN;
+            CriticalMark = scale.CriticalMark ?? double.NaN;
             MinimumText = scale.MinimumText;
             HalfText = scale.HalfText;
             MiddleText = scale.MiddleText ?? "";
             MaximumText = scale.MaximumText;
             ShortLimitText = scale.LimitText;
         }
+
+        LowPosition = scale.PositionOf(_sensor.Min) ?? double.NaN;
+        PeakPosition = scale.PositionOf(_sensor.Max) ?? double.NaN;
 
         IsLive = state.Kind == ReadingStateKind.Live;
         RowText = IsLive ? RowOf(facts, value) : state.ShortText;

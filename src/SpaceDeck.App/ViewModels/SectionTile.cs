@@ -993,6 +993,7 @@ public sealed class SectionTile : ObservableObject, IDisposable
     private readonly TileSpec _automatic;
     private readonly TileSpec _spec;
     private SectionLook? _look;
+    private PartLook? _part;
 
     public SectionTile(TileSpec spec, SensorStore store)
     {
@@ -1109,6 +1110,9 @@ public sealed class SectionTile : ObservableObject, IDisposable
     /// <summary>The same section for the new look's view; made when that asks for it, so the classic look pays nothing.</summary>
     public SectionLook Look => _look ??= new SectionLook(this, _plan.Kind, _spec, _store);
 
+    /// <summary>The same section as a dashboard group (<see cref="SectionLayouts.Part"/>); made when a view asks for it.</summary>
+    public PartLook Part => _part ??= new PartLook(this, _plan, _spec, _store);
+
     /// <summary>No rows switched on, or this PC doesn't report them.</summary>
     public bool IsEmpty { get; }
 
@@ -1128,6 +1132,7 @@ public sealed class SectionTile : ObservableObject, IDisposable
     public void Dispose()
     {
         _look?.Dispose();
+        _part?.Dispose();
         _store.PropertyChanged -= OnStoreChanged;
         foreach (var sensor in _sensors)
         {

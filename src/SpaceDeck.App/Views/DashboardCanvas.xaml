@@ -15,6 +15,9 @@
     <ResourceDictionary>
     <ResourceDictionary.MergedDictionaries>
       <ResourceDictionary Source="NewTiles.xaml" />
+      <ResourceDictionary Source="Styles/Part.xaml" />
+      <ResourceDictionary Source="Styles/Headroom.xaml" />
+      <ResourceDictionary Source="Styles/Quiet.xaml" />
     </ResourceDictionary.MergedDictionaries>
     <v:TileTemplateSelector x:Key="TileSelector" />
     <v:PartialMissingConverter x:Key="PartialMissing" />

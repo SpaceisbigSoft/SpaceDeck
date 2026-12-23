@@ -545,7 +545,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Save(step);
     }
 
-    private TileViewModel NewTile(TileSpec spec) => new(spec, _services.Store, _services.FanProfiles, fillNumbers: IsScreenLayout);
+    private TileViewModel NewTile(TileSpec spec) => new(spec, _services.Store, _services.FanProfiles, fillNumbers: IsScreenLayout) { DashboardStyle = Document.Style };
 
     /// <summary>A section's height follows its rows (24 cores need more room than 3 RAM lines).</summary>
     private int FitSection(TileSpec spec)

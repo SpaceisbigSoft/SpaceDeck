@@ -62,6 +62,12 @@ public enum WidgetType
 
     /// <summary>A picture or animated GIF (<see cref="TileSpec.Media"/>), filled or fitted, at an opacity.</summary>
     Image,
+
+    /// <summary>The readings closest to their warning limit, nearest first (found automatically; 0.3.0).</summary>
+    ClosestToLimit,
+
+    /// <summary>What is wrong right now, with its button; one calm sentence when nothing is (0.3.0).</summary>
+    ActiveWarnings,
 }
 
 /// <summary>One dashboard: a name and its tiles. Saved as one JSON file.</summary>
@@ -96,6 +102,9 @@ public sealed class DashboardDocument
     /// tile stays where it was put.
     /// </summary>
     public bool? MoveGroups { get; set; }
+
+    /// <summary>One of <see cref="DashboardStyles"/>: drawn in that style's own tiles and colours; null = the chosen look.</summary>
+    public string? Style { get; set; }
 
     /// <summary>Replaces a sensor id in every tile. Returns true if anything changed.</summary>
     public bool ReplaceSensor(string oldId, string newId)
@@ -135,6 +144,7 @@ public sealed class DashboardDocument
         Background = Background?.Clone(),
         Screen = Screen?.Clone(),
         MoveGroups = MoveGroups,
+        Style = Style,
         OtherKeys = OtherKeys,
     };
 
@@ -275,6 +285,18 @@ public sealed class TileSpec
     /// <summary>Of <see cref="BarRows"/>, the rows with their number after the bar; null = none.</summary>
     public List<string>? BarNumberRows { get; set; }
 
+    /// <summary>One of <see cref="SectionLayouts"/>: how a section is laid out; null = the sidebar's list.</summary>
+    public string? Layout { get; set; }
+
+    /// <summary>With <see cref="Layout"/> "part": the rows shown as a big number, by automatic name, at most <see cref="SectionLayouts.MaxBigRows"/>.</summary>
+    public List<string>? BigRows { get; set; }
+
+    /// <summary>A section's rows that show their peak, by automatic name; null = none (sections from before 0.3.0).</summary>
+    public List<string>? PeakRows { get; set; }
+
+    /// <summary>A section's row order, by automatic name; rows not named follow in their automatic order. Null = automatic.</summary>
+    public List<string>? RowOrder { get; set; }
+
     /// <summary>
     /// Read from sections saved before <see cref="BarRows"/>: the kinds of row shown as a wide bar, "fans", "load",
     /// "power", "memory" (<see cref="SectionBars"/>); null = none. Saving from the tile editor clears it.
@@ -354,6 +376,10 @@ public sealed class TileSpec
         HiddenRows = HiddenRows?.ToList(),
         BarRows = BarRows?.ToList(),
         BarNumberRows = BarNumberRows?.ToList(),
+        Layout = Layout,
+        BigRows = BigRows?.ToList(),
+        PeakRows = PeakRows?.ToList(),
+        RowOrder = RowOrder?.ToList(),
         Bars = Bars?.ToList(),
         BarStyle = BarStyle,
         BarNumbers = BarNumbers?.ToList(),
@@ -387,6 +413,8 @@ public sealed class TileSpec
         WidgetType.Text => (2, 1),
         WidgetType.Section => (2, 2),
         WidgetType.Image => (1, 1),
+        WidgetType.ClosestToLimit => (4, 2),
+        WidgetType.ActiveWarnings => (3, 2),
         _ => (1, 1),
     };
 
@@ -408,6 +436,8 @@ public sealed class TileSpec
         WidgetType.Text => (6, 1),
         WidgetType.Section => (3, 6),
         WidgetType.Image => (4, 4),
+        WidgetType.ClosestToLimit => (7, 2),
+        WidgetType.ActiveWarnings => (5, 2),
         _ => (3, 3),
     };
 
@@ -418,7 +448,7 @@ public sealed class TileSpec
     /// <summary>Widgets that need no sensor at all.</summary>
     public static bool NeedsNoSensor(WidgetType type) =>
         type is WidgetType.Label or WidgetType.FanProfiles or WidgetType.CoreMap or WidgetType.Clock or WidgetType.Uptime or WidgetType.Throughput
-            or WidgetType.Section or WidgetType.Image;
+            or WidgetType.Section or WidgetType.Image or WidgetType.ClosestToLimit or WidgetType.ActiveWarnings;
 
     /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
     [JsonExtensionData]

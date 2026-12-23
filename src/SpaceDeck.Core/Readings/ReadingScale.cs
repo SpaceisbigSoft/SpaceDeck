@@ -36,6 +36,9 @@ public sealed record ReadingScale
     /// </summary>
     public double? Mark { get; private init; }
 
+    /// <summary>The critical limit's place on the scale, 0–1, when it is above the first one; null without one.</summary>
+    public double? CriticalMark { get; private init; }
+
     /// <summary>"warns at 85", "critical from 95", "no limit set" (temperatures only), or empty.</summary>
     public string LimitText { get; private init; } = "";
 
@@ -88,9 +91,11 @@ public sealed record ReadingScale
         }
 
         double? mark = limits is { Rule: var rule } && (rule.WarningAbove ?? rule.CriticalAbove) is { } limit ? (limit - minimum) / (max - minimum) : null;
+        double? critical = limits is { Rule: { WarningAbove: not null, CriticalAbove: { } second } } ? (second - minimum) / (max - minimum) : null;
         return scale with
         {
             HasScale = true,
+            CriticalMark = critical is >= 0 and <= 1 ? critical : null,
             Minimum = minimum,
             Maximum = max,
             MinimumText = End(reading.Kind, minimum, unit, culture),
