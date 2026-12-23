@@ -5,9 +5,11 @@ using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Automation;
 using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Layout;
 using SpaceDeck.Core.Remote;
 using SpaceDeck.Core.Screens;
 using SpaceDeck.Core.Storage;
+using CoreRect = SpaceDeck.Core.Screens.PixelRect;
 
 namespace SpaceDeck.App.Services;
 
@@ -368,6 +370,20 @@ public sealed class WindowPlacement
 
     public bool Maximized { get; set; }
 
+    /// <summary>The same place with the monitor it is on; null in settings from 0.2.3 or older.</summary>
+    public RememberedPlace? Place { get; set; }
+
+    /// <summary><see cref="Place"/>, unless an older SpaceDeck has moved the window since.</summary>
+    internal RememberedPlace? CurrentPlace() =>
+        Place is { IsUsable: true } p && p.Agrees(new CoreRect(Left, Top, Width, Height), Maximized) ? p : null;
+
+    internal void Set(RememberedPlace place)
+    {
+        Place = place;
+        (Left, Top, Width, Height) = place.ToWindowUnits();
+        Maximized = place.Maximized;
+    }
+
     /// <inheritdoc cref="AppSettings.OtherKeys"/>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? OtherKeys { get; set; }
@@ -388,6 +404,21 @@ public sealed class DashboardWindowState
     public double Height { get; set; } = 800;
 
     public bool Maximized { get; set; }
+
+    /// <inheritdoc cref="WindowPlacement.Place"/>
+    public RememberedPlace? Place { get; set; }
+
+    /// <inheritdoc cref="WindowPlacement.CurrentPlace"/>
+    internal RememberedPlace? CurrentPlace() =>
+        HasPosition && Place is { IsUsable: true } p && p.Agrees(new CoreRect(Left, Top, Width, Height), Maximized) ? p : null;
+
+    internal void Set(RememberedPlace place)
+    {
+        Place = place;
+        HasPosition = true;
+        (Left, Top, Width, Height) = place.ToWindowUnits();
+        Maximized = place.Maximized;
+    }
 
     public bool Topmost { get; set; }
 
@@ -437,8 +468,18 @@ public sealed class SidebarSettings
     /// <summary>The dashboard it shows (null = the first one).</summary>
     public string? DashboardId { get; set; }
 
-    /// <summary>Monitor device name (e.g. \\.\DISPLAY2); null or unplugged = the primary monitor.</summary>
+    /// <summary>Monitor device name (e.g. \\.\DISPLAY2); null or unplugged = the primary monitor. Change it with <see cref="ChooseMonitor"/>.</summary>
     public string? Monitor { get; set; }
+
+    /// <summary>Which monitor that is, however Windows numbers the displays; null until the sidebar has been on it (0.2.3 and older).</summary>
+    public RememberedMonitor? MonitorIdentity { get; set; }
+
+    /// <summary>Puts the sidebar on another monitor; its identity is filled in when the sidebar docks there.</summary>
+    public void ChooseMonitor(string deviceName)
+    {
+        Monitor = deviceName;
+        MonitorIdentity = null;
+    }
 
     public SidebarEdge Edge { get; set; } = SidebarEdge.Right;
 

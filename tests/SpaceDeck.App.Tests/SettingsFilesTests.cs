@@ -2,6 +2,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Text.Json.Nodes;
 using SpaceDeck.App.Services;
+using SpaceDeck.Core.Layout;
 using SpaceDeck.Core.Storage;
 
 namespace SpaceDeck.App.Tests;
@@ -112,6 +113,41 @@ public sealed class SettingsFilesTests : IDisposable
         Assert.Equal(2, (int)root["Sidebar"]!["NewSidebar"]!);
         Assert.Equal("x", (string)root["AlertRules"]![0]!["NewRule"]!);
         Assert.Equal("Nord", (string)root["Skin"]!);
+    }
+
+    [Fact]
+    public void WindowPlaces_OldOnesLoad_NewOnesSurvive_AndAnOlderVersionsMoveWins()
+    {
+        File.WriteAllText(SettingsPath, """
+            { "MainWindowPlacement": { "Left": 10, "Top": 20, "Width": 1000, "Height": 700, "Maximized": true },
+              "DashboardWindows": { "a": { "HasPosition": true, "Left": 1, "Top": 2, "Width": 500, "Height": 400, "Open": true } },
+              "Sidebar": { "Monitor": "\\\\.\\DISPLAY2" } }
+            """);
+        var settings = AppSettings.Load();
+        Assert.Equal((10, 1000, true), (settings.MainWindowPlacement!.Left, settings.MainWindowPlacement.Width, settings.MainWindowPlacement.Maximized));
+        Assert.Null(settings.MainWindowPlacement.CurrentPlace());
+        Assert.Null(settings.DashboardWindows["a"].CurrentPlace());
+        Assert.Equal((@"\\.\DISPLAY2", null), (settings.Sidebar.Monitor, settings.Sidebar.MonitorIdentity));
+
+        var place = new RememberedPlace
+        {
+            Monitor = new RememberedMonitor { Id = "path", X = 2560, Width = 1920, Height = 1080, Scale = 1.5 },
+            X = 200,
+            Y = 100,
+            Width = 600,
+            Height = 400,
+        };
+        settings.MainWindowPlacement.Set(place);
+        settings.DashboardWindows["a"].Set(place);
+        settings.Save();
+
+        settings = AppSettings.Load();
+        Assert.Equal(place, settings.MainWindowPlacement!.CurrentPlace());
+        Assert.Equal(place, settings.DashboardWindows["a"].CurrentPlace());
+        Assert.True(settings.DashboardWindows["a"].Open);
+
+        settings.DashboardWindows["a"].Left = 5; // what an older SpaceDeck writes; it keeps the key it doesn't know
+        Assert.Null(settings.DashboardWindows["a"].CurrentPlace());
     }
 
     [Fact]

@@ -4,6 +4,7 @@ using Microsoft.Win32;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.App.Views;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Layout;
 using SpaceDeck.Core.Screens;
 
 namespace SpaceDeck.App.Services;
@@ -67,6 +68,8 @@ public sealed class DialogService
         _store = store;
         _settings = settings;
         _fans = fans;
+        SystemEvents.DisplaySettingsChanged += (_, _) => // on Windows' own thread; lives as long as the app
+            Application.Current?.Dispatcher.BeginInvoke(() => DashboardWindowsChanged?.Invoke());
     }
 
     private static Window? Owner =>
@@ -239,7 +242,27 @@ public sealed class DialogService
         if (_settings.DashboardWindows.Remove(dashboard.Id))
         {
             _settings.Save();
+            DashboardWindowsChanged?.Invoke();
         }
+    }
+
+    /// <summary>A dashboard window opened, closed or belongs somewhere else now, or monitors came or went. On the UI thread.</summary>
+    public event Action? DashboardWindowsChanged;
+
+    /// <summary>
+    /// The dashboards that have (or had) their own window, in tab order: the monitor each belongs to and whether that is
+    /// connected now.
+    /// </summary>
+    public IReadOnlyList<PlacedWindow> DashboardWindowList()
+    {
+        var monitors = Monitors.Connected();
+        return
+        [
+            .. AllDashboards()
+                .Where(d => _settings.DashboardWindows.ContainsKey(d.Id))
+                .Select(d => PlacedWindows.Describe(
+                    d.Id, d.Name, _dashboardWindows.Any(w => ReferenceEquals(w.Home, d)), _settings.DashboardWindows[d.Id].CurrentPlace(), monitors)),
+        ];
     }
 
     /// <summary>Shows a dashboard in its own borderless window (full screen, or on a second monitor).</summary>
@@ -263,8 +286,14 @@ public sealed class DialogService
         _settings.Save();
 
         var window = new DashboardWindow(state, _settings.Save, dashboard, AllDashboards, _store);
-        window.Closed += (_, _) => _dashboardWindows.Remove(window);
+        window.Closed += (_, _) =>
+        {
+            _dashboardWindows.Remove(window);
+            DashboardWindowsChanged?.Invoke();
+        };
+        window.PlaceChanged += () => DashboardWindowsChanged?.Invoke();
         _dashboardWindows.Add(window);
         window.Show();
+        DashboardWindowsChanged?.Invoke();
     }
 }

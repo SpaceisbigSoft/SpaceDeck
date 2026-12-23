@@ -238,6 +238,7 @@ public partial class App : Application
         {
             AppLifetime.IsExiting = true;
             _services.GetRequiredService<DialogService>().SaveDashboardWindowsForExit();
+            window.RememberPlacement();
             settings.Save();
         };
         _services.GetRequiredService<CollectorClient>().Start();

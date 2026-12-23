@@ -91,7 +91,12 @@ public partial class SidebarWindow : Window
             return;
         }
 
-        var monitor = Monitors.Find(_settings.Monitor);
+        var monitor = Monitors.FollowFor(_settings, out var settingsChanged);
+        if (settingsChanged)
+        {
+            _save(); // which monitor it is, for when Windows numbers the displays differently
+        }
+
         _monitorBounds = monitor.Bounds;
         var right = _settings.Edge == SidebarEdge.Right;
         var columns = Math.Clamp(_settings.Columns, SidebarSettings.MinColumns, SidebarSettings.MaxColumns); // the widths the menus offer; a hand-edited value can't fill the screen
@@ -187,6 +192,9 @@ public partial class SidebarWindow : Window
             case WmDisplayChange:
                 ScheduleDock(); // monitor plugged/unplugged, resolution or scaling changed
                 break;
+            case DisplayMessages.PowerBroadcast when DisplayMessages.IsResume(wParam):
+                ScheduleDock(); // Windows may have moved it while the monitors were off
+                break;
             case WmSettingChange when wParam.ToInt32() == SpiSetWorkArea && !_settings.ReserveSpace:
                 ScheduleDock(); // the taskbar moved or resized (reserved bars hear about it as PosChanged)
                 break;
@@ -249,11 +257,11 @@ public partial class SidebarWindow : Window
         }
 
         MonitorsMenu.Items.Clear();
-        var current = Monitors.Find(_settings.Monitor).DeviceName;
+        var current = Monitors.FindFor(_settings).DeviceName;
         foreach (var monitor in Monitors.All())
         {
             var item = new MenuItem { Header = SectionRowMenu.MenuText(monitor.Label), IsCheckable = true, IsChecked = monitor.DeviceName == current };
-            item.Click += (_, _) => Change(() => _settings.Monitor = monitor.DeviceName);
+            item.Click += (_, _) => Change(() => _settings.ChooseMonitor(monitor.DeviceName));
             MonitorsMenu.Items.Add(item);
         }
 
