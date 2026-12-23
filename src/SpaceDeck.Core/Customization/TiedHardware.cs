@@ -1,4 +1,4 @@
-using SpaceDeck.Core.Formatting;
+using System.Text.RegularExpressions;
 
 namespace SpaceDeck.Core.Customization;
 
@@ -6,7 +6,7 @@ namespace SpaceDeck.Core.Customization;
 /// Finds the device a section was set to. Hardware ids count from 0 per maker ("lhm:/gpu-nvidia/0"), so when a card is
 /// taken out another one can get its id: the remembered name decides whether it is still the same device.
 /// </summary>
-public static class TiedHardware
+public static partial class TiedHardware
 {
     /// <summary>The id to show now, or null when that device is gone (never another one's id).</summary>
     /// <param name="name">The device's name when it was chosen or first seen; null when unknown (then the id alone counts).</param>
@@ -29,13 +29,56 @@ public static class TiedHardware
         return all.Where(p => IsRealName(p.Name) && IsSame(name, p.Name)).Select(p => p.Id).Distinct().ToList() is [var moved] ? moved : null;
     }
 
-    /// <summary>Same device name; a name without a model (a driver that isn't ready says only "NVIDIA") proves nothing, so it matches.</summary>
-    public static bool IsSame(string? remembered, string? now) =>
-        !IsRealName(remembered) || !IsRealName(now)
-        || string.Equals(DisplayNames.Short(remembered!), DisplayNames.Short(now!), StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// False only when the two names are clearly different models. The same device is named differently after a driver,
+    /// LibreHardwareMonitor or language change, so everything that isn't the model number is ignored, and a name without
+    /// one (a driver that isn't ready says only "NVIDIA") matches: better the numbers than a wrong "Not found".
+    /// </summary>
+    public static bool IsSame(string? remembered, string? now)
+    {
+        if (!IsRealName(remembered) || !IsRealName(now))
+        {
+            return true;
+        }
 
-    /// <summary>The name says which model it is.</summary>
-    public static bool IsRealName(string? name) => name is not null && name.Any(char.IsAsciiDigit);
+        var (a, b) = (Model(remembered!), Model(now!));
+        return a == b
+            || (IsSeries(remembered!) && b.StartsWith(a, StringComparison.Ordinal)) // "RX 7900 Series" may well be the RX 7900 XTX
+            || (IsSeries(now!) && a.StartsWith(b, StringComparison.Ordinal));
+    }
+
+    /// <summary>The name says which model it is: it has a number of three digits or more ("Radeon Graphics", "Vega 8" don't).</summary>
+    public static bool IsRealName(string? name) => name is not null && Model(name).Split(' ').Any(t => t.Count(char.IsAsciiDigit) >= 3);
+
+    /// <summary>"NVIDIA GeForce RTX 3060Ti Laptop GPU" → "3060 ti": the parts with a digit, and what makes a model another one after them.</summary>
+    private static string Model(string name)
+    {
+        var text = Noise().Replace(name.ToLowerInvariant(), " ");
+        text = GluedVariant().Replace(text, "$1 $2");
+        var parts = new List<string>();
+        var afterNumber = false;
+        foreach (var token in text.Split([' ', '-', '_', '/', ',', '®', '™', '\t', '\u00A0'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            afterNumber = token.Any(char.IsAsciiDigit) || (afterNumber && Variants.Contains(token));
+            if (afterNumber)
+            {
+                parts.Add(token);
+            }
+        }
+
+        return string.Join(' ', parts);
+    }
+
+    private static bool IsSeries(string name) => name.Contains("series", StringComparison.OrdinalIgnoreCase);
+
+    private static readonly HashSet<string> Variants = new(StringComparer.Ordinal) { "ti", "super", "xt", "xtx", "gre", "d", "ada" };
+
+    /// <summary>Numbers that don't name the model: brackets, generation, core count, clock, memory, an integrated GPU's name after the processor's.</summary>
+    [GeneratedRegex(@"\([^)]*\)|\b\d+th gen\b|\b\d+-core\b|@.*$|\b\d+ ?gb\b|\bg?ddr\d\w*|\b(with|w/) .*$", RegexOptions.CultureInvariant)]
+    private static partial Regex Noise();
+
+    [GeneratedRegex(@"(\d)(ti|super|xtx|xt|gre)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex GluedVariant();
 
     /// <summary>A device's name from the sensors seen before (<see cref="SensorCustomizations.Known"/>), or null.</summary>
     public static string? NameFromSensors(IReadOnlyDictionary<string, KnownSensor> known, string hardwareId)

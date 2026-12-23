@@ -110,6 +110,47 @@ public class ReadingStateTests
             [(Gpu0, "NVIDIA GeForce GT 1030"), (Gpu1, "NVIDIA GeForce RTX 3060 Ti")]));
     }
 
+    [Theory]
+    [InlineData("NVIDIA GeForce RTX 3060 Ti", "GeForce RTX 3060 Ti")]
+    [InlineData("NVIDIA GeForce RTX 3060 Ti", "NVIDIA(R) GeForce(TM) RTX 3060 Ti  ")]
+    [InlineData("NVIDIA GeForce RTX 3060 Ti", "NVIDIA GeForce RTX 3060Ti")]
+    [InlineData("NVIDIA GeForce RTX 3060 Ti", "NVIDIA GeForce RTX\u00A03060\u00A0Ti")]
+    [InlineData("NVIDIA GeForce RTX 3070", "NVIDIA GeForce RTX 3070 Laptop GPU")]
+    [InlineData("NVIDIA GeForce RTX 3060", "NVIDIA GeForce RTX 3060 12GB")]
+    [InlineData("NVIDIA GeForce GTX 1660 SUPER", "GeForce GTX 1660 Super")]
+    [InlineData("NVIDIA GeForce RTX 3060 Ti", "NVIDIA")]
+    [InlineData("AMD Radeon RX 7900 XTX", "Radeon(TM) RX 7900 XTX")]
+    [InlineData("AMD Radeon RX 7900 XTX", "AMD Radeon RX 7900 Series")]
+    [InlineData("AMD Radeon(TM) Graphics", "AMD Radeon 780M Graphics")] // unsure
+    [InlineData("Intel(R) UHD Graphics 770", "Intel UHD-Grafik 770")]
+    [InlineData("Intel(R) Arc(TM) A770 Graphics", "Intel Arc A770")]
+    [InlineData("Intel(R) Arc(TM) 140V GPU (16GB)", "Intel Arc 140V")]
+    [InlineData("Intel Core i9-14900K", "14th Gen Intel(R) Core(TM) i9-14900K @ 3.20GHz")]
+    [InlineData("AMD Ryzen 9 7950X", "AMD Ryzen 9 7950X 16-Core Processor")]
+    [InlineData("AMD Ryzen 7 8700G", "AMD Ryzen 7 8700G w/ Radeon 780M Graphics")]
+    public void TheSameDevice_NamedDifferently(string a, string b)
+    {
+        Assert.True(TiedHardware.IsSame(a, b));
+        Assert.True(TiedHardware.IsSame(b, a));
+    }
+
+    [Theory]
+    [InlineData("NVIDIA GeForce RTX 3060", "NVIDIA GeForce RTX 3060 Ti")]
+    [InlineData("NVIDIA GeForce RTX 4070 Ti", "NVIDIA GeForce RTX 4070 Ti SUPER")]
+    [InlineData("NVIDIA GeForce RTX 3060 Ti", "NVIDIA GeForce RTX 4070")]
+    [InlineData("NVIDIA GeForce RTX 3060 Ti", "NVIDIA GeForce GT 1030")]
+    [InlineData("AMD Radeon RX 7900 XT", "AMD Radeon RX 7900 XTX")]
+    [InlineData("AMD Radeon RX 6600", "AMD Radeon RX 6600XT")]
+    [InlineData("Intel Arc A770 Graphics", "Intel Arc A750 Graphics")]
+    [InlineData("Intel UHD Graphics 770", "Intel UHD Graphics 630")]
+    [InlineData("Intel Core i9-14900K", "Intel Core i9-14900KF")]
+    [InlineData("AMD Ryzen 9 7950X", "AMD Ryzen 9 7950X3D")]
+    public void AnotherModel_IsAnotherDevice(string a, string b)
+    {
+        Assert.False(TiedHardware.IsSame(a, b));
+        Assert.False(TiedHardware.IsSame(b, a));
+    }
+
     [Fact]
     public void SensorsJson_FromBefore_KnowsTheCard()
     {
