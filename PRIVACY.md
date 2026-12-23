@@ -9,7 +9,9 @@ turn on one of the optional features below, and each of those only talks to the 
   `%AppData%\SpaceDeck` (app: settings, dashboards, alert rules, sensor names, recordings, replay profiles, logs).
 - Hardware reports, diagnostics text, recordings (`.sdrec`) and backups (`.zip`) are only created when you ask, and
   saved where you choose. Nothing is uploaded. Hardware reports, diagnostics text and recordings contain sensor names
-  and readings and your hardware model names, and no personal files.
+  and readings and your hardware model names, and no personal files. A hardware report also lists the hardware Windows
+  knows about (PC and BIOS version, CPU, graphics cards, drives, monitors and the names of connected USB devices).
+  Serial numbers and names you gave your USB devices are left out; the names makers gave them appear as reported.
 - **A backup can contain personal files:** copies of the pictures, GIFs and videos used on your dashboards and the cooler
   screen (up to 64 MB each, 256 MB together). It also holds all your settings, with your PC's name, folder paths (which
   often include your Windows user name) and your ntfy topic; anyone who knows the topic can read your phone alerts on a

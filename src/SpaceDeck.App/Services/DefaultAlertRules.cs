@@ -42,8 +42,10 @@ public static class DefaultAlertRules
             // i9-14900K and most modern desktop CPUs throttle at 100 °C; laptop chips sit near it by design.
             HardwareKind.Cpu when (Is(name, "CPU Package") || Is(name, "Core Max")) && IsLaptop => (97, 100),
             HardwareKind.Cpu when Is(name, "CPU Package") || Is(name, "Core Max") => (85, 95),
-            // AMD Ryzen: Zen 4 holds 95 °C under load on purpose (Zen 3: 90 °C), so only warn above that.
-            HardwareKind.Cpu when Is(name, "Core (Tctl/Tdie)") || Is(name, "Core (Tdie)") || Is(name, "Core (Tctl)") || Is(name, "CCDs Max (Tdie)") => (96, 100),
+            // AMD Ryzen: Zen 4 and Zen 5 boost until 95 °C under load on purpose (Zen 3: 90 °C), and Tctl overshoots that by
+            // a few degrees for seconds at a time (a 7950X under all-core load: 96 °C, peaks of 101 °C, 2026-12-22). 96/100 warned
+            // in every stress test; only a chip that can't hold its limit reaches these.
+            HardwareKind.Cpu when Is(name, "Core (Tctl/Tdie)") || Is(name, "Core (Tdie)") || Is(name, "Core (Tctl)") || Is(name, "CCDs Max (Tdie)") => (100, 105),
             HardwareKind.Gpu when Is(name, "GPU Core") => (80, 88),
             HardwareKind.Gpu when Is(name, "GPU Hot Spot") => (95, 105),
             HardwareKind.Gpu when Is(name, "GPU Memory") => (95, 105), // AMD memory junction

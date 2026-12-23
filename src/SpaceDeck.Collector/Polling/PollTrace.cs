@@ -71,12 +71,13 @@ internal sealed class PollTrace(TimeProvider time)
 /// Looks at the poll thread from outside (a timer, about once a second) and says when one step has been running for too
 /// long, and when it goes on: a read that never returns would otherwise leave no trace in the log.
 /// </summary>
-internal sealed class StuckPollWatch(PollTrace trace, TimeProvider time)
+/// <param name="reports">When a stuck step is reported (then every 10 minutes); null for 5 s and 30 s.</param>
+internal sealed class StuckPollWatch(PollTrace trace, TimeProvider time, TimeSpan[]? reports = null)
 {
     /// <summary>Opening the hardware takes many seconds on a healthy PC, so it is reported later.</summary>
     public const string OpenStep = "open";
 
-    private static readonly TimeSpan[] Reports = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)];
+    private readonly TimeSpan[] _reports = reports is { Length: > 0 } ? reports : [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)];
     private static readonly TimeSpan Repeat = TimeSpan.FromMinutes(10);
 
     /// <summary>A gap between two looks this long means the PC slept; that time isn't the step's.</summary>
@@ -112,7 +113,7 @@ internal sealed class StuckPollWatch(PollTrace trace, TimeProvider time)
             }
 
             _reported = _step.Describe();
-            _next = Reports.FirstOrDefault(r => r > elapsed, elapsed + Repeat);
+            _next = _reports.FirstOrDefault(r => r > elapsed, elapsed + Repeat);
             return new Report(true, (long)elapsed.TotalSeconds, _reported);
         }
 
@@ -122,7 +123,7 @@ internal sealed class StuckPollWatch(PollTrace trace, TimeProvider time)
         _step = current;
         _reported = null;
         _asleep = TimeSpan.Zero;
-        _next = current?.Name == OpenStep ? Reports[^1] : Reports[0];
+        _next = current?.Name == OpenStep ? _reports[^1] : _reports[0];
         return over;
     }
 }

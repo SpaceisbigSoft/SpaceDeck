@@ -22,6 +22,7 @@ namespace SpaceDeck.Core.Protocol;
 [Union(8, typeof(ResetMinMaxRequest))]
 [Union(9, typeof(ScreenFrameRequest))]
 [Union(10, typeof(StabilityMessage))]
+[Union(11, typeof(RestartSensorsRequest))]
 public interface IProtocolMessage;
 
 public static class ProtocolInfo
@@ -115,6 +116,16 @@ public sealed record ScreenFrameRequest(
     [property: Key(1)] byte[] Jpeg) : IProtocolMessage;
 
 /// <summary>
+/// Client → server (appended in 0.2.3 within v4): close and reopen the hardware sources (LibreHardwareMonitor and the GPU
+/// reader) without restarting the service, as a sensor-group change does: picks up a driver installed later (PawnIO, the
+/// GPU's) and a GPU reader that stopped. Send it only to a collector whose status has
+/// <see cref="CollectorStatusMessage.CanRestartSensors"/>; taken only from a client that may change things (as
+/// <see cref="SetConfigRequest"/>), never answered except by the refusal.
+/// </summary>
+[MessagePackObject]
+public sealed record RestartSensorsRequest : IProtocolMessage;
+
+/// <summary>
 /// Client → server: change collector settings. Null fields are left unchanged. With <see cref="Persist"/> the
 /// collector also writes the result to collector.json, so it survives a restart.
 /// </summary>
@@ -132,6 +143,8 @@ public sealed record SetConfigRequest(
 /// request this client may not make. <see cref="ChangesRefused"/> (appended in 0.2, still protocol 4: older clients
 /// skip it, older collectors never send it) is per client: null when this client may change collector settings, reset
 /// min/max and send cooler screen pictures; otherwise why not, for the user (<c>docs/PROTOCOL.md</c>, Permissions).
+/// <see cref="CanRestartSensors"/> (appended in 0.2.3, still protocol 4) is true from a collector that takes
+/// <see cref="RestartSensorsRequest"/>; older ones never send it, so the app hides its button.
 /// </summary>
 [MessagePackObject]
 public sealed record CollectorStatusMessage(
@@ -147,7 +160,8 @@ public sealed record CollectorStatusMessage(
     [property: Key(9)] long StartedUnixMs = 0,
     [property: Key(10)] long? MinMaxResetUnixMs = null,
     [property: Key(11)] bool DiskHistory = false,
-    [property: Key(12)] string? ChangesRefused = null) : IProtocolMessage;
+    [property: Key(12)] string? ChangesRefused = null,
+    [property: Key(13)] bool CanRestartSensors = false) : IProtocolMessage;
 
 /// <summary>Server → client: health of each source, so the UI can show "PawnIO missing" etc.</summary>
 [MessagePackObject]

@@ -13,6 +13,12 @@ public enum HistoryTier
 
     /// <summary>One min/avg/max row per minute (kept <see cref="DiskHistoryOptions.MinuteDays"/>).</summary>
     Minute,
+
+    /// <summary>
+    /// One min/avg/max row per UTC hour, built from the minute rows (kept <see cref="DiskHistoryOptions.HourDays"/>).
+    /// Since 0.2.3; older collectors don't know the <c>hour-</c> files, so they neither read nor delete them.
+    /// </summary>
+    Hour,
 }
 
 /// <summary>Where disk history is kept and how much (the collector clamps the configured values).</summary>
@@ -24,17 +30,26 @@ public sealed class DiskHistoryOptions
 
     public int MinuteDays { get; init; } = 7;
 
+    public int HourDays { get; init; } = 366;
+
     public long MaxBytes { get; init; } = 1024L * 1024 * 1024;
+
+    /// <summary>
+    /// Room inside <see cref="MaxBytes"/> that raw and minute files can't take from hourly files: an eighth of the cap,
+    /// at most 128 MB (a year of hourly rows is about 105 KB per sensor, so 128 MB holds a year of ~1,200 sensors).
+    /// </summary>
+    public long HourReserveBytes => Math.Min(MaxBytes / 8, 128L * 1024 * 1024);
 }
 
 /// <summary>
 /// History on disk so it survives restarts and reaches back further than the in-memory hour:
 /// <list type="bullet">
 /// <item>raw: every sample, one file per UTC hour (<c>raw-yyyyMMdd-HH-hash.sdh</c>), kept 24 h;</item>
-/// <item>minute: min/avg/max per minute, one file per UTC day (<c>min-yyyyMMdd-hash.sdh</c>), kept 7 days.</item>
+/// <item>minute: min/avg/max per minute, one file per UTC day (<c>min-yyyyMMdd-hash.sdh</c>), kept 7 days;</item>
+/// <item>hour: min/avg/max per hour, rolled up from the minute rows, one file per UTC month (<c>hour-yyyyMM-hash.sdh</c>), kept 366 days.</item>
 /// </list>
 /// Files start with the list of sensor ids (the hash identifies that list), followed by fixed-size records:
-/// Int64 Unix ms + Float32 per sensor (raw) or 3 × Float32 per sensor (minute). Appended on the poll thread; read by
+/// Int64 Unix ms + Float32 per sensor (raw) or 3 × Float32 per sensor (minute, hour). Appended on the poll thread; read by
 /// pipe sessions concurrently (writers flush before a read). Oldest files are deleted past the retention or size cap.
 /// </summary>
 public sealed class DiskHistory : IDisposable
@@ -49,6 +64,12 @@ public sealed class DiskHistory : IDisposable
     private Segment? _raw;
     private Segment? _minute;
     private long _lastFlush;
+
+    // Hours before this are in the hour files (long.MinValue: nothing yet); found from the files at the first roll-up.
+    private long _rolledUpTo = long.MinValue;
+    private bool _rolledUpKnown;
+    private bool _backfilling;
+    private string? _notice;
     private long _lastCleanupHour = long.MinValue;
 
     // Current minute's aggregate.
@@ -111,6 +132,14 @@ public sealed class DiskHistory : IDisposable
     /// <summary>The last write problem, or null when writing works.</summary>
     public string? LastError { get; private set; }
 
+    /// <summary>A line for the collector's log (the hour backfill's progress), or null; each is returned once. Poll thread.</summary>
+    public string? TakeNotice()
+    {
+        var notice = _notice;
+        _notice = null;
+        return notice;
+    }
+
     private void Guard(Action action)
     {
         try
@@ -147,6 +176,7 @@ public sealed class DiskHistory : IDisposable
         {
             FlushMinute();
             ResetMinute(minute);
+            RollUp(HourRollup.HourStart(minute));
         }
 
         for (var i = 0; i < values.Length; i++)
@@ -187,7 +217,12 @@ public sealed class DiskHistory : IDisposable
             });
         }
 
-        var table = new HistoryTable(ids.Count, withRange: tier == HistoryTier.Minute);
+        return ReadFiles(tier, ids, fromUnixMs, toUnixMs, maxRows);
+    }
+
+    private HistoryTable ReadFiles(HistoryTier tier, IReadOnlyList<string> ids, long fromUnixMs, long toUnixMs, int maxRows = int.MaxValue)
+    {
+        var table = new HistoryTable(ids.Count, withRange: tier != HistoryTier.Raw);
         foreach (var file in Files(tier).OrderBy(f => f.Start))
         {
             if (file.End <= fromUnixMs || file.Start > toUnixMs)
@@ -227,6 +262,143 @@ public sealed class DiskHistory : IDisposable
             SafeDispose(ref _minute);
         }
     }
+
+    /// <summary>
+    /// Writes hour rows for finished hours (before <paramref name="currentHourStart"/>) not yet in the hour files, from the
+    /// minute rows on disk. Called when a minute ends; reads at most one day of minute files per call, so a first start
+    /// with a week of minute files (or a restart after a gap) catches up over a few minutes instead of in one slow poll.
+    /// </summary>
+    private void RollUp(long currentHourStart)
+    {
+        if (!_rolledUpKnown)
+        {
+            _rolledUpTo = LastRolledUp();
+            _rolledUpKnown = true;
+        }
+
+        if (_rolledUpTo >= currentHourStart)
+        {
+            return;
+        }
+
+        // The first day with minute rows not rolled up yet (days without files, PC off, are skipped).
+        var dayStart = Files(HistoryTier.Minute).Where(f => f.End > _rolledUpTo).Select(f => f.Start).DefaultIfEmpty(long.MaxValue).Min();
+        if (dayStart >= currentHourStart)
+        {
+            _rolledUpTo = currentHourStart;
+            EndBackfill();
+            return;
+        }
+
+        var from = Math.Max(_rolledUpTo, dayStart);
+        var to = Math.Min(dayStart + 86_400_000L, currentHourStart);
+        var hours = HourRollup.Build(ReadFiles(HistoryTier.Minute, _ids, from, to - 1));
+
+        // Opened only while writing (about once an hour), so no hour file stays open for retention or the size cap.
+        Segment? segment = null;
+        try
+        {
+            for (var r = 0; r < hours.Count; r++)
+            {
+                var month = MonthOf(hours.Times[r]);
+                if (segment is null || segment.Period != month)
+                {
+                    segment?.Dispose();
+                    segment = null;
+                    segment = Segment.Open(_options.Directory, HistoryTier.Hour, month, _ids, _hash);
+                }
+
+                segment.Write(RangeRecord(hours.Times[r], hours.Min![r], hours.Values[r], hours.Max![r]));
+            }
+        }
+        finally
+        {
+            SafeDispose(ref segment);
+        }
+
+        _rolledUpTo = to;
+
+        // More than the hour that just ended: the backfill (said in the log, so slow "disk" steps in it are explained).
+        if (to < currentHourStart)
+        {
+            _backfilling = true;
+            _notice = string.Create(CultureInfo.InvariantCulture,
+                $"Hour history: backfill from the minute files (the first start with hourly history, or after the collector was off), {hours.Count} hours up to {DateTimeOffset.FromUnixTimeMilliseconds(to):yyyy-MM-dd HH:mm} UTC; one day of files a minute, so polls during it can be slow at the disk step.");
+        }
+        else
+        {
+            _backfilling |= from < currentHourStart - HourRollup.HourMs;
+            EndBackfill();
+        }
+    }
+
+    private void EndBackfill()
+    {
+        if (_backfilling)
+        {
+            _backfilling = false;
+            _notice = "Hour history: backfill done.";
+        }
+    }
+
+    /// <summary>End of the newest hour row in any hour file (long.MinValue when there is none).</summary>
+    private long LastRolledUp()
+    {
+        var latest = long.MinValue;
+        foreach (var file in Files(HistoryTier.Hour))
+        {
+            try
+            {
+                using var stream = new FileStream(file.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+                var count = ReadHeader(reader).Length;
+                var headerEnd = stream.Position;
+                var recordSize = 8 + (count * 12L);
+                var whole = (stream.Length - headerEnd) / recordSize;
+                if (whole > 0)
+                {
+                    stream.Position = headerEnd + ((whole - 1) * recordSize);
+                    latest = Math.Max(latest, reader.ReadInt64() + HourRollup.HourMs);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                // Damaged or just deleted: the hours it held are rolled up again only if their minute rows still exist.
+            }
+        }
+
+        return latest;
+    }
+
+    private static byte[] RangeRecord(long time, float[] low, float[] avg, float[] high)
+    {
+        var record = new byte[8 + (avg.Length * 12)];
+        BinaryPrimitives.WriteInt64LittleEndian(record, time);
+        for (var i = 0; i < avg.Length; i++)
+        {
+            var offset = 8 + (i * 12);
+            BinaryPrimitives.WriteSingleLittleEndian(record.AsSpan(offset), low[i]);
+            BinaryPrimitives.WriteSingleLittleEndian(record.AsSpan(offset + 4), avg[i]);
+            BinaryPrimitives.WriteSingleLittleEndian(record.AsSpan(offset + 8), high[i]);
+        }
+
+        return record;
+    }
+
+    /// <summary>Months since January 1970 (the hour tier's file period).</summary>
+    private static long MonthOf(long unixMs)
+    {
+        var date = DateTimeOffset.FromUnixTimeMilliseconds(unixMs).UtcDateTime;
+        return ((date.Year - 1970) * 12L) + date.Month - 1;
+    }
+
+    /// <summary>Start of a file period: hour (raw), day (minute) or month (hour) number since the Unix epoch.</summary>
+    private static long PeriodStart(HistoryTier tier, long period) => tier switch
+    {
+        HistoryTier.Raw => period * 3_600_000L,
+        HistoryTier.Minute => period * 86_400_000L,
+        _ => new DateTimeOffset((int)(1970 + (period / 12)), (int)(period % 12) + 1, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds(),
+    };
 
     /// <summary>Disposing flushes, which can throw again on a full disk: never let that escape.</summary>
     private void SafeDispose(ref Segment? segment)
@@ -269,18 +441,13 @@ public sealed class DiskHistory : IDisposable
             _minute = Segment.Open(_options.Directory, HistoryTier.Minute, day, _ids, _hash);
         }
 
-        var record = new byte[8 + (_ids.Length * 12)];
-        BinaryPrimitives.WriteInt64LittleEndian(record, _minuteStart);
+        var avg = new float[_ids.Length];
         for (var i = 0; i < _ids.Length; i++)
         {
-            var offset = 8 + (i * 12);
-            var avg = _minCount[i] == 0 ? float.NaN : (float)(_minSum[i] / _minCount[i]);
-            BinaryPrimitives.WriteSingleLittleEndian(record.AsSpan(offset), _minLow[i]);
-            BinaryPrimitives.WriteSingleLittleEndian(record.AsSpan(offset + 4), avg);
-            BinaryPrimitives.WriteSingleLittleEndian(record.AsSpan(offset + 8), _minHigh[i]);
+            avg[i] = _minCount[i] == 0 ? float.NaN : (float)(_minSum[i] / _minCount[i]);
         }
 
-        _minute.Write(record);
+        _minute.Write(RangeRecord(_minuteStart, _minLow, avg, _minHigh));
         _minute.Flush();
         _minuteStart = long.MinValue;
     }
@@ -300,17 +467,44 @@ public sealed class DiskHistory : IDisposable
             TryDelete(file.Path);
         }
 
+        var hourCutoff = nowUnixMs - (_options.HourDays * 86_400_000L);
+        foreach (var file in Files(HistoryTier.Hour).Where(f => f.End <= hourCutoff))
+        {
+            TryDelete(file.Path);
+        }
+
         var total = SizeBytes();
         if (total <= _options.MaxBytes)
         {
             return;
         }
 
-        // Over the cap: raw (the big tier) goes first, oldest first; never the files being written.
+        // Over the cap, never the files being written: hourly files beyond their reserve first (oldest first), so they
+        // can't crowd out the other tiers; then raw (the big tier), then minute; hourly files within the reserve last,
+        // so a busy minute tier can't push a year of hourly rows out.
         var open = new[] { _raw?.Path, _minute?.Path };
+        bool Deletable((string Path, long Start, long End) f) => !open.Contains(f.Path, StringComparer.OrdinalIgnoreCase);
+        var hourFiles = Files(HistoryTier.Hour).OrderBy(f => f.Start).ToList();
+        var hourBytes = hourFiles.Sum(f => Length(f.Path));
+        foreach (var file in hourFiles.Where(Deletable))
+        {
+            if (total <= _options.MaxBytes || hourBytes <= _options.HourReserveBytes)
+            {
+                break;
+            }
+
+            var size = Length(file.Path);
+            if (TryDelete(file.Path))
+            {
+                total -= size;
+                hourBytes -= size;
+            }
+        }
+
         var victims = Files(HistoryTier.Raw).OrderBy(f => f.Start)
             .Concat(Files(HistoryTier.Minute).OrderBy(f => f.Start))
-            .Where(f => !open.Contains(f.Path, StringComparer.OrdinalIgnoreCase));
+            .Concat(Files(HistoryTier.Hour).OrderBy(f => f.Start))
+            .Where(Deletable);
         foreach (var file in victims)
         {
             if (total <= _options.MaxBytes)
@@ -318,11 +512,23 @@ public sealed class DiskHistory : IDisposable
                 break;
             }
 
-            var size = new FileInfo(file.Path).Length;
+            var size = Length(file.Path);
             if (TryDelete(file.Path))
             {
                 total -= size;
             }
+        }
+    }
+
+    private static long Length(string path)
+    {
+        try
+        {
+            return new FileInfo(path).Length;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return 0;
         }
     }
 
@@ -354,7 +560,7 @@ public sealed class DiskHistory : IDisposable
     /// <summary>History files of a tier with the time span their name covers.</summary>
     internal IEnumerable<(string Path, long Start, long End)> Files(HistoryTier tier)
     {
-        var prefix = tier == HistoryTier.Raw ? "raw-" : "min-";
+        var prefix = Prefix(tier) + "-";
         foreach (var file in AllFiles())
         {
             if (!file.Name.StartsWith(prefix, StringComparison.Ordinal))
@@ -375,8 +581,21 @@ public sealed class DiskHistory : IDisposable
                 var start = new DateTimeOffset(day, TimeSpan.Zero).ToUnixTimeMilliseconds();
                 yield return (file.FullName, start, start + 86_400_000L);
             }
+            else if (tier == HistoryTier.Hour && parts.Length >= 2
+                     && DateTime.TryParseExact(parts[0], "yyyyMM", CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var month))
+            {
+                var start = new DateTimeOffset(month, TimeSpan.Zero);
+                yield return (file.FullName, start.ToUnixTimeMilliseconds(), start.AddMonths(1).ToUnixTimeMilliseconds());
+            }
         }
     }
+
+    private static string Prefix(HistoryTier tier) => tier switch
+    {
+        HistoryTier.Raw => "raw",
+        HistoryTier.Minute => "min",
+        _ => "hour",
+    };
 
     private static void ReadFile(string path, HistoryTier tier, IReadOnlyList<string> ids, long from, long to, HistoryTable table)
     {
@@ -422,8 +641,8 @@ public sealed class DiskHistory : IDisposable
                 }
 
                 var values = new float[ids.Count];
-                float[]? lows = tier == HistoryTier.Minute ? new float[ids.Count] : null;
-                float[]? highs = tier == HistoryTier.Minute ? new float[ids.Count] : null;
+                float[]? lows = tier != HistoryTier.Raw ? new float[ids.Count] : null;
+                float[]? highs = tier != HistoryTier.Raw ? new float[ids.Count] : null;
                 for (var c = 0; c < ids.Count; c++)
                 {
                     if (columns[c] < 0)
@@ -528,17 +747,15 @@ public sealed class DiskHistory : IDisposable
 
         public string Path { get; }
 
-        /// <summary>Hour (raw) or day (minute) number since the Unix epoch.</summary>
+        /// <summary>Hour (raw), day (minute) or month (hour) number since the Unix epoch.</summary>
         public long Period { get; }
 
         /// <summary>Opens (or creates) the file for this period and id list, positioned after its last whole record.</summary>
         public static Segment Open(string directory, HistoryTier tier, long period, string[] ids, string hash)
         {
-            var start = DateTimeOffset.FromUnixTimeMilliseconds(period * (tier == HistoryTier.Raw ? 3_600_000L : 86_400_000L)).UtcDateTime;
-            var stamp = tier == HistoryTier.Raw
-                ? start.ToString("yyyyMMdd-HH", CultureInfo.InvariantCulture)
-                : start.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-            var prefix = tier == HistoryTier.Raw ? "raw" : "min";
+            var start = DateTimeOffset.FromUnixTimeMilliseconds(PeriodStart(tier, period)).UtcDateTime;
+            var stamp = start.ToString(tier switch { HistoryTier.Raw => "yyyyMMdd-HH", HistoryTier.Minute => "yyyyMMdd", _ => "yyyyMM" }, CultureInfo.InvariantCulture);
+            var prefix = Prefix(tier);
             var path = System.IO.Path.Combine(directory, $"{prefix}-{stamp}-{hash}.sdh");
 
             for (var attempt = 0; ; attempt++)

@@ -113,6 +113,7 @@ if (collectorOptions.DiskHistoryEnabled && !isReplay && dataDirectoryUsable)
             Directory = Path.Combine(dataDirectory, "history"),
             RawHours = Math.Clamp(collectorOptions.DiskRawHours, 1, 24 * 7),
             MinuteDays = Math.Clamp(collectorOptions.DiskMinuteDays, 1, 366),
+            HourDays = Math.Clamp(collectorOptions.DiskHourDays, 1, 3660),
             MaxBytes = Math.Clamp(collectorOptions.DiskHistoryMaxMB, 50, 100_000) * 1024L * 1024L,
         });
     }
@@ -141,6 +142,13 @@ if (collectorOptions.CrashRecorderEnabled && crashReportDirectory is not null)
     }
 }
 
+// A run that ended without stopping (crash, error exit) is counted at the next start; several in a few minutes make a
+// restart loop, and then the collector stays on instead of ending again (Windows would restart it without end).
+var restartHistory = !isReplay && dataDirectoryUsable;
+var nowUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+long[] unexpectedEnds = restartHistory ? RestartHistory.Start(dataDirectory, nowUnixMs, bootUnixMs: nowUnixMs - Environment.TickCount64) : [];
+var restartLoop = SpaceDeck.Core.Stability.RestartLoop.IsLooping(unexpectedEnds) ? unexpectedEnds.Length : 0;
+
 var persistBlockedReason = dataDirectoryProblem is null ? null : $"Settings can't be saved: {dataDirectoryProblem}";
 builder.Services.AddSingleton(new SensorHub(collectorOptions.HistoryCapacity(), collectorOptions.PollIntervalMs, disk, crashRing) { DiskProblem = diskProblem });
 
@@ -167,11 +175,13 @@ if (!isReplay)
 }
 
 FileLoggerProvider? fileLogger = null;
+var crashing = false;
 
 // A failing background service makes the host stop cleanly, which Windows doesn't count as a crash: the service would
 // stay stopped. Ending the process with an error code instead lets Windows restart it. What is queued is written first.
 void ExitAfterCrash()
 {
+    crashing = true; // the host stops on the way out: this end must still count at the next start
     disk?.Dispose();
     crashRing?.Dispose();
     fileLogger?.Dispose();
@@ -187,7 +197,8 @@ builder.Services.AddHostedService(sp => new PollingService(
     configPath: null,
     persistBlockedReason: persistBlockedReason,
     extraStatuses: sp.GetService<ScreenRelay>() is { } screens ? screens.StatusEntries : null,
-    fatalExit: isReplay ? null : ExitAfterCrash));
+    fatalExit: isReplay ? null : ExitAfterCrash,
+    restartLoop: restartLoop));
 builder.Services.AddHostedService<PipeServer>();
 
 // WHEA logbook and crash reports from the System log; off the poll thread. A replay plays a recording: not this PC.
@@ -254,7 +265,21 @@ if (crashRingProblem is not null)
     CrashRecorderLog.LogDisabled(startupLogger, crashRingProblem);
 }
 
+if (restartHistory)
+{
+    // A clean stop isn't counted at the next start. Marked as soon as stopping starts: at a Windows shutdown or update
+    // reboot the process can be ended before RunAsync returns.
+    host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(() =>
+    {
+        if (!crashing)
+        {
+            RestartHistory.Stopped(dataDirectory);
+        }
+    });
+}
+
 await host.RunAsync();
+
 disk?.Dispose(); // writes the last minute and closes files
 crashRing?.Dispose(); // writes the last queued readings
 

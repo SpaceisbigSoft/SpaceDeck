@@ -12,9 +12,10 @@
 # attach them again. Every push to main also brings the notes of existing releases in line with CHANGELOG.md.
 # The FanControl plugin ships from the fork commit pinned in scripts/FanControlPlugin.commit (see README, Releasing).
 #
-# Jobs: build (MSI) and plugin (FanControl plugin zip) run with a read-only token; only publish (no build steps) and
-# release-notes may write. publish checks the MSI against the checksum the build job recorded, writes SHA256SUMS.txt
-# and creates the tag and release. Third-party actions are pinned by commit SHA (Dependabot keeps them current).
+# Jobs: build (MSI), install (installs, upgrades and uninstalls that MSI) and plugin (FanControl plugin zip) run with a
+# read-only token; only publish (no build steps; waits for build and plugin) and release-notes may write. publish checks the MSI
+# against the checksum the build job recorded, writes SHA256SUMS.txt and creates the tag and release. Third-party
+# actions are pinned by commit SHA (Dependabot keeps them current).
 name: Build
 
 on:
@@ -165,6 +166,70 @@ jobs:
           name: FanControl-plugin
           path: artifacts/plugin/*.zip
           if-no-files-found: error
+
+  # Installs the MSI the build job made on a clean runner, silently, and uninstalls it again (scripts/Test-Installer.ps1,
+  # which can be run the same way on a test PC first). When the latest release is older, that is installed first, so the
+  # new MSI is tested as an upgrade. No PawnIO on the runner: the service and its pipe are checked, not the sensors.
+  # Until it has passed once on a real runner it may not fail the run (every failed run emails the owner) and publish
+  # doesn't wait for it: read its result in the run's summary. Remove continue-on-error and add it to publish.needs then.
+  install:
+    needs: build
+    continue-on-error: true
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: SpaceDeck-${{ needs.build.outputs.version }}-installer
+          path: downloads/installer
+
+      - name: Previous release
+        # The latest release's MSI, checked against its SHA256SUMS.txt. Not older than this build (same version, or a
+        # branch behind it), or not reachable: the test is a fresh install only.
+        id: previous
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MSI_NAME: ${{ needs.build.outputs.msi_name }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false # gh's exit code is checked here
+          $dir = New-Item -ItemType Directory -Force -Path downloads/previous
+          gh release download --repo $env:GITHUB_REPOSITORY --dir $dir.FullName --pattern 'SpaceDeck-*-x64.msi' --pattern SHA256SUMS.txt
+          $code = $LASTEXITCODE
+          $global:LASTEXITCODE = 0
+          $msi = @(Get-ChildItem -LiteralPath $dir.FullName -Filter 'SpaceDeck-*-x64.msi' -File)
+          if ($code -ne 0 -or $msi.Count -ne 1) { Write-Host "::warning::No previous release to upgrade from (gh exit code $code)."; exit 0 }
+          $sums = Join-Path $dir.FullName SHA256SUMS.txt
+          $hash = (Get-FileHash -LiteralPath $msi[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if (-not (Test-Path -LiteralPath $sums) -or -not (Select-String -LiteralPath $sums -SimpleMatch "$hash  $($msi[0].Name)" -Quiet)) {
+            throw "$($msi[0].Name) doesn't match the release's SHA256SUMS.txt."
+          }
+          $old = [version]($msi[0].Name -replace '^SpaceDeck-(\d+\.\d+\.\d+).*$', '$1')
+          $new = [version]($env:MSI_NAME -replace '^SpaceDeck-(\d+\.\d+\.\d+).*$', '$1')
+          if ($old -ge $new) { Write-Host "Latest release $old is not older than ${new}: fresh install only."; exit 0 }
+          Write-Host "Upgrade test from $($msi[0].Name)"
+          "msi=$($msi[0].FullName)" >> $env:GITHUB_OUTPUT
+
+      - name: Install, check, uninstall
+        shell: pwsh
+        env:
+          MSI_NAME: ${{ needs.build.outputs.msi_name }}
+          PREVIOUS_MSI: ${{ steps.previous.outputs.msi }}
+        run: ./scripts/Test-Installer.ps1 -Msi (Join-Path downloads/installer $env:MSI_NAME) -PreviousMsi "$env:PREVIOUS_MSI" -LogDir artifacts/msi-logs
+
+      - name: Installer logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msi-logs
+          path: artifacts/msi-logs/*
+          if-no-files-found: warn
 
   # The only job that creates tags and releases. It runs nothing it built: it takes the MSI (checked against the build
   # job's checksum) and the plugin zip, writes SHA256SUMS.txt for both, and publishes them.

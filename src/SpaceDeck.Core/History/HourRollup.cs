@@ -1,0 +1,89 @@
+namespace SpaceDeck.Core.History;
+
+/// <summary>Turns per-minute history rows into one lowest/average/highest row per UTC hour (for long-term history).</summary>
+public static class HourRollup
+{
+    public const long HourMs = 3_600_000L;
+
+    /// <summary>
+    /// One row per hour that has minute rows, stamped with the hour's start. Lowest and highest come from the minutes'
+    /// lowest and highest; the average is the mean of the minutes' averages (minutes hold about the same number of
+    /// samples, and the minute files keep no counts). NaN where a sensor had no reading that hour.
+    /// </summary>
+    public static HistoryTable Build(HistoryTable minutes)
+    {
+        ArgumentNullException.ThrowIfNull(minutes);
+        var columns = minutes.Columns;
+        var result = new HistoryTable(columns, withRange: true);
+        var sum = new double[columns];
+        var count = new int[columns];
+        var low = new float[columns];
+        var high = new float[columns];
+        var hour = long.MinValue;
+
+        void Reset()
+        {
+            Array.Clear(sum);
+            Array.Clear(count);
+            Array.Fill(low, float.NaN);
+            Array.Fill(high, float.NaN);
+        }
+
+        void Flush()
+        {
+            if (hour == long.MinValue)
+            {
+                return;
+            }
+
+            var avg = new float[columns];
+            for (var c = 0; c < columns; c++)
+            {
+                avg[c] = count[c] == 0 ? float.NaN : (float)(sum[c] / count[c]);
+            }
+
+            result.Add(hour, avg, (float[])low.Clone(), (float[])high.Clone());
+        }
+
+        Reset();
+        var order = Enumerable.Range(0, minutes.Count).OrderBy(i => minutes.Times[i]);
+        foreach (var r in order)
+        {
+            var h = HourStart(minutes.Times[r]);
+            if (h != hour)
+            {
+                Flush();
+                Reset();
+                hour = h;
+            }
+
+            var values = minutes.Values[r];
+            var lows = minutes.Min?[r] ?? values;
+            var highs = minutes.Max?[r] ?? values;
+            for (var c = 0; c < columns; c++)
+            {
+                if (!float.IsNaN(values[c]))
+                {
+                    sum[c] += values[c];
+                    count[c]++;
+                }
+
+                if (!float.IsNaN(lows[c]))
+                {
+                    low[c] = float.IsNaN(low[c]) ? lows[c] : Math.Min(low[c], lows[c]);
+                }
+
+                if (!float.IsNaN(highs[c]))
+                {
+                    high[c] = float.IsNaN(high[c]) ? highs[c] : Math.Max(high[c], highs[c]);
+                }
+            }
+        }
+
+        Flush();
+        return result;
+    }
+
+    /// <summary>Start of the UTC hour holding this time (also for times before 1970).</summary>
+    public static long HourStart(long unixMs) => unixMs - (((unixMs % HourMs) + HourMs) % HourMs);
+}

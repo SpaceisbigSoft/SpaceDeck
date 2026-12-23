@@ -248,7 +248,7 @@ public class PluginBridgeSourceTests
         var first = factory.Create(new CollectorOptions());
         var second = factory.Create(new CollectorOptions { StorageEnabled = true });
 
-        Assert.Collection(first, s => Assert.IsType<LhmSource>(s), s => Assert.Same(bridge, s));
+        Assert.Collection(first, s => Assert.IsType<LhmSource>(Assert.IsType<HardwareThreadSource>(s).Inner), s => Assert.Same(bridge, s));
         Assert.Same(bridge, second[1]);
         foreach (var source in first.Concat(second))
         {
@@ -320,6 +320,18 @@ public class PluginHealthTests
         _time.Advance(TimeSpan.FromMinutes(1)); // the age goes on between lines
         Assert.Contains("8 minutes ago", _source.StatusMessage, StringComparison.Ordinal);
         Assert.Empty(_source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.NotAnswering, 480))); // repeated: not logged again
+
+        _source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.Ok));
+        Assert.Equal(SourceStatus.Ok, _source.Status);
+        Assert.Null(_source.StatusMessage);
+    }
+
+    [Fact]
+    public void ACoolerWindowsNoLongerLists_IsAnError_UntilItIsBack()
+    {
+        _source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.Missing, 120));
+        Assert.Equal(SourceStatus.Error, _source.Status);
+        Assert.Equal("Windows stopped seeing the cooler 2 minutes ago. Its readings are off. Check its USB cable and the pump speed in FanControl.", _source.StatusMessage);
 
         _source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.Ok));
         Assert.Equal(SourceStatus.Ok, _source.Status);

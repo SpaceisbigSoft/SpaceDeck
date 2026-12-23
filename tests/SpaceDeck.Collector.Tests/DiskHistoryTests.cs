@@ -19,8 +19,23 @@ public sealed class DiskHistoryTests : IDisposable
         }
     }
 
-    private DiskHistory Create(int rawHours = 24, int minuteDays = 7, long maxBytes = 1L << 30) =>
-        new(new DiskHistoryOptions { Directory = _dir, RawHours = rawHours, MinuteDays = minuteDays, MaxBytes = maxBytes });
+    private const long Minute = 60_000;
+    private const long Hour = 3_600_000;
+    private const long Day = 86_400_000;
+
+    private DiskHistory Create(int rawHours = 24, int minuteDays = 7, long maxBytes = 1L << 30, int hourDays = 366) =>
+        new(new DiskHistoryOptions { Directory = _dir, RawHours = rawHours, MinuteDays = minuteDays, MaxBytes = maxBytes, HourDays = hourDays });
+
+    /// <summary>A folder as 0.2.2 left it: no hour files.</summary>
+    private void DeleteHourFiles()
+    {
+        foreach (var file in Directory.GetFiles(_dir, "hour-*.sdh"))
+        {
+            File.Delete(file);
+        }
+    }
+
+    private void FakeFile(string name, int bytes) => File.WriteAllBytes(Path.Combine(_dir, name), new byte[bytes]);
 
     [Fact]
     public void Raw_RoundTripsEverySample()
@@ -170,6 +185,175 @@ public sealed class DiskHistoryTests : IDisposable
         Assert.Equal(121, response.TimestampsUnixMs.Length);
         Assert.Null(response.NextFromUnixMs);
         disk.Dispose();
+    }
+
+    [Fact]
+    public void Hour_RollsUpFinishedHours_AndLeavesOtherTiersAlone()
+    {
+        using var disk = Create();
+        disk.SetSensors(["a"]);
+        for (var m = 0; m <= 120; m++)
+        {
+            disk.Append(T0 + (m * Minute), [m]);
+        }
+
+        var hours = disk.Read(HistoryTier.Hour, ["a", "missing"], T0, T0 + (5 * Hour));
+        Assert.Equal(new[] { T0, T0 + Hour }, hours.Times); // the third hour isn't over yet
+        Assert.Equal(0f, hours.Min![0][0]);
+        Assert.Equal(29.5f, hours.Values[0][0]);
+        Assert.Equal(59f, hours.Max![0][0]);
+        Assert.Equal(60f, hours.Min![1][0]);
+        Assert.Equal(119f, hours.Max![1][0]);
+        Assert.True(float.IsNaN(hours.Values[0][1]));
+
+        // The existing tiers read as before (hour files don't mix in).
+        Assert.Equal(120, disk.Read(HistoryTier.Minute, ["a"], T0, T0 + (5 * Hour)).Count);
+        Assert.Equal(121, disk.Read(HistoryTier.Raw, ["a"], T0, T0 + (5 * Hour)).Count);
+        Assert.Single(disk.Files(HistoryTier.Hour), f => f.Start == 1_790_812_800_000 && f.End == 1_793_491_200_000); // October 2026
+    }
+
+    [Fact]
+    public void Hour_BackfillsFromMinuteFilesOfAnOlderCollector()
+    {
+        using (var disk = Create())
+        {
+            disk.SetSensors(["a"]);
+            for (var m = 0; m < 180; m++)
+            {
+                disk.Append(T0 + (m * Minute), [m]);
+            }
+        }
+
+        DeleteHourFiles();
+
+        using (var disk = Create())
+        {
+            disk.SetSensors(["a"]);
+            disk.Append(T0 + (3 * Hour), [0]);
+            var hours = disk.Read(HistoryTier.Hour, ["a"], 0, T0 + Day);
+            Assert.Equal(new[] { T0, T0 + Hour, T0 + (2 * Hour) }, hours.Times);
+            Assert.Equal(149.5f, hours.Values[2][0]);
+        }
+    }
+
+    [Fact]
+    public void Hour_BackfillReadsOneDayPerMinute()
+    {
+        using (var disk = Create())
+        {
+            disk.SetSensors(["a"]);
+            disk.Append(T0 - (2 * Day), [1]);
+            disk.Append(T0 - (2 * Day) + Minute, [1]);
+            disk.Append(T0 - Day, [2]);
+            disk.Append(T0 - Day + Minute, [2]);
+        }
+
+        DeleteHourFiles();
+
+        using (var disk = Create())
+        {
+            disk.SetSensors(["a"]);
+            disk.Append(T0, [3]);
+            Assert.Equal(new[] { 1f }, disk.Read(HistoryTier.Hour, ["a"], 0, T0 + Day).Values.Select(r => r[0]));
+            Assert.Contains("backfill", disk.TakeNotice(), StringComparison.Ordinal); // slow polls meanwhile are explained
+            Assert.Null(disk.TakeNotice());
+            disk.Append(T0 + Minute, [3]);
+            Assert.Equal(new[] { 1f, 2f }, disk.Read(HistoryTier.Hour, ["a"], 0, T0 + Day).Values.Select(r => r[0]));
+            Assert.Contains("backfill", disk.TakeNotice(), StringComparison.Ordinal);
+            disk.Append(T0 + (2 * Minute), [3]);
+            Assert.Equal("Hour history: backfill done.", disk.TakeNotice());
+            disk.Append(T0 + (3 * Minute), [3]);
+            Assert.Null(disk.TakeNotice());
+        }
+    }
+
+    [Fact]
+    public void Hour_ReopenAndCatalogChange_DoNotRepeatHours()
+    {
+        using (var disk = Create())
+        {
+            disk.SetSensors(["a"]);
+            for (var m = 0; m <= 120; m++)
+            {
+                disk.Append(T0 + (m * Minute), [m]);
+            }
+        }
+
+        using (var disk = Create())
+        {
+            disk.SetSensors(["a"]);
+            disk.Append(T0 + (2 * Hour) + Minute, [5]);
+            disk.SetSensors(["b", "a"]);
+            disk.Append(T0 + (3 * Hour), [9, 5]);
+            var hours = disk.Read(HistoryTier.Hour, ["a", "b"], 0, T0 + Day);
+            Assert.Null(disk.TakeNotice()); // the hour that just ended: no backfill
+            Assert.Equal(new[] { T0, T0 + Hour, T0 + (2 * Hour) }, hours.Times);
+            Assert.Equal(new[] { 5f, 120f }, new[] { hours.Min![2][0], hours.Max![2][0] }); // both catalogs' minutes
+        }
+    }
+
+    [Fact]
+    public void Hour_Retention_DeletesFilesPastHourDays()
+    {
+        using var disk = Create(hourDays: 30);
+        disk.SetSensors(["a"]);
+        disk.Append(T0 - (70 * Day), [1]);
+        disk.Append(T0 - (70 * Day) + Hour, [1]);
+        Assert.Single(disk.Files(HistoryTier.Hour));
+
+        disk.Append(T0, [1]);
+        Assert.Empty(disk.Files(HistoryTier.Hour));
+    }
+
+    [Fact]
+    public void SizeCap_KeepsHourlyFilesWithinTheirReserve()
+    {
+        Directory.CreateDirectory(_dir);
+        for (var h = 5; h <= 8; h++)
+        {
+            FakeFile($"raw-20261022-0{h}-fake0000.sdh", 100_000);
+        }
+
+        FakeFile("min-20261021-fake0000.sdh", 50_000);
+        foreach (var month in new[] { "202607", "202608", "202609" })
+        {
+            FakeFile($"hour-{month}-fake0000.sdh", 10_000);
+        }
+
+        using var disk = Create(maxBytes: 400_000); // reserve 50,000
+        disk.SetSensors(["a"]);
+        disk.Append(T0, [1]);
+
+        var names = Directory.GetFiles(_dir).Select(Path.GetFileName).ToArray();
+        Assert.DoesNotContain("raw-20261022-05-fake0000.sdh", names);
+        Assert.Contains("raw-20261022-06-fake0000.sdh", names);
+        Assert.Equal(3, names.Count(n => n!.StartsWith("hour-", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void SizeCap_HourlyFilesPastTheirReserve_GoFirst()
+    {
+        Directory.CreateDirectory(_dir);
+        for (var h = 5; h <= 8; h++)
+        {
+            FakeFile($"raw-20261022-0{h}-fake0000.sdh", 100_000);
+        }
+
+        foreach (var month in new[] { "202607", "202608", "202609" })
+        {
+            FakeFile($"hour-{month}-fake0000.sdh", 30_000);
+        }
+
+        using var disk = Create(maxBytes: 400_000);
+        disk.SetSensors(["a"]);
+        disk.Append(T0, [1]);
+
+        var names = Directory.GetFiles(_dir).Select(Path.GetFileName).ToArray();
+        Assert.DoesNotContain("hour-202607-fake0000.sdh", names);
+        Assert.DoesNotContain("hour-202608-fake0000.sdh", names);
+        Assert.Contains("hour-202609-fake0000.sdh", names);
+        Assert.DoesNotContain("raw-20261022-05-fake0000.sdh", names); // still over the cap after the hourly files
+        Assert.Contains("raw-20261022-06-fake0000.sdh", names);
     }
 
     [Fact]

@@ -255,6 +255,20 @@ public sealed class PipeAccessTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RefusedClient_CantRestartSensors()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var pipe = await ConnectAsync(Refusal, timeout.Token);
+        var first = await ReadStatusAsync(pipe, _ => true, timeout.Token);
+        Assert.True(first.CanRestartSensors); // offered, but refused for this client (the app shows why)
+
+        await FrameCodec.WriteAsync(pipe, new RestartSensorsRequest(), timeout.Token);
+        var answer = await ReadStatusAsync(pipe, s => s.ConfigError is not null, timeout.Token);
+        Assert.Equal(Refusal, answer.ConfigError);
+        Assert.False(_hub.TakeRestartSensorsRequest());
+    }
+
+    [Fact]
     public async Task RefusedClient_ManyRequests_AtMostOneAnswerWaits()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));

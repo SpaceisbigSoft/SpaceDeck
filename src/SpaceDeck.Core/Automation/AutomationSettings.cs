@@ -78,7 +78,7 @@ public sealed class AutomationRule
     public Dictionary<string, JsonElement>? OtherKeys { get; set; }
 }
 
-/// <summary>What to do while a sensor alert is active (any sensor).</summary>
+/// <summary>What to do while a sensor alert is active (fan profiles: temperature, fan and pump alerts only, see CoolingAlerts).</summary>
 public sealed class AlertActions
 {
     public string? WarningProfile { get; set; }

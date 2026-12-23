@@ -253,9 +253,12 @@ function applySkin(s) {
   for (const k in map) if (s[k]) root.setProperty(map[k], s[k]);
   root.setProperty("--card-border-width", s.cardBorderWidth || "1px 0 0 0");
   root.setProperty("--radius", (s.radius || 0) + "px");
-  root.setProperty("--font-display", `"${s.fontDisplay}", "Segoe UI", system-ui, sans-serif`);
-  root.setProperty("--font-body", `"${s.fontBody}", "Segoe UI", system-ui, sans-serif`);
-  root.setProperty("--font-mono", `${s.fontMono.split(",").map(f => `"${f.trim()}"`).join(",")}, ui-monospace, monospace`);
+  // A skin's font is a list ("Bahnschrift, Segoe UI"): quote each name, not the whole list, or none of them applies.
+  const fonts = v => String(v || "Segoe UI").split(",").map(f => f.trim().replace(/"/g, "")).filter(Boolean).map(f => `"${f}"`).join(", ");
+  root.setProperty("--font-display", `${fonts(s.fontDisplay)}, "Segoe UI", system-ui, sans-serif`);
+  root.setProperty("--font-body", `${fonts(s.fontBody)}, "Segoe UI", system-ui, sans-serif`);
+  // No mono font set: the page's own mono default, not "Segoe UI".
+  root.setProperty("--font-mono", `${fonts(s.fontMono || "Cascadia Mono, Consolas")}, ui-monospace, monospace`);
   document.querySelector('meta[name="theme-color"]').content = s.bg;
 }
 

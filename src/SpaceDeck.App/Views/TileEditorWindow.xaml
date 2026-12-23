@@ -325,7 +325,7 @@
             <TextBox Text="{Binding WarningText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" AutomationProperties.Name="Warning threshold" ToolTip="Warning" />
             <TextBox Grid.Column="2" Text="{Binding CriticalText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" AutomationProperties.Name="Critical threshold" ToolTip="Critical" />
           </Grid>
-          <TextBlock Text="Blank uses the defaults (temperatures 80/90 °C, rails ±5 %)." Style="{StaticResource Caption}"
+          <TextBlock Text="Blank uses the sensor's own alert limits (see the Alerts page)." Style="{StaticResource Caption}"
                      TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0" Foreground="{DynamicResource Skin.TextFaint}" />
         </StackPanel>
 

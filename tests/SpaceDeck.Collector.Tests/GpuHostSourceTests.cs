@@ -37,7 +37,7 @@ public sealed class GpuHostSourceTests : IDisposable
     }
 
     [Fact]
-    public void AReaderThatFails_IsStartedAgainAfterGrowingDelays_ThenGivenUp()
+    public void AReaderThatFails_IsStartedAgainAfterGrowingDelays_ThenEveryFewMinutes()
     {
         var time = new ManualTimeProvider();
         var policy = new ChildRestartPolicy([TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5)], maxCrashes: 3);
@@ -62,13 +62,34 @@ public sealed class GpuHostSourceTests : IDisposable
 
         time.Advance(TimeSpan.FromSeconds(5));
         source.Update();
-        Assert.True(policy.GaveUp);
+        Assert.True(policy.BackingOff);
         Assert.Equal(SourceStatus.Error, source.Status);
-        Assert.Contains("isn't started again", source.StatusMessage);
+        Assert.Contains("tries again every 5 minutes", source.StatusMessage);
+        Assert.Contains("Restart sensors", source.StatusMessage);
 
-        time.Advance(TimeSpan.FromHours(1));
+        time.Advance(TimeSpan.FromMinutes(4));
         source.Update();
-        Assert.Equal(3, policy.RecentCrashes); // no more attempts
+        Assert.Equal(3, policy.RecentCrashes); // waiting
+
+        time.Advance(TimeSpan.FromMinutes(1));
+        source.Update();
+        Assert.Equal(4, policy.RecentCrashes); // tried again, never given up
+        Assert.True(policy.BackingOff);
+    }
+
+    [Fact]
+    public void AfterAResume_AReaderWaitingToRestart_IsTriedAtOnce()
+    {
+        var time = new ManualTimeProvider();
+        var policy = new ChildRestartPolicy([TimeSpan.FromMinutes(1)], maxCrashes: 10);
+        using var source = new GpuHostSource(BrokenReader(), NullLogger.Instance, time, policy);
+        source.Open();
+        Assert.Equal(1, policy.RecentCrashes);
+
+        source.OnResumed();
+        source.Update();
+
+        Assert.Equal(2, policy.RecentCrashes); // tried now, not a minute later
     }
 
     [Fact]
@@ -96,7 +117,7 @@ public sealed class GpuHostSourceTests : IDisposable
         var sources = new DefaultSensorSourceFactory(gpuHostPath: BrokenReader()).Create(new CollectorOptions());
 
         Assert.Collection(sources,
-            s => Assert.False(Assert.IsType<LhmSource>(s).Options.Gpu),
+            s => Assert.False(Assert.IsType<LhmSource>(Assert.IsType<HardwareThreadSource>(s).Inner).Options.Gpu),
             s => Assert.IsType<GpuHostSource>(s));
         DisposeAll(sources);
     }
@@ -108,7 +129,7 @@ public sealed class GpuHostSourceTests : IDisposable
 
         var sources = new DefaultSensorSourceFactory(gpuHostPath: missing).Create(new CollectorOptions());
 
-        Assert.True(Assert.IsType<LhmSource>(Assert.Single(sources)).Options.Gpu);
+        Assert.True(Assert.IsType<LhmSource>(Assert.IsType<HardwareThreadSource>(Assert.Single(sources)).Inner).Options.Gpu);
         DisposeAll(sources);
     }
 
@@ -119,7 +140,7 @@ public sealed class GpuHostSourceTests : IDisposable
     {
         var sources = new DefaultSensorSourceFactory(gpuHostPath: BrokenReader()).Create(new CollectorOptions { GpuReader = mode });
 
-        Assert.Equal(gpuInCollector, Assert.IsType<LhmSource>(Assert.Single(sources)).Options.Gpu);
+        Assert.Equal(gpuInCollector, Assert.IsType<LhmSource>(Assert.IsType<HardwareThreadSource>(Assert.Single(sources)).Inner).Options.Gpu);
         DisposeAll(sources);
     }
 

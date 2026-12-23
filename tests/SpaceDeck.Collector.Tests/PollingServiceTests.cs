@@ -25,10 +25,11 @@ public sealed class PollingServiceTests : IDisposable
 
     private string ConfigPath => Path.Combine(_dir, "collector.json");
 
-    private PollingService Service(ISensorSourceFactory? factory = null, Action? fatalExit = null, Func<TimeSpan>? sleepClock = null, ILogger<PollingService>? logger = null) =>
+    private PollingService Service(ISensorSourceFactory? factory = null, Action? fatalExit = null, Func<TimeSpan>? sleepClock = null, ILogger<PollingService>? logger = null,
+        int restartLoop = 0, TimeSpan? reopenBusyLimit = null) =>
         new(_hub, factory ?? new Factory(_ => [_source]), Options.Create(new CollectorOptions { PollIntervalMs = 250 }),
             logger ?? NullLogger<PollingService>.Instance, ConfigPath, fatalExit: fatalExit, sleepClock: sleepClock ?? (() => TimeSpan.Zero),
-            recoverDelay: TimeSpan.FromMilliseconds(50));
+            recoverDelay: TimeSpan.FromMilliseconds(50), restartLoop: restartLoop, reopenBusyLimit: reopenBusyLimit);
 
     private static async Task Until(Func<bool> done)
     {
@@ -65,6 +66,86 @@ public sealed class PollingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RestartSensors_ReopensTheSources_AndTheStatusSaysTheCollectorCan()
+    {
+        var factory = new Factory(_ => [_source]);
+        using var service = Service(factory);
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => !_values.IsEmpty);
+        Assert.True(_hub.CollectorStatus?.CanRestartSensors);
+
+        _hub.RequestRestartSensors();
+        _hub.RequestRestartSensors(); // twice before the reopen: once
+        await Until(() => factory.Calls == 2); // at most every 5 s after the last open
+        await Task.Delay(500);
+        await service.StopAsync(CancellationToken.None);
+        Assert.Equal(2, factory.Calls);
+        Assert.False(_hub.TakeRestartSensorsRequest());
+    }
+
+    [Fact]
+    public async Task ARestart_WaitsWhileASourceIsStillReading()
+    {
+        // Closing a source whose read hangs would freeze the poll: the reopen stays due and is tried again each poll.
+        var factory = new Factory(_ => [_source]);
+        var logger = new ListLogger();
+        using var service = Service(factory, logger: logger);
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => !_values.IsEmpty);
+
+        _source.IsBusy = true;
+        _hub.RequestRestartSensors();
+        await Until(() => logger.Lines.Any(l => l.Contains("waits", StringComparison.Ordinal)));
+        await Task.Delay(TimeSpan.FromSeconds(5.5)); // past the 5 s between reopens
+        Assert.Equal(1, factory.Calls);
+        _values.Clear();
+        await Until(() => _values.Count >= 2); // the poll goes on meanwhile
+
+        _source.IsBusy = false;
+        await Until(() => factory.Calls == 2);
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ARestart_GoesOnAfterTheLimit_EvenWhileASourceIsBusy()
+    {
+        var factory = new Factory(_ => [_source]);
+        using var service = Service(factory, reopenBusyLimit: TimeSpan.FromMilliseconds(200));
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => !_values.IsEmpty);
+
+        _source.IsBusy = true;
+        _hub.RequestRestartSensors();
+        await Until(() => factory.Calls == 2);
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AReplay_SaysItCantRestartSensors()
+    {
+        using var service = new PollingService(_hub, new Factory(_ => [_source]),
+            Options.Create(new CollectorOptions { PollIntervalMs = 250, ReplayFile = "demo.sdrec" }), NullLogger<PollingService>.Instance, ConfigPath);
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => !_values.IsEmpty);
+        await service.StopAsync(CancellationToken.None);
+        Assert.False(_hub.CollectorStatus?.CanRestartSensors);
+    }
+
+    [Fact]
+    public async Task ASourceThatWantsToBeReopened_IsReopened()
+    {
+        var factory = new Factory(_ => [_source]);
+        using var service = Service(factory);
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => !_values.IsEmpty);
+
+        _source.WantsReopen = true; // PawnIO installed after it opened
+        await Until(() => factory.Calls == 2);
+        await service.StopAsync(CancellationToken.None);
+        Assert.False(_source.WantsReopen);
+    }
+
+    [Fact]
     public async Task OneUnexpectedError_OpensTheSourcesAgain()
     {
         var factory = new Factory(n => n == 1 ? throw new InvalidOperationException("odd") : [_source]);
@@ -87,6 +168,24 @@ public sealed class PollingServiceTests : IDisposable
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(15)));
         Assert.Equal((2, 1), (factory.Calls, exits));
+    }
+
+    [Fact]
+    public async Task InARestartLoop_ErrorsDontEndTheProcess_AndTheAppIsTold()
+    {
+        var exits = 0;
+        var factory = new Factory(_ => throw new InvalidOperationException("odd"));
+        using var service = Service(factory, () => Interlocked.Increment(ref exits), restartLoop: 4);
+        await service.StartAsync(CancellationToken.None);
+
+        await Until(() => factory.Calls >= 4);
+        var status = Assert.Single(_hub.Snapshot().Statuses, s => s.Source == PollingService.RestartLoopStatusSource);
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.Equal(0, exits);
+        Assert.False(service.ExecuteTask!.IsFaulted);
+        Assert.Equal(SourceStatus.Error, status.Status);
+        Assert.Contains("4 times in 10 minutes", status.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -265,6 +364,16 @@ public sealed class PollingServiceTests : IDisposable
 
         public int Resumes => Volatile.Read(ref _resumes);
 
+        /// <summary>Set by a test; closing the source (a reopen) clears it, as a new LhmSource starts without.</summary>
+        public bool WantsReopen { get => _wantsReopen; set => _wantsReopen = value; }
+
+        private volatile bool _wantsReopen;
+
+        /// <summary>Set by a test: a read still running on the source's own thread.</summary>
+        public bool IsBusy { get => _busy; set => _busy = value; }
+
+        private volatile bool _busy;
+
         public string Name => "fake";
 
         public SourceStatus Status => SourceStatus.Ok;
@@ -294,8 +403,6 @@ public sealed class PollingServiceTests : IDisposable
 
         public void OnResumed() => Interlocked.Increment(ref _resumes);
 
-        public void Dispose()
-        {
-        }
+        public void Dispose() => _wantsReopen = false;
     }
 }

@@ -3,12 +3,13 @@ using Microsoft.Extensions.Options;
 using SpaceDeck.Collector.Logging;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
+using SpaceDeck.Core.Stability;
 
 namespace SpaceDeck.Collector.Polling;
 
 /// <summary>
-/// Reads every source on one dedicated thread (LibreHardwareMonitor is not thread-safe) and publishes
-/// catalog, values and status to the <see cref="SensorHub"/>.
+/// Reads every source on one dedicated thread (LibreHardwareMonitor is not thread-safe; it runs on its own thread
+/// through <see cref="HardwareThreadSource"/>) and publishes catalog, values and status to the <see cref="SensorHub"/>.
 /// </summary>
 public sealed partial class PollingService : BackgroundService
 {
@@ -28,6 +29,9 @@ public sealed partial class PollingService : BackgroundService
     /// often however fast clients toggle the sensor groups; a later change waits for the next slot.
     /// </summary>
     private static readonly TimeSpan MinReopenInterval = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long a reopen is put off while a source's read still runs; then it goes on (closing waits a bounded time).</summary>
+    internal static readonly TimeSpan ReopenBusyLimit = TimeSpan.FromSeconds(60);
 
     /// <summary>Right after a resume devices can read 0 until they are awake again: nothing is read or recorded this long.</summary>
     internal static readonly TimeSpan SettleAfterResume = TimeSpan.FromSeconds(5);
@@ -49,15 +53,28 @@ public sealed partial class PollingService : BackgroundService
 
     private const int SlowPollLinesPerHour = 20;
 
+    /// <summary>How often the misread fan speeds dropped since the last line are logged (only when there were any).</summary>
+    private static readonly TimeSpan GlitchLogEvery = TimeSpan.FromHours(1);
+
     /// <summary>Disk history must fail this long before the app is told: a file locked for a moment isn't news.</summary>
     private static readonly TimeSpan DiskProblemShownAfter = TimeSpan.FromMinutes(1);
 
     /// <summary>Source name of the status entry for disk history that can't be written.</summary>
     internal const string HistoryStatusSource = "history";
 
+    /// <summary>Source name of the status entry while the collector is in a restart loop (<see cref="RestartLoop"/>).</summary>
+    internal const string RestartLoopStatusSource = "collector";
+
+    /// <summary>In a restart loop: the wait before the hardware is opened, at the start and after each failure.</summary>
+    internal static readonly TimeSpan RestartLoopDelay = TimeSpan.FromMinutes(2);
+
     private readonly Action? _fatalExit;
     private readonly Func<TimeSpan> _sleepClock;
     private readonly TimeSpan _recoverDelay;
+    private readonly TimeSpan _restartLoopDelay;
+
+    /// <summary>Unexpected ends that made this a restart loop; 0 when it isn't one (or no longer is).</summary>
+    private int _restartLoop;
     private readonly PollTrace _trace = new(TimeProvider.System);
     private readonly HourlyLogLimit _slowLines = new(SlowPollLinesPerHour, TimeProvider.System);
     private TimeSpan _asleep;
@@ -66,6 +83,8 @@ public sealed partial class PollingService : BackgroundService
 
     private bool _reopenDue;
     private long _lastReopenTimestamp;
+    private readonly TimeSpan _reopenBusyLimit;
+    private long? _reopenPutOffSince;
 
     private IReadOnlyList<ISensorSource> _sources = [];
     private int[] _offsets = [];
@@ -73,6 +92,14 @@ public sealed partial class PollingService : BackgroundService
     private int _catalogVersion;
     private long _sequence;
     private string[] _ids = [];
+    private string[] _names = [];
+
+    // Single misread fan and pump speeds are held back a reading and dropped when the next one snaps back.
+    private readonly SpeedGlitchFilter _glitches = new();
+
+    // Load readings that can't be real (below 0 %, or a D3D engine above 100 %) are replaced by the last good one.
+    private readonly LoadRangeFilter _loads = new();
+    private long _glitchLogDueMs = Environment.TickCount64 + (long)GlitchLogEvery.TotalMilliseconds;
 
     // Min/max restarted by a client ("reset min/max"): tracked here instead of the source's since-start values.
     private readonly Dictionary<string, (float Min, float Max)> _resetMinMax = new(StringComparer.Ordinal);
@@ -86,14 +113,23 @@ public sealed partial class PollingService : BackgroundService
     /// <param name="fatalExit">Ends the process with an error code after the poll thread failed for good, so Windows restarts
     /// the service (a host that stops by itself looks like a clean stop to Windows). Null: the host stops.</param>
     /// <param name="sleepClock">Time the PC has been asleep (tests); null for <see cref="SleepClock"/>.</param>
-    /// <param name="recoverDelay">Wait before the sources are opened again after an unexpected error (tests).</param>
+    /// <param name="recoverDelay">Wait before the sources are opened again after an unexpected error (tests); in a restart
+    /// loop also the longer wait.</param>
+    /// <param name="restartLoop">Unexpected ends of the collector just before this start when they make a restart loop
+    /// (<see cref="RestartLoop.IsLooping"/>), else 0. In a loop the service never ends itself: it waits
+    /// <see cref="RestartLoopDelay"/> before opening the hardware and after each failure, and says so in a status entry.</param>
+    /// <param name="reopenBusyLimit">How long a reopen waits for a busy source (tests); null for <see cref="ReopenBusyLimit"/>.</param>
     public PollingService(SensorHub hub, ISensorSourceFactory factory, IOptions<CollectorOptions> options, ILogger<PollingService> logger,
         string? configPath = null, string? persistBlockedReason = null, Func<IEnumerable<SourceStatusEntry>>? extraStatuses = null,
-        Action? fatalExit = null, Func<TimeSpan>? sleepClock = null, TimeSpan? recoverDelay = null)
+        Action? fatalExit = null, Func<TimeSpan>? sleepClock = null, TimeSpan? recoverDelay = null, int restartLoop = 0,
+        TimeSpan? reopenBusyLimit = null)
     {
+        _reopenBusyLimit = reopenBusyLimit ?? ReopenBusyLimit;
         _fatalExit = fatalExit;
         _sleepClock = sleepClock ?? SleepClock.Asleep;
         _recoverDelay = recoverDelay ?? RecoverDelay;
+        _restartLoopDelay = recoverDelay ?? RestartLoopDelay;
+        _restartLoop = restartLoop;
         _configPath = configPath ?? CollectorConfigFile.DefaultPath;
         _persistBlockedReason = persistBlockedReason;
         _extraStatuses = extraStatuses;
@@ -149,6 +185,16 @@ public sealed partial class PollingService : BackgroundService
         var watchLock = new Lock();
         using var watchTimer = new Timer(_ => LookForStuckPoll(watch, watchLock), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
 
+        if (_restartLoop > 0)
+        {
+            // The last starts all ended unexpectedly, maybe in the hardware itself: wait before touching it again, with
+            // the pipe up so the app can say why.
+            LogRestartLoop(_logger, _restartLoop, RestartLoop.Window.TotalMinutes, _restartLoopDelay.TotalSeconds);
+            PublishCollectorStatus();
+            PublishStatus();
+            token.WaitHandle.WaitOne(_restartLoopDelay);
+        }
+
         long? failedAt = null;
         while (!token.IsCancellationRequested)
         {
@@ -157,11 +203,11 @@ public sealed partial class PollingService : BackgroundService
                 PollUntilStopped(token);
             }
             catch (Exception ex) when (!token.IsCancellationRequested
-                && (failedAt is not { } last || Stopwatch.GetElapsedTime(last) > RecoverWindow))
+                && (_restartLoop > 0 || failedAt is not { } last || Stopwatch.GetElapsedTime(last) > RecoverWindow))
             {
-                // One more try with fresh sources before the service gives up.
+                // One more try with fresh sources before the service gives up; in a restart loop, tries on and on, slowly.
                 failedAt = Stopwatch.GetTimestamp();
-                LogPollFailed(_logger, ex, _recoverDelay.TotalSeconds);
+                LogPollFailed(_logger, ex, (_restartLoop > 0 ? _restartLoopDelay : _recoverDelay).TotalSeconds);
             }
             catch (Exception ex) when (token.IsCancellationRequested)
             {
@@ -175,7 +221,7 @@ public sealed partial class PollingService : BackgroundService
 
             if (!token.IsCancellationRequested)
             {
-                token.WaitHandle.WaitOne(_recoverDelay);
+                token.WaitHandle.WaitOne(_restartLoop > 0 ? _restartLoopDelay : _recoverDelay);
             }
         }
     }
@@ -190,6 +236,7 @@ public sealed partial class PollingService : BackgroundService
         _trace.EndStep(null);
         _lastReopenTimestamp = Stopwatch.GetTimestamp();
         _asleep = _sleepClock();
+        var openedAt = Stopwatch.GetTimestamp();
 
         var planned = TimeSpan.Zero;
         var waited = TimeSpan.Zero;
@@ -201,6 +248,12 @@ public sealed partial class PollingService : BackgroundService
             _trace.Start();
 
             NoticeResume(waited - planned);
+            if (_restartLoop > 0 && Stopwatch.GetElapsedTime(openedAt) > RecoverWindow)
+            {
+                _restartLoop = 0; // ran long enough: no longer a loop, the status entry goes
+                LogRestartLoopOver(_logger, RecoverWindow.TotalMinutes);
+            }
+
             _trace.Begin("config");
             ApplyPendingConfig();
             ReopenIfDue();
@@ -333,7 +386,7 @@ public sealed partial class PollingService : BackgroundService
         var tracked = _resetMinMax.Count > 0 && _ids.Length == _buffer.Length;
         for (var i = 0; i < _buffer.Length; i++)
         {
-            values[i] = _buffer[i].Value;
+            values[i] = _loads.Filter(i, _glitches.Filter(i, _buffer[i].Value));
             min[i] = _buffer[i].Min;
             max[i] = _buffer[i].Max;
             if (tracked && _resetMinMax.TryGetValue(_ids[i], out var range))
@@ -350,6 +403,12 @@ public sealed partial class PollingService : BackgroundService
         }
 
         _hub.PublishValues(new ValuesMessage(_catalogVersion, ++_sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), values, min, max), _trace);
+        LogDroppedGlitches();
+        if (_hub.Disk?.TakeNotice() is { } diskNotice)
+        {
+            LogSourceNotice(_logger, HistoryStatusSource, diskNotice);
+        }
+
         _trace.Begin("status");
         PublishStatus();
     }
@@ -503,11 +562,40 @@ public sealed partial class PollingService : BackgroundService
     /// <summary>Reopens the sources for changed sensor groups, unless they were reopened less than <see cref="MinReopenInterval"/> ago.</summary>
     private void ReopenIfDue()
     {
+        // "Restart sensors" from a client, or a source that can only start reading once reopened (PawnIO installed later).
+        if (_hub.TakeRestartSensorsRequest())
+        {
+            LogRestartSensors(_logger, "a client asked");
+            _reopenDue = true;
+        }
+        else if (!_reopenDue && _sources.FirstOrDefault(s => s.WantsReopen) is { } wants)
+        {
+            LogRestartSensors(_logger, $"source {wants.Name} asked");
+            _reopenDue = true;
+        }
+
         if (!_reopenDue || Stopwatch.GetElapsedTime(_lastReopenTimestamp) < MinReopenInterval)
         {
             return;
         }
 
+        // Closing a source whose read hangs in a driver would wait for it on the poll thread: put the reopen off (it stays
+        // due) until the read returns, for at most the limit.
+        if (_sources.FirstOrDefault(s => s.IsBusy) is { } busy)
+        {
+            if (_reopenPutOffSince is null)
+            {
+                _reopenPutOffSince = Stopwatch.GetTimestamp();
+                LogReopenPutOff(_logger, busy.Name);
+            }
+
+            if (Stopwatch.GetElapsedTime(_reopenPutOffSince.Value) < _reopenBusyLimit)
+            {
+                return;
+            }
+        }
+
+        _reopenPutOffSince = null;
         _reopenDue = false;
         _trace.Begin(StuckPollWatch.OpenStep, CurrentDevice);
         LogReopening(_logger, _settings.StorageEnabled, _settings.NetworkEnabled, _settings.ControllersEnabled);
@@ -531,7 +619,11 @@ public sealed partial class PollingService : BackgroundService
             ConfigError: configError,
             StartedUnixMs: _startedUnixMs,
             MinMaxResetUnixMs: _minMaxResetUnixMs,
-            DiskHistory: _hub.Disk is not null));
+            DiskHistory: _hub.Disk is not null,
+            CanRestartSensors: !_settings.IsReplay)); // a replay has no hardware to restart
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Restarting the sensors ({Why}).")]
+    private static partial void LogRestartSensors(ILogger logger, string why);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Saved settings to {Path}.")]
     private static partial void LogConfigSaved(ILogger logger, string path);
@@ -591,8 +683,12 @@ public sealed partial class PollingService : BackgroundService
             sensors.AddRange(catalog.Sensors);
         }
 
+        LogDroppedGlitches(force: true); // before the ids change: the counts are by the old catalog's order
         _buffer = new SensorReading[sensors.Count];
         _ids = [.. sensors.Select(s => s.Id)];
+        _names = [.. sensors.Select(s => s.Name)];
+        _glitches.SetSensors(sensors);
+        _loads.SetSensors(sensors);
 
         // Keep resets only for sensors that still exist; after a "reset all", new sensors start fresh too.
         var current = _ids.ToHashSet(StringComparer.Ordinal);
@@ -608,6 +704,16 @@ public sealed partial class PollingService : BackgroundService
                 _resetMinMax.TryAdd(id, (float.NaN, float.NaN));
             }
         }
+
+        // Fan and pump speeds and loads always keep their min/max here, from the filtered values: the source's own would
+        // keep a misread (a doubled speed as the maximum, a -252,158 % load as the minimum) for as long as it runs.
+        for (var i = 0; i < _ids.Length; i++)
+        {
+            if (_glitches.Applies(i) || _loads.Applies(i))
+            {
+                _resetMinMax.TryAdd(_ids[i], (float.NaN, float.NaN));
+            }
+        }
         var merged = new SensorCatalog(++_catalogVersion, hardware, sensors);
         _hub.PublishCatalog(merged);
         LogCatalogPublished(_logger, merged.Version, hardware.Count, sensors.Count);
@@ -619,6 +725,11 @@ public sealed partial class PollingService : BackgroundService
         if (CheckDisk() is { } disk)
         {
             statuses.Add(disk);
+        }
+
+        if (_restartLoop > 0)
+        {
+            statuses.Add(new SourceStatusEntry(RestartLoopStatusSource, SourceStatus.Error, RestartLoop.Message(_restartLoop, _restartLoopDelay)));
         }
 
         if (_extraStatuses is not null)
@@ -656,6 +767,32 @@ public sealed partial class PollingService : BackgroundService
             : new SourceStatusEntry(HistoryStatusSource, SourceStatus.Error, $"History isn't being saved to disk: {problem}");
     }
 
+    /// <summary>Once an hour (or before the catalog changes), logs the misread fan speeds and impossible loads dropped, when there were any.</summary>
+    private void LogDroppedGlitches(bool force = false)
+    {
+        var now = Environment.TickCount64;
+        if (!force && now < _glitchLogDueMs)
+        {
+            return;
+        }
+
+        _glitchLogDueMs = now + (long)GlitchLogEvery.TotalMilliseconds;
+        var dropped = _glitches.TakeDropped();
+        if (dropped.Count > 0)
+        {
+            LogGlitchesDropped(_logger, DescribeDropped(dropped));
+        }
+
+        var loads = _loads.TakeDropped();
+        if (loads.Count > 0)
+        {
+            LogLoadsDropped(_logger, DescribeDropped(loads));
+        }
+    }
+
+    private string DescribeDropped(IReadOnlyList<(int Index, int Count)> dropped) => string.Join(", ", dropped.Select(d =>
+        $"{(d.Index < _names.Length ? _names[d.Index] : "?")} ({(d.Index < _ids.Length ? _ids[d.Index] : "?")}) {d.Count}"));
+
     /// <summary>Logs each distinct error once as a warning, so a failing sensor doesn't flood the log every second.</summary>
     private void LogOnce(string source, Exception ex)
     {
@@ -675,11 +812,20 @@ public sealed partial class PollingService : BackgroundService
     [LoggerMessage(Level = LogLevel.Information, Message = "Catalog v{Version}: {HardwareCount} hardware, {SensorCount} sensors.")]
     private static partial void LogCatalogPublished(ILogger logger, int version, int hardwareCount, int sensorCount);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Fan and pump speeds: single misreadings left out since the last such line: {Dropped}.")]
+    private static partial void LogGlitchesDropped(ILogger logger, string dropped);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Loads: impossible readings (below 0 %, or a D3D engine far above 100 %) left out since the last such line: {Dropped}.")]
+    private static partial void LogLoadsDropped(ILogger logger, string dropped);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Poll interval set to {IntervalMs} ms.")]
     private static partial void LogIntervalChanged(ILogger logger, int intervalMs);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Reopening sources (storage: {Storage}, network: {Network}, controllers: {Controllers}).")]
     private static partial void LogReopening(ILogger logger, bool storage, bool network, bool controllers);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Restarting the sensors waits: source {Source} is still reading.")]
+    private static partial void LogReopenPutOff(ILogger logger, string source);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Source '{Source}' error (further identical errors are not logged).")]
     private static partial void LogSourceError(ILogger logger, Exception ex, string source);
@@ -704,6 +850,12 @@ public sealed partial class PollingService : BackgroundService
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The poll thread failed; opening the sensors again in {Seconds} s.")]
     private static partial void LogPollFailed(ILogger logger, Exception ex, double seconds);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The collector ended unexpectedly {Count} times in {Minutes} minutes. To stop a restart loop it stays on and waits {Seconds} s before each try to read the hardware.")]
+    private static partial void LogRestartLoop(ILogger logger, int count, double minutes, double seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Sensors read for {Minutes} minutes without a failure: no longer in a restart loop.")]
+    private static partial void LogRestartLoopOver(ILogger logger, double minutes);
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "The poll thread crashed.")]
     private static partial void LogPollThreadCrashed(ILogger logger, Exception ex);

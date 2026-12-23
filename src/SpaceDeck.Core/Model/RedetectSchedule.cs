@@ -28,6 +28,12 @@ public sealed class RedetectSchedule
         }
     }
 
+    /// <summary>After a resume a board that never had the chip is looked at again at most this often.</summary>
+    public static readonly TimeSpan ResumeLookInterval = TimeSpan.FromHours(1);
+
+    private bool _seen;
+    private TimeSpan? _resumeLookAt;
+
     /// <summary>Looks made so far.</summary>
     public int Attempts { get; private set; }
 
@@ -48,6 +54,7 @@ public sealed class RedetectSchedule
 
         if (!missing)
         {
+            _seen = true;
             _next = _delays.Length;
             return false;
         }
@@ -63,6 +70,33 @@ public sealed class RedetectSchedule
         }
 
         Attempts++;
+        return true;
+    }
+
+    /// <summary>
+    /// Whether to look again after the PC resumed, <paramref name="sinceOpen"/> after opening. Hardware seen before and
+    /// missing now: every resume (the chip can come back from sleep differently). Never seen (a board with no chip LHM
+    /// supports): at most once per <see cref="ResumeLookInterval"/>, so the group isn't switched off and on at every wake.
+    /// </summary>
+    public bool IsDueAfterResume(TimeSpan sinceOpen, bool missing)
+    {
+        if (!missing)
+        {
+            _seen = true;
+            return false;
+        }
+
+        if (_seen)
+        {
+            return true;
+        }
+
+        if (_resumeLookAt is { } last && sinceOpen - last < ResumeLookInterval)
+        {
+            return false;
+        }
+
+        _resumeLookAt = sinceOpen;
         return true;
     }
 }

@@ -116,6 +116,11 @@ public sealed class CollectorClient : IDisposable
     public Task ResetMinMaxAsync(IReadOnlyList<string>? sensorIds, CancellationToken cancellationToken = default) =>
         SendAsync(new ResetMinMaxRequest(sensorIds is null ? null : [.. sensorIds]), cancellationToken);
 
+    /// <summary>Asks the collector to close and reopen its hardware sources. Only for a collector with
+    /// <see cref="CollectorStatusMessage.CanRestartSensors"/>; never answered except by a refusal.</summary>
+    public Task RestartSensorsAsync(CancellationToken cancellationToken = default) =>
+        SendAsync(new RestartSensorsRequest(), cancellationToken);
+
     /// <summary>Sends one cooler screen frame (protocol 4). Throws if not connected; the collector never answers it.</summary>
     public Task SendScreenFrameAsync(string hardwareId, byte[] jpeg, CancellationToken cancellationToken = default) =>
         SendAsync(new ScreenFrameRequest(hardwareId, jpeg), cancellationToken);

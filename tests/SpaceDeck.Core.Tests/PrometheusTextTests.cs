@@ -45,6 +45,31 @@ public class PrometheusTextTests
     }
 
     [Fact]
+    public void Build_WithStatus_AddsUpAndLastUpdateAfterTheSensors()
+    {
+        ExportSensor[] sensors = [new("lhm:/intelcpu/0/temperature/0", Cpu, "CPU Package", SensorKind.Temperature, "°C", 45f, null, null)];
+        var last = DateTimeOffset.FromUnixTimeMilliseconds(1_766_245_200_123);
+
+        var text = PrometheusText.Build(Hardware, sensors, up: true, last);
+
+        Assert.StartsWith(PrometheusText.Build(Hardware, sensors), text, StringComparison.Ordinal);
+        Assert.Contains("# TYPE spacedeck_up gauge\nspacedeck_up 1\n", text, StringComparison.Ordinal);
+        Assert.EndsWith(
+            "# TYPE spacedeck_last_update_timestamp_seconds gauge\nspacedeck_last_update_timestamp_seconds 1766245200.123\n",
+            text,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Build_WhenDown_SaysZeroAndLeavesOutAnUnknownLastUpdate()
+    {
+        var text = PrometheusText.Build([], [], up: false, lastUpdate: null);
+
+        Assert.EndsWith("# TYPE spacedeck_up gauge\nspacedeck_up 0\n", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("spacedeck_last_update_timestamp_seconds", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Build_LeavesOutNonFiniteValues()
     {
         ExportSensor[] sensors =

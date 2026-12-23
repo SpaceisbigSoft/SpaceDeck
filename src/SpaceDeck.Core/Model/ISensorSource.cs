@@ -44,6 +44,18 @@ public interface ISensorSource : IDisposable
     /// <summary>The devices that took long in the last <see cref="Update"/> ("DIMM #1 3388, DIMM #3 3394", in ms), or null.</summary>
     string? SlowDevices => null;
 
+    /// <summary>
+    /// True when the source can only start reading by being opened again (a driver installed after it opened): the
+    /// collector then closes and reopens the sources, as after a sensor-group change. Asked after <see cref="Update"/>.
+    /// </summary>
+    bool WantsReopen => false;
+
+    /// <summary>
+    /// True while a read the source runs by itself (on its own thread) hasn't returned: closing it now would wait for that
+    /// read, so the collector puts a reopen off. Any thread.
+    /// </summary>
+    bool IsBusy => false;
+
     /// <summary>The PC just woke up: time spent asleep must not count as a device or process not answering.</summary>
     void OnResumed()
     {

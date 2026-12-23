@@ -90,6 +90,8 @@ dashboard is on):
 - **`/metrics`**: Prometheus text format, one gauge per sensor in base units (°C, volts, watts, hertz, bytes, percentages
   as 0–1 ratios), e.g.
   `spacedeck_sensor_value{id="lhm:/intelcpu/0/temperature/0",hardware="…",name="CPU Package",type="temperature",unit="celsius"} 45`.
+  `spacedeck_up` is 1 while readings come in and 0 when they stopped (alert on it), and
+  `spacedeck_last_update_timestamp_seconds` says when the last one was taken.
 - **Port:** the dashboard's port (8187), and optionally a second port that serves only these two, such as 8085 (the
   port LibreHardwareMonitor and its clients use; pick another if LibreHardwareMonitor itself runs on this PC).
 - **Access:** home-network addresses only, like the dashboard. Use this PC's IP address or its name in the URL

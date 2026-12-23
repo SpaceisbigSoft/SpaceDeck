@@ -213,6 +213,14 @@ if (-not $InstallDir.StartsWith($programFiles, [StringComparison]::OrdinalIgnore
 
 # Self-contained like the release (scripts\Publish-Release.ps1), so the folder never mixes a framework-dependent build
 # with the runtime files an MSI install (or an earlier run) left in it.
+# dotnet publish copies a file only when it is newer than the one already there. An MSI install's files carry the CI
+# build's time read as local time (hours in the future west of UTC), so a fresh build was skipped and the old collector
+# started again with no error. Dating what's there in the past makes every published file count as newer.
+if (Test-Path -LiteralPath $InstallDir) {
+    Get-ChildItem -LiteralPath $InstallDir -Recurse -File -Attributes !ReparsePoint |
+        ForEach-Object { $_.LastWriteTimeUtc = [datetime]::new(2000, 1, 1, 0, 0, 0, [DateTimeKind]::Utc) }
+}
+
 $publishArgs = @("-c", $Configuration, "-r", $Runtime, "--self-contained", "true",
     "-p:DebugType=embedded", "-p:SatelliteResourceLanguages=en", "--nologo", "-o", $InstallDir)
 foreach ($project in $projects) {
@@ -251,6 +259,10 @@ if (-not $existing) {
         if ($result.ReturnValue -ne 0) { throw "Couldn't update the service path (error $($result.ReturnValue))." }
     }
 }
+
+# A collector that wasn't replaced would start without any error: say which build is now in place.
+$published = (Get-Item -LiteralPath (Join-Path $InstallDir "SpaceDeck.Collector.dll")).VersionInfo.ProductVersion
+Write-Host "Installed collector build: $published"
 
 Write-Host "Starting $serviceName..."
 Start-Service -Name $serviceName

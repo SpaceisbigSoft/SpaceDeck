@@ -15,7 +15,7 @@
   <SolidColorBrush x:Key="Skin.RuleStrong" Color="#2B2A27" />
   <SolidColorBrush x:Key="Skin.Text" Color="#2B2A27" />
   <SolidColorBrush x:Key="Skin.TextMuted" Color="#625C51" />
-  <SolidColorBrush x:Key="Skin.TextFaint" Color="#857E70" />
+  <SolidColorBrush x:Key="Skin.TextFaint" Color="#746D5F" />
   <SolidColorBrush x:Key="Skin.Accent" Color="#B5482A" />
   <SolidColorBrush x:Key="Skin.OnAccent" Color="#FFFFFF" />
 
@@ -28,16 +28,16 @@
 
   <!-- Status -->
   <SolidColorBrush x:Key="Skin.Ok" Color="#4F7A3A" />
-  <SolidColorBrush x:Key="Skin.Warning" Color="#A86A12" />
+  <SolidColorBrush x:Key="Skin.Warning" Color="#925B07" />
   <SolidColorBrush x:Key="Skin.Critical" Color="#B42318" />
   <SolidColorBrush x:Key="Skin.Unknown" Color="#A39C8D" />
   <SolidColorBrush x:Key="Skin.Connected" Color="#4F7A3A" />
-  <SolidColorBrush x:Key="Skin.Connecting" Color="#A39C8D" />
+  <SolidColorBrush x:Key="Skin.Connecting" Color="#948D7E" />
   <SolidColorBrush x:Key="Skin.Disconnected" Color="#B42318" />
 
   <SolidColorBrush x:Key="Skin.Series.0" Color="#2F5D8A" />
   <SolidColorBrush x:Key="Skin.Series.1" Color="#B5482A" />
-  <SolidColorBrush x:Key="Skin.Series.2" Color="#4F7A3A" />
+  <SolidColorBrush x:Key="Skin.Series.2" Color="#4E7939" />
   <SolidColorBrush x:Key="Skin.Series.3" Color="#8F6400" />
   <SolidColorBrush x:Key="Skin.Series.4" Color="#8E3B76" />
   <SolidColorBrush x:Key="Skin.Series.5" Color="#3D6E6E" />

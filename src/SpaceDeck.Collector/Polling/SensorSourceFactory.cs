@@ -51,7 +51,9 @@ public sealed partial class DefaultSensorSourceFactory(PluginBridgeSource? plugi
 
         var sources = new List<ISensorSource>
         {
-            new LhmSource(new LhmOptions
+            // On its own thread: a device that takes seconds (the CPU waiting for a busy core) doesn't hold up the
+            // GPU reader, the cooler or the clients.
+            new HardwareThreadSource(new LhmSource(new LhmOptions
             {
                 // Off in the collector unless it reads the GPUs itself: with the group closed, NVIDIA's NVML is never loaded here.
                 Gpu = gpuReader == GpuReaderMode.InCollector,
@@ -59,7 +61,7 @@ public sealed partial class DefaultSensorSourceFactory(PluginBridgeSource? plugi
                 Network = options.NetworkEnabled,
                 Controller = options.ControllersEnabled,
                 MemoryTemperatures = options.MemoryTemperaturesEnabled,
-            }),
+            }), _loggerFactory.CreateLogger<HardwareThreadSource>()),
         };
 
         if (gpuReader == GpuReaderMode.SeparateProcess)

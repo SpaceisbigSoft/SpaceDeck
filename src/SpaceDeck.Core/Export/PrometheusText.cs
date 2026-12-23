@@ -21,6 +21,33 @@ public static class PrometheusText
 
     public const string MetricName = "spacedeck_sensor_value";
 
+    /// <summary>1 while readings come in, 0 when they stopped: lets an alert fire instead of seeing a flat line.</summary>
+    public const string UpMetricName = "spacedeck_up";
+
+    public const string LastUpdateMetricName = "spacedeck_last_update_timestamp_seconds";
+
+    /// <summary>
+    /// <see cref="Build(IReadOnlyList{HardwareInfo}, IReadOnlyList{ExportSensor})"/> followed by
+    /// <see cref="UpMetricName"/> and, once a reading has come in, <see cref="LastUpdateMetricName"/> (Unix seconds).
+    /// </summary>
+    public static string Build(IReadOnlyList<HardwareInfo> hardware, IReadOnlyList<ExportSensor> sensors, bool up, DateTimeOffset? lastUpdate)
+    {
+        var text = new StringBuilder(Build(hardware, sensors));
+        text.Append("# HELP ").Append(UpMetricName)
+            .Append(" 1 while SpaceDeck gets readings from its collector, 0 when they stopped or the collector isn't connected.\n");
+        text.Append("# TYPE ").Append(UpMetricName).Append(" gauge\n");
+        text.Append(UpMetricName).Append(up ? " 1\n" : " 0\n");
+        if (lastUpdate is { } last)
+        {
+            text.Append("# HELP ").Append(LastUpdateMetricName).Append(" When the last reading was taken, in Unix seconds.\n");
+            text.Append("# TYPE ").Append(LastUpdateMetricName).Append(" gauge\n");
+            text.Append(LastUpdateMetricName).Append(' ')
+                .Append(FormatNumber(last.ToUnixTimeMilliseconds() / 1000d)).Append('\n');
+        }
+
+        return text.ToString();
+    }
+
     /// <summary>The metrics text for <paramref name="sensors"/>, in their order; hardware names come from <paramref name="hardware"/>.</summary>
     public static string Build(IReadOnlyList<HardwareInfo> hardware, IReadOnlyList<ExportSensor> sensors)
     {

@@ -29,7 +29,7 @@
   <!-- Status -->
   <SolidColorBrush x:Key="Skin.Ok" Color="#50FA7B" />
   <SolidColorBrush x:Key="Skin.Warning" Color="#F1FA8C" />
-  <SolidColorBrush x:Key="Skin.Critical" Color="#FF5555" />
+  <SolidColorBrush x:Key="Skin.Critical" Color="#FC8983" />
   <SolidColorBrush x:Key="Skin.Unknown" Color="#7D82A6" />
   <SolidColorBrush x:Key="Skin.Connected" Color="#50FA7B" />
   <SolidColorBrush x:Key="Skin.Connecting" Color="#7D82A6" />
