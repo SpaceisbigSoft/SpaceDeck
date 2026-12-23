@@ -4,6 +4,11 @@ Work through the sections in order; tick each box or note what happened. Use the
 (`dotnet build SpaceDeck.slnx -c Release`) and the installed collector service (`scripts\Install-Collector.ps1`).
 "Expected" is what should happen; anything else is a bug to report (a screenshot helps).
 
+Places are named as in the classic look. In the new look (0.3.0) Voltages and Fans & pump are tabs of Sensors,
+Recordings a tab of History, Automation is Fan profiles → Automatic switching, and Diagnostics and About are in Settings
+(Troubleshooting, About and updates). The settings for the sidebar, cooler screen and network dashboard are under
+Screens; the display settings are Settings → Look.
+
 ## A. Automated tests
 - [ ] `dotnet test SpaceDeck.slnx -c Release`: all pass, in all three test projects (Core, Collector, App). Run it on
       Windows: the app's tests and the pipe tests need it. GitHub's Build run does the same and keeps the results
@@ -12,7 +17,7 @@ Work through the sections in order; tick each box or note what happened. Use the
 ## B. Fresh profile (first run)
 1. Exit SpaceDeck. Rename `%AppData%\SpaceDeck` to `SpaceDeck.bak`.
 2. Start SpaceDeck.
-- [x] Opens on Diagnostics with the welcome box; checks are green/notes except things genuinely missing.
+- [x] Opens on Diagnostics (since 0.3.0 in the new look: Settings → Troubleshooting) with the welcome box; checks are green/notes except things genuinely missing.
 - [x] "Looks good" → a default dashboard built from your hardware; default alert rules on the Alerts page.
 3. Exit, delete the new `%AppData%\SpaceDeck`, rename `SpaceDeck.bak` back. Start again: everything as before.
 
@@ -30,9 +35,9 @@ Work through the sections in order; tick each box or note what happened. Use the
       GPU sensors read by the collector, or none.
 
 ## D. Every page, every skin
-For each of the 16 skins (Settings → Display), visit every page once. Skins: Monochrome, Monochrome dark, Fluent (light and dark),
+For each of the 16 skins (Settings → Display), in the new look and in classic, visit every page once. Skins: Monochrome, Monochrome dark, Fluent (light and dark),
 Dark HUD, Nord, Dracula, Gruvbox, Cyberpunk, Synthwave, Red Team, OLED black, Paper, High contrast, Amber CRT, Frosted glass.
-- [ ] Dashboard (view + edit mode: add, move, resize, delete a tile; undo by deleting the test tile)
+- [ ] Dashboard (view + edit mode: add, move, resize, delete a tile; undo by deleting the test tile, or with Ctrl+Z)
 - [ ] All sensors (search, rename a sensor, hide/unhide, scale)
 - [ ] Voltages, Fans & pump, History (1 h / 24 h / 7 d ranges, CSV export), Recordings, Alerts, Automation, Settings, Diagnostics, About
 - [ ] No text cut off or unreadable (contrast) in any skin; accent colour change applies.
@@ -130,7 +135,7 @@ reads "On · N fps · X KB" while frames go out at a frame rate, else "On · …
       dragged below it disappears from the cooler. The dashboard … menu's "Square layout for a cooler screen" marks any
       dashboard so it is edited this way.
 - [ ] **Default layout:** Settings → Cooler screen → "Reset to default layout…" on the existing "Cooler screen"
-      dashboard: after the confirmation, CPU temperature large across the top, GPU and coolant side by side, pump across
+      dashboard: after the confirmation, CPU temperature large across the top, GPU and coolant side by side (new look: coolant first), pump across
       the bottom, filling the screen, readable at arm's length. Another dashboard, a skin, the background and the name
       stay as they were. A cooler turned on for the first time on a fresh profile gets this layout.
 
@@ -149,13 +154,6 @@ reads "On · N fps · X KB" while frames go out at a frame rate, else "On · …
       learn again and settle after a level is held for about 5 s. Restart SpaceDeck: the maximums are kept.
 - [ ] **Window position:** the main window opens where it was, also maximized; after unplugging that monitor it opens on one
       that is there.
-- [ ] **Windows back on their monitor:** put a dashboard window and the sidebar on the second monitor. (1) Switch that monitor
-      off and on, (2) unplug it and plug it in again, (3) sleep and wake, (4) sign out and in: each time the window can be
-      seen meanwhile, and both return to the second monitor at the same size. Repeat full screen (F11). Move the window by
-      hand while the monitor is off: it stays where you put it. Drag it back, unplug, exit SpaceDeck, start it (the window
-      opens on the main monitor), plug in: it returns.
-- [ ] **Mixed scaling:** with 100 % and 150 % monitors, exit and start five times with the window on each: its size stays the
-      same. Change the scaling while the window is open: it keeps its place, and text and window grow together.
 
 ## H5. New in 0.2.2
 Do the collector and cooler checks while the PC is idle, with FanControl running: it keeps the fans and the pump going
@@ -207,60 +205,148 @@ whatever SpaceDeck does. Never unplug a pump to test an alert.
 - [ ] **Installer:** on Windows 10 older than version 2004 (a virtual machine is fine) the MSI stops with a clear message; on
       a supported Windows it installs, upgrades and uninstalls as before.
 
-## H6. Restart cooler USB (0.3.0)
-With the owner at the PC, idle, FanControl running, the pump audible or the side panel off. In this order; stop at the first
-surprise. If the pump stops at any step, shut the PC down.
-- [ ] **Look only:** with the new collector and a cooler that answers, no button and no message appear. The collector's log says once
-      "Cooler USB devices Windows lists: 1 (USB\VID_0416&PID_7395)." Any other number or product: stop, the button would
-      restart nothing or can't tell.
-- [ ] **Pump and CPU readings:** All sensors shows the motherboard's "Pump Fan" with a steady speed of 1,500 RPM or more, close to
-      what FanControl shows for that header. "Restart sensors" and a minute of waiting: it comes back.
-- [ ] **Windows' part alone, on a healthy cooler:** in an elevated PowerShell,
-      `pnputil /enum-devices /connected | Select-String 'USB\\VID_0416&PID_7395'` gives the cooler's id (the one without `&MI_`). Then, watching the
-      pump header's graph: `pnputil /restart-device "<that id>"`, then `echo $LASTEXITCODE` (0 expected). Note the lowest
-      pump speed, how long coolant and screen were gone, and whether it was refused because FanControl was running.
-- [ ] **Unplugged cooler:** only with the PC shut down first: start once with the cooler's USB cable unplugged. The button is
-      unavailable or absent. Shut down, plug it back in.
-- [ ] **The button** can only be tried when the cooler hangs by itself; don't provoke it and don't loosen the checks. Check the
-      text and pump speed, press, read the question, press Cancel; nothing happens. Then press and confirm. Expected:
-      "Restarting…", then "The cooler is answering again." within about a minute, and the pump's lowest speed in the
-      log. A second press within 10 minutes isn't possible, also after `Restart-Service SpaceDeckCollector`. (Restarting the
-      service within 2 minutes of the press shows "Restarting…" again while it watches the pump; the log has no second request.)
-- [ ] **The limits' file:** with a cooler that answers, stop the service, put the word `x` into
-      `%ProgramData%\SpaceDeck\cooler-usb-restarts.txt` and start it: the log says that the file can't be read. Delete the file and restart the service.
+## H6. New in 0.3.0
+Safest first: 1 and 2 don't touch the installed SpaceDeck. From 3 on, first exit SpaceDeck and copy
+`%AppData%\SpaceDeck` somewhere safe: a build from source uses the same settings as the installed app. The cooler
+restart (8) comes last, and only with the owner at the PC.
 
-## H7. States, classic look and phone page (0.3.0)
-- [ ] **Classic is as before:** start 0.3.0 over your 0.2.3 settings with the classic look: dashboards, sidebar, edit mode (no Undo row),
-      dashboard menu and the phone page look the same. Stop the collector for a moment: "No data since…", as before; the cooler
-      screen goes on with dashes. Only these differ, all on purpose:
+### 1. Build and tests
+- [ ] `dotnet build SpaceDeck.slnx -c Release`: no warnings or errors. `dotnet test SpaceDeck.slnx -c Release`: all
+      pass. The App tests load the pages, tiles and tables in both looks and fail on binding errors; they have never run
+      before on Windows.
+
+### 2. Pictures of every page
+Made-up readings, no window, nothing real touched (`tools\Make-Pictures.ps1`; its head says what it does and where the
+files are).
+- [ ] `powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Make-Pictures.ps1`, then the same with `-Tag v0.2.3`:
+      both end without "FAILED". `artifacts\pictures\0.3.0\report.txt`: no binding errors, missing resources or
+      exceptions.
+- [ ] `artifacts\pictures\0.3.0\classic\compare.txt`: besides clocks, only what the list in 3 explains differs from
+      0.2.3.
+- [ ] New look, by eye: no text cut off or overlapping, also with long names; menu with icons only below 1080 pixels;
+      High contrast and Amber CRT; warnings in the light skins readable.
+
+### 3. Classic beside 0.2.3
+- [ ] **Classic is as before:** start 0.3.0 over the 0.2.3 settings. It opens in the look you had, on the last page:
+      dashboards, sidebar, edit mode (no undo buttons), dashboard menu, cooler screen and phone page look the same, at
+      960 pixels and wide. Stop the collector for a moment: "No data since…", as before; the cooler screen goes on with
+      dashes. Only these differ, all on purpose:
       1. Look list: every skin twice, "…, classic" under "As before 0.3"; Monochrome is "Monochrome light, classic".
       2. Dashboard menu: "Restore my old layout…" when there is a copy.
       3. Ctrl+Z and Ctrl+Y work while editing (nothing shows it).
-      4. A tile or section whose graphics card or processor is gone says "Not found" with "Choose another…", also on the phone
-         page, instead of showing another card's numbers.
-      5. Memory sticks have limits by default (the stick's own, else 55/85 °C): colored numbers, rows on the Alerts page, and
-         alerts if notifications are on.
+      4. A tile or section whose graphics card or processor is gone says "Not found" with "Choose another…", also on the
+         phone page, instead of showing another card's numbers.
+      5. Memory sticks have limits by default (the stick's own, else 55/85 °C): colored numbers, rows on the Alerts
+         page, and alerts if notifications are on.
       6. Windows and the sidebar return to their monitor, also after a wake.
       7. Cooler screen: no repair buttons in the picture.
       8. A section bar without a reading is empty at once.
       9. Editor and builder name a missing card ("RTX 3060 Ti (not found right now)") instead of "Saved hardware".
-      10. "Monitoring stopped" gives the date when it wasn't today.
-      11. Sidebar builder: "Fan numbers as" starts with the first section's choice, also without a GPU or motherboard section.
+      10. "Monitoring stopped" and reminders give the date when it wasn't today.
+      11. Sidebar builder: "Fan numbers as" starts with the first section's choice, also without a GPU or motherboard
+          section.
       12. The cooler restart isn't there; the notice bar is.
-- [ ] **A card that works is found:** after the first start no tile of the graphics card or processor in the PC says "Not found".
-- [ ] **Restore my old layout…**, in both looks: the question names the folder for today's copy, and promises Undo only in the new
-      look. Afterwards `%AppData%\SpaceDeck\before-restore\<time>` has today's dashboards and a `settings.json` without paired
-      devices, PIN and ntfy token. With one dashboard file locked by another program: a message, and nothing changes.
-- [ ] **Show graph** (new look, six sensors charted): on an alert, "Show graph" shows its sensor in the sixth one's place. Leave
+- [ ] **A card that works is found:** after the first start no tile of the graphics card or processor in the PC says
+      "Not found".
+
+### 4. The new look
+- [ ] **Switching:** Settings → Display → Look → "Monochrome dark", with each page open once, and back to "…, classic":
+      the page stays the same, at once and without a restart; classic Voltages isn't sorted by a heading clicked in the
+      new look. Restart: look and page are kept.
+- [ ] **Window:** 1320, 1080, 960 and 768 pixels wide at 100, 125 and 150 %: icons only below 1080, header buttons wrap
+      below the tabs, nothing cut off; the page doesn't jump when the status line needs two lines.
+- [ ] **Keyboard:** Tab and arrows reach menu, tabs, tables, switches and buttons, with a visible frame. Icons have a
+      tooltip.
+- [ ] **Main dashboard** at UI size 80, 100, 125 and 150 %: rulers and marks are sharp; small tiles (pump, hot spot)
+      fit; Voltages and Fans have no scrollbar. The same in a window of its own.
+- [ ] **Sidebar** at 100, 125 and 150 % and fitted to the height: rows readable (never below 12 pixels), steps even,
+      values in one column, "All within limits" and the clock at the top; a section two columns wide.
+- [ ] **Sensors:** headings sort; search; the buttons and the three dots in a row; double-click renames and a right
+      click opens the menu; scrolling is smooth with all sensors shown. "Limit…": Enter or leaving the box saves, a
+      wrong number is refused in words.
+- [ ] **Edit layout:** choose a tile in the first row and at the right edge: its buttons can be reached. Arrows, Shift
+      and arrows, Enter, Delete. Undo names the step, also a long one, without moving anything. "Discard changes". After
+      Done: "Layout saved." with Undo.
+- [ ] **Move groups:** off, no tile moves in a wide window. On, whole groups fill the free side, headings with them;
+      back when it gets narrow.
+- [ ] **Tile editor, sidebar builder, rename window:** in both looks; thresholds, bar and number choices are kept.
+- [ ] **Settings:** search "phone", "tray" and "restart"; each result opens its place. With the service stopped, its
+      rows are grey and say why. The list of looks has its headings.
+- [ ] **Screens:** the sidebar's switches work; the cooler preview is right; Phone shows PIN and address; Other monitors
+      lists the windows with their monitor, and "Open" and "Bring to front" work.
+- [ ] **Cooler screen:** normal, hot and a stopped pump tile readable from your chair. Stop the collector: one picture
+      with dashes and "No readings since…", then the cooler's own screen after about 20 s; start it: the dashboard is
+      back.
+- [ ] **Phone page:** status sentence at the top; numbers white; bars with the limit mark, deep blue at full load,
+      triangle and octagon; the P-core and E-core temperatures warn like the CPU package. Close SpaceDeck: within 10 s
+      "No readings since… SpaceDeck can’t be reached." and dashes.
+
+### 5. Warnings and missing readings
+- [ ] **Full load:** load CPU and GPU: after 10 s at 90 % or more the bars turn deep blue and stay so until 10 s below
+      85 %. In the sidebar the steps close to one solid bar. No alert, and the status line stays calm. Clocks stay
+      plain.
+- [ ] **Past a limit:** set a low limit for the CPU package: bar, triangle or octagon, status line, sidebar header,
+      Alerts badge and "Active now" agree, and the bar goes visibly past its mark. A hot core or RAM past 80 % is
+      counted too, but sends no notification.
+- [ ] **Two problems at once:** "Show all" opens Alerts with every one of them in "Active now", each with its button.
+- [ ] **Show graph** (six sensors charted): on an alert, "Show graph" shows its sensor in the sixth one's place. Leave
       History and come back, then restart: your six are there.
-- [ ] **Sleeping drive:** let a hard disk go to sleep, or unplug a USB drive with sensors. The status line says so with a ring, not
-      with a triangle; the sidebar's header too.
-- [ ] **After a wake:** half a minute of "Waiting for…" at most, no warning.
-- [ ] **Not found:** import a dashboard from another PC: the status line names what isn't found, "Show dashboard" opens it.
-- [ ] **Undo:** "Choose another…", "for all" and "Replace sensor…" each say in the undo button what they did, and undo takes them back.
-- [ ] **Phone, new look:** status sentence at the top; numbers white; bars with the limit mark, deep blue at full load, triangle and
-      octagon; the P-core and E-core temperatures warn like the CPU package. Close SpaceDeck: within 10 s "No readings since… SpaceDeck
-      can’t be reached." and dashes.
+- [ ] **Readings stopped:** stop the service: the status line says since when, "Start service" brings them back; the
+      sidebar shows dashes.
+- [ ] **After a start or wake:** half a minute of "Waiting for…" at most, no warning.
+- [ ] **Sleeping drive:** let a hard disk go to sleep, or unplug a USB drive with sensors. The status line says so with
+      a ring, not with a triangle; the sidebar's header too.
+- [ ] **Not found:** import a dashboard from another PC: the status line names what isn't found, "Show dashboard" opens
+      it. "Choose card…", "for all" and "Replace sensor…" each say in the undo button what they did, and undo takes them
+      back.
+
+### 6. Monitors and windows (both looks)
+- [ ] **Back on their monitor:** put a dashboard window and the sidebar on the second monitor. (1) Switch that monitor
+      off and on, (2) unplug it and plug it in again, (3) sleep and wake, (4) sign out and in: each time the window can
+      be seen meanwhile, and both return to the second monitor at the same size. Repeat full screen (F11). Move the
+      window by hand while the monitor is off: it stays where you put it. Drag it back, unplug, exit SpaceDeck, start it
+      (the window opens on the main monitor), plug in: it returns.
+- [ ] **Mixed scaling:** with 100 % and 150 % monitors, exit and start five times with the window on each: its size
+      stays the same. Change the scaling while the window is open: it keeps its place, and text and window grow
+      together.
+- [ ] **Windows 11's own restore** ("Remember window locations based on monitor connection") on and off: no window jumps
+      back and forth.
+
+### 7. Layout copy and restore
+- [ ] After the first start `%AppData%\SpaceDeck\layout copy before 0.3.0` has your dashboards and a `settings.json`
+      without paired devices, PIN and ntfy token. A second start doesn't change it.
+- [ ] **Restore my old layout…**, in both looks: the question names the folder for today's copy, and promises Undo only
+      in the new look. Afterwards dashboards and sidebar are as before the update, and
+      `%AppData%\SpaceDeck\before-restore\<time>` has today's, also without those three. With one dashboard file locked
+      by another program: a message, and nothing changes.
+- [ ] **Back to 0.2.3:** start 0.2.3 with settings 0.3.0 has used: classic look, dashboards, window places and sidebar
+      are right; then 0.3.0 again.
+- [ ] **Old and new together:** the 0.3.0 app with the 0.2.3 service, and the other way round: everything but the cooler
+      restart works.
+
+### 8. Restart cooler USB
+Needs the 0.3.0 service. With the owner at the PC, idle, FanControl running, the pump audible or the side panel off. In
+this order; stop at the first surprise. If the pump stops at any step, shut the PC down.
+- [ ] **Look only:** with the new collector and a cooler that answers, no button and no message appear. The collector's
+      log says once "Cooler USB devices Windows lists: 1 (USB\VID_0416&PID_7395)." Any other number or product: stop,
+      the button would restart nothing or can't tell.
+- [ ] **Pump and CPU readings:** All sensors shows the motherboard's "Pump Fan" with a steady speed of 1,500 RPM or
+      more, close to what FanControl shows for that header. "Restart sensors" and a minute of waiting: it comes back.
+- [ ] **Windows' part alone, on a healthy cooler:** in an elevated PowerShell, `pnputil /enum-devices /connected |
+      Select-String 'USB\\VID_0416&PID_7395'` gives the cooler's id (the one without `&MI_`). Then, watching the pump
+      header's graph: `pnputil /restart-device "<that id>"`, then `echo $LASTEXITCODE` (0 expected). Note the lowest
+      pump speed, how long coolant and screen were gone, and whether it was refused because FanControl was running.
+- [ ] **Unplugged cooler:** only with the PC shut down first: start once with the cooler's USB cable unplugged. The
+      button is unavailable or absent. Shut down, plug it back in.
+- [ ] **The button** can only be tried when the cooler hangs by itself; don't provoke it and don't loosen the checks.
+      Check the text and pump speed, press, read the question, press Cancel; nothing happens. Then press and confirm.
+      Expected: "Restarting…", then "The cooler is answering again." within about a minute, and the pump's lowest speed
+      in the log. A second press within 10 minutes isn't possible, also after `Restart-Service SpaceDeckCollector`.
+      (Restarting the service within 2 minutes of the press shows "Restarting…" again while it watches the pump; the log
+      has no second request.)
+- [ ] **The limits' file:** with a cooler that answers, stop the service, put the word `x` into
+      `%ProgramData%\SpaceDeck\cooler-usb-restarts.txt` and start it: the log says that the file can't be read. Delete
+      the file and restart the service.
 
 ## I. Without admin / without PawnIO (optional, informative)
 - [ ] Run the collector from a normal (non-admin) terminal on another pipe:
