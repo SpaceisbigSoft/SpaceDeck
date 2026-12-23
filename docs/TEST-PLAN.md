@@ -339,7 +339,7 @@ files are).
 - [ ] **Full drive or memory:** with one past 80 %, a recording, a pause of the fan switching and lost coolant still have
       the line ("… Also 1 alert."); header, badge and "Active now" count it, without "Since".
 - [ ] **Two problems at once:** "Show all" opens Alerts with every one of them in "Active now", each with its button.
-- [ ] **Show graph** (six sensors charted): on an alert, "Show graph" shows its sensor beside or in place of yours. Leave
+- [ ] **Show graph** (six sensors charted): on an alert, "Show graph" shows its sensor in the sixth one's place. Leave
       History and come back, then restart: your six are there.
 - [ ] **Readings stopped:** stop the service: the status line says since when, "Start service" brings them back; the
       sidebar shows dashes.
