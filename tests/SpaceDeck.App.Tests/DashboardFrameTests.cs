@@ -127,7 +127,7 @@ public sealed class DashboardFrameTests
         Assert.Equal("Undo: style Quiet Ruler", pc.Dashboards.UndoText);
 
         pc.Dashboards.UndoCommand.Execute(null);
-        Assert.Equal((null, "None"), (dashboard.Document.Style, dashboard.Style!.Label));
+        Assert.Equal((null, "As the app"), (dashboard.Document.Style, dashboard.Style!.Label));
         Assert.DoesNotContain("Quiet.Tile.BigNumber", TileTemplateSelector.KeysOf(dashboard.Tiles[0], newLook: true));
     });
 
@@ -149,7 +149,7 @@ public sealed class DashboardFrameTests
             var dashboard = pc.Dashboards.Dashboards[0];
             Assert.Null(dashboard.ShownStyle);
             dashboard.Style = DashboardDocumentViewModel.Styles[0];
-            Assert.Equal("from-a-newer-version", dashboard.Document.Style); // None was shown already
+            Assert.Equal("from-a-newer-version", dashboard.Document.Style); // "As the app" was shown already
         });
     }
 

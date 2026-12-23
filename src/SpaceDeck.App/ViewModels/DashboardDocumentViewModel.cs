@@ -167,12 +167,12 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
 
     /// <summary>"Style" while editing: the ones a dashboard can have of its own.</summary>
     public static IReadOnlyList<Option<string?>> Styles { get; } =
-        [new("None", null), new("Headroom", DashboardStyles.Headroom), new("Quiet Ruler", DashboardStyles.QuietRuler)];
+        [new("As the app", null), new("Headroom", DashboardStyles.Headroom), new("Quiet Ruler", DashboardStyles.QuietRuler)];
 
     /// <summary><see cref="Styles"/>, for a binding.</summary>
     public IReadOnlyList<Option<string?>> StyleChoices => Styles;
 
-    /// <summary>The dashboard's style. A newer version's, unknown here, shows as None and stays in the file until another is chosen.</summary>
+    /// <summary>The dashboard's style. A newer version's, unknown here, shows as "As the app" and stays in the file until another is chosen.</summary>
     public Option<string?>? Style
     {
         get => Styles.First(s => s.Value == DashboardStyles.Normalize(Document.Style));
