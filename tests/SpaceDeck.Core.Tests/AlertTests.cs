@@ -46,6 +46,25 @@ public class AlertTests
     }
 
     [Fact]
+    public void Tracker_FromWarningToCritical_CountsTheCriticalReadingsItHas()
+    {
+        var tracker = new AlertTracker("t");
+        tracker.Update(Temperature, 85, 1);
+        tracker.Update(Temperature, 95, 2);
+        Assert.Equal(AlertLevel.Warning, tracker.Update(Temperature, 95, 3)?.To);
+        Assert.Equal(AlertLevel.Critical, tracker.Update(Temperature, 95, 4)?.To); // its third critical reading
+
+        // A dip back to warning still starts the count again.
+        tracker = new AlertTracker("t");
+        tracker.Update(Temperature, 95, 1);
+        tracker.Update(Temperature, 95, 2);
+        Assert.Equal(AlertLevel.Warning, tracker.Update(Temperature, 85, 3)?.To);
+        Assert.Null(tracker.Update(Temperature, 95, 4));
+        Assert.Null(tracker.Update(Temperature, 95, 5));
+        Assert.Equal(AlertLevel.Critical, tracker.Update(Temperature, 95, 6)?.To);
+    }
+
+    [Fact]
     public void Tracker_SingleSpikeDoesNotRaise()
     {
         var tracker = new AlertTracker("t");

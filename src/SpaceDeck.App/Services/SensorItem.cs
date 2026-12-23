@@ -45,7 +45,6 @@ public sealed class SensorItem : ObservableObject
         _display = display;
         Id = info.Id;
         HardwareId = info.HardwareId;
-        Name = info.Name;
         OriginalName = info.Name;
         GroupName = groupName;
         HardwareKind = hardwareKind;
@@ -68,7 +67,30 @@ public sealed class SensorItem : ObservableObject
     public string HardwareId { get; }
 
     /// <summary>The name shown everywhere: the user's rename, or the hardware's own name.</summary>
-    public string Name { get; private set; }
+    public string Name => _givenName ?? AutomaticName;
+
+    private string? _givenName;
+    private string? _slotName;
+
+    /// <summary>What it is called without a rename: a memory stick by its slot in the new look, else the hardware's own name.</summary>
+    public string AutomaticName => _slotName ?? OriginalName;
+
+    /// <summary>
+    /// "DIMM 2", numbered as the sidebar does (<see cref="MemorySlots.StickNames"/>); null = the hardware's own name. True when
+    /// the shown name changed.
+    /// </summary>
+    internal bool SetSlotName(string? name)
+    {
+        var before = Name;
+        _slotName = name;
+        if (Name == before)
+        {
+            return false;
+        }
+
+        OnPropertyChanged(nameof(Name));
+        return true;
+    }
 
     /// <summary>The hardware's own name. Use this (not <see cref="Name"/>) to recognize sensors in code.</summary>
     public string OriginalName { get; }
@@ -76,7 +98,7 @@ public sealed class SensorItem : ObservableObject
     /// <summary>Hidden by the user: left out of lists and pickers, still works where already used.</summary>
     public bool IsHidden { get; private set; }
 
-    public bool IsRenamed => !string.Equals(Name, OriginalName, StringComparison.Ordinal);
+    public bool IsRenamed => _givenName is not null && (_slotName is not null || !string.Equals(_givenName, OriginalName, StringComparison.Ordinal));
 
     /// <summary>A scale/offset correction is applied to the readings.</summary>
     public bool HasCorrection => _correction is not null;
@@ -296,7 +318,7 @@ public sealed class SensorItem : ObservableObject
     /// </summary>
     internal void ApplyOverride(SensorOverride? o)
     {
-        var newName = string.IsNullOrWhiteSpace(o?.Name) ? OriginalName : o!.Name!;
+        var oldName = Name;
         var newCorrection = o is { HasCorrection: true } ? o.Clone() : null;
         var oldCorrection = _correction;
 
@@ -336,9 +358,9 @@ public sealed class SensorItem : ObservableObject
             UpdateLevel();
         }
 
-        if (newName != Name)
+        _givenName = string.IsNullOrWhiteSpace(o?.Name) ? null : o!.Name;
+        if (Name != oldName)
         {
-            Name = newName;
             OnPropertyChanged(nameof(Name));
             OnPropertyChanged(nameof(IsRenamed));
         }
@@ -429,6 +451,8 @@ public sealed class SensorItem : ObservableObject
         }
 
         NotifyExtremeTimes(minAt, maxAt);
+
+        History.IsStopped = IsLost;
 
         // Not for a sensor that stays silent: its words stay the same. A fan's duty may change while it stays at 0 RPM.
         if (hasReading ? !ReferenceEquals(State, ReadingState.Live) || Kind == SensorKind.Fan : State.HasValue)
@@ -525,6 +549,7 @@ public sealed class SensorItem : ObservableObject
             OnPropertyChanged(nameof(IsStale));
         }
 
+        History.IsStopped = IsLost;
         SetValue(null);
         RefreshState();
     }
@@ -558,6 +583,7 @@ public sealed class SensorItem : ObservableObject
             History.AddGap();
         }
 
+        History.IsStopped = IsLost;
         UpdateLevel();
         RefreshState();
     }

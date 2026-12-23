@@ -179,15 +179,8 @@ public sealed class AlertTracker
         var transition = new AlertTransition(SensorId, Level, to, value, timestampUnixMs);
         Level = to;
         _clearCount = 0;
-        if (to < AlertLevel.Critical)
-        {
-            _criticalRun = 0;
-        }
 
-        if (to < AlertLevel.Warning)
-        {
-            _warningRun = 0;
-        }
+        // The runs go on: critical readings that also raised the warning count towards critical. On the way down they are 0 already.
         return transition;
     }
 }

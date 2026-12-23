@@ -951,6 +951,19 @@ public class ScreenMediaTests
         Assert.Equal("coolant", elsewhere.Coolant?.Id); // any coolant
     }
 
+    [Theory]
+    [InlineData("Coolant", true)]
+    [InlineData("Liquid Temperature", true)]
+    [InlineData("Internal Water", true)]
+    [InlineData("Pump Motor", false)]
+    [InlineData("Temperature #1", false)]
+    public void CoolerLayout_Coolant_OnlyByName(string name, bool isCoolant)
+    {
+        ScreenSensor[] sensors = [Sensor("board", "c", HardwareKind.Cooler, SensorKind.Temperature, "Controller"), Sensor("t", "c", HardwareKind.Cooler, SensorKind.Temperature, name)];
+        Assert.Equal(isCoolant ? "t" : null, CoolerScreenLayout.Pick(sensors, "c").Coolant?.Id);
+        Assert.Equal(isCoolant ? "t" : null, CoolerScreenLayout.Pick(sensors, null).Coolant?.Id);
+    }
+
     [Fact]
     public void CoolerLayout_Create_IsAScreenLayout_WithTheCpuBiggest()
     {

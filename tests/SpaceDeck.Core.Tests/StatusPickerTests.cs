@@ -110,10 +110,10 @@ public class StatusPickerTests
     {
         var input = Input() with { Sensors = [.. Many(3), .. LostCooler(At(22, 16)), Pump] };
 
-        Check(input, StatusSeverity.Warning, "No coolant reading since 10:16 PM. The pump is running at 2,910 RPM.", "Fix…", "Coolant: no reading");
+        Check(input, StatusSeverity.Warning, "No coolant reading since 10:16 PM. The motherboard’s Pump Fan header reads 2,910 RPM.", "Fix…", "Coolant: no reading");
         Assert.True(StatusPicker.Pick(input).Line.Action?.IsRepair);
         Check(input with { Alerts = [HotSpot()] }, StatusSeverity.Warning,
-            "No coolant reading since 10:16 PM. The pump is running at 2,910 RPM. Also 1 alert.", "Fix…", "1 warning, 1 missing");
+            "No coolant reading since 10:16 PM. The motherboard’s Pump Fan header reads 2,910 RPM. Also 1 alert.", "Fix…", "1 warning, 1 missing");
         Check(input with { Alerts = [HotSpot(), Package()] }, StatusSeverity.Critical,
             "CPU package is 97 °C, critical from 95. Since 9:12 PM. 2 more problems.", "Show all", "1 critical, 1 warning, 1 missing");
     }
@@ -153,7 +153,7 @@ public class StatusPickerTests
         var full = Input() with { Alerts = [FullDrive()] };
         Check(full, StatusSeverity.Critical, "Samsung 990 PRO used space is 91 %, critical from 90.", "Show graph", "1 critical");
         Check(full with { Sensors = [.. Many(3), .. LostCooler(At(22, 16)), Pump] }, StatusSeverity.Warning,
-            "No coolant reading since 10:16 PM. The pump is running at 2,910 RPM. Also 1 alert.", "Fix…", "1 critical, 1 missing");
+            "No coolant reading since 10:16 PM. The motherboard’s Pump Fan header reads 2,910 RPM. Also 1 alert.", "Fix…", "1 critical, 1 missing");
         Check(full with { Sources = [new("history", SourceStatus.Error, "disk full")] }, StatusSeverity.Critical,
             "History isn’t being saved to disk. Also 1 alert.", "Show checks", "1 critical");
         Check(full with { Alerts = [FullDrive(), HotSpot()] }, StatusSeverity.Warning,
@@ -170,6 +170,13 @@ public class StatusPickerTests
         Assert.Equal("Sends no notifications.", Assert.Single(StatusPicker.Pick(warm).Alerts).Detail);
         Check(Input() with { Alerts = [FullDrive(79) with { IsHeld = true }], RulesPaused = true }, StatusSeverity.Info,
             "Automatic fan switching is paused.", "Resume", "Back within limits");
+    }
+
+    [Fact]
+    public void LostCooler_NamesTheHeader_NotAPumpThatRuns()
+    {
+        var text = StatusPicker.Pick(Input() with { Sensors = [.. LostCooler(At(22, 16)), Pump with { Name = "Rear fan", Value = 1800 }] }).Line.Text;
+        Assert.Equal("No coolant reading since 10:16 PM. The motherboard’s Rear fan header reads 1,800 RPM.", text);
     }
 
     [Fact]
@@ -343,7 +350,7 @@ public class StatusPickerTests
         // FanControl was closed: the cooler is fine.
         SourceStatusEntry closed = new("lianli", SourceStatus.DeviceNotFound, "FanControl isn't running.");
         Check(Input() with { Sensors = [.. LostCooler(At(22, 16)), Pump], Sources = [closed] }, StatusSeverity.Info,
-            "No coolant reading since 10:16 PM. The pump is running at 2,910 RPM.", "Show checks", "Coolant: no reading");
+            "No coolant reading since 10:16 PM. The motherboard’s Pump Fan header reads 2,910 RPM.", "Show checks", "Coolant: no reading");
     }
 
     [Fact]
@@ -365,6 +372,10 @@ public class StatusPickerTests
             "Not found: RTX 3060 Ti and System Fan #5.", "Show dashboard", "2 not found");
         Check(one with { Missing = [.. one.Missing, new("System Fan #5", "main"), new("a", "main"), new("b", "main")] }, StatusSeverity.Info,
             "Not found: RTX 3060 Ti, System Fan #5 and 2 more.", "Show dashboard", "4 not found");
+
+        // While that dashboard is open there is no button to it; from another dashboard there is.
+        Check(one with { OpenDashboardId = "main" }, StatusSeverity.Info, "Not found: RTX 3060 Ti.", null, "Not found: RTX 3060 Ti");
+        Check(one with { OpenDashboardId = "other" }, StatusSeverity.Info, "Not found: RTX 3060 Ti.", "Show dashboard", "Not found: RTX 3060 Ti");
 
         // Named also behind what the user started himself, and counted beside alerts.
         Check(one with { Recording = ("Heaven", At(21, 40)) }, StatusSeverity.Info,
@@ -417,14 +428,14 @@ public class StatusPickerTests
             [
                 (StatusSeverity.Critical, "CPU package is 97 °C, critical from 95.", "Silence until it clears"),
                 (StatusSeverity.Warning, "The settings couldn’t be read.", "OK"),
-                (StatusSeverity.Warning, "No coolant reading since 10:16 PM. The pump is running at 2,910 RPM.", "Fix…"),
+                (StatusSeverity.Warning, "No coolant reading since 10:16 PM. The motherboard’s Pump Fan header reads 2,910 RPM.", "Fix…"),
                 (StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95.", "Show graph"),
                 (StatusSeverity.Info, "Not found: RTX 3060 Ti.", "Show dashboard"),
             ],
             report.Alerts.Select(a => (a.Mark, a.Text, a.Action?.Text)));
         Assert.Equal(report.Alerts.Count, report.Alerts.Select(a => a.SensorId).Distinct().Count());
 
-        Assert.Equal("No coolant reading since 10:16 PM. The pump is running at 2,910 RPM.", Assert.Single(StatusPicker.Pick(input with { Alerts = [], Missing = [], Storage = null }).Alerts).Text);
+        Assert.Equal("No coolant reading since 10:16 PM. The motherboard’s Pump Fan header reads 2,910 RPM.", Assert.Single(StatusPicker.Pick(input with { Alerts = [], Missing = [], Storage = null }).Alerts).Text);
         Assert.Empty(StatusPicker.Pick(Input()).Alerts);
         Assert.Equal("Start service", Assert.Single(StatusPicker.Pick(Input() with { IsStale = true, Service = StatusService.Stopped, IsConnected = false }).Alerts).Action?.Text);
     }

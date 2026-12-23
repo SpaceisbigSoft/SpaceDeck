@@ -54,6 +54,9 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
     private const double TextColumn = 38;
     private const double TextGap = 6;
 
+    /// <summary>How strong a line is whose readings stopped, in every graph of the new look.</summary>
+    internal const double StoppedOpacity = 0.35;
+
     private double _drawnUnit;
     private bool _stale;
 
@@ -344,7 +347,9 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
         }
 
         geometry.Freeze();
+        dc.PushOpacity(line.Series.IsStopped ? StoppedOpacity : 1);
         dc.DrawGeometry(null, Line(line.Brush, LineThickness, line.IsDashed ? 3 : 0), geometry);
+        dc.Pop();
 
         // Only at a current reading: after a sensor stopped, a dot on its last one would look live.
         if (!ShowsTimes && float.IsFinite(shown[times.Count - 1]))

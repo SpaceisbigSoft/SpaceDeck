@@ -125,6 +125,22 @@ public sealed partial class StatusLineService : ObservableObject
     /// <summary>The Alerts page's "Active now", worst first.</summary>
     public ObservableCollection<StatusAlertItem> Alerts { get; } = [];
 
+    private string? _openDashboardId;
+
+    /// <summary>The dashboard the main window shows, set by its view model; null on another page.</summary>
+    public string? OpenDashboardId
+    {
+        get => _openDashboardId;
+        set
+        {
+            if (value != _openDashboardId)
+            {
+                _openDashboardId = value;
+                ScheduleRefresh();
+            }
+        }
+    }
+
     /// <summary>Starts the collector's service (Windows asks for permission); a failure is said in the line.</summary>
     public void StartService()
     {
@@ -237,6 +253,7 @@ public sealed partial class StatusLineService : ObservableObject
             HasUncountedMarks = _watch.HasUncounted,
             CoolerRestart = _store.CoolerRestart,
             Missing = [.. _dashboards.Dashboards.SelectMany(d => d.Tiles.SelectMany(t => t.MissingNames).Select(name => new StatusMissing(name, d.Id)))],
+            OpenDashboardId = OpenDashboardId,
             IsSettling = _store.IsSettling,
             Sources = AppNotices.SourceProblems(_store.SourceStatuses, _store.Hardware),
             Storage = StorageNotices.Shared.Current,
@@ -313,5 +330,5 @@ public sealed partial class StatusLineService : ObservableObject
     private static double? ShownValue(SensorItem sensor) => sensor.Value is { } value && float.IsFinite(value) ? value : sensor.History.LastReading()?.Value;
 
     private static string NameOf(SensorItem sensor) =>
-        sensor.IsRenamed ? sensor.Name : StatusNames.For(sensor.OriginalName, sensor.Kind, sensor.HardwareKind, sensor.GroupName);
+        sensor.IsRenamed ? sensor.Name : StatusNames.For(sensor.AutomaticName, sensor.Kind, sensor.HardwareKind, sensor.GroupName);
 }

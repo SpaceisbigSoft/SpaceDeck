@@ -213,7 +213,9 @@ public sealed class Sparkline : FrameworkElement
         geometry.Freeze();
         var pen = new Pen(Stroke, StrokeThickness) { LineJoin = PenLineJoin.Round };
         pen.Freeze();
+        dc.PushOpacity(Series?.IsStopped == true && Themes.SkinManager.NewLook ? TrendGraph.StoppedOpacity : 1); // classic as before 0.3
         dc.DrawGeometry(null, pen, geometry);
+        dc.Pop();
 
         // Only at a current reading: after a sensor stopped, a dot on its last one would look live.
         if (!float.IsNaN(values[count - 1]) && EndDot is { } dot)

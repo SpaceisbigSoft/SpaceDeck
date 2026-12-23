@@ -1,9 +1,13 @@
+using SpaceDeck.App.ViewModels;
+using SpaceDeck.Core.Customization;
+
 namespace SpaceDeck.App.Services;
 
 /// <summary>
 /// Points everything that used a sensor id at another one — dashboard tiles, alert rules, automation sensor rules,
 /// calculated-sensor inputs, the History page and the sensor's rename/correction — when hardware changed and the old
-/// sensor is gone.
+/// sensor is gone. What was set for the sensor itself (alert limits, name, correction) goes along only to the same kind of
+/// reading on the same kind of hardware; otherwise it stays with the old one, should that come back.
 /// </summary>
 public sealed class SensorLinker
 {
@@ -19,18 +23,25 @@ public sealed class SensorLinker
     /// <summary>Raised after the settings-level changes, so dashboards and alerts can update (old id, new id).</summary>
     public event Action<string, string>? Relinked;
 
-    public void Relink(string oldId, string newId)
+    public void Relink(string oldId, SensorItem replacement)
     {
+        ArgumentNullException.ThrowIfNull(replacement);
+        var newId = replacement.Id;
         if (oldId == newId)
         {
             return;
         }
 
-        _customizations.Move(oldId, newId);
+        // Asked first: moving forgets what the old one was.
+        var isAlike = SensorMatcher.IsAlike(oldId, _customizations.Known(oldId), RelinkViewModel.CandidateOf(replacement));
+        if (isAlike)
+        {
+            _customizations.Move(oldId, newId);
+        }
 
         // Alert rule: carry the user's limits over unless the new sensor already has its own.
         var rule = _settings.AlertRules.FirstOrDefault(r => r.SensorId == oldId);
-        if (rule is not null)
+        if (isAlike && rule is not null)
         {
             if (_settings.AlertRules.Any(r => r.SensorId == newId))
             {

@@ -241,7 +241,9 @@ public sealed class HistoryChart : FrameworkElement
             geometry.Freeze();
             var pen = new Pen(s.Brush, LineThickness) { LineJoin = PenLineJoin.Round };
             pen.Freeze();
+            dc.PushOpacity(s.Series.IsStopped && Themes.SkinManager.NewLook ? TrendGraph.StoppedOpacity : 1); // classic as before 0.3
             dc.DrawGeometry(null, pen, geometry);
+            dc.Pop();
         }
 
         dc.Pop();

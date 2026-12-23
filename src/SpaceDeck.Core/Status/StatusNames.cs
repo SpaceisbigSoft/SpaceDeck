@@ -35,7 +35,8 @@ public static class StatusNames
         kind == SensorKind.Temperature && CoolantWords.Any(w => originalName.Contains(w, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// The pump as the motherboard's header counts it. The cooler's own pump speed doesn't qualify: it comes over USB and
+    /// A motherboard header named for a pump. What is plugged into it isn't known (it may be a case fan), so say only what the
+    /// header reads. The cooler's own pump speed doesn't qualify: it comes over USB and
     /// stops together with the coolant reading.
     /// </summary>
     public static bool IsPumpHeader(SensorKind kind, HardwareKind hardware, string originalName) =>

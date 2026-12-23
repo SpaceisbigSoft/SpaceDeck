@@ -675,7 +675,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
 
     /// <summary>
     /// For each of the tile's sensors that is gone, asks which sensor replaces it. One whose id is gone too is re-linked
-    /// everywhere (every tile on every dashboard, alerts, History). Where another device has the id now, that device's alerts
+    /// everywhere (every tile on every dashboard, alerts, History: <see cref="SensorLinker"/>). Where another device has the id now, that device's alerts
     /// and names go with the id, so only this tile changes.
     /// </summary>
     [RelayCommand]
@@ -696,11 +696,16 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
                 continue;
             }
 
+            if (!store.SensorsById.TryGetValue(replacement, out var sensor))
+            {
+                continue; // gone again while the window was open
+            }
+
             if (!store.SensorsById.ContainsKey(id))
             {
-                _services.Linker.Relink(id, replacement);
+                _services.Linker.Relink(id, sensor);
             }
-            else if (store.SensorsById.TryGetValue(replacement, out var sensor))
+            else
             {
                 foreach (var t in Tiles)
                 {

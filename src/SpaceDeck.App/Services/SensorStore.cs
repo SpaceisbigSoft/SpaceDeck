@@ -157,6 +157,7 @@ public sealed partial class SensorStore : ObservableObject
         _freshnessTimer.Tick += (_, _) => CheckFreshness();
         _freshnessTimer.Start();
         Appearance.Changed += RefreshStates; // 12- or 24-hour clock
+        Themes.SkinManager.NewLookChanged += (_, _) => _ = NameSticksAsync();
         Themes.SkinManager.SkinChanged += () =>
         {
             foreach (var item in _ordered.Concat(_calcItems))
@@ -653,6 +654,7 @@ public sealed partial class SensorStore : ObservableObject
             Sensors.Add(item);
         }
 
+        _ = NameSticksAsync();
         BuildCalculated(); // keeps the items of unchanged definitions, with their history and min/max
         Hardware = catalog.Hardware;
         HardwareCount = catalog.Hardware.Count;
@@ -663,6 +665,46 @@ public sealed partial class SensorStore : ObservableObject
             .Select(h => new ScreenTarget(h.Id, h.Name, h.Screen!.Width, h.Screen.Height))];
         CatalogApplied?.Invoke();
         _ = BackfillHistoryAsync(catalog.Version, items);
+    }
+
+    /// <summary>
+    /// The new look calls memory sticks by their slot, as the sidebar does. LibreHardwareMonitor counts from 0, so its
+    /// "DIMM #1" is the stick in slot 2. The classic look keeps the names it had.
+    /// </summary>
+    private async Task NameSticksAsync()
+    {
+        if (!Themes.SkinManager.NewLook)
+        {
+            NameSticks([]);
+            return;
+        }
+
+        if (MemoryModules.IsRead)
+        {
+            NameSticks(MemoryModules.All);
+            return;
+        }
+
+        // Windows can take seconds to answer: never on the UI thread. It answers with an empty list when it can't.
+        var installed = await Task.Run(() => MemoryModules.All);
+        if (Themes.SkinManager.NewLook && NameSticks(installed))
+        {
+            CustomizationApplied?.Invoke(null); // tiles and lists took the names over already
+        }
+    }
+
+    /// <summary>True when a shown name changed.</summary>
+    internal bool NameSticks(IReadOnlyList<MemoryModule> installed)
+    {
+        var sticks = _ordered.Where(s => s is { HardwareKind: HardwareKind.Memory, Kind: SensorKind.Temperature } && MemorySlots.IsStickName(s.OriginalName)).ToList();
+        var names = MemorySlots.StickNames([.. sticks.Select(s => s.OriginalName)], [.. installed.Select(m => m.Slot)]);
+        var changed = false;
+        for (var i = 0; i < sticks.Count; i++)
+        {
+            changed |= sticks[i].SetSlotName(names[i]);
+        }
+
+        return changed;
     }
 
     /// <summary>
