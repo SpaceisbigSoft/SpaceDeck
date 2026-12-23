@@ -41,6 +41,10 @@
         </Button>
         <CheckBox Content="Square layout" IsChecked="{Binding Selected.IsMarkedScreenLayout}" Style="{DynamicResource Ui.CheckBox}"
                   Margin="8,0,12,4" MinHeight="32" ToolTip="For a cooler screen: edit in a frame of the screen’s shape. The cooler shows exactly that area." />
+        <TextBlock Text="Style" Style="{DynamicResource Ui.Label}" VerticalAlignment="Center" Margin="0,0,8,4" />
+        <ComboBox ItemsSource="{Binding Selected.StyleChoices}" SelectedItem="{Binding Selected.Style}" DisplayMemberPath="Label" Width="136"
+                  Style="{DynamicResource Ui.ComboBox}" Margin="0,0,12,4" AutomationProperties.Name="Dashboard style"
+                  ToolTip="Headroom and Quiet Ruler draw this dashboard in their own way and colours. None: as the rest of SpaceDeck." />
         <Button Content="Import…" Command="{Binding ImportDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
                 ToolTip="Adds a dashboard from a file" />
         <Button Content="Export…" Command="{Binding ExportDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
@@ -72,14 +76,25 @@
           <Button Content="Restore my old layout…" Command="{Binding RestoreOldLayoutCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,0"
                   ToolTip="Your dashboards and the sidebar as they were before the last update"
                   Visibility="{Binding HasOldLayout, Converter={StaticResource VisibleWhen}}" />
-          <Button Content="Reset to default layout…" Command="{Binding ResetDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,0" />
+          <Button Content="Reset to default layout…" Command="{Binding ResetDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,20,0" />
           <Button Content="Delete dashboard…" Command="{Binding DeleteDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" />
         </WrapPanel>
       </c:SideBySidePanel>
     </StackPanel>
 
     <!-- ── Tiles ─────────────────────────────────────────────────── -->
-    <v:DashboardCanvas Grid.Row="1" DataContext="{Binding Selected}" />
+    <!-- A style's own background reaches as far beyond the tiles as the canvas keeps free inside: the tiles stay where the others have them. -->
+    <v:DashboardCanvas Grid.Row="1" DataContext="{Binding Selected}">
+      <v:DashboardCanvas.Style>
+        <Style TargetType="v:DashboardCanvas">
+          <Style.Triggers>
+            <DataTrigger Binding="{Binding HasShownStyle}" Value="True">
+              <Setter Property="Margin" Value="-16,0,-16,0" />
+            </DataTrigger>
+          </Style.Triggers>
+        </Style>
+      </v:DashboardCanvas.Style>
+    </v:DashboardCanvas>
     <TextBlock Grid.Row="1" Text="Waiting for the first readings." Style="{DynamicResource Ui.Caption}" VerticalAlignment="Top"
                Visibility="{Binding IsWaiting, Converter={StaticResource VisibleWhen}}" />
 

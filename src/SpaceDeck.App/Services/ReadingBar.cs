@@ -153,7 +153,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
     }
 
     /// <summary>The bar's normal colour: the tile's own, or the skin's ink.</summary>
-    public Brush Fill => _tile?.Accent is { } accent ? SkinManager.Brush($"Skin.Series.{SectionColours.NormalizeAccent(accent)}") : SkinManager.Brush("Skin.Fill");
+    public Brush Fill => StyleSkin.Brush(_tile?.ShownStyle, _tile?.Accent is { } accent ? $"Skin.Series.{SectionColours.NormalizeAccent(accent)}" : "Skin.Fill");
 
     /// <summary>A value of this sensor written as the tile writes it.</summary>
     public string Format(float? value) =>

@@ -162,8 +162,11 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     /// <summary>Section tile content (heading, hardware name, rows).</summary>
     public SectionTile? Section { get; }
 
-    /// <summary>In a stacked layout (the sidebar) this tile is exactly as tall as its content.</summary>
-    public bool FitsContent => Spec.Type == WidgetType.Section;
+    /// <summary>
+    /// In a stacked layout (the sidebar) this tile is exactly as tall as its content. Until the sensors are known there are no
+    /// rows: it then keeps its saved height, so the sidebar has its shape from the start (new look).
+    /// </summary>
+    public bool FitsContent => Spec.Type == WidgetType.Section && !(SkinManager.NewLook && _store.Sensors.Count == 0);
 
     public bool HasReadings => Readings.Count > 0;
 

@@ -110,7 +110,7 @@ public sealed partial class TileViewModel
     /// <summary>The graph's lines: ink, then dashed grey; more than two get the skin's colours. The tile's own colour comes first.</summary>
     public IReadOnlyList<TrendLine> TrendLines => _trendLines ??= [.. Readings.Select((r, i) => new TrendLine(
         r.History,
-        SkinManager.Brush(Spec.Accent is { } accent && i == 0 ? $"Skin.Series.{SectionColours.NormalizeAccent(accent)}"
+        StyleSkin.Brush(Spec.ShownStyle, Spec.Accent is { } accent && i == 0 ? $"Skin.Series.{SectionColours.NormalizeAccent(accent)}"
             : i == 0 ? "Skin.Line"
             : i == 1 ? "Skin.Line.Second"
             : $"Skin.Series.{ChartColours[i % ChartColours.Length]}"),

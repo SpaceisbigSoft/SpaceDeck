@@ -158,6 +158,7 @@ public sealed partial class SensorStore : ObservableObject
         _freshnessTimer.Start();
         Appearance.Changed += RefreshStates; // 12- or 24-hour clock
         Themes.SkinManager.NewLookChanged += (_, _) => _ = NameSticksAsync();
+        Appearance.Changed += () => OnPropertyChanged(nameof(MinMaxSinceText));
         Themes.SkinManager.SkinChanged += () =>
         {
             foreach (var item in _ordered.Concat(_calcItems))
@@ -501,6 +502,7 @@ public sealed partial class SensorStore : ObservableObject
         {
             _statesDay = DateTime.Today;
             RefreshStates(); // "since 9:14 PM" was yesterday now
+            OnPropertyChanged(nameof(MinMaxSinceText)); // so was this
         }
 
         // TickCount64 also counts time asleep, which is how the rule notices a wake.

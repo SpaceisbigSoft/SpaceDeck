@@ -159,6 +159,7 @@ public partial class DashboardCanvas : UserControl
         InitializeComponent();
         CommandBindings.Add(new CommandBinding(ChooseDeviceCommand, (_, e) => ChooseDevice(e.OriginalSource as FrameworkElement, e.Parameter as TileViewModel)));
         CommandBindings.Add(new CommandBinding(ReplaceSensorCommand, (_, e) => Document?.FixSensorsCommand.Execute(e.Parameter)));
+        StyleSkin.Follow(this);
         SetBinding(IsEditingProperty, new Binding(nameof(DashboardDocumentViewModel.IsEditing)) { FallbackValue = false });
 
         // Elements inside tiles (focus changes, inner lists, layout updates) ask the page to scroll them into view,
@@ -524,7 +525,39 @@ public partial class DashboardCanvas : UserControl
             }
         }
 
+        UpdateStyle();
         UpdateScreenLayer();
+    }
+
+    /// <summary>Free space around the tiles: beside the page's own margins, and on the background of a style.</summary>
+    private static readonly Thickness PlainMargin = new(0, 6, 16, 12);
+
+    internal const double StyleMargin = 16;
+
+    /// <summary>
+    /// A style's background and text colour (<see cref="StyleSkin"/> has the others). The sidebar has its own margins, and the
+    /// cooler screen's renderer paints the background itself.
+    /// </summary>
+    private void UpdateStyle()
+    {
+        var styled = (DataContext as DashboardDocumentViewModel)?.HasShownStyle == true;
+        if (styled)
+        {
+            SetResourceReference(ForegroundProperty, "Skin.Text");
+        }
+        else
+        {
+            ClearValue(ForegroundProperty);
+        }
+
+        var grounded = styled && ShowsBackground;
+        StyleGround.Visibility = grounded ? Visibility.Visible : Visibility.Collapsed;
+        var margin = grounded && !Stacked ? new Thickness(StyleMargin) : PlainMargin;
+        if (ScaleHost.Margin != margin)
+        {
+            ScaleHost.Margin = margin;
+            ScheduleFit();
+        }
     }
 
     private void OnDashboardPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -533,6 +566,10 @@ public partial class DashboardCanvas : UserControl
             or nameof(DashboardDocumentViewModel.HasBackground))
         {
             UpdateScreenLayer();
+        }
+        else if (e.PropertyName == nameof(DashboardDocumentViewModel.HasShownStyle))
+        {
+            UpdateStyle();
         }
     }
 

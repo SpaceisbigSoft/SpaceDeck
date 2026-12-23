@@ -133,12 +133,15 @@ public sealed partial class MainViewModel : ObservableObject
         alerts.PhoneSetupRequested += () => Open("screens/phone");
 
         // Settings → Cooler screen → "Edit layout": that dashboard, on the dashboard page, in edit mode (the square frame).
-        settingsPage.CoolerScreens.EditLayoutRequested += screenDashboard =>
+        void EditLayout(DashboardDocumentViewModel shown)
         {
             Open(PageMap.Dashboard);
-            dashboard.Selected = screenDashboard;
+            dashboard.Selected = shown;
             dashboard.IsEditing = true;
-        };
+        }
+
+        settingsPage.CoolerScreens.EditLayoutRequested += EditLayout;
+        dashboard.EditRequested += EditLayout; // from a dashboard's own window
 
         store.PropertyChanged += OnStorePropertyChanged;
         store.CatalogApplied += () =>

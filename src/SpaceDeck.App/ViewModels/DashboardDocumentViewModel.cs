@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Windows.Threading;
@@ -7,13 +8,18 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Services.Media;
+using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Screens;
 
 namespace SpaceDeck.App.ViewModels;
 
 /// <summary>What every dashboard needs: live sensors, FanControl, storage and dialogs.</summary>
-public sealed record DashboardServices(SensorStore Store, FanProfileService FanProfiles, DashboardRepository Repository, DialogService Dialogs, SensorLinker Linker);
+public sealed record DashboardServices(SensorStore Store, FanProfileService FanProfiles, DashboardRepository Repository, DialogService Dialogs, SensorLinker Linker)
+{
+    public AppSettings? Settings { get; init; }
+}
 
 /// <summary>One dashboard (a tab): its tiles and the edit actions on them. Every change is saved straight away.</summary>
 public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisposable
@@ -50,6 +56,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         ArgumentNullException.ThrowIfNull(services);
         Document = document;
         _services = services;
+        services.Store.PropertyChanged += OnStoreChanged;
         Rebuild();
     }
 
@@ -157,6 +164,110 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
 
     /// <summary><see cref="MoveGroups"/>, except on a screen layout: its tiles belong to the frame.</summary>
     public bool MovesGroups => MoveGroups && !IsScreenLayout;
+
+    /// <summary>"Style" while editing: the ones a dashboard can have of its own.</summary>
+    public static IReadOnlyList<Option<string?>> Styles { get; } =
+        [new("None", null), new("Headroom", DashboardStyles.Headroom), new("Quiet Ruler", DashboardStyles.QuietRuler)];
+
+    /// <summary><see cref="Styles"/>, for a binding.</summary>
+    public IReadOnlyList<Option<string?>> StyleChoices => Styles;
+
+    /// <summary>The dashboard's style. A newer version's, unknown here, shows as None and stays in the file until another is chosen.</summary>
+    public Option<string?>? Style
+    {
+        get => Styles.First(s => s.Value == DashboardStyles.Normalize(Document.Style));
+        set
+        {
+            if (value is null || value == Style) // null: the list is being taken down
+            {
+                return;
+            }
+
+            SaveNudges();
+            Document.Style = value.Value;
+            Rebuild();
+            Save(value.Value is null ? "remove style" : $"style {value.Label}", $"style {Id}");
+        }
+    }
+
+    /// <summary>The style it is drawn in now: only the new look has them. Null = the chosen look.</summary>
+    public string? ShownStyle => SkinManager.NewLook ? DashboardStyles.Normalize(Document.Style) : null;
+
+    public bool HasShownStyle => ShownStyle is not null;
+
+    /// <summary>False with a background service too old to start lows and peaks again; one not heard of yet may well.</summary>
+    public bool CanEverResetPeaks => _services.Store.CollectorProtocolVersion is 0 or >= ProtocolInfo.LongHistoryVersion;
+
+    /// <summary>"Lows and peaks since 11:26 PM yesterday"; empty while that isn't known.</summary>
+    public string PeaksSinceText
+    {
+        get
+        {
+            var status = _services.Store.CollectorStatus;
+            long? own = _services.Settings?.PeaksReset.TryGetValue(Id, out var at) == true ? at : null;
+            return PeaksSince.Start(status?.StartedUnixMs, status?.MinMaxResetUnixMs, own) is { } since
+                ? PeaksSince.Text(DateTimeOffset.FromUnixTimeMilliseconds(since).LocalDateTime, DateTime.Now, t => Appearance.Time(t))
+                : "";
+        }
+    }
+
+    /// <summary>Every sensor on this dashboard, also those a section or core map finds itself.</summary>
+    internal IReadOnlyList<string> SensorIds() =>
+        [.. Document.Tiles.SelectMany(t => t.Sensors).Concat(Tiles.SelectMany(t => t.ShownReadings()).Select(r => r.Sensor.Id)).Distinct(StringComparer.Ordinal)];
+
+    private bool CanResetPeaks => _services.Store.SupportsMinMaxReset;
+
+    [RelayCommand(CanExecute = nameof(CanResetPeaks))]
+    private Task ResetPeaksAsync() => ResetMinMaxAsync();
+
+    /// <summary>Restarts min/max for the sensors on this dashboard.</summary>
+    public async Task ResetMinMaxAsync()
+    {
+        if (!_services.Store.SupportsMinMaxReset)
+        {
+            _services.Dialogs.ShowError("Resetting min/max needs the updated collector: rebuild and restart it.");
+            return;
+        }
+
+        var ids = SensorIds();
+        if (ids.Count == 0)
+        {
+            return;
+        }
+
+        if (await _services.Store.ResetMinMaxAsync(ids) is { } problem)
+        {
+            _services.Dialogs.ShowError(problem);
+            return;
+        }
+
+        if (_services.Settings is { } settings)
+        {
+            settings.PeaksReset[Id] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            settings.Save();
+            OnPropertyChanged(nameof(PeaksSinceText));
+        }
+    }
+
+    /// <summary>"Edit layout" in this dashboard's own window: the main window opens it for editing.</summary>
+    public event Action<DashboardDocumentViewModel>? EditRequested;
+
+    [RelayCommand]
+    private void EditLayout() => EditRequested?.Invoke(this);
+
+    private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(SensorStore.MinMaxSinceText):
+                OnPropertyChanged(nameof(PeaksSinceText));
+                break;
+            case nameof(SensorStore.SupportsMinMaxReset):
+                OnPropertyChanged(nameof(CanEverResetPeaks));
+                ResetPeaksCommand.NotifyCanExecuteChanged();
+                break;
+        }
+    }
 
     public bool HasBackground => Document.Background is not null;
 
@@ -491,6 +602,11 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         }
 
         OnPropertyChanged(nameof(IsEmpty));
+
+        // After an undo, or another look.
+        OnPropertyChanged(nameof(Style));
+        OnPropertyChanged(nameof(ShownStyle));
+        OnPropertyChanged(nameof(HasShownStyle));
     }
 
     /// <summary>
@@ -642,7 +758,11 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Save(step);
     }
 
-    private TileViewModel NewTile(TileSpec spec) => new(spec, _services.Store, _services.FanProfiles, fillNumbers: IsScreenLayout) { DashboardStyle = Document.Style };
+    private TileViewModel NewTile(TileSpec spec)
+    {
+        spec.ShownStyle = ShownStyle; // first: the tile takes its colours as it is made
+        return new(spec, _services.Store, _services.FanProfiles, fillNumbers: IsScreenLayout) { DashboardStyle = Document.Style };
+    }
 
     /// <summary>A section's height follows its rows (24 cores need more room than 3 RAM lines).</summary>
     private int FitSection(TileSpec spec)
@@ -885,6 +1005,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     public void Dispose()
     {
         _disposed = true;
+        _services.Store.PropertyChanged -= OnStoreChanged;
         _nudgeTimer?.Stop();
         _nudged = null; // deleted: saving would bring the file back
         foreach (var tile in Tiles)

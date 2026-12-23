@@ -4,6 +4,7 @@ using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Navigation;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -57,6 +58,10 @@ public sealed partial class MainViewModel
 
     /// <summary>The dashboards, for the new look's header.</summary>
     public DashboardViewModel Dashboards { get; private set; } = null!; // set by CreatePages
+
+    /// <summary>The status line's button; none where "Show dashboard" would lead to what is already on screen.</summary>
+    public StatusAction? StatusLineAction =>
+        Status.Line.Action is { } action && !(SelectedPage.Key == PageMap.Dashboard && Dashboards.IsShowing(action)) ? action : null;
 
     /// <summary>What the window shows, in either look.</summary>
     private object? CurrentPage => SkinManager.NewLook ? ShownPage : SelectedNav?.Page;
@@ -117,6 +122,17 @@ public sealed partial class MainViewModel
             if (e.PropertyName == nameof(Services.StatusLineService.Badge))
             {
                 alerts.Badge = Status.Badge;
+            }
+            else if (e.PropertyName == nameof(Services.StatusLineService.Line))
+            {
+                OnPropertyChanged(nameof(StatusLineAction));
+            }
+        };
+        dashboard.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(DashboardViewModel.Selected))
+            {
+                OnPropertyChanged(nameof(StatusLineAction));
             }
         };
 
@@ -197,6 +213,7 @@ public sealed partial class MainViewModel
     {
         OnPropertyChanged(nameof(ShownPage));
         TellOpenDashboard();
+        OnPropertyChanged(nameof(StatusLineAction));
         switch (CurrentPage)
         {
             case RecordingsViewModel recordings:
