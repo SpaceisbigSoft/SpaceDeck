@@ -11,6 +11,7 @@ public partial class MainWindow : Window
     private readonly MainViewModel _viewModel;
     private readonly AppSettings _settings;
     private readonly TrayService _tray;
+    private readonly WindowReturn _return;
     private WindowState _lastShownState = WindowState.Normal;
 
     public MainWindow(MainViewModel viewModel, AppSettings settings, TrayService tray)
@@ -21,11 +22,14 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContext = viewModel;
         Appearance.Attach(this);
-        RestorePlacement();
 
         // Kept in the settings as it changes; written to disk when SpaceDeck exits (or Windows signs out).
-        LocationChanged += (_, _) => RememberPlacement();
-        SizeChanged += (_, _) => RememberPlacement();
+        _return = new WindowReturn(this, settings.MainWindowPlacement?.CurrentPlace());
+        _return.Changed += place => (_settings.MainWindowPlacement ??= new WindowPlacement()).Set(place);
+        if (!_return.Opened)
+        {
+            RestorePlacement();
+        }
 
         // Pages that poll pause while the window is hidden in the tray (or was never shown: started with Windows).
         _viewModel.SetWindowShown(false);
@@ -57,6 +61,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        RememberPlacement();
         AppLifetime.IsExiting = true;
         base.OnClosing(e);
     }
@@ -79,7 +84,6 @@ public partial class MainWindow : Window
         if (WindowState != WindowState.Minimized)
         {
             _lastShownState = WindowState;
-            RememberPlacement();
         }
 
         if (WindowState == WindowState.Minimized && _settings.MinimizeToTray)
@@ -88,7 +92,11 @@ public partial class MainWindow : Window
         }
     }
 
-    // The saved place and size, if it's still on a monitor (monitors change); otherwise the XAML default (centred).
+    /// <summary>Brings the saved place up to date now (closing, or Windows is signing out).</summary>
+    public void RememberPlacement() => _return.Update();
+
+    // A place saved by 0.2.3 or older (without its monitor): used if it's still on a monitor (monitors change),
+    // otherwise the XAML default (centred).
     private void RestorePlacement()
     {
         if (_settings.MainWindowPlacement is not { } placement)
@@ -118,32 +126,9 @@ public partial class MainWindow : Window
         }
     }
 
-    // The normal bounds, from Windows' own record of them (RestoreBounds reads GetWindowPlacement), so a move or resize
-    // reported during a maximize, before WindowState says Maximized, can't store the maximized rectangle as the normal
-    // one. Nothing while minimized or before the window first shows.
-    private void RememberPlacement()
-    {
-        if (!IsLoaded || WindowState == WindowState.Minimized)
-        {
-            return;
-        }
-
-        var bounds = RestoreBounds;
-        if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0)
-        {
-            return;
-        }
-
-        var placement = _settings.MainWindowPlacement ??= new WindowPlacement();
-        placement.Left = bounds.Left;
-        placement.Top = bounds.Top;
-        placement.Width = bounds.Width;
-        placement.Height = bounds.Height;
-        placement.Maximized = WindowState == WindowState.Maximized;
-    }
-
     private void HideToTray()
     {
+        RememberPlacement();
         Hide();
         if (!_settings.TrayHintShown)
         {

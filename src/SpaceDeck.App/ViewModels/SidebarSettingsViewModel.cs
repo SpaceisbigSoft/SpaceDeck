@@ -56,14 +56,14 @@ public sealed partial class SidebarSettingsViewModel : ObservableObject
     {
         get
         {
-            var device = Monitors.Find(S.Monitor).DeviceName;
+            var device = Monitors.FindFor(S).DeviceName;
             return MonitorList.FirstOrDefault(m => m.DeviceName == device);
         }
         set
         {
-            if (value is not null && value.DeviceName != S.Monitor)
+            if (value is not null && value.DeviceName != Monitors.FindFor(S).DeviceName)
             {
-                _sidebar.Update(s => s.Monitor = value.DeviceName);
+                _sidebar.Update(s => s.ChooseMonitor(value.DeviceName));
             }
         }
     }

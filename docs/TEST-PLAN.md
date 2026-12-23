@@ -149,6 +149,13 @@ reads "On · N fps · X KB" while frames go out at a frame rate, else "On · …
       learn again and settle after a level is held for about 5 s. Restart SpaceDeck: the maximums are kept.
 - [ ] **Window position:** the main window opens where it was, also maximized; after unplugging that monitor it opens on one
       that is there.
+- [ ] **Windows back on their monitor:** put a dashboard window and the sidebar on the second monitor. (1) Switch that monitor
+      off and on, (2) unplug it and plug it in again, (3) sleep and wake, (4) sign out and in: each time the window can be
+      seen meanwhile, and both return to the second monitor at the same size. Repeat full screen (F11). Move the window by
+      hand while the monitor is off: it stays where you put it. Drag it back, unplug, exit SpaceDeck, start it (the window
+      opens on the main monitor), plug in: it returns.
+- [ ] **Mixed scaling:** with 100 % and 150 % monitors, exit and start five times with the window on each: its size stays the
+      same. Change the scaling while the window is open: it keeps its place, and text and window grow together.
 
 ## H5. New in 0.2.2
 Do the collector and cooler checks while the PC is idle, with FanControl running: it keeps the fans and the pump going
