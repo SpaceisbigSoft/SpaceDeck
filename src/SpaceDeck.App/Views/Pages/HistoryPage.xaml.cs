@@ -18,14 +18,15 @@ public partial class HistoryPage : UserControl
 
     private long _closedAt;
     private HistoryRangeViewModel? _shown;
+    private Window? _window;
 
     public HistoryPage()
     {
         InitializeComponent();
         IsVisibleChanged += (_, _) => TellShown();
         DataContextChanged += (_, _) => TellShown();
-        Unloaded += (_, _) => TellShown();
-        Loaded += (_, _) => TellShown();
+        Unloaded += (_, _) => FollowWindow(null);
+        Loaded += (_, _) => FollowWindow(Window.GetWindow(this));
     }
 
     public bool IsNarrow
@@ -48,10 +49,29 @@ public partial class HistoryPage : UserControl
         }
     }
 
-    /// <summary>It loads and refreshes only while it can be seen: not in the tray or on another page.</summary>
+    /// <summary>A minimized window's page is still <see cref="UIElement.IsVisible"/>, so the window is asked too.</summary>
+    private void FollowWindow(Window? window)
+    {
+        if (_window is not null)
+        {
+            _window.StateChanged -= OnWindowStateChanged;
+        }
+
+        _window = window;
+        if (window is not null)
+        {
+            window.StateChanged += OnWindowStateChanged;
+        }
+
+        TellShown();
+    }
+
+    private void OnWindowStateChanged(object? sender, EventArgs e) => TellShown();
+
+    /// <summary>It loads and refreshes only while it can be seen: not in the tray, minimized or on another page.</summary>
     private void TellShown()
     {
-        var now = IsVisible && IsLoaded ? Range : null;
+        var now = IsVisible && IsLoaded && _window is not { WindowState: WindowState.Minimized } ? Range : null;
         if (now == _shown)
         {
             return;

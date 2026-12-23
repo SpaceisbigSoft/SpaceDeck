@@ -1,4 +1,6 @@
 using System.IO;
+using System.Reflection;
+using CommunityToolkit.Mvvm.ComponentModel;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Alerts;
@@ -278,5 +280,71 @@ public sealed class PartLookTests
         Assert.Equal([Sections.Cooling, Sections.Voltages], Sections.AvailableParts(pc.Store.Sensors).Select(c => c.Kind));
         using var other = Processor();
         Assert.Equal([Sections.Cpu], Sections.AvailableParts(other.Store.Sensors).Select(c => c.Kind)); // a Vcore alone is no voltage group
+    });
+
+    /// <summary>
+    /// The sensors, the store and the static events live as long as the app: what a tile leaves behind there stays for good
+    /// and works on with every reading. Tiles are made again after every edit, new sensor list, skin and style.
+    /// </summary>
+    [Fact]
+    public void TilesMadeAgain_LeaveNoListenersBehind() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(
+            (Cpu, "P-Core #1", SensorKind.Clock, 5677), (Cpu, "P-Core #1", SensorKind.Temperature, 27), (Cpu, "E-Core #1", SensorKind.Clock, 4382), (Cpu, "E-Core #1", SensorKind.Temperature, 28),
+            (Cpu, "CPU Package", SensorKind.Temperature, 30), (Cpu, "CPU Total", SensorKind.Load, 6), (Cpu, "CPU Package", SensorKind.Power, 7),
+            (Ram, "Memory Used", SensorKind.Data, 20), (Ram, "Memory Available", SensorKind.Data, 27),
+            (Board, "System Fan #1", SensorKind.Fan, 900), (Board, "System Fan #2", SensorKind.Fan, 0), (Cooler, "Coolant", SensorKind.Temperature, 30));
+        var package = pc[Cpu, "CPU Package", SensorKind.Temperature].Id;
+        var document = new DashboardDocument
+        {
+            Tiles =
+            [
+                Part("cpu"), Part("memory"), Part("cooling"), new() { Type = WidgetType.Section, Section = "cpu" },
+                new() { Type = WidgetType.BigNumber, Sensors = [package] }, new() { Type = WidgetType.CoreMap, Metric = "temperature" },
+                new() { Type = WidgetType.ClosestToLimit }, new() { Type = WidgetType.ActiveWarnings },
+            ],
+        };
+        var before = Listeners();
+        var dashboard = new DashboardDocumentViewModel(document, new DashboardServices(pc.Store, null!, null!, null!, null!));
+        Look();
+        var used = Listeners();
+        Assert.True(used > before);
+        for (var i = 0; i < 3; i++)
+        {
+            dashboard.Rebuild();
+            Look();
+            Assert.Equal(used, Listeners());
+        }
+
+        dashboard.Dispose();
+        Assert.Equal(before, Listeners());
+
+        // What the views of all styles ask for.
+        void Look()
+        {
+            foreach (var tile in dashboard.Tiles)
+            {
+                if (tile.Section is { } section)
+                {
+                    Assert.NotEmpty(section.Look.Rows);
+                    Assert.NotNull(section.Part);
+                    Assert.NotNull(QuietLook.Of(tile).Part);
+                    Assert.False(new HeadroomSection(tile).IsEmpty);
+                }
+
+                Assert.All(tile.Readings, r => Assert.NotNull(r.Bar));
+                Assert.All(tile.CoreGroups.SelectMany(g => g.Cells), c => Assert.NotNull(c.Bar));
+            }
+        }
+
+        int Listeners()
+        {
+            static int Of(Type type, string name, object? on) =>
+                ((Delegate?)type.GetField(name, BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)!.GetValue(on))?.GetInvocationList().Length ?? 0;
+            return pc.Store.Sensors.Cast<ObservableObject>().Append(pc.Store).Sum(s => Of(typeof(ObservableObject), nameof(ObservableObject.PropertyChanged), s))
+                + Of(typeof(SensorStore), nameof(SensorStore.ValuesApplied), pc.Store) + Of(typeof(SensorStore), nameof(SensorStore.CatalogApplied), pc.Store)
+                + Of(typeof(ReadingStates), nameof(ReadingStates.FullLoadChanged), null) + Of(typeof(HighestSeenScale), nameof(HighestSeenScale.Learned), null)
+                + Of(typeof(ActiveWarningsTile), "Attached", null);
+        }
     });
 }

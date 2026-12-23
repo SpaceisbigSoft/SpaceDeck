@@ -520,13 +520,20 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
 
     private void DrawMarkLines(DrawingContext dc, Layout layout)
     {
+        // A year can hold thousands of alerts, many on the same pixel: each line once.
+        var drawn = new HashSet<(HistoryMarkKind Kind, double From, double To)>();
         foreach (var group in _marks.Select(m => m.Group))
         {
             foreach (var mark in group.Marks)
             {
-                var pen = PenOf(BrushOf(mark.Kind), Hair);
                 double At(long ms) => Snap(layout.X(Math.Clamp(ms, FromUnixMs, ToUnixMs)));
                 var from = At(mark.FromUnixMs);
+                if (!drawn.Add((mark.Kind, from, mark.ToUnixMs is { } last ? At(last) : from)))
+                {
+                    continue;
+                }
+
+                var pen = PenOf(BrushOf(mark.Kind), Hair);
                 dc.DrawLine(pen, new Point(from, StripHeight - 2), new Point(from, layout.Plot.Bottom));
                 if (mark.ToUnixMs is { } end && At(end) is var to && to - from >= 3)
                 {
