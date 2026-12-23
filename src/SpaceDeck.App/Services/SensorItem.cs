@@ -553,6 +553,7 @@ public sealed class SensorItem : ObservableObject
         }
 
         History.IsStopped = IsLost;
+        History.HasEnded = true;
         SetValue(null);
         RefreshState();
     }

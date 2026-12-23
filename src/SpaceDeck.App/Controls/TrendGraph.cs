@@ -5,6 +5,7 @@ using System.Windows.Media;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.History;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.Controls;
 
@@ -134,7 +135,7 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
         set => SetValue(LimitProperty, value);
     }
 
-    /// <summary>The large graph: "5 min ago" and "now" below, no dot.</summary>
+    /// <summary>The large graph: "5 min ago" and "now" below (<see cref="TimesOf"/>), no dot.</summary>
     public bool ShowsTimes
     {
         get => (bool)GetValue(ShowsTimesProperty);
@@ -187,6 +188,19 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
         >= 60 when seconds % 60 == 0 => string.Create(CultureInfo.CurrentCulture, $"{seconds / 60} min ago"),
         _ => string.Create(CultureInfo.CurrentCulture, $"{seconds} s ago"),
     };
+
+    /// <summary>"5 min ago" and "now"; clock times when every reading stopped, since the graph then ends in the past.</summary>
+    internal static (string From, string To) TimesOf(IReadOnlyList<TrendLine> lines, int seconds, DateTime now)
+    {
+        var last = lines.Select(l => l.Series.LastTime).DefaultIfEmpty(0).Max();
+        if (last == 0 || !lines.All(l => l.Series.HasEnded))
+        {
+            return (AgoText(seconds), "now");
+        }
+
+        string At(long unixMs) => StatusNames.When(DateTimeOffset.FromUnixTimeMilliseconds(unixMs).LocalDateTime, now, t => Appearance.Time(t));
+        return (At(last - (seconds * 1000L)), At(last));
+    }
 
     protected override Size MeasureOverride(Size availableSize) =>
         new(double.IsInfinity(availableSize.Width) ? 160 : 0, double.IsInfinity(availableSize.Height) ? 57 : 0);
@@ -248,8 +262,9 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
 
         if (ShowsTimes)
         {
-            var ago = Text(AgoText(Math.Max(1, WindowSeconds)));
-            var now = Text("now");
+            var (from, to) = TimesOf(lines, Math.Max(1, WindowSeconds), DateTime.Now);
+            var ago = Text(from);
+            var now = Text(to);
             dc.DrawText(ago, new Point(0, plot.Height + 5));
             if (ago.Width + now.Width + 8 < plot.Width)
             {

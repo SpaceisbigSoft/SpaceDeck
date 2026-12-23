@@ -48,6 +48,22 @@ public sealed class TimeSeries
         }
     }
 
+    private bool _hasEnded;
+
+    /// <summary>The readings of every sensor stopped (<see cref="SensorItem.Blank"/>): the newest sample isn't "now". The next one ends it.</summary>
+    public bool HasEnded
+    {
+        get => _hasEnded;
+        internal set
+        {
+            if (value != _hasEnded)
+            {
+                _hasEnded = value;
+                Changed?.Invoke();
+            }
+        }
+    }
+
     public void Add(long timeUnixMs, float? value)
     {
         // Ignore duplicates and out-of-order samples (e.g. live frames overlapping a backfill). A big jump back is
@@ -72,6 +88,7 @@ public sealed class TimeSeries
             _count++;
         }
 
+        _hasEnded = false;
         Changed?.Invoke();
     }
 
@@ -91,6 +108,7 @@ public sealed class TimeSeries
         _head = 0;
         _count = 0;
         other.ForEach(Push);
+        _hasEnded = other._hasEnded;
         Changed?.Invoke();
     }
 
