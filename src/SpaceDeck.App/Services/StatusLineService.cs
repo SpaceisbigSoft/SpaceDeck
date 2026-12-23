@@ -31,8 +31,8 @@ public sealed partial class StatusAlertItem : ObservableObject
 /// <summary>
 /// Feeds <see cref="StatusPicker"/> from the app's live state, for the status line, the sidebar's header, the menu's badge
 /// and the Alerts page. It counts what has a mark on screen (<see cref="LimitWatch"/>), so also memory, drives and single
-/// cores, which have no alert. It only shows: it never notifies and never changes an alert. The classic look shows nothing of it, so
-/// there it rests.
+/// cores, which have no alert. It only shows: it never notifies and never changes an alert. The classic look shows nothing of it
+/// except on a Warnings tile, so there it rests without one.
 /// </summary>
 public sealed partial class StatusLineService : ObservableObject
 {
@@ -52,6 +52,7 @@ public sealed partial class StatusLineService : ObservableObject
     private StatusService _service;
     private string? _startProblem;
     private bool _refreshScheduled;
+    private int _viewers;
 
     [ObservableProperty]
     private StatusLine _line = new(StatusSeverity.Waiting, "");
@@ -125,6 +126,32 @@ public sealed partial class StatusLineService : ObservableObject
     /// <summary>The Alerts page's "Active now", worst first.</summary>
     public ObservableCollection<StatusAlertItem> Alerts { get; } = [];
 
+    /// <summary>Everything above is up to date again.</summary>
+    public event Action? Refreshed;
+
+    private bool IsNeeded => Themes.SkinManager.NewLook || _viewers > 0;
+
+    /// <summary>A Warnings tile shows it, which there is in the classic look too.</summary>
+    internal void AddViewer()
+    {
+        _viewers++;
+        if (!_timer.IsEnabled)
+        {
+            _watch = new LimitWatch();
+            _timer.Start();
+            ScheduleRefresh(); // the dashboard with the tile is just being made
+        }
+    }
+
+    internal void RemoveViewer()
+    {
+        _viewers--;
+        if (!IsNeeded)
+        {
+            _timer.Stop();
+        }
+    }
+
     /// <summary>Starts the collector's service (Windows asks for permission); a failure is said in the line.</summary>
     public void StartService()
     {
@@ -135,7 +162,7 @@ public sealed partial class StatusLineService : ObservableObject
 
     private void FollowLook()
     {
-        if (Themes.SkinManager.NewLook)
+        if (IsNeeded)
         {
             _watch = new LimitWatch(); // nothing was followed meanwhile
             _timer.Start();
@@ -165,7 +192,7 @@ public sealed partial class StatusLineService : ObservableObject
 
     private void Refresh()
     {
-        if (!Themes.SkinManager.NewLook)
+        if (!IsNeeded)
         {
             return;
         }
@@ -203,6 +230,8 @@ public sealed partial class StatusLineService : ObservableObject
         {
             Alerts.RemoveAt(Alerts.Count - 1);
         }
+
+        Refreshed?.Invoke();
     }
 
     private StatusInput Input(DateTime now)

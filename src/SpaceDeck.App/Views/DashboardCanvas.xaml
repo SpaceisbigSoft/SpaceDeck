@@ -16,6 +16,7 @@
     <ResourceDictionary.MergedDictionaries>
       <ResourceDictionary Source="NewTiles.xaml" />
       <ResourceDictionary Source="Styles/Part.xaml" />
+      <ResourceDictionary Source="Styles/Limits.xaml" />
       <ResourceDictionary Source="Styles/Headroom.xaml" />
       <ResourceDictionary Source="Styles/Quiet.xaml" />
     </ResourceDictionary.MergedDictionaries>
