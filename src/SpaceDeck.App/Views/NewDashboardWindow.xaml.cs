@@ -14,6 +14,7 @@ public partial class NewDashboardWindow : Window
         DataContext = model;
         InitializeComponent();
         Appearance.Attach(this);
+        Width = Math.Min(Width * Appearance.Scale, SystemParameters.WorkArea.Width); // or larger text cuts the row of styles off
         SourceInitialized += (_, _) => MaxHeight = RoomOnMonitor();
         Loaded += (_, _) =>
         {
