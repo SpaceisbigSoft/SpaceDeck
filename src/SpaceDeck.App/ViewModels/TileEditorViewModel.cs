@@ -21,52 +21,6 @@ public sealed record WidgetChoice(WidgetType Type, string Name, string Descripti
 /// <summary>A labelled option for combo boxes (null value = "automatic").</summary>
 public sealed record Option<T>(string Label, T Value);
 
-/// <summary>
-/// A section row in the tile editor: shown or hidden, the automatic name and the user's (blank = automatic), and
-/// whether it shows as a bar with or without its number after it.
-/// </summary>
-public sealed partial class RowNameChoice : ObservableObject
-{
-    [ObservableProperty]
-    private string _custom = "";
-
-    [ObservableProperty]
-    private bool _isShown = true;
-
-    [ObservableProperty]
-    private bool _isBar;
-
-    [ObservableProperty]
-    private bool _showNumber;
-
-    /// <param name="barHint">Why the row can't be a bar (the tooltip of its disabled Bar tick); null when it can.</param>
-    public RowNameChoice(string automatic, string custom, bool isShown, string? barHint = null, bool isBar = false, bool showNumber = false)
-    {
-        Automatic = automatic;
-        BarHint = barHint;
-        Custom = custom;
-        IsShown = isShown;
-        IsBar = barHint is null && isBar;
-        ShowNumber = showNumber; // after IsBar, whose tick also ticks the number
-    }
-
-    public string Automatic { get; }
-
-    /// <summary>Why the row can't be a bar (more than one value, or a heading); null when it can.</summary>
-    public string? BarHint { get; }
-
-    public bool CanBeBar => BarHint is null;
-
-    // A row whose bar is newly ticked starts with its number after the bar.
-    partial void OnIsBarChanged(bool value)
-    {
-        if (value)
-        {
-            ShowNumber = true;
-        }
-    }
-}
-
 /// <summary>A sensor row in the tile editor's picker.</summary>
 public sealed partial class SensorPickRow : ObservableObject
 {
@@ -127,9 +81,6 @@ public sealed partial class TileEditorViewModel : ObservableObject
     private string _criticalText = "";
 
     [ObservableProperty]
-    private Option<int?> _accent = null!;
-
-    [ObservableProperty]
     private bool _showMinMax = true;
 
     [ObservableProperty]
@@ -150,36 +101,11 @@ public sealed partial class TileEditorViewModel : ObservableObject
     [ObservableProperty]
     private ObservableCollection<SectionOptionChoice> _sectionOptions = [];
 
-    [ObservableProperty]
-    private IReadOnlyList<RowNameChoice> _rowNames = [];
+    /// <summary>A section's bars and number colours, and any tile's colour.</summary>
+    public BarChoicesViewModel Bars { get; } = new();
 
-    [ObservableProperty]
-    private Option<string> _barStyle = SectionBarChoices.Style(SectionBars.Steps5);
-
-    [ObservableProperty]
-    private Option<string> _fanNumbers = SectionBarChoices.FanNumber(SectionBars.Rpm);
-
-    /// <summary>How a section's bars show they are near their maximum (<see cref="SectionColours.NearMax"/>).</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasNearMaxThresholds))]
-    private Option<string> _nearMax = SectionBarChoices.NearMax(null);
-
-    /// <summary>The percent of a bar from which it turns amber (<see cref="SectionColours.NearMaxWarn"/>); blank = 80.</summary>
-    [ObservableProperty]
-    private string _nearMaxWarnText = SectionColours.DefaultWarnPercent.ToString(CultureInfo.CurrentCulture);
-
-    /// <summary>The percent of a bar from which it turns red (<see cref="SectionColours.NearMaxCritical"/>); blank = 90.</summary>
-    [ObservableProperty]
-    private string _nearMaxCriticalText = SectionColours.DefaultCriticalPercent.ToString(CultureInfo.CurrentCulture);
-
-    /// <summary>The colour of a section's numbers (<see cref="SectionColours.TextColor"/>).</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasOwnTextColor))]
-    private Option<string> _textColor = SectionBarChoices.TextColor(null);
-
-    /// <summary>With "a colour of its own": which one (<see cref="SectionColours.TextAccent"/>).</summary>
-    [ObservableProperty]
-    private Option<int?> _textAccent = null!;
+    /// <summary>A section's rows: hidden, renamed, shown as a bar.</summary>
+    public SectionRowChoices RowChoices { get; }
 
     /// <summary>A picture tile's file (SpaceDeck's own copy), or null.</summary>
     [ObservableProperty]
@@ -197,38 +123,8 @@ public sealed partial class TileEditorViewModel : ObservableObject
     /// <summary>A chosen picture is being copied (off the UI thread): the tile can't be saved until it is.</summary>
     private bool _importing;
 
-    /// <summary>A section's bar styles (one for every bar in the section).</summary>
-    public IReadOnlyList<Option<string>> BarStyles => SectionBarChoices.Styles;
-
-    /// <summary>A section's fan numbers: RPM or percent of the fan's maximum (with or without bars).</summary>
-    public IReadOnlyList<Option<string>> FanNumberChoices => SectionBarChoices.FanNumbers;
-
-    public IReadOnlyList<Option<string>> NearMaxChoices => SectionBarChoices.NearMaxModes;
-
-    public IReadOnlyList<Option<string>> TextColorChoices => SectionBarChoices.TextColors;
-
-    /// <summary>The colours a section's numbers can have of their own (the skin's six series colours).</summary>
-    public IReadOnlyList<Option<int?>> TextAccentOptions => [.. AccentOptions.Where(a => a.Value is not null)];
-
-    public bool HasOwnTextColor => TextColor.Value == SectionColours.Own;
-
-    /// <summary>The amber and red thresholds show only while near-maximum colours are on.</summary>
-    public bool HasNearMaxThresholds => NearMax.Value != SectionColours.Off;
-
     /// <summary>A section's Color colours only its bars, so it is called "Bar colour" there.</summary>
     public string ColorCaption => HasSection ? "Bar colour" : "Color";
-
-    /// <summary>Row renames typed so far, kept while options change (automatic name → custom name).</summary>
-    private readonly Dictionary<string, string> _labelEdits = new(StringComparer.Ordinal);
-
-    /// <summary>Rows switched off (hidden), kept while options change.</summary>
-    private readonly HashSet<string> _hiddenEdits = new(StringComparer.Ordinal);
-
-    /// <summary>Rows shown as a bar, kept while options change.</summary>
-    private readonly HashSet<string> _barEdits = new(StringComparer.Ordinal);
-
-    /// <summary>Bar rows with their number after the bar, kept while options change.</summary>
-    private readonly HashSet<string> _barNumberEdits = new(StringComparer.Ordinal);
 
     /// <param name="pickPicture">Asks for a picture or GIF file (an open-file dialog); null offers none.</param>
     public TileEditorViewModel(SensorStore store, TileSpec? existing, Func<string?>? pickPicture = null)
@@ -237,6 +133,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
         _store = store;
         _existing = existing;
         _pickPicture = pickPicture;
+        RowChoices = new SectionRowChoices(store);
         MediaFit = MediaFits[0];
         MediaOpacity = Opacities[0];
 
@@ -250,8 +147,6 @@ public sealed partial class TileEditorViewModel : ObservableObject
         Widget = Widgets[0];
         Window = Windows[1];
         Decimals = DecimalOptions[0];
-        Accent = AccentOptions[0];
-        TextAccent = TextAccentOptions[0];
         Metric = Metrics[0];
         SectionKind = SectionKinds[0];
 
@@ -362,128 +257,14 @@ public sealed partial class TileEditorViewModel : ObservableObject
     }
 
     /// <summary>Lists the rows the section would show now, so each can be hidden, renamed or made a bar.</summary>
-    private void RefreshRowNames()
+    private void RefreshRowNames() => RowChoices.Show(!HasSection ? null : new TileSpec
     {
-        RememberRowEdits();
-
-        if (!HasSection)
-        {
-            RowNames = [];
-            return;
-        }
-
-        var preview = new TileSpec
-        {
-            Type = WidgetType.Section,
-            Section = SectionKind?.Value,
-            // A missing device has no rows to list: the main one's stand in, so they can still be hidden, named or made bars.
-            Hardware = SectionHardware == _missingDevice ? null : SectionHardware?.Value,
-            Rows = SectionOptions.Where(o => o.IsChecked).Select(o => o.Key).ToList(),
-        };
-        // Rows that share an automatic name (each drive's "Temperature") share their choices.
-        RowNames = [.. Sections.Plan(preview, _store.Sensors, includeHidden: true).Rows
-            .GroupBy(r => r.Key, StringComparer.Ordinal)
-            .Select(rows => new RowNameChoice(rows.Key, _labelEdits.GetValueOrDefault(rows.Key, ""), !_hiddenEdits.Contains(rows.Key),
-                BarHint(rows), _barEdits.Contains(rows.Key), _barNumberEdits.Contains(rows.Key)))];
-    }
-
-    /// <summary>Why rows can't be a bar (only a row with one value can); null when they can.</summary>
-    private static string? BarHint(IEnumerable<SectionRowPlan> rows) =>
-        rows.Any(r => r.IsHeading) ? "Headings have no value to show as a bar"
-        : rows.All(r => r.Values.Count(v => v is not null) == 1) ? null
-        : "Rows with more than one value show numbers";
-
-    private void RememberRowEdits()
-    {
-        foreach (var row in RowNames)
-        {
-            _labelEdits[row.Automatic] = row.Custom;
-            Remember(_hiddenEdits, row.Automatic, !row.IsShown);
-
-            // A row that can't be a bar right now (another column switched on) keeps its earlier choice.
-            if (row.CanBeBar)
-            {
-                Remember(_barEdits, row.Automatic, row.IsBar);
-                Remember(_barNumberEdits, row.Automatic, row.IsBar && row.ShowNumber);
-            }
-        }
-    }
-
-    private static void Remember(HashSet<string> set, string key, bool on)
-    {
-        if (on)
-        {
-            set.Add(key);
-        }
-        else
-        {
-            set.Remove(key);
-        }
-    }
-
-    private List<string>? CollectHidden()
-    {
-        RememberRowEdits();
-        return _hiddenEdits.Count > 0 ? _hiddenEdits.Order(StringComparer.Ordinal).ToList() : null;
-    }
-
-    /// <summary>Every row shown as a bar (an empty list rather than null, so the rows decide and not the old kind settings).</summary>
-    private List<string> CollectBarRows()
-    {
-        RememberRowEdits();
-        return [.. _barEdits.Order(StringComparer.Ordinal)];
-    }
-
-    private List<string>? CollectBarNumberRows()
-    {
-        RememberRowEdits();
-        var rows = _barNumberEdits.Where(_barEdits.Contains).Order(StringComparer.Ordinal).ToList();
-        return rows.Count > 0 ? rows : null;
-    }
-
-    /// <summary>
-    /// The saved section's bar rows: its own list, or for a section saved before rows chose for themselves, the rows
-    /// its kind settings showed as bars (so it looks the same in the editor as on screen).
-    /// </summary>
-    private void LoadBarRows(TileSpec spec)
-    {
-        if (spec.BarRows is { } barRows)
-        {
-            _barEdits.UnionWith(barRows);
-            _barNumberEdits.UnionWith(spec.BarNumberRows ?? []);
-            return;
-        }
-
-        var shown = spec;
-        if (Sections.IsGone(spec, _store.Sensors, _store.Customizations.FirstHardware, out _))
-        {
-            shown = spec.Clone(); // its device is gone: go by the main one's rows, or saving would lose the bars
-            shown.Hardware = null;
-        }
-
-        foreach (var row in Sections.Plan(shown, _store.Sensors, includeHidden: true).Rows)
-        {
-            if (!row.IsHeading && row.Values.OfType<SensorItem>().ToList() is [var value]
-                && SectionBars.RowBar(spec, row.Key, value.Kind, row.Total is not null) is { } bar)
-            {
-                _barEdits.Add(row.Key);
-                if (bar.ShowNumber)
-                {
-                    _barNumberEdits.Add(row.Key);
-                }
-            }
-        }
-    }
-
-    private Dictionary<string, string>? CollectLabels()
-    {
-        RememberRowEdits();
-
-        var labels = _labelEdits
-            .Where(kv => !string.IsNullOrWhiteSpace(kv.Value) && kv.Value.Trim() != kv.Key)
-            .ToDictionary(kv => kv.Key, kv => kv.Value.Trim(), StringComparer.Ordinal);
-        return labels.Count > 0 ? labels : null;
-    }
+        Type = WidgetType.Section,
+        Section = SectionKind?.Value,
+        // A missing device has no rows to list: the main one's stand in, so they can still be hidden, named or made bars.
+        Hardware = SectionHardware == _missingDevice ? null : SectionHardware?.Value,
+        Rows = SectionOptions.Where(o => o.IsChecked).Select(o => o.Key).ToList(),
+    });
 
     public IReadOnlyList<string> Categories { get; } = ["All", "Temperatures", "Voltages", "Fans", "Power", "Clocks", "Load", "Data"];
 
@@ -492,9 +273,6 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
     public IReadOnlyList<Option<int?>> DecimalOptions { get; } =
         [new("Automatic", null), new("0", 0), new("1", 1), new("2", 2), new("3", 3)];
-
-    public IReadOnlyList<Option<int?>> AccentOptions { get; } =
-        [new("Ink (default)", null), new("Color 1", 0), new("Color 2", 1), new("Color 3", 2), new("Color 4", 3), new("Color 5", 4), new("Color 6", 5)];
 
     public ObservableCollection<SensorPickRow> Rows { get; }
 
@@ -605,10 +383,9 @@ public sealed partial class TileEditorViewModel : ObservableObject
             return;
         }
 
-        int? nearMaxWarn = null;
-        int? nearMaxCritical = null;
-        if (HasSection && HasNearMaxThresholds && !TryNearMaxThresholds(out nearMaxWarn, out nearMaxCritical))
+        if (HasSection && !Bars.Check(out var problem))
         {
+            Error = problem;
             return;
         }
 
@@ -635,15 +412,13 @@ public sealed partial class TileEditorViewModel : ObservableObject
             Hardware = HasSection ? SectionHardware?.Value : null,
             HardwareName = !HasSection ? null : SectionHardware is { } device && device == _missingDevice ? _existing?.HardwareName : Sections.DeviceName(SectionHardware?.Value, _store.Sensors),
             Rows = HasSection ? SectionOptions.Where(o => o.IsChecked).Select(o => o.Key).ToList() : null,
-            Labels = HasSection ? CollectLabels() : null,
-            HiddenRows = HasSection ? CollectHidden() : null,
             WindowSeconds = Window.Value,
             ScaleMin = ToCelsius(scaleMin),
             ScaleMax = ToCelsius(scaleMax),
             Decimals = Decimals.Value,
             Warning = ToCelsius(warning),
             Critical = ToCelsius(critical),
-            Accent = Accent.Value,
+            Accent = Bars.Accent.Value,
             ShowMinMax = ShowMinMax,
             Media = IsImage ? MediaPath : null,
             Fit = IsImage ? MediaFit.Value : null,
@@ -671,15 +446,10 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
         if (HasSection)
         {
-            // Rows choose their own bars: the kind settings of older sections are cleared, the style and fan numbers kept.
-            (SectionBars.Default with { Style = BarStyle.Value, FanNumbers = FanNumbers.Value }).ApplyTo(spec);
             // Hidden (near maximum off), the thresholds stay as they were saved.
-            var (nearWarn, nearCritical) = HasNearMaxThresholds
-                ? SectionColours.NormalizeThresholds(nearMaxWarn, nearMaxCritical)
-                : SectionColours.NormalizeThresholds(_existing?.NearMaxWarn, _existing?.NearMaxCritical);
-            new SectionColours(NearMax.Value, TextColor.Value, TextAccent.Value ?? 0, nearWarn, nearCritical).ApplyTo(spec);
-            spec.BarRows = CollectBarRows();
-            spec.BarNumberRows = CollectBarNumberRows();
+            (spec.NearMaxWarn, spec.NearMaxCritical) = (_existing?.NearMaxWarn, _existing?.NearMaxCritical);
+            Bars.ApplyTo(spec);
+            RowChoices.ApplyTo(spec);
         }
 
         if (spec.Type == WidgetType.Label && spec.Title is null && spec.Text is null)
@@ -715,7 +485,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
         Decimals = DecimalOptions.FirstOrDefault(d => d.Value == spec.Decimals) ?? DecimalOptions[0];
         WarningText = Format(FromCelsius(spec.Warning));
         CriticalText = Format(FromCelsius(spec.Critical));
-        Accent = AccentOptions.FirstOrDefault(a => a.Value == spec.Accent) ?? AccentOptions[0];
+        Bars.Load(spec);
         ShowMinMax = spec.ShowMinMax;
         Metric = Metrics.FirstOrDefault(m => m.Value == spec.Metric) ?? Metrics[0];
         MediaPath = spec.Media;
@@ -723,33 +493,8 @@ public sealed partial class TileEditorViewModel : ObservableObject
         MediaOpacity = Opacities.MinBy(o => Math.Abs(o.Value - (spec.Opacity ?? 1))) ?? Opacities[0];
         if (spec.Type == WidgetType.Section)
         {
-            // Setting Widget above listed the default section's rows; drop them so remembering their edits can't
-            // overwrite the saved ones below.
-            RowNames = [];
-            foreach (var key in spec.HiddenRows ?? Enumerable.Empty<string>())
-            {
-                _hiddenEdits.Add(key);
-            }
-
-            if (spec.Labels is { } savedLabels)
-            {
-                foreach (var (automatic, custom) in savedLabels)
-                {
-                    _labelEdits[automatic] = custom;
-                }
-            }
-
-            LoadBarRows(spec);
+            RowChoices.Load(spec);
             SectionKind = SectionKinds.FirstOrDefault(k => k.Value == spec.Section) ?? SectionKinds[0];
-            var bars = SectionBars.Of(spec);
-            BarStyle = SectionBarChoices.Style(bars.Style);
-            FanNumbers = SectionBarChoices.FanNumber(bars.FanNumbers);
-            var colours = SectionColours.Of(spec);
-            NearMax = SectionBarChoices.NearMax(colours.NearMax);
-            TextColor = SectionBarChoices.TextColor(colours.TextColor);
-            TextAccent = TextAccentOptions.FirstOrDefault(a => a.Value == colours.TextAccent) ?? TextAccentOptions[0];
-            NearMaxWarnText = colours.NearMaxWarn.ToString(CultureInfo.CurrentCulture);
-            NearMaxCriticalText = colours.NearMaxCritical.ToString(CultureInfo.CurrentCulture);
             SectionOptions = SectionOptionChoice.For(Sections.Find(spec.Section) ?? Sections.Cpu, spec.Rows);
             if (Sections.IsGone(spec, _store.Sensors, _store.Customizations.FirstHardware, out var missingName))
             {
@@ -832,44 +577,6 @@ public sealed partial class TileEditorViewModel : ObservableObject
         }
 
         Error = $"{what} isn't a number.";
-        return false;
-    }
-
-    /// <summary>
-    /// Reads the near-maximum thresholds: whole percents within 1–100, blank for the default (80 / 90), red above amber.
-    /// </summary>
-    private bool TryNearMaxThresholds(out int? warn, out int? critical)
-    {
-        critical = null;
-        if (!TryPercent(NearMaxWarnText, "Amber from", out warn) || !TryPercent(NearMaxCriticalText, "Red from", out critical))
-        {
-            return false;
-        }
-
-        if ((critical ?? SectionColours.DefaultCriticalPercent) <= (warn ?? SectionColours.DefaultWarnPercent))
-        {
-            Error = "Red must start above amber.";
-            return false;
-        }
-
-        return true;
-    }
-
-    private bool TryPercent(string text, string what, out int? value)
-    {
-        value = null;
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return true;
-        }
-
-        if (int.TryParse(text.Trim().TrimEnd('%').TrimEnd(), NumberStyles.Integer, CultureInfo.CurrentCulture, out var parsed) && parsed is >= 1 and <= 100)
-        {
-            value = parsed;
-            return true;
-        }
-
-        Error = $"{what} must be a whole number from 1 to 100.";
         return false;
     }
 
