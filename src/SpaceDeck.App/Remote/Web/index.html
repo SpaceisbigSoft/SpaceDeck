@@ -12,7 +12,7 @@
 <style>
   :root {
     --bg: #111; --surface: #1a1a1a; --text: #f5f5f4; --muted: #a8a29e; --faint: #57534e; --accent: #c2410c; --on-accent: #fff;
-    --track: #2a2a2a; --rule: #333; --grid: #222; --ok: #16a34a; --warning: #d97706; --critical: #dc2626;
+    --track: #2a2a2a; --rule: #333; --grid: #222; --ok: #16a34a; --warning: #d97706; --critical: #dc2626; --full-load: #2563eb;
     --card-bg: transparent; --card-border: #333; --card-border-width: 1px 0 0 0; --radius: 0px;
     --font-display: "Segoe UI", system-ui, sans-serif; --font-body: "Segoe UI", system-ui, sans-serif; --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
   }
@@ -249,7 +249,7 @@ async function loadHistory(run) {
 function applySkin(s) {
   const root = document.documentElement.style;
   const map = { bg: "--bg", surface: "--surface", text: "--text", muted: "--muted", faint: "--faint", accent: "--accent", onAccent: "--on-accent",
-                track: "--track", rule: "--rule", grid: "--grid", ok: "--ok", warning: "--warning", critical: "--critical", cardBg: "--card-bg", cardBorder: "--card-border" };
+                track: "--track", rule: "--rule", grid: "--grid", ok: "--ok", warning: "--warning", critical: "--critical", fullLoad: "--full-load", cardBg: "--card-bg", cardBorder: "--card-border" };
   for (const k in map) if (s[k]) root.setProperty(map[k], s[k]);
   root.setProperty("--card-border-width", s.cardBorderWidth || "1px 0 0 0");
   root.setProperty("--radius", (s.radius || 0) + "px");

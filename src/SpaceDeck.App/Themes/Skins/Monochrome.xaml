@@ -13,6 +13,8 @@
   <SolidColorBrush x:Key="Skin.Background" Color="#FAFAF9" />
   <SolidColorBrush x:Key="Skin.Surface" Color="#FAFAF9" />
   <SolidColorBrush x:Key="Skin.Hover" Color="#F0EFEE" />
+  <!-- Ground of a message row (the status line). -->
+  <SolidColorBrush x:Key="Skin.Notice" Color="#F0EFEE" />
   <SolidColorBrush x:Key="Skin.Rule" Color="#E7E5E4" />
   <SolidColorBrush x:Key="Skin.RuleStrong" Color="#111111" />
   <SolidColorBrush x:Key="Skin.Text" Color="#111111" />
@@ -20,12 +22,16 @@
   <SolidColorBrush x:Key="Skin.TextFaint" Color="#78716C" />
   <SolidColorBrush x:Key="Skin.Accent" Color="#C2410C" />
   <SolidColorBrush x:Key="Skin.OnAccent" Color="#FFFFFF" />
+  <!-- Outline of what can be clicked (buttons, switches, lists): at least 3:1 on every ground. -->
+  <SolidColorBrush x:Key="Skin.Control.Edge" Color="#78716C" />
 
   <!-- ── Data marks ──────────────────────────────────────────────── -->
   <!-- Track: at least 3:1 against the ground (and card) in every skin; it shows where a bar's 100 % is. -->
   <SolidColorBrush x:Key="Skin.Track" Color="#8F8E8D" />
   <SolidColorBrush x:Key="Skin.Fill" Color="#111111" />
   <SolidColorBrush x:Key="Skin.Line" Color="#111111" />
+  <!-- The second line of a graph. -->
+  <SolidColorBrush x:Key="Skin.Line.Second" Color="#C2410C" />
   <SolidColorBrush x:Key="Skin.Grid" Color="#EEEDEC" />
   <SolidColorBrush x:Key="Skin.BandOk" Color="#E7E5E4" />
 
@@ -36,6 +42,8 @@
   <SolidColorBrush x:Key="Skin.Ok" Color="#111111" />
   <SolidColorBrush x:Key="Skin.Warning" Color="#9D5E00" />
   <SolidColorBrush x:Key="Skin.Critical" Color="#B91C1C" />
+  <!-- Working at full load: busy, nothing wrong. Not a warning, so never near the warning or critical colour. -->
+  <SolidColorBrush x:Key="Skin.FullLoad" Color="#2563EB" />
   <SolidColorBrush x:Key="Skin.Unknown" Color="#A8A29E" />
   <SolidColorBrush x:Key="Skin.Connected" Color="#111111" />
   <SolidColorBrush x:Key="Skin.Connecting" Color="#958F8B" />
@@ -64,6 +72,7 @@
   <sys:Double x:Key="Skin.Size.Hero">52</sys:Double>
   <sys:Double x:Key="Skin.Size.Large">30</sys:Double>
   <sys:Double x:Key="Skin.Size.Title">26</sys:Double>
+  <sys:Double x:Key="Skin.Size.Heading">13</sys:Double>
   <sys:Double x:Key="Skin.Size.Body">14</sys:Double>
   <sys:Double x:Key="Skin.Size.Small">12</sys:Double>
   <sys:Double x:Key="Skin.Size.Tiny">11</sys:Double>

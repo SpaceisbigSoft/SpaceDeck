@@ -72,21 +72,26 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public IReadOnlyList<TemperatureUnit> TemperatureUnits { get; } = [TemperatureUnit.Celsius, TemperatureUnit.Fahrenheit];
 
-    public IReadOnlyList<SkinChoice> Skins => SkinManager.Available;
+    /// <summary>The Look list, grouped: the classic looks stand under their own heading.</summary>
+    public System.ComponentModel.ICollectionView Skins { get; } = new System.Windows.Data.ListCollectionView(SkinManager.Available.ToList())
+    {
+        GroupDescriptions = { new System.Windows.Data.PropertyGroupDescription(nameof(SkinChoice.Group)) },
+    };
 
     /// <summary>The look. Applies immediately (no restart) and is remembered.</summary>
     public SkinChoice SelectedSkin
     {
-        get => SkinManager.Available.FirstOrDefault(s => s.Id == SkinManager.Current) ?? SkinManager.Available[0];
+        get => SkinManager.Available.FirstOrDefault(s => s.Id == SkinManager.Current && s.NewLook == SkinManager.NewLook) ?? SkinManager.Available[0];
         set
         {
-            if (value is null || value.Id == SkinManager.Current)
+            if (value is null || value == SelectedSkin)
             {
                 return;
             }
 
-            SkinManager.Apply(value.Id);
+            SkinManager.Apply(value.Id, value.NewLook);
             _settings.Skin = value.Id;
+            _settings.NewLook = value.NewLook;
             _settings.Save();
             OnPropertyChanged();
         }
@@ -555,6 +560,6 @@ public sealed partial class SettingsViewModel : ObservableObject
 public sealed record AccentChoice(string Name, string? Hex)
 {
     public System.Windows.Media.Brush Brush => Appearance.TryParseColor(Hex, out var c)
-        ? new System.Windows.Media.SolidColorBrush(c)
+        ? new System.Windows.Media.SolidColorBrush(SpaceDeck.App.Themes.SkinManager.AccentFor(c))
         : SpaceDeck.App.Themes.SkinManager.SkinAccent;
 }

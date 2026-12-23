@@ -37,6 +37,25 @@ public sealed class SettingsFilesTests : IDisposable
     }
 
     [Fact]
+    public void OnlyANewInstallStartsOnTheNewLook()
+    {
+        Assert.True(AppSettings.Load().NewLook);
+
+        File.WriteAllText(SettingsPath, """{ "Skin": "MonochromeDark" }"""); // from before 0.3
+        var settings = AppSettings.Load();
+        Assert.False(settings.NewLook);
+        Assert.Equal("MonochromeDark", settings.Skin);
+
+        settings.NewLook = true; // chosen in the Look list
+        settings.Save();
+        Assert.True(AppSettings.Load().NewLook);
+
+        File.WriteAllText(SettingsPath, "{ nope");
+        File.Delete(SettingsPath + ".bak");
+        Assert.False(AppSettings.Load().NewLook);
+    }
+
+    [Fact]
     public void LockedSettings_AreNotReplacedByDefaults()
     {
         const string text = """{ "Skin": "Nord" }""";
@@ -109,6 +128,7 @@ public sealed class SettingsFilesTests : IDisposable
     {
         var settings = AppSettings.Load();
         settings.Skin = "Nord";
+        settings.NewLook = true;
         settings.Save();
         Directory.CreateDirectory(Path.Combine(_dir, "dashboards"));
         File.WriteAllText(Path.Combine(_dir, "dashboards", "broken.json"), "{ nope"); // must not spoil the backup
@@ -117,6 +137,7 @@ public sealed class SettingsFilesTests : IDisposable
         Assert.Equal(1, BackupService.Create(backup, settings));
 
         settings.Skin = "Paper";
+        settings.NewLook = false;
         settings.Save();
         File.WriteAllText(Path.Combine(_dir, "sensors.json"), "{}");
         File.WriteAllText(Path.Combine(_dir, "sensors.json.bak"), "{}");
@@ -126,6 +147,7 @@ public sealed class SettingsFilesTests : IDisposable
         Assert.StartsWith("Restored", BackupService.ApplyPendingRestore(), StringComparison.Ordinal);
 
         Assert.Equal("Nord", AppSettings.Load().Skin);
+        Assert.True(AppSettings.Load().NewLook);
         Assert.False(File.Exists(Path.Combine(_dir, "sensors.json")));
         Assert.False(File.Exists(Path.Combine(_dir, "sensors.json.bak"))); // or the old names would come back from it
         Assert.False(File.Exists(Path.Combine(_dir, "collector-restore.json")));

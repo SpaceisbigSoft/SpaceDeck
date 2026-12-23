@@ -98,10 +98,10 @@ public partial class SkinFilesTests
     }
 
     /// <summary>A (possibly translucent) colour drawn over an opaque one, as an opaque colour.</summary>
-    private static (byte A, byte R, byte G, byte B) Over((byte A, byte R, byte G, byte B) colour, (byte A, byte R, byte G, byte B) background) =>
+    internal static (byte A, byte R, byte G, byte B) Over((byte A, byte R, byte G, byte B) colour, (byte A, byte R, byte G, byte B) background) =>
         (255, Blend(colour.R, background.R, colour.A), Blend(colour.G, background.G, colour.A), Blend(colour.B, background.B, colour.A));
 
-    private static string SkinDirectory()
+    internal static string SkinDirectory()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "SpaceDeck.slnx")))
@@ -113,9 +113,9 @@ public partial class SkinFilesTests
         return Path.Combine(directory.FullName, "src", "SpaceDeck.App", "Themes", "Skins");
     }
 
-    private static string Read(string skin) => File.ReadAllText(Path.Combine(SkinDirectory(), skin + ".xaml"));
+    internal static string Read(string skin) => File.ReadAllText(Path.Combine(SkinDirectory(), skin + ".xaml"));
 
-    private static HashSet<string> Keys(string xaml) =>
+    internal static HashSet<string> Keys(string xaml) =>
         [.. KeyPattern().Matches(xaml).Select(m => m.Groups[1].Value)];
 
     /// <summary>Solid brushes by key, as (A, R, G, B).</summary>

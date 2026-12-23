@@ -11,6 +11,7 @@
   <SolidColorBrush x:Key="Skin.Background" Color="#F5F1E8" />
   <SolidColorBrush x:Key="Skin.Surface" Color="#F8F5EE" />
   <SolidColorBrush x:Key="Skin.Hover" Color="#ECE6D8" />
+  <SolidColorBrush x:Key="Skin.Notice" Color="#ECE6D8" />
   <SolidColorBrush x:Key="Skin.Rule" Color="#DCD3C1" />
   <SolidColorBrush x:Key="Skin.RuleStrong" Color="#2B2A27" />
   <SolidColorBrush x:Key="Skin.Text" Color="#2B2A27" />
@@ -18,11 +19,13 @@
   <SolidColorBrush x:Key="Skin.TextFaint" Color="#746D5F" />
   <SolidColorBrush x:Key="Skin.Accent" Color="#B5482A" />
   <SolidColorBrush x:Key="Skin.OnAccent" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Skin.Control.Edge" Color="#746D5F" />
 
   <!-- ── Data marks ──────────────────────────────────────────────── -->
   <SolidColorBrush x:Key="Skin.Track" Color="#8E8980" />
   <SolidColorBrush x:Key="Skin.Fill" Color="#B5482A" />
   <SolidColorBrush x:Key="Skin.Line" Color="#B5482A" />
+  <SolidColorBrush x:Key="Skin.Line.Second" Color="#B5482A" />
   <SolidColorBrush x:Key="Skin.Grid" Color="#DCD3C1" />
   <SolidColorBrush x:Key="Skin.BandOk" Color="#ECE6D8" />
 
@@ -30,6 +33,7 @@
   <SolidColorBrush x:Key="Skin.Ok" Color="#4F7A3A" />
   <SolidColorBrush x:Key="Skin.Warning" Color="#925B07" />
   <SolidColorBrush x:Key="Skin.Critical" Color="#B42318" />
+  <SolidColorBrush x:Key="Skin.FullLoad" Color="#2563EB" />
   <SolidColorBrush x:Key="Skin.Unknown" Color="#A39C8D" />
   <SolidColorBrush x:Key="Skin.Connected" Color="#4F7A3A" />
   <SolidColorBrush x:Key="Skin.Connecting" Color="#948D7E" />
@@ -54,6 +58,7 @@
   <sys:Double x:Key="Skin.Size.Hero">54</sys:Double>
   <sys:Double x:Key="Skin.Size.Large">30</sys:Double>
   <sys:Double x:Key="Skin.Size.Title">28</sys:Double>
+  <sys:Double x:Key="Skin.Size.Heading">13</sys:Double>
   <sys:Double x:Key="Skin.Size.Body">14</sys:Double>
   <sys:Double x:Key="Skin.Size.Small">12</sys:Double>
   <sys:Double x:Key="Skin.Size.Tiny">11</sys:Double>

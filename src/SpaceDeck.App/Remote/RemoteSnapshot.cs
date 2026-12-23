@@ -336,6 +336,7 @@ internal static class RemoteSnapshot
             ("bg", "Skin.Background"), ("surface", "Skin.Surface"), ("text", "Skin.Text"), ("muted", "Skin.TextMuted"),
             ("faint", "Skin.TextFaint"), ("accent", "Skin.Accent"), ("onAccent", "Skin.OnAccent"), ("track", "Skin.Track"),
             ("rule", "Skin.Rule"), ("grid", "Skin.Grid"), ("ok", "Skin.Ok"), ("warning", "Skin.Warning"), ("critical", "Skin.Critical"),
+            ("fullLoad", "Skin.FullLoad"),
             ("cardBg", "Skin.Card.Background"), ("cardBorder", "Skin.Card.Border"),
         })
         {

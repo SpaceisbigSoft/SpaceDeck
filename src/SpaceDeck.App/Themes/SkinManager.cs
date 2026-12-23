@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using Microsoft.Win32;
 using SpaceDeck.Core.Formatting;
@@ -7,53 +8,86 @@ namespace SpaceDeck.App.Themes;
 
 /// <summary>A look the user can pick in Settings.</summary>
 /// <param name="Id">Saved in settings.</param>
-public sealed record SkinChoice(string Id, string Name, string Description);
+/// <param name="NewLook">False for a skin as it was before 0.3 (saved in settings too).</param>
+public sealed record SkinChoice(string Id, string Name, string Description, bool NewLook)
+{
+    /// <summary>Heading in the Look list; the new ones stand first, without a heading.</summary>
+    public string Group => NewLook ? "" : "As before 0.3";
+}
 
 /// <summary>
 /// Loads a skin (a ResourceDictionary of "Skin.*" keys) into the application resources and gives code access
 /// to skin brushes. Swapping the dictionary restyles everything that uses DynamicResource, live. The skin's
 /// "Skin.Base" (Light/Dark) also switches WPF's Fluent theme so stock controls match.
+/// The new look (0.3) lays a second dictionary with changed values (Themes/NewLook) and one with control styles
+/// ("Ui.*", Themes/NewLookControls.xaml) over the skin; the skin files themselves are the classic look.
 /// </summary>
 public static class SkinManager
 {
     public const string DefaultSkin = "Monochrome";
     public const string FluentSkin = "Fluent";
 
-    private static ResourceDictionary? _current;
+    /// <summary>The accent choice "Blue": also the full-load blue of most skins, see <see cref="AccentFor"/>.</summary>
+    private static readonly Color BlueAccent = Color.FromRgb(0x25, 0x63, 0xEB);
+
+    /// <summary>The dictionaries in use, the skin first; later ones win.</summary>
+    private static ResourceDictionary[] _layers = [];
     private static string? _currentFile;
     private static bool _listeningForWindowsTheme;
 
     /// <summary>Raised after a skin is applied, so code that captured brushes can refresh.</summary>
     public static event Action? SkinChanged;
 
-    /// <summary>Skins shipped with the app.</summary>
+    /// <summary>Raised when <see cref="NewLook"/> changes; WPF looks for it by this name, so a trigger can bind to the property.</summary>
+    public static event EventHandler? NewLookChanged;
+
+    private static readonly (string Id, string Name, string Description)[] Skins =
+    [
+        (DefaultSkin, "Monochrome light", "Ink on paper, one accent (default)"),
+        ("MonochromeDark", "Monochrome dark", "The same, on a dark ground"),
+        (FluentSkin, "Fluent", "Windows 11 cards, follows light/dark"),
+        ("DarkHud", "Dark HUD", "Gaming HUD in cyan and lime"),
+        ("Nord", "Nord", "Arctic blue-grey with frost accents"),
+        ("Dracula", "Dracula", "Purple, pink and green on violet-grey"),
+        ("Gruvbox", "Gruvbox", "Warm retro browns, orange and aqua"),
+        ("Cyberpunk", "Cyberpunk", "Neon yellow, pink and cyan; hard edges"),
+        ("Synthwave", "Synthwave", "80s sunset pink and cyan on purple"),
+        ("RedTeam", "Red Team", "Black and graphite with racing red"),
+        ("OledBlack", "OLED black", "Pure black, dimmed text, easy on OLED"),
+        ("Paper", "Paper", "Warm off-white page with dark ink"),
+        ("HighContrast", "High contrast", "White and yellow on black, bigger text"),
+        ("AmberCrt", "Amber CRT", "Amber phosphor terminal, monospaced"),
+        ("FrostedGlass", "Frosted glass", "Blurred see-through dashboards and sidebar"),
+    ];
+
+    /// <summary>Every skin in the new look, then the same ones as they were before 0.3.</summary>
     public static IReadOnlyList<SkinChoice> Available { get; } =
     [
-        new(DefaultSkin, "Monochrome", "Ink on paper, one accent (default)"),
-        new("MonochromeDark", "Monochrome dark", "The same, on a dark ground"),
-        new(FluentSkin, "Fluent", "Windows 11 cards, follows light/dark"),
-        new("DarkHud", "Dark HUD", "Gaming HUD in cyan and lime"),
-        new("Nord", "Nord", "Arctic blue-grey with frost accents"),
-        new("Dracula", "Dracula", "Purple, pink and green on violet-grey"),
-        new("Gruvbox", "Gruvbox", "Warm retro browns, orange and aqua"),
-        new("Cyberpunk", "Cyberpunk", "Neon yellow, pink and cyan; hard edges"),
-        new("Synthwave", "Synthwave", "80s sunset pink and cyan on purple"),
-        new("RedTeam", "Red Team", "Black and graphite with racing red"),
-        new("OledBlack", "OLED black", "Pure black, dimmed text, easy on OLED"),
-        new("Paper", "Paper", "Warm off-white page with dark ink"),
-        new("HighContrast", "High contrast", "White and yellow on black, bigger text"),
-        new("AmberCrt", "Amber CRT", "Amber phosphor terminal, monospaced"),
-        new("FrostedGlass", "Frosted glass", "Blurred see-through dashboards and sidebar"),
+        .. Skins.Select(s => new SkinChoice(s.Id, s.Name, s.Id == DefaultSkin ? "Ink on a light ground (default)" : s.Description, NewLook: true)),
+        .. Skins.Select(s => new SkinChoice(s.Id, s.Name + ", classic", s.Id == DefaultSkin ? "Ink on paper, one accent" : s.Description, NewLook: false)),
     ];
 
     /// <summary>The skin id currently applied (the user's choice, e.g. "Fluent", not "FluentDark").</summary>
     public static string Current { get; private set; } = DefaultSkin;
 
+    /// <summary>Whether the new look is on (false: classic, as before 0.3).</summary>
+    public static bool NewLook { get; private set; }
+
     /// <summary>The current skin's own accent (ignoring the user's override).</summary>
-    public static Brush SkinAccent => _current?["Skin.Accent"] as Brush ?? Brushes.Gray;
+    public static Brush SkinAccent => FromSkin("Skin.Accent") as Brush ?? Brushes.Gray;
 
     /// <summary>The user's accent color (null = the skin's own). Applied on top of every skin.</summary>
     public static Color? AccentOverride { get; private set; }
+
+    /// <summary>
+    /// How a picked accent is drawn: "Blue" is the blue that means full load, so the new look uses a blue of its own.
+    /// </summary>
+    public static Color AccentFor(Color picked) =>
+        NewLook && picked == BlueAccent && FromSkin("Skin.Accent.Blue") is SolidColorBrush blue ? blue.Color : picked;
+
+    /// <summary>A value of the skin itself, without what the user picked on top.</summary>
+    private static object? FromSkin(string key) =>
+        _layers.Reverse().Select(layer => layer[key]).FirstOrDefault(value => value is not null);
 
     /// <summary>Sets (or clears) the accent override and re-applies it live.</summary>
     public static void SetAccent(Color? color)
@@ -116,11 +150,16 @@ public static class SkinManager
 
         // App-level keys win over the merged skin dictionary.
         resources.Remove("Skin.Accent");
-        if (AccentOverride is { } color)
+        resources.Remove("Skin.OnAccent");
+        if (AccentOverride is { } picked)
         {
-            var brush = new SolidColorBrush(color);
-            brush.Freeze();
-            resources["Skin.Accent"] = brush;
+            var color = AccentFor(picked);
+            resources["Skin.Accent"] = Frozen(color, 1);
+            if (NewLook)
+            {
+                // Its filled buttons and switches put text and marks on the accent (classic never changed this one).
+                resources["Skin.OnAccent"] = Frozen(TextOn(color), 1);
+            }
         }
 
         ApplyFluentAccent(resources);
@@ -129,16 +168,16 @@ public static class SkinManager
     /// <summary>Points WPF's Fluent accent resources at the effective accent (the override, else the skin's own).</summary>
     private static void ApplyFluentAccent(ResourceDictionary resources)
     {
-        var accent = AccentOverride ?? (SkinAccent as SolidColorBrush)?.Color;
+        var accent = AccentOverride is { } picked ? AccentFor(picked) : (SkinAccent as SolidColorBrush)?.Color;
         if (accent is not { } color)
         {
             return;
         }
 
         // The skin's own text-on-accent colour fits its own accent; for a user-picked accent pick black or white.
-        var onAccent = AccentOverride is null && _current?["Skin.OnAccent"] is SolidColorBrush skinOnAccent
+        var onAccent = AccentOverride is null && FromSkin("Skin.OnAccent") is SolidColorBrush skinOnAccent
             ? skinOnAccent.Color
-            : ColorContrast.PrefersDarkText(color.R, color.G, color.B) ? Colors.Black : Colors.White;
+            : TextOn(color);
 
         foreach (var key in FluentAccentColorKeys)
         {
@@ -157,6 +196,9 @@ public static class SkinManager
         }
     }
 
+    private static Color TextOn(Color fill) =>
+        ColorContrast.PrefersDarkText(fill.R, fill.G, fill.B) ? Colors.Black : Colors.White;
+
     private static SolidColorBrush Frozen(Color color, double opacity)
     {
         var brush = new SolidColorBrush(color) { Opacity = opacity };
@@ -164,40 +206,81 @@ public static class SkinManager
         return brush;
     }
 
-    public static void Apply(string? id)
+    /// <summary>
+    /// What a page's "Ui.*" style means in the classic look: the stock control or the app's own style that stood there
+    /// before 0.3 (a type, or a resource key). So one page serves both looks. "Ui.Segments" and "Ui.SettingRow" are
+    /// Borders and simply have no style in classic.
+    /// </summary>
+    private static readonly (string Key, object Classic)[] ClassicStyles =
+    [
+        ("Ui.Button", typeof(Button)),
+        ("Ui.Button.Filled", "AccentButtonStyle"),
+        ("Ui.Button.Quiet", typeof(Button)),
+        ("Ui.Button.Small", typeof(Button)),
+        ("Ui.Button.Quiet.Small", typeof(Button)),
+        ("Ui.Switch", typeof(CheckBox)),
+        ("Ui.CheckBox", typeof(CheckBox)),
+        ("Ui.Radio", typeof(RadioButton)),
+        ("Ui.Segment", typeof(RadioButton)),
+        ("Ui.ComboBox", typeof(ComboBox)),
+        ("Ui.ComboBoxItem", typeof(ComboBoxItem)),
+        ("Ui.TabStrip", typeof(ListBox)),
+        ("Ui.Tab", "ChipStyle"),
+        ("Ui.MenuRow", "NavItemStyle"),
+        ("Ui.MenuRow.Narrow", "NavItemStyle"),
+        ("Ui.ListRow", "RowButton"),
+        ("Ui.ListItem", typeof(ListBoxItem)),
+        ("Ui.PageTitle", "PageTitle"),
+        ("Ui.Heading", "SectionTitle"),
+        ("Ui.Label", "Body"),
+        ("Ui.Caption", "Caption"),
+    ];
+
+    /// <summary>Shows a skin (an unknown id is the default one), in the new look or the classic one.</summary>
+    public static void Apply(string? id, bool newLook)
     {
-        var skin = Available.Any(s => s.Id == id) ? id! : DefaultSkin;
+        var skin = Skins.Any(s => s.Id == id) ? id! : DefaultSkin;
         var file = skin == FluentSkin ? (WindowsUsesLightTheme() ? "FluentLight" : "FluentDark") : skin;
-        if (file == _currentFile)
+        if (file == _currentFile && newLook == NewLook)
         {
             ApplyAccent();
             return;
         }
 
-        var dictionary = new ResourceDictionary
-        {
-            Source = new Uri($"pack://application:,,,/SpaceDeck;component/Themes/Skins/{file}.xaml", UriKind.Absolute),
-        };
+        ResourceDictionary[] layers = newLook
+            ? [Load($"Skins/{file}"), Load($"NewLook/{file}"), Load("NewLookControls")]
+            : [Load($"Skins/{file}")];
 
         var app = Application.Current;
 
         // Switch WPF's own Fluent theme first (it manages its own dictionaries), then swap the skin in.
 #pragma warning disable WPF0001 // Fluent ThemeMode is experimental
-        app.ThemeMode = dictionary["Skin.Base"] as string == "Dark" ? ThemeMode.Dark : ThemeMode.Light;
+        app.ThemeMode = layers[0]["Skin.Base"] as string == "Dark" ? ThemeMode.Dark : ThemeMode.Light;
 #pragma warning restore WPF0001
 
         var merged = app.Resources.MergedDictionaries;
-        if (_current is not null)
+        foreach (var layer in _layers)
         {
-            merged.Remove(_current);
+            merged.Remove(layer);
         }
 
         // Insert first so Tokens.xaml (which references skin keys) can be merged after it.
-        merged.Insert(0, dictionary);
-        _current = dictionary;
+        for (var i = 0; i < layers.Length; i++)
+        {
+            merged.Insert(i, layers[i]);
+        }
+
+        var lookChanged = newLook != NewLook;
+        _layers = layers;
         _currentFile = file;
         Current = skin;
+        NewLook = newLook;
+        ApplyClassicStyles(app);
         ApplyAccent();
+        if (lookChanged)
+        {
+            NewLookChanged?.Invoke(null, EventArgs.Empty);
+        }
 
         if (skin == FluentSkin && !_listeningForWindowsTheme)
         {
@@ -207,6 +290,31 @@ public static class SkinManager
         }
 
         SkinChanged?.Invoke();
+    }
+
+    private static ResourceDictionary Load(string file) => new()
+    {
+        Source = new Uri($"pack://application:,,,/SpaceDeck;component/Themes/{file}.xaml", UriKind.Absolute),
+    };
+
+    /// <summary>Points the "Ui.*" keys at <see cref="ClassicStyles"/>, or clears them so that the new look's own are found.</summary>
+    private static void ApplyClassicStyles(Application app)
+    {
+        foreach (var (key, classic) in ClassicStyles)
+        {
+            // App-level keys win over the merged dictionaries. Every change makes WPF look through all windows, so only real ones.
+            if (NewLook)
+            {
+                if (app.Resources.Keys.Cast<object>().Contains(key))
+                {
+                    app.Resources.Remove(key);
+                }
+            }
+            else if (app.TryFindResource(classic) is Style style && app.TryFindResource(key) != style)
+            {
+                app.Resources[key] = style;
+            }
+        }
     }
 
     /// <summary>A skin number (size, thickness) by key, or <paramref name="fallback"/>.</summary>
@@ -229,7 +337,7 @@ public static class SkinManager
         {
             if (Current == FluentSkin)
             {
-                Apply(FluentSkin);
+                Apply(FluentSkin, NewLook);
             }
         });
     }

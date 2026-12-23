@@ -1,0 +1,20 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+  <!-- New look of FluentLight: only what differs from Skins/FluentLight.xaml, which is loaded first and stays as it was (classic). -->
+
+  <SolidColorBrush x:Key="Skin.Line.Second" Color="#5C5C5C" />
+  <SolidColorBrush x:Key="Skin.Warning" Color="#8F5A00" />
+  <!-- Darker than the classic one, so it stays apart from the amber for red-green colour-blind eyes. -->
+  <SolidColorBrush x:Key="Skin.Critical" Color="#8E0F1E" />
+  <SolidColorBrush x:Key="Skin.Disconnected" Color="#8E0F1E" />
+
+  <!-- The accent choice "Blue": the classic one is the full-load blue. -->
+  <SolidColorBrush x:Key="Skin.Accent.Blue" Color="#2563EB" />
+
+  <sys:Double x:Key="Skin.Size.Heading">16</sys:Double>
+  <sys:Double x:Key="Skin.Size.Tiny">12</sys:Double>
+  <sys:Double x:Key="Skin.BarThickness">6</sys:Double>
+
+</ResourceDictionary>

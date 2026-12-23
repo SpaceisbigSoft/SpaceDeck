@@ -9,8 +9,19 @@
         <StackPanel>
           <TextBlock Text="Display" Style="{StaticResource SectionTitle}" />
           <DockPanel Margin="0,12,0,0">
-            <ComboBox DockPanel.Dock="Right" Width="280" ItemsSource="{Binding Skins}" SelectedItem="{Binding SelectedSkin}"
-                      AutomationProperties.Name="Look">
+            <!-- Not synchronized: a collection view's own current item (the first) must never become the chosen look. -->
+            <ComboBox DockPanel.Dock="Right" Width="280" IsSynchronizedWithCurrentItem="False" ItemsSource="{Binding Skins}"
+                      SelectedItem="{Binding SelectedSkin}" TextSearch.TextPath="Name" AutomationProperties.Name="Look">
+              <ComboBox.GroupStyle>
+                <GroupStyle>
+                  <GroupStyle.HeaderTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding Name}" Margin="12,12,12,4" Style="{StaticResource Caption}"
+                                 Visibility="{Binding Name, Converter={StaticResource VisibleWhen}}" />
+                    </DataTemplate>
+                  </GroupStyle.HeaderTemplate>
+                </GroupStyle>
+              </ComboBox.GroupStyle>
               <ComboBox.ItemTemplate>
                 <DataTemplate>
                   <StackPanel>
