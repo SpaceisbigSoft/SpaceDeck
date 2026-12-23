@@ -63,7 +63,14 @@ public partial class PartView : UserControl
         };
     }
 
-    private void OnPartChanged(object? sender, PropertyChangedEventArgs e) => Fit();
+    private void OnPartChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // The worst state can change with every reading and decides no size.
+        if (e.PropertyName != nameof(PartLook.State))
+        {
+            Fit();
+        }
+    }
 
     /// <summary>Without the skin's tile frame: the sidebar.</summary>
     public bool IsPlain
@@ -120,7 +127,10 @@ public partial class PartView : UserControl
         string[] notes = [.. new[] { part.DeviceName, part.ScaleNote }.Where(n => n.Length > 0)];
         SetValue(HeadingNoteKey, string.Concat(notes.Select(n => "\u2002" + n)));
         HeadingText.ToolTip = string.Join(", ", notes.Prepend(part.PartName));
-        SetValue(SizesKey, sizes);
+        if (sizes != Sizes)
+        {
+            SetValue(SizesKey, sizes); // an equal one is another object: every row would bind to it again
+        }
     }
 
     private double WidthOf(string text)
