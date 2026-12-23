@@ -200,6 +200,7 @@ public sealed partial class PartLook : ObservableObject, IDisposable
         {
             _withDecimals[decimals] = spec = _spec.Clone();
             spec.Decimals = decimals;
+            spec.ShownStyle = _spec.ShownStyle; // not copied: it belongs to the dashboard
         }
 
         return spec;

@@ -281,13 +281,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
     public bool IsPart => SectionLayouts.IsPart(SectionLayout?.Value);
 
     /// <summary>What a section starts with. A group shows more than the sidebar (hot spot, Vcore), and its cores in a grid.</summary>
-    private IReadOnlyList<string> DefaultOptions(SectionKind kind) => !IsPart ? kind.Defaults : kind.Key switch
-    {
-        "cpu" => ["name", "temp", "load", "power", "core_clock", "core_temp", "vcore"],
-        "memory" => ["used", "temps", "free"],
-        "gpu" or "cooling" or "voltages" => [.. kind.Options.Select(o => o.Key)],
-        _ => kind.Defaults,
-    };
+    private IReadOnlyList<string> DefaultOptions(SectionKind kind) => kind.DefaultsFor(SectionLayout?.Value);
 
     partial void OnSectionLayoutChanged(Option<string?> value)
     {

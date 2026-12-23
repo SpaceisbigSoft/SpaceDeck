@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -45,8 +46,24 @@ public partial class PartView : UserControl
                 Fit();
             }
         };
-        DataContextChanged += (_, _) => Fit();
+        DataContextChanged += (_, e) =>
+        {
+            // The rows of Cooling and the scale's note (its unit) can change while the tile stays. Weak: the tile outlives views.
+            if ((e.OldValue as TileViewModel)?.Section?.Part is { } old)
+            {
+                PropertyChangedEventManager.RemoveHandler(old, OnPartChanged, string.Empty);
+            }
+
+            if ((e.NewValue as TileViewModel)?.Section?.Part is { } part)
+            {
+                PropertyChangedEventManager.AddHandler(part, OnPartChanged, string.Empty);
+            }
+
+            Fit();
+        };
     }
+
+    private void OnPartChanged(object? sender, PropertyChangedEventArgs e) => Fit();
 
     /// <summary>Without the skin's tile frame: the sidebar.</summary>
     public bool IsPlain
