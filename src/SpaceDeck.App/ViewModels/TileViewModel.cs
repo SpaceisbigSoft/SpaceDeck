@@ -128,6 +128,12 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
             case WidgetType.Clock or WidgetType.Uptime:
                 Clock = new ClockTile();
                 break;
+            case WidgetType.ClosestToLimit:
+                Closest = new ClosestToLimitTile(store);
+                break;
+            case WidgetType.ActiveWarnings:
+                Warnings = new ActiveWarningsTile(store);
+                break;
             case WidgetType.CoreMap:
                 CoreGroups = CoreMap.Build(store.Sensors, spec.Metric, store.Display);
                 break;
@@ -146,6 +152,12 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     }
 
     public ClockTile? Clock { get; }
+
+    /// <summary>The "Closest to limit" tile's content; null on every other kind.</summary>
+    public ClosestToLimitTile? Closest { get; }
+
+    /// <summary>The "Warnings" tile's content; null on every other kind.</summary>
+    public ActiveWarningsTile? Warnings { get; }
 
     /// <summary>Section tile content (heading, hardware name, rows).</summary>
     public SectionTile? Section { get; }
@@ -463,6 +475,8 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         _screen?.Dispose();
         Profiles?.Dispose();
         Clock?.Dispose();
+        Closest?.Dispose();
+        Warnings?.Dispose();
         Section?.Dispose();
         foreach (var cell in CoreGroups.SelectMany(g => g.Cells))
         {

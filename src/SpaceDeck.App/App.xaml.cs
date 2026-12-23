@@ -223,6 +223,18 @@ public partial class App : Application
 
         var window = _services.GetRequiredService<MainWindow>();
         MainWindow = window;
+        var pages = _services.GetRequiredService<MainViewModel>();
+        ActiveWarningsTile.Attach(
+            _services.GetRequiredService<StatusLineService>(),
+            action =>
+            {
+                pages.RunStatusActionCommand.Execute(action);
+                if (action.LeadsToAPage)
+                {
+                    window.RestoreFromTray(); // the tile can be on the sidebar or in a window of its own
+                }
+            },
+            sensor => _services.GetRequiredService<SensorsViewModel>().EditLimitCommand.Execute(sensor));
         if (AppMode.IsReplay)
         {
             window.Title = $"SpaceDeck — replay of {AppMode.ReplayName}";

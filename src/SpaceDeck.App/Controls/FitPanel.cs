@@ -1,0 +1,118 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+
+namespace SpaceDeck.App.Controls;
+
+/// <summary>
+/// Equal columns of equally high items, only as many as fit whole; the rest isn't drawn. It says how many that are
+/// (<see cref="Fits"/>, bound OneWayToSource), so the view model can leave out the others and count them.
+/// </summary>
+public sealed class FitPanel : Panel
+{
+    public static readonly DependencyProperty FitsProperty = DependencyProperty.Register(
+        nameof(Fits), typeof(int), typeof(FitPanel), new FrameworkPropertyMetadata(0));
+
+    /// <summary>An item has less room than <see cref="RoomyWidth"/> by <see cref="RoomyHeight"/>: it can leave something out. Inherited by the items.</summary>
+    public static readonly DependencyProperty IsTightProperty = DependencyProperty.RegisterAttached(
+        "IsTight", typeof(bool), typeof(FitPanel), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
+
+    private int _columns = 1;
+    private double _itemHeight;
+    private int _fits;
+    private bool _isReporting;
+
+    public FitPanel() => ClipToBounds = true;
+
+    public double MinItemWidth { get; set; } = 120;
+
+    public double Gap { get; set; } = 12;
+
+    public double RowGap { get; set; } = 8;
+
+    /// <summary>0 = as many as fit.</summary>
+    public int MaxColumns { get; set; }
+
+    public double RoomyWidth { get; set; }
+
+    public double RoomyHeight { get; set; }
+
+    /// <summary>How many whole items there is room for, at least one; 0 until measured in a limited height.</summary>
+    public int Fits
+    {
+        get => (int)GetValue(FitsProperty);
+        set => SetValue(FitsProperty, value);
+    }
+
+    public static bool GetIsTight(DependencyObject element) => (bool)element.GetValue(IsTightProperty);
+
+    public static void SetIsTight(DependencyObject element, bool value) => element.SetValue(IsTightProperty, value);
+
+    private double ItemWidth(double width) => Math.Max(0, (width - ((_columns - 1) * Gap)) / _columns);
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var width = double.IsInfinity(availableSize.Width) ? MinItemWidth : availableSize.Width;
+        var room = Math.Max(1, (int)Math.Floor((width + Gap + 0.01) / (MinItemWidth + Gap)));
+        _columns = MaxColumns > 0 ? Math.Min(room, MaxColumns) : room;
+        var itemWidth = ItemWidth(width);
+        SetIsTight(this, availableSize.Height < RoomyHeight || itemWidth < RoomyWidth); // before the items measure themselves
+
+        _itemHeight = 0;
+        foreach (UIElement child in InternalChildren)
+        {
+            child.Measure(new Size(itemWidth, double.PositiveInfinity));
+            _itemHeight = Math.Max(_itemHeight, child.DesiredSize.Height);
+        }
+
+        var count = InternalChildren.Count;
+        if (count == 0 || _itemHeight <= 0)
+        {
+            return default;
+        }
+
+        var rows = (count + _columns - 1) / _columns;
+        if (double.IsInfinity(availableSize.Height))
+        {
+            _fits = count;
+        }
+        else
+        {
+            var whole = Math.Max(1, (int)Math.Floor((availableSize.Height + RowGap + 0.01) / (_itemHeight + RowGap)));
+            _fits = whole * _columns;
+            rows = Math.Min(rows, whole);
+            Report();
+        }
+
+        return new Size(double.IsInfinity(availableSize.Width) ? width : 0, Math.Min((rows * (_itemHeight + RowGap)) - RowGap, availableSize.Height));
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        var width = ItemWidth(finalSize.Width);
+        for (var i = 0; i < InternalChildren.Count; i++)
+        {
+            // What doesn't fit lies outside, where it is cut off, until the view model has left it out.
+            var top = i < _fits ? i / _columns * (_itemHeight + RowGap) : finalSize.Height + 1;
+            InternalChildren[i].Arrange(new Rect(i % _columns * (width + Gap), top, width, _itemHeight));
+        }
+
+        return finalSize;
+    }
+
+    /// <summary>After this layout: the answer changes the list that is being laid out.</summary>
+    private void Report()
+    {
+        if (_isReporting || Fits == _fits)
+        {
+            return;
+        }
+
+        _isReporting = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            _isReporting = false;
+            SetCurrentValue(FitsProperty, _fits);
+        });
+    }
+}

@@ -1,0 +1,162 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:c="clr-namespace:SpaceDeck.App.Controls"
+                    xmlns:t="clr-namespace:SpaceDeck.App.Themes">
+  <!--
+    "Closest to limit" and "Warnings" in the plain look, new and classic. The data is the tile's TileViewModel: Closest and
+    Warnings. Two rows high in Monochrome they have room for everything; a card's margins take the small line away, which
+    the tooltip has too (FitPanel.IsTight). The file loads on its own, so its text styles are its own.
+  -->
+  <t:VisibleWhenConverter x:Key="Limits.VisibleWhen" />
+
+  <Style x:Key="Limits.Frame" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource Skin.Card.Background}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Skin.Card.Border}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource Skin.Card.BorderThickness}" />
+    <Setter Property="Padding" Value="{DynamicResource Skin.Card.Padding}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource Skin.Card.Radius}" />
+    <Setter Property="ClipToBounds" Value="True" />
+  </Style>
+
+  <Style x:Key="Limits.Text" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource Skin.Font.Body}" />
+    <Setter Property="FontSize" Value="{DynamicResource Skin.Size.Body}" />
+    <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
+    <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+
+  <Style x:Key="Limits.Muted" TargetType="TextBlock" BasedOn="{StaticResource Limits.Text}">
+    <Setter Property="Foreground" Value="{DynamicResource Skin.TextMuted}" />
+  </Style>
+
+  <Style x:Key="Limits.Small" TargetType="TextBlock" BasedOn="{StaticResource Limits.Muted}">
+    <Setter Property="FontSize" Value="{DynamicResource Skin.Size.Small}" />
+  </Style>
+
+  <Style x:Key="Limits.Title" TargetType="TextBlock" BasedOn="{StaticResource Limits.Muted}">
+    <Setter Property="Text" Value="{Binding Title}" />
+    <Setter Property="ToolTip" Value="{Binding Title}" />
+    <Setter Property="Visibility" Value="{Binding HasTitle, Converter={StaticResource Limits.VisibleWhen}}" />
+  </Style>
+
+  <!-- ── Closest to limit ── -->
+  <DataTemplate x:Key="Limits.Closest">
+    <StackPanel Background="Transparent" ToolTip="{Binding ToolTip}">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Right" Margin="6,0,0,0" Text="{Binding ShareText}" Style="{StaticResource Limits.Text}" FontWeight="{DynamicResource Skin.Weight.Strong}" />
+        <TextBlock Text="{Binding Name}" Style="{StaticResource Limits.Text}" />
+      </DockPanel>
+      <!-- The symbol's place is always kept, beside the bar: beside the name it would cut that short. -->
+      <DockPanel>
+        <c:StateMark DockPanel.Dock="Left" Size="12" State="{Binding State}" Margin="0,0,5,0" />
+        <c:ShareBar Height="12" Value="{Binding Position}" Peak="{Binding PeakPosition}" State="{Binding State}" />
+      </DockPanel>
+      <TextBlock x:Name="Detail" Text="{Binding DetailText}" Style="{StaticResource Limits.Small}" />
+    </StackPanel>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding (c:FitPanel.IsTight), RelativeSource={RelativeSource AncestorType=c:FitPanel}}" Value="True">
+        <Setter TargetName="Detail" Property="Visibility" Value="Collapsed" />
+      </DataTrigger>
+    </DataTemplate.Triggers>
+  </DataTemplate>
+
+  <DataTemplate x:Key="New.Tile.ClosestToLimit">
+    <Border Style="{StaticResource Limits.Frame}">
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,2">
+          <TextBlock DockPanel.Dock="Left" Margin="0,0,12,0" Style="{StaticResource Limits.Title}" />
+          <TextBlock Text="{Binding Closest.Caption}" ToolTip="{Binding Closest.Caption}" Style="{StaticResource Limits.Small}" VerticalAlignment="Center"
+                     Visibility="{Binding Closest.HasReadings, Converter={StaticResource Limits.VisibleWhen}}" />
+        </DockPanel>
+        <Grid>
+          <TextBlock Text="{Binding Closest.EmptyText}" Style="{StaticResource Limits.Text}" TextWrapping="Wrap"
+                     Visibility="{Binding Closest.HasReadings, Converter={StaticResource Limits.VisibleWhen}, ConverterParameter=invert}" />
+          <ItemsControl ItemsSource="{Binding Closest.Shown}" ItemTemplate="{StaticResource Limits.Closest}" Focusable="False">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <c:FitPanel MinItemWidth="100" Gap="12" RowGap="8" RoomyHeight="46" Fits="{Binding Closest.Fits, Mode=OneWayToSource}" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+          </ItemsControl>
+        </Grid>
+      </DockPanel>
+    </Border>
+  </DataTemplate>
+
+  <!-- ── Warnings ── -->
+  <DataTemplate x:Key="Limits.Action">
+    <Button Style="{DynamicResource Ui.Button.Small}" Content="{Binding Text}" Margin="8,0,0,0"
+            Command="{Binding DataContext.Warnings.RunCommand, RelativeSource={RelativeSource AncestorType=ItemsControl, AncestorLevel=2}}" CommandParameter="{Binding}"
+            AutomationProperties.HelpText="{Binding DataContext.Text, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+  </DataTemplate>
+
+  <DataTemplate x:Key="Limits.Warning">
+    <DockPanel>
+      <c:StateMark DockPanel.Dock="Left" Size="16" State="{Binding Mark}" VerticalAlignment="Top" Margin="0,2,10,0" />
+      <!-- Little room: one button beside the sentence. The tooltip and the Alerts page have the rest. -->
+      <Button x:Name="One" DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="{Binding MainAction.Text, FallbackValue=''}" Margin="8,0,0,0" Visibility="Collapsed"
+              Command="{Binding DataContext.Warnings.RunCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding MainAction}"
+              AutomationProperties.HelpText="{Binding Text}" />
+      <StackPanel VerticalAlignment="Center">
+        <TextBlock x:Name="Sentence" Text="{Binding Text}" Style="{StaticResource Limits.Text}">
+          <TextBlock.ToolTip>
+            <StackPanel>
+              <TextBlock Text="{Binding Text}" />
+              <TextBlock Text="{Binding Detail}" Visibility="{Binding Detail, Converter={StaticResource Limits.VisibleWhen}}" />
+              <TextBlock Text="{Binding Hardware}" Visibility="{Binding Hardware, Converter={StaticResource Limits.VisibleWhen}}" />
+            </StackPanel>
+          </TextBlock.ToolTip>
+        </TextBlock>
+        <DockPanel x:Name="Below" MinHeight="28">
+          <ItemsControl DockPanel.Dock="Right" ItemsSource="{Binding Actions}" ItemTemplate="{StaticResource Limits.Action}" Focusable="False">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+          </ItemsControl>
+          <TextBlock DockPanel.Dock="Right" Text="{Binding StateText}" Style="{StaticResource Limits.Small}" VerticalAlignment="Center" Margin="8,0,0,0"
+                     Visibility="{Binding StateText, Converter={StaticResource Limits.VisibleWhen}}" />
+          <TextBlock Text="{Binding Detail}" ToolTip="{Binding Detail}" Style="{StaticResource Limits.Small}" VerticalAlignment="Center" />
+        </DockPanel>
+      </StackPanel>
+    </DockPanel>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding (c:FitPanel.IsTight), RelativeSource={RelativeSource AncestorType=c:FitPanel}}" Value="True">
+        <Setter TargetName="Below" Property="Visibility" Value="Collapsed" />
+        <Setter TargetName="One" Property="Visibility" Value="Visible" />
+      </DataTrigger>
+      <DataTrigger Binding="{Binding MainAction}" Value="{x:Null}">
+        <Setter TargetName="One" Property="Visibility" Value="Collapsed" />
+      </DataTrigger>
+    </DataTemplate.Triggers>
+  </DataTemplate>
+
+  <DataTemplate x:Key="New.Tile.ActiveWarnings">
+    <Border Style="{StaticResource Limits.Frame}">
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top" MinHeight="19" Margin="0,0,0,2">
+          <!-- Taller than the heading's line, but it takes no more of it. -->
+          <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Quiet.Small}" Content="{Binding Warnings.MoreText}" Margin="8,-5,0,-5"
+                  Command="{Binding Warnings.ShowAllCommand}" ToolTip="Show all on the Alerts page"
+                  Visibility="{Binding Warnings.HasMore, Converter={StaticResource Limits.VisibleWhen}}" />
+          <TextBlock Style="{StaticResource Limits.Title}" />
+        </DockPanel>
+        <Grid>
+          <DockPanel VerticalAlignment="Top" Visibility="{Binding Warnings.HasWarnings, Converter={StaticResource Limits.VisibleWhen}, ConverterParameter=invert}">
+            <c:StateMark DockPanel.Dock="Left" Size="16" State="{Binding Warnings.CalmMark}" VerticalAlignment="Top" Margin="0,2,10,0" />
+            <TextBlock Text="{Binding Warnings.CalmText}" ToolTip="{Binding Warnings.CalmText}" Style="{StaticResource Limits.Text}" TextWrapping="Wrap" />
+          </DockPanel>
+          <ItemsControl ItemsSource="{Binding Warnings.Shown}" ItemTemplate="{StaticResource Limits.Warning}" Focusable="False">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <c:FitPanel MaxColumns="1" RowGap="6" RoomyWidth="380" RoomyHeight="47" Fits="{Binding Warnings.Fits, Mode=OneWayToSource}" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+          </ItemsControl>
+        </Grid>
+      </DockPanel>
+    </Border>
+  </DataTemplate>
+</ResourceDictionary>
