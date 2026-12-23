@@ -207,6 +207,25 @@ whatever SpaceDeck does. Never unplug a pump to test an alert.
 - [ ] **Installer:** on Windows 10 older than version 2004 (a virtual machine is fine) the MSI stops with a clear message; on
       a supported Windows it installs, upgrades and uninstalls as before.
 
+## H6. Restart cooler USB (0.3.0)
+With the owner at the PC, idle, FanControl running, the pump audible or the side panel off. In this order; stop at the first
+surprise. If the pump stops at any step, shut the PC down.
+- [ ] **Look only:** with the new collector and a cooler that answers, no button and no message appear. The collector's log says once
+      "Cooler USB devices Windows lists: 1 (USB\VID_0416&PID_7395)." Any other number or product: stop, the button would
+      restart nothing or can't tell.
+- [ ] **Pump and CPU readings:** All sensors shows the motherboard's "Pump Fan" with a steady speed of 1,500 RPM or more, close to
+      what FanControl shows for that header. "Restart sensors" and a minute of waiting: it comes back.
+- [ ] **Windows' part alone, on a healthy cooler:** in an elevated PowerShell,
+      `pnputil /enum-devices /connected | Select-String 'USB\\VID_0416&PID_7395'` gives the cooler's id (the one without `&MI_`). Then, watching the
+      pump header's graph: `pnputil /restart-device "<that id>"`, then `echo $LASTEXITCODE` (0 expected). Note the lowest
+      pump speed, how long coolant and screen were gone, and whether it was refused because FanControl was running.
+- [ ] **Unplugged cooler:** only with the PC shut down first: start once with the cooler's USB cable unplugged. The button is
+      unavailable or absent. Shut down, plug it back in.
+- [ ] **The button** can only be tried when the cooler hangs by itself; don't provoke it and don't loosen the checks. Check the
+      text and pump speed, press, read the question, press Cancel; nothing happens. Then press and confirm. Expected:
+      "Restarting…", then "The cooler is answering again." within about a minute, and the pump's lowest speed in the
+      log. A second press within 10 minutes isn't possible, also after `Restart-Service SpaceDeckCollector`.
+
 ## I. Without admin / without PawnIO (optional, informative)
 - [ ] Run the collector from a normal (non-admin) terminal on another pipe:
       `src\SpaceDeck.Collector\bin\Release\net10.0-windows\SpaceDeck.Collector.exe --pipe SpaceDeck-test` and

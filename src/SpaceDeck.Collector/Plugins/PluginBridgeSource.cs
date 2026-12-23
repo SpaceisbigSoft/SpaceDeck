@@ -6,6 +6,13 @@ using SpaceDeck.Core.PluginPipe;
 
 namespace SpaceDeck.Collector.Plugins;
 
+/// <summary>What the FanControl plugin last said about its cooler (<see cref="PluginBridgeSource.Cooler"/>).</summary>
+/// <param name="Coolers">How many coolers it reports on; 0: none, not connected, or a plugin that doesn't send their state.</param>
+/// <param name="For">How long the cooler has been in this state.</param>
+/// <param name="HasScreen">The plugin lists it with a screen (<c>docs/SCREEN-PIPE.md</c>: products 0x7391 and 0x7395 only).</param>
+/// <param name="CoolantCelsius">Its coolant temperature now; null without a reading.</param>
+public readonly record struct CoolerReport(int Coolers, PluginDeviceState State, TimeSpan For, bool HasScreen, float? CoolantCelsius);
+
 /// <summary>
 /// The sensors SpaceDeck's FanControl plugin (Lian Li) sends over the plugin pipe (<c>docs/PLUGIN-PIPE.md</c>), as a
 /// source the poll loop reads like any other.
@@ -31,6 +38,9 @@ public sealed class PluginBridgeSource : ISensorSource
 
     /// <summary>Values go blank this long after the last <c>values</c> line (the plugin sends one a second).</summary>
     internal static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(3);
+
+    /// <summary>The plugin repeats its <c>health</c> line every 30 s; one older than this says nothing about now.</summary>
+    internal static readonly TimeSpan HealthStaleAfter = TimeSpan.FromSeconds(75);
 
     /// <summary>
     /// Lifetime caps: each catalog is limited by the protocol, but the kept catalog collects every id ever sent, so a
@@ -129,6 +139,36 @@ public sealed class PluginBridgeSource : ISensorSource
         }
 
         return state;
+    }
+
+    /// <summary>What the plugin says about its cooler (any thread). With several, the one in the worst state.</summary>
+    public CoolerReport Cooler()
+    {
+        var snapshot = _snapshot;
+        var coolers = snapshot.Health
+            .Select(d => (Health: d, Hardware: Find(snapshot, d.Id)))
+            .Where(d => d.Hardware is { Kind: HardwareKind.Cooler })
+            .OrderByDescending(d => d.Health.State == PluginDeviceState.NotAnswering)
+            .ThenByDescending(d => d.Health.State)
+            .ToList();
+        var age = _time.GetElapsedTime(snapshot.HealthTimestamp);
+        if (coolers.Count == 0 || age > HealthStaleAfter)
+        {
+            return default;
+        }
+
+        var (health, hardware) = coolers[0];
+        float? coolant = null;
+        if (snapshot.Values.Length > 0 && _time.GetElapsedTime(snapshot.ValuesTimestamp) <= StaleAfter)
+        {
+            for (var i = 0; i < snapshot.Values.Length && coolant is null; i++)
+            {
+                var sensor = snapshot.Catalog.Sensors[i];
+                coolant = sensor.Kind == SensorKind.Temperature && sensor.HardwareId == hardware!.Id ? snapshot.Values[i] : null;
+            }
+        }
+
+        return new CoolerReport(coolers.Count, health.State, TimeSpan.FromSeconds(health.Seconds) + age, hardware!.Screen is not null, coolant);
     }
 
     /// <summary>For the slow-poll log line: how old the last readings are and whether some were blank.</summary>

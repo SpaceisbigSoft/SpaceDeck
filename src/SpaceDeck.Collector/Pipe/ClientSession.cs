@@ -22,7 +22,8 @@ namespace SpaceDeck.Collector.Pipe;
 /// queueing answers in memory forever.</para>
 /// <para>The stability logbook (<see cref="StabilityMessage"/>) goes out on the control lane too: after the catalog when
 /// connecting, then whenever the stability monitor publishes (at most every few seconds).</para>
-/// <para>Changes to machine-wide state (settings, min/max, cooler screen pictures, restarting the sensors) are taken only from a client
+/// <para>Changes to machine-wide state (settings, min/max, cooler screen pictures, restarting the sensors or the cooler's
+/// USB connection) are taken only from a client
 /// <see cref="ClientAccess"/> allows, decided when it connected. Every collector status the client gets says whether it
 /// may (<see cref="CollectorStatusMessage.ChangesRefused"/>), and a refused request is answered with that status, its
 /// <see cref="CollectorStatusMessage.ConfigError"/> set to the reason (at most one such answer waits at a time).</para>
@@ -121,10 +122,17 @@ internal sealed partial class ClientSession
         _hub.StatusChanged += OnStatus;
         _hub.CollectorStatusChanged += OnCollectorStatus;
         _hub.StabilityChanged += OnStability;
+        _hub.CoolerRestartChanged += OnCoolerRestart;
 
         try
         {
             var (catalog, values, statuses) = _hub.Snapshot();
+            if (_hub.CoolerRestart is { } coolerRestart)
+            {
+                // Before the statuses: when the app reads that the cooler is silent, it knows this collector can restart it.
+                EnqueueControl(coolerRestart);
+            }
+
             if (_hub.CollectorStatus is { } collectorStatus)
             {
                 EnqueueControl(ForThisClient(collectorStatus));
@@ -172,6 +180,7 @@ internal sealed partial class ClientSession
             _hub.StatusChanged -= OnStatus;
             _hub.CollectorStatusChanged -= OnCollectorStatus;
             _hub.StabilityChanged -= OnStability;
+            _hub.CoolerRestartChanged -= OnCoolerRestart;
             ReleaseAllGlobalHistorySlots(); // answers that will never be sent
             _screens?.ReleaseSender(_id); // the screens it sent to are free for the next sender
             await _pipe.DisposeAsync().ConfigureAwait(false);
@@ -194,6 +203,8 @@ internal sealed partial class ClientSession
     private void OnCollectorStatus(CollectorStatusMessage status) => EnqueueControl(ForThisClient(status));
 
     private void OnStability(StabilityMessage stability) => EnqueueControl(stability);
+
+    private void OnCoolerRestart(CoolerRestartMessage state) => EnqueueControl(state);
 
     /// <summary>The status as this client gets it: with why it may not change anything, when it may not.</summary>
     private CollectorStatusMessage ForThisClient(CollectorStatusMessage status) =>
@@ -381,6 +392,10 @@ internal sealed partial class ClientSession
                     RefuseChange(nameof(RestartSensorsRequest));
                     break;
 
+                case RestartCoolerUsbRequest when !MayChange():
+                    RefuseChange(nameof(RestartCoolerUsbRequest));
+                    break;
+
                 case ScreenFrameRequest when !MayChange():
                     // The app doesn't send while refused (it shows why instead); counted as dropped, never answered.
                     _screens?.RefuseNotAllowed();
@@ -408,6 +423,11 @@ internal sealed partial class ClientSession
                 case RestartSensorsRequest:
                     LogRestartSensorsRequested(_logger, _id);
                     _hub.RequestRestartSensors();
+                    break;
+
+                case RestartCoolerUsbRequest:
+                    LogRestartCoolerRequested(_logger, _id, _access.Client);
+                    _hub.RequestCoolerUsbRestart();
                     break;
 
                 case SetConfigRequest config:
@@ -508,6 +528,9 @@ internal sealed partial class ClientSession
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Client {Id} asked to restart the sensors.")]
     private static partial void LogRestartSensorsRequested(ILogger logger, int id);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {Id} ({Client}) asked to restart the cooler's USB connection.")]
+    private static partial void LogRestartCoolerRequested(ILogger logger, int id, string client);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Client {Id}: history query failed.")]
     private static partial void LogHistoryFailed(ILogger logger, Exception ex, int id);

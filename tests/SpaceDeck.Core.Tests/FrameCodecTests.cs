@@ -58,6 +58,10 @@ public class FrameCodecTests
             new ScreenFrameRequest("lianli:/LianLi/0", [0xFF, 0xD8, 0xFF, 0xD9]),
             new RestartSensorsRequest(),
             new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", null, CanRestartSensors: true),
+            new RestartCoolerUsbRequest(),
+            new CoolerRestartMessage(CoolerRestartBlock.Answering),
+            new CoolerRestartMessage(CoolerRestartBlock.TooSoon, CoolerRestartStage.StillNoAnswer, 1, 2910, 41, 2, CoolerPumpAlarm.Slow, 28.5f,
+                new CoolerRestartRun(3, 2, 3010, 2900, 940)),
             new CatalogMessage(new SensorCatalog(4, [new HardwareInfo("lianli:/LianLi/0", "Lian Li GA II LCD", HardwareKind.Cooler, null, "lianli", new ScreenInfo(480, 480))], [])),
             SampleStability(),
         ];

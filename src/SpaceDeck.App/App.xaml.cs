@@ -173,6 +173,7 @@ public partial class App : Application
         services.AddSingleton<DashboardViewModel>();
         services.AddSingleton<StatusLineService>();
         services.AddSingleton<CoolerScreenService>();
+        services.AddSingleton<CoolerRestartViewModel>();
         services.AddSingleton<SensorsViewModel>();
         services.AddSingleton<VoltagesViewModel>();
         services.AddSingleton<FansViewModel>();

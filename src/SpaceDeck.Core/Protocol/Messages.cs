@@ -23,6 +23,8 @@ namespace SpaceDeck.Core.Protocol;
 [Union(9, typeof(ScreenFrameRequest))]
 [Union(10, typeof(StabilityMessage))]
 [Union(11, typeof(RestartSensorsRequest))]
+[Union(12, typeof(RestartCoolerUsbRequest))]
+[Union(13, typeof(CoolerRestartMessage))]
 public interface IProtocolMessage;
 
 public static class ProtocolInfo
@@ -124,6 +126,95 @@ public sealed record ScreenFrameRequest(
 /// </summary>
 [MessagePackObject]
 public sealed record RestartSensorsRequest : IProtocolMessage;
+
+/// <summary>
+/// Client → server (appended in 0.3.0 within v4): the user pressed "Restart cooler USB". The collector checks everything
+/// itself (<c>CoolerRestartRules</c>) and finds the device itself: the request names none. Send it only to a collector that
+/// sent a <see cref="CoolerRestartMessage"/>; taken only from a client that may change things (as
+/// <see cref="SetConfigRequest"/>). The answer is a fresh <see cref="CoolerRestartMessage"/>.
+/// </summary>
+[MessagePackObject]
+public sealed record RestartCoolerUsbRequest : IProtocolMessage;
+
+/// <summary>
+/// Server → client (appended in 0.3.0 within v4): whether the cooler's USB connection may be restarted now, and how the last
+/// restart went. Sent after Hello and when it changes; an older collector never sends it.
+/// </summary>
+/// <param name="Block">Why a restart is refused now, or <see cref="CoolerRestartBlock.None"/>. What this one client may do is
+/// <see cref="CollectorStatusMessage.ChangesRefused"/>.</param>
+/// <param name="Stage">The last restart, until the cooler has answered for a while.</param>
+/// <param name="SilentSinceUnixMs">Since when the cooler hasn't answered; null while it does.</param>
+/// <param name="PumpRpm">The motherboard's pump header; null when there is no reading, or nothing to decide.</param>
+/// <param name="CpuCelsius">The hottest CPU reading; null as above.</param>
+/// <param name="AvailableAtUnixMs">When <see cref="CoolerRestartBlock.TooSoon"/> or <see cref="CoolerRestartBlock.TooManyToday"/> ends.</param>
+/// <param name="PumpAlarm">What the pump did since the last restart started.</param>
+/// <param name="CoolantCelsius">The coolant, once the cooler answers again.</param>
+[MessagePackObject]
+public sealed record CoolerRestartMessage(
+    [property: Key(0)] CoolerRestartBlock Block,
+    [property: Key(1)] CoolerRestartStage Stage = CoolerRestartStage.None,
+    [property: Key(2)] long? SilentSinceUnixMs = null,
+    [property: Key(3)] int? PumpRpm = null,
+    [property: Key(4)] int? CpuCelsius = null,
+    [property: Key(5)] long? AvailableAtUnixMs = null,
+    [property: Key(6)] CoolerPumpAlarm PumpAlarm = CoolerPumpAlarm.None,
+    [property: Key(7)] float? CoolantCelsius = null,
+    [property: Key(8)] CoolerRestartRun? LastRun = null) : IProtocolMessage;
+
+/// <param name="Attempts">How often Windows was asked (again only when it refused).</param>
+/// <param name="ExitCode">Windows' last answer (0 = restarted); null while it hasn't given one.</param>
+[MessagePackObject]
+public sealed record CoolerRestartRun(
+    [property: Key(0)] long StartedUnixMs,
+    [property: Key(1)] int Attempts,
+    [property: Key(2)] int? ExitCode,
+    [property: Key(3)] int? PumpBeforeRpm,
+    [property: Key(4)] int? PumpLowestRpm);
+
+/// <summary>Why the cooler's USB connection may not be restarted. Wire format: append only.</summary>
+public enum CoolerRestartBlock
+{
+    None,
+
+    /// <summary>No plugin is connected that reports on a cooler.</summary>
+    NoCooler,
+
+    /// <summary>The cooler answers, or was only just lost: nothing to restart.</summary>
+    Answering,
+    SilentTooShort,
+    NotSeenByWindows,
+    Unsupported,
+    SeveralCoolers,
+    PumpNoReading,
+    PumpSlow,
+    PumpNotSteady,
+    CpuNoReading,
+    CpuHot,
+    Running,
+    TooSoon,
+    TooManyToday,
+    CannotRecord,
+}
+
+/// <summary>How the last restart of the cooler's USB connection went. Wire format: append only.</summary>
+public enum CoolerRestartStage
+{
+    None,
+    Working,
+    AnsweringAgain,
+    StillNoAnswer,
+
+    /// <summary>Windows didn't restart the device.</summary>
+    WindowsRefused,
+}
+
+/// <summary>What the pump did during and after a restart. Wire format: append only.</summary>
+public enum CoolerPumpAlarm
+{
+    None,
+    Slow,
+    NoReading,
+}
 
 /// <summary>
 /// Client → server: change collector settings. Null fields are left unchanged. With <see cref="Persist"/> the

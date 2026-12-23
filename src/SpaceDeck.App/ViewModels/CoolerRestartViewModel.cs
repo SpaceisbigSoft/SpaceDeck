@@ -1,0 +1,159 @@
+using System.ComponentModel;
+using System.Windows;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using SpaceDeck.App.Services;
+using SpaceDeck.Core.Cooling;
+using SpaceDeck.Core.Model;
+
+namespace SpaceDeck.App.ViewModels;
+
+/// <summary>
+/// "Cooler has stopped answering": the button that restarts the cooler's USB connection, its question, and how it went. All
+/// words come from <see cref="CoolerRestartText"/>; the collector decides whether it may happen and does it.
+/// </summary>
+public sealed partial class CoolerRestartViewModel : ObservableObject
+{
+    private readonly SensorStore _store;
+    private bool _isAsking;
+    private bool _isSending;
+    private string? _sendProblem;
+
+    /// <summary>What to show: texts, buttons and state in one value.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(View))]
+    [NotifyPropertyChangedFor(nameof(IsVisible))]
+    [NotifyCanExecuteChangedFor(nameof(PrimaryCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SecondaryCommand))]
+    private CoolerRestartContent _content = new(CoolerRestartView.Hidden);
+
+    public CoolerRestartViewModel(SensorStore store)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        _store = store;
+        store.PropertyChanged += OnStorePropertyChanged;
+        store.CoolerRestartReceived += () =>
+        {
+            _isSending = false; // the collector's answer, or news that counts more than waiting for it
+            Refresh();
+        };
+        Refresh();
+    }
+
+    public CoolerRestartView View => Content.View;
+
+    public bool IsVisible => Content.View != CoolerRestartView.Hidden;
+
+    /// <summary>"Restart cooler USB…" asks first; "Restart cooler USB" under the question does it.</summary>
+    [RelayCommand(CanExecute = nameof(CanPressPrimary))]
+    private async Task PrimaryAsync()
+    {
+        _sendProblem = null;
+        if (View != CoolerRestartView.Asking)
+        {
+            _isAsking = true;
+            Refresh();
+            return;
+        }
+
+        _isAsking = false;
+        _isSending = true;
+        Refresh();
+        if (await _store.RestartCoolerUsbAsync() is { } problem)
+        {
+            _isSending = false;
+            _sendProblem = problem;
+            Refresh();
+        }
+    }
+
+    private bool CanPressPrimary() => Content.CanPressPrimary;
+
+    /// <summary>"Cancel" or "Copy details", as <see cref="CoolerRestartContent.SecondaryText"/> says.</summary>
+    [RelayCommand(CanExecute = nameof(CanPressSecondary))]
+    private void Secondary()
+    {
+        if (View == CoolerRestartView.Asking)
+        {
+            _isAsking = false;
+            Refresh();
+        }
+        else if (DetailsText() is { } details)
+        {
+            try
+            {
+                Clipboard.SetText(details);
+            }
+            catch (System.Runtime.InteropServices.ExternalException)
+            {
+                // Another program holds the clipboard; pressing again usually works.
+            }
+        }
+    }
+
+    private bool CanPressSecondary() => Content.SecondaryText is not null;
+
+    internal string? DetailsText() => _store.CoolerRestart is { } message
+        ? CoolerRestartText.Details(message, typeof(CoolerRestartViewModel).Assembly.GetName().Version?.ToString(3) ?? "?", _store.ServerVersion)
+        : null;
+
+    private void OnStorePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(SensorStore.CollectorStatus):
+                // Also raised for the answer to a refused request, which then carries the reason.
+                _isSending &= _store.CollectorChangesRefused is null;
+                Refresh();
+                break;
+
+            case nameof(SensorStore.ConnectionState):
+                _isSending = false;
+                _isAsking = false;
+                _sendProblem = null;
+                Refresh();
+                break;
+
+            case nameof(SensorStore.CoolerRestart) or nameof(SensorStore.SourceStatuses) or nameof(SensorStore.TemperatureUnit):
+                Refresh();
+                break;
+        }
+    }
+
+    private void Refresh()
+    {
+        if (AppMode.IsReplay || _store.ConnectionState != ConnectionState.Connected)
+        {
+            Content = new CoolerRestartContent(CoolerRestartView.Hidden);
+            return;
+        }
+
+        var content = CoolerRestartText.Describe(
+            new CoolerRestartInput(_store.CoolerRestart, IsSilentWithOlderCollector(), _store.CollectorChangesRefused, _isAsking, _isSending, _sendProblem),
+            Time, _store.TemperatureUnit);
+        if (content.View is not (CoolerRestartView.Asking or CoolerRestartView.Working))
+        {
+            _isAsking = false; // the question went away by itself (the pump slowed, the cooler answered): ask anew
+        }
+
+        if (content.View is CoolerRestartView.Hidden or CoolerRestartView.Working)
+        {
+            _sendProblem = null;
+        }
+
+        Content = content;
+    }
+
+    /// <summary>
+    /// Collectors before 0.3.0 only say it in their source status (the words of 0.2.2 and 0.2.3, which won't change any more).
+    /// </summary>
+    private bool IsSilentWithOlderCollector() => _store.CoolerRestart is null && _store.CollectorStatus is not null
+        && _store.SourceStatuses.Any(s => s is { Source: "lianli", Status: SourceStatus.Error, Message: { } message }
+            && message.Contains("The cooler stopped answering", StringComparison.Ordinal));
+
+    private static string Time(DateTimeOffset at)
+    {
+        var local = at.LocalDateTime;
+        return local.Date == DateTime.Today ? Appearance.Time(local) : $"{local:d} {Appearance.Time(local)}";
+    }
+}
