@@ -12,6 +12,7 @@ public partial class PromptWindow : Window
         Title = title;
         LabelText.Text = label;
         Input.Text = initial;
+        Ok.Content = SpaceDeck.App.Themes.LookWords.Pick("OK", title.StartsWith("Rename", StringComparison.Ordinal) ? "Rename" : "Add");
         Loaded += (_, _) =>
         {
             Input.Focus();

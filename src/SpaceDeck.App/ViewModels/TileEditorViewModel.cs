@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Services.Media;
+using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
@@ -159,11 +160,13 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
     public bool IsEdit => _existing is not null;
 
-    public string WindowTitle => IsEdit ? "Tile settings" : "Add tile";
+    public string WindowTitle => IsEdit ? LookWords.Pick("Tile settings", "Change tile") : "Add tile";
 
     public string SaveText => IsEdit ? "Save" : "Add tile";
 
-    public IReadOnlyList<WidgetChoice> Widgets { get; } =
+    public IReadOnlyList<WidgetChoice> Widgets { get; } = SkinManager.NewLook ? NewWidgets : ClassicWidgets;
+
+    private static readonly IReadOnlyList<WidgetChoice> ClassicWidgets =
     [
         new(WidgetType.BigNumber, "Big number", "One reading, large, with a scale bar and min/max."),
         new(WidgetType.Gauge, "Gauge", "A ring gauge with the reading in the middle."),
@@ -182,6 +185,28 @@ public sealed partial class TileEditorViewModel : ObservableObject
         new(WidgetType.Uptime, "Uptime", "How long Windows has been running."),
         new(WidgetType.Section, "Hardware section", "CPU, GPU, RAM, drives… as aligned rows of readings, sidebar style (per-core clocks and temperatures)."),
         new(WidgetType.Image, "Picture or GIF", "A picture or an animated GIF, filling the tile or fitted inside it. Animates on a cooler screen too."),
+    ];
+
+    /// <summary>The same kinds in the words the rest of the new look uses.</summary>
+    private static readonly IReadOnlyList<WidgetChoice> NewWidgets =
+    [
+        new(WidgetType.BigNumber, "Big number", "One reading, large, with its scale, peak and low."),
+        new(WidgetType.Gauge, "Gauge", "A ring with the reading in the middle."),
+        new(WidgetType.Bar, "Bar", "One reading with a bar, in a small tile."),
+        new(WidgetType.Sparkline, "Small graph", "One reading and how it went in the last minutes."),
+        new(WidgetType.Chart, "Chart", "One or more sensors over time."),
+        new(WidgetType.List, "Sensor list", "Several sensors as rows, each with a bar."),
+        new(WidgetType.Rails, "Voltages", "How far each voltage is from what it should be."),
+        new(WidgetType.Fans, "Fans and pump", "Speeds, and the duty FanControl applies."),
+        new(WidgetType.Label, "Heading or note", "Text to name a group of tiles."),
+        new(WidgetType.FanProfiles, "Fan profiles", "Buttons that switch the fan profile."),
+        new(WidgetType.CoreMap, "Core map", "Every core as a coloured cell: load, temperature or clock."),
+        new(WidgetType.Text, "Text line", "Several readings in one line, like “CPU 54 °C · GPU 61 °C”."),
+        new(WidgetType.Throughput, "Network and drives", "How fast network adapters and drives transfer."),
+        new(WidgetType.Clock, "Clock", "Time and date."),
+        new(WidgetType.Uptime, "Uptime", "How long Windows has been running."),
+        new(WidgetType.Section, "Hardware section", "CPU, GPU, memory, drives and more as rows of readings, as in the sidebar."),
+        new(WidgetType.Image, "Picture or GIF", "Fills the tile or fits inside it. A GIF also moves on a cooler screen."),
     ];
 
     public bool IsImage => Widget.Type == WidgetType.Image;
@@ -299,10 +324,26 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
     public bool HasNumberSettings => Widget.Type is WidgetType.BigNumber or WidgetType.Gauge or WidgetType.Bar or WidgetType.Sparkline or WidgetType.List;
 
-    public string SensorHint => IsMultiSensor ? "Click sensors to add or remove them." : "Click a sensor to choose it.";
+    public string SensorHint => IsMultiSensor
+        ? LookWords.Pick("Click sensors to add or remove them.", "Tick the ones to show. They appear in the order you tick them.")
+        : LookWords.Pick("Click a sensor to choose it.", "Tick the one to show.");
 
     /// <summary>Thresholds and scale limits are typed in the unit shown (°F when the app shows °F).</summary>
     public string ThresholdUnit => Chosen.FirstOrDefault() is { } s ? UnitOf(s) : "";
+
+    /// <summary>"Warns at (°C)", as the new look names a limit; without a unit while no sensor is chosen.</summary>
+    public string WarnsAtLabel => WithUnit("Warns at");
+
+    public string CriticalFromLabel => WithUnit("Critical from");
+
+    private string WithUnit(string name) => ThresholdUnit is { Length: > 0 } unit ? $"{name} ({unit})" : name;
+
+    private void ThresholdUnitChanged()
+    {
+        OnPropertyChanged(nameof(ThresholdUnit));
+        OnPropertyChanged(nameof(WarnsAtLabel));
+        OnPropertyChanged(nameof(CriticalFromLabel));
+    }
 
     private bool ConvertsToFahrenheit =>
         Chosen.FirstOrDefault()?.Kind == SensorKind.Temperature && _store.Display.TemperatureUnit == TemperatureUnit.Fahrenheit;
@@ -378,10 +419,10 @@ public sealed partial class TileEditorViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanSave))]
     private void Save()
     {
-        if (!TryNumber(ScaleMinText, "Scale minimum", out var scaleMin)
-            || !TryNumber(ScaleMaxText, "Scale maximum", out var scaleMax)
-            || !TryNumber(WarningText, "Warning", out var warning)
-            || !TryNumber(CriticalText, "Critical", out var critical))
+        if (!TryNumber(ScaleMinText, LookWords.Pick("Scale minimum", "“Scale from”"), out var scaleMin)
+            || !TryNumber(ScaleMaxText, LookWords.Pick("Scale maximum", "“Scale to”"), out var scaleMax)
+            || !TryNumber(WarningText, LookWords.Pick("Warning", "“Warns at”"), out var warning)
+            || !TryNumber(CriticalText, LookWords.Pick("Critical", "“Critical from”"), out var critical))
         {
             return;
         }
@@ -394,14 +435,14 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
         if (scaleMin is { } lo && scaleMax is { } hi && hi <= lo)
         {
-            Error = "Scale maximum must be above the minimum.";
+            Error = LookWords.Pick("Scale maximum must be above the minimum.", "“Scale to” must be above “Scale from”.");
             return;
         }
 
         // Both are "at or above" limits; a critical below the warning would skip the warning color entirely.
         if (warning is { } warn && critical is { } crit && crit < warn)
         {
-            Error = "Critical must be at or above the warning value.";
+            Error = LookWords.Pick("Critical must be at or above the warning value.", "“Critical from” can’t be lower than “Warns at”.");
             return;
         }
 
@@ -517,7 +558,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
             }
         }
 
-        OnPropertyChanged(nameof(ThresholdUnit));
+        ThresholdUnitChanged();
     }
 
     private void Unchoose(SensorItem sensor)
@@ -534,7 +575,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
     private void AfterChosenChanged()
     {
         Error = null;
-        OnPropertyChanged(nameof(ThresholdUnit));
+        ThresholdUnitChanged();
         SaveCommand.NotifyCanExecuteChanged();
     }
 
