@@ -33,4 +33,17 @@ public sealed class KeptOrderTests
     [InlineData("AB", "C", "AB", "ABC")]
     public void MergeKeptFirst_RespectsTheUsersFirst(string saved, string chosen, string missing, string expected) =>
         Assert.Equal(expected, Merge(saved, chosen, missing, first: true));
+
+    [Theory]
+    [InlineData("AB", "C", "ABC")]
+    [InlineData("ABC", "D", "ABD")] // full: the last one makes room
+    [InlineData("ABC", "B", "ABC")] // one of them already
+    [InlineData("", "A", "A")]
+    [InlineData("AB", null, "AB")]
+    public void WithGuest_LeavesTheChoiceAsItIs(string own, string? guest, string expected)
+    {
+        List<string> chosen = [.. own.Select(c => c.ToString())];
+        Assert.Equal(expected, string.Concat(KeptOrder.WithGuest(chosen, guest, 3)));
+        Assert.Equal(own, string.Concat(chosen));
+    }
 }

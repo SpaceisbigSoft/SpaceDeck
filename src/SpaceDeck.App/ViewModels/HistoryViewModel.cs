@@ -41,6 +41,12 @@ public sealed partial class HistoryViewModel : ObservableObject
     private int _loadVersion;
     private CancellationTokenSource? _export;
 
+    /// <summary>The user's sensors, in order: what is saved. <see cref="Legend"/> may show another one for a moment (<see cref="_guest"/>).</summary>
+    private readonly List<SensorItem> _own = [];
+
+    /// <summary>The sensor "Show graph" put on the chart: never saved, gone when the user leaves the page.</summary>
+    private SensorItem? _guest;
+
     [ObservableProperty]
     private bool _isLoading;
 
@@ -122,6 +128,12 @@ public sealed partial class HistoryViewModel : ObservableObject
             if (!value)
             {
                 _longRefresh.Stop();
+                if (_guest is not null)
+                {
+                    _guest = null;
+                    Hint = null;
+                    ShowSensors();
+                }
             }
             else if (IsLongWindow && !_longRefresh.IsEnabled)
             {
@@ -309,49 +321,83 @@ public sealed partial class HistoryViewModel : ObservableObject
             return;
         }
 
-        var existing = Legend.FirstOrDefault(e => e.Sensor == sensor);
-        if (existing is not null)
+        var isChange = true;
+        if (sensor == _guest)
         {
-            Legend.Remove(existing);
+            _guest = null; // it was never one of the user's
+            isChange = false;
         }
-        else if (Legend.Count >= MaxSeries)
+        else if (Legend.Any(e => e.Sensor == sensor))
+        {
+            _own.Remove(sensor);
+        }
+        else if (_own.Contains(sensor))
+        {
+            _guest = null; // it only made room for the guest
+            isChange = false;
+        }
+        else if (_own.Count >= MaxSeries)
         {
             Hint = $"Up to {MaxSeries} sensors per chart. Remove one first.";
             return;
         }
         else
         {
-            Legend.Add(new HistoryLegendEntry(sensor, Brushes.Transparent));
+            _own.Add(sensor);
+            if (_own.Count >= MaxSeries)
+            {
+                _guest = null; // the user's own go first
+            }
         }
 
         Hint = null;
-        RebuildSeries();
-        Save();
+        ShowSensors();
+        if (isChange)
+        {
+            Save();
+        }
+
         if (IsLongWindow)
         {
             _ = LoadLongAsync();
         }
     }
 
-    /// <summary>Makes sure the sensor is on the chart ("Show graph"). On a full chart it takes the last one's place.</summary>
+    /// <summary>
+    /// "Show graph": the sensor is on the chart until the user leaves the page. The chosen sensors stay chosen and saved, also
+    /// the one that makes room for it on a full chart.
+    /// </summary>
     public void Show(SensorItem sensor)
     {
-        if (Legend.Any(e => e.Sensor == sensor))
+        ArgumentNullException.ThrowIfNull(sensor);
+        _guest = _own.Contains(sensor) ? null : sensor;
+        ShowSensors();
+        Hint = _guest is null ? null
+            : _own.Count >= MaxSeries ? $"{sensor.Name} is shown in place of {_own[^1].Name} until you leave this page."
+            : $"{sensor.Name} is shown until you leave this page.";
+        if (IsLongWindow)
         {
-            return;
+            _ = LoadLongAsync();
+        }
+    }
+
+    /// <summary>Fills the legend from the user's sensors and the guest.</summary>
+    private void ShowSensors()
+    {
+        Legend.Clear();
+        foreach (var sensor in KeptOrder.WithGuest(_own, _guest, MaxSeries))
+        {
+            Legend.Add(new HistoryLegendEntry(sensor, Brushes.Transparent));
         }
 
-        if (Legend.Count >= MaxSeries)
-        {
-            Legend.RemoveAt(Legend.Count - 1);
-        }
-
-        Toggle(sensor);
+        RebuildSeries();
     }
 
     [RelayCommand]
     private void Clear()
     {
+        _own.Clear();
+        _guest = null;
         Legend.Clear();
         CancelLoad();
         RebuildSeries();
@@ -405,13 +451,11 @@ public sealed partial class HistoryViewModel : ObservableObject
             ? _settings.HistorySensors
             : DefaultIds();
 
-        Legend.Clear();
-        foreach (var sensor in ids.Select(id => _store.SensorsById.GetValueOrDefault(id)).OfType<SensorItem>().Distinct().Take(MaxSeries))
-        {
-            Legend.Add(new HistoryLegendEntry(sensor, Brushes.Transparent));
-        }
-
-        RebuildSeries();
+        // A new sensor list has new items.
+        _own.Clear();
+        _own.AddRange(ids.Select(id => _store.SensorsById.GetValueOrDefault(id)).OfType<SensorItem>().Distinct().Take(MaxSeries));
+        _guest = _guest is not null && _store.SensorsById.GetValueOrDefault(_guest.Id) is { } guest && !_own.Contains(guest) ? guest : null;
+        ShowSensors();
         Picker.Refresh();
         if (IsLongWindow)
         {
@@ -433,7 +477,7 @@ public sealed partial class HistoryViewModel : ObservableObject
     {
         // Charted sensors that are missing right now (a graphics card after a driver crash) stay for when they return.
         _settings.HistorySensors = KeptOrder.MergeKept(
-            _settings.HistorySensors, [.. Legend.Select(e => e.Sensor.Id)], _store.SensorsById.ContainsKey);
+            _settings.HistorySensors, [.. _own.Select(s => s.Id)], _store.SensorsById.ContainsKey);
         _settings.Save();
     }
 
