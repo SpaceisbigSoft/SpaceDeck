@@ -93,6 +93,15 @@ public sealed class CoolerRestartViewModelTests : IDisposable
     }
 
     [Fact]
+    public void NewsWithoutAPress_IsNoFailedStart()
+    {
+        _store.CollectorStatus = Status();
+        _store.CoolerRestart = Silent();
+        _store.CoolerRestart = Silent() with { PumpRpm = 2900 };
+        Assert.DoesNotContain(CoolerRestartText.NotStarted, _model.Content.Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AClientThatMayChangeNothing_ReadsWhy()
     {
         _store.CoolerRestart = Silent();

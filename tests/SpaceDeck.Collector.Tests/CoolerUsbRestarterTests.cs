@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using SpaceDeck.Collector.Plugins;
 using SpaceDeck.Collector.Polling;
 using SpaceDeck.Core.Model;
@@ -15,12 +15,14 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "SpaceDeck.Tests." + Guid.NewGuid().ToString("N"));
     private readonly Clock _clock = new();
     private readonly FakeUsb _usb = new();
+    private readonly ListLogger _logged = new();
     private readonly SensorHub _hub = new(60, 1000);
     private readonly PluginBridgeSource _bridge;
     private CoolerUsbRestarter _restarter;
     private long _sequence;
     private float? _pump = 2910;
     private float? _cpu = 41;
+    private bool _mayChange = true;
 
     public CoolerUsbRestarterTests()
     {
@@ -47,8 +49,20 @@ public sealed class CoolerUsbRestarterTests : IDisposable
 
     private CoolerRestartMessage State => _hub.CoolerRestart!;
 
-    private CoolerUsbRestarter Create() =>
-        new(_hub, _bridge, _usb, new CoolerRestartLog(_folder), NullLogger<CoolerUsbRestarter>.Instance, _clock);
+    private CoolerUsbRestarter Create() => new(_hub, _bridge, _usb, new CoolerRestartLog(_folder), _logged, _clock);
+
+    private string LogFile => Path.Combine(_folder, CoolerRestartLog.FileName);
+
+    private void Press(long secondsAgo = 0) =>
+        _hub.RequestCoolerUsbRestart(new CoolerRestartPress(_clock.GetUtcNow().ToUnixTimeMilliseconds() - (secondsAgo * 1000), "test", () => _mayChange));
+
+    /// <summary>The service ends and starts again; its hardware is there at once.</summary>
+    private void RestartService()
+    {
+        _restarter.Dispose();
+        _restarter = Create();
+        _hub.PublishCatalog(_hub.Snapshot().Catalog with { });
+    }
 
     private void Cooler(PluginDeviceState state, long seconds, double? coolant = null)
     {
@@ -116,7 +130,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
         Assert.Equal((CoolerRestartBlock.None, 2910, 41), (State.Block, State.PumpRpm, State.CpuCelsius));
         Assert.InRange(_clock.GetUtcNow().ToUnixTimeMilliseconds() - State.SilentSinceUnixMs!.Value, 295_000, 320_000);
 
-        _hub.RequestCoolerUsbRestart();
+        Press();
         WaitUntilAsked(1);
         Assert.Equal([Device], _usb.Asked);
         Assert.Equal((CoolerRestartStage.Working, CoolerRestartBlock.Running), (State.Stage, State.Block));
@@ -135,7 +149,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     public void NoAnswerWithinAMinute_SaysSo_AndALateAnswerStillCounts()
     {
         Hang();
-        _hub.RequestCoolerUsbRestart();
+        Press();
         WaitUntilAsked(1);
         WindowsAnswers(0);
         Run(61);
@@ -163,7 +177,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
         {
             breaks();
             Run(1);
-            _hub.RequestCoolerUsbRestart();
+            Press();
             Assert.Equal(block, State.Block);
             Assert.Empty(_usb.Asked);
             repairs();
@@ -178,7 +192,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     {
         Hang();
         _clock.Advance(TimeSpan.FromSeconds(4)); // the poll thread hangs: the last speed isn't "now"
-        _hub.RequestCoolerUsbRestart();
+        Press();
         Assert.Equal(CoolerRestartBlock.PumpNoReading, State.Block);
         Assert.Empty(_usb.Asked);
     }
@@ -188,7 +202,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     {
         Hang();
         _usb.Present = []; // the list was read a moment ago
-        _hub.RequestCoolerUsbRestart();
+        Press();
         Assert.Equal(CoolerRestartBlock.NotSeenByWindows, State.Block);
         Assert.Empty(_usb.Asked);
     }
@@ -197,8 +211,8 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     public void ASecondPress_WhileOneRuns_DoesNothing_AlsoWhenWindowsHangs()
     {
         Hang();
-        _hub.RequestCoolerUsbRestart();
-        _hub.RequestCoolerUsbRestart();
+        Press();
+        Press();
         WaitUntilAsked(1);
         Run(95);
         Assert.Equal(CoolerRestartStage.StillNoAnswer, State.Stage); // no longer waited for, and never stopped half-way
@@ -207,7 +221,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
         Run(660);
         Cooler(PluginDeviceState.NotAnswering, 2000);
         Run(1);
-        _hub.RequestCoolerUsbRestart();
+        Press();
         Assert.Equal(CoolerRestartBlock.Running, State.Block);
         Assert.Single(_usb.Asked);
     }
@@ -216,7 +230,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     public void WhenWindowsRefuses_TwoMoreTries_ThenItSaysSo()
     {
         Hang();
-        _hub.RequestCoolerUsbRestart();
+        Press();
         for (var attempt = 1; attempt <= 3; attempt++)
         {
             WaitUntilAsked(attempt);
@@ -234,7 +248,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     public void WhenWindowsRefuses_AndThePumpSlows_NoMoreTries()
     {
         Hang();
-        _hub.RequestCoolerUsbRestart();
+        Press();
         WaitUntilAsked(1);
         WindowsAnswers(3010);
         _pump = 1400;
@@ -243,11 +257,205 @@ public sealed class CoolerUsbRestarterTests : IDisposable
         Assert.Equal(CoolerRestartStage.WindowsRefused, State.Stage);
     }
 
+    /// <summary>Everything a press is refused for also stops the tries after it.</summary>
+    [Theory]
+    [InlineData(CoolerRestartBlock.PumpSlow)]
+    [InlineData(CoolerRestartBlock.PumpNoReading)]
+    [InlineData(CoolerRestartBlock.PumpNotSteady)]
+    [InlineData(CoolerRestartBlock.CpuHot)]
+    [InlineData(CoolerRestartBlock.CpuNoReading)]
+    [InlineData(CoolerRestartBlock.NoCooler)]
+    [InlineData(CoolerRestartBlock.SilentTooShort)]
+    [InlineData(CoolerRestartBlock.SeveralCoolers)]
+    [InlineData(CoolerRestartBlock.NotSeenByWindows)]
+    [InlineData(CoolerRestartBlock.NotAllowed)]
+    public void WhenWindowsRefuses_AndACheckFails_NoMoreTries(CoolerRestartBlock block)
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        WindowsAnswers(3010);
+        switch (block)
+        {
+            case CoolerRestartBlock.PumpSlow: _pump = 1400; break;
+            case CoolerRestartBlock.PumpNoReading: _pump = null; break;
+            case CoolerRestartBlock.PumpNotSteady: _pump = 1499; Run(1); _pump = 2910; break;
+            case CoolerRestartBlock.CpuHot: _cpu = 70; break;
+            case CoolerRestartBlock.CpuNoReading: _cpu = null; break;
+            case CoolerRestartBlock.NoCooler: _bridge.Disconnect(1); break;
+            case CoolerRestartBlock.SilentTooShort: Cooler(PluginDeviceState.NotAnswering, 5); break;
+            case CoolerRestartBlock.SeveralCoolers: _usb.Present = [Device, Device + "1"]; break;
+            case CoolerRestartBlock.NotSeenByWindows: _usb.Fails = true; break;
+            case CoolerRestartBlock.NotAllowed: _mayChange = false; break;
+        }
+
+        Run(6);
+        Assert.Equal((CoolerRestartStage.WindowsRefused, block), (State.Stage, State.LastRun!.StoppedBy));
+        (_pump, _cpu, _mayChange, _usb.Fails, _usb.Present) = (2910, 41, true, false, [Device]);
+        Run(60);
+        Assert.Single(_usb.Asked); // ended, not put off
+    }
+
+    [Fact]
+    public void WhenWindowsRefuses_AndAnotherCoolerIsThere_NoMoreTries()
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        WindowsAnswers(3010);
+        _usb.Present = [Device + "1"];
+        Run(60);
+        Assert.Single(_usb.Asked);
+        Assert.Equal((CoolerRestartStage.WindowsRefused, CoolerRestartBlock.NotSeenByWindows), (State.Stage, State.LastRun!.StoppedBy));
+    }
+
+    [Theory]
+    [InlineData(PluginDeviceState.Ok)]
+    [InlineData(PluginDeviceState.Recovering)]
+    public void WhenWindowsRefuses_AndTheCoolerAnswersByItself_ItIsLeftAlone(PluginDeviceState state)
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        WindowsAnswers(3010);
+        Cooler(state, 1, state == PluginDeviceState.Ok ? 28 : null);
+        Run(10);
+        Cooler(PluginDeviceState.Ok, 0, coolant: 28);
+        Run(1);
+        Assert.Equal((CoolerRestartStage.AnsweringAgain, CoolerRestartBlock.None), (State.Stage, State.LastRun!.StoppedBy));
+        Run(60);
+        Assert.Single(_usb.Asked);
+    }
+
+    [Fact]
+    public void WhenTheServiceEndsHalfWay_ThePumpIsWatchedAgain_AndNothingIsAsked()
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        _clock.Advance(TimeSpan.FromSeconds(5));
+        RestartService();
+        Assert.Equal(CoolerRestartBlock.NoCooler, State.Block);
+        for (var i = 0; i < 25; i++)
+        {
+            _clock.Advance(TimeSpan.FromSeconds(1)); // opening the hardware: no readings yet, and no alarm for that
+            _restarter.Tick();
+        }
+
+        Assert.Equal((CoolerRestartStage.Working, CoolerPumpAlarm.None), (State.Stage, State.PumpAlarm));
+        _pump = 900;
+        Run(2);
+        Assert.Equal(CoolerPumpAlarm.Slow, State.PumpAlarm);
+        Cooler(PluginDeviceState.Ok, 0, coolant: 28);
+        Run(1);
+        Assert.Equal((CoolerRestartStage.AnsweringAgain, CoolerPumpAlarm.Slow), (State.Stage, State.PumpAlarm));
+        Run(120);
+        Assert.Single(_usb.Asked);
+    }
+
+    [Fact]
+    public void WhenTheServiceEndsHalfWay_AndThePumpNeverShows_ThatIsAnAlarm()
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        RestartService();
+        _pump = null;
+        Run(45);
+        Assert.Equal(CoolerPumpAlarm.NoReading, State.PumpAlarm);
+    }
+
+    [Fact]
+    public void AnOlderRestart_IsNotWatchedAgain()
+    {
+        File.WriteAllLines(LogFile, [_clock.GetUtcNow().AddMinutes(-2).ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+        RestartService();
+        Hang();
+        Assert.Equal((CoolerRestartStage.None, CoolerRestartBlock.TooSoon), (State.Stage, State.Block));
+    }
+
+    [Fact]
+    public void APressThatWaitedTooLong_IsRefused()
+    {
+        Hang();
+        Press(secondsAgo: 4);
+        Run(2);
+        Press(secondsAgo: -60); // the clock was set meanwhile: can't tell
+        Run(2);
+        _hub.RequestCoolerUsbRestart(new CoolerRestartPress(null, "test", () => true)); // doesn't say
+        Run(2);
+        Assert.Empty(_usb.Asked);
+        Assert.Equal((CoolerRestartStage.None, CoolerRestartBlock.None), (State.Stage, State.Block));
+        Assert.False(File.Exists(LogFile));
+
+        Press(secondsAgo: 2);
+        WaitUntilAsked(1);
+    }
+
+    [Fact]
+    public void AFloodOfPresses_FillsNeitherTheLogNorThePipe()
+    {
+        Hang();
+        _cpu = 82;
+        Run(1);
+        var (sent, lines, lookups) = (0, _logged.Lines.Count, _usb.Lookups);
+        _hub.CoolerRestartChanged += _ => sent++;
+        for (var i = 0; i < 1000; i++)
+        {
+            Press();
+        }
+
+        Assert.Equal((1, lines + 1, lookups + 1), (sent, _logged.Lines.Count, _usb.Lookups));
+        Run(1);
+        Assert.Equal(2, sent); // the others get one answer together
+        for (var i = 0; i < 60; i++)
+        {
+            Press();
+            Run(1);
+        }
+
+        Assert.Equal(lines + 1, _logged.Lines.Count);
+        Assert.Empty(_usb.Asked);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("\0\0\0\0\0\0")]
+    [InlineData("1766")] // cut off
+    [InlineData("1766000000000\n17660")]
+    [InlineData("1766000000000\nx\n")]
+    public void ADamagedFile_LiftsNoLimit(string content)
+    {
+        File.WriteAllText(LogFile, content);
+        RestartService();
+        Assert.Contains(_logged.Lines, l => l.Contains(CoolerRestartLog.FileName, StringComparison.Ordinal));
+        Hang();
+        Press();
+        Assert.Equal(CoolerRestartBlock.CannotRecord, State.Block);
+        Assert.Empty(_usb.Asked);
+        Assert.Equal(content, File.ReadAllText(LogFile));
+    }
+
+    [Fact]
+    public void AFailedWrite_KeepsTheTimesThatWereThere()
+    {
+        const long Earlier = 1_766_000_000_000;
+        Assert.True(new CoolerRestartLog(_folder).TryAdd(Earlier));
+        var log = new CoolerRestartLog(_folder);
+        Directory.CreateDirectory(LogFile + ".tmp"); // the new file can't be written, as on a full disk
+        Assert.False(log.TryAdd(Earlier + 1));
+        Assert.False(log.CanRecord);
+
+        var next = new CoolerRestartLog(_folder);
+        Assert.Equal([Earlier], next.Times);
+        Assert.True(next.CanRecord);
+    }
+
     [Fact]
     public void APumpThatDrops_IsAnAlarm_ThatStays()
     {
         Hang();
-        _hub.RequestCoolerUsbRestart();
+        Press();
         WaitUntilAsked(1);
         WindowsAnswers(0);
         _pump = 900;
@@ -263,15 +471,17 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     public void TheLimits_AlsoHoldAfterTheServiceRestarts()
     {
         Hang();
-        _hub.RequestCoolerUsbRestart();
+        Press();
         WaitUntilAsked(1);
         WindowsAnswers(0);
 
-        _restarter.Dispose();
-        _restarter = Create();
-        _hub.PublishCatalog(_hub.Snapshot().Catalog with { });
+        RestartService();
         Hang();
-        _hub.RequestCoolerUsbRestart();
+        Press();
+        Assert.Equal(CoolerRestartBlock.Running, State.Block); // watched again
+        Run(90);
+        Hang();
+        Press();
         Assert.Equal(CoolerRestartBlock.TooSoon, State.Block);
         Assert.Single(_usb.Asked);
     }
@@ -282,7 +492,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
         Assert.False(new CoolerRestartLog(null).TryAdd(1));
         Hang();
         Directory.CreateDirectory(Path.Combine(_folder, CoolerRestartLog.FileName)); // a folder where the file should go
-        _hub.RequestCoolerUsbRestart();
+        Press();
         Assert.Equal(CoolerRestartBlock.CannotRecord, State.Block);
         Assert.Empty(_usb.Asked);
     }
@@ -292,7 +502,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     {
         Hang();
         _usb.Fails = true;
-        _hub.RequestCoolerUsbRestart();
+        Press();
         Run(1);
         Assert.Equal(CoolerRestartBlock.NotSeenByWindows, State.Block);
         Assert.Empty(_usb.Asked);
@@ -340,6 +550,24 @@ public sealed class CoolerUsbRestarterTests : IDisposable
             Pending = pending;
             Asked.Add(instanceId); // last: tests wait for it
             return pending.Task;
+        }
+    }
+
+    private sealed class ListLogger : ILogger<CoolerUsbRestarter>
+    {
+        public List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            lock (Lines)
+            {
+                Lines.Add(formatter(state, exception));
+            }
         }
     }
 

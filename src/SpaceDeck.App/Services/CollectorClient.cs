@@ -127,7 +127,7 @@ public sealed class CollectorClient : IDisposable
     /// <summary>The user pressed "Restart cooler USB". Only for a collector that sent a <see cref="CoolerRestartMessage"/>, which
     /// is also its answer.</summary>
     public Task RestartCoolerUsbAsync(CancellationToken cancellationToken = default) =>
-        SendAsync(new RestartCoolerUsbRequest(), cancellationToken);
+        SendAsync(new RestartCoolerUsbRequest(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), cancellationToken);
 
     /// <summary>Sends one cooler screen frame (protocol 4). Throws if not connected; the collector never answers it.</summary>
     public Task SendScreenFrameAsync(string hardwareId, byte[] jpeg, CancellationToken cancellationToken = default) =>
