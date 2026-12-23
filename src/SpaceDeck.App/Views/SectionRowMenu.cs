@@ -23,7 +23,7 @@ public static class SectionRowMenu
             if (element is FrameworkElement fe)
             {
                 row ??= fe.DataContext as SectionRow ?? (fe.DataContext as SectionLookRow)?.Row ?? (fe.DataContext as HeadroomRow)?.Row;
-                partRow ??= (fe.DataContext as PartRow)?.Key;
+                partRow ??= (fe.DataContext as PartRow)?.Key ?? (fe.DataContext as QuietReading)?.Key;
                 if (fe.DataContext is TileViewModel t)
                 {
                     tile = t;

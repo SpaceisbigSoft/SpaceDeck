@@ -159,6 +159,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         Refresh();
     }
 
+    /// <summary>The sensor it follows.</summary>
     internal SensorItem Sensor => _sensor;
 
     /// <summary>The bar's normal colour: the tile's own, or the skin's ink.</summary>
