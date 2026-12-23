@@ -66,8 +66,89 @@ public class PagesTests
         WpfApp.Settle();
         Assert.Empty(app.Status.Alerts);
         SkinManager.Apply("MonochromeDark", newLook: true);
-        Assert.Single(app.Status.Alerts);
-        Assert.NotNull(app.Status.Badge);
+        // The rail has a mark but no alert yet; the processor's alert is still on, but its 70 °C has no mark.
+        Assert.Equal(["lhm:/lpc/voltage/0", "lhm:/cpu/0"], app.Status.Alerts.Select(a => a.SensorId));
+        Assert.Equal(new StatusBadge(AlertLevel.Critical, "1 critical"), app.Status.Badge);
+    });
+
+    /// <summary>Whatever has a mark in a list or on a tile is counted at the top, and nothing of it reaches the alerts.</summary>
+    [Fact]
+    public void AHotCoreAndFullMemory_AreCountedWithoutAnAlert() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        ReadingStates.Attach(app.Store); // the cores' limits and the memory's total
+        app.Store.ApplyCatalog(new SensorCatalog(1,
+            [
+                new HardwareInfo("lhm:/cpu", "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm"),
+                new HardwareInfo("lhm:/gpu-nvidia/0", "NVIDIA GeForce RTX 3060 Ti", HardwareKind.Gpu, null, "lhm"),
+            ],
+            [
+                new SensorInfo("t0", "lhm:/cpu", "CPU Package", SensorKind.Temperature, "°C", "lhm", null),
+                new SensorInfo("t5", "lhm:/cpu", "P-Core #5", SensorKind.Temperature, "°C", "lhm", null),
+                new SensorInfo("used", "lhm:/gpu-nvidia/0", "GPU Memory Used", SensorKind.SmallData, "MB", "lhm", null),
+                new SensorInfo("total", "lhm:/gpu-nvidia/0", "GPU Memory Total", SensorKind.SmallData, "MB", "lhm", null),
+            ]));
+        foreach (var (id, value) in new[] { ("t0", 80f), ("t5", 97f), ("used", 6963f), ("total", 8192f) })
+        {
+            app.Store.SensorsById[id].Update(value, value, value, 1000);
+        }
+
+        SkinManager.Apply("MonochromeDark", newLook: false);
+        SkinManager.Apply("MonochromeDark", newLook: true); // asks again
+        Assert.Equal(["P-Core 5 is 97 °C, critical from 95.", "VRAM used is 6.8 of 8 GB, warns at 80 %."], app.Status.Alerts.Select(a => a.Row.Text));
+        Assert.All(app.Status.Alerts, a => Assert.EndsWith("Sends no notifications.", a.Row.Detail, StringComparison.Ordinal));
+        Assert.Equal(["t5", "used"], app.Store.Sensors.Where(s => SensorCell.Describe(s, SensorPart.Name, MissingColumns.None).Level != AlertLevel.Normal).Select(s => s.Id));
+        Assert.Empty(app.Alerts.Alerts.Active);
+        Assert.Empty(app.Alerts.Alerts.Log);
+    });
+
+    [Fact]
+    public void ASortOfTheNewTables_EndsWithTheNewLook() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        var views = new[] { app.Sensors.View, app.Voltages.View };
+        Assert.All(views, v => v.SortDescriptions.Add(new System.ComponentModel.SortDescription("Name", System.ComponentModel.ListSortDirection.Descending)));
+        SkinManager.Apply("MonochromeDark", newLook: false);
+        Assert.All(views, v => Assert.Empty(v.SortDescriptions));
+    });
+
+    [Fact]
+    public void AHeldArrowKey_SavesOnce_AndNothingIsLost() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        var tile = new TileSpec { Type = WidgetType.BigNumber, ColSpan = 3, RowSpan = 4, Sensors = ["lhm:/cpu/0"] };
+        var dashboard = app.Dashboards.AddDashboard(new DashboardDocument { Name = "Keys", Tiles = [tile] });
+        var saves = new List<string?>();
+        dashboard.Saved += (step, _) => saves.Add(step);
+        app.Dashboards.Selected = dashboard;
+        app.Dashboards.IsEditing = true;
+        void Press(int times)
+        {
+            for (var i = 0; i < times; i++)
+            {
+                dashboard.Nudge(dashboard.Tiles[0], dashboard.Tiles[0].Cells with { Row = dashboard.Tiles[0].Row + 1 });
+            }
+        }
+
+        Press(20);
+        Assert.Equal(20, dashboard.Tiles[0].Row);
+        Assert.Empty(saves);
+        app.Dashboards.IsEditing = false; // Done
+        Assert.Single(saves);
+        Assert.True(app.Dashboards.ShowLayoutSaved);
+
+        app.Dashboards.IsEditing = true;
+        Press(3);
+        app.Dashboards.UndoCommand.Execute(null);
+        Assert.Equal(20, dashboard.Tiles[0].Row);
+
+        saves.Clear();
+        Press(2);
+        app.Dashboards.SaveNudges(); // as the app does when it closes
+        Assert.Single(saves);
+        Assert.Contains(app.Repository.LoadAll(), d => d.Tiles.Any(t => t.Row == 22));
     });
 
     [Fact]
@@ -229,7 +310,8 @@ public class PagesTests
             _alertService = new AlertService(Store, Settings, tray, linker, phone);
             var recorder = new RecordingService(Store);
             var automation = new AutomationService(Settings, fans, Store, _alertService, recorder);
-            var dashboards = new DashboardViewModel(Store, fans, new DashboardRepository(Path.Combine(_folder, "dashboards")), dialogs, Settings, linker);
+            Repository = new DashboardRepository(Path.Combine(_folder, "dashboards"));
+            var dashboards = Dashboards = new DashboardViewModel(Store, fans, Repository, dialogs, Settings, linker);
             Status = new StatusLineService(Store, _alertService, automation, recorder, dashboards);
             Alerts = new AlertsViewModel(_alertService, Store, Settings, phone, Status);
             Sensors = new SensorsViewModel(Store, dialogs, Alerts);
@@ -240,7 +322,7 @@ public class PagesTests
             {
                 ["sensors"] = Sensors,
                 ["fans"] = Fans,
-                ["voltages"] = new VoltagesViewModel(Store, Sensors),
+                ["voltages"] = Voltages = new VoltagesViewModel(Store, Sensors),
                 ["history"] = new HistoryViewModel(Store, Settings, linker, dialogs, Recordings),
                 ["recordings"] = Recordings,
                 ["alerts"] = Alerts,
@@ -260,6 +342,12 @@ public class PagesTests
         public SensorsViewModel Sensors { get; }
 
         public FansViewModel Fans { get; }
+
+        public VoltagesViewModel Voltages { get; }
+
+        public DashboardViewModel Dashboards { get; }
+
+        public DashboardRepository Repository { get; }
 
         public RecordingsViewModel Recordings { get; }
 

@@ -29,7 +29,8 @@ public sealed partial class StatusAlertItem : ObservableObject
 
 /// <summary>
 /// Feeds <see cref="StatusPicker"/> from the app's live state, for the status line, the sidebar's header, the menu's badge
-/// and the Alerts page. It only shows: it never notifies and never changes an alert. The classic look shows nothing of it, so
+/// and the Alerts page. It counts what has a mark on screen (<see cref="LimitWatch"/>), so also memory, drives and single
+/// cores, which have no alert. It only shows: it never notifies and never changes an alert. The classic look shows nothing of it, so
 /// there it rests.
 /// </summary>
 public sealed partial class StatusLineService : ObservableObject
@@ -42,7 +43,8 @@ public sealed partial class StatusLineService : ObservableObject
     private readonly AutomationService _automation;
     private readonly RecordingService _recorder;
     private readonly DashboardViewModel _dashboards;
-    private AlertSpells _spells = new();
+    private LimitWatch _watch = new();
+    private long _refreshedMs;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly long _startedMs = Environment.TickCount64;
     private long? _serviceAskedMs;
@@ -75,7 +77,13 @@ public sealed partial class StatusLineService : ObservableObject
 
         // With the readings, so the line and the tiles agree; the timer is for what changes without them.
         store.ValuesApplied += _ => Refresh();
-        _timer.Tick += (_, _) => Refresh();
+        _timer.Tick += (_, _) =>
+        {
+            if (Environment.TickCount64 - _refreshedMs >= 900) // not a second time for the same second
+            {
+                Refresh();
+            }
+        };
 
         store.PropertyChanged += (_, e) =>
         {
@@ -128,7 +136,7 @@ public sealed partial class StatusLineService : ObservableObject
     {
         if (Themes.SkinManager.NewLook)
         {
-            _spells = new AlertSpells(); // nothing was followed meanwhile
+            _watch = new LimitWatch(); // nothing was followed meanwhile
             _timer.Start();
             Refresh();
         }
@@ -161,6 +169,7 @@ public sealed partial class StatusLineService : ObservableObject
             return;
         }
 
+        _refreshedMs = Environment.TickCount64;
         var report = StatusPicker.Pick(Input(DateTime.Now));
         Line = report.Line;
         Header = report.Header;
@@ -205,6 +214,7 @@ public sealed partial class StatusLineService : ObservableObject
         }
 
         var automation = _automation.Settings;
+        var alerts = PastLimits(now);
         return new StatusInput
         {
             Now = now,
@@ -222,7 +232,7 @@ public sealed partial class StatusLineService : ObservableObject
             WaitingFor = TimeSpan.FromMilliseconds(Environment.TickCount64 - _startedMs),
             Replay = AppMode.IsReplay ? AppMode.ReplayName : null,
             Sensors = Sensors(),
-            Alerts = ActiveAlerts(now),
+            Alerts = alerts,
             Missing = [.. _dashboards.Dashboards.SelectMany(d => d.Tiles.SelectMany(t => t.MissingNames).Select(name => new StatusMissing(name, d.Id)))],
             IsSettling = _store.IsSettling,
             Sources = AppNotices.SourceProblems(_store.SourceStatuses, _store.Hardware),
@@ -262,30 +272,35 @@ public sealed partial class StatusLineService : ObservableObject
         return [.. _store.Sensors
             .Where(s => s.HasDelivered && s.HardwareId != "calc" && ((!s.IsHidden && !s.IsAdvanced) || onDashboards.Contains(s.Id)))
             .Select(s => new StatusSensor(s.Id, s.HardwareId, s.GroupName, s.HardwareKind, s.Kind, s.OriginalName, NameOf(s), s.Value, s.IsLost,
-                s.IsLost ? s.LastReading : null, s.Rule is { Enabled: true, HasLimits: true }))];
+                s.IsLost ? s.LastReading : null, _watch.Limited.Contains(s.Id)))];
     }
 
-    private List<StatusAlert> ActiveAlerts(DateTime now)
+    /// <summary>
+    /// The alerts and every reading that has a mark: on a dashboard (also the sidebar's and a cooler screen's) by the tile's
+    /// own limits, and in the lists of the other pages. Hidden sensors only count where a tile shows them, or with an alert.
+    /// </summary>
+    private IReadOnlyList<StatusAlert> PastLimits(DateTime now)
     {
-        var active = _alerts.Active.ToDictionary(a => a.Sensor.Id, StringComparer.Ordinal);
-        var result = new List<StatusAlert>();
-        foreach (var spell in _spells.Update([.. active.Values.Select(a => (a.Sensor.Id, a.Level, a.Since))], now))
+        var alerts = _alerts.Active.Select(a => new RaisedAlert(a.Sensor.Id, a.Level, a.Since, a.IsSilenced, a.Sensor.Id == AlertService.MonitoringId)).ToList();
+        var ofAlerts = _alerts.Active.ToDictionary(a => a.Sensor.Id, a => a.Sensor, StringComparer.Ordinal);
+        var readings = new List<ShownReading>();
+        foreach (var (sensor, tile, total) in _dashboards.Dashboards.SelectMany(d => d.Tiles).SelectMany(t => t.ShownReadings()))
         {
-            if (active.TryGetValue(spell.SensorId, out var alert))
+            readings.Add(new(ReadingStates.FactsOf(sensor, tile, total), sensor.HardwareId, sensor.Value));
+        }
+
+        ReadingStates.TakeListColours(readings);
+        foreach (var sensor in _store.Sensors)
+        {
+            if (sensor.HasDelivered && (!sensor.IsHidden || ofAlerts.ContainsKey(sensor.Id)))
             {
-                var sensor = alert.Sensor;
-                var isMonitoring = sensor.Id == AlertService.MonitoringId;
-                result.Add(new(sensor.Id, NameOf(sensor), sensor.Kind, spell.Level, ShownValue(sensor), sensor.Rule, spell.Since, alert.IsSilenced,
-                    IsLost: !isMonitoring && sensor.IsLost, sensor.LastReading, IsMonitoring: isMonitoring));
-            }
-            else if (_store.SensorsById.TryGetValue(spell.SensorId, out var held) && held is { IsLost: false, Rule: { Enabled: true, HasLimits: true } })
-            {
-                // Not one that ended because its rule was turned off or its sensor went.
-                result.Add(new(held.Id, NameOf(held), held.Kind, spell.Level, ShownValue(held), held.Rule, spell.Since, IsHeld: true));
+                readings.Add(new(ReadingStates.FactsOf(sensor), sensor.HardwareId, sensor.Value));
             }
         }
 
-        return result;
+        return _watch.Update(readings, alerts, now, id => (_store.SensorsById.GetValueOrDefault(id) ?? ofAlerts.GetValueOrDefault(id)) is { } sensor
+            ? new(NameOf(sensor), sensor.Kind, ShownValue(sensor), id != AlertService.MonitoringId && sensor.IsLost, sensor.LastReading)
+            : null);
     }
 
     /// <summary>One or two missed readings change nothing on screen: the last one stands in.</summary>

@@ -95,6 +95,48 @@ public sealed class NewTilesTests : IDisposable
         Assert.DoesNotContain("95", bar.ShortLimitText, StringComparison.Ordinal);
     }
 
+    /// <summary>A clock has no fixed top: any tile that shows one makes it learned, and shows it without waiting for another reading.</summary>
+    [Theory]
+    [InlineData(WidgetType.BigNumber)]
+    [InlineData(WidgetType.Bar)]
+    [InlineData(WidgetType.Gauge)]
+    [InlineData(WidgetType.Chart)]
+    public void AClockTile_LearnsItsScale(WidgetType type) => WpfApp.Run(true, () =>
+    {
+        var clock = $"{Cpu}/clock/{type}";
+        _store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm")],
+            [new SensorInfo(clock, Cpu, "P-Core #1", SensorKind.Clock, "MHz", "lhm", null)]));
+        Read(clock, 5400, 61);
+        var settings = new AppSettings();
+        BarPeakScale.Initialize(settings);
+        Assert.False(BarLearning.IsWatched(clock));
+
+        using var tile = Tile(type, 4, 4, clock);
+        var bar = tile.Reading!.Bar;
+        Assert.True(BarLearning.IsWatched(clock));
+        Assert.True(double.IsNaN(bar.Position));
+
+        HighestSeenScale.Store(settings, settings.BarPeaks, clock, 6000);
+        Assert.Equal((0.9, 6000, true), (Math.Round(bar.Position, 4), bar.Maximum, bar.HasRuler));
+    });
+
+    /// <summary>The number on a cooler screen asks for itself.</summary>
+    [Fact]
+    public void AClockOnTheCoolerScreen_LearnsItsScaleToo() => WpfApp.Run(true, () =>
+    {
+        const string clock = Cpu + "/clock/screen";
+        _store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm")],
+            [new SensorInfo(clock, Cpu, "P-Core #1", SensorKind.Clock, "MHz", "lhm", null)]));
+        Read(clock, 5400, 61);
+        var settings = new AppSettings();
+        BarPeakScale.Initialize(settings);
+        using var tile = new TileViewModel(new TileSpec { Type = WidgetType.BigNumber, ColSpan = 3, RowSpan = 4, Sensors = [clock] }, _store, null!, fillNumbers: true);
+        Assert.False(tile.Screen.HasScale);
+        Assert.True(BarLearning.IsWatched(clock));
+        HighestSeenScale.Store(settings, settings.BarPeaks, clock, 6000);
+        Assert.Equal((true, 0.9), (tile.Screen.HasScale, Math.Round(tile.Screen.Position, 4)));
+    });
+
     [Fact]
     public void ACore_TakesItsProcessorsLimits_AlsoWhenTheyChange()
     {

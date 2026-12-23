@@ -59,7 +59,7 @@ public static partial class ReadingRules
 {
     /// <summary>
     /// The temperature of one processor core. It has no alert rule of its own: its mark and line go by the processor's own
-    /// temperature ("CPU Package"), without an alert and without being counted.
+    /// temperature ("CPU Package"). It is counted and listed like any mark, but never notifies.
     /// </summary>
     public static bool IsCpuCore(SensorKind kind, HardwareKind hardware, string name) =>
         kind == SensorKind.Temperature && hardware == HardwareKind.Cpu && CoreName().IsMatch(name);

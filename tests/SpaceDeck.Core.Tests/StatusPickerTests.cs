@@ -333,11 +333,54 @@ public class StatusPickerTests
         Assert.Equal(StatusSeverity.Calm, StatusPicker.Pick(Input() with { Alerts = [stopped] }).Line.Severity);
     }
 
+    /// <summary>"Show all" leads here: what the line counts must be in the list, with its button.</summary>
+    [Fact]
+    public void ShowAll_ListsEveryProblemWithItsButton()
+    {
+        var input = Input() with
+        {
+            Sensors = [.. Many(3), .. LostCooler(At(22, 16)), Pump],
+            Alerts = [HotSpot(), Package()],
+            Missing = [new("RTX 3060 Ti", "main")],
+            Storage = "The settings couldn’t be read.",
+        };
+        var report = StatusPicker.Pick(input);
+
+        Assert.Equal(("CPU package is 97 °C, critical from 95. Since 9:12 PM. 3 more problems.", "Show all"), (report.Line.Text, report.Line.Action?.Text));
+        Assert.Equal(
+            [
+                (StatusSeverity.Critical, "CPU package is 97 °C, critical from 95.", "Silence until it clears"),
+                (StatusSeverity.Warning, "The settings couldn’t be read.", "OK"),
+                (StatusSeverity.Warning, "No coolant reading since 10:16 PM. The pump is running at 2,910 RPM.", "Fix…"),
+                (StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95.", "Show graph"),
+                (StatusSeverity.Info, "Not found: RTX 3060 Ti.", "Show dashboard"),
+            ],
+            report.Alerts.Select(a => (a.Mark, a.Text, a.Action?.Text)));
+        Assert.Equal(report.Alerts.Count, report.Alerts.Select(a => a.SensorId).Distinct().Count());
+
+        Assert.Equal("No coolant reading since 10:16 PM. The pump is running at 2,910 RPM.", Assert.Single(StatusPicker.Pick(input with { Alerts = [], Missing = [], Storage = null }).Alerts).Text);
+        Assert.Empty(StatusPicker.Pick(Input()).Alerts);
+        Assert.Equal("Start service", Assert.Single(StatusPicker.Pick(Input() with { IsStale = true, Service = StatusService.Stopped, IsConnected = false }).Alerts).Action?.Text);
+    }
+
+    [Fact]
+    public void AnAlertOnTheCoolantItself_StillLeadsToTheRepair()
+    {
+        var coolant = Cooler("Coolant", SensorKind.Temperature, At(22, 16));
+        var alert = new StatusAlert(coolant.Id, "Coolant", SensorKind.Temperature, AlertLevel.Critical, 61, new AlertRule { CriticalAbove = 60 }, At(22, 15), IsLost: true, LastReading: At(22, 16));
+        Check(Input() with { Sensors = [.. Many(3), coolant], Alerts = [alert] }, StatusSeverity.Critical,
+            "No Coolant reading since 10:16 PM. It was 61 °C, critical from 60.", "Fix…", "1 critical");
+    }
+
     [Fact]
     public void Names_AsASentenceUsesThem()
     {
         Assert.Equal("CPU package", StatusNames.For("CPU Package", SensorKind.Temperature, HardwareKind.Cpu, "Core i9"));
         Assert.Equal("Samsung 990 PRO temperature", StatusNames.For("Composite Temperature", SensorKind.Temperature, HardwareKind.Storage, "Samsung 990 PRO"));
+        Assert.Equal("P-Core 5", StatusNames.For("P-Core #5", SensorKind.Temperature, HardwareKind.Cpu, "Core i9"));
+        Assert.Equal("RAM used", StatusNames.For("Memory", SensorKind.Load, HardwareKind.Memory, "Generic Memory"));
+        Assert.Equal("Memory", StatusNames.For("Memory", SensorKind.Load, HardwareKind.Memory, "Virtual Memory"));
+        Assert.Equal("Samsung 990 PRO used space", StatusNames.For("Used Space", SensorKind.Load, HardwareKind.Storage, "Samsung 990 PRO"));
         Assert.Equal("System Fan #5", StatusNames.For("System Fan #5", SensorKind.Fan, HardwareKind.SuperIo, "Board"));
     }
 }

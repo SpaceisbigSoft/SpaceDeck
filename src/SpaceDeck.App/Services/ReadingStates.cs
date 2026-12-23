@@ -1,6 +1,7 @@
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Readings;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.Services;
 
@@ -16,9 +17,15 @@ public static class ReadingStates
     /// <summary>Each processor's own temperature by hardware id: every core asks for it with every reading.</summary>
     private static readonly Dictionary<string, SensorItem?> Packages = new(StringComparer.Ordinal);
 
+    /// <summary>Per device, the near-maximum settings the lists go by (<see cref="TakeListColours"/>).</summary>
+    private static Dictionary<string, SectionColours> _listColours = new(StringComparer.Ordinal);
+
     private static SensorStore? _store;
 
-    /// <summary>A sensor's full load began or ended (its id): the reading itself may have stayed the same, so ask again.</summary>
+    /// <summary>
+    /// A sensor's full load began or ended, or its bar's 100 % was learned (its id): the reading itself may have stayed the
+    /// same, so ask again.
+    /// </summary>
     public static event Action<string>? FullLoadChanged;
 
     /// <summary>Call once at startup.</summary>
@@ -33,17 +40,25 @@ public static class ReadingStates
 
         _store = store;
         Packages.Clear();
+        _listColours = new(StringComparer.Ordinal);
+        HighestSeenScale.Learned -= OnLearned;
+        HighestSeenScale.Learned += OnLearned;
         store.ValuesApplied += Observe;
         store.CatalogApplied += Forget;
     }
 
     /// <summary>What the rules need to know about a sensor on a tile.</summary>
-    /// <param name="tile">The tile or section showing it (its limits, scale and near-maximum settings); null = defaults.</param>
+    /// <param name="tile">The tile or section showing it (its limits, scale and near-maximum settings); null = a list or a core map.</param>
     /// <param name="total">A memory reading's total; null = looked up.</param>
     public static ReadingFacts FactsOf(SensorItem sensor, TileSpec? tile = null, double? total = null)
     {
         ArgumentNullException.ThrowIfNull(sensor);
         total ??= TotalOf(sensor);
+        if (tile is { Type: not (WidgetType.Section or WidgetType.CoreMap) } && UsesHighestSeen(sensor, total))
+        {
+            BarLearning.Watch(sensor.Id); // sections watch the rows that have a bar themselves; a core map has no scale
+        }
+
         var limitsFrom = sensor.Rule is null ? LimitsFrom(sensor) ?? sensor : sensor;
         return new ReadingFacts(sensor.Id, sensor.Kind, sensor.HardwareKind, sensor.OriginalName, sensor.GroupName)
         {
@@ -58,14 +73,26 @@ public static class ReadingStates
             TileCritical = tile?.Critical,
             TileMinimum = tile?.ScaleMin,
             TileMaximum = tile?.ScaleMax,
-            Colours = tile is null ? SectionColours.Default : SectionColours.Of(tile),
+            Colours = tile is not null ? SectionColours.Of(tile) : _listColours.GetValueOrDefault(sensor.HardwareId, SectionColours.Default),
         };
     }
 
     /// <summary>
+    /// Memory and drives have their warnings from the section that shows them; in the lists of the other pages they go by the
+    /// same section, or a list would mark what the sidebar doesn't. Several sections: by the one that is worst now.
+    /// </summary>
+    internal static void TakeListColours(IReadOnlyList<ShownReading> onTiles) =>
+        _listColours = onTiles.Where(r => ReadingRules.NearMaximumOf(r.Facts) == NearMaximum.FillingUp)
+            .GroupBy(r => r.HardwareId, StringComparer.Ordinal)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderByDescending(LimitWatch.LevelOf).ThenBy(r => r.Facts.Colours.NearMax == SectionColours.Off).ThenBy(r => r.Facts.Colours.NearMaxWarn)
+                    .First().Facts.Colours,
+                StringComparer.Ordinal);
+
+    /// <summary>
     /// The sensor whose limits this one is drawn with: a processor core has no alert of its own, so its mark and line follow
-    /// the processor's own temperature, unless it was given a rule. Only for drawing: it never notifies and the status line
-    /// doesn't count it. Null = no such sensor; whoever keeps a drawing listens to its <see cref="SensorItem.Rule"/> too.
+    /// the processor's own temperature, unless it was given a rule. It never notifies. Null = no such sensor; whoever keeps a drawing listens to its <see cref="SensorItem.Rule"/> too.
     /// </summary>
     public static SensorItem? LimitsFrom(SensorItem sensor)
     {
@@ -97,6 +124,17 @@ public static class ReadingStates
         ArgumentNullException.ThrowIfNull(display);
         return ReadingScale.Of(facts, display.TemperatureUnit);
     }
+
+    /// <summary>Its 100 % is the highest reading seen: clocks, currents, transfer rates, a Vcore, GB without a known total.</summary>
+    private static bool UsesHighestSeen(SensorItem sensor, double? total) => sensor is { Value: not null, HasNominal: false } && sensor.Kind switch
+    {
+        SensorKind.Fan or SensorKind.Power => false, // scales of their own
+        SensorKind.Temperature or SensorKind.Load or SensorKind.Control or SensorKind.Level or SensorKind.Humidity => false, // always 100
+        SensorKind.Data or SensorKind.SmallData => total is null,
+        _ => true,
+    };
+
+    private static void OnLearned(string id) => FullLoadChanged?.Invoke(id);
 
     private static double? MaximumOf(SensorItem sensor, double? total) => sensor.Kind switch
     {

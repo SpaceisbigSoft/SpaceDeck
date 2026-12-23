@@ -133,6 +133,8 @@ public sealed partial class CoreCell : ObservableObject, IDisposable
 
     public string Label { get; }
 
+    internal SensorItem Sensor => _sensor;
+
     /// <summary>The core as the new look shows it; made when first asked for.</summary>
     public ReadingBar Bar => _bar ??= new ReadingBar(_sensor, null, _display);
 

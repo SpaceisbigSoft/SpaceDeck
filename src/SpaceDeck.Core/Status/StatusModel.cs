@@ -63,14 +63,24 @@ public sealed record StatusLine(StatusSeverity Severity, string Text, StatusActi
 /// <summary>The menu's mark on Alerts: "1 warning", "2 critical".</summary>
 public sealed record StatusBadge(AlertLevel Level, string Text);
 
-/// <summary>One alert on the Alerts page, under "Active now".</summary>
+/// <summary>One alert or other problem on the Alerts page, under "Active now".</summary>
+/// <param name="SensorId">The alert's sensor; for another problem a key of its own.</param>
 /// <param name="Detail">The small line under it: since when, and what a button does or why there is none.</param>
 /// <param name="State">Shown instead of a button ("Silenced until it clears"), or null.</param>
-public sealed record StatusAlertRow(string SensorId, AlertLevel Level, string Text, string Detail, StatusAction? Action, string? State);
+public sealed record StatusAlertRow(string SensorId, AlertLevel Level, string Text, string Detail, StatusAction? Action, string? State)
+{
+    /// <summary>For the symbol: what is neither a warning nor critical has the ring of information.</summary>
+    public StatusSeverity Mark => Level switch
+    {
+        AlertLevel.Critical => StatusSeverity.Critical,
+        AlertLevel.Warning => StatusSeverity.Warning,
+        _ => StatusSeverity.Info,
+    };
+}
 
 /// <summary>Everything the picker says about one moment.</summary>
 /// <param name="Header">The sidebar's first line, in short words.</param>
-/// <param name="Alerts">Worst first, then the oldest.</param>
+/// <param name="Alerts">Everything that is wrong now, worst first, then the oldest: alerts, readings past a limit, and the other problems.</param>
 public sealed record StatusReport(StatusLine Line, StatusLine Header, StatusBadge? Badge, IReadOnlyList<StatusAlertRow> Alerts);
 
 /// <summary>What Windows says about the collector's service.</summary>
@@ -87,7 +97,7 @@ public enum StatusService
 /// <param name="Value">The reading in the base unit; null when there is none right now.</param>
 /// <param name="IsLost">Its readings stopped, judged by the age of the last one.</param>
 /// <param name="LastReading">When the last one came, if known (local time).</param>
-/// <param name="HasLimit">An alert rule with a limit watches it.</param>
+/// <param name="HasLimit">It has a limit: an alert rule, or the one of memory and drives.</param>
 public sealed record StatusSensor(
     string Id,
     string HardwareId,
@@ -101,10 +111,13 @@ public sealed record StatusSensor(
     DateTime? LastReading,
     bool HasLimit);
 
-/// <summary>One alert in warning or critical.</summary>
+/// <summary>One reading past a limit, in warning or critical, with an alert or without (<see cref="LimitWatch"/>).</summary>
 /// <param name="Value">The reading, or the last known one when <paramref name="IsLost"/>.</param>
 /// <param name="Since">Since when it has been at least at this level.</param>
-/// <param name="IsHeld">Over for the moment, but it keeps coming back (<see cref="AlertSpells"/>).</param>
+/// <param name="IsHeld">
+/// Back within its limit for the moment, so nothing on screen is marked: it keeps coming back (<see cref="AlertSpells"/>), or
+/// its alert isn't over yet. Listed, not counted.
+/// </param>
 /// <param name="IsMonitoring">The "Monitoring stopped" alert: about no sensor at all.</param>
 public sealed record StatusAlert(
     string SensorId,
@@ -118,7 +131,19 @@ public sealed record StatusAlert(
     bool IsLost = false,
     DateTime? LastReading = null,
     bool IsHeld = false,
-    bool IsMonitoring = false);
+    bool IsMonitoring = false)
+{
+    /// <summary>The level of its alert (Normal = none now); null = the same as <see cref="Level"/>.</summary>
+    public AlertLevel? Raised { get; init; }
+
+    /// <summary>It has no alert and never notifies: memory, drives, a single core, a tile's own limit.</summary>
+    public bool IsOnlyShown { get; init; }
+
+    /// <summary>Used memory in GB or MB: all there is of it. Its limits are then percentages of this.</summary>
+    public double? Total { get; init; }
+
+    internal bool CanSilence => !IsSilenced && !IsOnlyShown && (Raised ?? Level) == AlertLevel.Critical;
+}
 
 /// <summary>A tile or section whose sensor or device isn't there.</summary>
 /// <param name="Name">What is missing, as a sentence uses it: "RTX 3060 Ti", or the sensor's name.</param>
