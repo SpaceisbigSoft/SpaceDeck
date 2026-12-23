@@ -57,7 +57,7 @@ public class NewLookTests
 
     /// <summary>The Fluent theme aligns every toggle button left and center, also the one inside a drop-down, which then was a dot.</summary>
     [Fact]
-    public void ADropDown_OpensWithAClickAnywhere_WithTheFluentThemesButtonStyle() => WpfApp.Run(() =>
+    public void ADropDown_OpensWithAClickAnywhere_AndATextBoxPadsOnce() => WpfApp.Run(() =>
     {
         var panel = new StackPanel();
         foreach (var file in new[] { "Skins/MonochromeDark", "NewLook/MonochromeDark", "NewLookControls" })
@@ -73,9 +73,15 @@ public class NewLookTests
         var box = new ComboBox { Width = 200 };
         box.SetResourceReference(FrameworkElement.StyleProperty, "Ui.ComboBox");
         panel.Children.Add(box);
+        var text = new TextBox { Text = "3.564", Width = 64, HorizontalAlignment = HorizontalAlignment.Left };
+        text.SetResourceReference(FrameworkElement.StyleProperty, "Ui.TextBox");
+        panel.Children.Add(text);
         panel.Measure(new Size(400, double.PositiveInfinity));
         panel.Arrange(new Rect(panel.DesiredSize));
 
         Assert.All(new[] { 10d, 100, 190 }, x => Assert.NotNull(VisualTreeHelper.HitTest(box, new Point(x, box.ActualHeight / 2))));
+
+        // The padding once, not twice: the text starts where the grey hint stood, and a limit's four digits fit.
+        Assert.InRange(text.GetRectFromCharacterIndex(0).X, 11, 15);
     });
 }

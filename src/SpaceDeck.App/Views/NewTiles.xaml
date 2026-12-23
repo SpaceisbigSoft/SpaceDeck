@@ -24,6 +24,15 @@
     <Setter Property="ClipToBounds" Value="True" />
   </Style>
 
+  <!-- What scrolls inside a tile: the scroll bar lies on the content, so the numbers make room for it. -->
+  <Style x:Key="New.Scrolled" TargetType="FrameworkElement">
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding ComputedVerticalScrollBarVisibility, RelativeSource={RelativeSource AncestorType=ScrollViewer}}" Value="Visible">
+        <Setter Property="Margin" Value="0,0,14,0" />
+      </DataTrigger>
+    </Style.Triggers>
+  </Style>
+
   <Style x:Key="New.Text" TargetType="TextBlock">
     <Setter Property="FontFamily" Value="{DynamicResource Skin.Font.Body}" />
     <Setter Property="FontSize" Value="{DynamicResource Skin.Size.Body}" />
@@ -418,7 +427,7 @@
         <TextBlock DockPanel.Dock="Top" Style="{StaticResource New.ListTitle}" />
         <ContentPresenter DockPanel.Dock="Bottom" Content="{Binding}" ContentTemplate="{StaticResource New.PartlyMissing}" />
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-          <ItemsControl ItemsSource="{Binding ListRows}" Focusable="False" Grid.IsSharedSizeScope="True">
+          <ItemsControl ItemsSource="{Binding ListRows}" Style="{StaticResource New.Scrolled}" Focusable="False" Grid.IsSharedSizeScope="True">
             <ItemsControl.Resources>
               <DataTemplate DataType="{x:Type s:TileReading}">
                 <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource New.Row}" />
@@ -444,7 +453,7 @@
         <TextBlock DockPanel.Dock="Top" Style="{StaticResource New.ListTitle}" />
         <ContentPresenter DockPanel.Dock="Bottom" Content="{Binding}" ContentTemplate="{StaticResource New.PartlyMissing}" />
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-          <StackPanel Grid.IsSharedSizeScope="True">
+          <StackPanel Style="{StaticResource New.Scrolled}" Grid.IsSharedSizeScope="True">
             <ItemsControl ItemsSource="{Binding RailRows}" ItemTemplate="{StaticResource New.Row}" Focusable="False" />
             <!-- The same columns as a row: 6 + 12 + 9 px for the symbol. -->
             <Grid Height="20" Visibility="{Binding HasRailRows, Converter={StaticResource New.VisibleWhen}}">
@@ -527,7 +536,7 @@
         <TextBlock DockPanel.Dock="Top" Text="No per-core sensors found yet." Style="{StaticResource New.SmallStrong}"
                    Visibility="{Binding HasNoCores, Converter={StaticResource New.VisibleWhen}}" />
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-          <ItemsControl ItemsSource="{Binding CoreGroups}" Focusable="False">
+          <ItemsControl ItemsSource="{Binding CoreGroups}" Style="{StaticResource New.Scrolled}" Focusable="False">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <StackPanel Margin="0,0,0,6">
@@ -599,7 +608,7 @@
                    Text="No transfer rates. Turn on drives or network adapters under Settings, Troubleshooting."
                    Visibility="{Binding HasReadings, Converter={StaticResource New.VisibleWhen}, ConverterParameter=invert}" />
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-          <ItemsControl ItemsSource="{Binding Readings}" Focusable="False">
+          <ItemsControl ItemsSource="{Binding Readings}" Style="{StaticResource New.Scrolled}" Focusable="False">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <DockPanel Margin="0,0,0,6" Background="Transparent" ToolTip="{Binding Bar.ToolTip}">

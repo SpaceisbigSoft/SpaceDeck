@@ -235,7 +235,7 @@ public sealed class SensorCell : FrameworkElement
 
         var text = Format();
         text.MaxTextWidth = width;
-        text.MaxLineCount = 1;
+        text.MaxLineCount = Part == SensorPart.Limit ? 2 : 1; // "warns below 11.4 or above 12.6"; a row has room for two lines
         text.Trimming = TextTrimming.CharacterEllipsis;
         drawingContext.DrawText(text, new Point(0, (ActualHeight - text.Height) / 2));
         if (hasSymbol)
