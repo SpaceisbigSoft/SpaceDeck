@@ -252,7 +252,7 @@ public sealed class DiskHistory : IDisposable
         long saved;
         lock (_lock)
         {
-            saved = _rolledUpKnown ? _rolledUpTo : LastRolledUp();
+            saved = _rolledUpKnown ? _rolledUpTo : LastRolledUp(toUnixMs);
         }
 
         var table = saved > fromUnixMs
@@ -352,9 +352,10 @@ public sealed class DiskHistory : IDisposable
     /// </summary>
     private void RollUp(long currentHourStart)
     {
-        if (!_rolledUpKnown)
+        // Also after the clock was set back: from a date far ahead, nothing would be rolled up until that day came again.
+        if (!_rolledUpKnown || _rolledUpTo > currentHourStart + HourRollup.HourMs)
         {
-            _rolledUpTo = LastRolledUp();
+            _rolledUpTo = LastRolledUp(currentHourStart - 1);
             _rolledUpKnown = true;
         }
 
@@ -498,7 +499,8 @@ public sealed class DiskHistory : IDisposable
     }
 
     /// <summary>End of the newest hour row in any hour file (long.MinValue when there is none).</summary>
-    private long LastRolledUp()
+    /// <param name="notAfter">Rows that start later don't count: they come from a clock that was ahead for a while.</param>
+    private long LastRolledUp(long notAfter)
     {
         var latest = long.MinValue;
         foreach (var file in Files(HistoryTier.Hour))
@@ -511,10 +513,14 @@ public sealed class DiskHistory : IDisposable
                 var headerEnd = stream.Position;
                 var recordSize = 8 + (count * 12L);
                 var whole = (stream.Length - headerEnd) / recordSize;
-                if (whole > 0)
+                for (var row = whole - 1; row >= 0; row--)
                 {
-                    stream.Position = headerEnd + ((whole - 1) * recordSize);
-                    latest = Math.Max(latest, reader.ReadInt64() + HourRollup.HourMs);
+                    stream.Position = headerEnd + (row * recordSize);
+                    if (reader.ReadInt64() is var time && time <= notAfter)
+                    {
+                        latest = Math.Max(latest, time + HourRollup.HourMs);
+                        break;
+                    }
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
