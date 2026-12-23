@@ -139,6 +139,7 @@ public sealed class PastAlertsTests : IDisposable
             file.Append(Event(i, AlertLevel.Normal, AlertLevel.Warning));
         }
 
+        Assert.InRange(new FileInfo(path).Length, 1, 8000); // also when nobody opens History
         var kept = file.Read(1000);
         Assert.InRange(kept.Count, 10, 60);
         Assert.Equal(100, kept[^1].AtUnixMs);
