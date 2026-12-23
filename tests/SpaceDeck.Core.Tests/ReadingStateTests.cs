@@ -169,6 +169,70 @@ public class ReadingStateTests
         Assert.Equal("NVIDIA GeForce RTX 3060 Ti", CustomizationStore.Parse(CustomizationStore.Serialize(old))!.FirstHardware[Gpu0]);
     }
 
+    private const string OldCard = "NVIDIA GeForce GTX 1080 Ti";
+    private const string NewCard = "NVIDIA GeForce RTX 3060 Ti";
+    private const string Shared = Gpu0 + "/temperature/0";
+    private const string OnlyOld = Gpu0 + "/temperature/9";
+
+    /// <summary>What 0.2.3 leaves behind after a swap: it renames only the sensors both cards have. The old card's come first.</summary>
+    private static SensorCustomizations AfterASwap() => new()
+    {
+        Known =
+        {
+            [OnlyOld] = new KnownSensor { Name = "GPU Memory Junction", Hardware = OldCard },
+            [Shared] = new KnownSensor { Name = "GPU Core", Hardware = NewCard },
+        },
+    };
+
+    [Fact]
+    public void AnEarlierSwap_LeavesNoNameBehind()
+    {
+        var data = AfterASwap();
+        Assert.Null(TiedHardware.NameFromSensors(data.Known, Gpu0)); // can't tell
+        Assert.True(TiedHardware.Remember(data, Gpu0, NewCard, [Shared]));
+        Assert.Equal(NewCard, data.FirstHardware[Gpu0]);
+        Assert.Equal(Gpu0, TiedHardware.Resolve(Gpu0, data.FirstHardware[Gpu0], [(Gpu0, NewCard)]));
+        Assert.False(TiedHardware.Remember(data, Gpu0, NewCard, [Shared])); // nothing to save again
+
+        // Also when a newer driver brings back a sensor only the old card had.
+        data = AfterASwap();
+        TiedHardware.Remember(data, Gpu0, NewCard, [OnlyOld, Shared]);
+        Assert.Equal(NewCard, data.FirstHardware[Gpu0]);
+    }
+
+    [Fact]
+    public void AWrongName_StoredByAnEarlyBuild_IsHealedOnce()
+    {
+        var data = AfterASwap();
+        data.FirstHardware[Gpu0] = OldCard;
+        data = CustomizationStore.Parse(CustomizationStore.Serialize(data))!;
+        Assert.True(TiedHardware.Remember(data, Gpu0, NewCard, [Shared]));
+        Assert.Equal(NewCard, data.FirstHardware[Gpu0]);
+
+        // From now on a swap is a swap: the tiles stay with the card they were made for.
+        data = CustomizationStore.Parse(CustomizationStore.Serialize(data))!;
+        Assert.False(TiedHardware.Remember(data, Gpu0, "NVIDIA GeForce RTX 4070", [Shared]));
+        Assert.Equal(NewCard, data.FirstHardware[Gpu0]);
+    }
+
+    [Fact]
+    public void ASwapTogetherWithTheUpdate_IsStillNoticed()
+    {
+        var data = new SensorCustomizations { Known = { [Shared] = new KnownSensor { Name = "GPU Core", Hardware = OldCard } } };
+        Assert.True(TiedHardware.Remember(data, Gpu0, NewCard, [Shared, Gpu0 + "/fan/1"]));
+        Assert.Equal(OldCard, data.FirstHardware[Gpu0]);
+    }
+
+    [Fact]
+    public void ADriverThatIsntReady_StoresNoOldName()
+    {
+        var data = new SensorCustomizations { Known = { [OnlyOld] = new KnownSensor { Name = "GPU Memory Junction", Hardware = OldCard } } };
+        Assert.False(TiedHardware.Remember(data, Gpu0, "NVIDIA", [Shared]));
+        Assert.Empty(data.FirstHardware);
+        Assert.True(TiedHardware.Remember(data, Gpu0, NewCard, [Shared]));
+        Assert.Equal(NewCard, data.FirstHardware[Gpu0]);
+    }
+
     [Theory]
     [InlineData(SensorKind.SmallData, 6963.0, 8188.0, "6.8 of 8 GB")]
     [InlineData(SensorKind.SmallData, 7168.0, 8192.0, "7.0 of 8 GB")]

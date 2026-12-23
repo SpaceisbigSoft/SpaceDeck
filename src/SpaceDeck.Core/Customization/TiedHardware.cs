@@ -80,19 +80,68 @@ public static partial class TiedHardware
     [GeneratedRegex(@"(\d)(ti|super|xtx|xt|gre)\b", RegexOptions.CultureInvariant)]
     private static partial Regex GluedVariant();
 
-    /// <summary>A device's name from the sensors seen before (<see cref="SensorCustomizations.Known"/>), or null.</summary>
+    /// <summary>
+    /// Remembers in <see cref="SensorCustomizations.FirstHardware"/> which device this hardware id belongs to. True when that
+    /// changed. Call it before the sensors' own last-seen names are overwritten.
+    /// </summary>
+    /// <remarks>
+    /// Only sensors that are there now say what the device was last seen as: after a swap, the ones only the old card had stay
+    /// remembered with its name for ever. Early builds of 0.3.0 took the name from those too, so a name they stored is checked
+    /// once, and replaced when it is another device's.
+    /// </remarks>
+    /// <param name="nameNow">What the device is called now.</param>
+    /// <param name="sensorIdsNow">Its sensors now.</param>
+    public static bool Remember(SensorCustomizations data, string hardwareId, string? nameNow, IEnumerable<string> sensorIdsNow)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(sensorIdsNow);
+        if (data.CheckedHardware.Contains(hardwareId))
+        {
+            return false;
+        }
+
+        var seen = sensorIdsNow.Select(id => data.Known.GetValueOrDefault(id)?.Hardware).Where(IsRealName).ToList();
+
+        // Seen before as what it is now, by any of its sensors: no swap. Else it was swapped just now, and most of them know the old one.
+        var name = IsRealName(nameNow) && (seen.Count == 0 || seen.Exists(s => IsSame(s, nameNow)))
+            ? nameNow
+            : seen.GroupBy(s => Model(s!)).MaxBy(g => g.Count())?.First();
+        if (name is null)
+        {
+            return false; // the driver isn't ready: next time
+        }
+
+        data.CheckedHardware.Add(hardwareId);
+        if (!data.FirstHardware.TryGetValue(hardwareId, out var stored) || !IsSame(stored, name))
+        {
+            data.FirstHardware[hardwareId] = name;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// A device's name from the sensors seen before (<see cref="SensorCustomizations.Known"/>), or null. Also null when they
+    /// name different devices (a card was swapped): which one was there last can't be told.
+    /// </summary>
     public static string? NameFromSensors(IReadOnlyDictionary<string, KnownSensor> known, string hardwareId)
     {
         ArgumentNullException.ThrowIfNull(known);
         var prefix = hardwareId + "/";
+        string? name = null;
         foreach (var (id, sensor) in known)
         {
             if (id.StartsWith(prefix, StringComparison.Ordinal) && IsRealName(sensor.Hardware))
             {
-                return sensor.Hardware;
+                if (name is not null && !IsSame(name, sensor.Hardware))
+                {
+                    return null;
+                }
+
+                name ??= sensor.Hardware;
             }
         }
 
-        return null;
+        return name;
     }
 }
