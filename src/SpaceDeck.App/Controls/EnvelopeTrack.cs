@@ -46,6 +46,9 @@ public sealed class EnvelopeTrack : EnvelopeElement
     /// <summary>The line of texts, less the empty space above the digits.</summary>
     private double TextHeight => ShowsTexts ? Math.Ceiling(LabelSize * 1.2) : 0;
 
+    /// <summary>A straight bar, as <see cref="RulerBase"/>.</summary>
+    protected override double TravelLength => ActualWidth;
+
     protected override Size MeasureOverride(Size availableSize) =>
         new(double.IsInfinity(availableSize.Width) ? 100 : 0, BarHeight + TextHeight);
 

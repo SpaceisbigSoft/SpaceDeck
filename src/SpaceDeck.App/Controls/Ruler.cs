@@ -65,6 +65,12 @@ public abstract class RulerBase : AnimatedValueElement, IPixelGridElement
 
     private double _drawnUnit;
 
+    /// <summary>
+    /// A straight bar: a processor's cores change by a degree every second, less than a pixel on their short bars, and easing
+    /// that would redraw the whole window 30 times a second all day.
+    /// </summary>
+    protected override double TravelLength => ActualWidth;
+
     protected Brush BrushOf(BarState state) => state switch
     {
         BarState.Critical => CriticalFill,

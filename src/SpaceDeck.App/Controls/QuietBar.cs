@@ -216,6 +216,9 @@ public sealed class QuietDial : QuietDrawing
     private const double Radius = 114;
     private const double Band = 18;
 
+    /// <summary>Along the arc, not across the control.</summary>
+    protected override double TravelLength => 3 * Math.Max(ActualWidth, ActualHeight);
+
     protected override Size MeasureOverride(Size availableSize) =>
         new(double.IsInfinity(availableSize.Width) ? DesignWidth : 0, double.IsInfinity(availableSize.Height) ? DesignHeight : 0);
 
