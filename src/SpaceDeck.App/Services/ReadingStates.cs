@@ -12,6 +12,10 @@ namespace SpaceDeck.App.Services;
 public static class ReadingStates
 {
     private static readonly Dictionary<(string Id, int Percent), FullLoadTracker> Trackers = [];
+
+    /// <summary>Each processor's own temperature by hardware id: every core asks for it with every reading.</summary>
+    private static readonly Dictionary<string, SensorItem?> Packages = new(StringComparer.Ordinal);
+
     private static SensorStore? _store;
 
     /// <summary>A sensor's full load began or ended (its id): the reading itself may have stayed the same, so ask again.</summary>
@@ -21,8 +25,16 @@ public static class ReadingStates
     public static void Attach(SensorStore store)
     {
         ArgumentNullException.ThrowIfNull(store);
+        if (_store is { } earlier)
+        {
+            earlier.ValuesApplied -= Observe;
+            earlier.CatalogApplied -= Forget;
+        }
+
         _store = store;
+        Packages.Clear();
         store.ValuesApplied += Observe;
+        store.CatalogApplied += Forget;
     }
 
     /// <summary>What the rules need to know about a sensor on a tile.</summary>
@@ -32,6 +44,7 @@ public static class ReadingStates
     {
         ArgumentNullException.ThrowIfNull(sensor);
         total ??= TotalOf(sensor);
+        var limitsFrom = sensor.Rule is null ? LimitsFrom(sensor) ?? sensor : sensor;
         return new ReadingFacts(sensor.Id, sensor.Kind, sensor.HardwareKind, sensor.OriginalName, sensor.GroupName)
         {
             Nominal = sensor.Nominal,
@@ -39,8 +52,8 @@ public static class ReadingStates
             MaximumIsReal = sensor.Kind == SensorKind.Fan
                 ? FanScale.MaxFor(sensor).Source is FanMaxSource.Calibration or FanMaxSource.FullDuty
                 : total is not null,
-            Rule = sensor.Rule ?? PackageRule(sensor),
-            IsRuleArmed = sensor.IsRuleArmed,
+            Rule = limitsFrom.Rule,
+            IsRuleArmed = limitsFrom.IsRuleArmed,
             TileWarning = tile?.Warning,
             TileCritical = tile?.Critical,
             TileMinimum = tile?.ScaleMin,
@@ -50,14 +63,24 @@ public static class ReadingStates
     }
 
     /// <summary>
-    /// A processor core has no alert of its own: its mark and line follow the package's limits. Only for drawing: it never
-    /// notifies and the status line doesn't count it.
+    /// The sensor whose limits this one is drawn with: a processor core has no alert of its own, so its mark and line follow
+    /// the processor's own temperature, unless it was given a rule. Only for drawing: it never notifies and the status line
+    /// doesn't count it. Null = no such sensor; whoever keeps a drawing listens to its <see cref="SensorItem.Rule"/> too.
     /// </summary>
-    /// <param name="package">The processor's own temperature (<see cref="DefaultDashboard.CpuPackage"/>); null = no limits.</param>
-    public static ReadingFacts FactsOfCore(SensorItem core, SensorItem? package, TileSpec? tile = null)
+    public static SensorItem? LimitsFrom(SensorItem sensor)
     {
-        var facts = FactsOf(core, tile);
-        return core.Rule is null && package is not null ? facts with { Rule = package.Rule, IsRuleArmed = package.IsRuleArmed } : facts;
+        ArgumentNullException.ThrowIfNull(sensor);
+        if (_store is not { } store || !ReadingRules.IsCpuCore(sensor.Kind, sensor.HardwareKind, sensor.OriginalName))
+        {
+            return null;
+        }
+
+        if (!Packages.TryGetValue(sensor.HardwareId, out var package))
+        {
+            Packages[sensor.HardwareId] = package = DefaultDashboard.CpuPackage(store.Sensors, sensor.HardwareId);
+        }
+
+        return package;
     }
 
     /// <summary>The bar's state now.</summary>
@@ -82,13 +105,6 @@ public static class ReadingStates
         SensorKind.Data or SensorKind.SmallData => total ?? BarPeakScale.MaxFor(sensor),
         _ => BarPeakScale.MaxFor(sensor),
     };
-
-    /// <summary>A core's limits are its processor's (<see cref="ReadingRules.IsCpuCore"/>); null for any other sensor.</summary>
-    private static Core.Alerts.AlertRule? PackageRule(SensorItem sensor) =>
-        _store is { } store && ReadingRules.IsCpuCore(sensor.Kind, sensor.HardwareKind, sensor.OriginalName)
-            ? DefaultDashboard.Pick([.. store.Sensors.Where(s => s.HardwareId == sensor.HardwareId)], HardwareKind.Cpu, SensorKind.Temperature,
-                DefaultDashboard.CpuTemperatureNames, anyFallback: false)?.Rule
-            : null;
 
     /// <summary>All of the memory that a "… Used" or "… Available" reading is a part of; null when it isn't known.</summary>
     private static double? TotalOf(SensorItem sensor)
@@ -121,6 +137,16 @@ public static class ReadingStates
         }
 
         return tracker;
+    }
+
+    /// <summary>A new sensor list: other processors, and no timing for sensors that are gone (one that returns starts from its history).</summary>
+    private static void Forget()
+    {
+        Packages.Clear();
+        foreach (var key in Trackers.Keys.Where(k => _store?.SensorsById.ContainsKey(k.Id) != true).ToList())
+        {
+            Trackers.Remove(key);
+        }
     }
 
     private static void Observe(long timestampUnixMs)

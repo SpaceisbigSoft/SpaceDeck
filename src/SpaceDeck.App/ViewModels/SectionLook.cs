@@ -204,7 +204,7 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
         _colours = SectionColours.Of(spec);
         _store = store;
         _isCore = isCore;
-        _package = isCore && Sensor.Kind == SensorKind.Temperature ? DefaultDashboard.CpuPackage(store.Sensors, Sensor.HardwareId) : null;
+        _package = ReadingStates.LimitsFrom(Sensor);
         Widest = WidestText();
         value.PropertyChanged += OnValueChanged;
         Sensor.PropertyChanged += OnSensorChanged;
@@ -256,7 +256,7 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
 
     internal void Refresh()
     {
-        var facts = _isCore ? ReadingStates.FactsOfCore(Sensor, _package, _spec) : ReadingStates.FactsOf(Sensor, _spec, Total());
+        var facts = ReadingStates.FactsOf(Sensor, _spec, Total());
         State = ReadingStates.StateOf(Sensor, facts);
         var isMarked = State.State is BarState.Warning or BarState.Critical;
         var hasValue = Sensor.Value is { } v && float.IsFinite(v);
