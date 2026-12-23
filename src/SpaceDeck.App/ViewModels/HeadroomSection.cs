@@ -14,6 +14,9 @@ public sealed class HeadroomRow
 
     public required ReadingBar Bar { get; init; }
 
+    /// <summary>For what the bar doesn't say: a rail's distance from its nominal value.</summary>
+    public SensorItem Sensor => Bar.Sensor;
+
     public bool ShowsBar { get; init; } = true;
 
     public bool ShowsNumber { get; init; } = true;
@@ -181,6 +184,7 @@ public sealed class HeadroomSection : ObservableObject
             if (big is [var one])
             {
                 Hero = Of(one);
+                Numbers = [.. Numbers.Where(n => n.Bar != one.Bar)];
             }
             else if (big.Count > 1)
             {

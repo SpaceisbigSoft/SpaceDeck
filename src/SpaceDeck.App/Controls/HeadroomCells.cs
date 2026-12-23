@@ -20,7 +20,7 @@ public sealed class HeadroomCells : Panel
     public static readonly DependencyProperty ItemHeightProperty = Register(nameof(ItemHeight), double.NaN);
 
     public static readonly DependencyProperty FitsProperty = DependencyProperty.Register(
-        nameof(Fits), typeof(int), typeof(HeadroomCells), new FrameworkPropertyMetadata(0));
+        nameof(Fits), typeof(int), typeof(HeadroomCells), new FrameworkPropertyMetadata(5));
 
     private int _columns = 1;
     private double _rowHeight;

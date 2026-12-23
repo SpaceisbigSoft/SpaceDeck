@@ -21,8 +21,7 @@ public sealed class HeadroomConverter : IValueConverter
         ("short", string text) => Short(text),
         ("number", string text) => text[(text.IndexOf(' ', StringComparison.Ordinal) + 1)..], // "Peak 51"
         ("share", double share) => double.IsFinite(share) ? string.Create(culture, $"{share * 100:0} %") : "",
-        ("deviation", ReadingBar bar) => bar.Sensor.DeviationText,
-        ("deviation" or "number" or "short" or "share", _) => "",
+        ("number" or "short" or "share", _) => "",
         _ => value,
     };
 
@@ -31,5 +30,7 @@ public sealed class HeadroomConverter : IValueConverter
     /// <summary>"30 °C" → "30°" where the scale beside it says the rest; other readings stay as they are.</summary>
     internal static string Short(string text) => text.IndexOf(" °", StringComparison.Ordinal) is >= 0 and var at ? text[..at] + "°" : text;
 
-    private static HeadroomRow Row(TileReading reading) => new() { Label = reading.Name, Bar = reading.Bar, ShowsBar = reading.Bar.HasRuler || reading.Bar.IsDeviation };
+    /// <summary>A battery's voltage has no scale; a fan without one yet gets it, so its track is there from the start.</summary>
+    private static HeadroomRow Row(TileReading reading) =>
+        new() { Label = reading.Name, Bar = reading.Bar, ShowsBar = reading.Bar.IsDeviation || !reading.Sensor.HasNominal };
 }

@@ -76,7 +76,7 @@ public sealed class EnvelopeTrack : EnvelopeElement
         var mark = Math.Min(PixelGrid.Whole(2, unit), Math.Max(1, inner / 20));
         if (Reading is { IsDeviation: true })
         {
-            DrawDeviation(Box, inner, mark, edge);
+            DrawDeviation(Box, inner, mark, edge, StateBrush);
         }
         else
         {
@@ -94,12 +94,12 @@ public sealed class EnvelopeTrack : EnvelopeElement
             }
 
             Box(StateBrush, 0, at.Fill);
-            Mark(at.Low, SlitBrush);
-            Mark(at.Warning, first ? CriticalBrush : WarningBrush);
-            Mark(at.Critical, CriticalBrush);
-            Mark(at.Peak, PeakBrush);
+            Line(at.Low, SlitBrush);
+            Line(at.Warning, first ? CriticalBrush : WarningBrush);
+            Line(at.Critical, CriticalBrush);
+            Line(at.Peak, PeakBrush);
 
-            void Mark(int? from, Brush brush)
+            void Line(int? from, Brush brush)
             {
                 if (from is { } left)
                 {
@@ -116,13 +116,13 @@ public sealed class EnvelopeTrack : EnvelopeElement
         }
     }
 
-    private void DrawDeviation(Action<Brush, int, int, int> box, int inner, int mark, int edge)
+    private void DrawDeviation(Action<Brush, int, int, int> box, int inner, int mark, int edge, Brush fill)
     {
         var centre = (inner - edge) / 2;
         if (double.IsFinite(Fraction))
         {
             var at = (int)Math.Clamp(Math.Round(Fraction * inner), 0, inner);
-            box(StateBrush, Math.Min(at, centre), Math.Max(at, centre), edge);
+            box(fill, Math.Min(at, centre), Math.Max(at, centre), edge);
             box(EdgeBrush, centre, centre + edge, 0);
             var from = Math.Clamp(at - mark, 0, inner - (2 * mark));
             box(PeakBrush, from, from + (2 * mark), 0);
