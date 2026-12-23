@@ -211,7 +211,7 @@ public sealed class TileSpec
     public string? Hardware { get; set; }
 
     /// <summary>
-    /// The name <see cref="Hardware"/> had when it was chosen ("NVIDIA GeForce RTX 3060 Ti"): named when it is gone, and
+    /// The name <see cref="Hardware"/> (or the processor or graphics card of a single-sensor tile) had when it was chosen ("NVIDIA GeForce RTX 3060 Ti"): named when it is gone, and
     /// told apart from another device that got its id (<see cref="Customization.TiedHardware"/>). Null in older files.
     /// </summary>
     public string? HardwareName { get; set; }

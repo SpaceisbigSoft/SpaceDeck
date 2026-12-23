@@ -80,7 +80,7 @@ internal static class RemoteSnapshot
                 w.WriteString("id", dashboard.Id);
                 w.WriteString("name", dashboard.Name);
                 w.WritePropertyName("tiles");
-                JsonSerializer.Serialize(w, dashboard.Document.Tiles, TileOptions);
+                JsonSerializer.Serialize(w, dashboard.Document.Tiles.Select(t => Shown(t, store)), TileOptions);
                 w.WriteStartObject("extras");
                 foreach (var tile in dashboard.Document.Tiles)
                 {
@@ -96,6 +96,20 @@ internal static class RemoteSnapshot
         }
 
         return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    /// <summary>The tile with the sensor it shows now: none when its device is gone (the page goes by the ids alone).</summary>
+    private static TileSpec Shown(TileSpec tile, SensorStore store)
+    {
+        if (!TileDevices.IsSingleSensor(tile.Type) || tile.Sensors.Count == 0 || TileDevices.SensorFor(tile, store) is var sensor && sensor?.Id == tile.Sensors[0])
+        {
+            return tile;
+        }
+
+        var copy = tile.Clone();
+        copy.Id = tile.Id;
+        copy.Sensors = sensor is null ? [] : [sensor.Id];
+        return copy;
     }
 
     /// <summary>"since": when the readings stopped (Unix ms); left out while they come in.</summary>
@@ -222,6 +236,16 @@ internal static class RemoteSnapshot
     /// <summary>Things a tile shows that the desktop works out from live sensors: core cells, throughput, fan duty.</summary>
     private static void WriteExtras(Utf8JsonWriter w, TileSpec tile, SensorStore store)
     {
+        if (TileDevices.IsSingleSensor(tile.Type) && TileDevices.Of(tile, store) is { } device && TileDevices.SensorFor(tile, store) is null)
+        {
+            var state = store.IsSettling ? ReadingState.WaitingFor(device.Kind)
+                : ReadingState.NotFound(device.Name is { } name ? Core.Formatting.DisplayNames.Short(name) : null);
+            w.WriteStartObject(tile.Id);
+            w.WriteString("state", state.TextWithDevice);
+            w.WriteEndObject();
+            return;
+        }
+
         switch (tile.Type)
         {
             case WidgetType.CoreMap:

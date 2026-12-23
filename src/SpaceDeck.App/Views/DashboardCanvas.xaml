@@ -588,6 +588,8 @@
             <TextBlock Text="The hardware may have changed. Pick the sensor that replaces it, or remove this tile." Style="{StaticResource Caption}"
                        Foreground="{DynamicResource Skin.TextFaint}" TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0"
                        Visibility="{Binding IsWaiting, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+            <Button Content="Choose another…" HorizontalAlignment="Left" Margin="0,10,0,0" Padding="12,4" Click="ChooseDevice_Click"
+                    Visibility="{Binding CanChooseDevice, Converter={StaticResource VisibleWhen}}" />
             <Button Content="Replace sensor…" HorizontalAlignment="Left" Margin="0,10,0,0" Padding="12,4"
                     Command="{Binding DataContext.FixSensorsCommand, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}}"
                     CommandParameter="{Binding}"

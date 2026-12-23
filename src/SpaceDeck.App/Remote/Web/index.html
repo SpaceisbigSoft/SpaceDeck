@@ -393,7 +393,7 @@ function tile(t, extra) {
   const ids = (t.sensors || []).filter(id => S(id));
   if (title && t.type !== "Label") node.append(el("div", "title", title));
   if (!NO_SENSOR.includes(t.type) && !ids.length) {
-    node.append(el("div", "missing", Object.keys(state.sensors).length ? "Not found" : "Waiting for sensors…"));
+    node.append(el("div", "missing", extra?.state ? extra.state : Object.keys(state.sensors).length ? "Not found" : "Waiting for sensors…"));
     return node;
   }
   const id = ids[0];

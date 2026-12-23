@@ -426,24 +426,94 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             : Sections.FitRowSpan(plan, showTitle: spec.Title != "");
     }
 
-    /// <summary>Sets a CPU or GPU section to another device (null = the main one, picked automatically), then saves.</summary>
-    public void SetDevice(TileViewModel tile, string? hardwareId)
+    /// <summary>
+    /// Sets a section or single-sensor tile to another device (null = the main one, for sections), then saves. A tile whose
+    /// sensor the device doesn't have stays as it is.
+    /// </summary>
+    /// <param name="all">Also every other one of this dashboard that was set to the same missing device.</param>
+    public void SetDevice(TileViewModel tile, string? hardwareId, bool all = false)
     {
         ArgumentNullException.ThrowIfNull(tile);
-        tile.SyncSpec();
-        tile.Spec.Hardware = hardwareId;
-        tile.Spec.HardwareName = Sections.DeviceName(hardwareId, _services.Store.Sensors);
-        tile.Spec.RowSpan = FitSection(tile.Spec);
-        GridLayout.ResolveCollisions(Document.Tiles, tile.Spec);
+        foreach (var t in Tiles)
+        {
+            t.SyncSpec();
+        }
+
+        List<TileSpec> specs = all && hardwareId is not null ? SetToSameDevice(tile, hardwareId) : [tile.Spec];
+        foreach (var spec in specs)
+        {
+            if (spec.Type == WidgetType.Section)
+            {
+                spec.Hardware = hardwareId;
+                spec.HardwareName = Sections.DeviceName(hardwareId, _services.Store.Sensors);
+                spec.RowSpan = FitSection(spec);
+                GridLayout.ResolveCollisions(Document.Tiles, spec);
+            }
+            else if (hardwareId is not null && TileDevices.Of(spec, _services.Store) is { } device
+                && TileDevices.SameSensorOn(spec, device, hardwareId, _services.Store) is { } sensor)
+            {
+                SetSensor(spec, sensor.Id);
+            }
+        }
+
+        // Rebuilt first: saving copies the tiles' places into their specs, and the old tiles still have the old ones.
         Rebuild();
         Save();
     }
 
-    /// <summary>What <see cref="SetDevice"/> can set this section to.</summary>
+    /// <summary>How many of this dashboard's tiles and sections "for all" would set to this device.</summary>
+    public int CountFor(TileViewModel tile, string hardwareId) => SetToSameDevice(tile, hardwareId).Count;
+
+    /// <summary>What <see cref="SetDevice"/> can set this tile to.</summary>
     public IReadOnlyList<Option<string?>> DevicesFor(TileViewModel tile)
     {
         ArgumentNullException.ThrowIfNull(tile);
-        return Sections.Devices(tile.Spec.Section, _services.Store.Sensors);
+        var store = _services.Store;
+        if (tile.Section is not null)
+        {
+            return Sections.Devices(tile.Spec.Section, store.Sensors);
+        }
+
+        return TileDevices.Of(tile.Spec, store) is { } device
+            ? [.. Sections.Devices(device.Kind == Core.Model.HardwareKind.Cpu ? "cpu" : "gpu", store.Sensors)
+                .Where(d => d.Value is { } id && TileDevices.SameSensorOn(tile.Spec, device, id, store) is not null)]
+            : [];
+    }
+
+    /// <summary>"Another sensor…" for a tile whose device is gone: asks for any sensor.</summary>
+    public void ChooseSensor(TileViewModel tile)
+    {
+        ArgumentNullException.ThrowIfNull(tile);
+        if (tile.Spec.Sensors.Count > 0 && !_services.Store.SensorsById.ContainsKey(tile.Spec.Sensors[0]))
+        {
+            FixSensors(tile); // re-links alerts and History too
+            return;
+        }
+
+        // Another device has the id now, and its alerts and names with it: only this tile moves.
+        if (tile.Spec.Sensors.Count > 0 && _services.Dialogs.PickReplacement(tile.Spec.Sensors[0]) is { } id)
+        {
+            tile.SyncSpec();
+            SetSensor(tile.Spec, id);
+            Rebuild();
+            Save();
+        }
+    }
+
+    private void SetSensor(TileSpec spec, string sensorId)
+    {
+        spec.Sensors = [sensorId];
+        TileDevices.Remember(spec, _services.Store.Sensors);
+    }
+
+    /// <summary>This dashboard's tiles and sections set to the same missing device that can be set to this one instead.</summary>
+    private List<TileSpec> SetToSameDevice(TileViewModel tile, string hardwareId)
+    {
+        ArgumentNullException.ThrowIfNull(tile);
+        var store = _services.Store;
+        return TileDevices.Of(tile.Spec, store) is not { } missing ? []
+            : [.. Document.Tiles.Where(t => TileDevices.Of(t, store) is { } device && TileDevices.IsSame(missing, device)
+                && (t.Type == WidgetType.Section || TileDevices.SameSensorOn(t, device, hardwareId, store) is not null))];
     }
 
     [RelayCommand]
@@ -520,6 +590,8 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             {
                 spec.Sensors[index] = newId;
             }
+
+            TileDevices.Remember(spec, _services.Store.Sensors);
 
             changed = true;
         }

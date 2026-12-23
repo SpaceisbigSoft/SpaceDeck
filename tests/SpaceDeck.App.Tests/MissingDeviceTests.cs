@@ -102,6 +102,47 @@ public sealed class MissingDeviceTests : IDisposable
         Assert.Contains(Appearance.Time(at.LocalDateTime), sensor.State.Text, StringComparison.Ordinal);
     }
 
+    private static TileSpec Number(string? hardwareName = null) =>
+        new() { Type = WidgetType.BigNumber, Sensors = [Id(0) + "/temperature/0"], HardwareName = hardwareName };
+
+    [Fact]
+    public void ATile_DoesNotShowTheNewCardsNumber()
+    {
+        _store.ShowSettling(false);
+        Cards(1, Card);
+        Assert.NotNull(TileDevices.SensorFor(Number(), _store));
+        Cards(2, Other); // swapped: same sensor ids
+
+        using var tile = new TileViewModel(Number(), _store, null!); // from a file without the name
+        Assert.True(tile.IsMissing);
+        Assert.Equal("Not found: RTX 3060 Ti", tile.MissingText);
+        Assert.True(tile.CanChooseDevice);
+        Assert.False(tile.CanReplace);
+
+        var chosen = Number();
+        TileDevices.Remember(chosen, _store.Sensors);
+        Assert.Equal(Other, chosen.HardwareName);
+        Assert.NotNull(TileDevices.SensorFor(chosen, _store));
+    }
+
+    [Fact]
+    public void ForAll_TakesOnlyWhatWasSetToTheSameDevice()
+    {
+        Cards(1, Card);
+        var section = TileDevices.Of(Section(Id(0)), _store)!;
+        Assert.True(TileDevices.IsSame(section, TileDevices.Of(Number(), _store))); // "for all" takes both
+        Assert.False(TileDevices.IsSame(section, TileDevices.Of(Number(Other), _store)));
+        Assert.Null(TileDevices.Of(Section(null), _store));
+    }
+
+    [Fact]
+    public void ACardFoundAtAnotherIndex_IsFollowed()
+    {
+        Cards(1, Card, Other);
+        Cards(2, Other, Card);
+        Assert.Equal(Id(1) + "/temperature/0", TileDevices.SensorFor(Number(), _store)!.Id);
+    }
+
     [Fact]
     public void AFanAtZero_IsStoppedOnlyWithALowDuty()
     {

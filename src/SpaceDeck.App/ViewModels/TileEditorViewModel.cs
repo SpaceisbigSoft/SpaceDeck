@@ -586,7 +586,13 @@ public sealed partial class TileEditorViewModel : ObservableObject
     }
 
     // Sensors that exist in the saved tile but aren't present right now still count (they're kept on save).
-    private bool CanSave() => !_importing && (!NeedsSensors || Chosen.Count > 0 || (_existing?.Sensors.Any(id => !_rows.ContainsKey(id)) ?? false));
+    private bool CanSave() => !_importing && (!NeedsSensors || Chosen.Count > 0 || (_existing?.Sensors.Any(IsAway) ?? false));
+
+    /// <summary>A saved sensor that isn't there now, or whose id belongs to another device.</summary>
+    private bool IsAway(string id) => !_rows.ContainsKey(id) || (_isDeviceGone && !IsMultiSensor);
+
+    /// <summary>The saved single-sensor tile's processor or graphics card is gone although another one has its ids.</summary>
+    private bool _isDeviceGone;
 
     [RelayCommand(CanExecute = nameof(CanSave))]
     private void Save()
@@ -651,7 +657,16 @@ public sealed partial class TileEditorViewModel : ObservableObject
             var saved = _existing?.Sensors ?? [];
             spec.Sensors = IsMultiSensor
                 ? KeptOrder.MergeKept(saved, [.. Chosen.Select(s => s.Id)], _rows.ContainsKey)
-                : [.. Chosen.Select(s => s.Id).Concat(saved.Where(id => !_rows.ContainsKey(id))).Take(1)];
+                : [.. Chosen.Select(s => s.Id).Concat(saved.Where(IsAway)).Take(1)];
+        }
+
+        if (TileDevices.IsSingleSensor(spec.Type))
+        {
+            TileDevices.Remember(spec, Chosen);
+            if (Chosen.Count == 0)
+            {
+                spec.HardwareName = _existing?.HardwareName; // still set to the missing device
+            }
         }
 
         if (HasSection)
@@ -679,7 +694,10 @@ public sealed partial class TileEditorViewModel : ObservableObject
     private void Load(TileSpec spec)
     {
         Widget = Widgets.FirstOrDefault(w => w.Type == spec.Type) ?? Widgets[0];
-        foreach (var id in spec.Sensors)
+        var single = TileDevices.IsSingleSensor(spec.Type);
+        var shown = single ? TileDevices.SensorFor(spec, _store) : null;
+        _isDeviceGone = single && shown is null;
+        foreach (var id in single ? (shown is null ? [] : [shown.Id]) : spec.Sensors)
         {
             if (_rows.TryGetValue(id, out var row) && !row.IsChosen)
             {

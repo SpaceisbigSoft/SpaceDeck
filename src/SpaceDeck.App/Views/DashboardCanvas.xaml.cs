@@ -307,7 +307,10 @@ public partial class DashboardCanvas : UserControl
         e.Handled = true;
     }
 
-    /// <summary>"Choose another…" in a section whose device is gone: the devices there are now.</summary>
+    /// <summary>
+    /// "Choose another…" where a device is gone: the ones there are now, first for every tile and section of this dashboard
+    /// that was set to the missing one, then for this one alone.
+    /// </summary>
     private void ChooseDevice_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: TileViewModel tile } button || DataContext is not DashboardDocumentViewModel dashboard)
@@ -316,11 +319,36 @@ public partial class DashboardCanvas : UserControl
         }
 
         var menu = new ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        foreach (var device in dashboard.DevicesFor(tile))
+        void Add(string text, Action choose)
         {
-            var item = new MenuItem { Header = SectionRowMenu.MenuText(device.Label) };
-            item.Click += (_, _) => dashboard.SetDevice(tile, device.Value);
+            var item = new MenuItem { Header = SectionRowMenu.MenuText(text) };
+            item.Click += (_, _) => choose();
             menu.Items.Add(item);
+        }
+
+        var devices = dashboard.DevicesFor(tile);
+        foreach (var device in devices)
+        {
+            if (device.Value is { } id && dashboard.CountFor(tile, id) is > 1 and var count)
+            {
+                Add($"{device.Label}, for all {count} tiles set to {tile.State.Device ?? "the missing one"}", () => dashboard.SetDevice(tile, id, all: true));
+            }
+        }
+
+        if (menu.Items.Count > 0)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(new MenuItem { Header = "Only this one:", IsEnabled = false });
+        }
+
+        foreach (var device in devices)
+        {
+            Add(device.Label, () => dashboard.SetDevice(tile, device.Value));
+        }
+
+        if (tile.Section is null)
+        {
+            Add("Another sensor…", () => dashboard.ChooseSensor(tile));
         }
 
         menu.IsOpen = true;

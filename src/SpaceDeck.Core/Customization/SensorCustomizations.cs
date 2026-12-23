@@ -43,6 +43,9 @@ public sealed class KnownSensor
 
     public SensorKind Kind { get; set; }
 
+    /// <summary>The name first seen with this id, when another sensor has the id now (a swapped card); else null.</summary>
+    public string? FirstName { get; set; }
+
     /// <summary>Hardware/group name, e.g. "NVIDIA GeForce RTX 3060 Ti".</summary>
     public string Hardware { get; set; } = "";
 }

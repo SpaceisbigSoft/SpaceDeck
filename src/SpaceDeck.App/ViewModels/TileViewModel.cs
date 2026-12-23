@@ -31,6 +31,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     private readonly SensorStore _store;
     private readonly string? _missingName;
     private readonly string? _missingDevice;
+    private readonly bool _hasDevice;
 
     /// <summary>The big number is drawn for a cooler screen layout: large title and unit (<see cref="ScreenText"/>).</summary>
     public bool IsForScreen => _fillNumbers && Type == WidgetType.BigNumber;
@@ -58,13 +59,16 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         List<SensorItem> sensors = spec.Type == WidgetType.Throughput
             ? [.. store.Sensors.Where(s => s.Kind == Core.Model.SensorKind.Throughput && !s.IsHidden
                                             && s.HardwareKind is Core.Model.HardwareKind.Network or Core.Model.HardwareKind.Storage)]
+            : TileDevices.IsSingleSensor(spec.Type) ? [.. new[] { TileDevices.SensorFor(spec, store) }.OfType<SensorItem>()]
             : spec.Sensors.Select(id => byId.TryGetValue(id, out var s) ? s : null).OfType<SensorItem>().ToList();
         Readings = [.. sensors.Select(s => new TileReading(s, spec, store.Display))];
         MissingCount = Math.Max(0, spec.Sensors.Count - sensors.Count);
         _store = store;
         var known = spec.Sensors.Count > 0 && sensors.Count == 0 ? store.Customizations.Known(spec.Sensors[0]) : null;
-        _missingName = known?.Name;
-        _missingDevice = known is null ? null : Core.Formatting.DisplayNames.Short(known.Hardware);
+        _missingName = known?.FirstName ?? known?.Name;
+        var device = sensors.Count == 0 ? TileDevices.Of(spec, store) : null;
+        _hasDevice = device is not null;
+        _missingDevice = (device?.Name ?? known?.Hardware) is { } name ? Core.Formatting.DisplayNames.Short(name) : null;
         store.PropertyChanged += OnStoreChanged;
         if (Reading is { } first)
         {
@@ -232,6 +236,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         {
             OnPropertyChanged(nameof(IsWaiting));
             OnPropertyChanged(nameof(CanReplace));
+            OnPropertyChanged(nameof(CanChooseDevice));
             OnPropertyChanged(nameof(MissingText));
             OnPropertyChanged(nameof(State));
         }
@@ -254,7 +259,10 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>The tile's sensors are gone (not just never chosen), so "Replace sensor…" makes sense.</summary>
-    public bool CanReplace => !IsWaiting && Spec.Sensors.Count > 0;
+    public bool CanReplace => !IsWaiting && Spec.Sensors.Count > 0 && !CanChooseDevice;
+
+    /// <summary>The tile's processor or graphics card is gone: "Choose another…" offers the ones there are (and any other sensor).</summary>
+    public bool CanChooseDevice => _hasDevice && State.CanChooseAnother;
 
     public string MissingText => State.TextWithDevice;
 

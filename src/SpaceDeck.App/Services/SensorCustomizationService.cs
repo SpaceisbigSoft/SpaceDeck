@@ -37,6 +37,10 @@ public sealed class SensorCustomizationService
     public string? FirstHardware(string hardwareId) =>
         _data.FirstHardware.TryGetValue(hardwareId, out var name) ? name : TiedHardware.NameFromSensors(_data.Known, hardwareId);
 
+    /// <summary>The processor or graphics card a sensor id belongs to, also when it isn't there; null for other sensors.</summary>
+    public string? FirstHardwareIdOf(string sensorId) =>
+        _data.FirstHardware.Keys.FirstOrDefault(id => sensorId.StartsWith(id + "/", StringComparison.Ordinal));
+
     /// <summary>
     /// Remembers which processor or graphics card each hardware id belongs to, before <see cref="RecordKnown"/> overwrites
     /// what the sensors were last seen as.
@@ -105,7 +109,11 @@ public sealed class SensorCustomizationService
         {
             if (!_data.Known.TryGetValue(s.Id, out var k) || k.Name != s.OriginalName || k.Kind != s.Kind || k.Hardware != s.GroupName)
             {
-                _data.Known[s.Id] = new KnownSensor { Name = s.OriginalName, Kind = s.Kind, Hardware = s.GroupName };
+                _data.Known[s.Id] = new KnownSensor
+                {
+                    Name = s.OriginalName, Kind = s.Kind, Hardware = s.GroupName,
+                    FirstName = k?.FirstName ?? (k is not null && k.Name != s.OriginalName ? k.Name : null),
+                };
                 changed = true;
             }
         }
