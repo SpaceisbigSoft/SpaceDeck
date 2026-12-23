@@ -333,6 +333,22 @@ public sealed partial class HistoryViewModel : ObservableObject
         }
     }
 
+    /// <summary>Makes sure the sensor is on the chart ("Show graph"). On a full chart it takes the last one's place.</summary>
+    public void Show(SensorItem sensor)
+    {
+        if (Legend.Any(e => e.Sensor == sensor))
+        {
+            return;
+        }
+
+        if (Legend.Count >= MaxSeries)
+        {
+            Legend.RemoveAt(Legend.Count - 1);
+        }
+
+        Toggle(sensor);
+    }
+
     [RelayCommand]
     private void Clear()
     {

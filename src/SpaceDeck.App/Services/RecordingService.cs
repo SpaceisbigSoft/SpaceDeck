@@ -106,6 +106,9 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
 
     public static string Directory => Path.Combine(AppSettings.Directory, "recordings");
 
+    /// <summary>The recording that is running, or null.</summary>
+    public (string Name, DateTimeOffset Since)? Running => IsRecording && _current is { } current ? (current.Name, current.Start) : null;
+
     /// <summary>The current recording was started by automation (and automation may stop it).</summary>
     public bool IsAutomatic => _current?.Automatic == true;
 

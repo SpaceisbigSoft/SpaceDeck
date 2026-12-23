@@ -195,6 +195,15 @@ public sealed class SensorItem : ObservableObject
     /// </summary>
     public bool IsStale => SensorAdvisories.IsStale(_hadReading, _missedReadings);
 
+    /// <summary>It delivers, or did: also before this app started (then the collector has a minimum or maximum for it).</summary>
+    public bool HasDelivered => _hadReading || Min is not null || Max is not null;
+
+    /// <summary>
+    /// The readings stopped, for the status line: like <see cref="IsStale"/>, but also for a sensor that was already gone
+    /// when the app started.
+    /// </summary>
+    public bool IsLost => SensorAdvisories.IsStale(HasDelivered, _missedReadings);
+
     public float? Min { get; private set; }
 
     public float? Max { get; private set; }

@@ -162,6 +162,7 @@ public partial class App : Application
         services.AddSingleton<AlertsViewModel>();
         services.AddSingleton<TrayReadout>();
         services.AddSingleton<DashboardViewModel>();
+        services.AddSingleton<StatusLineService>();
         services.AddSingleton<CoolerScreenService>();
         services.AddSingleton<SensorsViewModel>();
         services.AddSingleton<VoltagesViewModel>();

@@ -41,6 +41,30 @@ public class StaleReadingTests
     }
 
     [Fact]
+    public void IsLost_AlsoForASensorGoneBeforeTheAppStarted()
+    {
+        var never = Item();
+        var gone = Item();
+        for (var i = 1; i <= 3; i++)
+        {
+            Assert.False(gone.IsLost);
+            never.Update(null, null, null, i * 1000);
+            gone.Update(null, 22, 31, i * 1000); // only the collector has seen readings
+        }
+
+        Assert.True(gone.IsLost);
+        Assert.False(gone.IsStale);
+        Assert.False(never.IsLost);
+        Assert.Null(gone.History.LastReading());
+
+        gone.History.Backfill([100, 200], [28, null]);
+        Assert.Equal((100L, 28f), gone.History.LastReading());
+
+        gone.Update(28, 22, 31, 4000);
+        Assert.False(gone.IsLost);
+    }
+
+    [Fact]
     public void ContinueFrom_KeepsWhatTheSensorShowed()
     {
         var old = Item();

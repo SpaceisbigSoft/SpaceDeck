@@ -175,6 +175,21 @@ public sealed class TimeSeries
         return (min, max);
     }
 
+    /// <summary>The newest sample that is a reading, or null when there is none.</summary>
+    public (long Time, float Value)? LastReading()
+    {
+        for (var k = 1; k <= _count; k++)
+        {
+            var i = (_head - k + _times.Length) % _times.Length;
+            if (!float.IsNaN(_values[i]))
+            {
+                return (_times[i], _values[i]);
+            }
+        }
+
+        return null;
+    }
+
     private void Push(long time, float value)
     {
         _times[_head] = time;
