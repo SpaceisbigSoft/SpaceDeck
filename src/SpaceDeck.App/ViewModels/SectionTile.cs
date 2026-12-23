@@ -1041,7 +1041,9 @@ public sealed class SectionTile : ObservableObject, IDisposable
         : null;
 
     /// <summary>The button a missing device gets, worded as on a tile (<see cref="TileViewModel.ChooseText"/>).</summary>
-    public string ChooseText => _plan.Kind == Sections.Gpu ? "Choose card…" : "Choose processor…";
+    public string ChooseText => _plan.Kind == Sections.Gpu
+        ? Themes.LookWords.Pick("Choose another graphics card", "Choose card…")
+        : Themes.LookWords.Pick("Choose another processor", "Choose processor…");
 
     /// <summary>The state of a planned section without a tile (the network dashboard).</summary>
     internal static ReadingState StateOf(SectionPlan plan, SensorStore store)
