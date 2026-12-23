@@ -15,7 +15,7 @@ public class CoolerRestartTests
 
     /// <summary>A hung cooler with everything else in order: the only case that is allowed.</summary>
     private static readonly CoolerRestartFacts Fine = new(1, PluginDeviceState.NotAnswering, TimeSpan.FromMinutes(5), true, 1,
-        new PumpCheck(2910, 2880, true), 41, Running: false, [], Now, CanRecord: true);
+        new PumpCheck(2910, 2880, true), 41, Running: false, [], Now, UptimeMs: 100L * 24 * 60 * Minute, CanRecord: true);
 
     private static CoolerRestartBlock Block(CoolerRestartFacts facts) => CoolerRestartRules.Decide(facts).Block;
 
@@ -76,6 +76,31 @@ public class CoolerRestartTests
     [Fact]
     public void AClockSetBack_DoesntOpenTheWay() =>
         Assert.Equal(CoolerRestartBlock.TooSoon, Block(Fine with { RestartsUnixMs = [Now + (600 * Minute)] }));
+
+    [Fact]
+    public void AfterThePcStarted_TenMinutesFromThere()
+    {
+        var facts = Fine with { UptimeMs = 4 * Minute, RestartsUnixMs = [Now - (300 * 24 * 60 * Minute)] };
+        Assert.Equal(new CoolerRestartDecision(CoolerRestartBlock.PcJustStarted, Now + (6 * Minute)), CoolerRestartRules.Decide(facts));
+        Assert.Equal(CoolerRestartBlock.TooSoon, Block(facts with { RestartsUnixMs = [Now - Minute] }));
+        Assert.Equal(CoolerRestartBlock.None, Block(facts with { UptimeMs = 10 * Minute }));
+        Assert.Equal(CoolerRestartBlock.None, Block(facts with { RestartsUnixMs = [] })); // nothing to wait for
+    }
+
+    /// <summary>Three times the clock contradicts: refused for a day of the PC being on, and it says what to do.</summary>
+    [Fact]
+    public void AnUnsureClock_SaysWhatToDo()
+    {
+        var started = Now - (60 * Minute);
+        var decision = CoolerRestartRules.Decide(Fine with { UptimeMs = 60 * Minute, RestartsUnixMs = [started, started, started] });
+        Assert.Equal(new CoolerRestartDecision(CoolerRestartBlock.ClockUnsure, started + (24 * 60 * Minute)), decision);
+        Assert.Equal("The PC's clock was changed, so SpaceDeck can't tell how often it restarted the cooler in the last 24 hours. Check the date and time in Windows and leave the PC on. Available again at 10:26 PM.",
+            Text(new(Silent(CoolerRestartBlock.ClockUnsure) with { AvailableAtUnixMs = 2 })).Body);
+        Assert.Equal("The PC has just started. SpaceDeck waits 10 minutes before another restart. Available again at 10:26 PM.",
+            Text(new(Silent(CoolerRestartBlock.PcJustStarted) with { AvailableAtUnixMs = 2 })).Body);
+        Assert.Contains(@"delete C:\ProgramData\SpaceDeck\cooler-usb-restarts.txt, then restart the PC.",
+            Text(new(Silent(CoolerRestartBlock.CannotRecord))).Body, StringComparison.Ordinal);
+    }
 
     // ---- Pump --------------------------------------------------------------------------------------------------------
 
@@ -155,6 +180,29 @@ public class CoolerRestartTests
         Assert.Equal(CoolerPumpAlarm.None, watch.Alarm);
         watch.Check(S(10));
         Assert.Equal(CoolerPumpAlarm.NoReading, watch.Alarm);
+    }
+
+    [Fact]
+    public void PumpWatch_AfterAServiceStart_WaitsUntilTheHardwareIsOpen()
+    {
+        var watch = new PumpWatch(S(30), opensBy: S(120));
+        watch.Check(S(129));
+        Assert.Equal(CoolerPumpAlarm.None, watch.Alarm);
+        watch.Check(S(130));
+        Assert.Equal(CoolerPumpAlarm.NoReading, watch.Alarm);
+
+        watch = new PumpWatch(S(30), opensBy: S(120));
+        watch.Opened(S(5)); // other readings come: the pump's should too
+        watch.Check(S(39));
+        Assert.Equal(CoolerPumpAlarm.None, watch.Alarm);
+        watch.Check(S(40));
+        Assert.Equal(CoolerPumpAlarm.NoReading, watch.Alarm);
+        watch.Add(S(41), 2900);
+        watch.Add(S(42), null);
+        watch.Add(S(43), 2900);
+        Assert.Equal(CoolerPumpAlarm.NoReading, watch.Alarm);
+        watch.Add(S(44), 2900);
+        Assert.Equal((CoolerPumpAlarm.None, S(41)), (watch.Alarm, watch.FirstReadingAt!.Value));
     }
 
     // ---- Sensors and device --------------------------------------------------------------------------------------------

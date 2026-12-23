@@ -150,12 +150,8 @@ public sealed partial class CoolerRestartViewModel : ObservableObject
         Content = content;
     }
 
-    /// <summary>
-    /// Collectors before 0.3.0 only say it in their source status (the words of 0.2.2 and 0.2.3, which won't change any more).
-    /// </summary>
     private bool IsSilentWithOlderCollector() => _store.CoolerRestart is null && _store.CollectorStatus is not null
-        && _store.SourceStatuses.Any(s => s is { Source: "lianli", Status: SourceStatus.Error, Message: { } message }
-            && message.Contains("The cooler stopped answering", StringComparison.Ordinal));
+        && _store.SourceStatuses.Any(CoolerRestartText.SaysCoolerIsSilent);
 
     private static string Time(DateTimeOffset at) => Core.Status.StatusNames.When(at.LocalDateTime, DateTime.Now, t => Appearance.Time(t));
 }

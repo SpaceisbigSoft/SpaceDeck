@@ -365,6 +365,219 @@ public sealed class CoolerUsbRestarterTests : IDisposable
         Assert.Equal(CoolerPumpAlarm.NoReading, State.PumpAlarm);
     }
 
+    /// <summary>The service starts, and for this long no reading at all comes.</summary>
+    private void RestartService_WithSlowHardware(int seconds)
+    {
+        _restarter.Dispose();
+        _restarter = Create();
+        for (var i = 0; i < seconds; i++)
+        {
+            _clock.Advance(TimeSpan.FromSeconds(1));
+            _restarter.Tick();
+        }
+
+        _hub.PublishCatalog(_hub.Snapshot().Catalog with { });
+    }
+
+    [Fact]
+    public void AfterAServiceStart_ALateFirstPumpReading_IsNoAlarm()
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        RestartService_WithSlowHardware(100);
+        Assert.Equal(CoolerPumpAlarm.None, State.PumpAlarm);
+        Run(1);
+        Assert.Equal(CoolerPumpAlarm.None, State.PumpAlarm);
+
+        // It still gets its full minute from the first reading, and a slow pump in it is an alarm that stays.
+        Run(50);
+        _pump = 900;
+        Run(2);
+        _pump = 2910;
+        Run(200);
+        Assert.Equal(CoolerPumpAlarm.Slow, State.PumpAlarm);
+        Assert.Single(_usb.Asked);
+    }
+
+    [Fact]
+    public void AfterAServiceStart_AnAlarmWithoutReadings_EndsOnlyWithAPumpThatRuns()
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        RestartService_WithSlowHardware(129);
+        Assert.Equal(CoolerPumpAlarm.None, State.PumpAlarm);
+        RestartServiceContinues(200);
+        Assert.Equal(CoolerPumpAlarm.NoReading, State.PumpAlarm); // silent for good is reported, and stays so
+
+        _pump = 0;
+        Run(1);
+        Assert.Equal(CoolerPumpAlarm.NoReading, State.PumpAlarm);
+        _pump = 2910;
+        Run(1);
+        Assert.Equal(CoolerPumpAlarm.NoReading, State.PumpAlarm); // one could be a misread
+        Run(1);
+        Assert.Equal(CoolerPumpAlarm.None, State.PumpAlarm);
+        Assert.Contains(_logged.Lines, l => l.Contains("can be read again", StringComparison.Ordinal));
+        _pump = null;
+        Run(10);
+        Assert.Equal(CoolerPumpAlarm.NoReading, State.PumpAlarm); // still watched
+
+        void RestartServiceContinues(int seconds)
+        {
+            for (var i = 0; i < seconds; i++)
+            {
+                _clock.Advance(TimeSpan.FromSeconds(1));
+                _restarter.Tick();
+            }
+        }
+    }
+
+    [Fact]
+    public void AfterAServiceStart_AStoppedPump_IsAnAlarmThatStays()
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        _pump = 0;
+        RestartService();
+        Run(2);
+        Assert.Equal(CoolerPumpAlarm.Slow, State.PumpAlarm);
+        _pump = 2910;
+        Run(100);
+        Assert.Equal(CoolerPumpAlarm.Slow, State.PumpAlarm);
+    }
+
+    /// <summary>In the run that asked Windows nothing changes: a pump that couldn't be read was in trouble.</summary>
+    [Fact]
+    public void WithoutAServiceStart_AnAlarmWithoutReadings_Stays()
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        _pump = null;
+        Run(11);
+        _pump = 2910;
+        Run(30);
+        Assert.Equal(CoolerPumpAlarm.NoReading, State.PumpAlarm);
+    }
+
+    /// <summary>One restart, done and over; the cooler hangs again and everything else would allow the next.</summary>
+    private void OneRestart(int asked = 1)
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(asked);
+        WindowsAnswers(0);
+        Run(120);
+        Hang();
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(400, false)]
+    [InlineData(-1, false)]
+    [InlineData(-400, false)]
+    [InlineData(1, true)]
+    [InlineData(400, true)]
+    [InlineData(-1, true)]
+    [InlineData(-400, true)]
+    public void AClockThatIsSet_NeitherLiftsNorStretchesTheTenMinutes(int days, bool whileTheServiceIsOff)
+    {
+        OneRestart();
+        if (whileTheServiceIsOff)
+        {
+            _restarter.Dispose();
+            _clock.Set(TimeSpan.FromDays(days));
+            RestartService();
+        }
+        else
+        {
+            _clock.Set(TimeSpan.FromDays(days));
+        }
+
+        Hang();
+        Press();
+        Assert.Equal(CoolerRestartBlock.TooSoon, State.Block);
+        var left = DateTimeOffset.FromUnixTimeMilliseconds(State.AvailableAtUnixMs!.Value) - _clock.GetUtcNow();
+        Assert.InRange(left.TotalMinutes, 6, 8); // by the new clock, and it stays that time
+
+        var at = State.AvailableAtUnixMs;
+        Run(60);
+        Assert.Equal(at, State.AvailableAtUnixMs);
+        Run((int)left.TotalSeconds - 60 - 5);
+        Hang();
+        Assert.Single(_usb.Asked);
+        Run(10);
+        Press();
+        WaitUntilAsked(2);
+    }
+
+    [Fact]
+    public void ThreeADay_HoldWithAClockThatIsSet_AndEndAfterADay()
+    {
+        for (var i = 1; i <= 3; i++)
+        {
+            OneRestart(i);
+            Run(600);
+        }
+
+        foreach (var days in new[] { 2, -5, 30 })
+        {
+            _clock.Set(TimeSpan.FromDays(days));
+            Hang();
+            Press();
+            Assert.Equal(CoolerRestartBlock.TooManyToday, State.Block);
+        }
+
+        RestartService();
+        Hang();
+        Assert.Equal(CoolerRestartBlock.TooManyToday, State.Block);
+        Assert.InRange((DateTimeOffset.FromUnixTimeMilliseconds(State.AvailableAtUnixMs!.Value) - _clock.GetUtcNow()).TotalHours, 23, 24);
+        _clock.Advance(TimeSpan.FromHours(24));
+        Hang();
+        Assert.Equal(CoolerRestartBlock.None, State.Block);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)] // put forward while the PC was off: nobody can tell
+    [InlineData(-300)] // an empty battery
+    public void AfterAPcRestart_TenMinutesHoldFromTheStart(int days)
+    {
+        OneRestart();
+        _restarter.Dispose();
+        _clock.RestartPc(TimeSpan.FromMinutes(1) + TimeSpan.FromDays(days), on: TimeSpan.FromSeconds(30));
+        RestartService();
+        Hang();
+        Press();
+        Assert.Equal(CoolerRestartBlock.PcJustStarted, State.Block);
+        Assert.InRange((DateTimeOffset.FromUnixTimeMilliseconds(State.AvailableAtUnixMs!.Value) - _clock.GetUtcNow()).TotalMinutes, 9, 10);
+        Run(600);
+        Hang();
+        Press();
+        WaitUntilAsked(2);
+    }
+
+    [Fact]
+    public void AClockChangeThatCantBeWrittenDown_StopsRestarts_UntilItCan()
+    {
+        OneRestart();
+        Run(700);
+        Hang();
+        Assert.Equal(CoolerRestartBlock.None, State.Block);
+        Directory.CreateDirectory(LogFile + ".tmp");
+        _clock.Set(TimeSpan.FromDays(1));
+        Hang();
+        Press();
+        Assert.Equal(CoolerRestartBlock.CannotRecord, State.Block);
+        Directory.Delete(LogFile + ".tmp");
+        Run(61);
+        Hang();
+        Assert.Equal(CoolerRestartBlock.None, State.Block);
+    }
+
     [Fact]
     public void AnOlderRestart_IsNotWatchedAgain()
     {
@@ -440,13 +653,18 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     public void AFailedWrite_KeepsTheTimesThatWereThere()
     {
         const long Earlier = 1_766_000_000_000;
-        Assert.True(new CoolerRestartLog(_folder).TryAdd(Earlier));
+        const long Uptime = 7_200_000;
+        var first = new CoolerRestartLog(_folder);
+        first.Look(Earlier, Uptime);
+        Assert.True(first.TryAdd());
         var log = new CoolerRestartLog(_folder);
+        log.Look(Earlier + 1, Uptime + 1);
         Directory.CreateDirectory(LogFile + ".tmp"); // the new file can't be written, as on a full disk
-        Assert.False(log.TryAdd(Earlier + 1));
+        Assert.False(log.TryAdd());
         Assert.False(log.CanRecord);
 
         var next = new CoolerRestartLog(_folder);
+        next.Look(Earlier + 2, Uptime + 2);
         Assert.Equal([Earlier], next.Times);
         Assert.True(next.CanRecord);
     }
@@ -489,7 +707,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     [Fact]
     public void ARestartThatCantBeWrittenDown_DoesntHappen()
     {
-        Assert.False(new CoolerRestartLog(null).TryAdd(1));
+        Assert.False(new CoolerRestartLog(null).TryAdd());
         Hang();
         Directory.CreateDirectory(Path.Combine(_folder, CoolerRestartLog.FileName)); // a folder where the file should go
         Press();
@@ -574,14 +792,26 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     private sealed class Clock : TimeProvider
     {
         private static readonly DateTimeOffset Start = new(2026, 12, 23, 3, 14, 0, TimeSpan.Zero);
-        private long _ticks;
+        private long _ticks = TimeSpan.FromHours(3).Ticks; // the PC has been on for a while
+        private long _offset = -TimeSpan.FromHours(3).Ticks;
 
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
         public override long GetTimestamp() => Interlocked.Read(ref _ticks);
 
-        public override DateTimeOffset GetUtcNow() => Start + TimeSpan.FromTicks(GetTimestamp());
+        public override DateTimeOffset GetUtcNow() => Start + TimeSpan.FromTicks(GetTimestamp() + Interlocked.Read(ref _offset));
 
         public void Advance(TimeSpan by) => Interlocked.Add(ref _ticks, by.Ticks);
+
+        /// <summary>Somebody, or Windows, sets the clock.</summary>
+        public void Set(TimeSpan by) => Interlocked.Add(ref _offset, by.Ticks);
+
+        /// <summary>The PC was off for a while and has been on for <paramref name="on"/>.</summary>
+        public void RestartPc(TimeSpan off, TimeSpan on)
+        {
+            var wall = GetUtcNow() + off + on;
+            Interlocked.Exchange(ref _ticks, on.Ticks);
+            Interlocked.Exchange(ref _offset, (wall - Start).Ticks - on.Ticks);
+        }
     }
 }

@@ -1,5 +1,6 @@
 using System.Globalization;
 using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 
 namespace SpaceDeck.Core.Cooling;
@@ -46,6 +47,27 @@ public static class CoolerRestartText
 
     /// <summary>The collector refused a press that reached it too late, and nothing else is in the way.</summary>
     public const string NotStarted = "The restart didn't start. Press the button again.";
+
+    /// <summary>
+    /// The panel has a repair to offer, or a reason why not now: not while the cooler answers, nor for one that can't be restarted.
+    /// </summary>
+    public static bool LeadsSomewhere(CoolerRestartMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        return message.PumpAlarm != CoolerPumpAlarm.None
+            || message.Stage is CoolerRestartStage.Working or CoolerRestartStage.StillNoAnswer or CoolerRestartStage.WindowsRefused
+            || message.Block is not (CoolerRestartBlock.NoCooler or CoolerRestartBlock.Answering or CoolerRestartBlock.Unsupported);
+    }
+
+    /// <summary>
+    /// Collectors before 0.3.0 only say it in their source status (the words of 0.2.2 and 0.2.3, which won't change any more).
+    /// </summary>
+    public static bool SaysCoolerIsSilent(SourceStatusEntry source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return source is { Source: "lianli", Status: SourceStatus.Error, Message: { } message }
+            && message.Contains("The cooler stopped answering", StringComparison.Ordinal);
+    }
 
     /// <param name="time">Formats a time as the user wants it (with the date when it isn't today).</param>
     public static CoolerRestartContent Describe(CoolerRestartInput input, Func<DateTimeOffset, string> time,
@@ -143,7 +165,12 @@ public static class CoolerRestartText
             CoolerRestartBlock.TooSoon => $"Just restarted.{available}",
             CoolerRestartBlock.TooManyToday => $"Restarted {CoolerRestartRules.PerDay} times in 24 hours.{available}",
             CoolerRestartBlock.NotAllowed => "SpaceDeck was closed, or its user is no longer the one at this PC's screen.",
-            CoolerRestartBlock.CannotRecord => "SpaceDeck can't write down its restarts, so it won't make one.",
+            CoolerRestartBlock.PcJustStarted => string.Create(culture,
+                $"The PC has just started. SpaceDeck waits {CoolerRestartRules.MinInterval.TotalMinutes:0} minutes before another restart.{available}"),
+            CoolerRestartBlock.ClockUnsure => "The PC's clock was changed, so SpaceDeck can't tell how often it restarted the cooler in the last 24 hours."
+                + $" Check the date and time in Windows and leave the PC on.{available}",
+            CoolerRestartBlock.CannotRecord => "SpaceDeck can't read or save when it last restarted the cooler, so it won't do it now."
+                + @" Free some disk space or delete C:\ProgramData\SpaceDeck\cooler-usb-restarts.txt, then restart the PC.",
             _ => "The cooler can't be restarted right now.", // a reason only a newer collector knows
         };
     }
