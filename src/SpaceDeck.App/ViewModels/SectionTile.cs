@@ -12,12 +12,21 @@ using SpaceDeck.Core.Model;
 namespace SpaceDeck.App.ViewModels;
 
 /// <summary>A row a section can show, switched on and off with a checkbox.</summary>
-public sealed record SectionOption(string Key, string Label, bool Default);
+/// <param name="Default">On in a new section.</param>
+public sealed record SectionOption(string Key, string Label, bool Default)
+{
+    /// <summary>On in a new dashboard group (<see cref="SectionLayouts.Part"/>), where that differs.</summary>
+    public bool? PartDefault { get; init; }
+}
 
 /// <summary>A kind of section (CPU, GPU, RAM…) and the rows it offers.</summary>
 public sealed record SectionKind(string Key, string Title, string Glyph, IReadOnlyList<SectionOption> Options)
 {
-    public IReadOnlyList<string> Defaults => [.. Options.Where(o => o.Default).Select(o => o.Key)];
+    public IReadOnlyList<string> Defaults => DefaultsFor(null);
+
+    /// <summary>What is on when <see cref="TileSpec.Rows"/> is null, for a section laid out like this (<see cref="TileSpec.Layout"/>).</summary>
+    public IReadOnlyList<string> DefaultsFor(string? layout) =>
+        [.. Options.Where(o => SectionLayouts.IsPart(layout) ? o.PartDefault ?? o.Default : o.Default).Select(o => o.Key)];
 }
 
 /// <summary>One planned row: a label and up to three sensors (shown right-aligned), or a sub-heading.</summary>
@@ -39,6 +48,9 @@ public sealed record SectionPlan(SectionKind Kind, string? HardwareName, IReadOn
 
     /// <summary>With <see cref="IsMissing"/>: the device's name as it was chosen or first seen, or null.</summary>
     public string? MissingName { get; init; }
+
+    /// <summary>A cooling section's fan headers that are left out because nothing has turned there yet.</summary>
+    public IReadOnlyList<SensorItem> UnusedFans { get; init; } = [];
 }
 
 /// <summary>A section the builder can offer on this PC (one per CPU/GPU, one each for the rest).</summary>
@@ -59,17 +71,17 @@ public static class Sections
         new("core_temp", "Temperature per core", true),
         new("core_load", "Load per core", false),
         new("temp", "Package temperature", true),
-        new("coolant", "Coolant temperature (liquid cooler)", true),
+        new("coolant", "Coolant temperature (liquid cooler)", true) { PartDefault = false }, // it has a group of its own there
         new("load", "Total load", true),
         new("power", "Package power", true),
-        new("vcore", "Core voltage", false),
+        new("vcore", "Core voltage", false) { PartDefault = true },
     ]);
 
     public static SectionKind Gpu { get; } = new("gpu", "GPU", "",
     [
         new("name", "Graphics card name", true),
         new("temp", "Temperature", true),
-        new("hotspot", "Hot spot", false),
+        new("hotspot", "Hot spot", false) { PartDefault = true },
         new("load", "Load", true),
         new("core_clock", "Core clock", true),
         new("mem_clock", "Memory clock", true),
@@ -80,11 +92,11 @@ public static class Sections
 
     public static SectionKind Memory { get; } = new("memory", "RAM", "",
     [
-        new("name", "Part number", true),
-        new("load", "Load", true),
+        new("name", "Part number", true) { PartDefault = false },
+        new("load", "Load", true) { PartDefault = false },
         new("used", "Used", true),
         new("free", "Available", true),
-        new("temps", "Module temperatures", false),
+        new("temps", "Module temperatures", false) { PartDefault = true },
     ]);
 
     public static SectionKind Storage { get; } = new("storage", "Drives", "",
@@ -117,7 +129,21 @@ public static class Sections
         new("health", "Wear level", false),
     ]);
 
-    public static IReadOnlyList<SectionKind> Kinds { get; } = [Cpu, Gpu, Memory, Storage, Network, Motherboard, Battery];
+    public static SectionKind Cooling { get; } = new("cooling", "Cooling", "\uE9CA",
+    [
+        new("name", "Cooler name", true),
+        new("coolant", "Coolant temperature", true),
+        new("pump", "Pump", true),
+        new("fans", "Driven fans", true),
+    ]);
+
+    public static SectionKind Voltages { get; } = new("voltages", "Voltages", "\uE945",
+    [
+        new("rails", "Voltage rails", true),
+        new("battery", "CMOS battery", true),
+    ]);
+
+    public static IReadOnlyList<SectionKind> Kinds { get; } = [Cpu, Gpu, Memory, Storage, Network, Motherboard, Battery, Cooling, Voltages];
 
     public static SectionKind? Find(string? key) => Kinds.FirstOrDefault(k => k.Key == key);
 
@@ -166,6 +192,24 @@ public static class Sections
         return result;
     }
 
+    /// <summary>
+    /// The groups a dashboard "By part" can have on this PC: each processor and graphics card, cooling, memory and voltages. The
+    /// sidebar builder (<see cref="Available"/>) doesn't offer the last kinds: there they are rows of the CPU and the motherboard.
+    /// </summary>
+    public static IReadOnlyList<SectionCandidate> AvailableParts(IReadOnlyList<SensorItem> sensors)
+    {
+        var devices = Available(sensors);
+        bool Has(SectionKind kind) => Plan(new TileSpec { Type = WidgetType.Section, Section = kind.Key, Layout = SectionLayouts.Part }, sensors) is var plan
+            && (plan.Rows.Count > 0 || plan.UnusedFans.Count > 0);
+        return
+        [
+            .. devices.Where(c => c.Kind == Cpu || c.Kind == Gpu),
+            .. new[] { Cooling }.Where(Has).Select(k => new SectionCandidate(k, null, k.Title, true)),
+            .. devices.Where(c => c.Kind == Memory),
+            .. new[] { Voltages }.Where(Has).Select(k => new SectionCandidate(k, null, k.Title, true)),
+        ];
+    }
+
     /// <summary>Works out the rows a section tile shows right now.</summary>
     /// <param name="includeHidden">Also list rows the user hid (the tile editor shows them so they can be shown again).</param>
     /// <param name="boardName">The motherboard's name from the catalog (its sensors sit on the Super I/O chip, so they don't carry it).</param>
@@ -175,8 +219,9 @@ public static class Sections
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(sensors);
         var kind = Find(spec.Section) ?? Cpu;
-        var on = (spec.Rows ?? kind.Defaults).ToHashSet(StringComparer.Ordinal);
+        var on = (spec.Rows ?? kind.DefaultsFor(spec.Layout)).ToHashSet(StringComparer.Ordinal);
         var rows = new List<SectionRowPlan>();
+        List<SensorItem> unusedFans = [];
         string? name = null;
         if (IsGone(spec, sensors, firstNames, out var missingName))
         {
@@ -374,6 +419,45 @@ public static class Sections
                 break;
             }
 
+            case "cooling":
+            {
+                var usable = sensors.Where(s => !s.IsHidden && !s.IsAdvanced).ToList();
+                var coolant = usable.Where(s => s.Kind == SensorKind.Temperature && s.HardwareKind is HardwareKind.Cooler or HardwareKind.SuperIo or HardwareKind.EmbeddedController
+                        && CoolingParts.IsCoolant(s.OriginalName))
+                    .OrderBy(s => s.HardwareKind == HardwareKind.Cooler ? 0 : 1).FirstOrDefault();
+                var fans = usable.Where(s => s.Kind == SensorKind.Fan && s.HardwareKind != HardwareKind.Gpu).ToList(); // a graphics card's are in its own section
+                var chosen = CoolingParts.Choose([.. fans.Select(f => new CoolingFan(f.OriginalName, f.HardwareKind == HardwareKind.Cooler, f.Duty is not null, HasTurned(f)))]);
+                var pump = chosen.Pump is { } index ? fans[index] : null;
+                Row("coolant", "Coolant", coolant);
+                Row("pump", "Pump", pump);
+                if (on.Contains("fans"))
+                {
+                    rows.AddRange(chosen.Fans.Select(i => new SectionRowPlan(fans[i].Name, [fans[i]])));
+                }
+
+                unusedFans = [.. chosen.Unused.Select(i => fans[i])];
+                name = (new[] { coolant, pump }.FirstOrDefault(s => s?.HardwareKind == HardwareKind.Cooler) ?? sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Cooler))?.GroupName;
+                break;
+            }
+
+            case "voltages":
+            {
+                // The Vcore isn't here: it has no nominal value, and the processor's section shows it.
+                var rails = sensors.Where(s => s is { Kind: SensorKind.Voltage, HasNominal: true, IsHidden: false, IsAdvanced: false }).ToList();
+                if (rails.Any(s => s.HardwareKind != HardwareKind.Psu))
+                {
+                    rails.RemoveAll(s => s.HardwareKind == HardwareKind.Psu); // the same rails again, by the same names
+                }
+
+                if (on.Contains("rails"))
+                {
+                    rows.AddRange(rails.Where(s => s.HasTolerance).OrderByDescending(s => s.Nominal).Select(s => new SectionRowPlan(s.Name, [s])));
+                }
+
+                Row("battery", PartRules.CmosBattery, rails.FirstOrDefault(s => !s.HasTolerance));
+                break;
+            }
+
             case "battery":
             {
                 var battery = sensors.Where(s => s.HardwareKind == HardwareKind.Battery).ToList();
@@ -387,19 +471,46 @@ public static class Sections
 
         // The user's names for rows ("Slot 2" → "Top stick"), keyed on the automatic name.
         var hidden = includeHidden || spec.HiddenRows is not { Count: > 0 } ? null : spec.HiddenRows.ToHashSet(StringComparer.Ordinal);
-        var renamed = rows.Where(r => hidden is null || !hidden.Contains(r.Label)).Select(r => r with
+        bool IsHidden(string key) => hidden is not null && (hidden.Contains(key) || (PartRules.CoreGroupOf(key) is { } group && hidden.Contains(group)));
+        var renamed = rows.Where(r => !IsHidden(r.Label)).Select(r => r with
         {
             DefaultLabel = r.Label,
             Label = spec.Labels is { } labels && labels.TryGetValue(r.Label, out var custom) && !string.IsNullOrWhiteSpace(custom) ? custom : r.Label,
         }).ToList();
-        return new SectionPlan(kind, on.Contains("name") ? name : null, renamed);
+        return new SectionPlan(kind, on.Contains("name") ? name : null, PartRules.Sort(renamed, r => r.Key, r => r.IsHeading, spec)) { UnusedFans = unusedFans };
     }
+
+    /// <summary>
+    /// The fan has been seen turning, now or on an earlier day; false for a header that reads 0 or never sent anything, null
+    /// while its first reading is still awaited.
+    /// </summary>
+    internal static bool? HasTurned(SensorItem fan) =>
+        fan.Value > 0 || fan.Max > 0 || fan.RememberedRpm > 0 ? true
+        : fan.Value is null && fan.Max is null && fan.State.Kind != ReadingStateKind.NoReading ? null
+        : false;
 
     /// <summary>A row of the per-core list ("P-Core 1", "E-Core 16", "Core 3"), by its automatic name (<see cref="CoreMap.Cores"/>).</summary>
     internal static bool IsCoreRow(string key)
     {
         var number = key.IndexOf("Core ", StringComparison.Ordinal);
         return number >= 0 && int.TryParse(key.AsSpan(number + 5), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _);
+    }
+
+    /// <summary>The same for a dashboard group: its cores stand beside each other and its rows are taller.</summary>
+    public static int FitRowSpan(SectionPlan plan, TileSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(spec);
+        if (!SectionLayouts.IsPart(spec.Layout))
+        {
+            return FitRowSpan(plan, showTitle: spec.Title != "");
+        }
+
+        var cores = plan.Rows.Select(r => PartRules.CoreGroupOf(r.Key)).OfType<string>().GroupBy(g => g).Select(g => g.Count()).ToList();
+        var keys = plan.Rows.Where(r => !r.IsHeading && PartRules.CoreGroupOf(r.Key) is null).Select(r => r.Key).ToList();
+        var big = PartRules.Big(keys, spec).Count;
+        var span = (int)Math.Ceiling((PartRules.Height(big, cores, keys.Count - big) + GridLayout.GapPx) / GridLayout.RowPitchPx);
+        return Math.Clamp(span, TileSpec.MinimumSize(WidgetType.Section).RowSpan, 40);
     }
 
     /// <summary>Grid rows a section needs to show every line (estimated from the skin's normal text size).</summary>
@@ -1111,7 +1222,7 @@ public sealed class SectionTile : ObservableObject, IDisposable
     public SectionLook Look => _look ??= new SectionLook(this, _plan.Kind, _spec, _store);
 
     /// <summary>The same section as a dashboard group (<see cref="SectionLayouts.Part"/>); made when a view asks for it.</summary>
-    public PartLook Part => _part ??= new PartLook(this, _plan, _spec, _store);
+    public PartLook Part => _part ??= new PartLook(_plan, _spec, _store);
 
     /// <summary>No rows switched on, or this PC doesn't report them.</summary>
     public bool IsEmpty { get; }

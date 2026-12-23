@@ -77,6 +77,12 @@
       </Grid>
     </DataTemplate>
 
+    <!-- The peak, where it is ticked, in one column after the numbers. Without any the column has no width. -->
+    <DataTemplate x:Key="Peak">
+      <TextBlock Text="{Binding PeakText}" Margin="8,0,0,0" Style="{StaticResource RowText}" FontSize="{DynamicResource Skin.Size.Small}"
+                 Foreground="{DynamicResource Skin.TextMuted}" HorizontalAlignment="Right" />
+    </DataTemplate>
+
     <DataTemplate x:Key="Row.Heading">
       <TextBlock Text="{Binding Label}" Height="20" Margin="{Binding Margin}" Style="{StaticResource RowLabel}" Foreground="{DynamicResource Skin.Text}" />
     </DataTemplate>
@@ -87,11 +93,14 @@
           <ColumnDefinition Width="Auto" SharedSizeGroup="SectionLabel" />
           <ColumnDefinition Width="13" />
           <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" SharedSizeGroup="SectionPeak" />
         </Grid.ColumnDefinitions>
         <TextBlock Text="{Binding Label}" Style="{StaticResource RowLabel}" Margin="0,0,3,0" ToolTip="{Binding Label}"
                    MaxWidth="{Binding LabelRoom, RelativeSource={RelativeSource AncestorType=v:SectionView}}" />
         <c:StateMark Size="12" Grid.Column="1" State="{Binding Mark}" HorizontalAlignment="Left" VerticalAlignment="Center" />
         <ContentControl Grid.Column="2" Content="{Binding Bar}" ContentTemplate="{StaticResource BarAndNumber}" Focusable="False" />
+        <ContentControl Grid.Column="3" Content="{Binding}" ContentTemplate="{StaticResource Peak}" Focusable="False"
+                        Visibility="{Binding HasPeak, Converter={StaticResource VisibleWhen}}" />
       </Grid>
     </DataTemplate>
 
@@ -104,6 +113,7 @@
           <ColumnDefinition Width="Auto" SharedSizeGroup="SectionFirst" />
           <ColumnDefinition Width="Auto" SharedSizeGroup="SectionSecond" />
           <ColumnDefinition Width="Auto" SharedSizeGroup="SectionLast" />
+          <ColumnDefinition Width="Auto" SharedSizeGroup="SectionPeak" />
         </Grid.ColumnDefinitions>
         <TextBlock Text="{Binding Label}" Style="{StaticResource RowLabel}" Margin="0,0,3,0" ToolTip="{Binding Label}"
                    MaxWidth="{Binding LabelRoom, RelativeSource={RelativeSource AncestorType=v:SectionView}}" />
@@ -114,6 +124,8 @@
                         Visibility="{Binding Second, Converter={StaticResource VisibleWhen}}" />
         <ContentControl Grid.Column="5" Content="{Binding Last}" ContentTemplate="{StaticResource Number}" Focusable="False"
                         Visibility="{Binding Last, Converter={StaticResource VisibleWhen}}" />
+        <ContentControl Grid.Column="6" Content="{Binding}" ContentTemplate="{StaticResource Peak}" Focusable="False"
+                        Visibility="{Binding HasPeak, Converter={StaticResource VisibleWhen}}" />
       </Grid>
     </DataTemplate>
 

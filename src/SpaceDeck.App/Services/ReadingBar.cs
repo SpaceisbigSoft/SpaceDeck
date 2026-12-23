@@ -157,7 +157,9 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
 
     /// <summary>A value of this sensor written as the tile writes it.</summary>
     public string Format(float? value) =>
-        ReadingText.Tile(_sensor.Kind, value, _tile?.Decimals, _sensor.HasNominal, _display.TemperatureUnit);
+        // A group writes "7.1 of 8 GB", so its peak is in GB too, not "7,270" MB.
+        _tile?.Type == WidgetType.Section && _sensor.Kind == SensorKind.SmallData ? UnitFormatter.Format(SensorKind.Data, value / 1024, 1, _display.TemperatureUnit)
+        : ReadingText.Tile(_sensor.Kind, value, _tile?.Decimals, _sensor.HasNominal, _display.TemperatureUnit);
 
     public void Dispose()
     {

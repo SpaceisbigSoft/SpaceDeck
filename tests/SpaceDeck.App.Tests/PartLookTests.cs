@@ -1,0 +1,285 @@
+using System.IO;
+using SpaceDeck.App.Services;
+using SpaceDeck.App.ViewModels;
+using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Readings;
+
+namespace SpaceDeck.App.Tests;
+
+/// <summary>A section as a dashboard group, over a whole PC.</summary>
+public sealed class PartLookTests
+{
+    private const string Cpu = "lhm:/intelcpu/0";
+    private const string Card = "lhm:/gpu-nvidia/0";
+    private const string Ram = "lhm:/ram";
+    private const string Board = "lhm:/lpc/nct6687d/0";
+    private const string Cooler = "lianli:/LianLi/0";
+
+    private sealed class Pc : IDisposable
+    {
+        private readonly string _folder = Path.Combine(Path.GetTempPath(), "SpaceDeck.App.Tests." + Guid.NewGuid().ToString("N"));
+        private readonly string _previous = AppSettings.Directory;
+        private readonly CollectorClient _client = new("SpaceDeck.App.Tests.None");
+
+        public Pc(params (string Hardware, string Name, SensorKind Kind, float? Value)[] sensors)
+        {
+            AppSettings.UseDirectory(_folder);
+            Store = new SensorStore(_client, new AppSettings(), new SensorCustomizationService());
+            ReadingStates.Attach(Store);
+            HardwareInfo[] hardware =
+            [
+                new(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm"),
+                new(Card, "NVIDIA GeForce RTX 3060 Ti", HardwareKind.Gpu, null, "lhm"),
+                new(Ram, "Total Memory", HardwareKind.Memory, null, "lhm"),
+                new(Board, "Nuvoton NCT6687D", HardwareKind.SuperIo, null, "lhm"),
+                new(Cooler, "Lian Li GA II LCD", HardwareKind.Cooler, null, "lianli"),
+            ];
+            Store.ApplyCatalog(new SensorCatalog(1, [.. hardware.Where(h => sensors.Any(s => s.Hardware == h.Id))],
+                [.. sensors.Select(s => new SensorInfo(Id(s.Hardware, s.Name, s.Kind), s.Hardware, s.Name, s.Kind, "", "lhm", s.Kind == SensorKind.Voltage ? VoltageRails.InferNominal(s.Name) : null))]));
+            Store.ShowSettling(false);
+            foreach (var (id, name, kind, value) in sensors)
+            {
+                if (value is { } v)
+                {
+                    Set(id, name, kind, v);
+                }
+            }
+        }
+
+        public SensorStore Store { get; }
+
+        public SensorItem this[string hardware, string name, SensorKind kind] => Store.SensorsById[Id(hardware, name, kind)];
+
+        public void Set(string hardware, string name, SensorKind kind, float value, float? max = null) =>
+            this[hardware, name, kind].Update(value, value, max ?? value, DateTimeOffset.Now.ToUnixTimeMilliseconds());
+
+        private static string Id(string hardware, string name, SensorKind kind) => $"{hardware}/{kind}/{name}";
+
+        public void Dispose()
+        {
+            _client.Dispose();
+            AppSettings.UseDirectory(_previous);
+            if (Directory.Exists(_folder))
+            {
+                Directory.Delete(_folder, recursive: true);
+            }
+        }
+    }
+
+    private static TileSpec Part(string section) => new() { Type = WidgetType.Section, Section = section, Layout = SectionLayouts.Part };
+
+    private static Pc Processor() => new(
+        (Cpu, "P-Core #1", SensorKind.Clock, 5677), (Cpu, "P-Core #2", SensorKind.Clock, 5677), (Cpu, "E-Core #1", SensorKind.Clock, 4382), (Cpu, "E-Core #2", SensorKind.Clock, 996),
+        (Cpu, "P-Core #1", SensorKind.Temperature, 27), (Cpu, "P-Core #2", SensorKind.Temperature, 29), (Cpu, "E-Core #1", SensorKind.Temperature, 28), (Cpu, "E-Core #2", SensorKind.Temperature, 28),
+        (Cpu, "CPU Package", SensorKind.Temperature, 30), (Cpu, "CPU Total", SensorKind.Load, 6), (Cpu, "CPU Package", SensorKind.Power, 7),
+        (Board, "Vcore", SensorKind.Voltage, 1.068f));
+
+    [Fact]
+    public void AProcessor_HasThreeBigNumbers_ItsCoresByKind_AndVcore() => WpfApp.Run(true, () =>
+    {
+        using var pc = Processor();
+        using var tile = new SectionTile(Part("cpu"), pc.Store);
+        var part = tile.Part;
+        Assert.Equal(("CPU", "Core i9-14900K"), (part.PartName, part.DeviceName));
+        Assert.Equal(["Temperature", "Load", "Power"], part.Big.Select(r => r.Key));
+        Assert.Equal(["30 °C", "6 %", "7 W"], part.Big.Select(r => r.Bar.Text));
+        Assert.All(part.Big, r => Assert.True(r is { ShowsBar: true, ShowsNumber: true, ShowsPeak: true }));
+        var vcore = Assert.Single(part.Rows);
+        Assert.Equal(("Vcore", false, "1.068 V"), (vcore.Key, vcore.ShowsBar, vcore.Bar.Text));
+
+        Assert.Equal(["P-cores", "E-cores"], part.CoreGroups.Select(g => g.Title));
+        var (p, e) = (part.CoreGroups[0], part.CoreGroups[1]);
+        Assert.Equal(("5,677 MHz", "up to 4,382 MHz"), (p.ClockText, e.ClockText));
+        Assert.Equal(["P1", "P2"], p.Cores.Select(c => c.ShortName));
+        Assert.Equal([false, true], p.Cores.Select(c => c.IsHottest));
+        Assert.All(e.Cores, c => Assert.False(c.IsHottest)); // both the same
+
+        pc.Set(Cpu, "P-Core #1", SensorKind.Temperature, 40, max: 50);
+        Assert.Equal([true, false], p.Cores.Select(c => c.IsHottest));
+        Assert.Equal("Peak 50 °C", p.PeakText);
+        pc.Store.TemperatureUnit = TemperatureUnit.Fahrenheit;
+        Assert.Equal(("Peak 122 °F", "86 °F"), (p.PeakText, part.Big[0].Bar.Text));
+    });
+
+    [Fact]
+    public void ACorePastTheProcessorsLimit_IsTheStateOfTheGroup() => WpfApp.Run(true, () =>
+    {
+        using var pc = Processor();
+        using var tile = new SectionTile(Part("cpu"), pc.Store);
+        var part = tile.Part;
+        Assert.Equal(BarState.Normal, part.State);
+        pc[Cpu, "CPU Package", SensorKind.Temperature].Rule = new AlertRule { SensorId = "x", WarningAbove = 85, CriticalAbove = 95 };
+        pc.Set(Cpu, "P-Core #2", SensorKind.Temperature, 97);
+        Assert.Equal((BarState.Normal, BarState.Critical), (part.CoreGroups[0].Cores[0].Temperature!.State, part.CoreGroups[0].Cores[1].Temperature!.State));
+        Assert.Equal(BarState.Critical, part.State);
+
+        pc[Cpu, "CPU Package", SensorKind.Temperature].Rule = new AlertRule { SensorId = "x", Enabled = false };
+        Assert.Equal(BarState.Normal, part.State);
+
+        tile.Dispose();
+        pc.Set(Cpu, "P-Core #1", SensorKind.Temperature, 99);
+        Assert.False(part.CoreGroups[0].Cores[0].IsHottest); // nothing listens any more
+    });
+
+    [Fact]
+    public void AnAmdProcessor_HasOneKindOfCore_WithoutTemperatures() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc([(Cpu, "Core (Tctl/Tdie)", SensorKind.Temperature, 61), .. Enumerable.Range(1, 32).Select(i => (Cpu, $"Core #{i}", SensorKind.Clock, (float?)4500))]);
+        using var tile = new SectionTile(Part("cpu"), pc.Store);
+        var cores = Assert.Single(tile.Part.CoreGroups);
+        Assert.Equal(("Cores", 32, "4,500 MHz", ""), (cores.Title, cores.Cores.Count, cores.ClockText, cores.PeakText));
+        Assert.Equal(("32", "32"), (cores.Cores[31].Number, cores.Cores[31].ShortName));
+        Assert.Null(cores.Cores[0].Temperature);
+        Assert.Equal(["Temperature"], tile.Part.Big.Select(r => r.Key));
+    });
+
+    [Fact]
+    public void TheUsersChoices_DecideAlone() => WpfApp.Run(true, () =>
+    {
+        using var pc = Processor();
+        var spec = Part("cpu");
+        (spec.BigRows, spec.RowOrder, spec.HiddenRows) = (["Load"], ["Power", "Temperature"], ["E-cores"]);
+        (spec.Labels, spec.PeakRows, spec.BarRows, spec.BarNumberRows) = (new() { ["Power"] = "Watts", ["P-cores"] = "Fast ones" }, ["Power"], ["Power", "Vcore"], []);
+        using var tile = new SectionTile(spec, pc.Store);
+        var part = tile.Part;
+        var load = Assert.Single(part.Big);
+        Assert.Equal(("Load", false, true, false), (load.Key, load.ShowsBar, load.ShowsNumber, load.ShowsPeak));
+        Assert.Equal(["Watts", "Temperature", "Vcore"], part.Rows.Select(r => r.Label));
+        Assert.Equal((true, false, true), (part.Rows[0].ShowsBar, part.Rows[0].ShowsNumber, part.Rows[0].ShowsPeak));
+        Assert.False(part.Rows[2].ShowsBar);
+        var group = Assert.Single(part.CoreGroups);
+        Assert.Equal(("Fast ones", ""), (group.Title, group.PeakText));
+    });
+
+    [Fact]
+    public void ACard_IsInTheOrderOfItsPicture_WithItsMemoryInGb() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(
+            (Card, "GPU Core", SensorKind.Temperature, 45), (Card, "GPU Hot Spot", SensorKind.Temperature, 66), (Card, "GPU Core", SensorKind.Load, 51),
+            (Card, "GPU Core", SensorKind.Clock, 1155), (Card, "GPU Memory", SensorKind.Clock, 9502), (Card, "GPU Memory Used", SensorKind.SmallData, 7270), (Card, "GPU Memory Total", SensorKind.SmallData, 8192),
+            (Card, "GPU Package", SensorKind.Power, 95), (Card, "GPU Fan", SensorKind.Fan, 858));
+        using var tile = new SectionTile(Part("gpu"), pc.Store);
+        var part = tile.Part;
+        Assert.Equal(("Graphics card", "RTX 3060 Ti"), (part.PartName, part.DeviceName));
+        Assert.Equal(["Temperature", "Hot spot", "Load"], part.Big.Select(r => r.Key));
+        Assert.Equal(["VRAM used", "Power", "Fan", "Core clock", "Memory clock"], part.Rows.Select(r => r.Key));
+        Assert.Equal([true, true, true, false, false], part.Rows.Select(r => r.ShowsBar));
+        Assert.Equal([true, true, true, true, false], part.Rows.Select(r => r.ShowsPeak));
+        pc.Set(Card, "GPU Memory Used", SensorKind.SmallData, 7270);
+        Assert.Equal(("7.1 of 8 GB", "Peak 7.1"), (part.Rows[0].Bar.RowText, part.Rows[0].Bar.PeakText));
+
+        var gone = Part("gpu");
+        (gone.Hardware, gone.HardwareName) = ("lhm:/gpu-nvidia/7", "NVIDIA GeForce GT 1030");
+        using var missing = new SectionTile(gone, pc.Store);
+        Assert.Equal(("Graphics card", 0, 0, ReadingStateKind.NotFound), (missing.Part.PartName, missing.Part.Big.Count, missing.Part.Rows.Count, missing.State.Kind));
+    });
+
+    private static Pc CooledPc() => new(
+        (Cooler, "Coolant", SensorKind.Temperature, 26), (Cooler, "Pump", SensorKind.Fan, 2127),
+        (Board, "System Fan #1", SensorKind.Fan, 0), (Board, "System Fan #1", SensorKind.Control, 0), (Board, "System Fan #2", SensorKind.Fan, 794), (Board, "System Fan #2", SensorKind.Control, 40),
+        (Board, "+5V", SensorKind.Voltage, 5.01f), (Board, "Vcore", SensorKind.Voltage, 1.1f), (Board, "CMOS Battery", SensorKind.Voltage, 3.152f), (Board, "+12V", SensorKind.Voltage, 12.264f));
+
+    [Fact]
+    public void Cooling_HasTheCoolantThePumpAndTheFansThatTurn() => WpfApp.Run(true, () =>
+    {
+        using var pc = CooledPc();
+        using var tile = new SectionTile(Part("cooling"), pc.Store);
+        var part = tile.Part;
+        Assert.Equal(("Cooling", "Lian Li GA II LCD", "fan bars end at full speed"), (part.PartName, part.DeviceName, part.ScaleNote));
+        Assert.Equal(["Coolant", "Pump", "System Fan #2"], part.Rows.Select(r => r.Key));
+
+        // Something was connected to the first header, or a quiet fan turned for the first time.
+        var changes = new List<string?>();
+        part.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        part.CheckHeaders();
+        Assert.Empty(changes);
+        pc.Set(Board, "System Fan #1", SensorKind.Fan, 600);
+        part.CheckHeaders();
+        Assert.Contains(nameof(PartLook.Rows), changes);
+        Assert.Equal(["Coolant", "Pump", "System Fan #1", "System Fan #2"], part.Rows.Select(r => r.Key));
+
+        // It stops again on purpose: it stays, and says so.
+        pc.Set(Board, "System Fan #1", SensorKind.Fan, 0, max: 600);
+        part.CheckHeaders();
+        Assert.Equal("0 RPM, stopped", part.Rows[2].Bar.RowText);
+    });
+
+    [Fact]
+    public void ACoolersOtherTemperature_IsNotTheCoolant() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc((Cooler, "Temperature #1", SensorKind.Temperature, 40), (Cooler, "Pump", SensorKind.Fan, null));
+        using var tile = new SectionTile(Part("cooling"), pc.Store);
+        var pump = Assert.Single(tile.Part.Rows);
+        Assert.Equal(("Pump", "No reading", false), (pump.Key, pump.Bar.RowText, pump.Bar.IsLive));
+    });
+
+    [Fact]
+    public void Voltages_AreTheRailsAndTheBattery_WithoutVcore() => WpfApp.Run(true, () =>
+    {
+        using var pc = CooledPc();
+        using var tile = new SectionTile(Part("voltages"), pc.Store);
+        var part = tile.Part;
+        Assert.Equal(["+12V", "+5V", "CMOS battery"], part.Rows.Select(r => r.Key));
+        Assert.Equal([true, true, false], part.Rows.Select(r => r.ShowsBar));
+        Assert.Equal([true, true, false], part.Rows.Select(r => r.Bar.IsDeviation));
+        Assert.Equal(("12.264 V", "bars run from −8 to +8 %"), (part.Rows[0].Bar.Text, part.ScaleNote));
+    });
+
+    [Fact]
+    public void Memory_SaysHowMuchThereIs_AndHasNoBarForWhatIsFree() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc((Ram, "Memory Used", SensorKind.Data, 33.5f), (Ram, "Memory Available", SensorKind.Data, 14.2f), (Ram, "Memory", SensorKind.Load, 70));
+        using var tile = new SectionTile(Part("memory"), pc.Store);
+        var part = tile.Part;
+        Assert.Equal("Memory", part.PartName);
+        Assert.Equal(["Used", "Available"], part.Rows.Select(r => r.Key));
+        Assert.Equal(["33.5 GB", "14.2 GB"], part.Rows.Select(r => r.Bar.Text));
+        Assert.Equal([true, false], part.Rows.Select(r => r.ShowsBar));
+        Assert.Equal("48 GB, warns at 80 %", part.ScaleNote);
+    });
+
+    /// <summary>Updating changes nobody's sections: the new kinds and choices are only for those who set them.</summary>
+    [Fact]
+    public void TheSidebar_StaysAsItWas_UntilItIsGivenAnOrderOrPeaks() => WpfApp.Run(true, () =>
+    {
+        using var pc = Processor();
+        Assert.DoesNotContain(Sections.Available(pc.Store.Sensors), c => c.Kind == Sections.Cooling || c.Kind == Sections.Voltages);
+        var spec = new TileSpec { Type = WidgetType.Section, Section = "cpu" };
+        using var before = new SectionTile(spec, pc.Store);
+        Assert.Equal(["P-Core 1", "P-Core 2", "E-Core 1", "E-Core 2", "Temperature", "Load", "Power"], before.Rows.Select(r => r.Key));
+        Assert.All(before.Look.Rows, r => Assert.Equal((false, ""), (r.HasPeak, r.PeakText)));
+
+        (spec.RowOrder, spec.PeakRows) = (["Power"], ["Temperature", "P-Core 1"]);
+        using var after = new SectionTile(spec, pc.Store);
+        Assert.Equal(["Power", "P-Core 1"], after.Look.Rows.Take(2).Select(r => r.Row.Key));
+        var row = after.Look.Rows.First(r => r.Row.Key == "Temperature");
+        Assert.Equal((true, "peak 30"), (row.HasPeak, row.PeakText));
+        pc.Set(Cpu, "CPU Package", SensorKind.Temperature, 40, max: 51);
+        Assert.Equal("peak 51", row.PeakText);
+        Assert.Equal("peak 27", after.Look.Rows[1].PeakText);
+        Assert.False(after.Look.Rows[0].HasPeak);
+    });
+
+    [Fact]
+    public void APC_OffersTheGroupsItHas() => WpfApp.Run(true, () =>
+    {
+        using var pc = CooledPc();
+        Assert.Equal([Sections.Cooling, Sections.Voltages], Sections.AvailableParts(pc.Store.Sensors).Select(c => c.Kind));
+        using var other = Processor();
+        Assert.Equal([Sections.Cpu], Sections.AvailableParts(other.Store.Sensors).Select(c => c.Kind)); // a Vcore alone is no voltage group
+    });
+
+    [Theory]
+    [InlineData(246)]
+    [InlineData(160)]
+    public void ASidebarWithPeaks_LoadsWithoutBindingErrors(double width) => WpfApp.Run(true, () =>
+    {
+        using var pc = Processor();
+        var spec = new TileSpec { Type = WidgetType.Section, Section = "cpu", PeakRows = ["Temperature", "Load", "P-Core 1"], BarRows = ["Load"], BarNumberRows = ["Load"] };
+        using var tile = new TileViewModel(spec, pc.Store, null!);
+        Assert.Empty(WpfApp.Show(() => new Views.SectionView { DataContext = tile, IsPlain = true }, width, 900));
+    });
+}
