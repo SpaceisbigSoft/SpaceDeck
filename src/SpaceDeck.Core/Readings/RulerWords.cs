@@ -26,6 +26,9 @@ public static class RulerWords
         return double.IsFinite(peak) ? $"{words}, peak at {Percent(peak)}" : words;
     }
 
+    /// <summary>"35 % between the lowest and the highest reading".</summary>
+    public static string OfRange(double position) => $"{Percent(position)} between the lowest and the highest reading";
+
     /// <summary>"69 % of the way to its warning limit"; empty without a reading.</summary>
     /// <param name="share">The reading's share of its own limit; 1 = at or past it.</param>
     public static string OfShare(double share) =>

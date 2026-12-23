@@ -51,6 +51,8 @@ public abstract class QuietDrawing : RulerBase
         set => SetValue(PeakBrushProperty, value);
     }
 
+    protected override string Words => RulerWords.Of(Value, WarningMark, Peak);
+
     public double Low
     {
         get => (double)GetValue(LowProperty);
@@ -178,6 +180,9 @@ public sealed class QuietBar : QuietDrawing
 /// </summary>
 public sealed class QuietRange : QuietDrawing
 {
+    /// <summary>It has no limits, and its ends are the readings themselves.</summary>
+    protected override string Words => double.IsFinite(Value) ? RulerWords.OfRange(Value) : "";
+
     protected override Size MeasureOverride(Size availableSize) => new(double.IsInfinity(availableSize.Width) ? 100 : 0, 14);
 
     protected override void Draw(DrawingContext dc, int width, int middle, double unit)
