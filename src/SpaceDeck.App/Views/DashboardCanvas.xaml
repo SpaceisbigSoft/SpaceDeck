@@ -676,12 +676,13 @@
                    SnapsToDevicePixels="True" IsHitTestVisible="False" />
         <Rectangle x:Name="Chosen" Margin="-1" Stroke="{DynamicResource Skin.Text}" StrokeThickness="2" SnapsToDevicePixels="True"
                    IsHitTestVisible="False" Visibility="Collapsed" />
+        <!-- Preview events: a held-down Button takes MouseMove for itself, so a drag never got it. -->
         <Button x:Name="Surface" Style="{StaticResource NewEditSurface}"
                 AutomationProperties.Name="{Binding Title, StringFormat='Tile {0}'}"
                 AutomationProperties.HelpText="Enter to change, arrows to move, Shift and arrows to resize, Delete to remove"
                 ToolTip="Drag to move, click for its buttons, double-click to change"
                 Click="NewChrome_Click" PreviewKeyDown="NewChrome_KeyDown"
-                PreviewMouseLeftButtonDown="Move_MouseDown" MouseMove="Drag_MouseMove" PreviewMouseLeftButtonUp="Drag_MouseUp"
+                PreviewMouseLeftButtonDown="Move_MouseDown" PreviewMouseMove="Drag_MouseMove" PreviewMouseLeftButtonUp="Drag_MouseUp"
                 LostMouseCapture="Drag_LostCapture" />
         <Border Width="16" Height="16" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="Transparent"
                 Cursor="SizeNWSE" ToolTip="Drag to resize"
