@@ -93,7 +93,6 @@ public sealed class SensorCell : FrameworkElement
     public SensorCell()
     {
         SetResourceReference(FontFamilyProperty, "Skin.Font.Body");
-        SetResourceReference(FontSizeProperty, "Skin.Size.Body");
         SetResourceReference(InkProperty, "Skin.Text");
         SetResourceReference(MutedProperty, "Skin.TextMuted");
         SetResourceReference(WarningProperty, "Skin.Warning");
@@ -109,6 +108,12 @@ public sealed class SensorCell : FrameworkElement
                 Refresh();
             }
         };
+    }
+
+    protected override void OnInitialized(EventArgs e)
+    {
+        base.OnInitialized(e);
+        SkinDefault.Follow(this, FontSizeProperty, "Skin.Size.Body"); // some cells are small, by their template
     }
 
     public SensorItem? Sensor

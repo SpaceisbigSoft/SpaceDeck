@@ -1,6 +1,8 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Markup;
+using System.Windows.Media;
 using System.Windows.Threading;
 using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
@@ -201,6 +203,28 @@ public sealed class NewTilesTests : IDisposable
     [InlineData(45, "45 s ago")]
     [InlineData(172_800, "2 d ago")]
     public void TimesUnderAChart_AreWords(int seconds, string expected) => Assert.Equal(expected, TrendGraph.AgoText(seconds));
+
+    /// <summary>What a template sets on an own control counts, not the control's own default; without it the skin's value does.</summary>
+    [Fact]
+    public void WhatATemplateSets_BeatsTheControlsOwnDefault() => WpfApp.Run(true, () =>
+    {
+        SkinManager.Apply("MonochromeDark", newLook: true);
+        static T Made<T>(string xaml)
+            where T : FrameworkElement
+        {
+            var template = (DataTemplate)XamlReader.Parse($"""
+                <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:c="clr-namespace:SpaceDeck.App.Controls;assembly=SpaceDeck">{xaml}</DataTemplate>
+                """);
+            var shown = new ContentPresenter { Content = "", ContentTemplate = template };
+            shown.Measure(new Size(200, 200));
+            return Assert.IsType<T>(VisualTreeHelper.GetChild(shown, 0));
+        }
+
+        Assert.Equal(Colors.Tomato, Assert.IsType<SolidColorBrush>(Made<Ruler>("<c:Ruler Fill='Tomato' />").Fill).Color);
+        Assert.Same(SkinManager.Brush("Skin.Fill"), Made<Ruler>("<c:Ruler />").Fill);
+        Assert.Equal(SkinManager.Double("Skin.Size.Small", 0), Made<SensorCell>("<c:SensorCell FontSize='{DynamicResource Skin.Size.Small}' />").FontSize);
+        Assert.Equal(SkinManager.Double("Skin.Size.Body", 0), Made<SensorCell>("<c:SensorCell />").FontSize);
+    });
 
     /// <summary>Each template with the owner's real tile sizes: it loads, binds without errors and isn't higher than its tile.</summary>
     [Fact]

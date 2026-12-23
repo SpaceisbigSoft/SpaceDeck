@@ -57,7 +57,8 @@
           </Style.Triggers>
         </Style>
       </Border.Style>
-      <DockPanel>
+      <!-- Tab goes to the pages first, then to the line at the bottom, though that is docked first. -->
+      <DockPanel KeyboardNavigation.TabNavigation="Local">
         <!-- Whether readings come in; opens the checks behind it. -->
         <Button DockPanel.Dock="Bottom" Click="Live_Click" FocusVisualStyle="{DynamicResource Ui.FocusRing.Inside}"
                 Style="{DynamicResource Ui.Button.Quiet}" HorizontalContentAlignment="Stretch" Padding="0" Cursor="Hand"
@@ -103,7 +104,7 @@
         </Button>
 
         <c:NavList ItemsSource="{Binding Pages}" SelectedItem="{Binding SelectedPage}" NamePath="SpokenName"
-                   IsNarrow="{Binding IsNarrow, ElementName=Root}" AutomationProperties.Name="Pages">
+                   IsNarrow="{Binding IsNarrow, ElementName=Root}" TabIndex="0" AutomationProperties.Name="Pages">
           <c:NavList.Style>
             <Style TargetType="c:NavList">
               <Setter Property="ItemContainerStyle" Value="{DynamicResource Ui.MenuRow}" />
@@ -178,7 +179,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
-          <DockPanel HorizontalAlignment="Left" VerticalAlignment="Bottom" LastChildFill="True">
+          <DockPanel HorizontalAlignment="Left" VerticalAlignment="Bottom" LastChildFill="True" KeyboardNavigation.TabNavigation="Local">
             <DockPanel.Style>
               <Style TargetType="DockPanel">
                 <Setter Property="Visibility" Value="Collapsed" />
@@ -194,7 +195,7 @@
               <TextBlock Text="+ New dashboard" FontSize="{DynamicResource Skin.Size.Heading}" Foreground="{DynamicResource Skin.TextMuted}" />
             </Button>
             <c:NavList ItemsSource="{Binding Dashboards.Dashboards}" SelectedItem="{Binding Dashboards.Selected}"
-                       Style="{DynamicResource Ui.TabStrip}" VerticalAlignment="Bottom" AutomationProperties.Name="Dashboards">
+                       Style="{DynamicResource Ui.TabStrip}" VerticalAlignment="Bottom" TabIndex="0" AutomationProperties.Name="Dashboards">
               <c:NavList.ItemTemplate>
                 <DataTemplate DataType="{x:Type vm:DashboardDocumentViewModel}">
                   <TextBlock Text="{Binding Name}" FontSize="{DynamicResource Skin.Size.Heading}" MaxWidth="240" TextTrimming="CharacterEllipsis" />
