@@ -29,7 +29,7 @@ public static class HardwareInventory
     {
         var problems = new List<string>();
         T? Try<T>(string what, Func<T> read)
-            where T : class
+            where T : class?
         {
             try
             {
