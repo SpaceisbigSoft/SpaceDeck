@@ -618,6 +618,10 @@ public sealed partial class DashboardViewModel : ObservableObject
             var doc = DashboardRepository.Import(path);
             doc.Name = UniqueName(doc.Name);
             AsStep($"import dashboard {doc.Name}", () => Selected = Add(doc));
+            if (doc.UnreadTiles is { Count: var missing })
+            {
+                _services.Dialogs.ShowError($"This version of SpaceDeck can't show {(missing == 1 ? "1 tile" : $"{missing} tiles")} of \"{doc.Name}\". The rest was imported.");
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
