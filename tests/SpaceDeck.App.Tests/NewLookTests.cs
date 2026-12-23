@@ -107,6 +107,7 @@ public class NewLookTests
         double HeightWith(double width)
         {
             number.Width = width;
+            panel.InvalidateMeasure(); // what the layout does by itself on screen
             panel.Measure(new Size(132, double.PositiveInfinity));
             return panel.DesiredSize.Height;
         }
