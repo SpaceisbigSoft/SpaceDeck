@@ -282,6 +282,7 @@ internal sealed class Job
         for (var i = 0; i < skins.Length; i++)
         {
             Wear(skins[i]);
+            main.TakeSkin();
             Stage.Pump(700);
             _report.Startup($"changing to {skins[i]}");
             Shoot(parts, main, pc, isFirst: i == 0);
@@ -764,6 +765,19 @@ internal sealed class Stage : IDisposable
 
     /// <inheritdoc cref="OwnWidth"/>
     public double OwnHeight => _window is { SizeToContent: SizeToContent.Manual, Height: > 0 } w ? w.Height - 39 : double.NaN;
+
+    /// <summary>
+    /// After a change of the skin: WPF tells only an application's windows about new application resources, and this isn't
+    /// one. Parts of the view kept the colours of the skin before. A dictionary that comes and goes here says the same.
+    /// </summary>
+    public void TakeSkin()
+    {
+        foreach (var layer in Application.Current.Resources.MergedDictionaries.ToList())
+        {
+            Root.Resources.MergedDictionaries.Add(layer);
+            Root.Resources.MergedDictionaries.Remove(layer);
+        }
+    }
 
     public void Resize(double width, double height, double scale)
     {
