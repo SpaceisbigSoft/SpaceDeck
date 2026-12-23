@@ -173,7 +173,7 @@ public sealed class NewPagesTests : IDisposable
             var dialogs = new DialogService(Store, settings, fans);
             var dashboards = new DashboardViewModel(Store, fans, new DashboardRepository(Path.Combine(AppSettings.Directory, "dashboards")), dialogs, settings,
                 new SensorLinker(customizations, settings));
-            var remote = new RemoteSettingsViewModel(new RemoteServer(settings, Store, fans, dialogs), new NtfyService(settings), settings);
+            var remote = new RemoteSettingsViewModel(new RemoteServer(settings, Store, fans, dialogs, null!), new NtfyService(settings), settings);
             var sidebar = new SidebarSettingsViewModel(new SidebarService(settings, dashboards, Store, null!), dashboards, dialogs);
             CoolerScreens = new CoolerScreenService(Store, dashboards, settings, dialogs);
             Screens = new ScreensPageViewModel(sidebar, CoolerScreens, new CoolerRestartViewModel(Store), remote, dialogs, dashboards);
