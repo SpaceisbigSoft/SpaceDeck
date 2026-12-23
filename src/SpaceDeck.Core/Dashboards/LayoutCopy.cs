@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using SpaceDeck.Core.Storage;
@@ -7,7 +8,7 @@ namespace SpaceDeck.Core.Dashboards;
 /// <summary>
 /// The copy of the dashboards and settings kept before the first start of a new minor version ("layout copy before
 /// 0.3.0", next to settings.json), so "Restore my old layout…" can bring them back. One per minor version, never
-/// written over.
+/// written over. Also the copy of today's layout made before that restore.
 /// </summary>
 public static partial class LayoutCopy
 {
@@ -19,14 +20,24 @@ public static partial class LayoutCopy
     /// <summary>The first version that keeps copies.</summary>
     private static readonly Version First = new(0, 3);
 
+    /// <summary>Added to the name of a copy that isn't complete yet.</summary>
+    private const string PartialSuffix = ".partial";
+
+    /// <summary>One copy waits <see cref="SafeJsonFile.DefaultRetry"/> in all for files another program holds.</summary>
+    private static readonly TimeSpan RetryStep = TimeSpan.FromMilliseconds(100);
+
     [GeneratedRegex(@"^layout copy before ([0-9]{1,5})\.([0-9]{1,5})\.0$", RegexOptions.CultureInvariant)]
     private static partial Regex FolderShape();
 
     /// <summary>
     /// Call at startup, before anything is loaded: makes the copy when this minor version hasn't started here before and
-    /// there is something to copy. Returns what to tell the user when it couldn't (disk full…): nothing is left behind
-    /// then, the start goes on, and the next one tries again.
+    /// there is something to copy. Returns what to tell the user when it couldn't (disk full, a locked file…): the start goes
+    /// on, and the next one copies what is missing.
     /// </summary>
+    /// <remarks>
+    /// Until it is complete the copy waits in a folder of its own, whose age says when the first try was. What was changed
+    /// after that was changed by the new version, so it is left out (and named) instead of being passed off as the old layout.
+    /// </remarks>
     /// <param name="directory">SpaceDeck's settings folder.</param>
     /// <param name="settingsForCopy">What of settings.json goes into the copy (without secrets).</param>
     public static string? BeforeFirstStart(string directory, Version version, Func<string, string> settingsForCopy)
@@ -42,32 +53,69 @@ public static partial class LayoutCopy
         }
 
         var target = Path.Combine(directory, $"{FolderPrefix}{minor}.0");
-        var temp = target + ".tmp";
+        var temp = target + PartialSuffix;
+        var leftOut = new List<string>();
         try
         {
             var settings = Path.Combine(directory, "settings.json");
             var dashboards = DashboardFiles(Path.Combine(directory, "dashboards"));
             if (!Directory.Exists(target) && (File.Exists(settings) || dashboards.Count > 0)) // else a new install
             {
-                // Into a temporary folder, renamed when complete: a cut-off copy is never taken for a real one.
-                DeleteFolder(temp);
+                DateTime? firstTry = Directory.Exists(temp) ? Directory.GetCreationTimeUtc(temp) : null;
                 Directory.CreateDirectory(Path.Combine(temp, "dashboards"));
-                foreach (var file in dashboards)
+                var until = DateTime.UtcNow + SafeJsonFile.DefaultRetry;
+                Exception? failed = null;
+                foreach (var file in dashboards.Prepend(settings))
                 {
-                    File.Copy(file, Path.Combine(temp, "dashboards", Path.GetFileName(file)));
+                    var isSettings = file == settings;
+                    var copy = isSettings ? Path.Combine(temp, "settings.json") : Path.Combine(temp, "dashboards", Path.GetFileName(file));
+                    if (File.Exists(copy) || !File.Exists(file))
+                    {
+                        continue; // from an earlier try: that one is the old layout
+                    }
+
+                    try
+                    {
+                        if (File.GetLastWriteTimeUtc(file) > firstTry)
+                        {
+                            leftOut.Add(Path.GetFileName(file));
+                            continue;
+                        }
+
+                        var bytes = Read(file, until);
+                        if (!isSettings)
+                        {
+                            Write(copy, bytes);
+                        }
+                        else if (ForCopy(ReadText(bytes), settingsForCopy) is { } text)
+                        {
+                            SafeJsonFile.WriteAtomic(copy, text);
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        failed ??= ex; // the others first: the start that follows may change them
+                    }
                 }
 
-                if (File.Exists(settings) && ForCopy(File.ReadAllText(settings), settingsForCopy) is { } text)
+                if (failed is not null)
                 {
-                    SafeJsonFile.WriteAtomic(Path.Combine(temp, "settings.json"), text);
+                    return $"SpaceDeck couldn't keep a complete copy of your layout from before {minor}.0: {failed.Message} It will try again at the next start.";
                 }
 
-                Directory.Move(temp, target);
+                if (leftOut.Count > 0 && DashboardFiles(Path.Combine(temp, "dashboards")).Count == 0)
+                {
+                    DeleteFolder(temp); // nothing of the old layout is left to offer
+                }
+                else
+                {
+                    // Renamed when complete: a cut-off copy is never taken for a real one.
+                    Directory.Move(temp, target);
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            DeleteFolder(temp);
             return $"SpaceDeck couldn't keep a copy of your layout from before {minor}.0: {ex.Message} It will try again at the next start.";
         }
 
@@ -80,7 +128,91 @@ public static partial class LayoutCopy
             // The copy itself says it was made. A new install without the marker makes one at a later start: harmless.
         }
 
-        return null;
+        return leftOut.Count == 0 ? null
+            : $"The copy of your layout from before {minor}.0 is without {string.Join(", ", leftOut)}: changed or made before SpaceDeck could copy it.";
+    }
+
+    /// <summary>The folder, next to settings.json, that keeps what a restore replaces (a restored backup's too).</summary>
+    public const string BeforeRestoreFolder = "before-restore";
+
+    /// <summary>
+    /// Copies today's layout to a new folder in <see cref="BeforeRestoreFolder"/>, whole or not at all, and returns that
+    /// folder. Also dashboard files that couldn't be loaded are in it: a restore may replace those too.
+    /// </summary>
+    /// <param name="directory">SpaceDeck's settings folder.</param>
+    /// <param name="dashboards">Today's dashboards by id, as they would be saved now.</param>
+    /// <param name="settings">Today's settings.json, without secrets.</param>
+    /// <exception cref="IOException">Disk full, a locked file…: nothing was copied, so nothing may be replaced.</exception>
+    /// <exception cref="UnauthorizedAccessException">As above.</exception>
+    public static string KeepBeforeRestore(string directory, IReadOnlyDictionary<string, string> dashboards, string settings, DateTime now)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(directory);
+        ArgumentNullException.ThrowIfNull(dashboards);
+        ArgumentNullException.ThrowIfNull(settings);
+        var name = Path.Combine(directory, BeforeRestoreFolder, now.ToString("yyyy-MM-dd HHmmss", CultureInfo.InvariantCulture));
+        var target = name;
+        for (var n = 2; Directory.Exists(target); n++)
+        {
+            target = $"{name}-{n.ToString(CultureInfo.InvariantCulture)}";
+        }
+
+        var temp = target + PartialSuffix;
+        try
+        {
+            DeleteFolder(temp);
+            Directory.CreateDirectory(Path.Combine(temp, "dashboards"));
+            var until = DateTime.UtcNow + SafeJsonFile.DefaultRetry;
+            foreach (var file in DashboardFiles(Path.Combine(directory, "dashboards")))
+            {
+                Write(Path.Combine(temp, "dashboards", Path.GetFileName(file)), Read(file, until));
+            }
+
+            // Over the files: a dashboard whose last save failed is only right in memory.
+            foreach (var (id, text) in dashboards)
+            {
+                SafeJsonFile.WriteAtomic(Path.Combine(temp, "dashboards", id + ".json"), text);
+            }
+
+            SafeJsonFile.WriteAtomic(Path.Combine(temp, "settings.json"), settings);
+            Directory.Move(temp, target);
+            return target;
+        }
+        catch
+        {
+            DeleteFolder(temp);
+            throw;
+        }
+    }
+
+    /// <summary>The file's bytes; one that another program holds is tried again until <paramref name="until"/>.</summary>
+    private static byte[] Read(string file, DateTime until)
+    {
+        while (true)
+        {
+            try
+            {
+                return File.ReadAllBytes(file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && ex is not FileNotFoundException && DateTime.UtcNow < until)
+            {
+                Thread.Sleep(RetryStep);
+            }
+        }
+    }
+
+    /// <summary>As File.ReadAllText: a byte order mark is no part of the text.</summary>
+    private static string ReadText(byte[] bytes)
+    {
+        using var reader = new StreamReader(new MemoryStream(bytes));
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>Whole or not at all: a half-written file would count as copied at the next try.</summary>
+    private static void Write(string path, byte[] bytes)
+    {
+        var temp = path + ".tmp";
+        File.WriteAllBytes(temp, bytes);
+        File.Move(temp, path, overwrite: true);
     }
 
     /// <summary>The newest copy's folder, or null when there is none.</summary>
@@ -176,7 +308,7 @@ public static partial class LayoutCopy
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // The next start deletes it before trying again.
+            // Harmless: a folder with this name is never offered.
         }
     }
 }

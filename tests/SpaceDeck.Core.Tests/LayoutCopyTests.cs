@@ -58,17 +58,90 @@ public sealed class LayoutCopyTests : IDisposable
     }
 
     [Fact]
-    public void AFailedCopy_LeavesNothingBehind_IsReported_AndTriedAgain()
+    public void AFailedCopy_IsNotOffered_IsReported_AndTriedAgain()
     {
         WriteLayout("Old");
         var problem = LayoutCopy.BeforeFirstStart(_dir, V030, _ => throw new IOException("The disk is full."));
 
         Assert.Contains("The disk is full.", problem, StringComparison.Ordinal);
         Assert.Null(LayoutCopy.Find(_dir));
-        Assert.Empty(Directory.GetDirectories(_dir, "layout copy*"));
         Assert.Null(Start(V030));
-        Assert.NotNull(LayoutCopy.Find(_dir));
+        Assert.Equal(Copy030, Assert.Single(Directory.GetDirectories(_dir, "layout copy*")));
+        Assert.Equal("safe SETTINGS", File.ReadAllText(Path.Combine(Copy030, "settings.json")));
     }
+
+    [Fact]
+    public async Task AFileLockedForAMoment_IsWaitedFor()
+    {
+        WriteLayout("Old");
+        var held = Lock("main.json");
+        var release = Task.Run(async () =>
+        {
+            await Task.Delay(400);
+            held.Dispose();
+        });
+        Assert.Null(Start(V030));
+        await release;
+        Assert.Single(LayoutCopy.ReadDashboards(Copy030).Dashboards);
+    }
+
+    [Fact]
+    public void ALockedFile_IsAddedAtTheNextStart_AndTheOthersStayAsTheyWere()
+    {
+        WriteLayout("Old");
+        File.WriteAllText(Path.Combine(_dir, "dashboards", "held.json"), DashboardRepository.Serialize(new DashboardDocument { Name = "Held", Order = 1 }));
+        using (Lock("held.json"))
+        {
+            Assert.Contains("try again at the next start", Start(V030), StringComparison.Ordinal);
+        }
+
+        Assert.Null(LayoutCopy.Find(_dir));
+        WriteLayout("Changed under 0.3");
+        Assert.Null(Start(V030));
+        Assert.Equal(["Old", "Held"], LayoutCopy.ReadDashboards(Copy030).Dashboards.Select(d => d.Name));
+    }
+
+    [Fact]
+    public void AFileChangedBeforeItCouldBeCopied_IsLeftOut_AndNamed()
+    {
+        WriteLayout("Old");
+        var held = Path.Combine(_dir, "dashboards", "held.json");
+        File.WriteAllText(held, DashboardRepository.Serialize(new DashboardDocument { Name = "Held" }));
+        using (Lock("held.json"))
+        {
+            Assert.NotNull(Start(V030));
+        }
+
+        File.WriteAllText(held, DashboardRepository.Serialize(new DashboardDocument { Name = "Changed under 0.3" }));
+        Assert.Contains("without held.json", Start(V030), StringComparison.Ordinal);
+        Assert.Equal("Old", Assert.Single(LayoutCopy.ReadDashboards(Copy030).Dashboards).Name);
+        Assert.Null(Start(V030)); // said once
+    }
+
+    [Fact]
+    public void BeforeARestore_TodaysLayoutIsKept_WholeOrNotAtAll()
+    {
+        WriteLayout("Saved");
+        File.WriteAllText(Path.Combine(_dir, "dashboards", "broken.json"), "{ nope");
+        var now = new DateTime(2026, 12, 23, 4, 5, 6);
+        var today = new Dictionary<string, string> { ["main"] = DashboardRepository.Serialize(new DashboardDocument { Name = "Not saved yet" }) };
+
+        var kept = LayoutCopy.KeepBeforeRestore(_dir, today, "SAFE", now);
+        Assert.Equal(Path.Combine(_dir, "before-restore", "2026-12-23 040506"), kept);
+        Assert.Equal("SAFE", File.ReadAllText(Path.Combine(kept, "settings.json")));
+        Assert.Equal("{ nope", File.ReadAllText(Path.Combine(kept, "dashboards", "broken.json")));
+        Assert.Equal(today["main"], File.ReadAllText(Path.Combine(kept, "dashboards", "main.json")));
+        Assert.EndsWith("040506-2", LayoutCopy.KeepBeforeRestore(_dir, today, "SAFE", now), StringComparison.Ordinal); // never over another
+
+        using (Lock("broken.json"))
+        {
+            Assert.Throws<IOException>(() => LayoutCopy.KeepBeforeRestore(_dir, today, "SAFE", now.AddHours(1)));
+        }
+
+        Assert.Equal(2, Directory.GetDirectories(Path.Combine(_dir, "before-restore")).Length);
+    }
+
+    private FileStream Lock(string dashboard) => new(Path.Combine(_dir, "dashboards", dashboard), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 
     [Fact]
     public void DamagedSettings_StayOutOfTheCopy()

@@ -329,7 +329,8 @@ public sealed partial class DashboardViewModel : ObservableObject
 
     /// <summary>
     /// "Restore my old layout…": the dashboards and the sidebar as they were before the update (<see cref="LayoutCopy"/>).
-    /// Dashboards made since stay, after the old ones. One step, so undo brings the replaced dashboards back.
+    /// Dashboards made since stay, after the old ones. Today's are copied first, and it is one step, so undo brings the
+    /// replaced dashboards back too.
     /// </summary>
     [RelayCommand(CanExecute = nameof(HasOldLayout))]
     private void RestoreOldLayout()
@@ -363,11 +364,26 @@ public sealed partial class DashboardViewModel : ObservableObject
             return;
         }
 
+        // Without the copy's settings the sidebar stays. Classic has no Undo button; what is kept in files is there in both looks.
+        var what = settings is null ? "your dashboards" : "your dashboards and the sidebar";
+        var undo = !SkinManager.NewLook ? ""
+            : " Undo brings today's dashboards back until you close SpaceDeck"
+                + (settings is null ? "." : ", but not today's sidebar settings (edge, width, size).");
         var missing = unreadable == 0 ? "" : $" {unreadable} dashboard file(s) in the copy can't be read and stay as they are now.";
         if (!_services.Dialogs.Confirm(
-                $"Put your dashboards and the sidebar back as they were before SpaceDeck {LayoutCopy.VersionOf(copy)}?{missing}\n\n"
-                + "Dashboards you made since then stay. Undo brings today's dashboards back, but not today's sidebar settings (edge, width, size)."))
+                $"Put {what} back as they were before SpaceDeck {LayoutCopy.VersionOf(copy)}?{missing}\n\n"
+                + $"Dashboards you made since then stay. Today's dashboards and settings are first copied to {Path.Combine(AppSettings.Directory, LayoutCopy.BeforeRestoreFolder)}.{undo}"))
         {
+            return;
+        }
+
+        try
+        {
+            LayoutCopy.KeepBeforeRestore(AppSettings.Directory, Capture(), BackupService.WithoutSecrets(_settings.ToJson()), DateTime.Now);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _services.Dialogs.ShowError($"Your old layout wasn't restored, because today's couldn't be copied first: {ex.Message} Nothing was changed.");
             return;
         }
 
