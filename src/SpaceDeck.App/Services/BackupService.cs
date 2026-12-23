@@ -371,7 +371,10 @@ public sealed partial class BackupService
         try
         {
             Inspect(pending); // still valid?
-            var currentSettings = File.Exists(Path.Combine(dir, "settings.json")) ? File.ReadAllText(Path.Combine(dir, "settings.json")) : null;
+            // Not there: a power cut stopped this restore after it had put them aside. Their secrets are still this PC's.
+            var currentFile = Path.Combine(dir, "settings.json");
+            currentFile = File.Exists(currentFile) ? currentFile : SettingsPutAside(dir);
+            var currentSettings = currentFile is null ? null : File.ReadAllText(currentFile);
 
             // Keep the current setup aside (moved, so files the backup doesn't have don't linger).
             foreach (var file in SetupFiles(dir).ToList())
@@ -501,6 +504,16 @@ public sealed partial class BackupService
 
             return $"Couldn't restore the backup: {ex.Message} Nothing was changed.";
         }
+    }
+
+    /// <summary>The newest settings.json that a restore put aside; null without one.</summary>
+    private static string? SettingsPutAside(string dir)
+    {
+        var folder = Path.Combine(dir, SpaceDeck.Core.Dashboards.LayoutCopy.BeforeRestoreFolder);
+        return !Directory.Exists(folder) ? null : Directory.EnumerateDirectories(folder)
+            .Select(d => Path.Combine(d, "settings.json"))
+            .Where(File.Exists)
+            .MaxBy(f => Path.GetFileName(Path.GetDirectoryName(f)), StringComparer.Ordinal); // named by date and time
     }
 
     /// <summary>Starts a new SpaceDeck that waits for this one to exit (then applies the staged restore).</summary>

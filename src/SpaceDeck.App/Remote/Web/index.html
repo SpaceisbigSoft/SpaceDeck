@@ -456,7 +456,9 @@ function defaultTitle(t) {
     case "CoreMap": return { temperature: "Temperature per core", clock: "Clock per core" }[t.metric] || "Load per thread";
     case "Uptime": return "Windows uptime";
     case "Throughput": return newMenu() ? "Network and drives" : "Network & disk";
-    case "Section": return { cpu: "CPU", gpu: "GPU", memory: "RAM", storage: "Drives", network: "Network", motherboard: "Motherboard", battery: "Battery" }[t.section] || "Section";
+    case "Section": return { cpu: "CPU", gpu: "GPU", memory: "RAM", storage: "Drives", network: "Network", motherboard: "Motherboard", battery: "Battery", cooling: "Cooling", voltages: "Voltages" }[t.section] || "Section";
+    case "ClosestToLimit": return "Closest to limit";
+    case "ActiveWarnings": return "Warnings";
     case "Label": case "Clock": case "Text": case "Image": return "";
     default: return first ? first.n : "Sensor";
   }
@@ -586,7 +588,7 @@ function drawSmall(s, id, windowSeconds, r) {
   if (last) s.append(svg("circle", { cx: last[0], cy: last[1], r: 2.5, fill: "var(--text)" }));
 }
 
-const NO_SENSOR = ["Label", "FanProfiles", "CoreMap", "Clock", "Uptime", "Throughput", "Section", "Image"];
+const NO_SENSOR = ["Label", "FanProfiles", "CoreMap", "Clock", "Uptime", "Throughput", "Section", "Image", "ClosestToLimit", "ActiveWarnings"];
 
 function tile(t, extra) {
   const node = el("div", "tile");
@@ -753,6 +755,7 @@ function tile(t, extra) {
       node.append(grid);
       break;
     }
+    case "ClosestToLimit": case "ActiveWarnings": node.append(el("div", "missing", "Shown on the PC only.")); break;
     case "Image": break; // pictures stay on the PC: an empty tile keeps the layout
     default: node.append(el("div", "missing", t.type));
   }

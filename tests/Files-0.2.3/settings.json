@@ -1,0 +1,185 @@
+{
+  "TemperatureUnit": "Fahrenheit",
+  "Skin": "Nord",
+  "HistorySensors": [
+    "HistorySensors4"
+  ],
+  "HistoryWindowSeconds": 65,
+  "FanControlExePath": "C:\\x\\6",
+  "LastFanProfile": "LastFanProfile7",
+  "LastPage": "LastPage8",
+  "LastDashboard": "LastDashboard9",
+  "AlertsEnabled": true,
+  "AlertNotifyWarnings": true,
+  "AlertNotifyCleared": true,
+  "AlertRepeatMinutes": 66,
+  "FansSeenSpinning": {
+    "k1": 12.5
+  },
+  "AlertRules": [
+    {
+      "SensorId": "SensorId18",
+      "Enabled": true,
+      "WarningAbove": 0.5,
+      "CriticalAbove": 0.5,
+      "WarningBelow": 0.5,
+      "CriticalBelow": 0.5,
+      "HasLimits": true
+    }
+  ],
+  "CloseToTray": true,
+  "MinimizeToTray": true,
+  "SetupCompleted": true,
+  "CalculatedSensors": [
+    {
+      "Id": "id30",
+      "Name": "Name31",
+      "Operation": "Difference",
+      "Inputs": [
+        "Inputs34"
+      ],
+      "Factor": 0.5,
+      "Offset": 0.5,
+      "Kind": "TemperatureDifference",
+      "Unit": "Unit38"
+    }
+  ],
+  "UiScale": 0.8,
+  "AccentColor": "AccentColor41",
+  "ClockFormat": "ClockFormat42",
+  "Remote": {
+    "Enabled": true,
+    "Port": 63,
+    "AllowControl": true,
+    "ServeLhmJson": true,
+    "ServePrometheus": true,
+    "DataWithoutPairing": true,
+    "DataPort": 61,
+    "Pin": "123456",
+    "Devices": [
+      {
+        "Name": "Name54",
+        "TokenHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Paired": "2026-01-01T00:00:00+00:00",
+        "LastSeen": "2026-01-01T00:00:00+00:00"
+      }
+    ]
+  },
+  "FanMaxRpm": {
+    "k1": 12.5
+  },
+  "FanFullRpm": {
+    "k1": 12.5
+  },
+  "PeakLearning": 1,
+  "PowerMaxWatts": {
+    "k1": 12.5
+  },
+  "BarPeaks": {
+    "k1": 12.5
+  },
+  "Sidebar": {
+    "Enabled": true,
+    "DashboardId": "DashboardId72",
+    "Monitor": "Monitor73",
+    "Edge": "Right",
+    "ReserveSpace": true,
+    "HideWhenFullscreen": true,
+    "Opacity": 0.5,
+    "Columns": 6,
+    "FitToHeight": true,
+    "ContentScale": 0.5
+  },
+  "Ntfy": {
+    "Enabled": true,
+    "Server": "Server84",
+    "Topic": "Topic85",
+    "AccessToken": "AccessToken86"
+  },
+  "OverlayHotkey": "OverlayHotkey88",
+  "ClickThroughHotkey": "ClickThroughHotkey89",
+  "UpdateCheckEnabled": true,
+  "UpdateFeedUrl": "UpdateFeedUrl91",
+  "LastUpdateCheckUtc": "2026-12-01T00:00:00Z",
+  "Automation": {
+    "Enabled": true,
+    "DefaultProfile": "DefaultProfile95",
+    "CooldownSeconds": 65,
+    "HoldMinutes": 66,
+    "Rules": [
+      {
+        "Id": "id100",
+        "Name": "Name101",
+        "Enabled": true,
+        "Trigger": "TimeOfDay",
+        "Processes": [
+          "Processes105"
+        ],
+        "SensorId": "SensorId106",
+        "Threshold": 0.5,
+        "ForSeconds": 63,
+        "From": "22:15",
+        "To": "06:45",
+        "Profile": "Profile111",
+        "Record": true,
+        "IsSensorRule": false
+      }
+    ],
+    "Alerts": {
+      "WarningProfile": "WarningProfile115",
+      "CriticalProfile": "CriticalProfile116",
+      "WarningSound": true,
+      "CriticalSound": true,
+      "RevertOnClear": true
+    },
+    "BaselineProfile": "BaselineProfile121",
+    "HoldUntil": "2026-01-01T00:00:00+00:00"
+  },
+  "QuietHoursEnabled": true,
+  "QuietFrom": "22:15",
+  "QuietTo": "06:45",
+  "QuietAllowCritical": true,
+  "TrayHintShown": true,
+  "CoolerScreens": [
+    {
+      "HardwareId": "HardwareId131",
+      "Enabled": true,
+      "DashboardId": "DashboardId133",
+      "IntervalSeconds": 5,
+      "Rotation": 90,
+      "JpegQuality": 63,
+      "Content": "Slideshow",
+      "MediaPath": "C:\\x\\138",
+      "MediaName": "MediaName139",
+      "SlideshowFolder": "C:\\x\\140",
+      "SlideSeconds": 61,
+      "Fit": "Fit",
+      "Background": "#000000",
+      "MaxFramesPerSecond": 30
+    }
+  ],
+  "DashboardWindows": {
+    "k1": {
+      "HasPosition": true,
+      "Left": 0.5,
+      "Top": 0.5,
+      "Width": 0.5,
+      "Height": 0.5,
+      "Maximized": true,
+      "Topmost": true,
+      "Opacity": 0.5,
+      "Open": true,
+      "RotateSeconds": 63,
+      "ClickThrough": true,
+      "FitToHeight": true,
+      "ContentScale": 0.5
+    }
+  },
+  "MainWindowPlacement": {
+    "Left": 0.5,
+    "Top": 0.5,
+    "Width": 0.5,
+    "Height": 0.5,
+    "Maximized": true
+  }
+}

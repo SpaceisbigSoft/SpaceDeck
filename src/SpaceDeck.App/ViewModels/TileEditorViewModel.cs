@@ -500,6 +500,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
             Media = IsImage ? MediaPath : null,
             Fit = IsImage ? MediaFit.Value : null,
             Opacity = IsImage && MediaOpacity.Value < 1 ? MediaOpacity.Value : null,
+            OtherKeys = _existing?.Type == Widget.Type ? _existing.OtherKeys : null, // a newer version's settings
         };
 
         if (NeedsSensors)

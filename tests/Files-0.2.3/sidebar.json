@@ -1,0 +1,174 @@
+{
+  "version": 1,
+  "id": "side00000001",
+  "name": "Sidebar",
+  "order": 1,
+  "tiles": [
+    {
+      "id": "tile26",
+      "type": "Clock",
+      "col": 0,
+      "row": 0,
+      "colSpan": 3,
+      "rowSpan": 2,
+      "sensors": [],
+      "windowSeconds": 300,
+      "showMinMax": true
+    },
+    {
+      "id": "tile23",
+      "type": "Section",
+      "col": 0,
+      "row": 2,
+      "colSpan": 3,
+      "rowSpan": 18,
+      "sensors": [],
+      "windowSeconds": 300,
+      "showMinMax": true,
+      "section": "cpu",
+      "hardware": "lhm:/intelcpu/0",
+      "rows": [
+        "core_clock",
+        "core_temp",
+        "core_load",
+        "temp",
+        "coolant",
+        "load",
+        "power"
+      ],
+      "barRows": [
+        "Load",
+        "Power"
+      ],
+      "barNumberRows": [
+        "Power"
+      ],
+      "barStyle": "steps5",
+      "fanNumbers": "rpm"
+    },
+    {
+      "id": "tile24",
+      "type": "Section",
+      "col": 0,
+      "row": 20,
+      "colSpan": 3,
+      "rowSpan": 7,
+      "sensors": [],
+      "windowSeconds": 300,
+      "accent": 2,
+      "showMinMax": true,
+      "section": "gpu",
+      "hardware": "lhm:/gpu-nvidia/0",
+      "rows": [
+        "name",
+        "temp",
+        "hotspot",
+        "load",
+        "core_clock",
+        "vram",
+        "power",
+        "fan"
+      ],
+      "labels": {
+        "Fan": "Card fan"
+      },
+      "hiddenRows": [
+        "Core clock"
+      ],
+      "barRows": [
+        "Load",
+        "VRAM used",
+        "Power"
+      ],
+      "barStyle": "accent",
+      "fanNumbers": "rpm",
+      "nearMaxWarn": 75,
+      "nearMaxCritical": 90
+    },
+    {
+      "id": "tile25",
+      "type": "Section",
+      "col": 0,
+      "row": 27,
+      "colSpan": 3,
+      "rowSpan": 5,
+      "sensors": [],
+      "windowSeconds": 300,
+      "showMinMax": true,
+      "section": "memory",
+      "rows": [
+        "load",
+        "used",
+        "temps"
+      ],
+      "labels": {
+        "Slot 2": "Top stick"
+      },
+      "bars": [
+        "load",
+        "memory"
+      ],
+      "barStyle": "steps5",
+      "barNumbers": [
+        "memory"
+      ],
+      "fanNumbers": "rpm"
+    },
+    {
+      "id": "tile27",
+      "type": "Section",
+      "col": 0,
+      "row": 32,
+      "colSpan": 3,
+      "rowSpan": 8,
+      "sensors": [],
+      "windowSeconds": 300,
+      "showMinMax": true,
+      "section": "storage",
+      "rows": [
+        "temp",
+        "used",
+        "activity"
+      ],
+      "barStyle": "steps5",
+      "fanNumbers": "rpm"
+    },
+    {
+      "id": "tile28",
+      "type": "Section",
+      "col": 0,
+      "row": 40,
+      "colSpan": 3,
+      "rowSpan": 4,
+      "sensors": [],
+      "windowSeconds": 300,
+      "showMinMax": true,
+      "section": "network",
+      "rows": [
+        "rate"
+      ],
+      "barStyle": "steps5",
+      "fanNumbers": "rpm"
+    },
+    {
+      "id": "tile29",
+      "type": "Section",
+      "col": 0,
+      "row": 44,
+      "colSpan": 3,
+      "rowSpan": 9,
+      "sensors": [],
+      "windowSeconds": 300,
+      "showMinMax": true,
+      "section": "motherboard",
+      "rows": [
+        "name",
+        "temps",
+        "fans",
+        "voltages"
+      ],
+      "barStyle": "steps5",
+      "fanNumbers": "rpm"
+    }
+  ]
+}

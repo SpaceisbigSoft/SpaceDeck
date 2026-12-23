@@ -530,9 +530,14 @@ public static class Sections
     /// <summary>
     /// A liquid cooler's coolant temperature (from SpaceDeck's FanControl plugin or a cooler LibreHardwareMonitor
     /// reads): a cooler temperature named for the liquid. Null without one: another temperature may not be the liquid's.
+    /// The classic look still falls back to the cooler's first one, or a row people have would be gone after the update.
     /// </summary>
-    internal static SensorItem? Coolant(IReadOnlyList<SensorItem> sensors) =>
-        sensors.FirstOrDefault(s => s is { HardwareKind: HardwareKind.Cooler, IsHidden: false } && Core.Status.StatusNames.IsCoolant(s.Kind, s.OriginalName));
+    internal static SensorItem? Coolant(IReadOnlyList<SensorItem> sensors)
+    {
+        var temperatures = sensors.Where(s => s is { HardwareKind: HardwareKind.Cooler, Kind: SensorKind.Temperature, IsHidden: false }).ToList();
+        return temperatures.FirstOrDefault(s => Core.Status.StatusNames.IsCoolant(s.Kind, s.OriginalName))
+            ?? (SkinManager.NewLook ? null : temperatures.FirstOrDefault(s => !s.IsAdvanced));
+    }
 
     /// <summary>The kind of device a section can be set to, or null (RAM, drives… show everything there is).</summary>
     public static HardwareKind? DeviceKind(string? section) => section switch

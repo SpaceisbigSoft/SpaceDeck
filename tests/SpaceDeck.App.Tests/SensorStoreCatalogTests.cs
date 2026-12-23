@@ -65,24 +65,37 @@ public sealed class SensorStoreCatalogTests : IDisposable
     }
 
     [Fact]
-    public void ACoresLoad_IsThatOfItsBusiestThread()
+    public void ACoresLoad_IsThatOfItsBusiestThread() => WpfApp.Run(true, () =>
+    {
+        var store = new SensorStore(_client, new AppSettings(), new SensorCustomizationService());
+        store.ApplyCatalog(Threads(1));
+        var second = store.SensorsById["lhm:/CPU Core #1 Thread #2"];
+        store.SensorsById["lhm:/CPU Core #1 Thread #1"].Update(0, 0, 10, 1000);
+        second.Update(100, 0, 100, 1000);
+        store.UpdateCoreLoads(1000);
+
+        var cores = CoreMap.Cores(store.Sensors);
+        Assert.Equal((100f, 100f), (cores[0].Load!.Value, cores[0].Load!.Max));
+        Assert.Same(store.SensorsById["lhm:/CPU Core #2"], cores[1].Load);
+        Assert.DoesNotContain(cores[0].Load!, store.Sensors); // no list or picker offers it
+        Assert.Same(cores[0].Load, store.SensorsById[cores[0].Load!.Id]);
+
+        store.ApplyCatalog(Threads(2)); // reconnected
+        Assert.Equal(100, CoreMap.Cores(store.Sensors)[0].Load!.Value);
+    });
+
+    [Fact]
+    public void ACoresLoad_InTheClassicLook_IsItsFirstThreads_AsBefore() => WpfApp.Run(() =>
+    {
+        var store = new SensorStore(_client, new AppSettings(), new SensorCustomizationService());
+        store.ApplyCatalog(Threads(1));
+        Assert.Same(store.SensorsById["lhm:/CPU Core #1 Thread #1"], CoreMap.Cores(store.Sensors)[0].Load);
+    });
+
+    private static SensorCatalog Threads(int version)
     {
         SensorInfo Load(string name) => new("lhm:/" + name, "lhm:/cpu", name, SensorKind.Load, "%", "lhm", null);
-        SensorCatalog Threads(int version) => new(version, [new HardwareInfo("lhm:/cpu", "CPU", HardwareKind.Cpu, null, "lhm")],
+        return new(version, [new HardwareInfo("lhm:/cpu", "CPU", HardwareKind.Cpu, null, "lhm")],
             [Load("CPU Core #1 Thread #1"), Load("CPU Core #1 Thread #2"), Load("CPU Core #2")]);
-        _store.ApplyCatalog(Threads(1));
-        var second = _store.SensorsById["lhm:/CPU Core #1 Thread #2"];
-        _store.SensorsById["lhm:/CPU Core #1 Thread #1"].Update(0, 0, 10, 1000);
-        second.Update(100, 0, 100, 1000);
-        _store.UpdateCoreLoads(1000);
-
-        var cores = CoreMap.Cores(_store.Sensors);
-        Assert.Equal((100f, 100f), (cores[0].Load!.Value, cores[0].Load!.Max));
-        Assert.Same(_store.SensorsById["lhm:/CPU Core #2"], cores[1].Load);
-        Assert.DoesNotContain(cores[0].Load!, _store.Sensors); // no list or picker offers it
-        Assert.Same(cores[0].Load, _store.SensorsById[cores[0].Load!.Id]);
-
-        _store.ApplyCatalog(Threads(2)); // reconnected
-        Assert.Equal(100, CoreMap.Cores(_store.Sensors)[0].Load!.Value);
     }
 }

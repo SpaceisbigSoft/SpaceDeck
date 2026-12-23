@@ -275,6 +275,64 @@ public sealed class SettingsFilesTests : IDisposable
         Assert.Equal(3, Assert.Single(repo.LoadAll()).Tiles.Count);
     }
 
+    /// <summary>Every kind of setting 0.2.3 had, as it wrote them.</summary>
+    [Fact]
+    public void SettingsFrom023_KeepEveryValue()
+    {
+        var old = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Files-0.2.3", "settings.json"));
+        File.WriteAllText(SettingsPath, old);
+        AppSettings.Load().Save();
+        var saved = File.ReadAllText(SettingsPath);
+        AssertHolds(JsonNode.Parse(old)!, JsonNode.Parse(saved), "");
+        Assert.False(AppSettings.Load().NewLook);
+
+        AppSettings.Load().Save();
+        Assert.Equal(saved, File.ReadAllText(SettingsPath));
+
+        static void AssertHolds(JsonNode old, JsonNode? now, string at)
+        {
+            if (old is JsonObject o)
+            {
+                foreach (var (key, value) in o.Where(p => p.Value is not null))
+                {
+                    AssertHolds(value!, now?[key], $"{at}/{key}");
+                }
+            }
+            else if (old is JsonArray a)
+            {
+                Assert.Equal(a.Count, (now as JsonArray)?.Count);
+                for (var i = 0; i < a.Count; i++)
+                {
+                    AssertHolds(a[i]!, now![i], $"{at}[{i}]");
+                }
+            }
+            else
+            {
+                Assert.True(JsonNode.DeepEquals(old, now), $"{at}: {old} became {now}");
+            }
+        }
+    }
+
+    [Fact]
+    public void ARestoreCutOffByAPowerCut_StillKeepsThisPcsSecrets()
+    {
+        var settings = AppSettings.Load();
+        settings.Ntfy.Topic = "my-topic";
+        settings.Save();
+        var backup = Path.Combine(_dir, "backup.zip");
+        BackupService.Create(backup, settings);
+        StageWithoutCollector(backup);
+
+        // It got as far as putting the settings aside.
+        var aside = Directory.CreateDirectory(Path.Combine(_dir, "before-restore", "2026-12-23 101500")).FullName;
+        File.Move(SettingsPath, Path.Combine(aside, "settings.json"));
+        var older = Directory.CreateDirectory(Path.Combine(_dir, "before-restore", "2026-12-01 090000")).FullName;
+        File.WriteAllText(Path.Combine(older, "settings.json"), """{ "Ntfy": { "Topic": "older-topic" } }""");
+
+        Assert.StartsWith("Restored", BackupService.ApplyPendingRestore(), StringComparison.Ordinal);
+        Assert.Equal("my-topic", AppSettings.Load().Ntfy.Topic);
+    }
+
     [Fact]
     public void ANumberTooBigInTheSettings_DoesNotStopSaving()
     {

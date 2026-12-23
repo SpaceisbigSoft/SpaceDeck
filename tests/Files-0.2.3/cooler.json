@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "id": "cooler000001",
+  "name": "Cooler screen",
+  "order": 2,
+  "tiles": [
+    {
+      "id": "tile30",
+      "type": "BigNumber",
+      "col": 0,
+      "row": 0,
+      "colSpan": 6,
+      "rowSpan": 5,
+      "title": "CPU package",
+      "sensors": [
+        "lhm:/intelcpu/0/temperature/0"
+      ],
+      "windowSeconds": 300,
+      "showMinMax": false
+    },
+    {
+      "id": "tile31",
+      "type": "BigNumber",
+      "col": 0,
+      "row": 5,
+      "colSpan": 3,
+      "rowSpan": 3,
+      "title": "GPU",
+      "sensors": [
+        "lhm:/gpu-nvidia/0/temperature/0"
+      ],
+      "windowSeconds": 300,
+      "showMinMax": false
+    },
+    {
+      "id": "tile32",
+      "type": "BigNumber",
+      "col": 3,
+      "row": 5,
+      "colSpan": 3,
+      "rowSpan": 3,
+      "title": "Coolant",
+      "sensors": [
+        "lianli:/LianLi/0/temperature/0"
+      ],
+      "windowSeconds": 300,
+      "showMinMax": false
+    },
+    {
+      "id": "tile33",
+      "type": "BigNumber",
+      "col": 0,
+      "row": 8,
+      "colSpan": 6,
+      "rowSpan": 3,
+      "title": "Pump",
+      "sensors": [
+        "lianli:/LianLi/0/fan/0"
+      ],
+      "windowSeconds": 300,
+      "showMinMax": false
+    }
+  ],
+  "screen": {
+    "width": 480,
+    "height": 480
+  }
+}
