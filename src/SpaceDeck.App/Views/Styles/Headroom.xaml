@@ -163,6 +163,9 @@
         <Setter Property="FontWeight" Value="Normal" />
         <Setter Property="Foreground" Value="{StaticResource Headroom.TextMuted}" />
       </DataTrigger>
+      <Trigger Property="c:HeadroomScope.IsStopped" Value="True">
+        <Setter Property="Text" Value="—" />
+      </Trigger>
     </Style.Triggers>
   </Style>
 
@@ -604,7 +607,7 @@
 
   <!-- ── A dashboard panel for one part of the PC. DataContext: a HeadroomSection. ── -->
   <DataTemplate x:Key="Headroom.Section.Part">
-    <Border x:Name="Panel" Style="{StaticResource Headroom.Frame}">
+    <Border x:Name="Panel" Style="{StaticResource Headroom.Frame}" c:HeadroomScope.IsStopped="{Binding IsStopped}">
       <DockPanel>
         <Border x:Name="Head" DockPanel.Dock="Top" Height="36" Padding="12,0" Background="{StaticResource Headroom.PanelHead}" BorderBrush="{StaticResource Headroom.Edge}" BorderThickness="0,0,0,1">
           <DockPanel VerticalAlignment="Center">
@@ -662,7 +665,10 @@
               <Border BorderBrush="{StaticResource Headroom.Edge}" BorderThickness="0,1,0,0" Margin="0,8,0,0" Padding="0,7,0,0"
                       Visibility="{Binding HasChart, Converter={StaticResource Headroom.VisibleWhen}}">
                 <StackPanel>
-                  <TextBlock Text="{Binding ChartTitle}" Style="{StaticResource Headroom.Label}" FontWeight="Bold" />
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding CoresPast}" Style="{StaticResource Headroom.Strong}" Margin="8,0,0,0" />
+                    <TextBlock Text="{Binding ChartTitle}" Style="{StaticResource Headroom.Label}" FontWeight="Bold" />
+                  </DockPanel>
                   <c:HeadroomCoreChart Height="98" Groups="{Binding Cores}" AutomationProperties.Name="{Binding ChartTitle}" />
                 </StackPanel>
               </Border>
@@ -687,15 +693,16 @@
 
   <!-- ── The same narrow, for a sidebar. DataContext: a HeadroomSection. ── -->
   <DataTemplate x:Key="Headroom.Section.Narrow">
-    <Border Background="{StaticResource Headroom.Panel}" BorderBrush="{StaticResource Headroom.Edge}" BorderThickness="0,0,0,1" Padding="8,5,8,6" ClipToBounds="True">
+    <Border Background="{StaticResource Headroom.Panel}" BorderBrush="{StaticResource Headroom.Edge}" BorderThickness="0,0,0,1" Padding="8,5,8,6" ClipToBounds="True"
+            c:HeadroomScope.IsStopped="{Binding IsStopped}">
       <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
         <StackPanel Grid.IsSharedSizeScope="True">
           <DockPanel MinHeight="22" Background="Transparent" ToolTip="{Binding Lead.Bar.ToolTip}">
-            <TextBlock DockPanel.Dock="Right" Text="{Binding Lead.Bar.RowText}" Style="{StaticResource Headroom.Hero}" FontSize="20" VerticalAlignment="Bottom" Margin="8,0,0,0" />
+            <TextBlock DockPanel.Dock="Right" Text="{Binding Lead.Bar.Text}" Style="{StaticResource Headroom.Hero}" FontSize="20" VerticalAlignment="Bottom" Margin="8,0,0,0" />
             <c:StateMark DockPanel.Dock="Right" Size="12" State="{Binding State}" VerticalAlignment="Center" Margin="6,0,0,0" />
             <TextBlock VerticalAlignment="Center" ToolTip="{Binding Title}" Style="{StaticResource Headroom.Base}"><Run
                        Text="{Binding Part.PartName, Mode=OneTime}" FontSize="13" FontWeight="Bold" Foreground="{Binding (c:HeadroomScope.Hue), RelativeSource={RelativeSource AncestorType=TextBlock}}" /><Run
-                       Text="  " /><Run Text="{Binding Part.DeviceName, Mode=OneWay}" FontWeight="SemiBold" /></TextBlock>
+                       Text="  " /><Run Text="{Binding Subtitle, Mode=OneWay}" FontWeight="SemiBold" /></TextBlock>
           </DockPanel>
           <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource Headroom.Section.Empty}"
                             Visibility="{Binding IsEmpty, Converter={StaticResource Headroom.VisibleWhen}}" />
@@ -917,7 +924,10 @@
       </DockPanel>
       <c:EnvelopeTrack DockPanel.Dock="Bottom" Reading="{Binding Reading.Bar}" BarHeight="14" ShowsTexts="True" />
       <DockPanel x:Name="Large">
-        <StackPanel DockPanel.Dock="Right" VerticalAlignment="Bottom" Margin="8,0,0,6" ToolTip="{Binding Reading.Bar.ExtremesToolTip}"
+        <!-- In the room of the low and the peak: since when, or what is waited for. -->
+        <TextBlock x:Name="Since" DockPanel.Dock="Right" Text="{Binding StateLine}" ToolTip="{Binding StateLine}" Style="{StaticResource Headroom.Base}" TextWrapping="Wrap" TextAlignment="Right"
+                   MaxWidth="110" MaxHeight="34" VerticalAlignment="Bottom" Margin="8,0,0,6" Visibility="Collapsed" />
+        <StackPanel x:Name="Extremes" DockPanel.Dock="Right" VerticalAlignment="Bottom" Margin="8,0,0,6" ToolTip="{Binding Reading.Bar.ExtremesToolTip}"
                     Visibility="{Binding ShowMinMax, Converter={StaticResource Headroom.VisibleWhen}}">
           <TextBlock Text="{Binding Reading.Bar.PeakText}" Style="{StaticResource Headroom.Strong}" HorizontalAlignment="Right" />
           <TextBlock Text="{Binding Reading.Bar.LowText}" Style="{StaticResource Headroom.Base}" HorizontalAlignment="Right" />
@@ -932,6 +942,11 @@
       <DataTrigger Binding="{Binding IsVeryShort}" Value="True">
         <Setter TargetName="Large" Property="Visibility" Value="Collapsed" />
         <Setter TargetName="SmallValue" Property="Visibility" Value="Visible" />
+      </DataTrigger>
+      <DataTrigger Binding="{Binding HasNoValue}" Value="True">
+        <Setter TargetName="Extremes" Property="Visibility" Value="Collapsed" />
+        <Setter TargetName="Since" Property="Visibility" Value="Visible" />
+        <Setter TargetName="SmallValue" Property="Text" Value="{Binding Reading.Bar.RowText}" />
       </DataTrigger>
     </DataTemplate.Triggers>
   </DataTemplate>
@@ -959,7 +974,7 @@
             <Style TargetType="ContentControl">
               <Setter Property="ContentTemplate" Value="{StaticResource Headroom.Number}" />
               <Style.Triggers>
-                <DataTrigger Binding="{Binding HasNoValue}" Value="True">
+                <DataTrigger Binding="{Binding IsMissing}" Value="True">
                   <Setter Property="ContentTemplate" Value="{StaticResource Headroom.NoValue}" />
                 </DataTrigger>
               </Style.Triggers>
@@ -978,21 +993,28 @@
         <StackPanel>
           <TextBlock Text="{Binding Title}" Style="{StaticResource Headroom.Hero}" FontSize="26" Foreground="{StaticResource Headroom.TextMuted}" MaxWidth="160" TextTrimming="CharacterEllipsis"
                      HorizontalAlignment="Center" Visibility="{Binding HasTitle, Converter={StaticResource Headroom.VisibleWhen}}" />
-          <TextBlock Text="{Binding Screen.Number}" Style="{StaticResource Headroom.Hero}" FontSize="92" HorizontalAlignment="Center" LineHeight="96" LineStackingStrategy="BlockLineHeight"
-                     Visibility="{Binding Screen.HasNumber, Converter={StaticResource Headroom.VisibleWhen}}" />
-          <TextBlock Text="{Binding Screen.Unit}" Style="{StaticResource Headroom.Hero}" FontSize="26" Foreground="{StaticResource Headroom.TextMuted}" HorizontalAlignment="Center" />
-          <TextBlock Text="{Binding Screen.Message}" Style="{StaticResource Headroom.Hero}" FontSize="30" HorizontalAlignment="Center" MaxWidth="220" TextWrapping="Wrap" TextAlignment="Center"
-                     Visibility="{Binding Screen.HasNumber, Converter={StaticResource Headroom.VisibleWhen}, ConverterParameter=invert}" />
+          <TextBlock x:Name="Number" Text="{Binding Screen.Number}" Style="{StaticResource Headroom.Hero}" FontSize="92" HorizontalAlignment="Center" LineHeight="96" LineStackingStrategy="BlockLineHeight" />
+          <TextBlock x:Name="Unit" Text="{Binding Screen.Unit}" Style="{StaticResource Headroom.Hero}" FontSize="26" Foreground="{StaticResource Headroom.TextMuted}" HorizontalAlignment="Center" />
           <TextBlock Text="{Binding Reading.Bar.PeakText}" Style="{StaticResource Headroom.Hero}" FontSize="26" Foreground="{StaticResource Headroom.CpuLight}" HorizontalAlignment="Center"
                      Visibility="{Binding ShowMinMax, Converter={StaticResource Headroom.VisibleWhen}}" />
         </StackPanel>
       </Viewbox>
       <!-- In the ring's opening, where it always has its room. -->
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom">
-        <c:StateMark Size="24" State="{Binding Screen.State}" VerticalAlignment="Center" />
-        <TextBlock Text="{Binding Reading.Bar.StateText}" Style="{StaticResource Headroom.Hero}" FontSize="26" Margin="8,0,0,0" />
-      </StackPanel>
+      <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Bottom">
+        <StackPanel Orientation="Horizontal">
+          <c:StateMark Size="24" State="{Binding Screen.State}" VerticalAlignment="Center" />
+          <TextBlock x:Name="Words" Text="{Binding Reading.Bar.StateText}" Style="{StaticResource Headroom.Hero}" FontSize="26" Margin="8,0,0,0" />
+        </StackPanel>
+      </Viewbox>
     </Grid>
+    <DataTemplate.Triggers>
+      <!-- A dash for the number, never the last one, and the words where a warning would stand: nothing moves. -->
+      <DataTrigger Binding="{Binding HasNoValue}" Value="True">
+        <Setter TargetName="Number" Property="Text" Value="—" />
+        <Setter TargetName="Unit" Property="Text" Value=" " />
+        <Setter TargetName="Words" Property="Text" Value="{Binding State.TextWithDevice}" />
+      </DataTrigger>
+    </DataTemplate.Triggers>
   </DataTemplate>
 
   <DataTemplate x:Key="Headroom.Screen.Number">
@@ -1005,17 +1027,21 @@
       </DockPanel>
       <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
         <Grid>
-          <TextBlock Style="{StaticResource Headroom.Hero}" Visibility="{Binding Screen.HasNumber, Converter={StaticResource Headroom.VisibleWhen}}"><Run
+          <TextBlock x:Name="Number" Style="{StaticResource Headroom.Hero}"><Run
                      Text="{Binding Screen.Number, Mode=OneWay}" FontSize="{Binding Screen.Sizes.Number}" /><Run
                      Text="{Binding Screen.Unit, Mode=OneWay, StringFormat=' {0}'}" FontSize="{Binding Screen.Sizes.Label}" Foreground="{StaticResource Headroom.TextMuted}" /></TextBlock>
-          <TextBlock Text="{Binding Screen.Message}" FontSize="{Binding Screen.Sizes.Label}" Style="{StaticResource Headroom.Hero}"
-                     Visibility="{Binding Screen.HasNumber, Converter={StaticResource Headroom.VisibleWhen}, ConverterParameter=invert}" />
+          <TextBlock x:Name="Words" Text="{Binding State.ShortText}" FontSize="{Binding Screen.Sizes.Label}" Style="{StaticResource Headroom.Hero}" VerticalAlignment="Center" Visibility="Collapsed" />
         </Grid>
       </Viewbox>
     </DockPanel>
     <DataTemplate.Triggers>
       <DataTrigger Binding="{Binding Screen.HasBar}" Value="False">
         <Setter TargetName="Track" Property="Visibility" Value="Collapsed" />
+      </DataTrigger>
+      <!-- Hidden: the words stand in the number's room. -->
+      <DataTrigger Binding="{Binding HasNoValue}" Value="True">
+        <Setter TargetName="Number" Property="Visibility" Value="Hidden" />
+        <Setter TargetName="Words" Property="Visibility" Value="Visible" />
       </DataTrigger>
     </DataTemplate.Triggers>
   </DataTemplate>
@@ -1071,7 +1097,7 @@
           </DockPanel>
           <TextBlock DockPanel.Dock="Bottom" Text="{Binding StateLine}" Style="{StaticResource Headroom.Base}" HorizontalAlignment="Center"
                      Visibility="{Binding StateLine, Converter={StaticResource Headroom.VisibleWhen}}" />
-          <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Headroom.Faint}" HorizontalAlignment="Center"
+          <TextBlock x:Name="Extremes" DockPanel.Dock="Bottom" Style="{StaticResource Headroom.Faint}" HorizontalAlignment="Center"
                      Visibility="{Binding ShowMinMax, Converter={StaticResource Headroom.VisibleWhen}}"><Run
                      Text="{Binding Reading.Bar.LowText, Mode=OneWay}" /><Run Text="   " /><Run Text="{Binding Reading.Bar.PeakText, Mode=OneWay}" /></TextBlock>
           <Grid Margin="0,4,0,0">
@@ -1086,6 +1112,11 @@
         </DockPanel>
       </Border>
     </c:HeadroomScope>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding HasNoValue}" Value="True">
+        <Setter TargetName="Extremes" Property="Visibility" Value="Collapsed" />
+      </DataTrigger>
+    </DataTemplate.Triggers>
   </DataTemplate>
 
   <!-- ── Number with trend ── -->

@@ -112,11 +112,11 @@ public sealed class HeadroomTests : IDisposable
     [InlineData("cpu", "Headroom.Cpu")]
     [InlineData("gpu", "Headroom.Gpu")]
     [InlineData("memory", "Headroom.Cooling")]
-    public void APart_HasItsColour(string section, string key)
+    public void APart_HasItsColour(string section, string key) => WpfApp.Run(true, () =>
     {
         using var tile = Tile(new TileSpec { Type = WidgetType.Section, Section = section });
         Assert.Equal(key, HeadroomScope.HueKeyOf(tile));
-    }
+    });
 
     [Theory]
     [InlineData(404, 66, 6, 0, 5)]
@@ -133,11 +133,52 @@ public sealed class HeadroomTests : IDisposable
         Assert.Equal("5,677 MHz", HeadroomConverter.Short("5,677 MHz"));
     }
 
+    [Fact]
+    public void OneLostReading_IsCounted_AndAllOfThemAreSaidOnce() => WpfApp.Run(true, () =>
+    {
+        using var tile = Tile(new TileSpec { Type = WidgetType.Section, Section = "cpu", Layout = SectionLayouts.Part });
+        var look = new HeadroomSection(tile);
+        if (look.IsEmpty)
+        {
+            return; // no rows to lose
+        }
+
+        Assert.Equal((true, "OK", false), (look.IsOk, look.Badge, look.IsStopped));
+        this[Cpu, "CPU Package", SensorKind.Temperature].Blank();
+        Assert.False(look.IsOk);
+        Assert.EndsWith(" missing", look.Badge, StringComparison.Ordinal);
+        foreach (var sensor in _store.Sensors)
+        {
+            sensor.Blank();
+        }
+
+        WpfApp.Settle();
+        Assert.True(look.IsStopped);
+        Assert.StartsWith("No reading", look.Badge, StringComparison.Ordinal);
+        Assert.Equal(look.Badge, look.Subtitle);
+    });
+
+    [Fact]
+    public void ACorePastTheLimit_IsSaidInWords() => WpfApp.Run(true, () =>
+    {
+        using var tile = Tile(new TileSpec { Type = WidgetType.Section, Section = "cpu", Layout = SectionLayouts.Part });
+        var look = new HeadroomSection(tile);
+        if (look.Cores.Count == 0)
+        {
+            return;
+        }
+
+        Assert.Equal("", look.CoresPast);
+        Set(Cpu, "P-Core #1", SensorKind.Temperature, 97);
+        Assert.Equal((BarState.Critical, "1 core past the limit"), (look.State, look.CoresPast));
+    });
+
     /// <summary>A wrong path or key only shows when the template is used, and the style's colours must hold in a light skin too.</summary>
     [Theory]
-    [InlineData("MonochromeDark")]
-    [InlineData("Monochrome")]
-    public void EveryTile_LoadsWithoutBindingErrors(string skin) => WpfApp.Run(true, () =>
+    [InlineData("MonochromeDark", false)]
+    [InlineData("Monochrome", false)]
+    [InlineData("MonochromeDark", true)]
+    public void EveryTile_LoadsWithoutBindingErrors(string skin, bool isStopped) => WpfApp.Run(true, () =>
     {
         SkinManager.Apply(skin, newLook: true);
         this[Card, "GPU Core", SensorKind.Temperature].Rule = new AlertRule { SensorId = "x", WarningAbove = 40 };
@@ -161,6 +202,11 @@ public sealed class HeadroomTests : IDisposable
             new(Of(WidgetType.BigNumber, 6, 5, package), _store, null!, fillNumbers: true) { DashboardStyle = DashboardStyles.Headroom },
             new(Of(WidgetType.BigNumber, 3, 3, gpu), _store, null!, fillNumbers: true) { DashboardStyle = DashboardStyles.Headroom },
         ];
+        foreach (var sensor in isStopped ? _store.Sensors : [])
+        {
+            sensor.Blank();
+        }
+
         var canvas = new DashboardCanvas();
         try
         {
@@ -192,7 +238,8 @@ public sealed class HeadroomTests : IDisposable
             {
                 var text = (Brush)shown.FindResource("Headroom.Text");
                 Assert.All(Descendants<HeadroomScope>(shown), s => Assert.Equal(((SolidColorBrush)text).Color, ((SolidColorBrush)s.FindResource("Skin.Text")).Color));
-                Assert.Contains(Descendants<EnvelopeTrack>(shown), t => t.State == BarState.Warning);
+                Assert.Equal(!isStopped, Descendants<EnvelopeTrack>(shown).Any(t => t.State == BarState.Warning));
+                Assert.Equal(isStopped, Descendants<TextBlock>(shown).Any(t => t.ActualWidth > 0 && t.Text.StartsWith("No reading since", StringComparison.Ordinal)));
 
                 // Everything draws: an exception in OnRender would stop the picture.
                 var picture = new RenderTargetBitmap(900, 6000, 96, 96, PixelFormats.Pbgra32);

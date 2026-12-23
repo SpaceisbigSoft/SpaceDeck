@@ -18,6 +18,10 @@ public sealed class HeadroomScope : Decorator
         "Hue", typeof(Brush), typeof(HeadroomScope),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.Inherits | FrameworkPropertyMetadataOptions.AffectsRender));
 
+    /// <summary>No reading of the panel comes in: every value in it is a dash, as the panel's head says it once.</summary>
+    public static readonly DependencyProperty IsStoppedProperty = DependencyProperty.RegisterAttached(
+        "IsStopped", typeof(bool), typeof(HeadroomScope), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
+
     private ResourceDictionary? _look;
 
     public HeadroomScope()
@@ -44,6 +48,10 @@ public sealed class HeadroomScope : Decorator
     public static Brush? GetHue(DependencyObject element) => (Brush?)element.GetValue(HueProperty);
 
     public static void SetHue(DependencyObject element, Brush? value) => element.SetValue(HueProperty, value);
+
+    public static bool GetIsStopped(DependencyObject element) => (bool)element.GetValue(IsStoppedProperty);
+
+    public static void SetIsStopped(DependencyObject element, bool value) => element.SetValue(IsStoppedProperty, value);
 
     internal static string HueKeyOf(TileViewModel? tile)
     {

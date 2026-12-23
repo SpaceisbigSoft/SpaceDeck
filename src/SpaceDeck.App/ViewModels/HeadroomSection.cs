@@ -65,6 +65,7 @@ public sealed class HeadroomSection : ObservableObject
         IsPart = SectionLayouts.IsPart(tile.Spec.Layout);
         Build();
         PropertyChangedEventManager.AddHandler(Part, OnPartChanged, "");
+        PropertyChangedEventManager.AddHandler(_section, OnSectionChanged, nameof(SectionTile.State));
     }
 
     public TileViewModel Tile { get; }
@@ -127,7 +128,16 @@ public sealed class HeadroomSection : ObservableObject
     /// <summary>Every reading is there and none is past a limit.</summary>
     public bool IsOk { get; private set; }
 
-    /// <summary>"OK", "Warning", "Critical", "Full load", or how many readings are missing.</summary>
+    /// <summary>None of its readings comes in: the rows show dashes, and the badge says it once.</summary>
+    public bool IsStopped { get; private set; }
+
+    /// <summary>"2 cores past the limit" beside the chart, whose columns say it with a symbol; empty otherwise.</summary>
+    public string CoresPast { get; private set; } = "";
+
+    /// <summary>The narrow form's second word: the device, or since when there is no reading.</summary>
+    public string Subtitle => IsStopped ? Badge : Part.DeviceName;
+
+    /// <summary>"OK", "Warning", "Critical", "Full load", or what is missing.</summary>
     public string Badge { get; private set; } = "";
 
     /// <summary>The tag for a kind of section; the words of the picture where they are plain.</summary>
@@ -237,11 +247,14 @@ public sealed class HeadroomSection : ObservableObject
     private void Judge()
     {
         State = _bars.Select(b => b.State).DefaultIfEmpty(BarState.Normal).Max();
-        var missing = _bars.Count(b => !b.Sensor.State.HasValue || b.Sensor.Value is not { } v || !float.IsFinite(v));
+        var missing = _bars.Count(b => !b.Sensor.State.HasValue);
+        IsStopped = _bars.Count > 0 && missing == _bars.Count;
+        var past = Cores.SelectMany(g => g.Cores).Count(c => c.Temperature?.State is BarState.Warning or BarState.Critical);
+        CoresPast = past switch { 0 => "", 1 => "1 core past the limit", _ => $"{past} cores past the limit" };
         IsOk = _bars.Count > 0 && missing == 0 && State == BarState.Normal;
         Badge = _bars.Count == 0 ? ""
             : State is BarState.Warning or BarState.Critical ? ReadingWord(State)
-            : missing == _bars.Count ? "No reading"
+            : IsStopped ? _section.State is { HasValue: false } state ? state.Text : "No reading"
             : missing > 0 ? $"{missing} of {_bars.Count} missing"
             : ReadingWord(State);
     }
@@ -256,16 +269,27 @@ public sealed class HeadroomSection : ObservableObject
 
     private void OnBarChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(ReadingBar.State) or nameof(ReadingBar.IsLive) or nameof(ReadingBar.Text))
+        if (e.PropertyName is nameof(ReadingBar.State) or nameof(ReadingBar.IsLive))
         {
-            var before = (State, IsOk, Badge);
-            Judge();
-            if (before != (State, IsOk, Badge))
-            {
-                OnPropertyChanged(nameof(State));
-                OnPropertyChanged(nameof(IsOk));
-                OnPropertyChanged(nameof(Badge));
-            }
+            JudgeAgain();
+        }
+    }
+
+    /// <summary>It finds out a moment after its sensors did, and knows since when.</summary>
+    private void OnSectionChanged(object? sender, PropertyChangedEventArgs e) => JudgeAgain();
+
+    private void JudgeAgain()
+    {
+        var before = (State, IsOk, Badge, IsStopped, CoresPast);
+        Judge();
+        if (before != (State, IsOk, Badge, IsStopped, CoresPast))
+        {
+            OnPropertyChanged(nameof(State));
+            OnPropertyChanged(nameof(IsOk));
+            OnPropertyChanged(nameof(Badge));
+            OnPropertyChanged(nameof(IsStopped));
+            OnPropertyChanged(nameof(CoresPast));
+            OnPropertyChanged(nameof(Subtitle));
         }
     }
 

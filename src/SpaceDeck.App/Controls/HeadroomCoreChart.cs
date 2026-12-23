@@ -1,10 +1,9 @@
 using System.ComponentModel;
-using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.ViewModels;
-using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Readings;
 
 namespace SpaceDeck.App.Controls;
@@ -105,6 +104,13 @@ public sealed class HeadroomCoreChart : EnvelopeElement
                 if (double.IsFinite(reading.Position))
                 {
                     Box(reading.State switch { BarState.Critical => CriticalBrush, BarState.Warning => WarningBrush, _ => hue }, left, Y(reading.Position), bar, top + height);
+                    if (reading.State is BarState.Warning or BarState.Critical)
+                    {
+                        // The symbol stands in the column's foot, so the colour isn't alone and nothing is covered.
+                        var size = Math.Min(bar, 11 * unit);
+                        StateMark.Draw(drawingContext, reading.State == BarState.Critical ? AlertLevel.Critical : AlertLevel.Warning, SlitBrush,
+                            new Point(left + ((bar - size) / 2), top + height - size - (2 * line)), size);
+                    }
                 }
 
                 if (double.IsFinite(reading.PeakPosition))
