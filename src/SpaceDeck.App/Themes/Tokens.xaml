@@ -1,6 +1,7 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:t="clr-namespace:SpaceDeck.App.Themes">
+                    xmlns:t="clr-namespace:SpaceDeck.App.Themes"
+                    xmlns:c="clr-namespace:SpaceDeck.App.Controls">
 
   <!--
     Shared styles. Every color, font and size comes from the active skin (Themes/Skins/*.xaml, "Skin.*" keys)
@@ -16,6 +17,7 @@
   <t:SeriesBrushConverter x:Key="SeriesBrush" />
   <t:NotConverter x:Key="Not" />
   <t:IsConverter x:Key="Is" />
+  <c:PlainWordsConverter x:Key="PlainWords" />
 
   <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 

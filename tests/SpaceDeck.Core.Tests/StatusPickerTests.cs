@@ -210,7 +210,7 @@ public class StatusPickerTests
         Check(Input() with { Sources = [new("lhm", SourceStatus.DriverMissing, "PawnIO driver is installed but Stopped.")] }, StatusSeverity.Critical,
             "The PawnIO driver isn’t running, so motherboard and CPU readings are missing.", "Show checks", "Some readings missing");
         Check(Input() with { Sources = [new("history", SourceStatus.Error, "History isn't being saved to disk: full")] }, StatusSeverity.Critical,
-            "History isn't being saved to disk: full", "Show checks", "All within limits");
+            "History isn’t being saved to disk.", "Show checks", "All within limits");
 
         // The plugin says the same as the lost coolant; without that it speaks for itself.
         SourceStatusEntry plugin = new("lianli", SourceStatus.Error, "The cooler stopped answering 5 minutes ago.");
@@ -229,10 +229,21 @@ public class StatusPickerTests
         Check(Input() with { Sources = [driver], Alerts = [Package()] }, StatusSeverity.Critical,
             "CPU package is 97 °C, critical from 95. Since 9:12 PM. 1 more problem.", "Show all", "1 critical");
         Check(Input() with { Sources = [new("lhm", SourceStatus.NotElevated, "Not running as administrator.")] }, StatusSeverity.Info,
-            "Not running as administrator.", "Show checks", "Some readings missing");
+            "The background service doesn’t run as administrator, so motherboard, CPU and memory readings are missing.", "Show checks", "Some readings missing");
         Check(Input() with { Sources = [new("lianli", SourceStatus.DeviceNotFound, "FanControl isn't running.")] }, StatusSeverity.Info,
-            "FanControl isn't running.", "Show checks", "Some readings missing");
+            "FanControl isn’t running.", "Show checks", "Some readings missing");
     }
+
+    /// <summary>What a source says for the log never reaches the status line.</summary>
+    [Theory]
+    [InlineData("gpu", "The GPU reader crashed (exit code 0xC0000005); it restarts in 5 s. GPU sensors read blank until then.", "The graphics card can’t be read right now. SpaceDeck keeps trying.")]
+    [InlineData("gpu", "The GPU's values stopped changing (its driver may have stopped answering), so they read blank. Try \"Restart sensors\" in Diagnostics; if that doesn't help, restart the PC.",
+        "The graphics card’s readings stopped changing, so none are shown. Restarting the sensors can help.")]
+    [InlineData("lhm", "LibreHardwareMonitor failed to open: Access is denied.", "The PC’s sensors can’t be read right now.")]
+    [InlineData("collector", "The collector stopped unexpectedly 5 times in 10 minutes.", "SpaceDeck’s background service keeps stopping. Restarting the PC may help.")]
+    [InlineData("new", "0x80070005", "Sensor source “new” has a problem.")]
+    public void ASourcesProblem_InPlainWords(string source, string message, string text) =>
+        Assert.Equal(text, StatusPicker.Pick(Input() with { Sources = [new(source, SourceStatus.Error, message)] }).Line.Text);
 
     private static List<StatusSensor> Silent(HardwareKind kind, string name, int count = 2) =>
         [.. Enumerable.Range(0, count).Select(i => new StatusSensor($"x{i}", "lhm:/x/0", name, kind, SensorKind.Load, $"Load {i}", $"Load {i}", null, true, At(21, 0), i == 0))];

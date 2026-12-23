@@ -54,8 +54,8 @@ public sealed class TileReading : ObservableObject, IDisposable
 
     public string DisplayUnit => Split(DisplayValue).Unit;
 
-    /// <summary>"min 31.0 °C · max 49.0 °C".</summary>
-    public string MinMaxText => $"min {DisplayMin} · max {DisplayMax}";
+    /// <summary>"min 31.0 °C · max 49.0 °C"; in the new look "Peak 49.0 °C · Low 31.0 °C".</summary>
+    public string MinMaxText => Themes.SkinManager.NewLook ? $"Peak {DisplayMax} · Low {DisplayMin}" : $"min {DisplayMin} · max {DisplayMax}";
 
     public double ScaleMinimum => _spec.ScaleMin ?? 0;
 

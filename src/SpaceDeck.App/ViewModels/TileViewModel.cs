@@ -222,7 +222,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         WidgetType.CoreMap => CoreMap.MetricLabel(Spec.Metric),
         WidgetType.Clock => "",
         WidgetType.Uptime => "Windows uptime",
-        WidgetType.Throughput => "Network & disk",
+        WidgetType.Throughput => SkinManager.NewLook ? "Network and drives" : "Network & disk",
         WidgetType.Text => "",
         WidgetType.Image => "",
         WidgetType.Section => Section?.HardwareName ?? Sections.Find(Spec.Section)?.Title ?? "Section", // "Intel Core i9-14900K" beats "CPU"

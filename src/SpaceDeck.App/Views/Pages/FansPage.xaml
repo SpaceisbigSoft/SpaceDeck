@@ -18,7 +18,7 @@
                Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search fans" />
     </WrapPanel>
     <TextBlock DockPanel.Dock="Top" Style="{DynamicResource Ui.Caption}" Margin="0,0,18,8" MaxWidth="900" HorizontalAlignment="Left"
-               Text="SpaceDeck only reads them: FanControl drives the fans and the pump, and the duty is what it applies now. To change it, switch the fan profile. Lian Li wireless fans aren't listed, because the FanControl.LianLi plugin owns that device." />
+               Text="SpaceDeck only reads them: FanControl drives the fans and the pump, and the duty is what it applies now. To change it, switch the fan profile. Lian Li wireless fans aren’t listed, because the FanControl.LianLi plugin owns that device." />
 
     <p:SensorTable ItemsSource="{Binding Table}" Actions="{Binding Sensors}" Empty="{Binding Empty}" ClearCommand="{Binding ClearSearchCommand}"
                    ExtraHeading="Duty" ExtraInWords="Duty">

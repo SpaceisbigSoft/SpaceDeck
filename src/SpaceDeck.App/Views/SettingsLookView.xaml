@@ -33,7 +33,7 @@
             <DataTemplate.Triggers>
               <!-- "Skin default" in the classic look. -->
               <DataTrigger Binding="{Binding Hex}" Value="{x:Null}">
-                <Setter TargetName="AccentName" Property="Text" Value="This look's own" />
+                <Setter TargetName="AccentName" Property="Text" Value="This look’s own" />
               </DataTrigger>
             </DataTemplate.Triggers>
           </DataTemplate>

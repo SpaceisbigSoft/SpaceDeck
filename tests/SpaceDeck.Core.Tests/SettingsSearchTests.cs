@@ -107,11 +107,37 @@ public partial class SettingsSearchTests
         }
     }
 
+    /// <summary>The other new views (pages, tiles, the windows behind "Change…" and "Rename…") use the same names of things and places.</summary>
+    [Fact]
+    public void TheNewViews_NameThingsAlike()
+    {
+        string[] views = ["NewTiles", "MainShell", "DashboardPage", "TileEditorView", "SensorEditView", "BarChoicesView", "RowBarsView", "FanProfilesView", "CoolerRestartPanel"];
+        foreach (var file in Directory.GetFiles(Path.Combine(Views, "Pages"), "*.xaml").Concat(views.Select(v => Path.Combine(Views, v + ".xaml"))))
+        {
+            var words = ShownPattern().Matches(CommentPattern().Replace(File.ReadAllText(file), "")).Select(m => m.Groups[1].Value).Where(t => !t.StartsWith('{'));
+            Assert.All(words, t => Assert.DoesNotMatch("(?i)\\b(collector|widgets?|min ?/ ?max|automation|network dashboard|configs?)\\b|in Settings\\b|Diagnostics\\b", t));
+        }
+    }
+
     [Theory]
-    [InlineData("Couldn't reach the collector service.", "Couldn't reach the background service.")]
+    [InlineData("Couldn't reach the collector service.", "Couldn’t reach the background service.")]
     [InlineData("Collector service", "Background service")]
     [InlineData("Saved. The collector reopens the hardware.", "Saved. The background service reopens the hardware.")]
-    [InlineData("Run scripts\\Install-Collector.ps1 as administrator.", "Run scripts\\Install-Collector.ps1 as administrator.")]
+    [InlineData("The collector service isn't installed. Run scripts\\Install-Collector.ps1 as administrator.", "The background service isn’t installed. Install SpaceDeck again.")]
+    [InlineData("C:\\x\\Install-Collector.ps1 is missing", "C:\\x\\Install-Collector.ps1 is missing")]
+    [InlineData("Couldn't open C:\\Users\\Bob's PC\\SpaceDeck.", "Couldn’t open C:\\Users\\Bob's PC\\SpaceDeck.")]
+    [InlineData("Exporting needs the updated collector: rebuild and restart it.", "Exporting needs a newer background service. Update SpaceDeck’s background service first.")]
+    [InlineData("Resetting min/max needs the updated collector: rebuild and restart it.", "This needs a newer background service. Update SpaceDeck’s background service first.")]
+    [InlineData("The collector hasn't sent a stability logbook. If this stays, the collector is older than this app: update it (run scripts\\Install-Collector.ps1 again, or reinstall SpaceDeck).",
+        "The background service hasn’t sent a stability logbook. If this stays, it is older than this app: install SpaceDeck again.")]
+    [InlineData("Connected, but the collector speaks protocol 3 and this app 4. Update (rebuild/reinstall) the collector and restart it.",
+        "Connected, but the app and the background service have different versions. Install SpaceDeck again to update it.")]
+    [InlineData("Try \"Restart sensors\" in Diagnostics; if that doesn't help, restart the PC.", "Try “Restart sensors” under Settings, Troubleshooting; if that doesn’t help, restart the PC.")]
+    [InlineData("FanControl wasn't found. Set its location in Settings.", "FanControl wasn’t found. Set its location under Settings, Troubleshooting.")]
+    [InlineData("C:\\FanControl\\FanControl.exe (3 configs)", "C:\\FanControl\\FanControl.exe (3 fan profiles)")]
+    [InlineData("Min/max since the collector started, 9:14 PM", "Lowest and highest since the background service started, 9:14 PM")]
+    [InlineData("Another program is answering on SpaceDeck's connection — not the SpaceDeck collector service. Data is not shown.",
+        "Another program is answering on SpaceDeck’s connection — not SpaceDeck’s background service. Data is not shown.")]
     [InlineData("C:\\ProgramData\\SpaceDeck\\collector.json is broken", "C:\\ProgramData\\SpaceDeck\\collector.json is broken")]
     [InlineData(null, null)]
     public void MessagesOfBothLooks_GetTheNewWords(string? classic, string? expected) => Assert.Equal(expected, PlainWords.Of(classic));

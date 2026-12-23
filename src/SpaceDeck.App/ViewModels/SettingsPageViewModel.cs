@@ -159,14 +159,14 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IPageWithP
 
     /// <summary>The sensor groups: the background service must be there, new enough, and take changes from this app.</summary>
     public string? ServiceReason => Settings.CollectorSupportsSettings ? null : IntervalReason
-        ?? (_store.CollectorProtocolVersion >= ProtocolInfo.SettingsVersion ? "Waiting for the background service's settings." : OlderService);
+        ?? (_store.CollectorProtocolVersion >= ProtocolInfo.SettingsVersion ? "Waiting for the background service’s settings." : OlderService);
 
     /// <summary>The update interval: older services take it too, until they restart.</summary>
-    public string? IntervalReason => _store.ConnectionState != ConnectionState.Connected ? "SpaceDeck's background service is not connected." : PlainWords.Of(_store.CollectorChangesRefused);
+    public string? IntervalReason => _store.ConnectionState != ConnectionState.Connected ? "SpaceDeck’s background service is not connected." : PlainWords.Of(_store.CollectorChangesRefused);
 
     public string? RestartSensorsReason => Diagnostics.CanRestartSensors ? null : IntervalReason ?? NotInReplay ?? OlderService;
 
-    private const string OlderService = "Update SpaceDeck's background service first.";
+    private const string OlderService = "Update SpaceDeck’s background service first.";
 
     /// <summary>"Runs as a Windows service. Version 0.3.0, 14 devices."</summary>
     public string ServiceText

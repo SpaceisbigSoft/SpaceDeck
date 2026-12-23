@@ -31,6 +31,8 @@ public sealed class TrayReadout
         };
     }
 
+    private static string Offline => Themes.LookWords.Pick("SpaceDeck — collector offline", "SpaceDeck: background service not connected");
+
     /// <summary>
     /// Replaces the readings once they are too old, or says the collector is offline while there never were any. A quick
     /// reconnect changes nothing.
@@ -41,11 +43,11 @@ public sealed class TrayReadout
         var offline = _store.ConnectionState != ConnectionState.Connected;
         if (_store.IsStale)
         {
-            _tray.SetTooltip($"{(offline ? "SpaceDeck — collector offline" : "SpaceDeck")}\n{_store.StaleText}");
+            _tray.SetTooltip($"{(offline ? Offline : "SpaceDeck")}\n{_store.StaleText}");
         }
         else if (offline && _store.LastUpdate is null)
         {
-            _tray.SetTooltip("SpaceDeck — collector offline");
+            _tray.SetTooltip(Offline);
         }
     }
 

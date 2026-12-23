@@ -306,8 +306,8 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
 
     private void Map(WebApplication app)
     {
-        app.MapGet("/", ctx => ServeFile(ctx, "index.html", "text/html; charset=utf-8"));
-        app.MapGet("/index.html", ctx => ServeFile(ctx, "index.html", "text/html; charset=utf-8"));
+        app.MapGet("/", ctx => ServePage(ctx));
+        app.MapGet("/index.html", ctx => ServePage(ctx));
         app.MapGet("/manifest.webmanifest", ctx => ServeFile(ctx, "manifest.webmanifest", "application/manifest+json"));
         app.MapGet("/icon.svg", ctx => ServeFile(ctx, "icon.svg", "image/svg+xml"));
         app.MapPost("/api/pair", ctx => PairAsync(ctx));
@@ -403,6 +403,20 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
 
         return address.IsIPv6LinkLocal || address.IsIPv6UniqueLocal || address.IsIPv6SiteLocal;
     }
+
+    /// <summary>The page, marked with this PC's look: it names places of the menu before a device is paired.</summary>
+    private static async Task ServePage(HttpContext ctx)
+    {
+        await using var stream = typeof(RemoteServer).Assembly.GetManifestResourceStream("SpaceDeck.Web.index.html")!;
+        using var reader = new StreamReader(stream);
+        var page = await reader.ReadToEndAsync(ctx.RequestAborted);
+        ctx.Response.ContentType = "text/html; charset=utf-8";
+        ctx.Response.Headers.CacheControl = "no-cache";
+        await ctx.Response.WriteAsync(PageFor(page, Themes.SkinManager.NewLook), ctx.RequestAborted);
+    }
+
+    internal static string PageFor(string page, bool newLook) =>
+        newLook ? page.Replace("<html lang=\"en\">", "<html lang=\"en\" data-look=\"new\">", StringComparison.Ordinal) : page;
 
     private static async Task ServeFile(HttpContext ctx, string name, string contentType)
     {

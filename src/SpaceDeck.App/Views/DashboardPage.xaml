@@ -31,7 +31,7 @@
           <Button.ContextMenu>
             <ContextMenu>
               <MenuItem Header="Choose another picture or GIF…" Command="{Binding Selected.ChooseBackgroundCommand}" />
-              <MenuItem Header="Fit it inside (don't crop it)" IsCheckable="True" IsChecked="{Binding Selected.BackgroundFits}"
+              <MenuItem Header="Fit it inside (don’t crop it)" IsCheckable="True" IsChecked="{Binding Selected.BackgroundFits}"
                         IsEnabled="{Binding Selected.HasBackground}" />
               <MenuItem Header="Dim it" IsCheckable="True" IsChecked="{Binding Selected.BackgroundDimmed}"
                         IsEnabled="{Binding Selected.HasBackground}" />
@@ -40,13 +40,13 @@
           </Button.ContextMenu>
         </Button>
         <CheckBox Content="Square layout" IsChecked="{Binding Selected.IsMarkedScreenLayout}" Style="{DynamicResource Ui.CheckBox}"
-                  Margin="8,0,12,4" MinHeight="32" ToolTip="For a cooler screen: edit in a frame of the screen's shape. The cooler shows exactly that area." />
+                  Margin="8,0,12,4" MinHeight="32" ToolTip="For a cooler screen: edit in a frame of the screen’s shape. The cooler shows exactly that area." />
         <Button Content="Import…" Command="{Binding ImportDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
                 ToolTip="Adds a dashboard from a file" />
         <Button Content="Export…" Command="{Binding ExportDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
                 ToolTip="Saves this dashboard to a file" />
         <Button Content="Reset peaks" Command="{Binding ResetMinMaxCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
-                ToolTip="Peak and low of this dashboard's sensors start again from now" />
+                ToolTip="Peak and low of this dashboard’s sensors start again from now" />
         <Button Content="Move tab left" Command="{Binding MoveLeftCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4" />
         <Button Content="Move tab right" Command="{Binding MoveRightCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,0,4" />
       </WrapPanel>

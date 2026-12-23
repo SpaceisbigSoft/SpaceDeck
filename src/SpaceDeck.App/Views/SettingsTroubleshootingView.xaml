@@ -80,7 +80,7 @@
 
     <!-- FanControl -->
     <Border Style="{DynamicResource NewPages.BlockTitle}"><TextBlock Text="FanControl" Style="{DynamicResource Ui.Heading}" /></Border>
-    <controls:SettingRow Key="fancontrol" Title="FanControl location" Status="{Binding Settings.FanControlLocation}"
+    <controls:SettingRow Key="fancontrol" Title="FanControl location" Status="{Binding Settings.FanControlLocation, Converter={StaticResource PlainWords}}"
                          Help="SpaceDeck never controls fans itself: a fan profile is a configuration saved in FanControl, and SpaceDeck asks FanControl to load it.">
       <Button Style="{DynamicResource Ui.Button}" Content="Browse…" Command="{Binding Settings.BrowseFanControlCommand}" AutomationProperties.Name="Browse for FanControl" />
     </controls:SettingRow>
@@ -107,7 +107,7 @@
       <Button Style="{DynamicResource Ui.Button}" Content="Copy" Command="{Binding Diagnostics.CopyDiagnosticsCommand}" AutomationProperties.Name="Copy diagnostics" />
     </controls:SettingRow>
     <controls:SettingRow Key="hardware-report" Title="Save a hardware report"
-                         Help="Every sensor's id, name, kind and current value. It helps to support boards SpaceDeck doesn't name well yet, and contains no personal files.">
+                         Help="Every sensor’s id, name, kind and current value. It helps to support boards SpaceDeck doesn’t name well yet, and contains no personal files.">
       <Button Style="{DynamicResource Ui.Button}" Content="Save report…" Command="{Binding Diagnostics.SaveHardwareReportCommand}" />
     </controls:SettingRow>
     <controls:SettingRow Key="settings-folder" Title="Settings folder">

@@ -61,7 +61,7 @@ public sealed class NewPagesTests : IDisposable
         pages.Settings.Show(SettingsIndex.Troubleshooting);
         Settle(window);
         var drives = All<SettingRow>(view).First(r => r.Key == "group-drives");
-        Assert.Equal("SpaceDeck's background service is not connected.", drives.Reason);
+        Assert.Equal("SpaceDeck’s background service is not connected.", drives.Reason);
         Assert.False(((UIElement)drives.Content).IsEnabled);
         errors.AssertNone();
         window.Close();

@@ -20,11 +20,11 @@
 
         <Border Style="{DynamicResource Ui.SettingRow}">
           <TextBlock Style="{DynamicResource Ui.Caption}"
-                     Text="SpaceDeck draws the picture, and FanControl's Lian Li plugin passes it to the cooler (Lian Li GA II LCD). When SpaceDeck stops, the cooler shows its own screen again after about 20 seconds." />
+                     Text="SpaceDeck draws the picture, and FanControl’s Lian Li plugin passes it to the cooler (Lian Li GA II LCD). When SpaceDeck stops, the cooler shows its own screen again after about 20 seconds." />
         </Border>
         <Border Style="{DynamicResource Ui.SettingRow}" Visibility="{Binding Screens.IsEmpty, Converter={StaticResource VisibleWhen}}">
           <TextBlock Style="{DynamicResource Ui.Label}"
-                     Text="No cooler with a screen is connected. It appears here once FanControl runs with SpaceDeck's Lian Li plugin and the plugin reports the screen." />
+                     Text="No cooler with a screen is connected. It appears here once FanControl runs with SpaceDeck’s Lian Li plugin and the plugin reports the screen." />
         </Border>
 
         <ItemsControl ItemsSource="{Binding Screens.Screens}" Focusable="False">
@@ -53,7 +53,7 @@
                   <controls:SettingRow Title="Dashboard" Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
                     <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Dashboards}" SelectedItem="{Binding Dashboard}" DisplayMemberPath="Name" />
                   </controls:SettingRow>
-                  <controls:SettingRow Title="Layout" Help="Edit it in a frame of the screen's shape. The default has large numbers: CPU, GPU, coolant, pump."
+                  <controls:SettingRow Title="Layout" Help="Edit it in a frame of the screen’s shape. The default has large numbers: CPU, GPU, coolant, pump."
                                        Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
                     <WrapPanel HorizontalAlignment="Right">
                       <Button Style="{DynamicResource Ui.Button}" Content="Edit layout" Command="{Binding EditLayoutCommand}" />

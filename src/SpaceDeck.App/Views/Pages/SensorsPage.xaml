@@ -9,10 +9,10 @@
       <TextBox Style="{DynamicResource Ui.TextBox}" Width="260" Margin="0,0,24,12" Tag="Search, like “cpu temp” or “fan 3”"
                Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search sensors" />
       <CheckBox Style="{DynamicResource Ui.CheckBox}" Content="Show advanced" IsChecked="{Binding ShowAdvanced}" Margin="0,0,24,12" VerticalAlignment="Center"
-                ToolTip="Also show fixed limits, memory timings and the graphics card's engine counters." />
+                ToolTip="Also show fixed limits, memory timings and the graphics card’s engine counters." />
       <CheckBox Style="{DynamicResource Ui.CheckBox}" Content="Show hidden" IsChecked="{Binding ShowHidden}" Margin="0,0,24,12" VerticalAlignment="Center"
                 ToolTip="Also show sensors you have hidden." />
-      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding VisibleCount, StringFormat='{}{0} sensors'}" Margin="0,0,0,12" VerticalAlignment="Center" />
+      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding VisibleCount, StringFormat='Sensors shown: {0}'}" Margin="0,0,0,12" VerticalAlignment="Center" />
     </WrapPanel>
 
     <Border DockPanel.Dock="Top" Style="{DynamicResource Ui.Segments}" Margin="0,0,18,12">
@@ -33,8 +33,8 @@
               ToolTip="A sensor made from others: CPU and GPU power together, average fan speed…" />
       <Button Style="{DynamicResource Ui.Button.Small}" Content="Reset lowest and highest" Command="{Binding ResetAllMinMaxCommand}" Margin="0,0,12,8"
               ToolTip="For every sensor. One sensor: the button with the three dots in its row." />
-      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding ExtremesSinceText}" VerticalAlignment="Center" Margin="0,0,12,8" />
-      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding ResetMessage}" Foreground="{DynamicResource Skin.Text}" VerticalAlignment="Center" Margin="0,0,0,8"
+      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding ExtremesSinceText, Converter={StaticResource PlainWords}}" VerticalAlignment="Center" Margin="0,0,12,8" />
+      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding ResetMessage, Converter={StaticResource PlainWords}}" Foreground="{DynamicResource Skin.Text}" VerticalAlignment="Center" Margin="0,0,0,8"
                  Visibility="{Binding ResetMessage, Converter={StaticResource VisibleWhen}}" />
     </WrapPanel>
 

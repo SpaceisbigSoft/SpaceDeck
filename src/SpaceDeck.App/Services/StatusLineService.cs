@@ -3,6 +3,7 @@ using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Status;
@@ -216,8 +217,8 @@ public sealed partial class StatusLineService : ObservableObject
             IsConnected = connected,
             Service = !connected && !AppMode.IsReplay && (_store.IsStale || !hasReadings) ? Service() : StatusService.Unknown,
             Refused = AppMode.IsReplay
-                ? _store.SourceStatuses.FirstOrDefault(s => s.Status == SourceStatus.Error) is { } failed ? failed.Message ?? "The replay couldn’t be loaded." : null
-                : _store.ConnectionProblem,
+                ? _store.SourceStatuses.FirstOrDefault(s => s.Status == SourceStatus.Error) is { } failed ? PlainWords.Of(failed.Message) ?? "The replay couldn’t be loaded." : null
+                : PlainWords.Of(_store.ConnectionProblem),
             StartProblem = _startProblem,
             WaitingFor = TimeSpan.FromMilliseconds(Environment.TickCount64 - _startedMs),
             Replay = AppMode.IsReplay ? AppMode.ReplayName : null,

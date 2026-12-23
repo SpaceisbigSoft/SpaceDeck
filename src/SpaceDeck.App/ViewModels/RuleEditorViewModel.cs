@@ -175,7 +175,7 @@ public sealed partial class RuleEditorViewModel : ObservableObject, IDisposable
         rule.Record = Record;
         if (string.IsNullOrWhiteSpace(rule.Profile))
         {
-            Error = "Choose the FanControl config to switch to.";
+            Error = Themes.LookWords.Pick("Choose the FanControl config to switch to.", "Choose the fan profile to switch to.");
             return;
         }
 

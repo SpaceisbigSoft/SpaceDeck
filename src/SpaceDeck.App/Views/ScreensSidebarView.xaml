@@ -52,7 +52,7 @@
                              Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Show the sidebar” first.'}">
           <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding ReserveSpace}" />
         </controls:SettingRow>
-        <controls:SettingRow Title="Hide for full-screen games and videos" Help="Only while one fills the sidebar's monitor."
+        <controls:SettingRow Title="Hide for full-screen games and videos" Help="Only while one fills the sidebar’s monitor."
                              Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Show the sidebar” first.'}">
           <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding HideWhenFullscreen}" />
         </controls:SettingRow>

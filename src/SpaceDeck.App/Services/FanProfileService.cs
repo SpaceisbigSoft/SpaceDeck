@@ -207,14 +207,14 @@ public sealed class FanProfileService : IDisposable
 
         if (Install is null)
         {
-            return new SwitchResult(SwitchOutcome.Failed, "FanControl wasn't found. Set its location in Settings.");
+            return new SwitchResult(SwitchOutcome.Failed, Themes.LookWords.Of("FanControl wasn't found. Set its location in Settings."));
         }
 
         var config = Configs.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
             ?? FanControlConfigs.Find(Install, name);
         if (config is null)
         {
-            return new SwitchResult(SwitchOutcome.Failed, $"FanControl config '{name}' wasn't found.");
+            return new SwitchResult(SwitchOutcome.Failed, Themes.LookWords.Pick($"FanControl config '{name}' wasn't found.", $"The fan profile “{name}” isn’t in FanControl any more."));
         }
 
         var result = FanControlSwitcher.Switch(Install, config);

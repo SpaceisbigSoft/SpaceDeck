@@ -20,7 +20,7 @@ public sealed partial class SectionOptionChoice : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(option);
         Key = option.Key;
-        Label = option.Label;
+        Label = option.Label == "Voltage rails" ? Themes.LookWords.Pick(option.Label, "Voltages") : option.Label;
         IsChecked = isChecked;
     }
 

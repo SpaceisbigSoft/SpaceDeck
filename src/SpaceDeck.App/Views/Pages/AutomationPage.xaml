@@ -28,13 +28,13 @@
             <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Automation.StatusText}" />
             <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Automation.LastSwitchText}" Margin="0,2,0,0"
                        Visibility="{Binding Automation.LastSwitchText, Converter={StaticResource VisibleWhen}}" />
-            <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Message}" Margin="0,2,0,0"
+            <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Message, Converter={StaticResource PlainWords}}" Margin="0,2,0,0"
                        Visibility="{Binding Message, Converter={StaticResource VisibleWhen}}" />
           </StackPanel>
         </DockPanel>
         <DockPanel Margin="0,0,0,12" Visibility="{Binding FanControlMissing, Mode=OneWay, Converter={StaticResource VisibleWhen}}">
           <c:StateMark State="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
-          <TextBlock Style="{DynamicResource Ui.Label}" Text="FanControl wasn't found. Set its location in Settings; until then nothing can be switched." />
+          <TextBlock Style="{DynamicResource Ui.Label}" Text="FanControl wasn’t found. Set its location under Settings, Troubleshooting; until then nothing can be switched." />
         </DockPanel>
         <Border Style="{DynamicResource Ui.SettingRow}">
           <DockPanel>
@@ -107,7 +107,7 @@
                     <TextBlock Margin="0,2,0,0" FontSize="{DynamicResource Skin.Size.Small}">
                       <TextBlock.Style>
                         <Style TargetType="TextBlock">
-                          <Setter Property="Text" Value="Doesn't apply now" />
+                          <Setter Property="Text" Value="Doesn’t apply now" />
                           <Setter Property="Foreground" Value="{DynamicResource Skin.TextMuted}" />
                           <Style.Triggers>
                             <DataTrigger Binding="{Binding IsActive}" Value="True">
