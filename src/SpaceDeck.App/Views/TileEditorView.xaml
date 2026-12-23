@@ -48,7 +48,7 @@
     <!-- 1 · What kind of tile -->
     <DockPanel>
       <TextBlock DockPanel.Dock="Top" Text="Tile" Style="{DynamicResource Ui.Heading}" Margin="0,0,0,8" />
-      <ListBox ItemsSource="{Binding Widgets}" SelectedItem="{Binding Widget}" ItemContainerStyle="{DynamicResource Ui.ListItem}"
+      <ListBox x:Name="Kinds" ItemsSource="{Binding Widgets}" SelectedItem="{Binding Widget}" ItemContainerStyle="{DynamicResource Ui.ListItem}"
                Background="Transparent" BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Kind of tile">
         <ListBox.ItemTemplate>
           <DataTemplate>
@@ -103,7 +103,7 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <ItemsControl ItemsSource="{Binding View}" Focusable="False" Margin="0,4,0,0"
+        <ItemsControl x:Name="Sensors" ItemsSource="{Binding View}" Focusable="False" Margin="0,4,0,0"
                       KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained"
                       VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True"
                       VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="1" VirtualizingPanel.CacheLengthUnit="Page"
@@ -199,6 +199,9 @@
                           AutomationProperties.Name="Section hardware" />
               </StackPanel>
             </Grid>
+            <TextBlock Text="Show as" Style="{DynamicResource Ui.Label}" Margin="0,16,0,4" />
+            <ComboBox ItemsSource="{Binding Layouts}" SelectedItem="{Binding SectionLayout}" DisplayMemberPath="Label" Style="{DynamicResource Ui.ComboBox}"
+                      AutomationProperties.Name="Show the section as" />
             <TextBlock Text="Show" Style="{DynamicResource Ui.Label}" Margin="0,16,0,4" />
             <ItemsControl ItemsSource="{Binding SectionOptions}" Focusable="False">
               <ItemsControl.ItemsPanel>
@@ -214,7 +217,11 @@
             </ItemsControl>
             <TextBlock Text="The tile’s height follows its rows when you save." Style="{DynamicResource Ui.Caption}" Margin="0,4,0,0" />
             <v:BarChoicesView DataContext="{Binding Bars}" Margin="0,24,0,0" />
-            <v:RowBarsView DataContext="{Binding RowChoices}" Margin="0,24,0,0" />
+            <ContentControl Focusable="False" Visibility="{Binding IsPart, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
+              <v:RowBarsView DataContext="{Binding RowChoices}" Margin="0,24,0,0" />
+            </ContentControl>
+            <TextBlock Text="Big numbers, order, names and peaks: “Choose rows…” in the tile’s right-click menu, or above the tile while you edit the layout."
+                       Style="{DynamicResource Ui.Caption}" Margin="0,24,0,0" />
           </StackPanel>
 
           <StackPanel Visibility="{Binding IsImage, Converter={StaticResource VisibleWhen}}">
