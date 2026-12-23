@@ -23,7 +23,7 @@ public class NewLookTests
 
     /// <summary>A mistake in a XAML style only shows when it is used: use each one once, in every skin.</summary>
     [Fact]
-    public void EveryNewLookFileLoads_AndEveryControlStyleApplies() => OnStaThread(() =>
+    public void EveryNewLookFileLoads_AndEveryControlStyleApplies() => WpfApp.Run(() =>
     {
         foreach (var skin in SkinManager.Available.Where(s => s.NewLook).SelectMany(s => s.Id == SkinManager.FluentSkin ? new[] { "FluentLight", "FluentDark" } : [s.Id]))
         {
@@ -52,27 +52,4 @@ public class NewLookTests
             Assert.Equal(32, panel.Children.OfType<Button>().First(b => b.Style == controls["Ui.Button"]).ActualHeight);
         }
     });
-
-    private static void OnStaThread(Action action)
-    {
-        Exception? error = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                action();
-            }
-            catch (Exception ex)
-            {
-                error = ex;
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        if (error is not null)
-        {
-            throw new InvalidOperationException("Failed on the STA thread.", error);
-        }
-    }
 }

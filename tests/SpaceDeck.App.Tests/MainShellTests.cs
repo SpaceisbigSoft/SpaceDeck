@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -95,7 +94,7 @@ public class MainShellTests
     [Theory]
     [InlineData(1320, 208)]
     [InlineData(768, 48)]
-    public void TheShell_LoadsWithoutBindingErrors_WideAndNarrow(double width, double rowWidth) => OnStaThread(() =>
+    public void TheShell_LoadsWithoutBindingErrors_WideAndNarrow(double width, double rowWidth) => WpfApp.Run(() =>
     {
         using var errors = new BindingErrors();
         var model = new Model();
@@ -128,7 +127,7 @@ public class MainShellTests
     });
 
     [Fact]
-    public void TheHeader_StacksOnlyWhenItMust_AndKeepsRoomForHiddenParts() => OnStaThread(() =>
+    public void TheHeader_StacksOnlyWhenItMust_AndKeepsRoomForHiddenParts() => WpfApp.Run(() =>
     {
         var first = new Border { Width = 300, Height = 45 };
         var second = new Border { Width = 200, Height = 40, Visibility = Visibility.Hidden };
@@ -143,11 +142,11 @@ public class MainShellTests
     });
 
     [Fact]
-    public void EveryMark_IsDrawn() => OnStaThread(() =>
+    public void EveryMark_IsDrawn() => WpfApp.Run(() =>
     {
         foreach (var status in new object[] { StatusSeverity.Calm, StatusSeverity.Waiting, StatusSeverity.Info, StatusSeverity.Warning, StatusSeverity.Critical, AlertLevel.Warning, AlertLevel.Critical })
         {
-            var mark = new StatusMark { Status = status };
+            var mark = new StateMark { State = status };
             var panel = new Grid { Children = { mark } };
             AddNewLook(panel);
             panel.Measure(new Size(100, 100));
@@ -201,56 +200,6 @@ public class MainShellTests
             {
                 yield return inner;
             }
-        }
-    }
-
-    /// <summary>Collects what WPF would only write to the debugger.</summary>
-    private sealed class BindingErrors : TraceListener
-    {
-        private readonly List<string> _messages = [];
-
-        public BindingErrors()
-        {
-            PresentationTraceSources.Refresh();
-            PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Error;
-            PresentationTraceSources.DataBindingSource.Listeners.Add(this);
-        }
-
-        public override void Write(string? message)
-        {
-        }
-
-        public override void WriteLine(string? message) => _messages.Add(message ?? "");
-
-        public void AssertNone() => Assert.Empty(_messages);
-
-        protected override void Dispose(bool disposing)
-        {
-            PresentationTraceSources.DataBindingSource.Listeners.Remove(this);
-            base.Dispose(disposing);
-        }
-    }
-
-    private static void OnStaThread(Action action)
-    {
-        Exception? error = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                action();
-            }
-            catch (Exception ex)
-            {
-                error = ex;
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        if (error is not null)
-        {
-            throw new InvalidOperationException("Failed on the STA thread.", error);
         }
     }
 }

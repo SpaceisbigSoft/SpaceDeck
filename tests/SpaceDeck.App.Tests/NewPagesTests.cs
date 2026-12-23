@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
@@ -39,7 +38,7 @@ public sealed class NewPagesTests : IDisposable
     [Theory]
     [InlineData("MonochromeDark", 1100)]
     [InlineData("FluentLight", 640)]
-    public void EverySettingsGroup_Loads_WithoutBindingErrors(string skin, double width) => OnStaThread(() =>
+    public void EverySettingsGroup_Loads_WithoutBindingErrors(string skin, double width) => WpfApp.Run(() =>
     {
         var pages = new Pages();
         using var errors = new BindingErrors();
@@ -69,7 +68,7 @@ public sealed class NewPagesTests : IDisposable
     });
 
     [Fact]
-    public void TheSearch_JumpsToTheRow_AndOffersWhatMoved() => OnStaThread(() =>
+    public void TheSearch_JumpsToTheRow_AndOffersWhatMoved() => WpfApp.Run(() =>
     {
         var pages = new Pages();
         using var errors = new BindingErrors();
@@ -103,7 +102,7 @@ public sealed class NewPagesTests : IDisposable
     });
 
     [Fact]
-    public void EveryScreensTab_Loads_WithoutBindingErrors() => OnStaThread(() =>
+    public void EveryScreensTab_Loads_WithoutBindingErrors() => WpfApp.Run(() =>
     {
         var pages = new Pages();
         var screen = new CoolerScreenViewModel(pages.CoolerScreens, new CoolerScreenSettings(), new ScreenTarget("lcd", "Lian Li GA II LCD", 480, 480));
@@ -134,7 +133,7 @@ public sealed class NewPagesTests : IDisposable
     });
 
     [Fact]
-    public void FixOpensTheCoolerPanel_WithTheKeyboardOnThePanel_AndAsksBeforeItRestarts() => OnStaThread(() =>
+    public void FixOpensTheCoolerPanel_WithTheKeyboardOnThePanel_AndAsksBeforeItRestarts() => WpfApp.Run(() =>
     {
         var pages = new Pages();
         pages.Store.ConnectionState = ConnectionState.Connected;
@@ -244,56 +243,6 @@ public sealed class NewPagesTests : IDisposable
             {
                 yield return inner;
             }
-        }
-    }
-
-    /// <summary>Collects what WPF would only write to the debugger.</summary>
-    private sealed class BindingErrors : TraceListener
-    {
-        private readonly List<string> _messages = [];
-
-        public BindingErrors()
-        {
-            PresentationTraceSources.Refresh();
-            PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Error;
-            PresentationTraceSources.DataBindingSource.Listeners.Add(this);
-        }
-
-        public override void Write(string? message)
-        {
-        }
-
-        public override void WriteLine(string? message) => _messages.Add(message ?? "");
-
-        public void AssertNone() => Assert.Empty(_messages);
-
-        protected override void Dispose(bool disposing)
-        {
-            PresentationTraceSources.DataBindingSource.Listeners.Remove(this);
-            base.Dispose(disposing);
-        }
-    }
-
-    private static void OnStaThread(Action action)
-    {
-        Exception? error = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                action();
-            }
-            catch (Exception ex)
-            {
-                error = ex;
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        if (error is not null)
-        {
-            throw new InvalidOperationException("Failed on the STA thread.", error);
         }
     }
 }

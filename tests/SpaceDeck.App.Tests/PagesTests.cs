@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows;
@@ -32,6 +31,7 @@ public class PagesTests
         foreach (var newLook in new[] { false, true })
         {
             SkinManager.Apply("MonochromeDark", newLook);
+            app.ShowEveryAlert();
             foreach (var width in new[] { 632, 1040 })
             {
                 var errors = app.Show(page, width, content =>
@@ -57,6 +57,18 @@ public class PagesTests
         Assert.Equal(300, converter.ConvertBack(true, typeof(int), "300", culture));
         Assert.Same(System.Windows.Data.Binding.DoNothing, converter.ConvertBack(false, typeof(int), "300", culture));
     }
+
+    [Fact]
+    public void TheStatusLine_RestsInTheClassicLook_AndCatchesUp() => WpfApp.Run(() =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        WpfApp.Settle();
+        Assert.Empty(app.Status.Alerts);
+        SkinManager.Apply("MonochromeDark", newLook: true);
+        Assert.Single(app.Status.Alerts);
+        Assert.NotNull(app.Status.Badge);
+    });
 
     [Fact]
     public void SwitchingTheLook_SwitchesAnOpenPage() => WpfApp.Run(() =>
@@ -274,12 +286,6 @@ public class PagesTests
             Store.Customizations.Set("lhm:/cpu/2", new SensorOverride { Name = "My core", Scale = 1, Offset = 2 });
 
             Alerts.Alerts.Active.Add(new ActiveAlert(Store.SensorsById["lhm:/cpu/0"], AlertLevel.Critical, DateTime.Now));
-            WpfApp.Settle(); // the status line takes it over now; the rows below stay until its next second
-            Status.Alerts.Clear();
-            var graph = new StatusAction(StatusActionKind.ShowGraph, "Show graph", "lhm:/cpu/0");
-            Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("a", AlertLevel.Critical, "CPU package is 97 °C, critical from 95.", "Since 9:12 PM.", graph with { Kind = StatusActionKind.Silence }, null)) { Hardware = "CPU" });
-            Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("b", AlertLevel.Critical, "P-Core 5 is 97 °C, critical from 95.", "Since 9:12 PM.", null, "Silenced until it clears")));
-            Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("c", AlertLevel.Warning, "GPU hot spot is 96 °C, warns at 95.", "Warnings send no reminders.", graph, null)));
             Alerts.Alerts.Log.Add(new AlertEvent(DateTime.Now, "CPU Package", "CPU", AlertLevel.Normal, AlertLevel.Critical, "97.0 °C (limit 95.0 °C)"));
 
             var summary = new RecordingSummary { Name = RecordingService.Unnamed, Start = DateTimeOffset.Now.AddMinutes(-25), End = DateTimeOffset.Now };
@@ -289,6 +295,17 @@ public class PagesTests
             Stability.Days.Add(new WheaDayRow("Tue 22 Dec", "1 corrected", HasFatal: false));
             Stability.WheaEvents.Add(new WheaRow("Tue 22 Dec 21:14", "Fatal", IsFatal: true, "Processor core", "Machine check", "Bank 0"));
             Stability.Crashes.Add(new CrashRow("Blue screen", "Tue 22 Dec", "CPU 97 °C", "A driver.", ["Stop code"], [new CrashSensorRow("CPU Package", "CPU", "97", "98", "40", "70")], null, "The last 5 minutes"));
+        }
+
+        /// <summary>One "Active now" row of each kind, until the status line's next second. After the look was chosen: that fills the list too.</summary>
+        public void ShowEveryAlert()
+        {
+            WpfApp.Settle();
+            Status.Alerts.Clear();
+            var graph = new StatusAction(StatusActionKind.ShowGraph, "Show graph", "lhm:/cpu/0");
+            Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("a", AlertLevel.Critical, "CPU package is 97 °C, critical from 95.", "Since 9:12 PM.", graph with { Kind = StatusActionKind.Silence }, null)) { Hardware = "CPU" });
+            Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("b", AlertLevel.Critical, "P-Core 5 is 97 °C, critical from 95.", "Since 9:12 PM.", null, "Silenced until it clears")));
+            Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("c", AlertLevel.Warning, "GPU hot spot is 96 °C, warns at 95.", "Warnings send no reminders.", graph, null)));
         }
 
         public void Read(long time, float temperature)
@@ -311,12 +328,7 @@ public class PagesTests
         /// <summary>Shows a page as the main window does, far off the screen; returns the binding errors.</summary>
         public IReadOnlyList<string> Show(string page, double width, Action<FrameworkElement> check)
         {
-            var errors = new Errors();
-            var source = PresentationTraceSources.DataBindingSource;
-            PresentationTraceSources.Refresh();
-            var level = source.Switch.Level;
-            source.Switch.Level = SourceLevels.Error;
-            source.Listeners.Add(errors);
+            using var errors = new BindingErrors();
             var content = new ContentControl { Content = _pages[page], Width = width, Height = 700 };
             content.Resources.MergedDictionaries.Add(
                 (ResourceDictionary)Application.LoadComponent(new Uri("/SpaceDeck;component/Views/Pages/PageTemplates.xaml", UriKind.Relative)));
@@ -334,11 +346,9 @@ public class PagesTests
             finally
             {
                 window.Close();
-                source.Listeners.Remove(errors);
-                source.Switch.Level = level;
             }
 
-            return errors.Messages;
+            return errors.Found;
         }
 
         public void Dispose()
@@ -351,16 +361,5 @@ public class PagesTests
                 Directory.Delete(_folder, recursive: true);
             }
         }
-    }
-
-    private sealed class Errors : TraceListener
-    {
-        public List<string> Messages { get; } = [];
-
-        public override void Write(string? message)
-        {
-        }
-
-        public override void WriteLine(string? message) => Messages.Add(message ?? "");
     }
 }
