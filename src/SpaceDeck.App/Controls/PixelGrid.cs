@@ -53,7 +53,9 @@ internal static class PixelGrid
         var unit = VisualTreeHelper.GetDpi(visual).DpiScaleX;
         for (DependencyObject? at = visual; at is Visual v; at = VisualTreeHelper.GetParent(at))
         {
-            var scale = v is FrameworkElement element ? element.LayoutTransform.Value.Determinant * element.RenderTransform.Value.Determinant
+            // Either transform may have been set to null: no scale.
+            var scale = v is FrameworkElement element
+                ? (element.LayoutTransform?.Value.Determinant ?? 1) * (element.RenderTransform?.Value.Determinant ?? 1)
                 : VisualTreeHelper.GetTransform(v)?.Value.Determinant ?? 1;
             if (scale != 1)
             {

@@ -625,7 +625,7 @@ public partial class DashboardCanvas : UserControl
 
         if (_container is not null)
         {
-            _container.RenderTransform = null;
+            _container.ClearValue(RenderTransformProperty);
             Panel.SetZIndex(_container, SkinManager.NewLook && _container.IsKeyboardFocusWithin ? ChosenZIndex : 0);
             _container = null;
         }

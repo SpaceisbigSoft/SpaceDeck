@@ -14,6 +14,12 @@ public sealed class SideBySidePanel : Panel
     /// <summary>Between the two when they stand below each other.</summary>
     public double RowGap { get; set; } = 8;
 
+    /// <summary>
+    /// Once below each other, they stay so until this much more than their width is free: a number that gets a digit more or
+    /// less must not move what is under it back and forth.
+    /// </summary>
+    public double Steady { get; set; }
+
     private bool _stacked;
 
     protected override Size MeasureOverride(Size availableSize)
@@ -28,7 +34,7 @@ public sealed class SideBySidePanel : Panel
         first.Measure(unlimited);
         second.Measure(unlimited);
         var beside = second.DesiredSize.Width > 0 ? second.DesiredSize.Width + Gap : 0;
-        _stacked = beside > 0 && first.DesiredSize.Width + beside > availableSize.Width;
+        _stacked = beside > 0 && first.DesiredSize.Width + beside + (_stacked ? Steady : 0) > availableSize.Width;
         if (_stacked)
         {
             first.Measure(new Size(availableSize.Width, double.PositiveInfinity));

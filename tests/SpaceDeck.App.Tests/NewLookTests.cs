@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using SpaceDeck.App.Controls;
 using SpaceDeck.App.Themes;
 
 namespace SpaceDeck.App.Tests;
@@ -83,5 +84,36 @@ public class NewLookTests
 
         // The padding once, not twice: the text starts where the grey hint stood, and a limit's four digits fit.
         Assert.InRange(text.GetRectFromCharacterIndex(0).X, 11, 15);
+    });
+
+    /// <summary>A tile that was dragged had its transform set to null; its bar then failed at every drawing.</summary>
+    [Fact]
+    public void ABar_Draws_WhereATransformAboveIsNull() => WpfApp.Run(() =>
+    {
+        var bar = new Ruler { Width = 100, Height = 20, Value = 0.5 };
+        var above = new Border { Child = bar, RenderTransform = null, LayoutTransform = null };
+        above.Measure(new Size(200, 100));
+        above.Arrange(new Rect(0, 0, 200, 100));
+        Assert.Equal(VisualTreeHelper.GetDpi(bar).DpiScaleX, PixelGrid.UnitOf(bar));
+    });
+
+    [Fact]
+    public void ANumberBelowItsName_StaysThere_WhenItGetsADigitLess() => WpfApp.Run(() =>
+    {
+        var name = new Border { Width = 80, Height = 19 };
+        var number = new Border { Width = 40, Height = 19 };
+        var panel = new SideBySidePanel { Gap = 8, RowGap = 0, Steady = 12, Children = { name, number } };
+
+        double HeightWith(double width)
+        {
+            number.Width = width;
+            panel.Measure(new Size(132, double.PositiveInfinity));
+            return panel.DesiredSize.Height;
+        }
+
+        Assert.Equal(19, HeightWith(40));
+        Assert.Equal(38, HeightWith(48));
+        Assert.Equal(38, HeightWith(40));
+        Assert.Equal(19, HeightWith(30));
     });
 }
