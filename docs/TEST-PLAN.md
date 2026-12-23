@@ -4,6 +4,10 @@ Work through the sections in order; tick each box or note what happened. Use the
 (`dotnet build SpaceDeck.slnx -c Release`) and the installed collector service (`scripts\Install-Collector.ps1`).
 "Expected" is what should happen; anything else is a bug to report (a screenshot helps).
 
+A tick counts for the version being tested only: clear them all when testing a new one. The ticks of October 2026
+(0.1.0-dev: B, C and the backup in H) were cleared on 2026-12-23, since no repeat is recorded for 0.2.x or 0.3.0. **Sleep and wake
+have not been tried with any of these versions**: the test PC doesn't sleep. That needs a PC that does.
+
 Places are named as in the classic look. In the new look (0.3.0) Voltages and Fans & pump are tabs of Sensors,
 Recordings a tab of History, Automation is Fan profiles → Automatic switching, and Diagnostics and About are in Settings
 (Troubleshooting, About and updates). The settings for the sidebar, cooler screen and network dashboard are under
@@ -17,15 +21,15 @@ Screens; the display settings are Settings → Look.
 ## B. Fresh profile (first run)
 1. Exit SpaceDeck. Rename `%AppData%\SpaceDeck` to `SpaceDeck.bak`.
 2. Start SpaceDeck.
-- [x] Opens on Diagnostics (since 0.3.0 in the new look: Settings → Troubleshooting) with the welcome box; checks are green/notes except things genuinely missing.
-- [x] "Looks good" → a default dashboard built from your hardware; default alert rules on the Alerts page.
+- [ ] Opens on Diagnostics (since 0.3.0 in the new look: Settings → Troubleshooting) with the welcome box; checks are green/notes except things genuinely missing.
+- [ ] "Looks good" → a default dashboard built from your hardware; default alert rules on the Alerts page.
 3. Exit, delete the new `%AppData%\SpaceDeck`, rename `SpaceDeck.bak` back. Start again: everything as before.
 
 ## C. Collector robustness (app keeps running throughout)
-- [x] Restart the service (elevated: `Restart-Service SpaceDeckCollector`): banner "Connecting…", then live again within ~5 s; history charts continue.
-- [x] Stop the service: banner "collector service is stopped" with **Start service**; clicking it (UAC) brings data back.
-- [x] Sleep the PC for a few minutes and wake it: values resume, no error dialogs, no stuck "Connecting…".
-- [x] Reboot: service starts by itself; app (if "start with Windows" is on) starts in the tray and is live.
+- [ ] Restart the service (elevated: `Restart-Service SpaceDeckCollector`): banner "Connecting…", then live again within ~5 s; history charts continue.
+- [ ] Stop the service: banner "collector service is stopped" with **Start service**; clicking it (UAC) brings data back.
+- [ ] Sleep the PC for a few minutes and wake it: values resume, no error dialogs, no stuck "Connecting…". Not tried since October (0.1.0-dev).
+- [ ] Reboot: service starts by itself; app (if "start with Windows" is on) starts in the tray and is live.
 - [ ] GPU reader ([GPU-READER.md](GPU-READER.md)): Task Manager → Details shows `SpaceDeck.GpuHost.exe` (SYSTEM) beside the
       collector; GPU tiles live with the same sensors as before. End `SpaceDeck.GpuHost.exe` (elevated Task Manager): the
       collector keeps running, GPU tiles go blank, the log says "GPU reader crashed (exit code …), restarting in 1 s.",
@@ -75,7 +79,7 @@ Dark HUD, Nord, Dracula, Gruvbox, Cyberpunk, Synthwave, Red Team, OLED black, Pa
 ## H. Replay, backup, updates (Phase 18)
 - [ ] Record a 1-minute replay; open it; loops; separate window/profile; closing leaves no extra SpaceDeck.Collector process.
 - [ ] `samples\amd-laptop-report.json` replay: AMD/NVIDIA/battery default dashboard, laptop alert limits.
-- [x] Save backup → change something → restore → restarts with the change undone; phone stays paired.
+- [ ] Save backup → change something → restore → restarts with the change undone; phone stays paired.
 - [ ] `spacedeck-cli diff` on two hardware reports.
 
 ## H2. Cooler screen (Lian Li GA II LCD, FanControl with SpaceDeck's Lian Li plugin with screen support)
@@ -156,8 +160,9 @@ reads "On · N fps · X KB" while frames go out at a frame rate, else "On · …
       that is there.
 
 ## H5. New in 0.2.2
-Do the collector and cooler checks while the PC is idle, with FanControl running: it keeps the fans and the pump going
-whatever SpaceDeck does. Never unplug a pump to test an alert.
+Do the collector and cooler checks while the PC is idle, with FanControl running. First check in FanControl that the
+Lian Li controls are switched on and have their curves, and that the pump and the fans turn (installing the plugin can
+switch the controls off): then FanControl keeps them going whatever SpaceDeck does. Never unplug a pump to test an alert.
 - [ ] **Stopped readings:** with the sidebar, a dashboard window, the cooler screen and the phone page showing, stop the
       collector (elevated: `Stop-Service SpaceDeckCollector`). Within about 5 s (longer at a slow poll interval) no place
       still shows an old number as if it were live: readings show "-", and the tray text, `/data.json` and `/metrics` give
@@ -357,6 +362,17 @@ this order; stop at the first surprise. If the pump stops at any step, shut the 
 - [ ] **The limits' file:** with a cooler that answers, stop the service, put the word `x` into
       `%ProgramData%\SpaceDeck\cooler-usb-restarts.txt` and start it: the log says that the file can't be read. Delete
       the file and restart the service.
+
+### 9. Install-Collector.ps1 (for developers)
+On a test PC or a virtual machine, not on the owner's PC. Elevated PowerShell.
+- [ ] **Normal use:** run it twice without parameters over an installed SpaceDeck: no warning, the service runs, settings
+      and history are kept.
+- [ ] **A folder of your own:** `mkdir C:\SdTest`, `icacls C:\SdTest /grant "<a normal user>:(OI)(CI)F"`, then run it with
+      `-InstallDir C:\SdTest\Collector2` and once with `-InstallDir C:\SdTest`. "Restricting write access" comes before
+      "Publishing". `icacls` on both lists only SYSTEM, Administrators and Users (RX); the service runs.
+- [ ] **A planted link:** without `%ProgramData%\SpaceDeck` and `%ProgramData%\SensorDeck`: put a file in `C:\Secret`,
+      `mklink /J %ProgramData%\SensorDeck C:\Secret` (in cmd), run it: a warning, and the file isn't in
+      `%ProgramData%\SpaceDeck`. With a real SensorDeck folder instead, its files are copied.
 
 ## I. Without admin / without PawnIO (optional, informative)
 - [ ] Run the collector from a normal (non-admin) terminal on another pipe:

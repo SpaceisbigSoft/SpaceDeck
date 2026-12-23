@@ -8,8 +8,14 @@ About → Updates.
 
 ## [0.3.0] - unreleased
 
-A new look, and your own look stays: updating changes nothing until you choose it (Settings → Display → Look, any entry
-without "classic"). A new installation starts with it. Update the app and the background service together; the installer
+A new look, and your own look stays: updating doesn't switch you to the new one until you choose it (Settings → Display →
+Look, any entry without "classic"). A new installation starts with it.
+
+Some things change in every look, also if you keep yours. The one to know: **memory sticks now have temperature limits**.
+A hot stick's number gets a color, it can notify you, and it can switch to your alert fan profile, if you use those. If
+you don't want that, turn its limits off on the Alerts page. The rest is under "In both looks" below.
+
+Update the app and the background service together; the installer
 does both. With an older service everything works except restarting the cooler's USB connection. The FanControl plugin
 is the same as in 0.2.3.
 
@@ -52,10 +58,11 @@ is the same as in 0.2.3.
 ### Changed
 In both looks:
 - **Memory sticks have temperature limits**: the ones the stick reports, else 55 °C (warning) and 85 °C (critical). They
-  count like other temperature alerts, also for notifications and the alert fan profile, if you use those. Change or
-  remove them on the Alerts page.
+  count like other temperature alerts, also for notifications and the alert fan profile, if you use those. Change them
+  or turn them off on the Alerts page.
 - **Windows return to their monitor.** The main window, dashboard windows and the sidebar come back after their monitor
-  was off or unplugged, and after sleep or a restart, unless you moved them meanwhile. They keep their size between
+  was off or unplugged, and after a restart or sleep (sleep hasn't been tried on a real PC yet), unless you moved them
+  meanwhile. They keep their size between
   monitors with different scaling, and the sidebar no longer moves when Windows numbers the monitors differently.
 - **A graphics card or processor that is gone** is "Not found" with a button to choose another one, instead of showing a
   different card's readings under its name.
