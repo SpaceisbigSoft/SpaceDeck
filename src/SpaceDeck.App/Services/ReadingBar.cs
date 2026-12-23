@@ -22,12 +22,13 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
     private readonly DisplayOptions _display;
     private readonly SensorItem? _limitsFrom;
     private readonly SensorItem? _duty;
+    private readonly SensorItem? _otherPart;
     private ReadingScale? _scale;
 
     [ObservableProperty]
     private BarState _state;
 
-    /// <summary>"Critical", "Warning", "Full load", "Full speed", "Stopped", or empty.</summary>
+    /// <summary>"Critical", "Warning", "Full load", "Full speed", "Full duty", "Stopped", or empty.</summary>
     [ObservableProperty]
     private string _stateText = "";
 
@@ -140,12 +141,18 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         _duty = sensor.Duty;
         if (_duty is not null)
         {
-            _duty.PropertyChanged += OnDutyChanged;
+            _duty.PropertyChanged += OnPartChanged;
         }
 
         if (_limitsFrom is not null)
         {
             _limitsFrom.PropertyChanged += OnLimitsChanged;
+        }
+
+        if (ReadingStates.MemoryPartsOf(sensor) is { Total: null, Other: { } other })
+        {
+            _otherPart = other;
+            other.PropertyChanged += OnPartChanged;
         }
 
         ReadingStates.FullLoadChanged += OnFullLoadChanged;
@@ -164,12 +171,17 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         _sensor.PropertyChanged -= OnSensorChanged;
         if (_duty is not null)
         {
-            _duty.PropertyChanged -= OnDutyChanged;
+            _duty.PropertyChanged -= OnPartChanged;
         }
 
         if (_limitsFrom is not null)
         {
             _limitsFrom.PropertyChanged -= OnLimitsChanged;
+        }
+
+        if (_otherPart is not null)
+        {
+            _otherPart.PropertyChanged -= OnPartChanged;
         }
 
         ReadingStates.FullLoadChanged -= OnFullLoadChanged;
@@ -192,7 +204,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         }
     }
 
-    private void OnDutyChanged(object? sender, PropertyChangedEventArgs e)
+    private void OnPartChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(SensorItem.Value))
         {

@@ -126,6 +126,9 @@ public sealed class AppSettings
     /// <summary>Highest watts seen per power sensor id (100 % of a power bar in a section).</summary>
     public Dictionary<string, float> PowerMaxWatts { get; set; } = new();
 
+    /// <summary>The same, counting only while the processor or graphics card was busy: until then its highest is no measure of full load.</summary>
+    public Dictionary<string, float> PowerBusyWatts { get; set; } = new();
+
     /// <summary>
     /// Highest reading seen per sensor id for the other section bars without a fixed top (clocks, voltages, memory
     /// without a known total…): their 100 %.
@@ -283,6 +286,7 @@ public sealed class AppSettings
         loaded.FansSeenSpinning ??= new();
         loaded.AlertRepeatMinutes = Math.Clamp(loaded.AlertRepeatMinutes, 0, 1440);
         loaded.PowerMaxWatts ??= new();
+        loaded.PowerBusyWatts ??= new();
         loaded.BarPeaks ??= new();
         loaded.Sidebar.Opacity = Math.Clamp(loaded.Sidebar.Opacity, SidebarSettings.MinOpacity, 1);
         loaded.Sidebar.Columns = Math.Clamp(loaded.Sidebar.Columns, SidebarSettings.MinColumns, SidebarSettings.MaxColumns);

@@ -8,6 +8,7 @@ using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Readings;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -759,10 +760,14 @@ public sealed class SectionValue : ObservableObject, IDisposable
             SectionBars.PowerKey => PowerScale.MaxFor(Reading.Sensor),
             SectionBars.MemoryKey => TotalValue(),
             SectionBars.HighestKey => BarPeakScale.MaxFor(Reading.Sensor),
+            SectionBars.TemperatureKey => TemperatureEnd(),
             _ => 100,
         };
         return value is { } v && double.IsFinite(v) && max is { } m && double.IsFinite(m) && m > 0 ? Math.Clamp(v / m, 0, 1) : double.NaN;
     }
+
+    /// <summary>100 °C; in the new look above a limit that is as high (<see cref="ReadingRules.MaximumOf"/>).</summary>
+    private double TemperatureEnd() => SkinManager.NewLook ? ReadingRules.MaximumOf(ReadingStates.FactsOf(Reading.Sensor)) ?? 100 : 100;
 
     public string ToolTip
     {
@@ -793,7 +798,7 @@ public sealed class SectionValue : ObservableObject, IDisposable
                 SectionBars.MemoryKey when TotalValue() is { } total => $"{Reading.DisplayValue} of {UnitFormatter.Format(Kind, (float)total)}",
                 SectionBars.HighestKey when BarPeakScale.MaxFor(Reading.Sensor) is { } max =>
                     $"{Reading.DisplayValue} of {UnitFormatter.Format(Kind, max)} max (highest held for a few seconds)",
-                SectionBars.TemperatureKey => $"{Reading.DisplayValue} (the bar runs 0–100 °C)",
+                SectionBars.TemperatureKey => $"{Reading.DisplayValue} (the bar runs 0–{TemperatureEnd():0} °C)",
                 _ => Reading.DisplayValue,
             };
         }

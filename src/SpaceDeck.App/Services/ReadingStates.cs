@@ -17,6 +17,9 @@ public static class ReadingStates
     /// <summary>Each processor's own temperature by hardware id: every core asks for it with every reading.</summary>
     private static readonly Dictionary<string, SensorItem?> Packages = new(StringComparer.Ordinal);
 
+    /// <summary>Each processor's and graphics card's own load by hardware id, for its power's full load.</summary>
+    private static readonly Dictionary<string, SensorItem?> Loads = new(StringComparer.Ordinal);
+
     /// <summary>Per device, the near-maximum settings the lists go by (<see cref="TakeListColours"/>).</summary>
     private static Dictionary<string, SectionColours> _listColours = new(StringComparer.Ordinal);
 
@@ -40,6 +43,7 @@ public static class ReadingStates
 
         _store = store;
         Packages.Clear();
+        Loads.Clear();
         _listColours = new(StringComparer.Ordinal);
         HighestSeenScale.Learned -= OnLearned;
         HighestSeenScale.Learned += OnLearned;
@@ -64,9 +68,12 @@ public static class ReadingStates
         {
             Nominal = sensor.Nominal,
             Maximum = MaximumOf(sensor, total),
-            MaximumIsReal = sensor.Kind == SensorKind.Fan
-                ? FanScale.MaxFor(sensor).Source is FanMaxSource.Calibration or FanMaxSource.FullDuty
-                : total is not null,
+            MaximumIsReal = sensor.Kind switch
+            {
+                SensorKind.Fan => FanScale.MaxFor(sensor).Source is FanMaxSource.Calibration or FanMaxSource.FullDuty,
+                SensorKind.Power => PowerScale.IsReal(sensor),
+                _ => total is not null,
+            },
             Rule = limitsFrom.Rule,
             IsRuleArmed = limitsFrom.IsRuleArmed,
             TileWarning = tile?.Warning,
@@ -110,6 +117,24 @@ public static class ReadingStates
         return package;
     }
 
+    /// <summary>The load of the whole processor or graphics card a sensor belongs to; null when it reports none.</summary>
+    internal static SensorItem? LoadOf(SensorItem sensor)
+    {
+        if (_store is not { } store || sensor.HardwareKind is not (HardwareKind.Cpu or HardwareKind.Gpu))
+        {
+            return null;
+        }
+
+        if (!Loads.TryGetValue(sensor.HardwareId, out var load))
+        {
+            string[] names = sensor.HardwareKind == HardwareKind.Cpu ? ["CPU Total"] : ["GPU Core", "D3D 3D"];
+            Loads[sensor.HardwareId] = load = DefaultDashboard.Pick([.. store.Sensors.Where(s => s.HardwareId == sensor.HardwareId)],
+                sensor.HardwareKind, SensorKind.Load, names, anyFallback: false);
+        }
+
+        return load;
+    }
+
     /// <summary>The bar's state now.</summary>
     public static BarDecision StateOf(SensorItem sensor, ReadingFacts facts)
     {
@@ -129,7 +154,7 @@ public static class ReadingStates
     private static bool UsesHighestSeen(SensorItem sensor, double? total) => sensor is { Value: not null, HasNominal: false } && sensor.Kind switch
     {
         SensorKind.Fan or SensorKind.Power => false, // scales of their own
-        SensorKind.Temperature or SensorKind.Load or SensorKind.Control or SensorKind.Level or SensorKind.Humidity => false, // always 100
+        SensorKind.Temperature or SensorKind.Load or SensorKind.Control or SensorKind.Level or SensorKind.Humidity => false, // fixed
         SensorKind.Data or SensorKind.SmallData => total is null,
         _ => true,
     };
@@ -144,23 +169,32 @@ public static class ReadingStates
         _ => BarPeakScale.MaxFor(sensor),
     };
 
-    /// <summary>All of the memory that a "… Used" or "… Available" reading is a part of; null when it isn't known.</summary>
-    private static double? TotalOf(SensorItem sensor)
+    /// <summary>
+    /// What gives all of the memory that a "… Used" or "… Available" reading is a part of: a sensor for the total, else the
+    /// other part. A drawing listens to that one: it changes a moment after the reading itself, and the sum of both is only right then.
+    /// </summary>
+    internal static (SensorItem? Total, SensorItem? Other) MemoryPartsOf(SensorItem sensor)
     {
         if (_store is not { } store || sensor.Kind is not (SensorKind.Data or SensorKind.SmallData) || sensor.HardwareKind is not (HardwareKind.Gpu or HardwareKind.Memory))
         {
-            return null;
+            return default;
         }
 
         var isUsed = sensor.OriginalName.Contains("Used", StringComparison.Ordinal);
         if (!isUsed && !sensor.OriginalName.Contains("Available", StringComparison.Ordinal))
         {
-            return null;
+            return default;
         }
 
-        float? Sibling(string word) => store.Sensors.FirstOrDefault(s => s.HardwareId == sensor.HardwareId && s.Kind == sensor.Kind
-            && s.OriginalName == sensor.OriginalName.Replace(isUsed ? "Used" : "Available", word, StringComparison.Ordinal))?.Value;
-        return Sibling("Total") ?? sensor.Value + Sibling(isUsed ? "Available" : "Used");
+        SensorItem? Sibling(string word) => store.Sensors.FirstOrDefault(s => s.HardwareId == sensor.HardwareId && s.Kind == sensor.Kind
+            && s.OriginalName == sensor.OriginalName.Replace(isUsed ? "Used" : "Available", word, StringComparison.Ordinal));
+        return (Sibling("Total"), Sibling(isUsed ? "Available" : "Used"));
+    }
+
+    private static double? TotalOf(SensorItem sensor)
+    {
+        var (total, other) = MemoryPartsOf(sensor);
+        return total?.Value ?? sensor.Value + other?.Value;
     }
 
     private static FullLoadTracker TrackerFor(SensorItem sensor, int percent)
@@ -169,8 +203,15 @@ public static class ReadingStates
         {
             // From the readings so far, so a dashboard opened in the middle of a game is blue at once.
             tracker = new FullLoadTracker();
-            var maximum = Share(1, sensor);
-            sensor.History.ForEach((time, value) => tracker.Update(value * maximum, percent, time));
+            var facts = FactsOf(sensor);
+            Dictionary<long, float> loads = [];
+            if (sensor.Kind == SensorKind.Power)
+            {
+                LoadOf(sensor)?.History.ForEach((time, value) => loads[time] = value);
+            }
+
+            sensor.History.ForEach((time, value) => tracker.Update(
+                ReadingRules.FullLoadShareOf(facts, value, loads.TryGetValue(time, out var load) ? load : null), percent, time, ReadingRules.IsStopped(sensor.Kind, value)));
             Trackers[(sensor.Id, percent)] = tracker;
         }
 
@@ -181,6 +222,7 @@ public static class ReadingStates
     private static void Forget()
     {
         Packages.Clear();
+        Loads.Clear();
         foreach (var key in Trackers.Keys.Where(k => _store?.SensorsById.ContainsKey(k.Id) != true).ToList())
         {
             Trackers.Remove(key);
@@ -194,7 +236,9 @@ public static class ReadingStates
         {
             var wasFull = tracker.IsFull;
             var sensor = _store?.SensorsById.GetValueOrDefault(id);
-            if (tracker.Update(sensor?.Value is { } value ? Share(value, sensor) : null, percent, timestampUnixMs) != wasFull)
+            var share = sensor is null ? null
+                : ReadingRules.FullLoadShareOf(FactsOf(sensor), sensor.Value, sensor.Kind == SensorKind.Power ? LoadOf(sensor)?.Value : null);
+            if (tracker.Update(share, percent, timestampUnixMs, sensor is not null && ReadingRules.IsStopped(sensor.Kind, sensor.Value)) != wasFull)
             {
                 (changed ??= []).Add(id);
             }
@@ -206,6 +250,4 @@ public static class ReadingStates
             FullLoadChanged?.Invoke(id);
         }
     }
-
-    private static double? Share(double value, SensorItem sensor) => value / ReadingRules.MaximumOf(FactsOf(sensor));
 }
