@@ -27,6 +27,9 @@
   <SolidColorBrush x:Key="Skin.Connected" Color="#EDEDEC" />
   <SolidColorBrush x:Key="Skin.Connecting" Color="#6B6966" />
   <SolidColorBrush x:Key="Skin.Series.0" Color="#EDEDEC" />
+  <!-- No orange in this look: it was the accent, and colour is kept for states. -->
+  <SolidColorBrush x:Key="Skin.Series.1" Color="#6FB7AE" />
+  <SolidColorBrush x:Key="Skin.Series.5" Color="#C4A1D8" />
   <SolidColorBrush x:Key="Skin.Card.Border" Color="#333230" />
 
   <!-- The accent choice "Blue": the classic one is the full-load blue. -->
