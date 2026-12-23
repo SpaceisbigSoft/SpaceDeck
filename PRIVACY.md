@@ -6,7 +6,8 @@ turn on one of the optional features below, and each of those only talks to the 
 ## What stays on your PC
 
 - Sensor readings, history and recordings: `%ProgramData%\SpaceDeck` (collector: settings, logs, history) and
-  `%AppData%\SpaceDeck` (app: settings, dashboards, alert rules, sensor names, recordings, replay profiles, logs).
+  `%AppData%\SpaceDeck` (app: settings, dashboards, alert rules, sensor names, recordings, replay profiles, the
+  alerts of the last year, logs).
 - Hardware reports, diagnostics text, recordings (`.sdrec`) and backups (`.zip`) are only created when you ask, and
   saved where you choose. Nothing is uploaded. Hardware reports, diagnostics text and recordings contain sensor names
   and readings and your hardware model names, and no personal files. A hardware report also lists the hardware Windows

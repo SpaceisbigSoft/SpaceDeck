@@ -166,6 +166,8 @@ public partial class App : Application
         services.AddSingleton<RecordingService>();
         services.AddSingleton<RecordingsViewModel>();
         services.AddSingleton<StabilityViewModel>();
+        services.AddSingleton<HistoryLoader>();
+        services.AddSingleton<HistoryMarks>();
         services.AddSingleton<AutomationService>();
         services.AddSingleton<AutomationViewModel>();
         services.AddSingleton<AlertsViewModel>();
