@@ -101,6 +101,32 @@ public class ReplayTests
     }
 
     [Fact]
+    public void Sensor_lists_take_from_the_memory_budget()
+    {
+        // Small in the file and huge in memory: each list of hardware alone would take a megabyte or more.
+        var hardware = string.Join(",", Enumerable.Range(0, SensorRecording.MaxSensors).Select(i => "{\"id\":\"" + i + "\"}"));
+        var list = """{"catalog":{"version":1,"hardware":[#],"sensors":[{"id":"a"}]}}""".Replace("#", hardware, StringComparison.Ordinal);
+        const string Header = """{"format":"spacedeck-recording","version":1}""";
+        using var many = Gzip(string.Join("\n", Enumerable.Repeat(list, 100).Append("""{"t":0,"v":[1]}""").Prepend(Header)));
+        Assert.Throws<InvalidDataException>(() => SensorRecording.Read(many)); // no reading before the budget is used up
+
+        using var cut = Gzip(string.Join("\n", new[] { Header, list, """{"t":0,"v":[1]}""" }.Concat(Enumerable.Repeat(list, 100))));
+        var recording = SensorRecording.Read(cut);
+        Assert.Single(recording.Frames); // what came before is kept
+        Assert.InRange(recording.Catalogs.Count, 2, 70);
+
+        using var one = Gzip(string.Join("\n", Header, list.Replace("],", ",null],", StringComparison.Ordinal), """{"t":0,"v":[1]}"""));
+        Assert.Throws<InvalidDataException>(() => SensorRecording.Read(one));
+    }
+
+    [Fact]
+    public void Report_with_a_broken_text_or_too_big_a_number_is_handled()
+    {
+        Assert.Throws<InvalidDataException>(() => HardwareReport.Parse("""{ "sensors": [ { "id": "\ud800" } ] }"""));
+        Assert.Null(HardwareReport.Parse("""{ "sensors": [ { "id": "a/b/0", "value": 1e300 } ] }""").Frames[0].Values[0]);
+    }
+
+    [Fact]
     public void Garbage_is_rejected_clearly()
     {
         using var stream = new MemoryStream("hello"u8.ToArray());

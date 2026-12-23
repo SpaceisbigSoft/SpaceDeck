@@ -40,8 +40,18 @@ public sealed class SensorRecording
     /// <summary>
     /// At most this many values (frames × sensors, about 256 MB in memory) are loaded; a longer recording is cut there,
     /// like at <see cref="MaxFrames"/>. A gzip file can expand enormously, so the limits apply to what is decompressed.
+    /// Sensor lists take from the same budget what they need in memory (<see cref="CostOf"/>).
     /// </summary>
     public const long MaxTotalValues = 32_000_000;
+
+    /// <summary>
+    /// At most this many characters are read (the most values allowed take about a quarter): past it a file is nearly all
+    /// something else, and reading on would only take time.
+    /// </summary>
+    private const long MaxTotalChars = 1L << 30;
+
+    /// <summary>What a sensor or a piece of hardware takes in memory besides its texts, in values of 8 bytes.</summary>
+    private const int EntryCost = 24;
 
     /// <summary>Longest line read; a catalog of <see cref="MaxSensors"/> sensors fits easily. Longer means a damaged file.</summary>
     public const int MaxLineChars = 16 * 1024 * 1024;
@@ -123,9 +133,15 @@ public sealed class SensorRecording
             var catalogs = new List<SensorCatalog>();
             var frames = new List<RecordingFrame>();
             long totalValues = 0;
+            long totalChars = 0;
             string? line;
             while ((line = ReadLine(reader, lineBuffer)) is not null && frames.Count < MaxFrames && totalValues < MaxTotalValues)
             {
+                if ((totalChars += line.Length + 1) > MaxTotalChars)
+                {
+                    break;
+                }
+
                 if (line.Length == 0)
                 {
                     continue;
@@ -150,8 +166,19 @@ public sealed class SensorRecording
                         break; // keep what came before, like the frame limit
                     }
 
+                    // Before the list is built: a few of the longest lines would already take gigabytes.
+                    totalValues += CostOf(catalogElement, line.Length);
+                    if (totalValues > MaxTotalValues)
+                    {
+                        if (frames.Count == 0)
+                        {
+                            throw new InvalidDataException("The recording's sensor lists are far too big.");
+                        }
+
+                        break;
+                    }
+
                     var catalog = Sanitize(catalogElement.Deserialize<SensorCatalog>(Json) ?? throw new InvalidDataException("Empty catalog line."));
-                    totalValues += catalog.Sensors.Count;
                     catalogs.Add(catalog);
                 }
                 else if (root.TryGetProperty("t", out var t) && root.TryGetProperty("v", out var v) && catalogs.Count > 0)
@@ -195,6 +222,28 @@ public sealed class SensorRecording
         {
             throw new InvalidDataException($"The recording is damaged: {ex.Message}", ex);
         }
+    }
+
+    /// <summary>What a catalog line takes in memory, in values of 8 bytes: its entries, and its texts at 2 bytes a character.</summary>
+    /// <exception cref="InvalidDataException">It lists more than <see cref="MaxSensors"/> sensors or pieces of hardware.</exception>
+    private static long CostOf(JsonElement catalog, int chars)
+    {
+        long entries = 0;
+        if (catalog.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var list in catalog.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.Array)) // any case, as it is read
+            {
+                var count = list.Value.GetArrayLength();
+                if (count > MaxSensors)
+                {
+                    throw new InvalidDataException("The recording has too many sensors.");
+                }
+
+                entries += count;
+            }
+        }
+
+        return (entries * EntryCost) + (chars / 4);
     }
 
     /// <summary>
@@ -455,7 +504,7 @@ public static class HardwareReport
                 foreach (var h in hardwareArray.EnumerateArray())
                 {
                     var id = Text(h, "id");
-                    if (id is null || !seenHardware.Add(id))
+                    if (id is null || hardware.Count >= SensorRecording.MaxSensors || !seenHardware.Add(id))
                     {
                         continue;
                     }
@@ -479,6 +528,11 @@ public static class HardwareReport
                     if (id is null || id.StartsWith("calc:", StringComparison.Ordinal))
                     {
                         continue; // calculated sensors are the app's own (see AddSensor)
+                    }
+
+                    if (sensors.Count >= SensorRecording.MaxSensors)
+                    {
+                        break;
                     }
 
                     var hardwareId = Text(s, "hardwareId") ?? HardwareIdOf(id);
@@ -520,10 +574,10 @@ public static class HardwareReport
                 var kind = Enum<SensorKind>(s, "kind", SensorKind.Other);
                 var nominal = Number(s, "nominalValue") ?? Number(s, "nominal");
                 sensors.Add(new SensorInfo(id, hardwareId, Text(s, "name") ?? id, kind, Text(s, "unit") ?? Units.For(kind), SourceOf(id), nominal));
-                values.Add(Number(s, "value") is { } v ? (float)v : null);
+                values.Add(Number(s, "value") is { } v && float.IsFinite((float)v) ? (float)v : null);
             }
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) // the latter: a text with a broken character
         {
             throw new InvalidDataException($"Not a hardware report: {ex.Message}", ex);
         }
