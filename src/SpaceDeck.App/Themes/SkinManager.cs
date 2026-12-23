@@ -27,8 +27,15 @@ public static class SkinManager
     public const string DefaultSkin = "Monochrome";
     public const string FluentSkin = "Fluent";
 
-    /// <summary>The accent choice "Blue": also the full-load blue of most skins, see <see cref="AccentFor"/>.</summary>
-    private static readonly Color BlueAccent = Color.FromRgb(0x25, 0x63, 0xEB);
+    /// <summary>
+    /// Accent choices that the new look draws in a colour of its own, see <see cref="AccentFor"/>: "Blue" is the full-load
+    /// blue of most skins, "Indigo" is too close to it.
+    /// </summary>
+    private static readonly Dictionary<Color, string> OwnAccents = new()
+    {
+        [Color.FromRgb(0x25, 0x63, 0xEB)] = "Skin.Accent.Blue",
+        [Color.FromRgb(0x4F, 0x46, 0xE5)] = "Skin.Accent.Indigo",
+    };
 
     /// <summary>The dictionaries in use, the skin first; later ones win.</summary>
     private static ResourceDictionary[] _layers = [];
@@ -80,10 +87,10 @@ public static class SkinManager
     public static Color? AccentOverride { get; private set; }
 
     /// <summary>
-    /// How a picked accent is drawn: "Blue" is the blue that means full load, so the new look uses a blue of its own.
+    /// How a picked accent is drawn: the new look keeps the blue that means full load for that alone.
     /// </summary>
     public static Color AccentFor(Color picked) =>
-        NewLook && picked == BlueAccent && FromSkin("Skin.Accent.Blue") is SolidColorBrush blue ? blue.Color : picked;
+        NewLook && OwnAccents.TryGetValue(picked, out var key) && FromSkin(key) is SolidColorBrush own ? own.Color : picked;
 
     /// <summary>A value of the skin itself, without what the user picked on top.</summary>
     private static object? FromSkin(string key) =>

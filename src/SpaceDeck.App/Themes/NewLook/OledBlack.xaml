@@ -12,6 +12,8 @@
 
   <!-- The accent choice "Blue": the classic one is the full-load blue. -->
   <SolidColorBrush x:Key="Skin.Accent.Blue" Color="#60A5FA" />
+  <!-- "Indigo": the classic one is too close to the full-load blue. -->
+  <SolidColorBrush x:Key="Skin.Accent.Indigo" Color="#B4A7FF" />
 
   <sys:Double x:Key="Skin.Size.Heading">16</sys:Double>
   <sys:Double x:Key="Skin.Size.Tiny">12</sys:Double>

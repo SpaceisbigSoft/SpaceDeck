@@ -24,9 +24,9 @@ public partial class NewLookFilesTests
     [MemberData(nameof(Skins))]
     public void ChangesOnlyWhatTheSkinHas(string skin)
     {
-        // A key only the new look has would be missing in classic. "Blue" is looked up by SkinManager.AccentFor, never by a page.
+        // A key only the new look has would be missing in classic. These accents are looked up by SkinManager.AccentFor, never by a page.
         var own = SkinFilesTests.Keys(ReadNew(skin)).Except(SkinFilesTests.Keys(SkinFilesTests.Read(skin)));
-        Assert.Equal(["Skin.Accent.Blue"], own);
+        Assert.Equal(["Skin.Accent.Blue", "Skin.Accent.Indigo"], own.Order(StringComparer.Ordinal));
     }
 
     [Theory]
@@ -49,7 +49,7 @@ public partial class NewLookFilesTests
         Contrast(skin, c, 3, ["Skin.Background", "Skin.Card.Background"],
         [
             "Skin.Track", "Skin.Fill", "Skin.Line", "Skin.Line.Second", "Skin.FullLoad", "Skin.Warning", "Skin.Critical",
-            "Skin.Unknown", "Skin.Connected", "Skin.Connecting", "Skin.Disconnected", "Skin.Accent.Blue",
+            "Skin.Unknown", "Skin.Connected", "Skin.Connecting", "Skin.Disconnected", "Skin.Accent.Blue", "Skin.Accent.Indigo",
         ]);
         Contrast(skin, c, 3, ["Skin.Background", "Skin.Card.Background", "Skin.Surface", "Skin.Hover", "Skin.Notice"], ["Skin.Control.Edge"]);
         Contrast(skin, c, 3, ["Skin.Hover", "Skin.Notice"], ["Skin.Warning", "Skin.Critical"]); // the symbols
@@ -62,8 +62,9 @@ public partial class NewLookFilesTests
         var c = New(skin);
         Apart(skin, c, Distinct, "Skin.FullLoad", "Skin.Text", "Skin.Fill", "Skin.Series.3", "Skin.Warning", "Skin.Critical");
 
-        // The accent "Blue" (#2563EB) is the full-load blue of most skins: the new look draws its own blue for it.
-        Apart(skin, c, Distinct, "Skin.FullLoad", "Skin.Accent", "Skin.Accent.Blue");
+        // The accent "Blue" (#2563EB) is the full-load blue of most skins, "Indigo" is close to it: the new look has its own for both.
+        Apart(skin, c, Distinct, "Skin.FullLoad", "Skin.Accent", "Skin.Accent.Blue", "Skin.Accent.Indigo");
+        Apart(skin, c, Distinct, "Skin.Accent.Indigo", "Skin.Accent.Blue", "Skin.Text", "Skin.Warning", "Skin.Critical");
     }
 
     [Theory]
