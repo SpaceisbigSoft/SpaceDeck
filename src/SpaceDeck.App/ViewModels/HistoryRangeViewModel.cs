@@ -385,6 +385,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
     {
         _view = view;
         _isLoaded = false;
+        _listsAllMarks = false;
         HoverUnixMs = null;
         OnPropertyChanged(nameof(ChosenSeconds));
         BackCommand.NotifyCanExecuteChanged();
@@ -626,12 +627,15 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
             row.Lowest = Text(row.Sensor, line.Lowest?.Low);
             row.Average = Text(row.Sensor, line.Average);
             row.Highest = Text(row.Sensor, line.Highest?.High);
-            row.When = line.Highest is { } highest ? Moment(highest.AtUnixMs) : "";
+            row.When = line.Highest is { } highest ? Moment(highest.AtUnixMs, IsOfAnHour(highest)) : "";
             row.WhenLine = row.When.Length > 0 ? $"Highest: {row.When}" : "";
             row.SpokenName = row.When.Length > 0 ? $"{row.Sensor.Name}, highest {row.Highest}, {row.When}" : $"{row.Sensor.Name}, nothing stored";
             row.Note = line.FromAverages ? "Lowest and highest average: single readings of a calculated sensor aren’t stored that long." : null;
         }
     }
+
+    /// <summary>Stored by the hour: its time is the middle of that hour. The middle of a minute is never there.</summary>
+    private static bool IsOfAnHour(HistoryPoint point) => point.AtUnixMs % HourRollup.HourMs == HourRollup.HourMs / 2;
 
     private HistoryLine LineOf(SensorItem sensor) => _lines.GetValueOrDefault(sensor.Id) ?? new HistoryLine(sensor.Id, []);
 
@@ -808,7 +812,6 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
         if (!marks.SequenceEqual(_marks))
         {
             _marks = marks;
-            _listsAllMarks = false;
             ShowMarks();
         }
     }
@@ -866,12 +869,14 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
 
     private static DateTime Local(long unixMs) => DateTimeOffset.FromUnixTimeMilliseconds(unixMs).LocalDateTime;
 
-    /// <summary>"9:14 PM", with the date when it wasn't today.</summary>
-    private static string Moment(long unixMs)
+    /// <summary>"9:14 PM", with the date when it wasn't today: "12 Dec, 9:14 PM".</summary>
+    /// <param name="isAbout">"12 Dec, about 9:30 PM".</param>
+    private static string Moment(long unixMs, bool isAbout = false)
     {
         var (time, now) = (Local(unixMs), DateTime.Now);
-        return time.Date == now.Date ? Appearance.Time(time)
-            : $"{time.ToString(time.Year == now.Year ? "d MMM" : "d MMM yyyy", CultureInfo.CurrentCulture)}, {Appearance.Time(time)}";
+        var clock = isAbout ? $"about {Appearance.Time(time)}" : Appearance.Time(time);
+        return time.Date == now.Date ? clock
+            : $"{time.ToString(time.Year == now.Year ? "d MMM" : "d MMM yyyy", CultureInfo.CurrentCulture)}, {clock}";
     }
 
     private static string Period(long from, long to)

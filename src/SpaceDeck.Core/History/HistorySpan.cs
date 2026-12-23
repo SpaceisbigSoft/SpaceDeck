@@ -82,7 +82,7 @@ public readonly record struct HistorySpan(long FromUnixMs, long ToUnixMs)
         }
 
         var nowMs = now.ToUnixTimeMilliseconds();
-        var from = Utc(firstDay + start);
+        var from = LocalTimes.ToUnixMs(firstDay + start, zone); // in the hour that comes twice in autumn: the first one
         var to = Utc(lastDay + end);
         if (to <= from)
         {

@@ -47,6 +47,11 @@ public class HistorySpanTests
         Assert.Equal(Span("2026-12-23T03:00Z", "2026-12-23T12:00Z"), Parse("2026-12-22", "22:00", "2026-12-23", "7:00"));
         Assert.Equal(Span("2026-12-23T05:00Z", "2026-12-23T20:14Z"), Parse("", "", "", "")); // today until now
         Assert.Equal(Span("2026-12-01T05:00Z", "2026-12-02T05:00Z"), Parse("12/1/2026", null, null, null)); // that whole day
+
+        // 1 to 2 AM came twice that night: the day has 25 hours, and "1:30" is the first one. In March 2 to 3 AM never came.
+        Assert.Equal(Span("2026-11-01T04:00Z", "2026-11-02T05:00Z"), Parse("11/1/2026", null, null, null));
+        Assert.Equal(Span("2026-11-01T05:30Z", "2026-11-01T06:45Z"), Parse("11/1/2026", "1:30 AM", null, "1:45 AM"));
+        Assert.Equal(Span("2026-03-08T07:30Z", "2026-03-08T08:00Z"), Parse("3/8/2026", "2:30 AM", null, "4:00 AM"));
     }
 
     [Theory]
