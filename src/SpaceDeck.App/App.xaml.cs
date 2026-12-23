@@ -7,6 +7,7 @@ using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Storage;
 using SpaceDeck.Integrations.FanControl;
 
 namespace SpaceDeck.App;
@@ -116,6 +117,13 @@ public partial class App : Application
         // Memory part numbers come from WMI, which can be slow: read them off the UI thread before a RAM tile needs them
         // (a tile that asks first waits for this same query, never a second one).
         _ = Task.Run(() => MemoryModules.All);
+
+        // Before anything can change them, a staged restore included.
+        if (!AppMode.IsReplay
+            && LayoutCopy.BeforeFirstStart(AppSettings.Directory, typeof(App).Assembly.GetName().Version ?? new Version(0, 0), BackupService.WithoutSecrets) is { } copyProblem)
+        {
+            StorageNotices.Shared.Report("layout copy", copyProblem);
+        }
 
         var restoreMessage = AppMode.IsReplay || !previousGone ? null : BackupService.ApplyPendingRestore();
 

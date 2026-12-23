@@ -78,13 +78,7 @@ public static class SectionRowMenu
             {
                 show.Items.Add(new Separator());
                 var all = new MenuItem { Header = "Show all" };
-                all.Click += (_, _) =>
-                {
-                    foreach (var key in hidden.ToList())
-                    {
-                        dashboard.SetRowHidden(tile, key, hidden: false);
-                    }
-                };
+                all.Click += (_, _) => dashboard.ShowAllRows(tile);
                 show.Items.Add(all);
             }
 

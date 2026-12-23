@@ -31,6 +31,10 @@ public sealed class DashboardGridPanel : Panel
     public static readonly DependencyProperty ExtraRowsProperty = DependencyProperty.Register(
         nameof(ExtraRows), typeof(int), typeof(DashboardGridPanel), new FrameworkPropertyMetadata(0, FrameworkPropertyMetadataOptions.AffectsMeasure));
 
+    /// <summary>While viewing in a window with room for more than 12 columns: the last groups move to the right (<see cref="GroupFlow"/>).</summary>
+    public static readonly DependencyProperty MoveGroupsProperty = DependencyProperty.Register(
+        nameof(MoveGroups), typeof(bool), typeof(DashboardGridPanel), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsMeasure));
+
     /// <summary>Stacked layout (the sidebar): one column, tiles in reading order, no grid snapping.</summary>
     public static readonly DependencyProperty StackedProperty = DependencyProperty.Register(
         nameof(Stacked), typeof(bool), typeof(DashboardGridPanel), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsMeasure));
@@ -48,6 +52,12 @@ public sealed class DashboardGridPanel : Panel
     {
         get => (bool)GetValue(ReflowProperty);
         set => SetValue(ReflowProperty, value);
+    }
+
+    public bool MoveGroups
+    {
+        get => (bool)GetValue(MoveGroupsProperty);
+        set => SetValue(MoveGroupsProperty, value);
     }
 
     public bool Stacked
@@ -133,6 +143,14 @@ public sealed class DashboardGridPanel : Panel
         }
 
         _cells = _columns == GridLayout.Columns ? layout : [.. GridLayout.Reflow(layout, _columns)];
+        if (MoveGroups && Reflow && GroupFlow.ColumnsFor(width) is > GridLayout.Columns and var wide)
+        {
+            var headings = children.Cast<UIElement>()
+                .Select(c => (c as FrameworkElement)?.DataContext is SpaceDeck.App.ViewModels.TileViewModel { Type: WidgetType.Label })
+                .ToList();
+            _cells = [.. GroupFlow.Arrange(layout, headings, wide)];
+            _columns = _cells.Aggregate(GridLayout.Columns, (right, cell) => Math.Max(right, cell.Right));
+        }
 
         var rows = 0;
         for (var i = 0; i < children.Count; i++)

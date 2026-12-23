@@ -29,6 +29,15 @@ public sealed class SidebarService
                 _window?.ShowDashboard(Resolve());
             }
         };
+
+        // "Restore my old layout…": the sidebar's place and size belong to it.
+        dashboards.OldSettingsRestored += old =>
+        {
+            Close(); // an open window keeps the settings it was opened with
+            _settings.Sidebar = old.Sidebar;
+            Save();
+            Apply();
+        };
     }
 
     /// <summary>For the sidebar's header line (<see cref="StatusLineService.Header"/>).</summary>

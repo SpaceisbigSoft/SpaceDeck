@@ -17,12 +17,20 @@ public sealed partial class DashboardViewModel : ObservableObject
 {
     private readonly DashboardServices _services;
     private readonly AppSettings _settings;
+    private readonly LayoutHistory _history = new();
+
+    /// <summary>One step or one restore is being carried out: the saves it makes are no steps of their own.</summary>
+    private bool _busy;
 
     [ObservableProperty]
     private DashboardDocumentViewModel? _selected;
 
     [ObservableProperty]
     private bool _isEditing;
+
+    /// <summary>"Layout saved." with one Undo: after Done, or after a change made without editing, until the next edit.</summary>
+    [ObservableProperty]
+    private bool _showLayoutSaved;
 
     public DashboardViewModel(SensorStore store, FanProfileService fanProfiles, DashboardRepository repository, DialogService dialogs, AppSettings settings, SensorLinker linker)
     {
@@ -32,7 +40,7 @@ public sealed partial class DashboardViewModel : ObservableObject
 
         foreach (var doc in repository.LoadAll())
         {
-            Dashboards.Add(new DashboardDocumentViewModel(doc, _services));
+            Dashboards.Add(NewViewModel(doc));
         }
 
         if (repository.LoadProblem is { } problem)
@@ -40,6 +48,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             StorageNotices.Shared.Report("dashboards", problem);
         }
 
+        _history.Track(Capture());
         Selected = Dashboards.FirstOrDefault(d => d.Id == settings.LastDashboard) ?? Dashboards.FirstOrDefault();
         _services.Dialogs.AllDashboards = () => Dashboards;
         _services.Dialogs.SelectedDashboard = () => Selected;
@@ -56,10 +65,25 @@ public sealed partial class DashboardViewModel : ObservableObject
 
         linker.Relinked += (oldId, newId) =>
         {
-            foreach (var dashboard in Dashboards)
+            // Not a step: the sensor's new id also went into the alerts and History. Undo must not bring the old one back.
+            _busy = true;
+            try
             {
-                dashboard.ReplaceSensor(oldId, newId);
+                foreach (var dashboard in Dashboards)
+                {
+                    dashboard.ReplaceSensor(oldId, newId);
+                }
             }
+            finally
+            {
+                _busy = false;
+            }
+
+            _history.Rewrite(text =>
+            {
+                var doc = DashboardRepository.FromSnapshot(text);
+                return doc.ReplaceSensor(oldId, newId) ? DashboardRepository.Serialize(doc) : text;
+            });
         };
 
         // Chart colors and number sizes are taken from the skin when tiles are built.
@@ -100,6 +124,279 @@ public sealed partial class DashboardViewModel : ObservableObject
         {
             Selected.IsEditing = value;
         }
+
+        if (value)
+        {
+            _history.BeginEdit();
+            ShowLayoutSaved = false;
+        }
+        else
+        {
+            ShowLayoutSaved = _history.HasEditChanges && !Dashboards.Any(d => d.SaveFailed);
+            _history.EndEdit();
+        }
+
+        OnHistoryChanged();
+    }
+
+    /// <summary>For the undo button: "Undo: remove GPU power", or "Undo" when there is nothing to undo.</summary>
+    public string UndoText => _history.UndoName is { } name ? $"Undo: {name}" : "Undo";
+
+    /// <summary>For the redo button: "Redo: remove GPU power", or "Redo".</summary>
+    public string RedoText => _history.RedoName is { } name ? $"Redo: {name}" : "Redo";
+
+    private bool CanUndo => _history.UndoName is not null;
+
+    private bool CanRedo => _history.RedoName is not null;
+
+    private bool CanDiscard => _history.HasEditChanges;
+
+    [RelayCommand(CanExecute = nameof(CanUndo))]
+    private void Undo()
+    {
+        _history.Undo(ApplyChanges);
+        ShowLayoutSaved = false; // offered once
+        OnHistoryChanged();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRedo))]
+    private void Redo()
+    {
+        _history.Redo(ApplyChanges);
+        ShowLayoutSaved = false;
+        OnHistoryChanged();
+    }
+
+    /// <summary>Back to how every dashboard was when editing began, and editing ends. Itself a step, so it can be undone.</summary>
+    [RelayCommand(CanExecute = nameof(CanDiscard))]
+    private void DiscardChanges()
+    {
+        if (ApplyChanges(_history.ChangesToEditStart()))
+        {
+            _history.Record("discard changes", Capture());
+            IsEditing = false;
+        }
+
+        OnHistoryChanged();
+    }
+
+    private void OnHistoryChanged()
+    {
+        OnPropertyChanged(nameof(UndoText));
+        OnPropertyChanged(nameof(RedoText));
+        UndoCommand.NotifyCanExecuteChanged();
+        RedoCommand.NotifyCanExecuteChanged();
+        DiscardChangesCommand.NotifyCanExecuteChanged();
+    }
+
+    private Dictionary<string, string> Capture() =>
+        Dashboards.ToDictionary(d => d.Id, d => DashboardRepository.Serialize(d.Document), StringComparer.Ordinal);
+
+    private DashboardDocumentViewModel NewViewModel(DashboardDocument doc)
+    {
+        var vm = new DashboardDocumentViewModel(doc, _services);
+        vm.Saved += OnSaved;
+        return vm;
+    }
+
+    private void OnSaved(string? step, string? repeatKey)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        if (step is null)
+        {
+            _history.Track(Capture());
+        }
+        else if (_history.Record(step, Capture(), repeatKey))
+        {
+            ShowLayoutSaved = !IsEditing && !Dashboards.Any(d => d.SaveFailed);
+        }
+
+        OnHistoryChanged();
+    }
+
+    /// <summary>Runs a change to the set of dashboards as one step, however many files it saves.</summary>
+    private void AsStep(string step, Action change)
+    {
+        _busy = true;
+        try
+        {
+            change();
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        OnSaved(step, null);
+    }
+
+    /// <summary>
+    /// Makes the dashboards what <paramref name="changes"/> says: loads, adds and removes them, and saves. False when a
+    /// dashboard that has to go couldn't be deleted: then nothing has changed.
+    /// </summary>
+    private bool ApplyChanges(IReadOnlyList<LayoutChange> changes)
+    {
+        // First what can fail.
+        var gone = changes.Where(c => c.After is null).Select(c => Dashboards.FirstOrDefault(d => d.Id == c.Id)).OfType<DashboardDocumentViewModel>().ToList();
+        try
+        {
+            foreach (var dashboard in gone)
+            {
+                _services.Repository.Delete(dashboard.Id);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            foreach (var dashboard in gone)
+            {
+                dashboard.Save(); // one of several may be deleted already
+            }
+
+            _services.Dialogs.ShowError($"Couldn't delete the dashboard: {ex.Message}");
+            return false;
+        }
+
+        _busy = true;
+        try
+        {
+            DashboardDocumentViewModel? show = null;
+            foreach (var change in changes)
+            {
+                if (change.After is null)
+                {
+                    continue;
+                }
+
+                var doc = DashboardRepository.FromSnapshot(change.After);
+                var dashboard = Dashboards.FirstOrDefault(d => d.Id == change.Id);
+                if (dashboard is null)
+                {
+                    dashboard = NewViewModel(doc);
+                    Dashboards.Add(dashboard);
+                    show = dashboard;
+                }
+                else
+                {
+                    dashboard.Load(doc);
+                }
+
+                dashboard.Save();
+            }
+
+            // The tabs' order is stored in the dashboards.
+            var order = Dashboards.OrderBy(d => d.Document.Order).ToList();
+            for (var i = 0; i < order.Count; i++)
+            {
+                if (!ReferenceEquals(Dashboards[i], order[i]))
+                {
+                    Dashboards.Move(Dashboards.IndexOf(order[i]), i);
+                }
+            }
+
+            // Show where it happened: one that came back, else the current one if it changed, else the first that did.
+            if (show is null && changes.All(c => c.Id != Selected?.Id || c.After is null))
+            {
+                show = Dashboards.FirstOrDefault(d => changes.Any(c => c.Id == d.Id && c.After is not null));
+            }
+
+            Selected = show ?? (Selected is not null && gone.Contains(Selected) ? Dashboards.FirstOrDefault(d => !gone.Contains(d)) : Selected);
+            foreach (var dashboard in gone)
+            {
+                _services.Dialogs.CloseDashboardWindow(dashboard);
+                Dashboards.Remove(dashboard);
+                dashboard.Dispose();
+            }
+
+            OnPropertyChanged(nameof(IsWaiting));
+            return true;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private readonly string? _oldLayout = AppMode.IsReplay ? null : LayoutCopy.Find(AppSettings.Directory);
+
+    /// <summary>There is a copy from before an update that <see cref="RestoreOldLayoutCommand"/> can bring back.</summary>
+    public bool HasOldLayout => _oldLayout is not null;
+
+    /// <summary>Raised by "Restore my old layout…" with the settings from the copy; the sidebar takes its own from them.</summary>
+    public event Action<AppSettings>? OldSettingsRestored;
+
+    /// <summary>
+    /// "Restore my old layout…": the dashboards and the sidebar as they were before the update (<see cref="LayoutCopy"/>).
+    /// Dashboards made since stay, after the old ones. One step, so undo brings the replaced dashboards back.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(HasOldLayout))]
+    private void RestoreOldLayout()
+    {
+        if (_oldLayout is not { } copy)
+        {
+            return;
+        }
+
+        IReadOnlyList<DashboardDocument> old;
+        int unreadable;
+        AppSettings? settings = null;
+        try
+        {
+            (old, unreadable) = LayoutCopy.ReadDashboards(copy);
+            var settingsFile = Path.Combine(copy, "settings.json");
+            if (File.Exists(settingsFile))
+            {
+                settings = AppSettings.ParseRepaired(File.ReadAllText(settingsFile));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            _services.Dialogs.ShowError($"Couldn't read the copy of your old layout ({copy}): {ex.Message}");
+            return;
+        }
+
+        if (old.Count == 0)
+        {
+            _services.Dialogs.ShowError($"There are no dashboards in the copy of your old layout ({copy}).");
+            return;
+        }
+
+        var missing = unreadable == 0 ? "" : $" {unreadable} dashboard file(s) in the copy can't be read and stay as they are now.";
+        if (!_services.Dialogs.Confirm(
+                $"Put your dashboards and the sidebar back as they were before SpaceDeck {LayoutCopy.VersionOf(copy)}?{missing}\n\n"
+                + "Dashboards you made since then stay. Undo brings today's dashboards back, but not today's sidebar settings (edge, width, size)."))
+        {
+            return;
+        }
+
+        var state = Capture();
+        var order = 0;
+        foreach (var doc in old)
+        {
+            doc.Order = order++;
+            state[doc.Id] = DashboardRepository.Serialize(doc);
+        }
+
+        foreach (var dashboard in Dashboards.Where(d => old.All(o => o.Id != d.Id)))
+        {
+            var doc = DashboardRepository.FromSnapshot(state[dashboard.Id]);
+            doc.Order = order++;
+            state[dashboard.Id] = DashboardRepository.Serialize(doc);
+        }
+
+        if (!ApplyChanges(LayoutHistory.Changes(Capture(), state)))
+        {
+            return;
+        }
+
+        OnSaved("restore my old layout", null);
+        if (settings is not null)
+        {
+            OldSettingsRestored?.Invoke(settings);
+        }
     }
 
     private void OnCatalogApplied()
@@ -107,11 +404,9 @@ public sealed partial class DashboardViewModel : ObservableObject
         if (Dashboards.Count == 0 && _services.Store.Sensors.Count > 0)
         {
             var doc = DefaultDashboard.Create(_services.Store.Sensors);
-            var vm = new DashboardDocumentViewModel(doc, _services);
-            vm.Save();
-            Dashboards.Add(vm);
-            Selected = vm;
-            OnPropertyChanged(nameof(IsWaiting));
+            doc.MoveGroups = true;
+            Selected = Add(doc);
+            _history.Track(Capture()); // not a step: there was nothing before it
             return;
         }
 
@@ -157,8 +452,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             return;
         }
 
-        var vm = Add(new DashboardDocument { Name = name });
-        Selected = vm;
+        AsStep($"add dashboard {name}", () => Selected = Add(new DashboardDocument { Name = name, MoveGroups = true }));
         IsEditing = true;
     }
 
@@ -186,14 +480,14 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
 
         Selected.Save();
-        Selected = Add(Selected.Document.Clone(UniqueName(Selected.Name + " copy")));
+        AsStep($"duplicate dashboard {Selected.Name}", () => Selected = Add(Selected.Document.Clone(UniqueName(Selected.Name + " copy"))));
     }
 
     [RelayCommand]
     private void DeleteDashboard()
     {
         if (Selected is not { } doomed
-            || !_services.Dialogs.Confirm($"Delete the dashboard \"{doomed.Name}\"? This can't be undone."))
+            || !_services.Dialogs.Confirm($"Delete the dashboard \"{doomed.Name}\"? Undo can bring it back until you close SpaceDeck."))
         {
             return;
         }
@@ -209,21 +503,26 @@ public sealed partial class DashboardViewModel : ObservableObject
             return;
         }
 
-        _services.Dialogs.CloseDashboardWindow(doomed);
-        Dashboards.Remove(doomed);
-        doomed.Dispose();
-
-        if (Dashboards.Count == 0)
+        AsStep($"delete dashboard {doomed.Name}", () =>
         {
-            // Never leave the page empty: start over from the detected hardware.
-            Selected = Add(DefaultDashboard.Create(_services.Store.Sensors));
-        }
-        else
-        {
-            Selected = Dashboards[Math.Min(index, Dashboards.Count - 1)];
-        }
+            _services.Dialogs.CloseDashboardWindow(doomed);
+            Dashboards.Remove(doomed);
+            doomed.Dispose();
 
-        SaveOrder();
+            if (Dashboards.Count == 0)
+            {
+                // Never leave the page empty: start over from the detected hardware.
+                var doc = DefaultDashboard.Create(_services.Store.Sensors);
+                doc.MoveGroups = true;
+                Selected = Add(doc);
+            }
+            else
+            {
+                Selected = Dashboards[Math.Min(index, Dashboards.Count - 1)];
+            }
+
+            SaveOrder();
+        });
     }
 
     [RelayCommand]
@@ -247,7 +546,7 @@ public sealed partial class DashboardViewModel : ObservableObject
 
         Selected.Document.Tiles = DefaultDashboard.Create(_services.Store.Sensors).Tiles;
         Selected.Rebuild();
-        Selected.Save();
+        Selected.Save($"reset {Selected.Name}");
     }
 
     [RelayCommand]
@@ -288,7 +587,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         {
             var doc = DashboardRepository.Import(path);
             doc.Name = UniqueName(doc.Name);
-            Selected = Add(doc);
+            AsStep($"import dashboard {doc.Name}", () => Selected = Add(doc));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -344,23 +643,41 @@ public sealed partial class DashboardViewModel : ObservableObject
         var to = Math.Clamp(from + delta, 0, Dashboards.Count - 1);
         if (from != to)
         {
-            Dashboards.Move(from, to);
-            SaveOrder();
+            AsStep($"move tab {Selected.Name}", () =>
+            {
+                Dashboards.Move(from, to);
+                SaveOrder();
+            });
         }
     }
 
-    /// <summary>Adds a ready-made dashboard (e.g. from the sidebar builder) under a unique name.</summary>
+    /// <summary>
+    /// Adds a ready-made dashboard (from the sidebar builder, or for a cooler screen) under a unique name. No step for
+    /// undo: the sidebar or the screen that shows it would be left without it.
+    /// </summary>
     public DashboardDocumentViewModel AddDashboard(DashboardDocument doc)
     {
         ArgumentNullException.ThrowIfNull(doc);
         doc.Name = UniqueName(doc.Name);
-        return Add(doc);
+        if (doc.Screen is null)
+        {
+            doc.MoveGroups = true;
+        }
+
+        var vm = Add(doc);
+        if (!_busy)
+        {
+            _history.Track(Capture());
+            OnHistoryChanged();
+        }
+
+        return vm;
     }
 
     private DashboardDocumentViewModel Add(DashboardDocument doc)
     {
         doc.Order = Dashboards.Count;
-        var vm = new DashboardDocumentViewModel(doc, _services);
+        var vm = NewViewModel(doc);
         vm.Save();
         Dashboards.Add(vm);
         OnPropertyChanged(nameof(IsWaiting));

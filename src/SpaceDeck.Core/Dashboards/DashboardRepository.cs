@@ -183,6 +183,10 @@ public sealed class DashboardRepository
 
     public static string Serialize(DashboardDocument doc) => JsonSerializer.Serialize(doc, JsonOptions);
 
+    /// <summary>A document exactly as <see cref="Serialize"/> wrote it, nothing repaired: for undo (<see cref="LayoutHistory"/>).</summary>
+    public static DashboardDocument FromSnapshot(string json) =>
+        JsonSerializer.Deserialize<DashboardDocument>(json, JsonOptions) ?? throw new JsonException("Not a dashboard.");
+
     /// <summary>Parses and repairs a document (missing lists, out-of-range tiles). Null for "null" JSON.</summary>
     public static DashboardDocument? Deserialize(string json)
     {

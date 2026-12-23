@@ -222,6 +222,19 @@ public sealed class AppSettings
     /// <exception cref="JsonException">Not settings this version can read (damaged, or a value only a newer one knows).</exception>
     internal static AppSettings? Parse(string json) => JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
 
+    /// <summary><see cref="Parse"/> with missing and out-of-range values repaired, as at startup.</summary>
+    /// <exception cref="JsonException">As for <see cref="Parse"/>.</exception>
+    internal static AppSettings? ParseRepaired(string json)
+    {
+        var settings = Parse(json);
+        if (settings is not null)
+        {
+            Normalize(settings);
+        }
+
+        return settings;
+    }
+
     /// <summary>Repairs missing and out-of-range values. True if plain device tokens were hashed (the file should be saved).</summary>
     private static bool Normalize(AppSettings loaded)
     {
