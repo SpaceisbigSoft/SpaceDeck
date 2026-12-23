@@ -6,6 +6,8 @@ About → Updates.
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-23
+
 Steadier readings and sensors that come back by themselves. To get the plugin fixes, also install the new plugin zip in
 FanControl. After installing a plugin, look at the Lian Li controls in FanControl: the active profile can come back with
 them switched off and without their curve.
@@ -13,11 +15,11 @@ them switched off and without their curve.
 ### Added
 - **"Restart sensors"** on the Diagnostics page (and on a GPU row with a problem) reopens the hardware sensors without
   restarting the service.
-- PawnIO installed after SpaceDeck started is noticed: Diagnostics says so, and readings start after "Restart sensors"
-  or by themselves.
-- The collector keeps the lowest, average and highest of every sensor per hour for a year (about 28 MB), so a later
-  version can show a year of history. Set the length with `DiskHourDays` in `collector.json`. At the first start it
-  fills this in from the minute history already there, which can log a few slow polls for some minutes.
+- PawnIO installed after SpaceDeck started is noticed within about half a minute, and readings start by themselves.
+  Diagnostics also offers "Restart sensors" to start them at once.
+- The collector keeps the lowest, average and highest of every sensor per hour for a year (about 100 KB per sensor),
+  so a later version can show a year of history. Set the length with `DiskHourDays` in `collector.json`. At the first
+  start it fills this in from the minute history already there, which can log a few slow polls for some minutes.
 - **The hardware report lists the PC's hardware** under "Detected": the PC and BIOS version, CPU, graphics cards, drives,
   monitors (from their EDID) and USB devices, with cooler, pump, fan-hub and lighting makers (Corsair, NZXT, Lian Li,
   DeepCool, Thermaltake, Cooler Master, ASUS, MSI and others) first. It reads Windows' device list without opening any
@@ -27,12 +29,13 @@ them switched off and without their curve.
   goes on.
 
 ### Changed
-- A slow CPU or motherboard read no longer pauses the GPU, cooler, alerts and history: those keep updating every
-  second, and CPU and board values go blank if a read takes over 3 seconds.
+- A slow CPU or motherboard read no longer pauses the GPU, cooler, alerts and history: those keep updating, and the
+  CPU, board and other values from the slow read go blank if it takes over 3 seconds.
 - **Only temperature, fan and pump alerts switch to the alert fan profile.** A low CMOS battery or an off voltage no
   longer loads the loud profile.
 - Reminders say how to stop them, and reach the phone at high priority; only the first message of an alert is urgent
   (breaks through Do Not Disturb).
+- A laptop battery's low charge is told once, like voltages, and no longer repeats.
 - Within the history size limit, the hourly history has its own share, so new data can't push it out.
 - Text that was hard to read is easier to read in 14 skins (including Monochrome's warning colour).
 - Clicking a notification opens its page (the update notice opens About).
@@ -40,19 +43,20 @@ them switched off and without their curve.
   second is cut short so it can't hold up the pump and fan commands; frames then pause for 15 seconds.
 
 ### Fixed
-- Fan and pump speeds no longer show single misreadings: a header that now and then reads one sample at double or
-  about two thirds of the real speed (the Lian Li TL wireless fans' header, ~50 times an hour) now shows the steady
-  speed, in the live value, min/max, charts, history and alerts. A large real change in speed shows one reading later.
-  The collector log counts the misreadings it left out, once an hour.
+- Fan and pump speeds no longer show single misreadings: a header that now and then reads one sample far too high
+  (often exactly double) or far too low (seen on a Lian Li TL wireless fans' header, ~50 times an hour) now shows the
+  steady speed, in the live value, min/max, charts, history and alerts. A large real change in speed shows one
+  reading later. The collector log counts the misreadings it left out, once an hour.
 - GPU sensors no longer stay blank until a reboot after repeated GPU reader crashes, a graphics driver that wasn't
-  ready at start, or sleep. GPU values that stop changing because the driver stopped answering go blank instead of
-  showing a calm false number.
+  ready at start, or sleep. When a busy GPU's values stop changing for a minute, the GPU reader is started again;
+  if they freeze again soon after, they go blank instead of showing a calm false number.
 - A collector that kept failing at start was restarted by Windows every 10–20 seconds without end. After four
   unexpected stops in 10 minutes it now stays on, tries again every 2 minutes and shows the problem in the app.
-- A clean stop, a Windows shutdown or an update reboot doesn't count as a failed start.
+  A clean stop, a Windows shutdown or an update reboot doesn't count.
 - Motherboard sensors no longer vanish without a message when finding the Super I/O chip again fails.
-- **AMD Ryzen CPU temperature alerts** start at 100 °C (warning) and 105 °C (critical), up from 96 and 100 °C. Zen 4 and
-  Zen 5 chips run at 95 °C under full load by design and briefly go a few degrees over it, so every stress test warned.
+- **AMD Ryzen CPU temperature alerts** by default start at 100 °C (warning) and 105 °C (critical), up from 96 and
+  100 °C. Zen 4 and Zen 5 chips run at 95 °C under full load by design and briefly go a few degrees over it, so every
+  stress test warned.
 - A load that can't be real (below 0 %, or a graphics engine "D3D …" load above 100 %) is replaced by the last good
   reading, in the live value, min/max, charts and history. Seen on an RTX 4080 as a minimum of -252,158 %. The collector
   log counts them, once an hour.
@@ -60,12 +64,13 @@ them switched off and without their curve.
 - CPU thread loads reported as "CPU Core #1 … #32" on a 16-core CPU are named "CPU Core #n Thread #1/#2", so the
   per-core tiles show 16 cores.
 - An unplugged Lian Li cooler is shown as a problem, not as normal.
-- A critical phone alert that couldn't be sent is tried again every 15 minutes until it goes out, still as urgent. One
+- A critical phone alert that couldn't be sent is tried again every 15 minutes while it lasts, still as urgent. One
   that started in quiet hours reaches the phone as a new alert, not as a reminder.
 - Warnings stay visible in the notice bar next to a lasting sensor error.
 - The phone page uses each skin's fonts.
 - Voltage bars turn red when a rail is critical.
-- Four texts that said the wrong thing.
+- Four texts that said the wrong thing: on the fan profile picker, the tile editor's limits, the sidebar settings and the
+  History page's CSV export.
 - Plugin: saved controller numbers could rarely be lost at start; a collector that refuses the plugin no longer fills
   the plugin log; fewer repeated wireless log lines.
 
