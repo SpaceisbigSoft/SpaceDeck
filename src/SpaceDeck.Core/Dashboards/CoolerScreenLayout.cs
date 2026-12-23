@@ -1,4 +1,5 @@
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.Core.Dashboards;
 
@@ -40,9 +41,9 @@ public static class CoolerScreenLayout
             .FirstOrDefault() ?? [];
 
         var coolant = cooler.FirstOrDefault(s => s.Kind == SensorKind.Temperature && Has(s, "Coolant"))
-            ?? cooler.FirstOrDefault(s => s.Kind == SensorKind.Temperature)
+            ?? cooler.FirstOrDefault(IsCoolant) // never just any temperature of the cooler: it may not be the liquid's
             ?? sensors.FirstOrDefault(s => s.Kind == SensorKind.Temperature && Has(s, "Coolant"))
-            ?? PickNamed(sensors, HardwareKind.Cooler, SensorKind.Temperature, ["Coolant", "Liquid", "Water"]);
+            ?? sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Cooler && IsCoolant(s));
         var pump = cooler.FirstOrDefault(s => s.Kind == SensorKind.Fan && Has(s, "Pump"))
             ?? sensors.FirstOrDefault(s => s.Kind == SensorKind.Fan && Has(s, "Pump"));
 
@@ -138,6 +139,8 @@ public static class CoolerScreenLayout
             new CellRect(0, top + middle, columns, rest - middle),
         ];
     }
+
+    private static bool IsCoolant(ScreenSensor sensor) => StatusNames.IsCoolant(sensor.Kind, sensor.OriginalName);
 
     private static bool Has(ScreenSensor sensor, string text) => sensor.OriginalName.Contains(text, StringComparison.OrdinalIgnoreCase);
 
