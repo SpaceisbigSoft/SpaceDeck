@@ -45,10 +45,13 @@ public enum StatusActionKind
 
     /// <summary>No more reminders about <see cref="StatusAction.SensorId"/> until its alert has cleared.</summary>
     Silence,
+
+    /// <summary>The dashboard <see cref="StatusAction.DashboardId"/>, where a tile's sensor or device isn't found.</summary>
+    ShowDashboard,
 }
 
 /// <summary>A button beside a message.</summary>
-public sealed record StatusAction(StatusActionKind Kind, string Text, string? SensorId = null)
+public sealed record StatusAction(StatusActionKind Kind, string Text, string? SensorId = null, string? DashboardId = null)
 {
     /// <summary>It repairs what the message is about: the one kind of button that is drawn filled.</summary>
     public bool IsRepair => Kind is StatusActionKind.StartService or StatusActionKind.Fix or StatusActionKind.GetPawnIo;
@@ -117,6 +120,11 @@ public sealed record StatusAlert(
     bool IsHeld = false,
     bool IsMonitoring = false);
 
+/// <summary>A tile or section whose sensor or device isn't there.</summary>
+/// <param name="Name">What is missing, as a sentence uses it: "RTX 3060 Ti", or the sensor's name.</param>
+/// <param name="DashboardId">Where it is shown.</param>
+public sealed record StatusMissing(string Name, string DashboardId);
+
 /// <summary>The state the picker words. Times are local.</summary>
 public sealed record StatusInput
 {
@@ -159,6 +167,12 @@ public sealed record StatusInput
     public IReadOnlyList<StatusSensor> Sensors { get; init; } = [];
 
     public IReadOnlyList<StatusAlert> Alerts { get; init; } = [];
+
+    /// <summary>What dashboards and the sidebar show as "Not found" (or as waited for, while <see cref="IsSettling"/>).</summary>
+    public IReadOnlyList<StatusMissing> Missing { get; init; } = [];
+
+    /// <summary>The first half minute after a start, a restart or a wake (<see cref="DeviceWait"/>): what is silent is waited for.</summary>
+    public bool IsSettling { get; init; }
 
     /// <summary>From <see cref="AppNotices.SourceProblems"/>.</summary>
     public IReadOnlyList<SourceStatusEntry> Sources { get; init; } = [];

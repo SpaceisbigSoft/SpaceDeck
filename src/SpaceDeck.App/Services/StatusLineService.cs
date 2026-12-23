@@ -200,6 +200,8 @@ public sealed partial class StatusLineService : ObservableObject
             Replay = AppMode.IsReplay ? AppMode.ReplayName : null,
             Sensors = Sensors(),
             Alerts = ActiveAlerts(now),
+            Missing = [.. _dashboards.Dashboards.SelectMany(d => d.Tiles.SelectMany(t => t.MissingNames).Select(name => new StatusMissing(name, d.Id)))],
+            IsSettling = _store.IsSettling,
             Sources = AppNotices.SourceProblems(_store.SourceStatuses, _store.Hardware),
             Storage = StorageNotices.Shared.Current,
             ServiceAge = _store.CollectorProtocolVersion is > 0 and var version ? version.CompareTo(ProtocolInfo.Version) : 0,
@@ -237,7 +239,7 @@ public sealed partial class StatusLineService : ObservableObject
         return [.. _store.Sensors
             .Where(s => s.HasDelivered && s.HardwareId != "calc" && ((!s.IsHidden && !s.IsAdvanced) || onDashboards.Contains(s.Id)))
             .Select(s => new StatusSensor(s.Id, s.HardwareId, s.GroupName, s.HardwareKind, s.Kind, s.OriginalName, NameOf(s), s.Value, s.IsLost,
-                s.IsLost ? LastReading(s) : null, s.Rule is { Enabled: true, HasLimits: true }))];
+                s.IsLost ? s.LastReading : null, s.Rule is { Enabled: true, HasLimits: true }))];
     }
 
     private List<StatusAlert> ActiveAlerts(DateTime now)
@@ -251,7 +253,7 @@ public sealed partial class StatusLineService : ObservableObject
                 var sensor = alert.Sensor;
                 var isMonitoring = sensor.Id == AlertService.MonitoringId;
                 result.Add(new(sensor.Id, NameOf(sensor), sensor.Kind, spell.Level, ShownValue(sensor), sensor.Rule, spell.Since, alert.IsSilenced,
-                    IsLost: !isMonitoring && sensor.IsLost, LastReading(sensor), IsMonitoring: isMonitoring));
+                    IsLost: !isMonitoring && sensor.IsLost, sensor.LastReading, IsMonitoring: isMonitoring));
             }
             else if (_store.SensorsById.TryGetValue(spell.SensorId, out var held) && held is { IsLost: false, Rule: { Enabled: true, HasLimits: true } })
             {
@@ -265,9 +267,6 @@ public sealed partial class StatusLineService : ObservableObject
 
     /// <summary>One or two missed readings change nothing on screen: the last one stands in.</summary>
     private static double? ShownValue(SensorItem sensor) => sensor.Value is { } value && float.IsFinite(value) ? value : sensor.History.LastReading()?.Value;
-
-    private static DateTime? LastReading(SensorItem sensor) =>
-        sensor.History.LastReading() is { } last ? DateTimeOffset.FromUnixTimeMilliseconds(last.Time).LocalDateTime : null;
 
     private static string NameOf(SensorItem sensor) =>
         sensor.IsRenamed ? sensor.Name : StatusNames.For(sensor.OriginalName, sensor.Kind, sensor.HardwareKind, sensor.GroupName);

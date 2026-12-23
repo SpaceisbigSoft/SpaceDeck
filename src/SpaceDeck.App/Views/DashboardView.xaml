@@ -1,6 +1,7 @@
 <UserControl x:Class="SpaceDeck.App.Views.DashboardView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:t="clr-namespace:SpaceDeck.App.Themes"
              xmlns:v="clr-namespace:SpaceDeck.App.Views">
   <UserControl.Resources>
     <!-- Plain text action in the toolbar. -->
@@ -92,6 +93,7 @@
               <MenuItem Header="Square layout for a cooler screen" IsCheckable="True" IsChecked="{Binding Selected.IsMarkedScreenLayout}"
                         ToolTip="Edit it in a frame of the cooler screen's shape; the cooler shows exactly that area" />
               <MenuItem Header="Move groups to fill a wide window" IsCheckable="True" IsChecked="{Binding Selected.MoveGroups}"
+                        Visibility="{Binding Path=(t:SkinManager.NewLook), Converter={StaticResource VisibleWhen}}"
                         ToolTip="Only when you resize the window. Tiles keep their size. Off keeps every tile in place." />
               <Separator />
               <MenuItem Header="Export…" Command="{Binding ExportDashboardCommand}" />
@@ -125,6 +127,8 @@
       </DockPanel>
     </DockPanel>
 
+    <!-- Not in the classic look, which is as it was before 0.3 (Ctrl+Z works there too). -->
+    <StackPanel Visibility="{Binding Path=(t:SkinManager.NewLook), Converter={StaticResource VisibleWhen}}">
     <!-- While editing. The undo name is a TextBlock, not the Content: a tile's name can hold "_". -->
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,14"
                 Visibility="{Binding IsEditing, Converter={StaticResource VisibleWhen}}">
@@ -144,6 +148,7 @@
       <TextBlock Text="Layout saved." Style="{StaticResource Caption}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
       <Button Content="Undo" Command="{Binding UndoCommand}" Margin="8,0,0,0" Padding="10,6"
               ToolTip="{Binding UndoText}" AutomationProperties.Name="{Binding UndoText}" />
+    </StackPanel>
     </StackPanel>
     </StackPanel>
 

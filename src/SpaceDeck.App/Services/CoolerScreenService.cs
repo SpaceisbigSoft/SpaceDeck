@@ -68,8 +68,11 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
         : _store.CollectorChangesRefused is { } refused ? refused
         : null;
 
-    /// <summary>"No readings since 9:14 PM" while the readings are stopped, else null.</summary>
-    internal string? NoReadings => _store.IsStale ? _store.StaleText : null;
+    /// <summary>
+    /// "No readings since 9:14 PM" while the readings are stopped, else null. Always null in the classic look: there the
+    /// dashboard goes on with dashes, as before 0.3.
+    /// </summary>
+    internal string? NoReadings => _store.IsStale && Themes.SkinManager.NewLook ? _store.StaleText : null;
 
     internal void Save() => _settings.Save();
 
@@ -164,7 +167,7 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
 
     private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(SensorStore.IsStale))
+        if (e.PropertyName == nameof(SensorStore.IsStale) && Themes.SkinManager.NewLook)
         {
             foreach (var screen in Screens)
             {

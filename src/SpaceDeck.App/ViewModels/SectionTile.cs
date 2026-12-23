@@ -1015,8 +1015,17 @@ public sealed class SectionTile : ObservableObject, IDisposable
     /// </summary>
     public ReadingState State { get; private set; }
 
-    /// <summary>In place of the rows when there are none.</summary>
-    public string EmptyText => State.HasValue ? "Nothing to show: no matching sensors, or every row is switched off." : State.TextWithDevice;
+    internal SectionPlan Plan => _plan;
+
+    /// <summary>In place of the rows when there are none. The classic look has words of its own only where a device is gone.</summary>
+    public string EmptyText => State.HasValue || (!SkinManager.NewLook && (!_plan.IsMissing || _store.Sensors.Count == 0))
+        ? "Nothing to show: no matching sensors, or every row is switched off."
+        : State.TextWithDevice;
+
+    /// <summary>The short name of the processor or graphics card the section was set to and that isn't there, else null.</summary>
+    public string? MissingName => _plan.IsMissing && _store.Sensors.Count > 0
+        ? _plan.MissingName is { } name ? DisplayNames.Short(name) : _plan.Kind == Sections.Gpu ? "a graphics card" : "a processor"
+        : null;
 
     /// <summary>"Choose another graphics card": the full name of the button a missing device gets.</summary>
     public string ChooseText => _plan.Kind == Sections.Gpu ? "Choose another graphics card" : "Choose another processor";

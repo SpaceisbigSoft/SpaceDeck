@@ -65,7 +65,7 @@ public sealed partial class SensorStore : ObservableObject
     [ObservableProperty]
     private DateTimeOffset? _staleSince;
 
-    /// <summary>"No readings since 9:14 PM" while <see cref="IsStale"/>; null otherwise.</summary>
+    /// <summary>"No readings since 9:14 PM" (classic: "No data since…") while <see cref="IsStale"/>; null otherwise.</summary>
     [ObservableProperty]
     private string? _staleText;
 
@@ -517,9 +517,14 @@ public sealed partial class SensorStore : ObservableObject
     private void ShowFreshness()
     {
         StaleSince = _freshness.StaleSince;
-        StaleText = StaleSince is { } since ? ReadingState.NoReadingsSince(since.LocalDateTime, DateTime.Now, t => Appearance.Time(t)) : null;
+        StaleText = StaleSince?.LocalDateTime is { } since ? StaleWords(since) : null;
         IsStale = _freshness.IsStale;
     }
+
+    /// <summary>The classic look keeps its words from 0.2.3.</summary>
+    private static string StaleWords(DateTime since) =>
+        Themes.SkinManager.NewLook ? ReadingState.NoReadingsSince(since, DateTime.Now, t => Appearance.Time(t))
+        : $"No data since {(since.Date == DateTime.Today ? Appearance.Time(since) : $"{since:d} {Appearance.Time(since)}")}";
 
     private void StartSettling()
     {
@@ -689,7 +694,7 @@ public sealed partial class SensorStore : ObservableObject
             for (var i = 0; i < batch.Length && i < response.Values.Length; i++)
             {
                 batch[i].History.Backfill(response.TimestampsUnixMs, batch[i].CorrectRaw(response.Values[i]));
-                batch[i].FindExtremeTimes();
+                batch[i].FindTimes();
             }
         }
     }

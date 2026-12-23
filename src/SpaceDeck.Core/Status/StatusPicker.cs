@@ -20,6 +20,9 @@ public static class StatusPicker
     /// <summary>The separate process that reads the graphics cards; their sensors keep other ids.</summary>
     private const string GpuSource = "gpu";
 
+    /// <summary>Everything read inside the collector itself (the graphics cards too, where they have no process of their own).</summary>
+    private const string HardwareSource = "lhm";
+
     /// <summary>These problems cost no readings: history on disk, and the collector's own restarts.</summary>
     private static readonly string[] OtherSources = ["history", "collector"];
 
@@ -55,50 +58,49 @@ public static class StatusPicker
 
     private static StatusLine Line(StatusInput input, List<StatusAlert> alerts, List<LostGroup> lost)
     {
-        var problems = new List<Problem>();
-        if (input.Storage is { } storage)
-        {
-            problems.Add(new(StatusSeverity.Warning, storage, new(StatusActionKind.Dismiss, "OK")));
-        }
-
-        problems.AddRange(lost.Select(g => new Problem(StatusSeverity.Warning, Sentence(g, input),
-            g.IsCooler ? new(StatusActionKind.Fix, "Fix…") : ShowChecks)));
-        problems.AddRange(SourceProblems(input, lost));
+        var problems = Problems(input, lost);
+        var bad = problems.Where(p => p.Severity >= StatusSeverity.Warning).ToList();
 
         // Critical alerts first; a lost reading or another problem lasts and goes before warnings.
         var firstAlert = alerts.FirstOrDefault();
-        var firstProblem = problems.Find(p => p.Severity == StatusSeverity.Warning);
-        var count = problems.Count(p => p.Severity == StatusSeverity.Warning);
-        if (firstAlert is not null && (firstAlert.Level == AlertLevel.Critical || firstProblem is null))
+        if (firstAlert is not null && (firstAlert.Level == AlertLevel.Critical || bad.Count == 0))
         {
-            var others = alerts.Count - 1 + count;
-            var more = others == 0 ? "" : count == 0 ? $" {Count(others, "more alert")}." : $" {Count(others, "more problem")}.";
+            var others = alerts.Count - 1 + bad.Count;
+            var more = others == 0 ? "" : bad.Count == 0 ? $" {Count(others, "more alert")}." : $" {Count(others, "more problem")}.";
             return new(
                 firstAlert.Level == AlertLevel.Critical ? StatusSeverity.Critical : StatusSeverity.Warning,
                 Sentence(firstAlert, input) + (firstAlert.IsLost ? "" : $" Since {When(firstAlert.Since, input)}.") + more,
                 others == 0 ? ShowGraph(firstAlert.SensorId) : new(StatusActionKind.ShowAll, "Show all"));
         }
 
-        if (firstProblem is not null)
+        if (bad.Count > 0)
         {
-            var more = alerts.Count == 0 && count == 1 ? ""
-                : count == 1 ? $" Also {Count(alerts.Count, "alert")}."
-                : $" {Count(alerts.Count + count - 1, "more problem")}.";
-            return new(StatusSeverity.Warning, firstProblem.Text + more, firstProblem.Action);
+            var more = alerts.Count == 0 && bad.Count == 1 ? ""
+                : bad.Count == 1 ? $" Also {Count(alerts.Count, "alert")}."
+                : $" {Count(alerts.Count + bad.Count - 1, "more problem")}.";
+            return new(bad[0].Severity, bad[0].Text + more, bad[0].Action);
         }
 
+        // From here nothing is wrong. What isn't found is always named, also behind something the user started himself.
+        var missing = input.IsSettling ? null : NotFound(input);
+        var also = missing is null ? "" : " " + missing.Text;
         if (input.Recording is { } recording)
         {
-            return new(StatusSeverity.Info, $"Recording “{recording.Name}” since {When(recording.Since, input)}.", new(StatusActionKind.StopRecording, "Stop recording"));
+            return new(StatusSeverity.Info, $"Recording “{recording.Name}” since {When(recording.Since, input)}.{also}", new(StatusActionKind.StopRecording, "Stop recording"));
         }
 
         if (input.RulesPaused)
         {
             var until = input.PausedUntil is { } end ? $" until {When(end, input)}" : "";
-            return new(StatusSeverity.Info, $"Automatic fan switching is paused{until}.", new(StatusActionKind.Resume, "Resume"));
+            return new(StatusSeverity.Info, $"Automatic fan switching is paused{until}.{also}", new(StatusActionKind.Resume, "Resume"));
         }
 
-        if (problems.Find(p => p.Severity == StatusSeverity.Info) is { } information)
+        if (Awaited(input, lost) is { Count: > 0 } awaited)
+        {
+            return new(StatusSeverity.Waiting, $"Waiting for {List(awaited)}.");
+        }
+
+        if ((missing ?? problems.FirstOrDefault()) is { } information)
         {
             return new(StatusSeverity.Info, information.Text, information.Action);
         }
@@ -120,11 +122,62 @@ public static class StatusPicker
         return new(StatusSeverity.Calm, input.Sensors.Any(s => s.HasLimit) ? $"{sensors} reading, none past a limit." : $"{sensors} reading.");
     }
 
+    /// <summary>Everything but alerts and what isn't found, worst first.</summary>
+    private static List<Problem> Problems(StatusInput input, List<LostGroup> lost)
+    {
+        var problems = new List<Problem>();
+        if (input.Storage is { } storage)
+        {
+            problems.Add(new(StatusSeverity.Warning, storage, new(StatusActionKind.Dismiss, "OK")));
+        }
+
+        if (!input.IsSettling)
+        {
+            problems.AddRange(lost.Select(g => new Problem(g.Severity, Sentence(g, input), ActionFor(g))));
+        }
+
+        problems.AddRange(SourceProblems(input, lost));
+        return [.. problems.OrderByDescending(p => p.Severity)]; // keeps the order of equal ones
+    }
+
+    /// <summary>A device that may simply be asleep or switched off needs no button.</summary>
+    private static StatusAction? ActionFor(LostGroup group) =>
+        group.IsCooler ? group.Severity == StatusSeverity.Warning ? new(StatusActionKind.Fix, "Fix…") : ShowChecks
+        : group.Severity == StatusSeverity.Warning ? ShowChecks
+        : null;
+
+    /// <summary>"Not found: RTX 3060 Ti." Information, no warning: the user may have taken the device out himself.</summary>
+    private static Problem? NotFound(StatusInput input) => input.Missing.Count == 0 ? null
+        : new(StatusSeverity.Info, $"Not found: {List(MissingNames(input))}.", new(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: input.Missing[0].DashboardId));
+
+    private static List<string> MissingNames(StatusInput input) => [.. input.Missing.Select(m => m.Name).Distinct(StringComparer.Ordinal)];
+
+    /// <summary>What is still waited for after a start or a wake.</summary>
+    private static List<string> Awaited(StatusInput input, List<LostGroup> lost) => !input.IsSettling ? []
+        : [.. lost.Select(g => DisplayNames.Short(g.First.HardwareName)).Concat(MissingNames(input)).Distinct(StringComparer.Ordinal)];
+
+    /// <summary>"A", "A and B", "A, B and 2 more".</summary>
+    private static string List(List<string> names) => names.Count switch
+    {
+        1 => names[0],
+        2 => $"{names[0]} and {names[1]}",
+        _ => string.Create(CultureInfo.InvariantCulture, $"{names[0]}, {names[1]} and {names.Count - 2} more"),
+    };
+
     private static StatusLine Header(StatusInput input, List<StatusAlert> alerts, List<LostGroup> lost)
     {
         var critical = alerts.Count(a => a.Level == AlertLevel.Critical);
         var warnings = alerts.Count - critical;
-        var severity = critical > 0 ? StatusSeverity.Critical : StatusSeverity.Warning;
+        var costly = SourceProblems(input, lost).Where(p => p.CostsReadings).Select(p => p.Severity).DefaultIfEmpty(StatusSeverity.Calm).Max();
+        if (critical == 0 && costly == StatusSeverity.Critical)
+        {
+            return new(StatusSeverity.Critical, "Some readings missing");
+        }
+
+        var awaited = Awaited(input, lost);
+        List<LostGroup> silent = input.IsSettling ? [] : lost;
+        var problems = silent.Count(g => g.Severity == StatusSeverity.Warning);
+        var notFound = input.IsSettling ? [] : MissingNames(input);
         if (alerts.Count > 0)
         {
             var parts = new List<string>();
@@ -138,22 +191,37 @@ public static class StatusPicker
                 parts.Add(Count(warnings, "warning"));
             }
 
-            if (lost.Count > 0)
+            if (problems + notFound.Count is > 0 and var missing)
             {
-                parts.Add($"{lost.Count} missing");
+                parts.Add($"{missing} missing");
             }
 
-            return new(severity, string.Join(", ", parts));
+            return new(critical > 0 ? StatusSeverity.Critical : StatusSeverity.Warning, string.Join(", ", parts));
         }
 
-        if (lost.Count > 0)
+        if (problems > 0)
         {
-            return new(severity, lost.Count == 1 ? lost[0].Short : $"{lost.Count} missing");
+            return new(StatusSeverity.Warning, problems + notFound.Count == 1 ? silent[0].Short : $"{problems + notFound.Count} missing");
         }
 
-        if (SourceProblems(input, lost).Any(p => p.CostsReadings && p.Severity == StatusSeverity.Warning))
+        if (awaited.Count > 0)
         {
-            return new(severity, "Some readings missing");
+            return new(StatusSeverity.Waiting, "Waiting for readings");
+        }
+
+        if (notFound.Count > 0)
+        {
+            return new(StatusSeverity.Info, notFound.Count == 1 ? $"Not found: {notFound[0]}" : $"{notFound.Count} not found");
+        }
+
+        if (silent.Count > 0)
+        {
+            return new(StatusSeverity.Info, silent.Count == 1 ? silent[0].Short : $"{silent.Count} without readings");
+        }
+
+        if (costly != StatusSeverity.Calm)
+        {
+            return new(costly, "Some readings missing");
         }
 
         return input.Sensors.Count == 0 ? new(StatusSeverity.Waiting, "Waiting for readings")
@@ -321,8 +389,9 @@ public static class StatusPicker
             .GroupBy(s => s.HardwareId, StringComparer.Ordinal)
             .Select(g => (All: g.Count(), Lost: g.Where(s => s.IsLost && !alerting.Contains(s.Id)).ToList()))
             .Where(g => g.Lost.Count > 0)
-            .Select(g => new LostGroup(g.Lost, g.Lost.Count == g.All))
-            .OrderBy(g => g.Coolant is not null ? 0 : g.First.HardwareKind switch
+            .Select(g => new LostGroup(g.Lost, g.Lost.Count == g.All, SeverityOf(g.Lost[0], input)))
+            .OrderByDescending(g => g.Severity)
+            .ThenBy(g => g.Coolant is not null ? 0 : g.First.HardwareKind switch
             {
                 HardwareKind.Cooler => 1,
                 HardwareKind.Cpu => 2,
@@ -330,6 +399,28 @@ public static class StatusPicker
                 _ => 4,
             })];
     }
+
+    /// <summary>
+    /// How bad it is that a device went silent. Drives sleep, a laptop's second graphics card is switched off, network
+    /// adapters and batteries come and go: only information, unless the collector says that something is wrong. The
+    /// processor, the board, the memory and a cooler are always there while the PC runs.
+    /// </summary>
+    private static StatusSeverity SeverityOf(StatusSensor sensor, StatusInput input)
+    {
+        bool Says(string source, SourceStatus status) => input.Sources.Any(s => s.Source == source && s.Status == status);
+        return sensor.HardwareKind switch
+        {
+            HardwareKind.Cpu or HardwareKind.Motherboard or HardwareKind.SuperIo or HardwareKind.EmbeddedController or HardwareKind.Memory
+                or HardwareKind.Psu => StatusSeverity.Warning,
+
+            // FanControl was closed: the plugin is gone, not the cooler.
+            HardwareKind.Cooler => IsOfPlugin(sensor) && Says(PluginSource, SourceStatus.DeviceNotFound) ? StatusSeverity.Info : StatusSeverity.Warning,
+            HardwareKind.Gpu => Says(GpuSource, SourceStatus.Error) || Says(HardwareSource, SourceStatus.Error) ? StatusSeverity.Warning : StatusSeverity.Info,
+            _ => StatusSeverity.Info,
+        };
+    }
+
+    private static bool IsOfPlugin(StatusSensor sensor) => sensor.HardwareId.StartsWith(PluginSource + ":", StringComparison.Ordinal);
 
     private static string Sentence(LostGroup group, StatusInput input)
     {
@@ -339,8 +430,15 @@ public static class StatusPicker
             return $"No {group.Label} reading{since}.{Pump(input)}";
         }
 
-        return group.Lost.Count == 1 ? $"No {group.Label} reading{since}."
-            : group.IsWhole ? $"No readings from {group.First.HardwareName}{since}."
+        // One reading can be all a drive has: a device that is silent as a whole may be asleep.
+        var asleep = !group.IsWhole || group.Severity != StatusSeverity.Info ? "" : group.First.HardwareKind switch
+        {
+            HardwareKind.Storage => " It may be asleep.",
+            HardwareKind.Gpu => " It may be switched off to save power.",
+            _ => "",
+        };
+        return group.Lost.Count == 1 ? $"No {group.Label} reading{since}.{asleep}"
+            : group.IsWhole ? $"No readings from {group.First.HardwareName}{since}.{asleep}"
             : $"No reading from {group.Lost.Count} sensors of {group.First.HardwareName}{since}.";
     }
 
@@ -350,14 +448,17 @@ public static class StatusPicker
             ? $" The pump is running at {Value(SensorKind.Fan, rpm, input)}."
             : "";
 
-    /// <summary>What the collector reports about its sources, without what the lost readings already say.</summary>
+    /// <summary>
+    /// What the collector reports about its sources, without what the lost readings already say. As severe as the classic
+    /// notice bar has them: an error or a missing driver is critical, the rest is information.
+    /// </summary>
     private static IEnumerable<Problem> SourceProblems(StatusInput input, List<LostGroup> lost)
     {
         foreach (var source in input.Sources)
         {
             // Not opened yet is part of starting.
             if (source.Status is SourceStatus.Ok or SourceStatus.NotOpened
-                || (source.Source == PluginSource && lost.Exists(g => g.First.HardwareId.StartsWith(PluginSource + ":", StringComparison.Ordinal)))
+                || (source.Source == PluginSource && lost.Exists(g => IsOfPlugin(g.First)))
                 || (source.Source == GpuSource && lost.Exists(g => g.First.HardwareKind == HardwareKind.Gpu)))
             {
                 continue;
@@ -368,14 +469,14 @@ public static class StatusPicker
             {
                 // The collector's words for a driver that is there but doesn't run: "… is installed but Stopped."
                 yield return source.Message?.Contains("is installed", StringComparison.OrdinalIgnoreCase) == true
-                    ? new(StatusSeverity.Warning, "The PawnIO driver isn’t running, so motherboard and CPU readings are missing.", ShowChecks, costsReadings)
-                    : new(StatusSeverity.Warning, "The PawnIO driver isn’t installed, so motherboard and CPU readings are missing.",
+                    ? new(StatusSeverity.Critical, "The PawnIO driver isn’t running, so motherboard and CPU readings are missing.", ShowChecks, costsReadings)
+                    : new(StatusSeverity.Critical, "The PawnIO driver isn’t installed, so motherboard and CPU readings are missing.",
                         new(StatusActionKind.GetPawnIo, "Get PawnIO"), costsReadings);
                 continue;
             }
 
             yield return new(
-                source.Status == SourceStatus.DeviceNotFound ? StatusSeverity.Info : StatusSeverity.Warning,
+                source.Status == SourceStatus.Error ? StatusSeverity.Critical : StatusSeverity.Info,
                 source.Message ?? $"Sensor source “{source.Source}” has a problem.",
                 source is { Source: PluginSource, Status: SourceStatus.Error } ? new(StatusActionKind.Fix, "Fix…") : ShowChecks,
                 costsReadings);
@@ -393,7 +494,7 @@ public static class StatusPicker
     private sealed record Problem(StatusSeverity Severity, string Text, StatusAction? Action, bool CostsReadings = false);
 
     /// <summary>The lost sensors of one device. IsWhole: it delivers nothing any more.</summary>
-    private sealed record LostGroup(List<StatusSensor> Lost, bool IsWhole)
+    private sealed record LostGroup(List<StatusSensor> Lost, bool IsWhole, StatusSeverity Severity)
     {
         public StatusSensor First => Lost[0];
 

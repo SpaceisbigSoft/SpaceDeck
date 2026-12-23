@@ -104,11 +104,7 @@ public sealed record ReadingState(ReadingStateKind Kind, string Text, string? De
             : HardwareKind.Other;
     }
 
-    private static string Since(DateTime at, DateTime now, Func<DateTime, string> time)
-    {
-        ArgumentNullException.ThrowIfNull(time);
-        return at.Date == now.Date ? time(at) : $"{at:d} {time(at)}";
-    }
+    private static string Since(DateTime at, DateTime now, Func<DateTime, string> time) => Status.StatusNames.When(at, now, time);
 
     private static string NameOf(HardwareKind hardware) => hardware switch
     {

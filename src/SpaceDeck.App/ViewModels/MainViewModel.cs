@@ -148,6 +148,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             OnPropertyChanged(nameof(BannerSeverity));
             OnPropertyChanged(nameof(AlertsBadgeLevel));
+            UpdateConnectionText();
         };
         RefreshFanProfiles();
         var dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
@@ -205,6 +206,12 @@ public sealed partial class MainViewModel : ObservableObject
                 var history = NavItems.First(n => n.Page is HistoryViewModel);
                 ((HistoryViewModel)history.Page).Show(sensor);
                 SelectedNav = history;
+                break;
+            case StatusActionKind.ShowDashboard:
+                var page = NavItems.First(n => n.Page is DashboardViewModel);
+                var dashboards = (DashboardViewModel)page.Page;
+                dashboards.Selected = dashboards.Dashboards.FirstOrDefault(d => d.Id == action.DashboardId) ?? dashboards.Selected;
+                SelectedNav = page;
                 break;
             case StatusActionKind.ShowAll:
                 SelectedNav = NavItems.First(n => n.Key == "alerts");
@@ -375,7 +382,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         ConnectionText = _store.ConnectionState switch
         {
-            ConnectionState.Connected when _store.IsStale => "No readings",
+            ConnectionState.Connected when _store.IsStale => SpaceDeck.App.Themes.SkinManager.NewLook ? "No readings" : "No data", // classic as before 0.3
             ConnectionState.Connected when AppMode.IsReplay => $"Replay · {_store.Sensors.Count} sensors",
             ConnectionState.Connected => $"Live · {_store.Sensors.Count} sensors",
             ConnectionState.Connecting => "Connecting…",

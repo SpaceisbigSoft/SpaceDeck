@@ -151,9 +151,5 @@ public sealed partial class CoolerRestartViewModel : ObservableObject
         && _store.SourceStatuses.Any(s => s is { Source: "lianli", Status: SourceStatus.Error, Message: { } message }
             && message.Contains("The cooler stopped answering", StringComparison.Ordinal));
 
-    private static string Time(DateTimeOffset at)
-    {
-        var local = at.LocalDateTime;
-        return local.Date == DateTime.Today ? Appearance.Time(local) : $"{local:d} {Appearance.Time(local)}";
-    }
+    private static string Time(DateTimeOffset at) => Core.Status.StatusNames.When(at.LocalDateTime, DateTime.Now, t => Appearance.Time(t));
 }

@@ -589,10 +589,13 @@ public sealed partial class TileEditorViewModel : ObservableObject
     private bool CanSave() => !_importing && (!NeedsSensors || Chosen.Count > 0 || (_existing?.Sensors.Any(IsAway) ?? false));
 
     /// <summary>A saved sensor that isn't there now, or whose id belongs to another device.</summary>
-    private bool IsAway(string id) => !_rows.ContainsKey(id) || (_isDeviceGone && !IsMultiSensor);
+    private bool IsAway(string id) => !_rows.ContainsKey(id) || _taken.Contains(id);
 
-    /// <summary>The saved single-sensor tile's processor or graphics card is gone although another one has its ids.</summary>
-    private bool _isDeviceGone;
+    /// <summary>Saved sensors whose processor or graphics card is gone although another one has their ids.</summary>
+    private readonly HashSet<string> _taken = new(StringComparer.Ordinal);
+
+    /// <summary>The saved sensors by the ids they have now (a card found at another index has new ones).</summary>
+    private List<string> _saved = [];
 
     [RelayCommand(CanExecute = nameof(CanSave))]
     private void Save()
@@ -654,18 +657,19 @@ public sealed partial class TileEditorViewModel : ObservableObject
         {
             // Sensors that aren't present right now (editing while a device is unplugged) keep their place: a text tile
             // numbers them, {1}, {2}… A single-sensor tile shows the chosen one, else the one it had.
-            var saved = _existing?.Sensors ?? [];
+            var saved = _saved;
             spec.Sensors = IsMultiSensor
-                ? KeptOrder.MergeKept(saved, [.. Chosen.Select(s => s.Id)], _rows.ContainsKey)
+                ? KeptOrder.MergeKept(saved, [.. Chosen.Select(s => s.Id)], id => !IsAway(id))
                 : [.. Chosen.Select(s => s.Id).Concat(saved.Where(IsAway)).Take(1)];
         }
 
-        if (TileDevices.IsSingleSensor(spec.Type))
+        if (NeedsSensors)
         {
+            spec.SensorDevices = IsMultiSensor ? _existing?.SensorDevices : null; // of those that are still missing
             TileDevices.Remember(spec, Chosen);
-            if (Chosen.Count == 0)
+            if (TileDevices.IsSingleSensor(spec.Type) && Chosen.Count == 0)
             {
-                spec.HardwareName = _existing?.HardwareName; // still set to the missing device
+                spec.HardwareName = _existing?.HardwareName;
             }
         }
 
@@ -694,12 +698,15 @@ public sealed partial class TileEditorViewModel : ObservableObject
     private void Load(TileSpec spec)
     {
         Widget = Widgets.FirstOrDefault(w => w.Type == spec.Type) ?? Widgets[0];
-        var single = TileDevices.IsSingleSensor(spec.Type);
-        var shown = single ? TileDevices.SensorFor(spec, _store) : null;
-        _isDeviceGone = single && shown is null;
-        foreach (var id in single ? (shown is null ? [] : [shown.Id]) : spec.Sensors)
+        foreach (var saved in TileSpec.NeedsNoSensor(spec.Type) ? [] : TileDevices.IsSingleSensor(spec.Type) ? spec.Sensors.Take(1) : spec.Sensors)
         {
-            if (_rows.TryGetValue(id, out var row) && !row.IsChosen)
+            var shown = TileDevices.SensorFor(spec, saved, _store);
+            _saved.Add(shown?.Id ?? saved);
+            if (shown is null)
+            {
+                _taken.Add(saved);
+            }
+            else if (_rows.TryGetValue(shown.Id, out var row) && !row.IsChosen)
             {
                 row.IsChosen = true;
                 Chosen.Add(row.Sensor);
@@ -754,7 +761,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
             if (Sections.IsGone(spec, _store.Sensors, _store.Customizations.FirstHardware, out var missingName))
             {
                 // Not there right now: keep it rather than silently switching to the main one.
-                _missingDevice = new Option<string?>($"{(missingName is null ? "Saved hardware" : DisplayNames.Short(missingName))} (not found)", spec.Hardware);
+                _missingDevice = new Option<string?>($"{(missingName is null ? "Saved hardware" : DisplayNames.Short(missingName))} ({TileDevices.NotFoundNote})", spec.Hardware);
                 SectionHardwareOptions = [.. SectionHardwareOptions, _missingDevice];
                 SectionHardware = _missingDevice;
             }

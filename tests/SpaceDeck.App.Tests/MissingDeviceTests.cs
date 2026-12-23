@@ -125,6 +125,77 @@ public sealed class MissingDeviceTests : IDisposable
         Assert.NotNull(TileDevices.SensorFor(chosen, _store));
     }
 
+    /// <summary>Lists, charts, fans and text: each sensor by itself.</summary>
+    [Fact]
+    public void ATileWithSeveralSensors_DoesNotShowTheNewCardsNumbersEither()
+    {
+        const string Cpu = "lhm:/intelcpu/0";
+        void Catalog(int version, string card) => _store.ApplyCatalog(new SensorCatalog(version,
+            [new HardwareInfo(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm"), new HardwareInfo(Id(0), card, HardwareKind.Gpu, null, "lhm")],
+            [
+                new SensorInfo(Cpu + "/temperature/0", Cpu, "CPU Package", SensorKind.Temperature, "°C", "lhm", null),
+                new SensorInfo(Id(0) + "/temperature/0", Id(0), "GPU Core", SensorKind.Temperature, "°C", "lhm", null),
+            ]));
+
+        _store.ShowSettling(false);
+        Catalog(1, Card);
+        Catalog(2, Other); // swapped: same sensor ids
+        TileSpec List(WidgetType type) => new() { Type = type, Sensors = [Id(0) + "/temperature/0", Cpu + "/temperature/0"], Text = "{1:name} {2:name}" };
+
+        foreach (var type in new[] { WidgetType.List, WidgetType.Chart, WidgetType.Rails, WidgetType.Fans, WidgetType.Text })
+        {
+            using var tile = new TileViewModel(List(type), _store, null!);
+            Assert.Equal("CPU Package", Assert.Single(tile.Readings).Name);
+            Assert.Equal(1, tile.MissingCount);
+            var row = Assert.Single(tile.MissingRows);
+            Assert.Equal(("GPU Core", "Not found: RTX 3060 Ti"), (row.Name, row.State.TextWithDevice));
+            Assert.Equal(["RTX 3060 Ti"], tile.MissingNames);
+            Assert.Equal([false, true], tile.Slots().Select(s => s.Sensor is not null));
+        }
+
+        using (var text = new TileViewModel(List(WidgetType.Text), _store, null!))
+        {
+            Assert.Equal("– CPU Package", text.TextValue); // numbered by place; classic words
+        }
+
+        // Chosen again: the new card's, although the id is the old one's.
+        var chosen = List(WidgetType.List);
+        TileDevices.Remember(chosen, [_store.SensorsById[Id(0) + "/temperature/0"]]);
+        using var again = new TileViewModel(chosen, _store, null!);
+        Assert.Equal(2, again.Readings.Count);
+        Assert.Empty(again.MissingRows);
+    }
+
+    [Fact]
+    public void ReplacingOneSensor_LeavesTheOthersOfThatCardMissing()
+    {
+        Cards(1, Card);
+        Cards(2, Other);
+        var spec = new TileSpec { Type = WidgetType.List, Sensors = ["gone", Id(0) + "/temperature/0"] };
+        var taker = _store.SensorsById[Id(0) + "/temperature/0"];
+        TileDevices.Replace(spec, "gone", taker); // now once in the list, and the new card's
+        Assert.Equal([taker.Id], spec.Sensors);
+        Assert.Same(taker, TileDevices.SensorFor(spec, taker.Id, _store));
+
+        var other = new TileSpec { Type = WidgetType.List, Sensors = [Id(0) + "/temperature/0"] };
+        TileDevices.Remember(other, []);
+        Assert.Null(TileDevices.SensorFor(other, Id(0) + "/temperature/0", _store));
+    }
+
+    [Fact]
+    public void TheClassicLook_KeepsItsWordsForASensorThatIsGone()
+    {
+        Cards(1, Card);
+        _store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo("x", "Board", HardwareKind.SuperIo, null, "lhm")],
+            [new SensorInfo("x/fan/1", "x", "Fan #1", SensorKind.Fan, "RPM", "lhm", null)]));
+        using var tile = new TileViewModel(Number(), _store, null!); // also in the first half minute
+        Assert.Equal("Sensor not found", tile.MissingText);
+        Assert.Equal("Sensor", tile.Title);
+        Assert.True(tile.CanReplace);
+        Assert.False(tile.CanChooseDevice);
+        Assert.Equal(["RTX 3060 Ti"], tile.MissingNames);
+    }
+
     [Fact]
     public void ForAll_TakesOnlyWhatWasSetToTheSameDevice()
     {

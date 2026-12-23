@@ -250,6 +250,12 @@ public sealed class TileSpec
     /// </summary>
     public string? HardwareName { get; set; }
 
+    /// <summary>
+    /// For a tile with several sensors, as <see cref="HardwareName"/>: sensor id → the name of its processor or graphics card
+    /// when it was chosen. Null in older files, and without such a sensor.
+    /// </summary>
+    public Dictionary<string, string>? SensorDevices { get; set; }
+
     /// <summary>A section's rows that are switched on (option keys); null = the section's defaults.</summary>
     public List<string>? Rows { get; set; }
 
@@ -342,6 +348,7 @@ public sealed class TileSpec
         Section = Section,
         Hardware = Hardware,
         HardwareName = HardwareName,
+        SensorDevices = SensorDevices is null ? null : new Dictionary<string, string>(SensorDevices, StringComparer.Ordinal),
         Rows = Rows?.ToList(),
         Labels = Labels is null ? null : new Dictionary<string, string>(Labels, StringComparer.Ordinal),
         HiddenRows = HiddenRows?.ToList(),

@@ -124,32 +124,6 @@ public sealed class LayoutHistory
     /// <summary>What to apply to be back where editing began; empty when nothing changed or nobody is editing.</summary>
     public IReadOnlyList<LayoutChange> ChangesToEditStart() => _editStart is null ? [] : Changes(_current, _editStart);
 
-    /// <summary>
-    /// Rewrites every remembered dashboard after something outside the layout changed (a sensor got a new id): going back
-    /// must not bring the old one back.
-    /// </summary>
-    public void Rewrite(Func<string, string> rewrite)
-    {
-        ArgumentNullException.ThrowIfNull(rewrite);
-        _current = Rewritten(_current);
-        _editStart = _editStart is null ? null : Rewritten(_editStart);
-        foreach (var steps in new[] { _undo, _redo })
-        {
-            for (var i = 0; i < steps.Count; i++)
-            {
-                steps[i] = steps[i] with
-                {
-                    Changes = [.. steps[i].Changes.Select(c => new LayoutChange(c.Id, Text(c.Before), Text(c.After)))],
-                };
-            }
-        }
-
-        string? Text(string? text) => text is null ? null : rewrite(text);
-
-        Dictionary<string, string> Rewritten(Dictionary<string, string> state) =>
-            state.ToDictionary(p => p.Key, p => rewrite(p.Value), StringComparer.Ordinal);
-    }
-
     private bool Move(List<Step> from, List<Step> to, Func<IReadOnlyList<LayoutChange>, bool> apply, bool reverse)
     {
         ArgumentNullException.ThrowIfNull(apply);

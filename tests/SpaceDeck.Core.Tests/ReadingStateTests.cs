@@ -3,6 +3,7 @@ using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Screens;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.Core.Tests;
 
@@ -22,7 +23,12 @@ public class ReadingStateTests
     {
         Assert.Equal("No reading since 9:14 PM", Sensor(last: Evening).Text);
         Assert.Equal("No reading since SpaceDeck started", Sensor(stale: false).Text);
-        Assert.Equal($"No reading since {Evening:d} 9:14 PM", Sensor(last: Evening, now: Evening.AddHours(3)).Text); // past midnight
+
+        // Past midnight: the same words as the status line.
+        var tomorrow = Evening.AddHours(3);
+        Assert.Equal("No reading since " + StatusNames.When(Evening, tomorrow, Time), Sensor(last: Evening, now: tomorrow).Text);
+        Assert.Equal("No readings since " + StatusNames.When(Evening, tomorrow, Time), ReadingState.NoReadingsSince(Evening, tomorrow, Time));
+        Assert.Contains($"{Evening:d MMM}, 9:14 PM", Sensor(last: Evening, now: tomorrow).Text, StringComparison.Ordinal);
         Assert.Equal("No reading", Sensor(last: Evening).ShortText);
     }
 

@@ -226,6 +226,21 @@ surprise. If the pump stops at any step, shut the PC down.
       "Restarting…", then "The cooler is answering again." within about a minute, and the pump's lowest speed in the
       log. A second press within 10 minutes isn't possible, also after `Restart-Service SpaceDeckCollector`.
 
+## H7. States, classic look and phone page (0.3.0)
+- [ ] **Classic is as before:** start 0.3.0 over your 0.2.3 settings with the classic look: dashboards, sidebar, edit mode (no Undo row),
+      dashboard menu (only "Restore my old layout…" is new) and the phone page look the same. Stop the collector for a
+      moment: "No data since…", as before; the cooler screen goes on with dashes.
+- [ ] **Show graph** (new look, six sensors charted): on an alert, "Show graph" shows its sensor in the sixth one's place. Leave
+      History and come back, then restart: your six are there.
+- [ ] **Sleeping drive:** let a hard disk go to sleep, or unplug a USB drive with sensors. The status line says so with a ring, not
+      with a triangle; the sidebar's header too.
+- [ ] **After a wake:** half a minute of "Waiting for…" at most, no warning.
+- [ ] **Not found:** import a dashboard from another PC: the status line names what isn't found, "Show dashboard" opens it.
+- [ ] **Undo:** "Choose another…", "for all" and "Replace sensor…" each say in the undo button what they did, and undo takes them back.
+- [ ] **Phone, new look:** status sentence at the top; numbers white; bars with the limit mark, deep blue at full load, triangle and
+      octagon; the P-core and E-core temperatures warn like the CPU package. Close SpaceDeck: within 10 s "No readings since… SpaceDeck
+      can’t be reached." and dashes.
+
 ## I. Without admin / without PawnIO (optional, informative)
 - [ ] Run the collector from a normal (non-admin) terminal on another pipe:
       `src\SpaceDeck.Collector\bin\Release\net10.0-windows\SpaceDeck.Collector.exe --pipe SpaceDeck-test` and

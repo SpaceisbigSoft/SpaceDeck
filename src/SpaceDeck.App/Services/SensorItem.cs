@@ -231,7 +231,7 @@ public sealed class SensorItem : ObservableObject
         var state = hasValue && Kind == SensorKind.Fan && Level == ValueLevel.Normal && SensorAdvisories.IsStoppedOnPurpose(Value, Duty?.Value)
             && !OriginalName.Contains("pump", StringComparison.OrdinalIgnoreCase) // a pump never stops on purpose
                 ? ReadingState.StoppedFan
-                : ReadingState.OfSensor(hasValue, _settling, IsStale, _lastReading, HardwareKind, DateTime.Now, t => Appearance.Time(t));
+                : ReadingState.OfSensor(hasValue, _settling, IsLost, _lastReading, HardwareKind, DateTime.Now, t => Appearance.Time(t));
         if (state != State)
         {
             State = state;
@@ -239,7 +239,10 @@ public sealed class SensorItem : ObservableObject
         }
     }
 
-    /// <summary>When the last good value came in (local time); null when there was none since SpaceDeck started.</summary>
+    /// <summary>
+    /// When the last good value came in (local time), also from before the app started if the collector still has it; null
+    /// when it isn't known. Kept for as long as the app runs: the history forgets after an hour.
+    /// </summary>
     public DateTime? LastReading => _lastReading;
 
     public float? Min { get; private set; }
@@ -431,9 +434,18 @@ public sealed class SensorItem : ObservableObject
         }
     }
 
-    /// <summary>Looks up when min and max were reached, where that isn't known, after the collector's history was loaded.</summary>
-    internal void FindExtremeTimes()
+    /// <summary>
+    /// After the collector's history was loaded: looks up when min and max were reached, and when the last reading came, where
+    /// that isn't known.
+    /// </summary>
+    internal void FindTimes()
     {
+        if (_lastReading is null && History.LastReading() is { } last)
+        {
+            _lastReading = DateTimeOffset.FromUnixTimeMilliseconds(last.Time).LocalDateTime; // it stopped before the app started
+            RefreshState();
+        }
+
         var (minAt, maxAt) = (_extremes.MinAt, _extremes.MaxAt);
         FindInHistory();
         NotifyExtremeTimes(minAt, maxAt);

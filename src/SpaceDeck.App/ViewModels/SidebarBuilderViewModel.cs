@@ -60,7 +60,7 @@ public sealed partial class SectionChoice : ObservableObject
     /// <summary>The section stays as it is until its hardware is back (or the user unticks it).</summary>
     public bool IsMissing { get; }
 
-    public string Label => IsMissing ? $"{Candidate.Label} (not found)" : Candidate.Label;
+    public string Label => IsMissing ? $"{Candidate.Label} ({TileDevices.NotFoundNote})" : Candidate.Label;
 
     public string Glyph => Candidate.Kind.Glyph;
 
