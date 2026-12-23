@@ -57,7 +57,7 @@ them switched off and without their curve.
 - **AMD Ryzen CPU temperature alerts** by default start at 100 °C (warning) and 105 °C (critical), up from 96 and
   100 °C. Zen 4 and Zen 5 chips run at 95 °C under full load by design and briefly go a few degrees over it, so every
   stress test warned.
-- A load that can't be real (below 0 %, or a graphics engine "D3D …" load above 100 %) is replaced by the last good
+- A load that can't be real (below 0 %, or a graphics engine "D3D …" load far above 100 %) is replaced by the last good
   reading, in the live value, min/max, charts and history. Seen on an RTX 4080 as a minimum of -252,158 %. The collector
   log counts them, once an hour.
 - Sensors of one kind with the same name on one device are numbered ("D3D Copy #1", "#2" …), so they can be told apart.
