@@ -40,14 +40,7 @@ public partial class SensorTable : UserControl
             UpdateColumns();
             ShowOrder();
         };
-        Unloaded += (_, _) =>
-        {
-            SkinManager.SkinChanged -= OnSkinChanged;
-            if (!SkinManager.NewLook && View is { SortDescriptions.Count: > 0 } view)
-            {
-                view.SortDescriptions.Clear(); // the classic pages show the same list
-            }
-        };
+        Unloaded += (_, _) => SkinManager.SkinChanged -= OnSkinChanged;
     }
 
     /// <summary>A view (<see cref="ICollectionView"/>) of <see cref="SensorItem"/>s, grouped by hardware.</summary>

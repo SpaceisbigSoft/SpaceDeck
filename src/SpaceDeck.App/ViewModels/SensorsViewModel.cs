@@ -45,6 +45,13 @@ public sealed partial class SensorsViewModel : ObservableObject
         view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SensorItem.GroupName)));
         view.Filter = Matches;
         View = view;
+        Themes.SkinManager.NewLookChanged += (_, _) =>
+        {
+            if (!Themes.SkinManager.NewLook)
+            {
+                view.SortDescriptions.Clear(); // sorted by the new table's headings; the classic page may have none to undo it
+            }
+        };
         store.CatalogApplied += Refresh;
         store.CustomizationApplied += _ => Refresh();
         store.PropertyChanged += (_, e) =>
