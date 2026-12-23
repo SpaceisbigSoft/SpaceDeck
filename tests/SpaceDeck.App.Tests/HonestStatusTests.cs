@@ -94,12 +94,21 @@ public sealed class HonestStatusTests : IDisposable
     });
 
     [Fact]
-    public void Coolant_IsNeverJustAnyTemperatureOfTheCooler()
+    public void Coolant_IsNeverJustAnyTemperatureOfTheCooler() => WpfApp.Run(true, () =>
     {
         Assert.Null(Sections.Coolant([Item("Pump Motor"), Item("Temperature")]));
         Assert.Null(Sections.Coolant([Item("Water", HardwareKind.SuperIo)]));
         Assert.Equal("Liquid", Sections.Coolant([Item("Pump Motor"), Item("Liquid")])?.OriginalName);
-    }
+    });
+
+    /// <summary>A sidebar from 0.2.3 has that row: updating doesn't take it away.</summary>
+    [Fact]
+    public void Coolant_InTheClassicLook_IsWhatItWas() => WpfApp.Run(() =>
+    {
+        Assert.Equal("Pump Motor", Sections.Coolant([Item("Pump Motor"), Item("Temperature")])?.OriginalName);
+        Assert.Equal("Liquid", Sections.Coolant([Item("Pump Motor"), Item("Liquid")])?.OriginalName);
+        Assert.Null(Sections.Coolant([Item("Water", HardwareKind.SuperIo)]));
+    });
 
     [Fact]
     public void AStoppedSensor_MarksItsCurve_UntilItIsBack()

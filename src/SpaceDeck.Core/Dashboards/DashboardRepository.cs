@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using SpaceDeck.Core.Screens;
 using SpaceDeck.Core.Storage;
 
@@ -123,7 +124,7 @@ public sealed class DashboardRepository
             _files[doc.Id] = file = new SafeJsonFile(PathFor(doc.Id));
         }
 
-        if (!file.Save(Serialize(doc)))
+        if (!file.Save(ForFile(doc)))
         {
             throw new IOException($"its file {Path.GetFileName(file.FilePath)} couldn't be read when SpaceDeck started. Restart SpaceDeck and change it then.");
         }
@@ -150,7 +151,7 @@ public sealed class DashboardRepository
     public static void Export(DashboardDocument doc, string path)
     {
         ArgumentNullException.ThrowIfNull(doc);
-        File.WriteAllText(path, Serialize(doc));
+        File.WriteAllText(path, ForFile(doc));
     }
 
     /// <summary>Reads a shared dashboard. It gets a new id so it never replaces an existing one.</summary>
@@ -190,6 +191,61 @@ public sealed class DashboardRepository
 
     public static string Serialize(DashboardDocument doc) => JsonSerializer.Serialize(doc, JsonOptions);
 
+    /// <summary>
+    /// Kinds of tile that came after 0.2.3. That version can't read a file with a kind it doesn't know: it leaves the
+    /// dashboard out, or goes back to the copy from before the tile was added and writes that over the file. Add every new kind.
+    /// </summary>
+    private static readonly HashSet<WidgetType> LaterKinds = [WidgetType.ClosestToLimit, WidgetType.ActiveWarnings];
+
+    /// <summary>The key of a <see cref="DashboardDocument.Screen"/> as large as a monitor; 0.2.3 drops one it finds under "screen".</summary>
+    private const string MonitorKey = "monitor";
+
+    /// <summary>
+    /// As <see cref="Serialize"/>, but what 0.2.3 can't read stands under keys that it leaves alone and writes back, so going
+    /// back to it and forward again loses nothing. <see cref="Deserialize(string)"/> puts it in place.
+    /// </summary>
+    internal static string ForFile(DashboardDocument doc)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        var isMonitor = doc.Screen is { IsMonitor: true };
+        if (!isMonitor && !doc.Tiles.Exists(t => LaterKinds.Contains(t.Type)))
+        {
+            return Serialize(doc);
+        }
+
+        var root = JsonSerializer.SerializeToNode(doc, JsonOptions)!.AsObject();
+        if (isMonitor)
+        {
+            root.Remove("screen", out var screen);
+            root[MonitorKey] = screen;
+        }
+
+        var tiles = root["tiles"]!.AsArray();
+        var aside = root["unreadTiles"] as JsonArray ?? [];
+        for (var i = 0; i < doc.Tiles.Count; i++)
+        {
+            if (LaterKinds.Contains(doc.Tiles[i].Type))
+            {
+                aside.Add(tiles[i]!.DeepClone());
+            }
+        }
+
+        for (var i = doc.Tiles.Count - 1; i >= 0; i--)
+        {
+            if (LaterKinds.Contains(doc.Tiles[i].Type))
+            {
+                tiles.RemoveAt(i);
+            }
+        }
+
+        if (aside.Count > 0)
+        {
+            root["unreadTiles"] = aside;
+        }
+
+        return root.ToJsonString(JsonOptions);
+    }
+
     /// <summary>A document exactly as <see cref="Serialize"/> wrote it, nothing repaired: for undo (<see cref="LayoutHistory"/>).</summary>
     public static DashboardDocument FromSnapshot(string json) =>
         JsonSerializer.Deserialize<DashboardDocument>(json, JsonOptions) ?? throw new JsonException("Not a dashboard.");
@@ -213,14 +269,12 @@ public sealed class DashboardRepository
 
         doc.Name = string.IsNullOrWhiteSpace(doc.Name) ? "Dashboard" : doc.Name.Trim();
         doc.Tiles = [.. (doc.Tiles ?? []).Where(t => t is not null)];
-        foreach (var tile in doc.Tiles.Where(t => !Enum.IsDefined(t.Type)).ToList()) // a number no version gave a name
-        {
-            unread.Add(JsonSerializer.SerializeToElement(tile, JsonOptions));
-            doc.Tiles.Remove(tile);
-        }
+        unread.AddRange(doc.Tiles.Where(t => !Enum.IsDefined(t.Type)).Select(t => JsonSerializer.SerializeToElement(t, JsonOptions))); // a number no version gave a name
+        doc.Tiles.RemoveAll(t => !Enum.IsDefined(t.Type));
 
         leftOut = unread.Count;
         TakeBackUnread(doc, unread);
+        TakeBackMonitor(doc);
         foreach (var tile in doc.Tiles)
         {
             tile.Sensors = [.. (tile.Sensors ?? []).Where(s => !string.IsNullOrEmpty(s))];
@@ -312,9 +366,11 @@ public sealed class DashboardRepository
     /// </summary>
     private static void TakeBackUnread(DashboardDocument doc, List<JsonElement> unread)
     {
+        var taken = 0;
         foreach (var element in doc.UnreadTiles ?? [])
         {
-            if (ReadTile(element) is not { } tile)
+            // No more than an import keeps: each is compared with all the others, and a shared file can hold very many.
+            if (taken >= MaxTiles || ReadTile(element) is not { } tile)
             {
                 unread.Add(element);
                 continue;
@@ -327,9 +383,30 @@ public sealed class DashboardRepository
             }
 
             doc.Tiles.Add(tile);
+            taken++;
         }
 
         doc.UnreadTiles = unread.Count > 0 ? unread : null;
+    }
+
+    /// <summary>The screen that <see cref="ForFile"/> stored apart. One chosen in 0.2.3 since then is newer and stays.</summary>
+    private static void TakeBackMonitor(DashboardDocument doc)
+    {
+        if (doc.OtherKeys?.TryGetValue(MonitorKey, out var element) != true)
+        {
+            return;
+        }
+
+        try
+        {
+            doc.Screen ??= element.Deserialize<DashboardScreen>(JsonOptions);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            // Damaged: an ordinary dashboard, as with a screen of an impossible size.
+        }
+
+        doc.OtherKeys.Remove(MonitorKey);
     }
 
     /// <summary>The tile, or null when this version can't read it or doesn't know its kind.</summary>

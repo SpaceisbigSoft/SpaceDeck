@@ -23,6 +23,11 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!-- Files as SpaceDeck 0.2.3 wrote them. -->
+  <ItemGroup>
+    <None Include="..\Files-0.2.3\*.json" LinkBase="Files-0.2.3" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\SpaceDeck.App\SpaceDeck.App.csproj" />
   </ItemGroup>

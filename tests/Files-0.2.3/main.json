@@ -1,0 +1,316 @@
+{
+  "version": 1,
+  "id": "a1b2c3d4e5f6",
+  "name": "Main",
+  "order": 0,
+  "tiles": [
+    {
+      "id": "tile01",
+      "type": "BigNumber",
+      "col": 0,
+      "row": 0,
+      "colSpan": 3,
+      "rowSpan": 4,
+      "title": "CPU package",
+      "sensors": [
+        "lhm:/intelcpu/0/temperature/0"
+      ],
+      "windowSeconds": 300,
+      "decimals": 0,
+      "warning": 80,
+      "critical": 92.5,
+      "accent": 3,
+      "showMinMax": true
+    },
+    {
+      "id": "tile02",
+      "type": "BigNumber",
+      "col": 3,
+      "row": 0,
+      "colSpan": 3,
+      "rowSpan": 4,
+      "title": "GPU core",
+      "sensors": [
+        "lhm:/gpu-nvidia/0/temperature/0"
+      ],
+      "windowSeconds": 300,
+      "showMinMax": true
+    },
+    {
+      "id": "tile03",
+      "type": "BigNumber",
+      "col": 6,
+      "row": 0,
+      "colSpan": 3,
+      "rowSpan": 4,
+      "title": "CPU load",
+      "sensors": [
+        "lhm:/intelcpu/0/load/0"
+      ],
+      "windowSeconds": 300,
+      "showMinMax": true
+    },
+    {
+      "id": "tile04",
+      "type": "BigNumber",
+      "col": 9,
+      "row": 0,
+      "colSpan": 3,
+      "rowSpan": 4,
+      "title": "GPU load",
+      "sensors": [
+        "lhm:/gpu-nvidia/0/load/0"
+      ],
+      "windowSeconds": 300,
+      "showMinMax": true
+    },
+    {
+      "id": "tile05",
+      "type": "Sparkline",
+      "col": 0,
+      "row": 4,
+      "colSpan": 2,
+      "rowSpan": 4,
+      "title": "CPU power",
+      "sensors": [
+        "lhm:/intelcpu/0/power/0"
+      ],
+      "windowSeconds": 300,
+      "showMinMax": false
+    },
+    {
+      "id": "tile06",
+      "type": "Sparkline",
+      "col": 2,
+      "row": 4,
+      "colSpan": 2,
+      "rowSpan": 4,
+      "title": "GPU power",
+      "sensors": [
+        "lhm:/gpu-nvidia/0/power/0"
+      ],
+      "windowSeconds": 300,
+      "showMinMax": false
+    },
+    {
+      "id": "tile07",
+      "type": "Sparkline",
+      "col": 4,
+      "row": 4,
+      "colSpan": 2,
+      "rowSpan": 4,
+      "title": "Pump",
+      "sensors": [
+        "lhm:/lpc/nct6687d/0/fan/1"
+      ],
+      "windowSeconds": 300,
+      "showMinMax": false
+    },
+    {
+      "id": "tile08",
+      "type": "Sparkline",
+      "col": 6,
+      "row": 4,
+      "colSpan": 2,
+      "rowSpan": 4,
+      "title": "Memory used",
+      "sensors": [
+        "lhm:/ram/load/0"
+      ],
+      "windowSeconds": 300,
+      "showMinMax": false
+    },
+    {
+      "id": "tile09",
+      "type": "Rails",
+      "col": 0,
+      "row": 8,
+      "colSpan": 4,
+      "rowSpan": 5,
+      "sensors": [
+        "lhm:/lpc/nct6687d/0/voltage/0",
+        "lhm:/lpc/nct6687d/0/voltage/1",
+        "lhm:/lpc/nct6687d/0/voltage/2",
+        "lhm:/lpc/nct6687d/0/voltage/8"
+      ],
+      "windowSeconds": 300,
+      "showMinMax": true
+    },
+    {
+      "id": "tile10",
+      "type": "Fans",
+      "col": 4,
+      "row": 8,
+      "colSpan": 4,
+      "rowSpan": 6,
+      "sensors": [
+        "lhm:/lpc/nct6687d/0/fan/0",
+        "lhm:/lpc/nct6687d/0/fan/1",
+        "lhm:/lpc/nct6687d/0/fan/2",
+        "lhm:/gpu-nvidia/0/fan/1"
+      ],
+      "windowSeconds": 300,
+      "showMinMax": true
+    },
+    {
+      "id": "tile11",
+      "type": "Chart",
+      "col": 8,
+      "row": 8,
+      "colSpan": 4,
+      "rowSpan": 6,
+      "title": "Temperatures",
+      "sensors": [
+        "lhm:/intelcpu/0/temperature/0",
+        "lhm:/gpu-nvidia/0/temperature/0"
+      ],
+      "windowSeconds": 1800,
+      "showMinMax": true
+    },
+    {
+      "id": "tile12",
+      "type": "Gauge",
+      "col": 0,
+      "row": 14,
+      "colSpan": 4,
+      "rowSpan": 3,
+      "sensors": [
+        "lhm:/intelcpu/0/temperature/0"
+      ],
+      "windowSeconds": 300,
+      "scaleMin": 20,
+      "scaleMax": 110,
+      "showMinMax": true
+    },
+    {
+      "id": "tile13",
+      "type": "Bar",
+      "col": 0,
+      "row": 17,
+      "colSpan": 4,
+      "rowSpan": 3,
+      "sensors": [
+        "lhm:/gpu-nvidia/0/load/3"
+      ],
+      "windowSeconds": 300,
+      "showMinMax": true
+    },
+    {
+      "id": "tile14",
+      "type": "List",
+      "col": 0,
+      "row": 20,
+      "colSpan": 4,
+      "rowSpan": 3,
+      "sensors": [
+        "lhm:/intelcpu/0/clock/1",
+        "lhm:/gpu-nvidia/0/clock/0"
+      ],
+      "windowSeconds": 300,
+      "showMinMax": true
+    },
+    {
+      "id": "tile15",
+      "type": "Label",
+      "col": 0,
+      "row": 23,
+      "colSpan": 4,
+      "rowSpan": 3,
+      "title": "Games",
+      "sensors": [],
+      "text": "Everything for games",
+      "windowSeconds": 300,
+      "showMinMax": true
+    },
+    {
+      "id": "tile16",
+      "type": "Text",
+      "col": 0,
+      "row": 26,
+      "colSpan": 4,
+      "rowSpan": 3,
+      "sensors": [
+        "lhm:/intelcpu/0/temperature/0",
+        "calc:sum"
+      ],
+      "text": "CPU {1}, all {2} ({2:name})",
+      "windowSeconds": 300,
+      "showMinMax": true
+    },
+    {
+      "id": "tile17",
+      "type": "FanProfiles",
+      "col": 0,
+      "row": 29,
+      "colSpan": 4,
+      "rowSpan": 3,
+      "sensors": [],
+      "windowSeconds": 300,
+      "showMinMax": true
+    },
+    {
+      "id": "tile18",
+      "type": "CoreMap",
+      "col": 0,
+      "row": 32,
+      "colSpan": 4,
+      "rowSpan": 3,
+      "sensors": [],
+      "windowSeconds": 300,
+      "showMinMax": true,
+      "metric": "load"
+    },
+    {
+      "id": "tile19",
+      "type": "Clock",
+      "col": 0,
+      "row": 35,
+      "colSpan": 4,
+      "rowSpan": 3,
+      "sensors": [],
+      "windowSeconds": 300,
+      "showMinMax": true
+    },
+    {
+      "id": "tile20",
+      "type": "Uptime",
+      "col": 0,
+      "row": 38,
+      "colSpan": 4,
+      "rowSpan": 3,
+      "sensors": [],
+      "windowSeconds": 300,
+      "showMinMax": true
+    },
+    {
+      "id": "tile21",
+      "type": "Throughput",
+      "col": 0,
+      "row": 41,
+      "colSpan": 4,
+      "rowSpan": 3,
+      "sensors": [],
+      "windowSeconds": 300,
+      "showMinMax": true
+    },
+    {
+      "id": "tile22",
+      "type": "Image",
+      "col": 0,
+      "row": 44,
+      "colSpan": 4,
+      "rowSpan": 3,
+      "sensors": [],
+      "windowSeconds": 300,
+      "showMinMax": true,
+      "media": "C:\\Pictures\\cat.gif",
+      "fit": "Fit",
+      "opacity": 0.65
+    }
+  ],
+  "background": {
+    "path": "C:\\Users\\me\\AppData\\Roaming\\SpaceDeck\\screens\\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",
+    "fit": "Fit",
+    "opacity": 0.4
+  }
+}

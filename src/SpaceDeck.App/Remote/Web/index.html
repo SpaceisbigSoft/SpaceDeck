@@ -457,7 +457,9 @@ function defaultTitle(t) {
     case "CoreMap": return { temperature: "Temperature per core", clock: "Clock per core" }[t.metric] || "Load per thread";
     case "Uptime": return "Windows uptime";
     case "Throughput": return newMenu() ? "Network and drives" : "Network & disk";
-    case "Section": return { cpu: "CPU", gpu: "GPU", memory: "RAM", storage: "Drives", network: "Network", motherboard: "Motherboard", battery: "Battery" }[t.section] || "Section";
+    case "Section": return { cpu: "CPU", gpu: "GPU", memory: "RAM", storage: "Drives", network: "Network", motherboard: "Motherboard", battery: "Battery", cooling: "Cooling", voltages: "Voltages" }[t.section] || "Section";
+    case "ClosestToLimit": return "Closest to limit";
+    case "ActiveWarnings": return "Warnings";
     case "Label": case "Clock": case "Text": case "Image": return "";
     default: return first ? first.n : "Sensor";
   }
@@ -590,7 +592,7 @@ function drawSmall(s, id, windowSeconds, r) {
 // As on the PC: a line whose readings stopped is faint (new look). One missed reading is no stop, three are.
 const faint = (id) => { const v = history[id]?.v; return state.newLook && (ended || (v?.length >= 3 && v.slice(-3).every(x => x == null))) ? 0.35 : 1; };
 
-const NO_SENSOR = ["Label", "FanProfiles", "CoreMap", "Clock", "Uptime", "Throughput", "Section", "Image"];
+const NO_SENSOR = ["Label", "FanProfiles", "CoreMap", "Clock", "Uptime", "Throughput", "Section", "Image", "ClosestToLimit", "ActiveWarnings"];
 
 function tile(t, extra) {
   const node = el("div", "tile");
@@ -757,6 +759,7 @@ function tile(t, extra) {
       node.append(grid);
       break;
     }
+    case "ClosestToLimit": case "ActiveWarnings": node.append(el("div", "missing", "Shown on the PC only.")); break;
     case "Image": break; // pictures stay on the PC: an empty tile keeps the layout
     default: node.append(el("div", "missing", t.type));
   }

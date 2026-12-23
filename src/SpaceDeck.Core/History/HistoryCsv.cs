@@ -5,11 +5,11 @@ namespace SpaceDeck.Core.History;
 
 /// <summary>
 /// Sensor history as CSV rows: every sample where the collector still has them, and before that its averages, which the
-/// second column says on every row.
+/// last column says on every row (last, so the others stay where they were in 0.2.3's files).
 /// </summary>
 public static class HistoryCsv
 {
-    /// <summary>The second column: what a row's values are.</summary>
+    /// <summary>The last column: what a row's values are.</summary>
     public const string RowHeader = "Row";
 
     public static string RowText(long stepMs) => stepMs switch
@@ -55,12 +55,13 @@ public static class HistoryCsv
             for (var r = 0; r < table.Count; r++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                line.Clear().Append(time(table.Times[r])).Append(',').Append(row);
+                line.Clear().Append(time(table.Times[r]));
                 foreach (var value in table.Values[r])
                 {
                     line.Append(',').Append(cell(value));
                 }
 
+                line.Append(',').Append(row);
                 await writer.WriteLineAsync(line, cancellationToken).ConfigureAwait(false);
                 rows++;
             }

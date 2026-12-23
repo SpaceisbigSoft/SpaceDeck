@@ -5,7 +5,7 @@ using SpaceDeck.Core.History;
 
 namespace SpaceDeck.App.Services;
 
-/// <summary>CSV files of sensor history: one row per sample or average (its second column says which), one column per sensor, values in base units.</summary>
+/// <summary>CSV files of sensor history: one row per sample or average (its last column says which), one column per sensor, values in base units.</summary>
 public static class HistoryExport
 {
     /// <summary>Header cell: "CPU Package [°C] (Intel Core i9-14900K)".</summary>
@@ -53,7 +53,7 @@ public static class HistoryExport
             int rows;
             await using (var writer = new StreamWriter(partial, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true)))
             {
-                await writer.WriteLineAsync(string.Join(",", new[] { "Time", HistoryCsv.RowHeader }.Concat(sensors.Select(s => Escape(ColumnName(s)))))).ConfigureAwait(false);
+                await writer.WriteLineAsync(string.Join(",", new[] { "Time" }.Concat(sensors.Select(s => Escape(ColumnName(s)))).Append(HistoryCsv.RowHeader))).ConfigureAwait(false);
                 rows = await HistoryCsv.WriteAsync(
                     client.RequestHistoryAsync, sources, fromUnixMs, toUnixMs, writer, Time, Cell, progress, cancellationToken).ConfigureAwait(false);
             }

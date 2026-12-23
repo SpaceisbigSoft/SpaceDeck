@@ -243,11 +243,11 @@ public static partial class CoreMap
         SensorItem? Pick(IEnumerable<(SensorItem Sensor, string Type, int Core, int Thread)> group, SensorKind kind) =>
             group.Where(x => x.Sensor.Kind == kind && !x.Sensor.IsHidden).OrderBy(x => x.Thread).Select(x => x.Sensor).FirstOrDefault();
 
-        // A core with several threads: the load of the busiest one, not of the first.
+        // A core with several threads: the load of the busiest one, not of the first. The classic look keeps the first, as before 0.3.
         SensorItem? PickLoad(IEnumerable<(SensorItem Sensor, string Type, int Core, int Thread)> group)
         {
             var loads = group.Where(x => x.Sensor.Kind == SensorKind.Load && !x.Sensor.IsHidden).OrderBy(x => x.Thread).ToList();
-            return loads.Count > 1 && loads[0].Thread > 0 ? loads[0].Sensor.CoreLoad ?? loads[0].Sensor : loads.FirstOrDefault().Sensor;
+            return SkinManager.NewLook && loads.Count > 1 && loads[0].Thread > 0 ? loads[0].Sensor.CoreLoad ?? loads[0].Sensor : loads.FirstOrDefault().Sensor;
         }
 
         var result = new List<CoreReadings>();
