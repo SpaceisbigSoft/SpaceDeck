@@ -84,7 +84,14 @@ public sealed class PastAlertFile(string path, string logPath, TimeZoneInfo zone
         }
 
         stream.Write(Encoding.UTF8.GetBytes(text));
+        var isTooLong = stream.Length > 2 * maxBytes;
+        stream.Dispose();
         _waiting.Clear();
+        if (isTooLong)
+        {
+            // Read does this too, but only when the History page is open.
+            SafeJsonFile.WriteAtomic(path, Text(Newest(Tail(path).Lines.Where(l => l.Length > 0), maxBytes / 4 * 3)));
+        }
     }
 
     /// <summary>The file's lines, only the newest when it is larger than <c>maxBytes</c>.</summary>

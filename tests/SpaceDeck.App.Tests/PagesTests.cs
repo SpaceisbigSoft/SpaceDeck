@@ -477,6 +477,25 @@ public class PagesTests
         Assert.Equal("Nothing was stored for this time.", range.EmptyText);
         range.Take(new HistoryLoad(Data(new HistoryPoint(5, 1, 1, 1)), null, null));
         Assert.Null(range.EmptyText);
+        Assert.DoesNotContain("about", range.Rows[0].When, StringComparison.Ordinal);
+
+        // From the hourly rows: which hour is known, not which minute.
+        var hour = new HistoryPoint(1_800_000, 1, 1, 1);
+        range.Take(new HistoryLoad(new HistoryRangeData(0, 3_600_000, 3_600_000, [new HistoryLine("lhm:/cpu/0", [hour]) { Highest = hour }]), null, null));
+        Assert.Contains("about", range.Rows[0].When, StringComparison.Ordinal);
+
+        // "Show all" stays while alerts come in, until another time is shown.
+        HistoryMark[] Marks(int count) => [.. Enumerable.Range(0, count).Select(i => new HistoryMark(HistoryMarkKind.Warning, i, null, $"Alert {i}"))];
+        range.TakeMarks(Marks(8));
+        Assert.Equal((6, "Show all 8"), (range.MarkEntries.Count, range.MoreMarksText));
+        range.ShowAllMarksCommand.Execute(null);
+        range.TakeMarks(Marks(9));
+        Assert.Equal((9, null), (range.MarkEntries.Count, range.MoreMarksText));
+        range.ZoomCommand.Execute(new RangeSelection(0, 900_000));
+        range.TakeMarks(Marks(8));
+        Assert.Equal(6, range.MarkEntries.Count);
+
+        range.Take(new HistoryLoad(Data(new HistoryPoint(5, 1, 1, 1)), null, null));
         range.Take(new HistoryLoad(Data(), null, "Not connected to the collector."), quiet: true);
         Assert.Equal("Not connected to the background service.", range.Notice);
         Assert.Single(range.Charts[0].Lines[0].Line.Points); // what was drawn stays

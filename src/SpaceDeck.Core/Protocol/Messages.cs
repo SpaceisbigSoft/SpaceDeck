@@ -250,6 +250,8 @@ public sealed record SetConfigRequest(
 /// min/max and send cooler screen pictures; otherwise why not, for the user (<c>docs/PROTOCOL.md</c>, Permissions).
 /// <see cref="CanRestartSensors"/> (appended in 0.2.3, still protocol 4) is true from a collector that takes
 /// <see cref="RestartSensorsRequest"/>; older ones never send it, so the app hides its button.
+/// <see cref="HourlyHistory"/> (appended in 0.3.0, still protocol 4) is true from a collector that answers history requests
+/// from its hourly files too, up to a year; others, early 0.3.0 builds among them, only reach back as far as their minutes.
 /// </summary>
 [MessagePackObject]
 public sealed record CollectorStatusMessage(
@@ -266,7 +268,8 @@ public sealed record CollectorStatusMessage(
     [property: Key(10)] long? MinMaxResetUnixMs = null,
     [property: Key(11)] bool DiskHistory = false,
     [property: Key(12)] string? ChangesRefused = null,
-    [property: Key(13)] bool CanRestartSensors = false) : IProtocolMessage;
+    [property: Key(13)] bool CanRestartSensors = false,
+    [property: Key(14)] bool HourlyHistory = false) : IProtocolMessage;
 
 /// <summary>Server → client: health of each source, so the UI can show "PawnIO missing" etc.</summary>
 [MessagePackObject]

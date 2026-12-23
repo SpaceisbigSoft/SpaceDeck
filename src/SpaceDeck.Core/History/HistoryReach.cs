@@ -2,7 +2,7 @@ using SpaceDeck.Core.Protocol;
 
 namespace SpaceDeck.Core.History;
 
-/// <summary>How far back a collector can answer, by its version and settings.</summary>
+/// <summary>How far back a collector can answer, by what it says of itself.</summary>
 /// <param name="Ms">Milliseconds back from now.</param>
 /// <param name="HasHours">It answers from the hourly files, not only from samples and minutes.</param>
 public sealed record HistoryReach(long Ms, bool HasHours)
@@ -18,14 +18,12 @@ public sealed record HistoryReach(long Ms, bool HasHours)
     /// <summary>Every sample is kept this long by default.</summary>
     public const long SamplesMs = DayMs;
 
-    /// <summary>The first collector that reads the hourly files (it wrote them since 0.2.3, but answered nothing from them).</summary>
-    private static readonly Version HoursSince = new(0, 3, 0);
-
-    /// <param name="serverVersion">From the collector's Hello.</param>
+    /// <param name="hourlyHistory"><see cref="CollectorStatusMessage.HourlyHistory"/>. Not told by the version: collectors wrote
+    /// the hourly files since 0.2.3 without answering from them, and so did the first builds of 0.3.0.</param>
     /// <param name="historySeconds">What it keeps in memory (<see cref="CollectorStatusMessage.HistorySeconds"/>).</param>
-    public static HistoryReach Of(int protocol, bool diskHistory, string? serverVersion, int historySeconds) =>
+    public static HistoryReach Of(int protocol, bool diskHistory, bool hourlyHistory, int historySeconds) =>
         protocol < ProtocolInfo.LongHistoryVersion || !diskHistory ? new(Math.Clamp(historySeconds, 60, 86_400) * 1000L, false)
-        : VersionOf(serverVersion) >= HoursSince ? new(YearMs, true)
+        : hourlyHistory ? new(YearMs, true)
         : new(MinutesMs, false);
 
     /// <summary>What a range that starts at <paramref name="fromUnixMs"/> can't show, for the user; null when nothing is out of reach.</summary>
@@ -46,7 +44,4 @@ public sealed record HistoryReach(long Ms, bool HasHours)
         var span = minutes == 60 ? "hour" : minutes % 60 == 0 ? $"{minutes / 60} hours" : $"{minutes} minutes";
         return $"Only the last {span} can be shown: this collector keeps no history on disk.";
     }
-
-    private static Version VersionOf(string? text) =>
-        Version.TryParse((text ?? "").Split('-', '+')[0], out var version) ? version : new Version(0, 0);
 }

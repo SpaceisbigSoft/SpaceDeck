@@ -47,8 +47,9 @@ public static class HistoryPlan
         var result = new List<HistoryStretch>();
         if (reach.HasHours)
         {
-            // The first full hour that is surely still kept by the minute.
-            var minutesFrom = HourRollup.HourStart(nowUnixMs - HistoryReach.MinutesMs) + HourRollup.HourMs;
+            // The collector deletes minutes by whole days, so this hour is still there from its start. "The last 7 days"
+            // must not begin with an hour: every time on its chart would then be only as exact as that.
+            var minutesFrom = HourRollup.HourStart(nowUnixMs - HistoryReach.MinutesMs);
             if (from < minutesFrom)
             {
                 Add(result, from, Math.Min(to, minutesFrom - 1), HourRollup.HourMs, nowUnixMs);

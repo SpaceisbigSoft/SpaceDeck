@@ -1,6 +1,7 @@
 using System.IO;
 using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.History;
+using SpaceDeck.Core.Protocol;
 
 namespace SpaceDeck.App.Services;
 
@@ -35,14 +36,17 @@ public sealed class HistoryLoader
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         fromUnixMs = Math.Max(fromUnixMs, toUnixMs - HistoryReach.YearMs);
         var sources = SourcesOf(_store, sensors);
-        if (_store.ConnectionState != ConnectionState.Connected || _store.CollectorProtocolVersion == 0)
+        var status = _store.CollectorStatus;
+
+        // Just connected, the status is still on its way: without it the last hour would look like all there is.
+        if (_store.ConnectionState != ConnectionState.Connected || _store.CollectorProtocolVersion == 0
+            || (status is null && _store.CollectorProtocolVersion >= ProtocolInfo.SettingsVersion))
         {
             _loader.Cancel();
             return new HistoryLoad(HistoryRangeLoader.Empty(sources, fromUnixMs, toUnixMs), null, "Not connected to the collector.");
         }
 
-        var status = _store.CollectorStatus;
-        var reach = HistoryReach.Of(_store.CollectorProtocolVersion, status?.DiskHistory == true, _store.ServerVersion, status?.HistorySeconds ?? 3600);
+        var reach = HistoryReach.Of(_store.CollectorProtocolVersion, status?.DiskHistory == true, status?.HourlyHistory == true, status?.HistorySeconds ?? 3600);
         try
         {
             var data = await _loader.LoadAsync(sources, fromUnixMs, toUnixMs, maxPoints, reach, now, cancellationToken);

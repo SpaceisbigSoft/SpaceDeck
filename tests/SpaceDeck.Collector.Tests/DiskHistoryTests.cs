@@ -450,6 +450,36 @@ public sealed class DiskHistoryTests : IDisposable
     }
 
     [Fact]
+    public void Hour_GoesOnAfterTheClockWasAhead()
+    {
+        // Two hours with the date set three days ahead, then right again; a restart in between or not.
+        for (var restart = 0; restart < 2; restart++)
+        {
+            var disk = Create();
+            disk.SetSensors(["a"]);
+            foreach (var (from, to) in new[] { (0L, 90L), (3 * 1440L, (3 * 1440L) + 130), (95L, 301L) })
+            {
+                if (restart == 1)
+                {
+                    disk.Dispose();
+                    disk = Create();
+                    disk.SetSensors(["a"]);
+                }
+
+                for (var m = from; m <= to; m++)
+                {
+                    disk.Append(T0 + (m * Minute), [m]);
+                }
+            }
+
+            Assert.Equal(new[] { 59f, 119f, 179f, 239f, 299f }, disk.Read(HistoryTier.Hour, ["a"], T0, T0 + Day).Max!.Select(r => r[0]));
+            Assert.Equal(new[] { 59f, 119f, 179f, 239f, 299f, 300f }, disk.ReadHours(["a"], T0, T0 + Day).Max!.Select(r => r[0]));
+            disk.Dispose();
+            Directory.Delete(_dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Retention_KeepsMinuteFilesUntilTheyAreInTheHourFiles()
     {
         // Three days of minutes not rolled up, then three weeks without the collector.

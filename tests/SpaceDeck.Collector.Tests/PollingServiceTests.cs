@@ -73,6 +73,7 @@ public sealed class PollingServiceTests : IDisposable
         await service.StartAsync(CancellationToken.None);
         await Until(() => !_values.IsEmpty);
         Assert.True(_hub.CollectorStatus?.CanRestartSensors);
+        Assert.False(_hub.CollectorStatus?.HourlyHistory); // no history on disk here
 
         _hub.RequestRestartSensors();
         _hub.RequestRestartSensors(); // twice before the reopen: once
