@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
@@ -274,62 +275,81 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
 
         foreach (var line in lines)
         {
-            var times = new List<long>(line.Series.Count);
-            var values = new List<float>(line.Series.Count);
-            line.Series.ForEach((t, v) =>
+            // Rented, as the sparklines do: a graph is drawn with every reading.
+            var capacity = line.Series.Count;
+            var times = ArrayPool<long>.Shared.Rent(capacity);
+            var raw = ArrayPool<float>.Shared.Rent(capacity);
+            var smooth = ArrayPool<float>.Shared.Rent(capacity);
+            try
             {
-                if (t >= since)
+                var count = 0;
+                line.Series.ForEach((t, v) =>
                 {
-                    times.Add(t);
-                    values.Add(v);
-                }
-            });
-            if (times.Count == 0)
-            {
-                continue;
-            }
-
-            var shown = values.ToArray();
-            if (!ShowsTimes)
-            {
-                SparklineScale.Smooth(values.ToArray(), shown); // keeps the newest: the line ends at the printed value
-            }
-
-            var usualStep = HistoryGaps.UsualStep(times);
-            var geometry = new StreamGeometry();
-            Point end = default;
-            using (var context = geometry.Open())
-            {
-                var inFigure = false;
-                for (var i = 0; i < shown.Length; i++)
+                    if (t >= since && count < capacity)
+                    {
+                        times[count] = t;
+                        raw[count] = v;
+                        count++;
+                    }
+                });
+                if (count == 0)
                 {
-                    if (!float.IsFinite(shown[i]))
-                    {
-                        inFigure = false;
-                        continue;
-                    }
+                    continue;
+                }
 
-                    end = new Point((times[i] - since) / (double)(last - since) * width, y(shown[i]));
-                    if (inFigure && !HistoryGaps.IsBefore(times, i, usualStep))
-                    {
-                        context.LineTo(end, isStroked: true, isSmoothJoin: true);
-                    }
-                    else
-                    {
-                        context.BeginFigure(end, isFilled: false, isClosed: false);
-                        inFigure = true;
-                    }
+                if (!ShowsTimes)
+                {
+                    SparklineScale.Smooth(raw.AsSpan(0, count), smooth.AsSpan(0, count)); // keeps the newest: the line ends at the printed value
+                }
+
+                DrawLine(dc, line, new ArraySegment<long>(times, 0, count), ShowsTimes ? raw : smooth, t => (t - since) / (double)(last - since) * width, y);
+            }
+            finally
+            {
+                ArrayPool<long>.Shared.Return(times);
+                ArrayPool<float>.Shared.Return(raw);
+                ArrayPool<float>.Shared.Return(smooth);
+            }
+        }
+    }
+
+    /// <param name="shown">The values, one per time; the array may be longer.</param>
+    private void DrawLine(DrawingContext dc, TrendLine line, IReadOnlyList<long> times, float[] shown, Func<long, double> x, Func<double, double> y)
+    {
+        var usualStep = HistoryGaps.UsualStep(times);
+        var geometry = new StreamGeometry();
+        Point end = default;
+        using (var context = geometry.Open())
+        {
+            var inFigure = false;
+            for (var i = 0; i < times.Count; i++)
+            {
+                if (!float.IsFinite(shown[i]))
+                {
+                    inFigure = false;
+                    continue;
+                }
+
+                end = new Point(x(times[i]), y(shown[i]));
+                if (inFigure && !HistoryGaps.IsBefore(times, i, usualStep))
+                {
+                    context.LineTo(end, isStroked: true, isSmoothJoin: true);
+                }
+                else
+                {
+                    context.BeginFigure(end, isFilled: false, isClosed: false);
+                    inFigure = true;
                 }
             }
+        }
 
-            geometry.Freeze();
-            dc.DrawGeometry(null, Line(line.Brush, LineThickness, line.IsDashed ? 3 : 0), geometry);
+        geometry.Freeze();
+        dc.DrawGeometry(null, Line(line.Brush, LineThickness, line.IsDashed ? 3 : 0), geometry);
 
-            // Only at a current reading: after a sensor stopped, a dot on its last one would look live.
-            if (!ShowsTimes && float.IsFinite(shown[^1]))
-            {
-                dc.DrawEllipse(line.Brush, null, end, 2.75, 2.75);
-            }
+        // Only at a current reading: after a sensor stopped, a dot on its last one would look live.
+        if (!ShowsTimes && float.IsFinite(shown[times.Count - 1]))
+        {
+            dc.DrawEllipse(line.Brush, null, end, 2.75, 2.75);
         }
     }
 

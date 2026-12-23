@@ -1,3 +1,5 @@
+using System.Buffers;
+
 namespace SpaceDeck.Core.History;
 
 /// <summary>Where a chart's line breaks because there are no samples (the PC was off or asleep, or the collector stopped).</summary>
@@ -19,14 +21,23 @@ public static class HistoryGaps
             return 0;
         }
 
-        var steps = new long[times.Count - 1];
-        for (var i = 0; i < steps.Length; i++)
+        // Rented: the graphs ask with every reading.
+        var count = times.Count - 1;
+        var steps = ArrayPool<long>.Shared.Rent(count);
+        try
         {
-            steps[i] = times[i + 1] - times[i];
-        }
+            for (var i = 0; i < count; i++)
+            {
+                steps[i] = times[i + 1] - times[i];
+            }
 
-        Array.Sort(steps);
-        return steps[(steps.Length - 1) / 2];
+            Array.Sort(steps, 0, count);
+            return steps[(count - 1) / 2];
+        }
+        finally
+        {
+            ArrayPool<long>.Shared.Return(steps);
+        }
     }
 
     /// <summary>True when the line must not run from sample <paramref name="index"/> − 1 to <paramref name="index"/>.</summary>
