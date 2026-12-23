@@ -71,7 +71,7 @@ public sealed partial class SensorsViewModel : ObservableObject
     public SensorStore Store => _store;
 
     /// <summary>Since when the lowest and highest count, in the words of the columns.</summary>
-    public string ExtremesSinceText => _store.MinMaxSinceText.Replace("Min/max", "Lowest and highest", StringComparison.Ordinal);
+    public string ExtremesSinceText => _store.MinMaxSinceText; // in the page's words there
 
     /// <summary>Opens the limits of one sensor (new look: the button in its row).</summary>
     [RelayCommand]

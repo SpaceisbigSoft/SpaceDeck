@@ -59,7 +59,7 @@ public sealed partial class FanProfilesTile : ObservableObject, IDisposable
             OnSwitched(current);
         }
 
-        Status = _service.Install is null ? "FanControl not found" : Choices.Count == 0 ? "No saved FanControl configs" : null;
+        Status = _service.Install is null ? "FanControl not found" : Choices.Count == 0 ? Themes.LookWords.Of("No saved FanControl configs") : null;
     }
 
     public ObservableCollection<FanProfileChoice> Choices { get; } = [];

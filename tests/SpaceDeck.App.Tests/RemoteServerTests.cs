@@ -6,6 +6,17 @@ namespace SpaceDeck.App.Tests;
 /// <summary>Who the network dashboard answers at all, before any pairing.</summary>
 public class RemoteServerTests
 {
+    /// <summary>Before pairing the phone's page knows the look only from this mark.</summary>
+    [Fact]
+    public void ThePage_IsMarkedWithTheNewLook()
+    {
+        using var stream = typeof(RemoteServer).Assembly.GetManifestResourceStream("SpaceDeck.Web.index.html")!;
+        using var reader = new System.IO.StreamReader(stream);
+        var page = reader.ReadToEnd();
+        Assert.Same(page, RemoteServer.PageFor(page, newLook: false));
+        Assert.Contains("<html lang=\"en\" data-look=\"new\">", RemoteServer.PageFor(page, newLook: true), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("127.0.0.1")]
     [InlineData("::1")]

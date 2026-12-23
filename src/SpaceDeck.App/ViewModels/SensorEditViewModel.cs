@@ -53,6 +53,9 @@ public sealed partial class SensorEditViewModel : ObservableObject, IDisposable
         ? "Correction: reading × scale + offset (offset in °C)"
         : "Correction: reading × scale + offset";
 
+    /// <summary>The offset's name in the new look.</summary>
+    public string ThenAddLabel => Sensor.Kind == SensorKind.Temperature ? "Then add (in °C)" : "Then add";
+
     public void Dispose() => Sensor.PropertyChanged -= OnSensorChanged;
 
     private void OnSensorChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -93,13 +96,13 @@ public sealed partial class SensorEditViewModel : ObservableObject, IDisposable
     {
         if (!TryParse(ScaleText, out var scale) || scale == 0)
         {
-            Error = "Scale must be a number other than 0 (1 = unchanged).";
+            Error = Themes.LookWords.Pick("Scale must be a number other than 0 (1 = unchanged).", "“Multiply by” must be a number other than 0. 1 changes nothing.");
             return;
         }
 
         if (!TryParse(OffsetText, out var offset))
         {
-            Error = "Offset must be a number (0 = unchanged).";
+            Error = Themes.LookWords.Pick("Offset must be a number (0 = unchanged).", "“Then add” must be a number. 0 changes nothing.");
             return;
         }
 

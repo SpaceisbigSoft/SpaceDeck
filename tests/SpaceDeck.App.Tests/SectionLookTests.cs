@@ -256,6 +256,55 @@ public sealed class SectionLookTests
         }
     });
 
+    /// <summary>Every kind of tile in the new editor: no wrong binding, the look's own words, and what was saved stays.</summary>
+    [Fact]
+    public void TheNewEditor_ShowsAndKeepsEveryKindOfTile() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var sensors = pc.Store.Sensors.Where(s => s.HardwareId == Card).Take(2).Select(s => s.Id).ToList();
+        foreach (var type in Enum.GetValues<WidgetType>())
+        {
+            var spec = new TileSpec
+            {
+                Type = type, Title = "Mine", Text = type is WidgetType.Label or WidgetType.Text ? "{1}" : null, Accent = 3, Decimals = 1, WindowSeconds = 900, ShowMinMax = false,
+                Section = type == WidgetType.Section ? "gpu" : null, Sensors = TileSpec.NeedsNoSensor(type) ? [] : TileSpec.IsMultiSensor(type) ? sensors : [sensors[0]],
+                Warning = 80, Critical = 90,
+            };
+            var model = new TileEditorViewModel(pc.Store, spec);
+            var errors = WpfApp.Show(() => new TileEditorView { DataContext = model }, 980, 680, shown =>
+            {
+                Assert.DoesNotContain(Descendants<TextBlock>(shown), t => t.Text is "Widget" or "Fans & pump" or "Voltage rails" or "Ink (default)" or "Color 1");
+                Assert.Equal(3, model.Bars.Accent.Value); // the list of named colours changed nothing by showing
+            });
+            Assert.Empty(errors);
+            model.SaveCommand.Execute(null);
+            var saved = model.Result!;
+            Assert.Equal((spec.Type, spec.Title, spec.Text, spec.Accent, spec.Decimals, spec.WindowSeconds, spec.ShowMinMax, spec.Warning, spec.Critical),
+                (saved.Type, saved.Title, saved.Text, saved.Accent, saved.Decimals, saved.WindowSeconds, saved.ShowMinMax, saved.Warning, saved.Critical));
+            Assert.Equal(spec.Sensors, saved.Sensors);
+        }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheRenameWindow_LoadsInBothLooks(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        using var pc = new Pc();
+        using var model = new SensorEditViewModel(pc.Store.Sensors[0], pc.Store.Customizations, pc.Store.TemperatureUnit);
+        var window = new SensorEditWindow(model);
+        Assert.Equal(newLook ? "Rename or correct a sensor" : "Customize sensor", window.Title);
+        var content = (FrameworkElement)window.Content!;
+        window.Content = null;
+        var errors = WpfApp.Show(() =>
+        {
+            content.DataContext = model;
+            return content;
+        }, 460, 600, shown => Assert.Equal(newLook, Descendants<SensorEditView>(shown).Any()));
+        Assert.Empty(errors);
+        window.Close();
+    });
+
     [Fact]
     public void SavingAnUntouchedSection_ChangesNothing() => WpfApp.Run(true, () =>
     {

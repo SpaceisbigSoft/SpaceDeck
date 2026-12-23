@@ -200,14 +200,14 @@ public partial class App : Application
         _services.GetRequiredService<TrayReadout>();
         // Applies restored collector settings once connected, or says why the collector refused them.
         _services.GetRequiredService<BackupService>().CollectorRestoreRefused += message =>
-            Dispatcher.BeginInvoke(() => MessageBox.Show(message, "SpaceDeck", MessageBoxButton.OK, MessageBoxImage.Warning));
+            Dispatcher.BeginInvoke(() => MessageBox.Show(LookWords.Of(message), "SpaceDeck", MessageBoxButton.OK, MessageBoxImage.Warning));
 
         if (AppMode.IsReplay)
         {
             _replay = new ReplayHost();
             if (!_replay.Start(out var replayError))
             {
-                MessageBox.Show($"Couldn't start the replay of {AppMode.ReplayName}.\n\n{replayError}", "SpaceDeck", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(LookWords.Of($"Couldn't start the replay of {AppMode.ReplayName}.\n\n{replayError}"), "SpaceDeck", MessageBoxButton.OK, MessageBoxImage.Warning);
                 Shutdown();
                 return;
             }

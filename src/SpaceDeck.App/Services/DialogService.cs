@@ -168,10 +168,13 @@ public sealed class DialogService
 
     public void ShowError(string message) => Show(message, MessageBoxButton.OK, MessageBoxImage.Warning);
 
-    private static MessageBoxResult Show(string message, MessageBoxButton buttons, MessageBoxImage image) =>
-        Owner is { } owner
+    private static MessageBoxResult Show(string message, MessageBoxButton buttons, MessageBoxImage image)
+    {
+        message = Themes.LookWords.Of(message);
+        return Owner is { } owner
             ? MessageBox.Show(owner, message, "SpaceDeck", buttons, image)
             : MessageBox.Show(message, "SpaceDeck", buttons, image);
+    }
 
     public string? PickOpenFile() => PickOpenFile("Import dashboard", "SpaceDeck dashboard (*.json)|*.json|All files (*.*)|*.*");
 

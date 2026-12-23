@@ -9,7 +9,7 @@
   <!-- Alerts through ntfy; DataContext = RemoteSettingsViewModel. On its own, so that the Alerts page can show it too. -->
   <StackPanel>
     <controls:SettingRow Title="Send alerts to my phone"
-                         Help="Through ntfy, a free app for Android and iPhone: install it, tap +, and subscribe to the topic below. The alert's text (sensor name and reading) leaves this PC for the ntfy server. Quiet hours apply.">
+                         Help="Through ntfy, a free app for Android and iPhone: install it, tap +, and subscribe to the topic below. The alert’s text (sensor name and reading) leaves this PC for the ntfy server. Quiet hours apply.">
       <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding NtfyEnabled}" />
     </controls:SettingRow>
     <controls:SettingRow Title="Topic" Help="Keep it long and random: on ntfy.sh, anyone who knows a topic can read it. Empty: a new one is made.">

@@ -122,7 +122,9 @@ public sealed partial class AlertRuleRow : ObservableObject
             && ((wa is { } warnAbove && ca is { } critAbove && critAbove < warnAbove)
                 || (wb is { } warnBelow && cb is { } critBelow && critBelow > warnBelow)))
         {
-            _owner.SetError(this, $"{Sensor.Name}: the critical limit must be past the warning one (higher for ≥, lower for ≤). Not saved.");
+            _owner.SetError(this, Themes.LookWords.Pick(
+                $"{Sensor.Name}: the critical limit must be past the warning one (higher for ≥, lower for ≤). Not saved.",
+                $"{Sensor.Name}: “Critical from” can’t be lower than “Warns at”, and “Critical below” can’t be higher than “Warns below”. Not saved."));
             return;
         }
 

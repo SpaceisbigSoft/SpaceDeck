@@ -38,9 +38,9 @@
         <GridView>
           <GridViewColumn Header="Sensor" Width="220" DisplayMemberBinding="{Binding Name}" />
           <GridViewColumn Header="Hardware" Width="190" DisplayMemberBinding="{Binding Group}" />
-          <GridViewColumn Header="Min" Width="90" DisplayMemberBinding="{Binding Min}" />
-          <GridViewColumn Header="Avg" Width="90" DisplayMemberBinding="{Binding Avg}" />
-          <GridViewColumn Header="Max" Width="90" DisplayMemberBinding="{Binding Max}" />
+          <GridViewColumn x:Name="MinColumn" Header="Min" Width="90" DisplayMemberBinding="{Binding Min}" />
+          <GridViewColumn x:Name="AvgColumn" Header="Avg" Width="90" DisplayMemberBinding="{Binding Avg}" />
+          <GridViewColumn x:Name="MaxColumn" Header="Max" Width="90" DisplayMemberBinding="{Binding Max}" />
           <GridViewColumn Header="Warning" Width="80" DisplayMemberBinding="{Binding Warning}" />
           <GridViewColumn Header="Critical" Width="80" DisplayMemberBinding="{Binding Critical}" />
         </GridView>

@@ -18,8 +18,19 @@
       <TextBlock Text="{Binding Heading, Mode=OneTime}" Style="{StaticResource SectionTitle}" />
       <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" TextTrimming="None"
                  Text="Tick what to show; each section stacks under the last. Only hardware this PC reports is listed. You can rearrange or edit sections later on the Dashboard page." />
-      <TextBlock Text="SpaceDeck hasn't received any sensors yet; connect to the collector first." Foreground="{DynamicResource Skin.Warning}"
-                 Margin="0,8,0,0" TextWrapping="Wrap" Visibility="{Binding HasNoSensors, Converter={StaticResource VisibleWhen}}" />
+      <TextBlock Foreground="{DynamicResource Skin.Warning}"
+                 Margin="0,8,0,0" TextWrapping="Wrap" Visibility="{Binding HasNoSensors, Converter={StaticResource VisibleWhen}}">
+        <TextBlock.Style>
+          <Style TargetType="TextBlock">
+            <Setter Property="Text" Value="SpaceDeck hasn't received any sensors yet; connect to the collector first." />
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding Path=(t:SkinManager.NewLook)}" Value="True">
+                <Setter Property="Text" Value="SpaceDeck hasn’t received any sensors yet. Wait for the first readings, then open this again." />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </TextBlock.Style>
+      </TextBlock>
       <CheckBox Content="Clock and date at the top" IsChecked="{Binding IncludeClock}" Margin="0,14,0,4" />
     </StackPanel>
 

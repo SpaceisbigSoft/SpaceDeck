@@ -11,6 +11,7 @@ public partial class SensorEditWindow : Window
         ArgumentNullException.ThrowIfNull(model);
         DataContext = model;
         InitializeComponent();
+        Title = SpaceDeck.App.Themes.LookWords.Pick(Title, "Rename or correct a sensor");
         SpaceDeck.App.Services.Appearance.Attach(this);
         model.RequestClose += () => DialogResult = true;
     }

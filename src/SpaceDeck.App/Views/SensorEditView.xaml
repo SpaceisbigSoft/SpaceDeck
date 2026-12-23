@@ -1,0 +1,50 @@
+<UserControl x:Class="SpaceDeck.App.Views.SensorEditView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:SpaceDeck.App.Controls"
+             Focusable="False">
+  <!-- New look of the window behind "Rename…" and "Correct the reading…" (DataContext: SensorEditViewModel). The classic one is in SensorEditWindow. -->
+  <StackPanel Margin="24,20">
+    <TextBlock Text="{Binding OriginalName}" Style="{DynamicResource Ui.Heading}" />
+    <TextBlock Text="{Binding Sensor.GroupName}" Style="{DynamicResource Ui.Caption}" Margin="0,2,0,0" />
+
+    <TextBlock Text="Name" Style="{DynamicResource Ui.Label}" Margin="0,16,0,4" />
+    <!-- Empty: the hardware's own name, which stands there in grey. -->
+    <TextBox x:Name="NameBox" Text="{Binding NameText, UpdateSourceTrigger=PropertyChanged}" Tag="{Binding OriginalName, Mode=OneTime}" Style="{DynamicResource Ui.TextBox}"
+             AutomationProperties.Name="Name" />
+
+    <CheckBox Content="Hide this sensor" IsChecked="{Binding Hidden}" Style="{DynamicResource Ui.Switch}" Margin="0,16,0,0" />
+    <TextBlock Text="It stays on dashboards that already use it. “Show hidden” on the Sensors page lists it again." Style="{DynamicResource Ui.Caption}" Margin="0,2,0,0" />
+
+    <TextBlock Text="Correct the reading" Style="{DynamicResource Ui.Heading}" Margin="0,24,0,0" />
+    <TextBlock Style="{DynamicResource Ui.Caption}" Margin="0,2,0,8"
+               Text="Only for boards that report a wrong value, like a 12 V rail shown as 1.1 V: multiply by 11. Alerts and charts use the corrected value." />
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="16" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+      <StackPanel>
+        <TextBlock Text="Multiply by" Style="{DynamicResource Ui.Label}" Margin="0,0,0,4" />
+        <TextBox Text="{Binding ScaleText, UpdateSourceTrigger=PropertyChanged}" Style="{DynamicResource Ui.TextBox}" AutomationProperties.Name="Multiply by" />
+      </StackPanel>
+      <StackPanel Grid.Column="2">
+        <TextBlock Text="{Binding ThenAddLabel, Mode=OneTime}" Style="{DynamicResource Ui.Label}" Margin="0,0,0,4" />
+        <TextBox Text="{Binding OffsetText, UpdateSourceTrigger=PropertyChanged}" Style="{DynamicResource Ui.TextBox}" AutomationProperties.Name="{Binding ThenAddLabel, Mode=OneTime}" />
+      </StackPanel>
+    </Grid>
+    <TextBlock Text="{Binding Preview}" Style="{DynamicResource Ui.Label}" Margin="0,8,0,0" />
+
+    <DockPanel Margin="0,12,0,0" Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}">
+      <c:StateMark State="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
+      <TextBlock Text="{Binding Error}" Style="{DynamicResource Ui.Label}" />
+    </DockPanel>
+
+    <DockPanel Margin="0,20,0,0" LastChildFill="False">
+      <Button DockPanel.Dock="Right" Content="Cancel" IsCancel="True" Style="{DynamicResource Ui.Button}" Margin="8,0,0,0" />
+      <Button DockPanel.Dock="Right" Content="Save" IsDefault="True" Command="{Binding SaveCommand}" Style="{DynamicResource Ui.Button.Filled}" />
+      <Button Content="Reset to original" Command="{Binding ResetCommand}" Style="{DynamicResource Ui.Button}" ToolTip="Its own name, shown again, without a correction" />
+    </DockPanel>
+  </StackPanel>
+</UserControl>

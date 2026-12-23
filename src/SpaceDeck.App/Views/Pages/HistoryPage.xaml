@@ -60,7 +60,7 @@
                    Visibility="{Binding Recordings.Recorder.StatusText, Converter={StaticResource VisibleWhen}}" />
         <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Recordings.Message}" VerticalAlignment="Center" Margin="0,0,12,8"
                    Visibility="{Binding Recordings.Message, Converter={StaticResource VisibleWhen}}" />
-        <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding ExportStatus}" VerticalAlignment="Center" Margin="0,0,0,8"
+        <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding ExportStatus, Converter={StaticResource PlainWords}}" VerticalAlignment="Center" Margin="0,0,0,8"
                    Visibility="{Binding ExportStatus, Converter={StaticResource VisibleWhen}}" />
       </WrapPanel>
 
@@ -97,7 +97,7 @@
                    Visibility="{Binding Legend.Count, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
         <TextBlock Style="{DynamicResource Ui.Caption}" Text="Loading…" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,8,0"
                    Visibility="{Binding IsLoading, Converter={StaticResource VisibleWhen}}" />
-        <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Hint}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="60,0,8,0"
+        <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Hint, Converter={StaticResource PlainWords}}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="60,0,8,0"
                    Visibility="{Binding Hint, Converter={StaticResource VisibleWhen}}" />
       </Grid>
     </DockPanel>

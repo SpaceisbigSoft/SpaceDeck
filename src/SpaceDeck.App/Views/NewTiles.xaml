@@ -596,7 +596,7 @@
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Style="{StaticResource New.ListTitle}" />
         <TextBlock DockPanel.Dock="Top" Style="{StaticResource New.SmallStrong}" TextWrapping="Wrap" TextTrimming="None"
-                   Text="No transfer rates. Turn on drives or network adapters in Settings."
+                   Text="No transfer rates. Turn on drives or network adapters under Settings, Troubleshooting."
                    Visibility="{Binding HasReadings, Converter={StaticResource New.VisibleWhen}, ConverterParameter=invert}" />
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
           <ItemsControl ItemsSource="{Binding Readings}" Focusable="False">

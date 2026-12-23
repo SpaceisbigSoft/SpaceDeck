@@ -12,5 +12,9 @@ public partial class RecordingSummaryWindow : Window
         DataContext = model;
         InitializeComponent();
         SpaceDeck.App.Services.Appearance.Attach(this);
+        if (SpaceDeck.App.Themes.SkinManager.NewLook)
+        {
+            (MinColumn.Header, AvgColumn.Header, MaxColumn.Header) = ("Lowest", "Average", "Highest"); // as on its pages
+        }
     }
 }

@@ -127,6 +127,8 @@
 "use strict";
 const $ = (sel) => document.querySelector(sel);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+// Where the phone's settings are on the PC: it sends the page with its look, so this is known before pairing.
+const newMenu = () => state ? !!state.newLook : document.documentElement.dataset.look === "new";
 const SVGNS = "http://www.w3.org/2000/svg";
 const svg = (tag, attrs) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs || {}) e.setAttribute(k, attrs[k]); return e; };
 
@@ -153,7 +155,7 @@ function showPairing(message) {
   const main = $("#main"); main.replaceChildren();
   const box = el("form", "center");
   box.append(el("h1", null, "Connect to SpaceDeck"),
-             el("p", null, "Enter the PIN shown in SpaceDeck → Settings → Network dashboard."));
+             el("p", null, newMenu() ? "Enter the PIN shown in SpaceDeck on the PC, under Screens, Phone." : "Enter the PIN shown in SpaceDeck → Settings → Network dashboard."));
   const pin = el("input"); pin.inputMode = "numeric"; pin.autocomplete = "one-time-code"; pin.maxLength = 6; pin.placeholder = "000000";
   const name = el("input"); name.value = guessName(); name.style.fontSize = "16px"; name.style.letterSpacing = "0"; name.setAttribute("aria-label", "Device name");
   const err = el("div", "err", message || "");
@@ -164,7 +166,7 @@ function showPairing(message) {
     err.textContent = "";
     try {
       const r = await fetch("/api/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: pin.value, name: name.value }) });
-      if (r.status === 423) { err.textContent = "Pairing is locked after too many wrong PINs. Press \"New PIN\" in SpaceDeck (Settings, Network dashboard), then enter the new PIN."; return; }
+      if (r.status === 423) { err.textContent = `Pairing is locked after too many wrong PINs. Press "New PIN" in SpaceDeck (${newMenu() ? "Screens, Phone" : "Settings, Network dashboard"}), then enter the new PIN.`; return; }
       if (r.status === 429) { err.textContent = "Too many tries. Wait a minute."; return; }
       if (!r.ok) { err.textContent = "Wrong PIN."; return; }
       token = (await r.json()).token;
@@ -439,14 +441,14 @@ function bar(update) {
 function defaultTitle(t) {
   const first = (t.sensors || []).map(S).find(Boolean);
   switch (t.type) {
-    case "Rails": return "Voltage rails";
-    case "Fans": return "Fans & pump";
+    case "Rails": return newMenu() ? "Voltages" : "Voltage rails";
+    case "Fans": return newMenu() ? "Fans and pump" : "Fans & pump";
     case "Chart": return (t.sensors || []).length === 1 && first ? first.n : "History";
     case "List": return "Sensors";
     case "FanProfiles": return "Fan profile";
     case "CoreMap": return { temperature: "Temperature per core", clock: "Clock per core" }[t.metric] || "Load per thread";
     case "Uptime": return "Windows uptime";
-    case "Throughput": return "Network & disk";
+    case "Throughput": return newMenu() ? "Network and drives" : "Network & disk";
     case "Section": return { cpu: "CPU", gpu: "GPU", memory: "RAM", storage: "Drives", network: "Network", motherboard: "Motherboard", battery: "Battery" }[t.section] || "Section";
     case "Label": case "Clock": case "Text": case "Image": return "";
     default: return first ? first.n : "Sensor";
@@ -651,7 +653,7 @@ function tile(t, extra) {
     case "List": rows(node, ids, (x) => ({ sub: "", frac: fraction(t, x), col: color(t, x) })); break;
     case "Throughput": {
       const list = (extra || []).filter(S);
-      if (!list.length) node.append(el("div", "missing", "No transfer-rate sensors. Turn on Drives / Network adapters in SpaceDeck → Settings → Collector."));
+      if (!list.length) node.append(el("div", "missing", newMenu() ? "No transfer rates. Turn on drives or network adapters in SpaceDeck on the PC, under Settings, Troubleshooting." : "No transfer-rate sensors. Turn on Drives / Network adapters in SpaceDeck → Settings → Collector."));
       rows(node, list, (x) => ({ sub: S(x).g, frac: -1, col: "var(--text)" }));
       break;
     }
@@ -666,7 +668,7 @@ function tile(t, extra) {
       if (!state.profiles.length) box.append(el("div", "missing", "FanControl not found"));
       for (const p of state.profiles) {
         const b = el("button", "btn" + (p === state.profile ? " on" : ""), p);
-        b.disabled = !state.controls; b.title = state.controls ? "" : "Turn on remote control in SpaceDeck → Settings → Network dashboard";
+        b.disabled = !state.controls; b.title = state.controls ? "" : newMenu() ? "Turn on “Paired devices may switch the fan profile” in SpaceDeck on the PC, under Screens, Phone" : "Turn on remote control in SpaceDeck → Settings → Network dashboard";
         b.onclick = () => switchProfile(p); box.append(b);
       }
       node.append(box);

@@ -47,7 +47,7 @@
     <ItemsControl x:Name="ComponentList" ItemsSource="{Binding About.Components}" Focusable="False">
       <ItemsControl.ItemTemplate>
         <DataTemplate>
-          <controls:SettingRow Title="{Binding Name, Mode=OneTime}" Help="{Binding Use, Mode=OneTime}">
+          <controls:SettingRow Title="{Binding Name, Mode=OneTime}" Help="{Binding Use, Mode=OneTime, Converter={StaticResource PlainWords}}">
             <StackPanel Orientation="Horizontal">
               <TextBlock Style="{DynamicResource Ui.Caption}" VerticalAlignment="Center" Text="{Binding License, Mode=OneTime}" />
               <Button Style="{DynamicResource Ui.Button}" Margin="16,0,0,0" Content="Website" CommandParameter="{Binding Url}"

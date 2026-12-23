@@ -1040,8 +1040,10 @@ public sealed class SectionTile : ObservableObject, IDisposable
         ? _plan.MissingName is { } name ? DisplayNames.Short(name) : _plan.Kind == Sections.Gpu ? "a graphics card" : "a processor"
         : null;
 
-    /// <summary>"Choose another graphics card": the full name of the button a missing device gets.</summary>
-    public string ChooseText => _plan.Kind == Sections.Gpu ? "Choose another graphics card" : "Choose another processor";
+    /// <summary>The button a missing device gets, worded as on a tile (<see cref="TileViewModel.ChooseText"/>).</summary>
+    public string ChooseText => _plan.Kind == Sections.Gpu
+        ? Themes.LookWords.Pick("Choose another graphics card", "Choose card…")
+        : Themes.LookWords.Pick("Choose another processor", "Choose processor…");
 
     /// <summary>The state of a planned section without a tile (the network dashboard).</summary>
     internal static ReadingState StateOf(SectionPlan plan, SensorStore store)

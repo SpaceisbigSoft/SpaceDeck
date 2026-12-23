@@ -18,7 +18,7 @@
                              Status="{Binding Remote.Server.Status}">
           <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Remote.Enabled}" />
         </controls:SettingRow>
-        <controls:SettingRow Title="/data.json" Help="For Home Assistant and everything else that reads LibreHardwareMonitor's format."
+        <controls:SettingRow Title="/data.json" Help="For Home Assistant and everything else that reads LibreHardwareMonitor’s format."
                              Reason="{Binding Remote.Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Serve on the home network” first.'}">
           <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Remote.ServeLhmJson}" />
         </controls:SettingRow>

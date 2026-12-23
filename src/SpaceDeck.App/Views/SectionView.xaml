@@ -165,8 +165,7 @@
       <TextBlock Text="{Binding Section.EmptyText}" Style="{StaticResource RowText}" Foreground="{DynamicResource Skin.TextMuted}" TextWrapping="Wrap"
                  Visibility="{Binding Section.IsEmpty, Converter={StaticResource VisibleWhen}}" />
       <Border Visibility="{Binding ShowsRepairs, ElementName=Root, Converter={StaticResource VisibleWhen}}">
-        <Button Content="Choose another…" Style="{DynamicResource Ui.Button.Small}" HorizontalAlignment="Left" Margin="0,8,0,4" Click="Choose_Click"
-                ToolTip="{Binding Section.ChooseText}" AutomationProperties.Name="{Binding Section.ChooseText}"
+        <Button Content="{Binding Section.ChooseText}" Style="{DynamicResource Ui.Button.Small}" HorizontalAlignment="Left" Margin="0,8,0,4" Click="Choose_Click"
                 Visibility="{Binding State.CanChooseAnother, Converter={StaticResource VisibleWhen}}" />
       </Border>
       <ItemsControl ItemsSource="{Binding Section.Look.Rows}" Focusable="False">

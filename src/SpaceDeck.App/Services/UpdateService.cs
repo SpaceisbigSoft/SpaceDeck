@@ -218,7 +218,7 @@ public sealed partial class UpdateService : ObservableObject
                 Status = $"SpaceDeck {release.Version} is available (you have {CurrentVersion}).{FeedNote}";
                 if (notify)
                 {
-                    _tray.Notify("SpaceDeck update available", $"Version {release.Version} is out. Open About to see what's new and install it.", critical: false, page: "about");
+                    _tray.Notify("SpaceDeck update available", $"Version {release.Version} is out. {Themes.LookWords.Pick("Open About to see", "Click to see")} what's new and install it.", critical: false, page: "about");
                 }
             }
             else

@@ -522,7 +522,7 @@ public static class StatusPicker
 
             yield return new(
                 source.Status == SourceStatus.Error ? StatusSeverity.Critical : StatusSeverity.Info,
-                source.Message ?? $"Sensor source “{source.Source}” has a problem.",
+                SourceWords.Of(source),
                 source is { Source: PluginSource, Status: SourceStatus.Error } ? new(StatusActionKind.Fix, "Fix…") : ShowChecks,
                 source.Source, costsReadings);
         }
