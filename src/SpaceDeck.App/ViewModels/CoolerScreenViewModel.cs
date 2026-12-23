@@ -40,6 +40,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     private ScreenMediaPlayer? _player;
     private FramePacer? _pacer;
     private IDisposable? _timerResolution;
+    private readonly StoppedScreen _stopped = new();
     private ScreenTarget _target;
     private TimeSpan _lastModeCheck;
     private long _frameNumber;
@@ -386,6 +387,15 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         UpdateRunning();
     }
 
+    /// <summary>The readings stopped or are back: draw that now, not one interval later (a frame on its way draws it next).</summary>
+    internal void OnReadingsStoppedOrBack()
+    {
+        if (_timer.IsEnabled)
+        {
+            _ = SendFrameAsync();
+        }
+    }
+
     /// <summary>True while this screen is on and shows <paramref name="dashboard"/>.</summary>
     internal bool ShowsDashboard(DashboardDocumentViewModel dashboard) =>
         _settings.Enabled && _settings.Content == ScreenContentMode.Dashboard && _settings.DashboardId == dashboard.Id;
@@ -413,6 +423,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
     private void StopDashboard()
     {
+        _stopped.Sent(false); // turned on again without readings, it says so once more
         _timer.Stop();
         _pacer = null;
         _timerResolution?.Dispose();
@@ -550,13 +561,19 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             return;
         }
 
+        var notice = _service.NoReadings;
+        if (!_stopped.ShouldDraw(notice is not null))
+        {
+            return;
+        }
+
         _busy = true;
         try
         {
             _renderer ??= new CoolerScreenRenderer();
             var rotation = _settings.Rotation;
             var (drawWidth, drawHeight) = ScreenGeometry.DrawSize(_target.Width, _target.Height, rotation);
-            var upright = _renderer.Render(dashboard, drawWidth, drawHeight);
+            var upright = _renderer.Render(dashboard, drawWidth, drawHeight, notice);
             Preview = upright;
             dashboard.ScreenPreview = upright;
 
@@ -577,7 +594,19 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
                 return;
             }
 
+            if (!StoppedScreen.MaySend(notice is not null, _service.NoReadings is not null))
+            {
+                return; // the readings stopped (or came back) meanwhile: the next frame says so
+            }
+
             await _service.SendAsync(_target.HardwareId, jpeg);
+            _stopped.Sent(notice is not null);
+            if (notice is not null)
+            {
+                Status = $"{notice}. The cooler shows its own picture until they are back.";
+                return;
+            }
+
             _meter.Add(_clock.Elapsed);
             Status = StatusText(jpeg.Length, _meter.FramesPerSecond(_clock.Elapsed));
         }
