@@ -41,6 +41,7 @@ internal sealed class CoolerScreenRenderer : IDisposable
     private readonly Border _clip;
     private readonly DashboardCanvas _canvas;
     private readonly AnimatedImage _background;
+    private readonly TextBlock _notice;
     private HwndSource? _source;
     private bool _showsBackground;
 
@@ -50,6 +51,7 @@ internal sealed class CoolerScreenRenderer : IDisposable
         {
             IsEditable = false,
             RowMenus = false,
+            ShowsRepairs = false, // text only: nobody can click there
             ShowsBackground = false, // drawn here instead, over the whole screen
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
@@ -62,11 +64,12 @@ internal sealed class CoolerScreenRenderer : IDisposable
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        _root = new Border
-        {
-            Child = new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both, Child = _clip },
-            SnapsToDevicePixels = true,
-        };
+        _notice = new TextBlock { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Visibility = Visibility.Collapsed };
+        DockPanel.SetDock(_notice, Dock.Bottom);
+        var content = new DockPanel();
+        content.Children.Add(_notice);
+        content.Children.Add(new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both, Child = _clip });
+        _root = new Border { Child = content, SnapsToDevicePixels = true };
 
         // As a dashboard window: the skin's background, text color and font.
         _root.SetResourceReference(Border.BackgroundProperty, "Skin.Background");
@@ -97,7 +100,8 @@ internal sealed class CoolerScreenRenderer : IDisposable
     /// pixels (<see cref="ScreenGeometry.DrawSize"/>: the screen's size, swapped for a quarter turn). The result is
     /// frozen, so it can be turned (<see cref="Rotate"/>) and encoded on another thread.
     /// </summary>
-    public BitmapSource Render(DashboardDocumentViewModel dashboard, int drawWidth, int drawHeight)
+    /// <param name="notice">A line under the tiles ("No readings since 9:14 PM"), or null.</param>
+    public BitmapSource Render(DashboardDocumentViewModel dashboard, int drawWidth, int drawHeight, string? notice = null)
     {
         ArgumentNullException.ThrowIfNull(dashboard);
         if (!ReferenceEquals(_canvas.DataContext, dashboard))
@@ -130,6 +134,10 @@ internal sealed class CoolerScreenRenderer : IDisposable
         _clip.Height = contentHeight;
         _canvas.Width = GridLayout.FullWidthPx + CanvasRight;
         _canvas.Height = CanvasTop + contentHeight + CanvasBottom + 2; // a pixel or two spare, so no scrollbar shows
+
+        _notice.Text = notice ?? "";
+        _notice.FontSize = Math.Min(drawWidth, drawHeight) * 0.06; // as on the design sheet: about 29 px on a 480-pixel LCD
+        _notice.Visibility = notice is null ? Visibility.Collapsed : Visibility.Visible;
 
         _outer.Width = drawWidth;
         _outer.Height = drawHeight;

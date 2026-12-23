@@ -17,7 +17,8 @@ namespace SpaceDeck.App.Services;
 /// <remarks>
 /// Nothing is sent unless the user turned a screen on. Frames stop when a screen is turned off, its dashboard is
 /// deleted, the collector disconnects (or is too old) and when the app exits; nothing is ever re-sent on its own, so the
-/// cooler shows its own screen again about 20 s later. A replay window never draws on a cooler.
+/// cooler shows its own screen again about 20 s later. When the readings stop while a dashboard is on, one last frame says
+/// so (<see cref="StoppedScreen"/>) and nothing follows until they are back. A replay window never draws on a cooler.
 /// </remarks>
 public sealed class CoolerScreenService : ObservableObject, IDisposable
 {
@@ -66,6 +67,9 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
         : _store.CollectorProtocolVersion < ProtocolInfo.ScreenVersion ? "The collector is older than this app: update it to use cooler screens."
         : _store.CollectorChangesRefused is { } refused ? refused
         : null;
+
+    /// <summary>"No readings since 9:14 PM" while the readings are stopped, else null.</summary>
+    internal string? NoReadings => _store.IsStale ? _store.StaleText : null;
 
     internal void Save() => _settings.Save();
 
@@ -160,6 +164,14 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
 
     private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(SensorStore.IsStale))
+        {
+            foreach (var screen in Screens)
+            {
+                screen.OnReadingsStoppedOrBack();
+            }
+        }
+
         if (e.PropertyName is nameof(SensorStore.Screens) or nameof(SensorStore.ConnectionState)
             or nameof(SensorStore.CollectorProtocolVersion) or nameof(SensorStore.SupportsScreens)
             or nameof(SensorStore.CollectorChangesRefused))

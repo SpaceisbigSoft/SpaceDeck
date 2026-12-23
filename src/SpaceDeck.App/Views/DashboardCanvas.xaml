@@ -394,8 +394,13 @@
             <TextBlock Text="{Binding Title}" FontSize="{DynamicResource Skin.Size.Body}" FontWeight="{DynamicResource Skin.Weight.Strong}"
                        Foreground="{DynamicResource Skin.Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
           </StackPanel>
-          <TextBlock Text="Nothing to show: no matching sensors, or every row is switched off." Style="{StaticResource Caption}"
+          <TextBlock Text="{Binding Section.EmptyText}" Style="{StaticResource Caption}"
                      TextWrapping="Wrap" TextTrimming="None" Visibility="{Binding Section.IsEmpty, Converter={StaticResource VisibleWhen}}" />
+          <Border Visibility="{Binding ShowsRepairs, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}, Converter={StaticResource VisibleWhen}}">
+            <Button Content="Choose another…" HorizontalAlignment="Left" Margin="0,8,0,4" Padding="12,4" Click="ChooseDevice_Click"
+                    ToolTip="{Binding Section.ChooseText}" AutomationProperties.Name="{Binding Section.ChooseText}"
+                    Visibility="{Binding State.CanChooseAnother, Converter={StaticResource VisibleWhen}}" />
+          </Border>
           <ItemsControl ItemsSource="{Binding Section.Rows}" Focusable="False">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
@@ -579,13 +584,17 @@
         <StackPanel>
           <TextBlock Text="{Binding Title}" Style="{StaticResource TileTitle}" />
           <TextBlock Text="{Binding MissingText}" Style="{StaticResource Caption}" FontSize="14" Margin="0,6,0,0" />
-          <TextBlock Text="The hardware may have changed. Pick the sensor that replaces it, or remove this tile." Style="{StaticResource Caption}"
-                     Foreground="{DynamicResource Skin.TextFaint}" TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0"
-                     Visibility="{Binding IsWaiting, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
-          <Button Content="Replace sensor…" HorizontalAlignment="Left" Margin="0,10,0,0" Padding="12,4"
-                  Command="{Binding DataContext.FixSensorsCommand, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}}"
-                  CommandParameter="{Binding}"
-                  Visibility="{Binding CanReplace, Converter={StaticResource VisibleWhen}}" />
+          <StackPanel Visibility="{Binding ShowsRepairs, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}, Converter={StaticResource VisibleWhen}}">
+            <TextBlock Text="The hardware may have changed. Pick the sensor that replaces it, or remove this tile." Style="{StaticResource Caption}"
+                       Foreground="{DynamicResource Skin.TextFaint}" TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0"
+                       Visibility="{Binding IsWaiting, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+            <Button Content="Choose another…" HorizontalAlignment="Left" Margin="0,10,0,0" Padding="12,4" Click="ChooseDevice_Click"
+                    Visibility="{Binding CanChooseDevice, Converter={StaticResource VisibleWhen}}" />
+            <Button Content="Replace sensor…" HorizontalAlignment="Left" Margin="0,10,0,0" Padding="12,4"
+                    Command="{Binding DataContext.FixSensorsCommand, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}}"
+                    CommandParameter="{Binding}"
+                    Visibility="{Binding CanReplace, Converter={StaticResource VisibleWhen}}" />
+          </StackPanel>
         </StackPanel>
       </Border>
     </DataTemplate>
@@ -687,18 +696,20 @@
                                   IsHitTestVisible="{Binding EditMode, ElementName=Root, Converter={StaticResource Not}}" />
 
                   <!-- Some (not all) of a multi-sensor tile's sensors are gone: a small fix link (view mode). -->
-                  <Button Content="⚠ Fix missing sensor" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,0,0" Padding="8,2"
-                          FontSize="{DynamicResource Skin.Size.Small}" Foreground="{DynamicResource Skin.Warning}"
-                          Command="{Binding DataContext.FixSensorsCommand, ElementName=Root}" CommandParameter="{Binding}">
-                    <Button.Visibility>
-                      <MultiBinding Converter="{StaticResource PartialMissing}">
-                        <Binding Path="MissingCount" />
-                        <Binding Path="IsMissing" />
-                        <Binding Path="IsWaiting" />
-                        <Binding Path="EditMode" ElementName="Root" />
-                      </MultiBinding>
-                    </Button.Visibility>
-                  </Button>
+                  <Grid Visibility="{Binding ShowsRepairs, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}, Converter={StaticResource VisibleWhen}}">
+                    <Button Content="⚠ Fix missing sensor" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,0,0" Padding="8,2"
+                            FontSize="{DynamicResource Skin.Size.Small}" Foreground="{DynamicResource Skin.Warning}"
+                            Command="{Binding DataContext.FixSensorsCommand, ElementName=Root}" CommandParameter="{Binding}">
+                      <Button.Visibility>
+                        <MultiBinding Converter="{StaticResource PartialMissing}">
+                          <Binding Path="MissingCount" />
+                          <Binding Path="IsMissing" />
+                          <Binding Path="IsWaiting" />
+                          <Binding Path="EditMode" ElementName="Root" />
+                        </MultiBinding>
+                      </Button.Visibility>
+                    </Button>
+                  </Grid>
 
                   <!-- Edit chrome -->
                   <Grid Margin="-6" Visibility="{Binding EditMode, ElementName=Root, Converter={StaticResource VisibleWhen}}">

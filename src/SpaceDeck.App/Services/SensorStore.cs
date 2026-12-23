@@ -65,9 +65,19 @@ public sealed partial class SensorStore : ObservableObject
     [ObservableProperty]
     private DateTimeOffset? _staleSince;
 
-    /// <summary>"No data since 9:14 PM" while <see cref="IsStale"/>; null otherwise.</summary>
+    /// <summary>"No readings since 9:14 PM" while <see cref="IsStale"/>; null otherwise.</summary>
     [ObservableProperty]
     private string? _staleText;
+
+    /// <summary>
+    /// The first half minute after SpaceDeck started, the collector restarted or the PC woke up (<see cref="DeviceWait"/>):
+    /// what isn't there yet is waited for, not called missing. Changes after every sensor's <see cref="SensorItem.State"/>.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isSettling = true;
+
+    private readonly DeviceWait _wait = new();
+    private DateTime _statesDay = DateTime.Today;
 
     /// <summary>The connection as the status dot shows it: connected without readings isn't live.</summary>
     public ConnectionState LiveState => IsStale && ConnectionState == ConnectionState.Connected ? ConnectionState.Connecting : ConnectionState;
@@ -132,6 +142,7 @@ public sealed partial class SensorStore : ObservableObject
             CoolerRestart = null; // likewise
             ServerVersion = hello.ServerVersion;
             PollIntervalMs = hello.PollIntervalMs;
+            StartSettling();
         });
         client.StatusReceived += statuses => Post(() => SourceStatuses = statuses);
         client.StabilityReceived += stability => Post(() => Stability = stability);
@@ -145,6 +156,7 @@ public sealed partial class SensorStore : ObservableObject
         _freshnessTimer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(1) };
         _freshnessTimer.Tick += (_, _) => CheckFreshness();
         _freshnessTimer.Start();
+        Appearance.Changed += RefreshStates; // 12- or 24-hour clock
         Themes.SkinManager.SkinChanged += () =>
         {
             foreach (var item in _ordered.Concat(_calcItems))
@@ -251,6 +263,7 @@ public sealed partial class SensorStore : ObservableObject
         foreach (var item in _calcItems)
         {
             item.ApplyOverride(_customizations.Get(item.Id));
+            item.SetSettling(IsSettling);
             _byId[item.Id] = item;
             Sensors.Add(item);
         }
@@ -346,6 +359,7 @@ public sealed partial class SensorStore : ObservableObject
         try
         {
             await _client.RestartSensorsAsync();
+            StartSettling();
             return null;
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException)
@@ -481,6 +495,13 @@ public sealed partial class SensorStore : ObservableObject
     /// <summary>Once a second: blanks every sensor when the readings stopped (the next frame brings them back).</summary>
     private void CheckFreshness()
     {
+        ShowSettling(_wait.Check(Environment.TickCount64));
+        if (_statesDay != DateTime.Today)
+        {
+            _statesDay = DateTime.Today;
+            RefreshStates(); // "since 9:14 PM" was yesterday now
+        }
+
         // TickCount64 also counts time asleep, which is how the rule notices a wake.
         if (_freshness.Check(Environment.TickCount64, DateTimeOffset.Now, ConnectionState == ConnectionState.Connected, PollIntervalMs) && !IsStale)
         {
@@ -496,13 +517,38 @@ public sealed partial class SensorStore : ObservableObject
     private void ShowFreshness()
     {
         StaleSince = _freshness.StaleSince;
-        StaleText = StaleSince is { } since ? $"No data since {SinceText(since.LocalDateTime)}" : null;
+        StaleText = StaleSince is { } since ? ReadingState.NoReadingsSince(since.LocalDateTime, DateTime.Now, t => Appearance.Time(t)) : null;
         IsStale = _freshness.IsStale;
     }
 
-    /// <summary>The time, with the date when it wasn't today.</summary>
-    private static string SinceText(DateTime since) =>
-        since.Date == DateTime.Today ? Appearance.Time(since) : $"{since:d} {Appearance.Time(since)}";
+    private void StartSettling()
+    {
+        _wait.Begin(Environment.TickCount64);
+        ShowSettling(true);
+    }
+
+    internal void ShowSettling(bool settling)
+    {
+        if (settling == IsSettling)
+        {
+            return;
+        }
+
+        foreach (var item in _ordered.Concat(_calcItems))
+        {
+            item.SetSettling(settling);
+        }
+
+        IsSettling = settling;
+    }
+
+    private void RefreshStates()
+    {
+        foreach (var item in _ordered.Concat(_calcItems))
+        {
+            item.RefreshState();
+        }
+    }
 
     private void Post(Action action) => _dispatcher.InvokeAsync(action);
 
@@ -581,8 +627,15 @@ public sealed partial class SensorStore : ObservableObject
             }
 
             _seen[item.Id] = item;
+            item.SetSettling(IsSettling);
         }
 
+        foreach (var row in ViewModels.FanRow.Build(items))
+        {
+            row.Fan.Duty = row.Duty;
+        }
+
+        _customizations.RecordHardware(items); // first: it takes the names from before this list
         _customizations.RecordKnown(items);
         MotherboardName = catalog.Hardware.FirstOrDefault(h => h.Kind == HardwareKind.Motherboard)?.Name;
 

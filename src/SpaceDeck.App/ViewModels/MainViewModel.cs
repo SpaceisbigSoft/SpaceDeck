@@ -375,7 +375,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         ConnectionText = _store.ConnectionState switch
         {
-            ConnectionState.Connected when _store.IsStale => "No data",
+            ConnectionState.Connected when _store.IsStale => "No readings",
             ConnectionState.Connected when AppMode.IsReplay => $"Replay · {_store.Sensors.Count} sensors",
             ConnectionState.Connected => $"Live · {_store.Sensors.Count} sensors",
             ConnectionState.Connecting => "Connecting…",

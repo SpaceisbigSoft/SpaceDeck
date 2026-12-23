@@ -114,6 +114,11 @@ public static class DefaultDashboard
             doc.Tiles.Add(Tile(WidgetType.Chart, "Temperatures", col, 8, GridLayout.Columns - col, 6, chartSensors));
         }
 
+        foreach (var tile in doc.Tiles)
+        {
+            TileDevices.Remember(tile, sensors);
+        }
+
         return doc;
     }
 
@@ -131,7 +136,13 @@ public static class DefaultDashboard
     {
         ArgumentNullException.ThrowIfNull(sensors);
         var facts = sensors.Select(s => new ScreenSensor(s.Id, s.HardwareId, s.HardwareKind, s.Kind, s.OriginalName, s.IsAdvanced)).ToList();
-        return CoolerScreenLayout.Create(CoolerScreenLayout.Pick(facts, coolerHardwareId), width, height);
+        var doc = CoolerScreenLayout.Create(CoolerScreenLayout.Pick(facts, coolerHardwareId), width, height);
+        foreach (var tile in doc.Tiles)
+        {
+            TileDevices.Remember(tile, sensors);
+        }
+
+        return doc;
     }
 
     /// <summary>GPUs in order of importance: discrete (has a temperature) first, then by how many sensors they report.</summary>

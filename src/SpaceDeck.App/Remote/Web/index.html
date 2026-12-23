@@ -215,9 +215,9 @@ function showNoData(since) {
   for (const id in values) values[id] = [null, "–", 0, values[id][3], values[id][4]];
   for (const id in history) { const h = history[id]; if (h.v.length && h.v.at(-1) != null) { h.t.push(h.t.at(-1) + 1); h.v.push(null); } }
   const at = new Date(since), time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: hour12() });
-  $("#note").textContent = "No data since " + (at.toDateString() === new Date().toDateString() ? time : at.toLocaleDateString() + " " + time);
+  $("#note").textContent = "No readings since " + (at.toDateString() === new Date().toDateString() ? time : at.toLocaleDateString() + " " + time);
   $("#note").hidden = false;
-  dot(false, "No data");
+  dot(false, "No readings");
   for (const u of updaters) u();
 }
 
@@ -393,7 +393,7 @@ function tile(t, extra) {
   const ids = (t.sensors || []).filter(id => S(id));
   if (title && t.type !== "Label") node.append(el("div", "title", title));
   if (!NO_SENSOR.includes(t.type) && !ids.length) {
-    node.append(el("div", "missing", Object.keys(state.sensors).length ? "Sensor not found" : "Waiting for sensors…"));
+    node.append(el("div", "missing", extra?.state ? extra.state : Object.keys(state.sensors).length ? "Not found" : "Waiting for sensors…"));
     return node;
   }
   const id = ids[0];
@@ -522,7 +522,7 @@ function tile(t, extra) {
       // Rows of label + up to three values, right-aligned in shared columns (like the desktop sidebar).
       if (extra?.name && t.title == null) { const h = node.querySelector(".title"); if (h) h.textContent = extra.name; }
       const grid = el("div", "section");
-      if (!extra || !extra.rows.length) { const m = el("div", "missing", "Nothing to show"); m.style.gridColumn = "1 / -1"; grid.append(m); }
+      if (!extra || !extra.rows.length) { const m = el("div", "missing", extra?.state || "Nothing to show"); m.style.gridColumn = "1 / -1"; grid.append(m); }
       for (const r of extra?.rows || []) {
         if (r.heading) { const h = el("div", "section-heading", r.label); grid.append(h); continue; }
         const label = el("div", "section-label", r.label); grid.append(label);

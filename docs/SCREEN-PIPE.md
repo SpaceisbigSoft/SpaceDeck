@@ -22,7 +22,9 @@ JPEG's, as the payload of 0x0E SendJpeg (`docs/registers/lianli-galahad2-screen-
 
 **Failsafe:** the cooler drops a frame and shows its built-in screen about 20 s after the last one. Every stage only
 ever passes *new* frames on and never repeats an old one, so when the app stops drawing (closed, crashed, the screen
-turned off in Settings), the cooler shows its own screen again within ~25 s. Nothing has to be undone.
+turned off in Settings), the cooler shows its own screen again within ~25 s. Nothing has to be undone. When the readings stop while a
+dashboard is on, the app sends one last new frame with dashes and "No readings since 9:14 PM", then nothing until they
+are back.
 
 ## 1. Which coolers have a screen — plugin pipe catalog
 

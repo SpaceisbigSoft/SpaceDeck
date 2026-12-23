@@ -332,6 +332,9 @@ public sealed partial class TileEditorViewModel : ObservableObject
         }
     }
 
+    /// <summary>The saved section's device while it isn't there (its own entry in <see cref="SectionHardwareOptions"/>).</summary>
+    private Option<string?>? _missingDevice;
+
     public bool HasSection => Widget.Type == WidgetType.Section;
 
     public IReadOnlyList<Option<string>> SectionKinds { get; } = [.. Sections.Kinds.Select(k => new Option<string>(k.Title, k.Key))];
@@ -340,15 +343,8 @@ public sealed partial class TileEditorViewModel : ObservableObject
     {
         var kind = Sections.Find(value?.Value) ?? Sections.Cpu;
         SectionOptions = SectionOptionChoice.For(kind, null);
-        var hardware = kind == Sections.Cpu ? HardwareKind.Cpu : kind == Sections.Gpu ? HardwareKind.Gpu : (HardwareKind?)null;
-        List<Option<string?>> options = [new("Main (automatic)", null)];
-        if (hardware is { } wanted)
-        {
-            options.AddRange(_store.Sensors.Where(s => s.HardwareKind == wanted)
-                .GroupBy(s => s.HardwareId)
-                .Select(g => new Option<string?>(g.First().GroupName, g.Key)));
-        }
-
+        var options = Sections.Devices(kind.Key, _store.Sensors);
+        _missingDevice = null;
         SectionHardwareOptions = options;
         SectionHardware = options[0];
     }
@@ -380,7 +376,8 @@ public sealed partial class TileEditorViewModel : ObservableObject
         {
             Type = WidgetType.Section,
             Section = SectionKind?.Value,
-            Hardware = SectionHardware?.Value,
+            // A missing device has no rows to list: the main one's stand in, so they can still be hidden, named or made bars.
+            Hardware = SectionHardware == _missingDevice ? null : SectionHardware?.Value,
             Rows = SectionOptions.Where(o => o.IsChecked).Select(o => o.Key).ToList(),
         };
         // Rows that share an automatic name (each drive's "Temperature") share their choices.
@@ -457,7 +454,14 @@ public sealed partial class TileEditorViewModel : ObservableObject
             return;
         }
 
-        foreach (var row in Sections.Plan(spec, _store.Sensors, includeHidden: true).Rows)
+        var shown = spec;
+        if (Sections.IsGone(spec, _store.Sensors, _store.Customizations.FirstHardware, out _))
+        {
+            shown = spec.Clone(); // its device is gone: go by the main one's rows, or saving would lose the bars
+            shown.Hardware = null;
+        }
+
+        foreach (var row in Sections.Plan(shown, _store.Sensors, includeHidden: true).Rows)
         {
             if (!row.IsHeading && row.Values.OfType<SensorItem>().ToList() is [var value]
                 && SectionBars.RowBar(spec, row.Key, value.Kind, row.Total is not null) is { } bar)
@@ -582,7 +586,13 @@ public sealed partial class TileEditorViewModel : ObservableObject
     }
 
     // Sensors that exist in the saved tile but aren't present right now still count (they're kept on save).
-    private bool CanSave() => !_importing && (!NeedsSensors || Chosen.Count > 0 || (_existing?.Sensors.Any(id => !_rows.ContainsKey(id)) ?? false));
+    private bool CanSave() => !_importing && (!NeedsSensors || Chosen.Count > 0 || (_existing?.Sensors.Any(IsAway) ?? false));
+
+    /// <summary>A saved sensor that isn't there now, or whose id belongs to another device.</summary>
+    private bool IsAway(string id) => !_rows.ContainsKey(id) || (_isDeviceGone && !IsMultiSensor);
+
+    /// <summary>The saved single-sensor tile's processor or graphics card is gone although another one has its ids.</summary>
+    private bool _isDeviceGone;
 
     [RelayCommand(CanExecute = nameof(CanSave))]
     private void Save()
@@ -623,6 +633,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
             Metric = HasMetric ? Metric.Value : null,
             Section = HasSection ? SectionKind.Value : null,
             Hardware = HasSection ? SectionHardware?.Value : null,
+            HardwareName = !HasSection ? null : SectionHardware is { } device && device == _missingDevice ? _existing?.HardwareName : Sections.DeviceName(SectionHardware?.Value, _store.Sensors),
             Rows = HasSection ? SectionOptions.Where(o => o.IsChecked).Select(o => o.Key).ToList() : null,
             Labels = HasSection ? CollectLabels() : null,
             HiddenRows = HasSection ? CollectHidden() : null,
@@ -646,7 +657,16 @@ public sealed partial class TileEditorViewModel : ObservableObject
             var saved = _existing?.Sensors ?? [];
             spec.Sensors = IsMultiSensor
                 ? KeptOrder.MergeKept(saved, [.. Chosen.Select(s => s.Id)], _rows.ContainsKey)
-                : [.. Chosen.Select(s => s.Id).Concat(saved.Where(id => !_rows.ContainsKey(id))).Take(1)];
+                : [.. Chosen.Select(s => s.Id).Concat(saved.Where(IsAway)).Take(1)];
+        }
+
+        if (TileDevices.IsSingleSensor(spec.Type))
+        {
+            TileDevices.Remember(spec, Chosen);
+            if (Chosen.Count == 0)
+            {
+                spec.HardwareName = _existing?.HardwareName; // still set to the missing device
+            }
         }
 
         if (HasSection)
@@ -674,7 +694,10 @@ public sealed partial class TileEditorViewModel : ObservableObject
     private void Load(TileSpec spec)
     {
         Widget = Widgets.FirstOrDefault(w => w.Type == spec.Type) ?? Widgets[0];
-        foreach (var id in spec.Sensors)
+        var single = TileDevices.IsSingleSensor(spec.Type);
+        var shown = single ? TileDevices.SensorFor(spec, _store) : null;
+        _isDeviceGone = single && shown is null;
+        foreach (var id in single ? (shown is null ? [] : [shown.Id]) : spec.Sensors)
         {
             if (_rows.TryGetValue(id, out var row) && !row.IsChosen)
             {
@@ -728,13 +751,18 @@ public sealed partial class TileEditorViewModel : ObservableObject
             NearMaxWarnText = colours.NearMaxWarn.ToString(CultureInfo.CurrentCulture);
             NearMaxCriticalText = colours.NearMaxCritical.ToString(CultureInfo.CurrentCulture);
             SectionOptions = SectionOptionChoice.For(Sections.Find(spec.Section) ?? Sections.Cpu, spec.Rows);
-            if (spec.Hardware is { } saved && SectionHardwareOptions.All(h => h.Value != saved))
+            if (Sections.IsGone(spec, _store.Sensors, _store.Customizations.FirstHardware, out var missingName))
             {
-                // Not connected right now: keep it rather than silently switching to the main one.
-                SectionHardwareOptions = [.. SectionHardwareOptions, new Option<string?>("Saved hardware (not found right now)", saved)];
+                // Not there right now: keep it rather than silently switching to the main one.
+                _missingDevice = new Option<string?>($"{(missingName is null ? "Saved hardware" : DisplayNames.Short(missingName))} (not found)", spec.Hardware);
+                SectionHardwareOptions = [.. SectionHardwareOptions, _missingDevice];
+                SectionHardware = _missingDevice;
             }
-
-            SectionHardware = SectionHardwareOptions.FirstOrDefault(h => h.Value == spec.Hardware) ?? SectionHardwareOptions[0];
+            else
+            {
+                var device = Sections.DeviceId(spec, _store.Sensors, _store.Customizations.FirstHardware);
+                SectionHardware = SectionHardwareOptions.FirstOrDefault(h => h.Value == device) ?? SectionHardwareOptions[0];
+            }
         }
 
         OnPropertyChanged(nameof(ThresholdUnit));
