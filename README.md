@@ -12,23 +12,29 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
 
 *The pictures here show the classic look. Since 0.3.0 there is also a new one; both are in the Look list.*
 
-> **Status: early access (0.3).** Everything below works on the developer's own PC. Hardware support comes from
+> **Status: early access (0.3).** SpaceDeck is developed and used on one PC; what has not been tried there yet is said
+> below and in the [changelog](CHANGELOG.md). Hardware support comes from
 > LibreHardwareMonitor, so most desktops and laptops work, but less common boards may show generic sensor names that
 > you can rename.
 
 ## Features
 
 - **Dashboards you design:** a 12-column grid of tiles (big numbers, gauges, bars, sparklines, charts, voltage rails,
-  fans, core maps, network and disk throughput, clocks, pictures and animated GIFs), with an optional picture or GIF
-  behind all tiles. Several dashboards as tabs, or each in its own window or overlay. Undo and redo while
-  you edit.
+  fans, core maps, network and disk throughput, clocks, pictures and animated GIFs, the readings closest to their
+  limits, what is wrong now), with an optional picture or GIF behind all tiles. Several dashboards as tabs, or each in
+  its own window or overlay. Undo and redo while you edit.
+- **Ready-made dashboards** (new look): one group for each part of the PC, two styles of their own (Headroom and Quiet
+  Ruler), and layouts for small screens (1920 × 480, 480 × 1920, 480 × 480), made from the readings your PC has. For each
+  section you choose the rows, their order, and which have a bar, a peak or a big number.
 - **Screen-edge sidebar:** dock a compact dashboard to the edge of any monitor, [Sidebar Diagnostics](https://github.com/ArcadeRenegade/SidebarDiagnostics) style. It fits
   itself to the screen height and hides during fullscreen games.
 - **All sensors in one place:** search, rename, hide or correct any sensor, and add calculated sensors (e.g. CPU + GPU power).
 - **Alerts:** sensible limits out of the box, Windows notifications, sounds, quiet hours, and optional phone alerts via
   [ntfy](https://ntfy.sh).
-- **History:** the background collector keeps 24 hours at full rate and 7 days per minute, even while the app is
-  closed. CSV export and recording sessions with summaries are included.
+- **History:** the background collector keeps every reading for 24 hours, minutes for 7 days and hours for a year, even
+  while the app is closed. The new look shows any time from a minute to a year, one chart for each unit, with alerts,
+  crashes and recordings marked; the classic look goes up to 7 days. CSV export and recording sessions with summaries
+  are included.
 - **Fan profiles and automation:** switch FanControl configs by hand (window, tray or phone) or with rules, such as
   "while a game runs" or "CPU above 80 °C for 30 s". SpaceDeck never writes to fans itself.
 - **Cooler screen:** show a dashboard, a picture, an animated GIF, a video (whatever Windows plays) or a slideshow on
@@ -49,7 +55,7 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
 <p>
   <img src="docs/images/sidebar.png" alt="The screen-edge sidebar" height="420">
   &nbsp;
-  <img src="docs/images/history.png" alt="24-hour history" height="420">
+  <img src="docs/images/history.png" alt="24-hour history in the classic look" height="420">
 </p>
 
 ## Install

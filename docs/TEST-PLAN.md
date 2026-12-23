@@ -215,6 +215,40 @@ Safest first: 1 and 2 don't touch the installed SpaceDeck. From 3 on, first exit
 `%AppData%\SpaceDeck` somewhere safe: a build from source uses the same settings as the installed app. The cooler
 restart (8) comes last, and only with the owner at the PC.
 
+### The new parts in under an hour
+For one person at the PC, in this order; stop at the first surprise. First: exit SpaceDeck, copy `%AppData%\SpaceDeck`,
+build, and install the new service (`scripts\Install-Collector.ps1`, elevated). New look unless it says otherwise. The
+longer sections below are for what this list only touches.
+- [ ] **Service (5 min):** the script ends with the service "Running". The app says it is connected within half a minute.
+      After about 10 minutes the collector's log may say "Hour history: added … sensors missing …", once per day it
+      repaired. History → 24 hours still shows the time before the update.
+- [ ] **Nothing changed by itself (5 min):** with the look you had, dashboards, sidebar and cooler screen are as before.
+      Then the new look, and back once.
+- [ ] **History (10 min):** 1 hour, 24 hours, 7 days, 30 days, 1 year: each loads within a few seconds, with clock times
+      or dates below, gaps where the PC was off, and no gap or jump about 7 days ago. The first weeks of the year may be
+      empty: hours are kept since 0.2.3. Drag across a chart to zoom, "Back" and Esc zoom out. "Last night" and "Pick a
+      time…" (also a wrong time: refused in words). A mark of an alert or a crash: its tooltip says what it was, a click
+      goes there. Move over one chart: the readout is at the same time in all. Six sensors, a calculated one among them.
+      "Export…" for a year: the "Row" column says "1 h average" for the oldest rows.
+- [ ] **New dashboard (10 min):** the dialog fits the screen at your scaling; the name follows the choice until you type
+      one. Make "By part", "Headroom", "Quiet Ruler" and "Square cooler screen". No box is empty, no text is cut off,
+      what this PC lacks is named in the dialog. Your other dashboards are untouched. Undo takes a new one back.
+- [ ] **Styles (5 min):** on a copy of a dashboard, Edit layout → Style: Headroom, Quiet Ruler, As the app. Tiles keep
+      their places. Open one in its own window: name, "Lows and peaks since…", Reset, Options and Close are there.
+- [ ] **Choose rows… (5 min):** on the CPU group and on a sidebar section: move a row up (also with the keyboard: the
+      focus stays on the row), rename, hide, pick three big numbers, switch a peak on. The tile follows at once. Cancel
+      puts it back; Done is one step for Undo. Restart SpaceDeck: it is as you left it.
+- [ ] **Load (5 min):** a stress test for a minute: bars turn deep blue after 10 seconds and nothing moves. A core past
+      its limit has a symbol. "Closest to limit" and "Warnings" (Add tile…) agree with the status line.
+- [ ] **Stopped (3 min):** stop the service: dashes everywhere, graphs turn faint and a chart says a clock time instead of
+      "now", the phone's curves turn faint too. Start it: all come back.
+- [ ] **Small screens (5 min):** the square one on the cooler, readable from your chair. If there is a 1920 × 480 or
+      480 × 1920 monitor: "Open in own window" fills it. Without one, the layout sits in the middle of the window.
+- [ ] **Backup (3 min):** save one and restore it: SpaceDeck restarts, the new dashboards with their styles and rows are
+      there, and the phone is still paired. In the zip, `settings.json` has no ntfy topic or token.
+- [ ] **Sleep and wake (5 min), if this PC may sleep:** two minutes of sleep. No old number looks live after waking, no
+      alert comes, windows are on their monitors, History has a gap.
+
 ### 1. Build and tests
 - [ ] `dotnet build SpaceDeck.slnx -c Release`: no warnings or errors. `dotnet test SpaceDeck.slnx -c Release`: all
       pass. The App tests load the pages, tiles and tables in both looks and fail on binding errors; they have never run
@@ -252,6 +286,10 @@ files are).
           section.
       12. The cooler restart isn't there; the notice bar is.
       13. Settings: the color swatches beside the accents follow a change of the skin at once.
+      14. Tile editor: two more kinds, "Closest to limit" and "Warnings".
+      15. Coolant only from a sensor named for it; "load per core" is the core's busiest thread.
+      16. Replacing a missing sensor: the best matches are only the same kind of reading on the same kind of hardware.
+      17. "Reset peaks" on a dashboard also covers its sections and core maps.
 - [ ] **A card that works is found:** after the first start no tile of the graphics card or processor in the PC says
       "Not found".
 
@@ -301,7 +339,7 @@ files are).
 - [ ] **Full drive or memory:** with one past 80 %, a recording, a pause of the fan switching and lost coolant still have
       the line ("… Also 1 alert."); header, badge and "Active now" count it, without "Since".
 - [ ] **Two problems at once:** "Show all" opens Alerts with every one of them in "Active now", each with its button.
-- [ ] **Show graph** (six sensors charted): on an alert, "Show graph" shows its sensor in the sixth one's place. Leave
+- [ ] **Show graph** (six sensors charted): on an alert, "Show graph" shows its sensor beside or in place of yours. Leave
       History and come back, then restart: your six are there.
 - [ ] **Readings stopped:** stop the service: the status line says since when, "Start service" brings them back; the
       sidebar shows dashes.
