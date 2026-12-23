@@ -247,7 +247,7 @@ public sealed partial class QuietPart : ObservableObject
 
     private void OnReadingChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(QuietReading.ShortWords) or nameof(QuietReading.HasMark) or nameof(QuietCore.State))
+        if (e.PropertyName is nameof(QuietReading.Words) or nameof(QuietReading.HasMark) or nameof(QuietCore.State))
         {
             RefreshState();
         }
