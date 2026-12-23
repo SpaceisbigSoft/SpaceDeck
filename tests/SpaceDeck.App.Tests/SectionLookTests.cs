@@ -209,7 +209,7 @@ public sealed class SectionLookTests
         });
 
         // The classic template asks its canvas whether it may offer a button; without one that is the only complaint.
-        Assert.Empty(newLook ? errors : errors.Where(e => !e.Contains("DashboardCanvas", StringComparison.Ordinal)));
+        Assert.Empty(newLook ? errors : errors.Where(e => !BindingErrors.IsMissingCanvas(e)));
     });
 
     [Theory]
@@ -246,12 +246,13 @@ public sealed class SectionLookTests
         {
             var content = (FrameworkElement)window.Content!;
             window.Content = null; // only what is in it: nothing appears on the screen
+            NameScope.SetNameScope(content, NameScope.GetNameScope(window)); // its buttons look for the window by name
             var errors = WpfApp.Show(() =>
             {
                 content.DataContext = window.DataContext;
                 return content;
             }, 940, 1400, shown => Assert.Equal(newLook, Descendants<BarChoicesView>(shown).Any(v => v.ActualHeight > 0)));
-            Assert.DoesNotContain(errors, e => e.Contains("Error: 40", StringComparison.Ordinal)); // a path that isn't there
+            Assert.Empty(newLook ? errors : errors.Where(e => !BindingErrors.IsWpfsOwn(e)));
             window.Close();
         }
     });
