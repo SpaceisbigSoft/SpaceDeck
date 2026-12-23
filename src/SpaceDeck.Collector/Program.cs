@@ -172,6 +172,14 @@ if (!isReplay)
         sp.GetRequiredService<ScreenRelay>(),
         sp.GetRequiredService<IPluginClientVerifier>(),
         sp.GetRequiredService<ILogger<ScreenPipeServer>>()));
+
+    // The user's "Restart cooler USB": Windows restarts a hung cooler's USB device (docs/PROTOCOL.md). Never by itself.
+    builder.Services.AddHostedService(sp => new CoolerUsbRestarter(
+        sp.GetRequiredService<SensorHub>(),
+        sp.GetRequiredService<PluginBridgeSource>(),
+        new WindowsCoolerUsb(),
+        new CoolerRestartLog(dataDirectoryUsable ? dataDirectory : null),
+        sp.GetRequiredService<ILogger<CoolerUsbRestarter>>()));
 }
 
 FileLoggerProvider? fileLogger = null;

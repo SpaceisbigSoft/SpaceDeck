@@ -21,6 +21,7 @@ public sealed class SensorHub
     private bool _pendingRestartSensors;
     private CollectorStatusMessage? _collectorStatus;
     private StabilityMessage? _stability;
+    private CoolerRestartMessage? _coolerRestart;
     private int _pollIntervalMs;
 
     // Min/max resets waiting for the poll thread, merged: "all sensors", or a set of ids (bounded, so a client
@@ -117,6 +118,36 @@ public sealed class SensorHub
                 return _stability;
             }
         }
+    }
+
+    /// <summary>Whether the cooler's USB connection may be restarted changed. Raised on the restarter's threads.</summary>
+    public event Action<CoolerRestartMessage>? CoolerRestartChanged;
+
+    /// <summary>A client that may change things pressed "Restart cooler USB". Handled at once or refused, never kept for later.</summary>
+    internal event Action? CoolerUsbRestartRequested;
+
+    /// <summary>The latest state of the cooler's USB restart, or null when this collector offers none (a replay).</summary>
+    public CoolerRestartMessage? CoolerRestart
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _coolerRestart;
+            }
+        }
+    }
+
+    internal void RequestCoolerUsbRestart() => CoolerUsbRestartRequested?.Invoke();
+
+    internal void PublishCoolerRestart(CoolerRestartMessage message)
+    {
+        lock (_lock)
+        {
+            _coolerRestart = message;
+        }
+
+        Raise(CoolerRestartChanged, message);
     }
 
     /// <summary>Current settings/run mode, or null before the poll thread has started.</summary>

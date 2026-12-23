@@ -37,6 +37,31 @@ public class PluginBridgeSourceTests
     }
 
     [Fact]
+    public void Cooler_TheWorstOneCounts_WithItsAge_UntilTheReportIsOld()
+    {
+        var (source, time) = Opened();
+        source.ApplyCatalog(1, new PluginCatalog(
+            [
+                new PluginHardware("LianLi/0", "Cooler", PluginHardwareKind.Cooler, new ScreenInfo(480, 480)),
+                new PluginHardware("LianLi/1", "Cooler", PluginHardwareKind.Cooler),
+                new PluginHardware("LianLi/w1", "Fans", PluginHardwareKind.Fans),
+            ],
+            [new PluginSensor("LianLi/0/coolant/temp", "LianLi/0", "Coolant", PluginSensorKind.Temperature)]));
+        Assert.Equal(default, source.Cooler()); // a plugin that doesn't send its devices' state
+
+        source.ApplyHealth(1, new PluginHealth([new PluginDeviceHealth("LianLi/w1", PluginDeviceState.NotAnswering, 9, null), new PluginDeviceHealth("LianLi/0", PluginDeviceState.Ok, 1, null)]));
+        source.ApplyValues(1, [28.5]);
+        Assert.Equal(new CoolerReport(1, PluginDeviceState.Ok, TimeSpan.FromSeconds(1), true, 28.5f), source.Cooler());
+
+        source.ApplyHealth(1, new PluginHealth([new PluginDeviceHealth("LianLi/0", PluginDeviceState.Missing, 1, null), new PluginDeviceHealth("LianLi/1", PluginDeviceState.NotAnswering, 100, null)]));
+        time.Advance(TimeSpan.FromSeconds(20));
+        Assert.Equal(new CoolerReport(2, PluginDeviceState.NotAnswering, TimeSpan.FromSeconds(120), false, null), source.Cooler());
+
+        time.Advance(TimeSpan.FromSeconds(60));
+        Assert.Equal(default, source.Cooler());
+    }
+
+    [Fact]
     public void BeforeAnyPlugin_DeviceNotFound()
     {
         var source = new PluginBridgeSource(new ManualTimeProvider());

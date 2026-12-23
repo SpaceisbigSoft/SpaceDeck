@@ -121,7 +121,8 @@ unknown `state` or an id already listed is skipped. At most 32 devices are kept.
   notice bar and in Diagnostics; the age goes on between lines. The screen pipe's status (`lianli-screen`) is then `Error`
   too if that cooler has a screen, and `DeviceNotFound` while it is `missing`. `recovering` shows nothing. Only the
   feeding connection's `health` counts, and it is forgotten when that connection ends or another takes over. The
-  collector only shows this: it never restarts a device.
+  collector does nothing by itself about it; a cooler that has been `notAnswering` for 2 minutes is one of the conditions
+  for the user's "Restart cooler USB" (`docs/PROTOCOL.md`, Restarting the cooler's USB connection).
 - Values go blank 3 s after the last `values` line, and on disconnect. The catalog is kept for the collector's
   lifetime (sensors that are gone read blank), so dashboards stay laid out across plugin restarts; a new catalog
   adds sensors. An id keeps its first name, kind and hardware until the collector restarts. Over the collector's
@@ -129,4 +130,4 @@ unknown `state` or an id already listed is skipped. At most 32 devices are kept.
 - One client feeds the source at a time: a new connection replaces the old one (the newest is the live FanControl).
   It takes over when its first valid catalog arrives, and the older connection is closed then.
 - Read timeout 30 s with no complete line disconnects (the plugin sends `values` every second).
-- Nothing received is ever used for anything but display, history, alerts and the app's automation rules.
+- Nothing received is ever used for anything but display, history, alerts, the app's automation rules and the check above.
