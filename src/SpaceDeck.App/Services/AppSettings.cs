@@ -178,6 +178,9 @@ public sealed class AppSettings
     /// <summary>Where each dashboard's own window was, keyed by dashboard id (restored next time, reopened at startup).</summary>
     public Dictionary<string, DashboardWindowState> DashboardWindows { get; set; } = new();
 
+    /// <summary>When the lows and peaks of a dashboard were last reset (Unix ms), by dashboard id: the background service only reports a reset of all.</summary>
+    public Dictionary<string, long> PeaksReset { get; set; } = new();
+
     /// <summary>Where the main window was and how big (restored at the next start); null until it has been shown.</summary>
     public WindowPlacement? MainWindowPlacement { get; set; }
 
@@ -245,6 +248,7 @@ public sealed class AppSettings
         // throw later on the UI thread (hand edits, restored backups): dropped here.
         loaded.DashboardWindows = new Dictionary<string, DashboardWindowState>(
             (loaded.DashboardWindows ?? new()).Where(kv => kv.Value is not null));
+        loaded.PeaksReset ??= new();
         loaded.AlertRules = [.. (loaded.AlertRules ?? []).Where(r => r is not null && !string.IsNullOrEmpty(r.SensorId))];
         loaded.Skin ??= "Monochrome";
         loaded.Automation ??= new();

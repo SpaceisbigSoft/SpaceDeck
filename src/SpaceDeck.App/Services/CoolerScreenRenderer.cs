@@ -119,6 +119,8 @@ internal sealed class CoolerScreenRenderer : IDisposable
             _canvas.DataContext = dashboard;
         }
 
+        StyleSkin.SetKey(_outer, dashboard.ShownStyle); // its colours around the tiles too
+
         var background = dashboard.Document.Background;
         _background.MediaPath = background?.Path;
         _background.Fit = background?.Fit ?? ImageFit.Fill;

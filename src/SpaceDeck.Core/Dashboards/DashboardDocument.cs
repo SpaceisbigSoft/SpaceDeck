@@ -348,6 +348,13 @@ public sealed class TileSpec
     /// <summary>An <see cref="WidgetType.Image"/> tile's opacity, 0.05–1; null = 1.</summary>
     public double? Opacity { get; set; }
 
+    /// <summary>
+    /// The style (<see cref="DashboardStyles"/>) this tile is shown in now, set by the dashboard that shows it, for the colours of
+    /// its readings; never saved or copied: a copy may be shown elsewhere.
+    /// </summary>
+    [JsonIgnore]
+    public string? ShownStyle { get; set; }
+
     public TileSpec Clone() => new()
     {
         Type = Type,

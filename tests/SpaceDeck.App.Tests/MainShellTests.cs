@@ -75,6 +75,8 @@ public class MainShellTests
 
         public System.Windows.Input.ICommand? RunStatusActionCommand => null;
 
+        public StatusAction? StatusLineAction => Status.Line.Action;
+
         /// <summary>Its bindings are only checked in the running app: the real one needs every service.</summary>
         public DashboardViewModel? Dashboards => null;
 

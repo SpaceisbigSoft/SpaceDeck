@@ -1,0 +1,31 @@
+<UserControl x:Class="SpaceDeck.App.Views.PeaksLine"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="False">
+  <!--
+    "Lows and peaks since 11:26 PM yesterday" and Reset (DataContext: DashboardDocumentViewModel). Without a connection it is
+    only hidden, so nothing below it moves; a background service that can't do it, or no dashboard, leaves no room.
+  -->
+  <DockPanel>
+    <DockPanel.Style>
+      <Style TargetType="DockPanel">
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding PeaksSinceText}" Value="">
+            <Setter Property="Visibility" Value="Hidden" />
+          </DataTrigger>
+          <DataTrigger Binding="{Binding CanEverResetPeaks}" Value="False">
+            <Setter Property="Visibility" Value="Collapsed" />
+          </DataTrigger>
+          <DataTrigger Binding="{Binding}" Value="{x:Null}">
+            <Setter Property="Visibility" Value="Collapsed" />
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+    </DockPanel.Style>
+    <Button DockPanel.Dock="Right" Content="Reset" Command="{Binding ResetPeaksCommand}" Style="{DynamicResource Ui.Button.Small}" Margin="10,0,0,0"
+            VerticalAlignment="Center" AutomationProperties.Name="Reset lows and peaks"
+            ToolTip="The lows and peaks of every sensor on this dashboard start again from now. History keeps its readings." />
+    <TextBlock Text="{Binding PeaksSinceText}" Style="{DynamicResource Ui.Caption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+               VerticalAlignment="Center" />
+  </DockPanel>
+</UserControl>

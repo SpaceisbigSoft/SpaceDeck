@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Status;
 using SpaceDeck.Core.Storage;
 
 namespace SpaceDeck.App.ViewModels;
@@ -36,7 +37,7 @@ public sealed partial class DashboardViewModel : ObservableObject
     public DashboardViewModel(SensorStore store, FanProfileService fanProfiles, DashboardRepository repository, DialogService dialogs, AppSettings settings, SensorLinker linker)
     {
         ArgumentNullException.ThrowIfNull(store);
-        _services = new DashboardServices(store, fanProfiles, repository, dialogs, linker);
+        _services = new DashboardServices(store, fanProfiles, repository, dialogs, linker) { Settings = settings };
         _settings = settings;
 
         foreach (var doc in repository.LoadAll())
@@ -208,7 +209,19 @@ public sealed partial class DashboardViewModel : ObservableObject
     {
         var vm = new DashboardDocumentViewModel(doc, _services);
         vm.Saved += OnSaved;
+        vm.EditRequested += d => EditRequested?.Invoke(d);
         return vm;
+    }
+
+    /// <summary>A dashboard's own window asks for "Edit layout"; the main window goes there.</summary>
+    public event Action<DashboardDocumentViewModel>? EditRequested;
+
+    /// <summary>"Show dashboard" leads nowhere: that dashboard, or another with something missing, is the one shown.</summary>
+    public bool IsShowing(StatusAction action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        return action.Kind == StatusActionKind.ShowDashboard && Selected is { } shown
+            && (shown.Id == action.DashboardId || shown.Tiles.Any(t => t.MissingNames.Any()));
     }
 
     private void OnSaved(string? step, string? repeatKey)
@@ -634,17 +647,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             return;
         }
 
-        if (!_services.Store.SupportsMinMaxReset)
-        {
-            _services.Dialogs.ShowError("Resetting min/max needs the updated collector: rebuild and restart it.");
-            return;
-        }
-
-        var ids = Selected.Document.Tiles.SelectMany(t => t.Sensors).Distinct(StringComparer.Ordinal).ToList();
-        if (ids.Count > 0 && await _services.Store.ResetMinMaxAsync(ids) is { } problem)
-        {
-            _services.Dialogs.ShowError(problem);
-        }
+        await Selected.ResetMinMaxAsync();
     }
 
     [RelayCommand]
