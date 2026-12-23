@@ -1,0 +1,208 @@
+using System.Collections;
+using System.ComponentModel;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using SpaceDeck.App.Controls;
+using SpaceDeck.App.Services;
+using SpaceDeck.App.Themes;
+using SpaceDeck.App.ViewModels;
+using SpaceDeck.Core.Calculated;
+using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Layout;
+
+namespace SpaceDeck.App.Views.Pages;
+
+/// <summary>The new look's table of sensors, used by All sensors, Fans and pump, and Voltages.</summary>
+public partial class SensorTable : UserControl
+{
+    public static readonly DependencyProperty ItemsSourceProperty = Property<IEnumerable>(nameof(ItemsSource));
+    public static readonly DependencyProperty ActionsProperty = Property<SensorsViewModel>(nameof(Actions));
+    public static readonly DependencyProperty ExtraHeadingProperty = Property<string>(nameof(ExtraHeading));
+    public static readonly DependencyProperty ExtraTemplateProperty = Property<DataTemplate>(nameof(ExtraTemplate));
+    public static readonly DependencyProperty EmptyProperty = Property<EmptyList>(nameof(Empty));
+    public static readonly DependencyProperty ClearCommandProperty = Property<ICommand>(nameof(ClearCommand));
+
+    private const double ExtraWidth = 120;
+
+    public SensorTable()
+    {
+        InitializeComponent();
+        Loaded += (_, _) =>
+        {
+            SkinManager.SkinChanged -= OnSkinChanged; // static: only while shown
+            SkinManager.SkinChanged += OnSkinChanged;
+            UpdateColumns();
+            ShowOrder();
+        };
+        Unloaded += (_, _) =>
+        {
+            SkinManager.SkinChanged -= OnSkinChanged;
+            if (!SkinManager.NewLook && View is { SortDescriptions.Count: > 0 } view)
+            {
+                view.SortDescriptions.Clear(); // the classic pages show the same list
+            }
+        };
+    }
+
+    /// <summary>A view (<see cref="ICollectionView"/>) of <see cref="SensorItem"/>s, grouped by hardware.</summary>
+    public IEnumerable? ItemsSource
+    {
+        get => (IEnumerable?)GetValue(ItemsSourceProperty);
+        set => SetValue(ItemsSourceProperty, value);
+    }
+
+    /// <summary>What the buttons in a row do.</summary>
+    public SensorsViewModel? Actions
+    {
+        get => (SensorsViewModel?)GetValue(ActionsProperty);
+        set => SetValue(ActionsProperty, value);
+    }
+
+    /// <summary>Heading of the column between "Now" and "Lowest".</summary>
+    public string? ExtraHeading
+    {
+        get => (string?)GetValue(ExtraHeadingProperty);
+        set => SetValue(ExtraHeadingProperty, value);
+    }
+
+    public DataTemplate? ExtraTemplate
+    {
+        get => (DataTemplate?)GetValue(ExtraTemplateProperty);
+        set => SetValue(ExtraTemplateProperty, value);
+    }
+
+    /// <summary>What the line under the name says while that column doesn't fit (a graph has no words).</summary>
+    public MissingColumns ExtraInWords { get; set; }
+
+    /// <summary>Shown while there are no rows.</summary>
+    public EmptyList? Empty
+    {
+        get => (EmptyList?)GetValue(EmptyProperty);
+        set => SetValue(EmptyProperty, value);
+    }
+
+    /// <summary>Behind the button of <see cref="Empty"/>.</summary>
+    public ICommand? ClearCommand
+    {
+        get => (ICommand?)GetValue(ClearCommandProperty);
+        set => SetValue(ClearCommandProperty, value);
+    }
+
+    private ICollectionView? View => ItemsSource as ICollectionView;
+
+    private static DependencyProperty Property<T>(string name) => DependencyProperty.Register(name, typeof(T), typeof(SensorTable));
+
+    private void OnSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged)
+        {
+            UpdateColumns();
+        }
+    }
+
+    /// <summary>Other fonts: the buttons must be measured first.</summary>
+    private void OnSkinChanged() => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, UpdateColumns);
+
+    /// <summary>Column widths from the skin's font, so no usual value is cut off in any skin.</summary>
+    private void UpdateColumns()
+    {
+        if (ActualWidth <= 0)
+        {
+            return;
+        }
+
+        var columns = new SensorColumns(
+            Now: Math.Max(112, Math.Max(WidthOf("0 RPM, stopped", FontWeights.Normal), WidthOf("1,023.9 MB/s", FontWeights.SemiBold))),
+            Extra: ExtraWidth,
+            Extreme: Math.Max(72, WidthOf("1,023.9 MB/s", FontWeights.Normal)),
+            Limit: Math.Max(165, WidthOf("critical from 1,000", FontWeights.Normal)))
+            .Fit(Headings.ActualWidth > 0 ? Headings.ActualWidth : ActualWidth - 18, ButtonsRoom.DesiredSize.Width);
+        if (!TableRow.GetWidths(this).SequenceEqual(columns.Widths))
+        {
+            TableRow.SetWidths(this, columns.Widths);
+        }
+
+        SensorCell.SetMissing(this, (columns.Limit > 0 ? MissingColumns.None : MissingColumns.Limit) | (columns.Extra > 0 ? MissingColumns.None : ExtraInWords));
+    }
+
+    private double WidthOf(string text, FontWeight weight)
+    {
+        var family = TryFindResource("Skin.Font.Body") as FontFamily ?? FontFamily;
+        return Math.Ceiling(new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection, new Typeface(family, FontStyles.Normal, weight, FontStretches.Normal),
+            TryFindResource("Skin.Size.Body") as double? ?? FontSize, Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip).WidthIncludingTrailingWhitespace) + 1;
+    }
+
+    /// <summary>First click: smallest first; second: largest first; third: the hardware's own order again.</summary>
+    private void Sort_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string property } || View is not { } view)
+        {
+            return;
+        }
+
+        ListSortDirection? now = view.SortDescriptions is [var sorted, ..] && sorted.PropertyName == property ? sorted.Direction : null;
+        using (view.DeferRefresh())
+        {
+            view.SortDescriptions.Clear();
+            if (now != ListSortDirection.Descending)
+            {
+                view.SortDescriptions.Add(new SortDescription(property, now is null ? ListSortDirection.Ascending : ListSortDirection.Descending));
+            }
+        }
+
+        ShowOrder();
+    }
+
+    /// <summary>An arrow after the heading that sorts.</summary>
+    private void ShowOrder()
+    {
+        foreach (var heading in Headings.Children.OfType<Panel>().SelectMany(p => p.Children.OfType<Button>()).Concat(Headings.Children.OfType<Button>()))
+        {
+            if (heading is { Tag: string property, Content: string text })
+            {
+                ListSortDirection? order = View?.SortDescriptions is [var sorted, ..] && sorted.PropertyName == property ? sorted.Direction : null;
+                var word = text.Split(' ')[0];
+                heading.Content = order switch
+                {
+                    ListSortDirection.Ascending => word + " ↑",
+                    ListSortDirection.Descending => word + " ↓",
+                    _ => word,
+                };
+                AutomationProperties.SetName(heading, order switch
+                {
+                    ListSortDirection.Ascending => $"{word}, sorted upwards",
+                    ListSortDirection.Descending => $"{word}, sorted downwards",
+                    _ => $"Sort by {word.ToLowerInvariant()}",
+                });
+            }
+        }
+    }
+
+    /// <summary>The rarer commands of a row. Built when asked for, so rows stay light.</summary>
+    private void More_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: SensorItem sensor } button || Actions is not { } actions)
+        {
+            return;
+        }
+
+        var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
+        Add(sensor.IsHidden ? "Show again" : "Hide", actions.ToggleHiddenCommand);
+        Add("Reset lowest and highest", actions.ResetMinMaxCommand);
+        Add("Correct the reading…", actions.CustomizeCommand);
+        if (CalculatedSensor.IsCalculated(sensor.Id))
+        {
+            Add("Edit calculated sensor…", actions.EditCalculatedCommand);
+        }
+
+        menu.IsOpen = true;
+
+        void Add(string text, ICommand command) => menu.Items.Add(new MenuItem { Header = text, Command = command, CommandParameter = sensor });
+    }
+}

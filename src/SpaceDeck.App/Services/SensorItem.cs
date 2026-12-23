@@ -60,6 +60,9 @@ public sealed class SensorItem : ObservableObject
         _scaleMaximum = InitialScale(Kind, Nominal);
     }
 
+    /// <summary>The unit choice this sensor's texts follow.</summary>
+    internal DisplayOptions Display => _display;
+
     public string Id { get; }
 
     public string HardwareId { get; }
@@ -215,7 +218,7 @@ public sealed class SensorItem : ObservableObject
     public ReadingState State { get; private set; } = ReadingState.Live;
 
     /// <summary>A fan's duty sensor, set with every new sensor list: tells a fan that stopped on purpose from a stalled one.</summary>
-    internal SensorItem? Duty { get; set; }
+    public SensorItem? Duty { get; internal set; }
 
     /// <summary>The first half minute after a start, a collector restart or a wake (<see cref="SensorStore.IsSettling"/>).</summary>
     internal void SetSettling(bool settling)

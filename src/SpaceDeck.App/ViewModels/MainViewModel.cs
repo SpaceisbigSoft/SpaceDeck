@@ -126,6 +126,7 @@ public sealed partial class MainViewModel : ObservableObject
         // First run starts on the setup checklist; "Looks good" moves on to the dashboard.
         Go(PageMap.Find(settings.SetupCompleted ? settings.LastPage : "diagnostics") ?? new PagePlace(PageMap.Dashboard));
         diagnostics.SetupFinished += () => Open(PageMap.Dashboard);
+        alerts.ActionRequested += RunStatusAction; // "Show graph" on the Alerts page
 
         // Settings → Cooler screen → "Edit layout": that dashboard, on the dashboard page, in edit mode (the square frame).
         settingsPage.CoolerScreens.EditLayoutRequested += screenDashboard =>

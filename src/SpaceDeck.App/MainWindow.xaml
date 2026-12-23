@@ -12,19 +12,16 @@
         FontFamily="{DynamicResource Skin.Font.Body}">
 
   <Window.Resources>
-    <!-- Each page view model renders with its view. -->
+    <ResourceDictionary>
+    <ResourceDictionary.MergedDictionaries>
+      <ResourceDictionary Source="Views/Pages/PageTemplates.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+    <!-- Each page view model renders with its view (those with a new look: PageTemplates.xaml). -->
     <DataTemplate DataType="{x:Type vm:DashboardViewModel}"><views:DashboardView /></DataTemplate>
-    <DataTemplate DataType="{x:Type vm:SensorsViewModel}"><views:SensorsView /></DataTemplate>
-    <DataTemplate DataType="{x:Type vm:VoltagesViewModel}"><views:VoltagesView /></DataTemplate>
-    <DataTemplate DataType="{x:Type vm:FansViewModel}"><views:FansView /></DataTemplate>
-    <DataTemplate DataType="{x:Type vm:HistoryViewModel}"><views:HistoryView /></DataTemplate>
-    <DataTemplate DataType="{x:Type vm:AlertsViewModel}"><views:AlertsView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><views:SettingsView /></DataTemplate>
-    <DataTemplate DataType="{x:Type vm:AutomationViewModel}"><views:AutomationView /></DataTemplate>
-    <DataTemplate DataType="{x:Type vm:RecordingsViewModel}"><views:RecordingsView /></DataTemplate>
-    <DataTemplate DataType="{x:Type vm:StabilityViewModel}"><views:StabilityView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:DiagnosticsViewModel}"><views:DiagnosticsView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:AboutViewModel}"><views:AboutView /></DataTemplate>
+    </ResourceDictionary>
   </Window.Resources>
 
   <!-- The window as it was before 0.3 (classic) and the new one (Views/MainShell.xaml); only the chosen one exists. -->

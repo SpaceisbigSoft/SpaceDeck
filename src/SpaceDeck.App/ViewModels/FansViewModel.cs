@@ -1,7 +1,10 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows.Data;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
+using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.ViewModels;
@@ -46,17 +49,39 @@ public sealed class FanRow
 }
 
 /// <summary>Every fan and pump header with RPM and duty. Read-only: FanControl does the controlling.</summary>
-public sealed class FansViewModel
+public sealed partial class FansViewModel : ObservableObject
 {
-    private readonly SensorStore _store;
+    public const string AllFans = "All";
+    public const string Spinning = "Spinning";
+    public const string Stopped = "Stopped";
 
-    public FansViewModel(SensorStore store)
+    private readonly SensorStore _store;
+    private int _shownFans;
+
+    [ObservableProperty]
+    private string _searchText = "";
+
+    /// <summary><see cref="AllFans"/>, <see cref="Spinning"/> or <see cref="Stopped"/>.</summary>
+    [ObservableProperty]
+    private string _filter = AllFans;
+
+    /// <summary>What the table says when nothing is left to show; null while there are rows.</summary>
+    [ObservableProperty]
+    private EmptyList? _empty;
+
+    public FansViewModel(SensorStore store, SensorsViewModel sensors)
     {
+        Sensors = sensors;
         ArgumentNullException.ThrowIfNull(store);
         _store = store;
         var view = new ListCollectionView(Rows);
         view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(FanRow.GroupName)));
         View = view;
+        var table = new ListCollectionView(store.Sensors);
+        table.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SensorItem.GroupName)));
+        table.Filter = o => o is SensorItem fan && IsShown(fan);
+        Table = table;
+        store.ValuesApplied += _ => FollowFilter();
         store.CatalogApplied += Rebuild;
         store.CustomizationApplied += _ => Rebuild(); // renamed / hidden fans
     }
@@ -65,6 +90,59 @@ public sealed class FansViewModel
 
     public ICollectionView View { get; }
 
+    /// <summary>The same fans for the new look's table, searched and filtered.</summary>
+    public ICollectionView Table { get; }
+
+    /// <summary>What the buttons in a row do.</summary>
+    public SensorsViewModel Sensors { get; }
+
+    partial void OnSearchTextChanged(string value) => RefreshTable();
+
+    partial void OnFilterChanged(string value) => RefreshTable();
+
+    [RelayCommand]
+    private void ClearSearch()
+    {
+        SearchText = "";
+        Filter = AllFans;
+    }
+
+    private bool IsShown(SensorItem fan) =>
+        fan is { Kind: SensorKind.Fan, IsHidden: false }
+        && (Filter == AllFans || (Filter == Spinning ? fan.Value is >= 1 : fan.Value is < 1))
+        && SensorsViewModel.MatchesSearch(fan, SearchText);
+
+    /// <summary>A fan that starts or stops joins or leaves a filtered list; the list stays untouched while none does.</summary>
+    private void FollowFilter()
+    {
+        if (Filter != AllFans && ShownFans() != _shownFans)
+        {
+            RefreshTable();
+        }
+    }
+
+    private int ShownFans()
+    {
+        var hash = default(HashCode);
+        foreach (var sensor in _store.Sensors)
+        {
+            if (sensor.Kind == SensorKind.Fan && IsShown(sensor))
+            {
+                hash.Add(sensor.Id, StringComparer.Ordinal);
+            }
+        }
+
+        return hash.ToHashCode();
+    }
+
+    private void RefreshTable()
+    {
+        Table.Refresh();
+        _shownFans = ShownFans();
+        Empty = !Table.IsEmpty ? null
+            : SensorWords.Empty(Filter == AllFans ? "fan" : Filter == Spinning ? "spinning fan" : "stopped fan", SearchText, Filter != AllFans);
+    }
+
     private void Rebuild()
     {
         Rows.Clear();
@@ -72,5 +150,7 @@ public sealed class FansViewModel
         {
             Rows.Add(row);
         }
+
+        RefreshTable();
     }
 }

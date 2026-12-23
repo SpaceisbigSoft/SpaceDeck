@@ -1,0 +1,281 @@
+<UserControl x:Class="SpaceDeck.App.Views.Pages.AlertsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:SpaceDeck.App.Controls"
+             x:Name="Root">
+  <!-- New look of Views/AlertsView: the same view model; "Active now" comes worded from the status line's service. -->
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+    <Grid Margin="4,0,18,24">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" MaxWidth="960" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <StackPanel>
+        <TextBlock Style="{DynamicResource Ui.Heading}" Text="Active now" Margin="0,0,0,8" />
+        <TextBlock Style="{DynamicResource Ui.Label}" Text="Nothing needs attention." Foreground="{DynamicResource Skin.TextMuted}"
+                   Visibility="{Binding Status.Alerts.Count, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+        <ItemsControl ItemsSource="{Binding Status.Alerts}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Style="{DynamicResource Ui.SettingRow}">
+                <DockPanel>
+                  <c:StateSymbol DockPanel.Dock="Left" Level="{Binding Row.Level}" VerticalAlignment="Center" Margin="0,0,18,0" />
+                  <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="{Binding Row.Action.Text}" VerticalAlignment="Center" Margin="12,0,0,0"
+                          Command="{Binding DataContext.RunActionCommand, ElementName=Root}" CommandParameter="{Binding Row.Action}"
+                          AutomationProperties.HelpText="{Binding Row.Text}"
+                          Visibility="{Binding Row.Action, Converter={StaticResource VisibleWhen}}" />
+                  <TextBlock DockPanel.Dock="Right" Style="{DynamicResource Ui.Label}" Text="{Binding Row.State}" Foreground="{DynamicResource Skin.TextMuted}"
+                             VerticalAlignment="Center" Margin="12,0,0,0" Visibility="{Binding Row.State, Converter={StaticResource VisibleWhen}}" />
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Row.Text}" />
+                    <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Row.Detail}" Margin="0,2,0,0" />
+                    <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Hardware}" Margin="0,2,0,0"
+                               Visibility="{Binding Hardware, Converter={StaticResource VisibleWhen}}" />
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <TextBlock Style="{DynamicResource Ui.Heading}" Text="Limits" Margin="0,32,0,8" />
+        <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding LimitsHint}" />
+        <TextBlock Style="{DynamicResource Ui.Caption}" Margin="0,4,0,12"
+                   Text="An alert starts once a reading stays past its limit for 3 updates, and ends only when it is clearly back for 5, so a value on the line doesn't flood you. Alerts run while SpaceDeck is open, also in the tray." />
+        <Grid Margin="0,0,0,8">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="72" />
+                <ColumnDefinition Width="72" />
+                <ColumnDefinition Width="72" />
+                <ColumnDefinition Width="72" />
+                <ColumnDefinition Width="44" />
+                <ColumnDefinition Width="100" />
+                <ColumnDefinition Width="84" />
+              </Grid.ColumnDefinitions>
+          <TextBlock Style="{DynamicResource Ui.Caption}" Text="Sensor" VerticalAlignment="Bottom" />
+          <TextBlock Grid.Column="1" Style="{DynamicResource Ui.Caption}" Text="Warns at" VerticalAlignment="Bottom" />
+          <TextBlock Grid.Column="2" Style="{DynamicResource Ui.Caption}" Text="Critical from" Margin="0,0,8,0" VerticalAlignment="Bottom" />
+          <TextBlock Grid.Column="3" Style="{DynamicResource Ui.Caption}" Text="Warns below" Margin="0,0,8,0" VerticalAlignment="Bottom" />
+          <TextBlock Grid.Column="4" Style="{DynamicResource Ui.Caption}" Text="Critical below" Margin="0,0,8,0" VerticalAlignment="Bottom" />
+          <TextBlock Grid.Column="6" Style="{DynamicResource Ui.Caption}" Text="Alert" HorizontalAlignment="Right" VerticalAlignment="Bottom" />
+        </Grid>
+        <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Style="{DynamicResource Ui.SettingRow}">
+                <StackPanel>
+                <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="72" />
+                <ColumnDefinition Width="72" />
+                <ColumnDefinition Width="72" />
+                <ColumnDefinition Width="72" />
+                <ColumnDefinition Width="44" />
+                <ColumnDefinition Width="100" />
+                <ColumnDefinition Width="84" />
+              </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                  <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Sensor.Name}" />
+                  <TextBlock Style="{DynamicResource Ui.Caption}" Margin="0,2,0,0"><Run Text="{Binding Source, Mode=OneWay}" /><Run
+                             Text="{Binding Sensor.GroupName, Mode=OneWay, StringFormat=' · {0}'}" /></TextBlock>
+                </StackPanel>
+                <TextBox Grid.Column="1" Style="{DynamicResource Ui.TextBox}" Text="{Binding WarningAbove}" Padding="6,0" Margin="0,0,8,0" VerticalAlignment="Center"
+                         AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: warns at'}" />
+                <TextBox Grid.Column="2" Style="{DynamicResource Ui.TextBox}" Text="{Binding CriticalAbove}" Padding="6,0" Margin="0,0,8,0" VerticalAlignment="Center"
+                         AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: critical from'}" />
+                <TextBox Grid.Column="3" Style="{DynamicResource Ui.TextBox}" Text="{Binding WarningBelow}" Padding="6,0" Margin="0,0,8,0" VerticalAlignment="Center"
+                         AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: warns below'}" />
+                <TextBox Grid.Column="4" Style="{DynamicResource Ui.TextBox}" Text="{Binding CriticalBelow}" Padding="6,0" Margin="0,0,8,0" VerticalAlignment="Center"
+                         AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: critical below'}" />
+                <TextBlock Grid.Column="5" Style="{DynamicResource Ui.Caption}" Text="{Binding Unit, Mode=OneWay}" VerticalAlignment="Center" />
+                <CheckBox Grid.Column="6" Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Enabled}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                          AutomationProperties.Name="{Binding Sensor.Name, StringFormat='Alert for {0}'}" />
+                <Button Grid.Column="7" Style="{DynamicResource Ui.Button.Small}" Content="{Binding ResetText, Mode=OneWay}" Command="{Binding ResetCommand}"
+                        Padding="8,0" Margin="8,0,0,0" VerticalAlignment="Center" AutomationProperties.HelpText="{Binding Sensor.Name}"
+                        Visibility="{Binding CanReset, Mode=OneWay, Converter={StaticResource VisibleWhen}}" />
+                </Grid>
+                <DockPanel Margin="0,8,0,0" Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}">
+                  <c:StateSymbol Level="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
+                  <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Error}" />
+                </DockPanel>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <!-- Limits of sensors that aren't there now. -->
+        <ItemsControl ItemsSource="{Binding MissingRules}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Style="{DynamicResource Ui.SettingRow}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Remove" VerticalAlignment="Center" Margin="12,0,0,0"
+                          Command="{Binding DataContext.RemoveMissingCommand, ElementName=Root}" CommandParameter="{Binding}"
+                          AutomationProperties.HelpText="{Binding Name}" />
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Name}" />
+                    <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Detail}" Margin="0,2,0,0" />
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <TextBlock Style="{DynamicResource Ui.Label}" Text="Set limits for another sensor" Margin="0,16,0,8" />
+        <TextBox Style="{DynamicResource Ui.TextBox}" Width="420" HorizontalAlignment="Left" Tag="Search, like “nvme” or “system fan”"
+                 Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Find a sensor to set limits for" />
+        <ItemsControl ItemsSource="{Binding Candidates}" Focusable="False" Width="420" HorizontalAlignment="Left" Margin="0,4,0,0">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Button Style="{DynamicResource Ui.ListRow}" Command="{Binding DataContext.AddCommand, ElementName=Root}" CommandParameter="{Binding}"
+                      AutomationProperties.Name="{Binding Name, StringFormat='Set limits for {0}'}">
+                <Grid Margin="0,6">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="110" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel Margin="0,0,12,0">
+                    <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Name}" />
+                    <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding GroupName}" />
+                  </StackPanel>
+                  <c:SensorCell Grid.Column="1" Sensor="{Binding}" Part="Now" />
+                </Grid>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <WrapPanel Margin="0,4,0,0" Visibility="{Binding NoCandidates, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding NoCandidates.Text}" Foreground="{DynamicResource Skin.TextMuted}" Margin="0,0,12,0" VerticalAlignment="Center" />
+          <Button Style="{DynamicResource Ui.Button.Small}" Content="{Binding NoCandidates.Button}" Command="{Binding ClearSearchCommand}" />
+        </WrapPanel>
+
+        <DockPanel Margin="0,32,0,8">
+          <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Send test notification" Command="{Binding SendTestCommand}" Margin="8,0,0,0" />
+          <TextBlock Style="{DynamicResource Ui.Heading}" Text="Notifications" VerticalAlignment="Center" />
+        </DockPanel>
+        <Border Style="{DynamicResource Ui.SettingRow}">
+          <DockPanel>
+            <CheckBox DockPanel.Dock="Right" Style="{DynamicResource Ui.Switch}" IsChecked="{Binding NotificationsEnabled}" VerticalAlignment="Center" Margin="16,0,0,0"
+                      AutomationProperties.Name="Windows notifications" />
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Style="{DynamicResource Ui.Label}" Text="Windows notifications" />
+              <TextBlock Style="{DynamicResource Ui.Caption}" Text="Shown when an alert starts." Margin="0,2,0,0" />
+            </StackPanel>
+          </DockPanel>
+        </Border>
+        <Border Style="{DynamicResource Ui.SettingRow}">
+          <DockPanel>
+            <c:StateSymbol DockPanel.Dock="Right" Level="Warning" VerticalAlignment="Center" Margin="16,0,0,0" Visibility="{Binding Phone.HasFailed, Converter={StaticResource VisibleWhen}}" />
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Style="{DynamicResource Ui.Label}" Text="Phone alerts" />
+              <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Phone.StatusText}" Margin="0,2,0,0" />
+            </StackPanel>
+          </DockPanel>
+        </Border>
+        <TextBlock Style="{DynamicResource Ui.Label}" Margin="0,4,0,12" Text="The next three need Windows or phone notifications, and both are off."
+                   Visibility="{Binding NotifiesAnywhere, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+        <Border Style="{DynamicResource Ui.SettingRow}" IsEnabled="{Binding NotifiesAnywhere}">
+          <DockPanel>
+            <CheckBox DockPanel.Dock="Right" Style="{DynamicResource Ui.Switch}" IsChecked="{Binding NotifyWarnings}" VerticalAlignment="Center" Margin="16,0,0,0"
+                      AutomationProperties.Name="Notify for warnings too" />
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Style="{DynamicResource Ui.Label}" Text="Warnings too" />
+              <TextBlock Style="{DynamicResource Ui.Caption}" Text="Critical alerts always notify." Margin="0,2,0,0" />
+            </StackPanel>
+          </DockPanel>
+        </Border>
+        <Border Style="{DynamicResource Ui.SettingRow}" IsEnabled="{Binding NotifiesAnywhere}">
+          <DockPanel>
+            <CheckBox DockPanel.Dock="Right" Style="{DynamicResource Ui.Switch}" IsChecked="{Binding NotifyCleared}" VerticalAlignment="Center" Margin="16,0,0,0"
+                      AutomationProperties.Name="Notify when a sensor is back to normal" />
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Style="{DynamicResource Ui.Label}" Text="Back to normal" />
+              <TextBlock Style="{DynamicResource Ui.Caption}" Text="Also when a sensor is back within its limits." Margin="0,2,0,0" />
+            </StackPanel>
+          </DockPanel>
+        </Border>
+        <Border Style="{DynamicResource Ui.SettingRow}" IsEnabled="{Binding NotifiesAnywhere}">
+          <DockPanel>
+            <CheckBox DockPanel.Dock="Right" Style="{DynamicResource Ui.Switch}" IsChecked="{Binding RepeatCritical}" VerticalAlignment="Center" Margin="16,0,0,0"
+                      AutomationProperties.Name="Repeat while critical" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" IsEnabled="{Binding RepeatCritical}">
+              <TextBlock Style="{DynamicResource Ui.Label}" Text="First after" VerticalAlignment="Center" />
+              <TextBox Style="{DynamicResource Ui.TextBox}" Text="{Binding RepeatMinutes}" Width="56" Margin="8,0" AutomationProperties.Name="Minutes until the first repeat" />
+              <TextBlock Style="{DynamicResource Ui.Label}" Text="minutes" VerticalAlignment="Center" />
+            </StackPanel>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Style="{DynamicResource Ui.Label}" Text="Repeat while critical" />
+              <TextBlock Style="{DynamicResource Ui.Caption}" Text="Then less and less often, at most 4 hours apart unless you set a longer time. Voltages, also the CMOS battery, notify once. “Monitoring stopped” repeats without slowing down." Margin="0,2,0,0" />
+            </StackPanel>
+          </DockPanel>
+        </Border>
+        <TextBlock Style="{DynamicResource Ui.Heading}" Text="Quiet hours" Margin="0,32,0,8" />
+        <Border Style="{DynamicResource Ui.SettingRow}">
+          <DockPanel>
+            <CheckBox DockPanel.Dock="Right" Style="{DynamicResource Ui.Switch}" IsChecked="{Binding QuietHoursEnabled}" VerticalAlignment="Center" Margin="16,0,0,0"
+                      AutomationProperties.Name="Quiet hours" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" IsEnabled="{Binding QuietHoursEnabled}">
+              <TextBlock Style="{DynamicResource Ui.Label}" Text="From" VerticalAlignment="Center" />
+              <TextBox Style="{DynamicResource Ui.TextBox}" Text="{Binding QuietFrom}" Width="72" Margin="8,0" AutomationProperties.Name="Quiet hours start" />
+              <TextBlock Style="{DynamicResource Ui.Label}" Text="to" VerticalAlignment="Center" />
+              <TextBox Style="{DynamicResource Ui.TextBox}" Text="{Binding QuietTo}" Width="72" Margin="8,0,0,0" AutomationProperties.Name="Quiet hours end" />
+            </StackPanel>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Style="{DynamicResource Ui.Label}" Text="Quiet hours" />
+              <TextBlock Style="{DynamicResource Ui.Caption}" Text="No notifications and no sounds." Margin="0,2,0,0" />
+            </StackPanel>
+          </DockPanel>
+        </Border>
+        <DockPanel Margin="0,0,0,12" Visibility="{Binding QuietError, Converter={StaticResource VisibleWhen}}">
+          <c:StateSymbol Level="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
+          <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding QuietError}" />
+        </DockPanel>
+        <Border Style="{DynamicResource Ui.SettingRow}" IsEnabled="{Binding QuietHoursEnabled}">
+          <DockPanel>
+            <CheckBox DockPanel.Dock="Right" Style="{DynamicResource Ui.Switch}" IsChecked="{Binding QuietAllowCritical}" VerticalAlignment="Center" Margin="16,0,0,0"
+                      AutomationProperties.Name="Critical alerts also during quiet hours" />
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Style="{DynamicResource Ui.Label}" Text="Critical alerts anyway" />
+              <TextBlock Style="{DynamicResource Ui.Caption}" Text="They still notify and play sounds during quiet hours." Margin="0,2,0,0" />
+            </StackPanel>
+          </DockPanel>
+        </Border>
+        <DockPanel Margin="0,32,0,8">
+          <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Clear log" Command="{Binding ClearLogCommand}" Margin="8,0,0,0" />
+          <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Open log file" Command="{Binding OpenLogFileCommand}" Margin="8,0,0,0" />
+          <TextBlock Style="{DynamicResource Ui.Heading}" Text="Log" VerticalAlignment="Center" />
+        </DockPanel>
+        <TextBlock Style="{DynamicResource Ui.Label}" Text="No alerts since SpaceDeck started." Foreground="{DynamicResource Skin.TextMuted}"
+                   Visibility="{Binding Alerts.Log.Count, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+        <ItemsControl ItemsSource="{Binding Alerts.Log}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="0,1,0,0" Padding="0,8">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="92" />
+                    <ColumnDefinition Width="24" />
+                    <ColumnDefinition Width="132" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Time, Converter={StaticResource TimeText}, ConverterParameter=seconds}" Margin="0,2,0,0" />
+                  <c:StateSymbol Grid.Column="1" Level="{Binding ShownLevel, Mode=OneWay}" Width="14" Height="14" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,3,0,0" />
+                  <TextBlock Grid.Column="2" Style="{DynamicResource Ui.Label}" Text="{Binding LevelText, Mode=OneWay}" />
+                  <StackPanel Grid.Column="3" Margin="0,0,12,0">
+                    <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding SensorName}" />
+                    <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding GroupName}" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="4" Style="{DynamicResource Ui.Label}" Text="{Binding Message}" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Grid>
+  </ScrollViewer>
+</UserControl>

@@ -1,0 +1,178 @@
+<UserControl x:Class="SpaceDeck.App.Views.Pages.HistoryPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:SpaceDeck.App.Controls"
+             x:Name="Root">
+  <!-- New look of Views/HistoryView: the same view model and chart (the chart itself is redesigned in 0.5.0). -->
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="*" />
+      <ColumnDefinition Width="24" />
+      <ColumnDefinition Width="280" />
+    </Grid.ColumnDefinitions>
+
+    <DockPanel>
+      <Border DockPanel.Dock="Top" Style="{DynamicResource Ui.Segments}" Margin="0,0,0,8">
+        <WrapPanel KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Cycle" AutomationProperties.Name="Time shown">
+          <RadioButton Style="{DynamicResource Ui.Segment}" Content="1 min" IsChecked="{Binding WindowSeconds, Converter={StaticResource Is}, ConverterParameter=60}" />
+          <RadioButton Style="{DynamicResource Ui.Segment}" Content="5 min" IsChecked="{Binding WindowSeconds, Converter={StaticResource Is}, ConverterParameter=300}" />
+          <RadioButton Style="{DynamicResource Ui.Segment}" Content="15 min" IsChecked="{Binding WindowSeconds, Converter={StaticResource Is}, ConverterParameter=900}" />
+          <RadioButton Style="{DynamicResource Ui.Segment}" Content="1 hour" IsChecked="{Binding WindowSeconds, Converter={StaticResource Is}, ConverterParameter=3600}" />
+          <RadioButton Style="{DynamicResource Ui.Segment}" Content="6 hours" IsChecked="{Binding WindowSeconds, Converter={StaticResource Is}, ConverterParameter=21600}" />
+          <RadioButton Style="{DynamicResource Ui.Segment}" Content="24 hours" IsChecked="{Binding WindowSeconds, Converter={StaticResource Is}, ConverterParameter=86400}" />
+          <RadioButton Style="{DynamicResource Ui.Segment}" Content="7 days" IsChecked="{Binding WindowSeconds, Converter={StaticResource Is}, ConverterParameter=604800}" />
+        </WrapPanel>
+      </Border>
+
+      <!-- Export and record; what came of it stands beside the buttons. -->
+      <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+        <Button Style="{DynamicResource Ui.Button.Small}" Command="{Binding ExportCsvCommand}" Margin="0,0,8,8"
+                ToolTip="The charted sensors in this range as a CSV file: every stored sample, and one-minute averages where only those are kept (older readings).">
+          <TextBlock>
+            <TextBlock.Style>
+              <Style TargetType="TextBlock">
+                <Setter Property="Text" Value="Export CSV…" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding IsExporting}" Value="True">
+                    <Setter Property="Text" Value="Cancel export" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+        </Button>
+        <Button Style="{DynamicResource Ui.Button.Small}" Command="{Binding Recordings.ToggleRecordingCommand}" Margin="0,0,12,8"
+                ToolTip="Saves every reading of every visible sensor until you stop it. The Recordings tab keeps them.">
+          <TextBlock>
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="Text" Value="Start recording" />
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding Recordings.Recorder.IsRecording}" Value="True">
+                        <Setter Property="Text" Value="Stop and save" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+        </Button>
+        <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Recordings.Recorder.StatusText}" VerticalAlignment="Center" Margin="0,0,12,8"
+                   Visibility="{Binding Recordings.Recorder.StatusText, Converter={StaticResource VisibleWhen}}" />
+        <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Recordings.Message}" VerticalAlignment="Center" Margin="0,0,12,8"
+                   Visibility="{Binding Recordings.Message, Converter={StaticResource VisibleWhen}}" />
+        <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding ExportStatus}" VerticalAlignment="Center" Margin="0,0,0,8"
+                   Visibility="{Binding ExportStatus, Converter={StaticResource VisibleWhen}}" />
+      </WrapPanel>
+
+      <!-- What is on the chart: colour, name, reading, take it off. -->
+      <ItemsControl DockPanel.Dock="Bottom" ItemsSource="{Binding Legend}" Focusable="False" Margin="0,12,0,0">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <WrapPanel />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <DockPanel Margin="0,0,20,4" MaxWidth="340">
+              <Rectangle Width="14" Height="3" Fill="{Binding Brush}" VerticalAlignment="Center" />
+              <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Quiet.Small}"
+                      Command="{Binding DataContext.ToggleCommand, ElementName=Root}" CommandParameter="{Binding Sensor}"
+                      AutomationProperties.Name="{Binding Sensor.Name, StringFormat='Take {0} off the chart'}" ToolTip="Take off the chart">
+                <TextBlock Text="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" />
+              </Button>
+              <c:SensorCell DockPanel.Dock="Right" Sensor="{Binding Sensor}" Part="Now" Width="92" FontWeight="{DynamicResource Skin.Weight.Strong}" />
+              <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Sensor.Name}" ToolTip="{Binding Sensor.GroupName}" Margin="8,0,12,0"
+                         TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            </DockPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <Grid MinHeight="160">
+        <c:HistoryChart Series="{Binding Series}" WindowSeconds="{Binding WindowSeconds}"
+                        GridBrush="{DynamicResource Skin.Grid}" LabelBrush="{DynamicResource Skin.TextMuted}"
+                        LabelFont="{DynamicResource Skin.Font.Body}" LineThickness="{DynamicResource Skin.LineThickness}" />
+        <TextBlock Style="{DynamicResource Ui.Label}" Text="Tick sensors in the list to chart them." Foreground="{DynamicResource Skin.TextMuted}"
+                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                   Visibility="{Binding Legend.Count, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+        <TextBlock Style="{DynamicResource Ui.Caption}" Text="Loading…" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,8,0"
+                   Visibility="{Binding IsLoading, Converter={StaticResource VisibleWhen}}" />
+        <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Hint}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="60,0,8,0"
+                   Visibility="{Binding Hint, Converter={StaticResource VisibleWhen}}" />
+      </Grid>
+    </DockPanel>
+
+    <!-- The list of sensors -->
+    <DockPanel Grid.Column="2">
+      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+        <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Clear chart" Command="{Binding ClearCommand}" />
+        <TextBlock Style="{DynamicResource Ui.Heading}" Text="Sensors" VerticalAlignment="Center" />
+      </DockPanel>
+      <TextBox DockPanel.Dock="Top" Style="{DynamicResource Ui.TextBox}" Tag="Search sensors"
+               Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search sensors" />
+      <TextBlock DockPanel.Dock="Top" Style="{DynamicResource Ui.Caption}" Text="The chart is full with 6 sensors. Take one off first." Margin="0,8,0,0"
+                 Visibility="{Binding IsFull, Converter={StaticResource VisibleWhen}}" />
+      <WrapPanel DockPanel.Dock="Top" Margin="0,12,0,0" Visibility="{Binding EmptyPicker, Converter={StaticResource VisibleWhen}}">
+        <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding EmptyPicker.Text}" Foreground="{DynamicResource Skin.TextMuted}" Margin="0,0,12,8" VerticalAlignment="Center" />
+        <Button Style="{DynamicResource Ui.Button.Small}" Content="{Binding EmptyPicker.Button}" Command="{Binding ClearSearchCommand}" Margin="0,0,0,8"
+                Visibility="{Binding EmptyPicker.Button, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}" />
+      </WrapPanel>
+      <ItemsControl ItemsSource="{Binding Picker}" Focusable="False" Margin="0,4,0,0"
+                    KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained"
+                    VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+                    VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="1" VirtualizingPanel.CacheLengthUnit="Page"
+                    ScrollViewer.CanContentScroll="True">
+        <ItemsControl.Template>
+          <ControlTemplate TargetType="ItemsControl">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Focusable="False"
+                          CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}">
+              <!-- Left 4: room for the focus ring. -->
+              <ItemsPresenter Margin="4,0,18,0" />
+            </ScrollViewer>
+          </ControlTemplate>
+        </ItemsControl.Template>
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <VirtualizingStackPanel />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.GroupStyle>
+          <GroupStyle>
+            <GroupStyle.HeaderTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Name}" Style="{DynamicResource Ui.Caption}" FontWeight="{DynamicResource Skin.Weight.Strong}" Margin="0,16,0,4" />
+              </DataTemplate>
+            </GroupStyle.HeaderTemplate>
+          </GroupStyle>
+        </ItemsControl.GroupStyle>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Grid Height="28">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="80" />
+              </Grid.ColumnDefinitions>
+              <!-- Ticking runs the command, which decides; the box follows IsCharted. -->
+              <CheckBox x:Name="Tick" IsChecked="{Binding IsCharted, Mode=OneWay}" Style="{DynamicResource Ui.CheckBox}" VerticalAlignment="Center"
+                        Command="{Binding DataContext.ToggleCommand, ElementName=Root}" CommandParameter="{Binding}"
+                        AutomationProperties.Name="{Binding Name, StringFormat='{}{0} on the chart'}">
+                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+              </CheckBox>
+              <c:SensorCell Grid.Column="1" Sensor="{Binding}" Part="Now" Margin="8,0,0,0" FontSize="{DynamicResource Skin.Size.Small}" />
+            </Grid>
+            <!-- A full chart takes no more; the line above the list says why. -->
+            <DataTemplate.Triggers>
+              <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                  <Condition Binding="{Binding IsCharted}" Value="False" />
+                  <Condition Binding="{Binding DataContext.IsFull, ElementName=Root}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="Tick" Property="IsEnabled" Value="False" />
+              </MultiDataTrigger>
+            </DataTemplate.Triggers>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </DockPanel>
+  </Grid>
+</UserControl>

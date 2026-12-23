@@ -8,6 +8,7 @@ using SpaceDeck.App.Services;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -40,14 +41,25 @@ public sealed partial class AlertRuleRow : ObservableObject
     [NotifyPropertyChangedFor(nameof(Source), nameof(CanReset))]
     private bool _isCustom;
 
+    /// <summary>Why the last change wasn't saved, or null (new look: under the row itself).</summary>
+    [ObservableProperty]
+    private string? _error;
+
     public AlertRuleRow(AlertsViewModel owner, SensorItem sensor, AlertRule rule, bool isCustom, bool hasDefault, bool fahrenheit)
     {
         _owner = owner;
         Sensor = sensor;
-        IsCustom = isCustom;
         HasDefault = hasDefault;
         _fahrenheit = fahrenheit && sensor.Kind == SensorKind.Temperature;
+        Load(rule, isCustom);
+    }
+
+    /// <summary>Shows a rule without saving it.</summary>
+    internal void Load(AlertRule rule, bool isCustom)
+    {
         _loading = true;
+        Error = null;
+        IsCustom = isCustom;
         Enabled = rule.Enabled;
         WarningAbove = Show(rule.WarningAbove);
         CriticalAbove = Show(rule.CriticalAbove);
@@ -67,6 +79,8 @@ public sealed partial class AlertRuleRow : ObservableObject
     public string ResetText => HasDefault ? "Reset" : "Remove";
 
     public bool CanReset => IsCustom;
+
+    internal bool HasLimits => $"{WarningAbove}{CriticalAbove}{WarningBelow}{CriticalBelow}".Trim().Length > 0;
 
     public string Unit
     {
@@ -157,6 +171,9 @@ public sealed partial class AlertRuleRow : ObservableObject
     }
 }
 
+/// <summary>The user's limits for a sensor that isn't there now: kept for its return, and shown so that they can be removed.</summary>
+public sealed record MissingRule(string SensorId, string Name, string Detail);
+
 /// <summary>The Alerts page: notification settings, what's wrong right now, per-sensor limits and the history.</summary>
 public sealed partial class AlertsViewModel : ObservableObject
 {
@@ -174,8 +191,9 @@ public sealed partial class AlertsViewModel : ObservableObject
     [ObservableProperty]
     private string _searchText = "";
 
-    public AlertsViewModel(AlertService alerts, SensorStore store, AppSettings settings, NtfyService phone)
+    public AlertsViewModel(AlertService alerts, SensorStore store, AppSettings settings, NtfyService phone, StatusLineService status)
     {
+        Status = status;
         ArgumentNullException.ThrowIfNull(phone);
         Phone = phone;
         phone.PropertyChanged += (_, e) =>
@@ -197,6 +215,10 @@ public sealed partial class AlertsViewModel : ObservableObject
             {
                 RebuildRows();
             }
+            else if (e.PropertyName == nameof(SensorStore.IsSettling))
+            {
+                FindMissingRules(); // "Waiting" becomes "Not found"
+            }
         };
         alerts.RulesChanged += () =>
         {
@@ -209,6 +231,42 @@ public sealed partial class AlertsViewModel : ObservableObject
     }
 
     public AlertService Alerts => _alerts;
+
+    /// <summary>"Active now" of the new look, worded and ordered (<see cref="StatusLineService.Alerts"/>).</summary>
+    public StatusLineService Status { get; }
+
+    /// <summary>A row's button that leads to another page ("Show graph"); the main window's view model does it.</summary>
+    public event Action<StatusAction>? ActionRequested;
+
+    [RelayCommand]
+    private void RunAction(StatusAction? action)
+    {
+        if (action is { Kind: StatusActionKind.Silence, SensorId: { } id })
+        {
+            _alerts.Silence(id);
+        }
+        else if (action is not null)
+        {
+            ActionRequested?.Invoke(action);
+        }
+    }
+
+    public ObservableCollection<MissingRule> MissingRules { get; } = [];
+
+    [RelayCommand]
+    private void RemoveMissing(MissingRule? rule)
+    {
+        if (rule is not null)
+        {
+            _alerts.ResetRule(rule.SensorId);
+        }
+    }
+
+    [ObservableProperty]
+    private EmptyList? _noCandidates;
+
+    [RelayCommand]
+    private void ClearSearch() => SearchText = "";
 
     /// <summary>Phone alerts: whether they are on and how the last one went.</summary>
     public NtfyService Phone { get; }
@@ -346,6 +404,7 @@ public sealed partial class AlertsViewModel : ObservableObject
     /// <summary>Tracks errors per row, so fixing one row doesn't hide another row's problem.</summary>
     internal void SetError(AlertRuleRow row, string? message)
     {
+        row.Error = message;
         if (message is null)
         {
             _errors.Remove(row);
@@ -375,6 +434,26 @@ public sealed partial class AlertsViewModel : ObservableObject
     internal void Reset(AlertRuleRow row)
     {
         _alerts.ResetRule(row.Sensor.Id);
+        row.Load(AlertService.DefaultRuleFor(row.Sensor) ?? new AlertRule { SensorId = row.Sensor.Id }, isCustom: false); // one in a dialog stays open
+        RebuildRows();
+    }
+
+    /// <summary>One sensor's limits for a dialog, also for a sensor without any. Give it back with <see cref="CloseRow"/>.</summary>
+    internal AlertRuleRow OpenRow(SensorItem sensor)
+    {
+        var custom = _alerts.CustomRuleFor(sensor.Id);
+        var fallback = AlertService.DefaultRuleFor(sensor);
+        return new(this, sensor, custom ?? fallback ?? new AlertRule { SensorId = sensor.Id }, custom is not null, fallback is not null,
+            _store.TemperatureUnit == TemperatureUnit.Fahrenheit);
+    }
+
+    internal void CloseRow(AlertRuleRow row)
+    {
+        if (row is { IsCustom: true, HasDefault: false, HasLimits: false })
+        {
+            _alerts.ResetRule(row.Sensor.Id); // every limit was taken out again: no empty rule in the list
+        }
+
         RebuildRows();
     }
 
@@ -448,12 +527,31 @@ public sealed partial class AlertsViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(LimitsHint));
+        FindMissingRules();
         RefreshCandidates();
+    }
+
+    private void FindMissingRules()
+    {
+        MissingRules.Clear();
+        if (_store.Sensors.Count == 0)
+        {
+            return; // no list yet: nothing can be called missing
+        }
+
+        foreach (var rule in _settings.AlertRules.Where(r => !_store.SensorsById.ContainsKey(r.SensorId)))
+        {
+            var known = _store.Customizations.Known(rule.SensorId);
+            var state = _store.IsSettling ? ReadingState.WaitingFor(ReadingState.KindOfId(rule.SensorId)) : ReadingState.NotFound(null);
+            MissingRules.Add(new(rule.SensorId, _store.Customizations.Get(rule.SensorId)?.Name ?? known?.Name ?? rule.SensorId,
+                known is null ? state.Text : $"{state.Text} · {known.Hardware}"));
+        }
     }
 
     private void RefreshCandidates()
     {
         Candidates.Clear();
+        NoCandidates = null;
         if (string.IsNullOrWhiteSpace(SearchText))
         {
             return;
@@ -467,6 +565,11 @@ public sealed partial class AlertsViewModel : ObservableObject
                      .Take(12))
         {
             Candidates.Add(sensor);
+        }
+
+        if (Candidates.Count == 0)
+        {
+            NoCandidates = SensorWords.Empty("sensor without limits", SearchText, isFiltered: false);
         }
     }
 }

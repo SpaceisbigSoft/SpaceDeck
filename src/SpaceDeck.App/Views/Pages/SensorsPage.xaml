@@ -1,0 +1,51 @@
+<UserControl x:Class="SpaceDeck.App.Views.Pages.SensorsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:SpaceDeck.App.Controls"
+             xmlns:p="clr-namespace:SpaceDeck.App.Views.Pages">
+  <!-- New look of Views/SensorsView: the same view model. -->
+  <DockPanel>
+    <WrapPanel DockPanel.Dock="Top">
+      <TextBox Style="{DynamicResource Ui.TextBox}" Width="260" Margin="0,0,24,12" Tag="Search, like “cpu temp” or “fan 3”"
+               Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search sensors" />
+      <CheckBox Style="{DynamicResource Ui.CheckBox}" Content="Show advanced" IsChecked="{Binding ShowAdvanced}" Margin="0,0,24,12" VerticalAlignment="Center"
+                ToolTip="Also show fixed limits, memory timings and the graphics card's engine counters." />
+      <CheckBox Style="{DynamicResource Ui.CheckBox}" Content="Show hidden" IsChecked="{Binding ShowHidden}" Margin="0,0,24,12" VerticalAlignment="Center"
+                ToolTip="Also show sensors you have hidden." />
+      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding VisibleCount, StringFormat='{}{0} sensors'}" Margin="0,0,0,12" VerticalAlignment="Center" />
+    </WrapPanel>
+
+    <Border DockPanel.Dock="Top" Style="{DynamicResource Ui.Segments}" Margin="0,0,18,12">
+      <WrapPanel KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Cycle" AutomationProperties.Name="Type of sensor">
+        <RadioButton Style="{DynamicResource Ui.Segment}" Content="All" IsChecked="{Binding Category, Converter={StaticResource Is}, ConverterParameter=All}" />
+        <RadioButton Style="{DynamicResource Ui.Segment}" Content="Temperatures" IsChecked="{Binding Category, Converter={StaticResource Is}, ConverterParameter=Temperatures}" />
+        <RadioButton Style="{DynamicResource Ui.Segment}" Content="Voltages" IsChecked="{Binding Category, Converter={StaticResource Is}, ConverterParameter=Voltages}" />
+        <RadioButton Style="{DynamicResource Ui.Segment}" Content="Fans" IsChecked="{Binding Category, Converter={StaticResource Is}, ConverterParameter=Fans}" />
+        <RadioButton Style="{DynamicResource Ui.Segment}" Content="Power" IsChecked="{Binding Category, Converter={StaticResource Is}, ConverterParameter=Power}" />
+        <RadioButton Style="{DynamicResource Ui.Segment}" Content="Clocks" IsChecked="{Binding Category, Converter={StaticResource Is}, ConverterParameter=Clocks}" />
+        <RadioButton Style="{DynamicResource Ui.Segment}" Content="Load" IsChecked="{Binding Category, Converter={StaticResource Is}, ConverterParameter=Load}" />
+        <RadioButton Style="{DynamicResource Ui.Segment}" Content="Data" IsChecked="{Binding Category, Converter={StaticResource Is}, ConverterParameter=Data}" />
+      </WrapPanel>
+    </Border>
+
+    <WrapPanel DockPanel.Dock="Top" Margin="0,0,18,4">
+      <Button Style="{DynamicResource Ui.Button.Small}" Content="Add calculated sensor…" Command="{Binding AddCalculatedCommand}" Margin="0,0,8,8"
+              ToolTip="A sensor made from others: CPU and GPU power together, average fan speed…" />
+      <Button Style="{DynamicResource Ui.Button.Small}" Content="Reset lowest and highest" Command="{Binding ResetAllMinMaxCommand}" Margin="0,0,12,8"
+              ToolTip="For every sensor. One sensor: the button with the three dots in its row." />
+      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding ExtremesSinceText}" VerticalAlignment="Center" Margin="0,0,12,8" />
+      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding ResetMessage}" Foreground="{DynamicResource Skin.Text}" VerticalAlignment="Center" Margin="0,0,0,8"
+                 Visibility="{Binding ResetMessage, Converter={StaticResource VisibleWhen}}" />
+    </WrapPanel>
+
+    <p:SensorTable ItemsSource="{Binding View}" Actions="{Binding}" Empty="{Binding Empty}" ClearCommand="{Binding ClearSearchCommand}" ExtraHeading="5 minutes">
+      <p:SensorTable.ExtraTemplate>
+        <DataTemplate>
+          <c:Sparkline Series="{Binding History}" WindowSeconds="300" Height="20" VerticalAlignment="Center"
+                       Span="{Binding SparklineSpan, Mode=OneTime}" EndDot="{DynamicResource Skin.Line}"
+                       Stroke="{DynamicResource Skin.Line}" StrokeThickness="1" />
+        </DataTemplate>
+      </p:SensorTable.ExtraTemplate>
+    </p:SensorTable>
+  </DockPanel>
+</UserControl>

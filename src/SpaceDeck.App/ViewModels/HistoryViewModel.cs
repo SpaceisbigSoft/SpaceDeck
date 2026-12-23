@@ -10,6 +10,7 @@ using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Customization;
+using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 
@@ -62,8 +63,17 @@ public sealed partial class HistoryViewModel : ObservableObject
     [ObservableProperty]
     private string? _hint;
 
-    public HistoryViewModel(SensorStore store, AppSettings settings, SensorLinker linker, DialogService dialogs)
+    /// <summary>The chart takes no more sensors (new look: the other boxes can't be ticked, and it says why).</summary>
+    [ObservableProperty]
+    private bool _isFull;
+
+    /// <summary>What the list of sensors says when the search finds none; null while there are rows.</summary>
+    [ObservableProperty]
+    private EmptyList? _emptyPicker;
+
+    public HistoryViewModel(SensorStore store, AppSettings settings, SensorLinker linker, DialogService dialogs, RecordingsViewModel recordings)
     {
+        Recordings = recordings;
         _dialogs = dialogs;
         _longRefresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         _longRefresh.Tick += (_, _) => _ = LoadLongAsync();
@@ -107,6 +117,16 @@ public sealed partial class HistoryViewModel : ObservableObject
         new(7 * 24 * 3600, "7 days"),
     ];
 
+    /// <summary>The range in seconds, for the segmented buttons.</summary>
+    public int WindowSeconds
+    {
+        get => SelectedWindow?.Seconds ?? 0;
+        set => SelectedWindow = Windows.FirstOrDefault(w => w.Seconds == value) ?? SelectedWindow;
+    }
+
+    /// <summary>Starts and stops a recording from the chart too.</summary>
+    public RecordingsViewModel Recordings { get; }
+
     /// <summary>Ranges longer than an hour come from the collector's disk history.</summary>
     public bool IsLongWindow => SelectedWindow?.Seconds > LiveWindowLimit;
 
@@ -136,7 +156,16 @@ public sealed partial class HistoryViewModel : ObservableObject
 
     public ObservableCollection<HistoryLegendEntry> Legend { get; } = [];
 
-    partial void OnSearchTextChanged(string value) => Picker.Refresh();
+    partial void OnSearchTextChanged(string value)
+    {
+        Picker.Refresh();
+        UpdateEmptyPicker();
+    }
+
+    private void UpdateEmptyPicker() => EmptyPicker = Picker.IsEmpty ? SensorWords.Empty("sensor", SearchText, isFiltered: false) : null;
+
+    [RelayCommand]
+    private void ClearSearch() => SearchText = "";
 
     partial void OnSelectedWindowChanged(HistoryWindow? value)
     {
@@ -148,6 +177,7 @@ public sealed partial class HistoryViewModel : ObservableObject
         _settings.HistoryWindowSeconds = value.Seconds;
         _settings.Save();
         OnPropertyChanged(nameof(IsLongWindow));
+        OnPropertyChanged(nameof(WindowSeconds));
         if (IsLongWindow)
         {
             if (_isPageVisible)
@@ -373,6 +403,8 @@ public sealed partial class HistoryViewModel : ObservableObject
             sensor.IsCharted = Legend.Any(e => e.Sensor == sensor);
         }
 
+        IsFull = Legend.Count >= MaxSeries;
+
         // Re-color in order so the palette stays stable as sensors are added and removed.
         var entries = Legend.Select((e, i) => new HistoryLegendEntry(e.Sensor, SkinManager.Brush($"Skin.Series.{i % 6}"))).ToList();
         Legend.Clear();
@@ -413,6 +445,7 @@ public sealed partial class HistoryViewModel : ObservableObject
 
         RebuildSeries();
         Picker.Refresh();
+        UpdateEmptyPicker();
         if (IsLongWindow)
         {
             _ = LoadLongAsync();

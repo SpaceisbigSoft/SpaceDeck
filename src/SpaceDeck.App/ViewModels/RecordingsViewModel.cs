@@ -14,7 +14,21 @@ using SpaceDeck.Core.Stability;
 namespace SpaceDeck.App.ViewModels;
 
 /// <summary>One saved recording in the list.</summary>
-public sealed record RecordingRow(RecordingSummary Summary, string Title, string When, string Highlights, string Alerts, bool HasAlerts);
+public sealed record RecordingRow(RecordingSummary Summary, string Title, string When, string Highlights, string Alerts, bool HasAlerts)
+{
+    /// <summary>Nobody gave it a name (it was saved as "Recording").</summary>
+    public bool IsUnnamed => Title == RecordingService.Unnamed;
+
+    public string ShownTitle => IsUnnamed ? "Unnamed recording" : Title;
+
+    /// <summary>"22 Dec, 9:40 to 10:05 PM".</summary>
+    public string Period => SensorWords.Period(Summary.Start.LocalDateTime, Summary.End.LocalDateTime, DateTime.Now, t => Appearance.Time(t));
+
+    /// <summary>"25 min 3 s", and how it was started or ended if not by hand.</summary>
+    public string Length => RecordingService.Format(Summary.Duration) + Notes;
+
+    public string Notes { get; init; } = "";
+}
 
 /// <summary>Recordings page: start/stop a session, and review, open or delete saved ones.</summary>
 public sealed partial class RecordingsViewModel : ObservableObject
@@ -169,8 +183,9 @@ public sealed partial class RecordingsViewModel : ObservableObject
             : $"{crossed.Count} sensor{(crossed.Count == 1 ? "" : "s")} past limits"
               + (crossed.Any(s => s.CriticalSeconds > 0) ? $" (critical for {RecordingService.Format(TimeSpan.FromSeconds(crossed.Max(s => s.CriticalSeconds)))})" : "");
 
-        var when = $"{summary.Start.LocalDateTime:g} · {RecordingService.Format(summary.Duration)}{(summary.Automatic ? " · automatic" : "")}{Ending(summary, crashes)}";
-        return new RecordingRow(summary, summary.Name, when, peaks, alerts, crossed.Count > 0);
+        var notes = $"{(summary.Automatic ? " · automatic" : "")}{Ending(summary, crashes)}";
+        var when = $"{summary.Start.LocalDateTime:g} · {RecordingService.Format(summary.Duration)}{notes}";
+        return new RecordingRow(summary, summary.Name, when, peaks, alerts, crossed.Count > 0) { Notes = notes };
     }
 
     private static string Ending(RecordingSummary summary, IReadOnlyList<CrashReport> crashes) =>

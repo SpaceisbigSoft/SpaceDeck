@@ -18,8 +18,9 @@ public sealed partial class VoltagesViewModel : ObservableObject
     [ObservableProperty]
     private RailStatus _overallStatus = RailStatus.Unknown;
 
-    public VoltagesViewModel(SensorStore store)
+    public VoltagesViewModel(SensorStore store, SensorsViewModel sensors)
     {
+        Sensors = sensors;
         Themes.SkinManager.SkinChanged += () => OnPropertyChanged(nameof(OverallStatus)); // re-color the summary
 
         ArgumentNullException.ThrowIfNull(store);
@@ -45,6 +46,9 @@ public sealed partial class VoltagesViewModel : ObservableObject
     }
 
     public ICollectionView View { get; }
+
+    /// <summary>What the buttons in a row of the new look's table do.</summary>
+    public SensorsViewModel Sensors { get; }
 
     private void UpdateSummary()
     {
