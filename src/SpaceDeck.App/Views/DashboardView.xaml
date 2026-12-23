@@ -34,6 +34,7 @@
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
+    <StackPanel>
     <!-- Tabs · actions -->
     <DockPanel Margin="0,0,0,14">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -119,6 +120,28 @@
         </ListBox>
       </DockPanel>
     </DockPanel>
+
+    <!-- While editing. The undo name is a TextBlock, not the Content: a tile's name can hold "_". -->
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,14"
+                Visibility="{Binding IsEditing, Converter={StaticResource VisibleWhen}}">
+      <Button Command="{Binding UndoCommand}" Padding="10,6" MaxWidth="360"
+              ToolTip="Ctrl+Z" AutomationProperties.Name="{Binding UndoText}">
+        <TextBlock Text="{Binding UndoText}" TextTrimming="CharacterEllipsis" />
+      </Button>
+      <Button Content="Redo" Command="{Binding RedoCommand}" Margin="8,0,0,0" Padding="10,6"
+              ToolTip="{Binding RedoText}" AutomationProperties.Name="{Binding RedoText}" />
+      <Button Content="Discard changes" Command="{Binding DiscardChangesCommand}" Margin="8,0,0,0" Padding="10,6"
+              ToolTip="Back to how the dashboards were when you chose Edit layout" />
+    </StackPanel>
+
+    <!-- After Done, or after a change made without editing, until the next edit. -->
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,14"
+                Visibility="{Binding ShowLayoutSaved, Converter={StaticResource VisibleWhen}}">
+      <TextBlock Text="Layout saved." Style="{StaticResource Caption}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+      <Button Content="Undo" Command="{Binding UndoCommand}" Margin="8,0,0,0" Padding="10,6"
+              ToolTip="{Binding UndoText}" AutomationProperties.Name="{Binding UndoText}" />
+    </StackPanel>
+    </StackPanel>
 
     <TextBlock Grid.Row="1" Text="Waiting for sensors from the collector…" Style="{StaticResource Caption}" FontSize="14"
                Visibility="{Binding IsWaiting, Converter={StaticResource VisibleWhen}}" />

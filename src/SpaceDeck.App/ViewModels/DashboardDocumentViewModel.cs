@@ -44,7 +44,17 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Rebuild();
     }
 
-    public DashboardDocument Document { get; }
+    /// <summary>Another object after an undo (<see cref="Load"/>): don't keep it.</summary>
+    public DashboardDocument Document { get; private set; }
+
+    /// <summary>
+    /// The layout was saved: the change's name for undo and its repeat key (see <see cref="LayoutHistory.Record"/>); no
+    /// name = no step of the user's.
+    /// </summary>
+    public event Action<string?, string?>? Saved;
+
+    /// <summary>The last save failed (the user was told).</summary>
+    public bool SaveFailed { get; private set; }
 
     public string Id => Document.Id;
 
@@ -58,7 +68,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             {
                 Document.Name = name;
                 OnPropertyChanged();
-                Save();
+                Save($"rename dashboard to {name}", $"name {Id}");
             }
         }
     }
@@ -116,7 +126,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             var wasLayout = IsScreenLayout;
             Document.Screen = value ? _screenUse?.Clone() ?? new DashboardScreen() : null;
             OnScreenChanged(rebuild: wasLayout != IsScreenLayout);
-            Save();
+            Save(value ? "square layout on" : "square layout off");
         }
     }
 
@@ -138,7 +148,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             {
                 background.Fit = value ? ImageFit.Fit : ImageFit.Fill;
                 OnBackgroundChanged();
-                Save();
+                Save(value ? "fit background" : "fill background");
             }
         }
     }
@@ -153,7 +163,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             {
                 background.Opacity = value ? DimmedOpacity : 1;
                 OnBackgroundChanged();
-                Save();
+                Save(value ? "dim background" : "undim background");
             }
         }
     }
@@ -173,7 +183,19 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Document.Screen = layout.Screen?.Clone();
         OnScreenChanged(rebuild: false);
         Rebuild();
-        Save();
+        Save($"reset {Name}");
+    }
+
+    /// <summary>Shows another version of this dashboard (undo, redo, an old layout). Not saved here.</summary>
+    public void Load(DashboardDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        document.Id = Id;
+        Document = document;
+        OnPropertyChanged(nameof(Name));
+        OnBackgroundChanged();
+        OnScreenChanged(rebuild: false);
+        Rebuild();
     }
 
     /// <summary>Dashboard menu → "Background picture or GIF…". The copy is made off the UI thread (the menu item is off meanwhile).</summary>
@@ -211,7 +233,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         var old = Document.Background;
         Document.Background = new DashboardBackground { Path = stored, Fit = old?.Fit ?? ImageFit.Fill, Opacity = old?.Opacity ?? 1 };
         OnBackgroundChanged();
-        Save();
+        Save(old is null ? "add background" : "change background");
     }
 
     [RelayCommand]
@@ -224,7 +246,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
 
         Document.Background = null;
         OnBackgroundChanged();
-        Save();
+        Save("remove background");
     }
 
     /// <summary>
@@ -268,16 +290,18 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return; // cancelled
         }
 
+        var step = $"rename {NameOf(tile)}";
         tile.SyncSpec();
         tile.Spec.Title = string.IsNullOrWhiteSpace(name) || name.Trim() == tile.Title && tile.Spec.Title is null ? null : name.Trim();
         Rebuild();
-        Save();
+        Save(step);
     }
 
     /// <summary>Hides or shows one row of a section tile (right-click → Hide), then saves.</summary>
     public void SetRowHidden(TileViewModel tile, string key, bool hidden)
     {
         ArgumentNullException.ThrowIfNull(tile);
+        var label = tile.Spec.Labels?.GetValueOrDefault(key) is { Length: > 0 } custom ? custom : key;
         var rows = tile.Spec.HiddenRows ?? new List<string>();
         rows.RemoveAll(k => k == key);
         if (hidden)
@@ -285,6 +309,18 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             rows.Add(key);
         }
 
+        SetHiddenRows(tile, rows, $"{(hidden ? "hide" : "show")} {label}");
+    }
+
+    /// <summary>Shows every hidden row of a section tile again, as one step.</summary>
+    public void ShowAllRows(TileViewModel tile)
+    {
+        ArgumentNullException.ThrowIfNull(tile);
+        SetHiddenRows(tile, [], $"show all rows of {NameOf(tile)}");
+    }
+
+    private void SetHiddenRows(TileViewModel tile, List<string> rows, string step)
+    {
         tile.Spec.HiddenRows = rows.Count > 0 ? rows : null;
         if (tile.Spec.Type == WidgetType.Section)
         {
@@ -294,13 +330,14 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         }
 
         Rebuild();
-        Save();
+        Save(step);
     }
 
     /// <summary>Swaps in a whole new layout (the sidebar builder updating this dashboard) and saves it.</summary>
     public void ReplaceLayout(IEnumerable<TileSpec> tiles, string name)
     {
         ArgumentNullException.ThrowIfNull(tiles);
+        var step = $"update {Name}";
         Document.Tiles = [.. tiles];
         if (!string.IsNullOrWhiteSpace(name) && name.Trim() != Document.Name)
         {
@@ -309,7 +346,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         }
 
         Rebuild();
-        Save();
+        Save(step);
     }
 
     /// <summary>Re-resolves every tile against the current sensors (new catalog, or after settings changed).</summary>
@@ -335,6 +372,13 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     public void CommitLayout(TileViewModel tile, CellRect target)
     {
         ArgumentNullException.ThrowIfNull(tile);
+        if (!Document.Tiles.Contains(tile.Spec))
+        {
+            return; // undone while it was being dragged
+        }
+
+        // The saved size: the tile itself already shows the new one while it is being resized.
+        var step = target.ColSpan != tile.Spec.ColSpan || target.RowSpan != tile.Spec.RowSpan ? "resize" : "move";
         foreach (var t in Tiles)
         {
             t.SyncSpec();
@@ -350,7 +394,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             t.LoadPosition();
         }
 
-        Save();
+        Save($"{step} {NameOf(tile)}", $"{step} {tile.Id}");
     }
 
     [RelayCommand]
@@ -371,7 +415,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Document.Tiles.Add(spec);
         Tiles.Add(NewTile(spec));
         OnPropertyChanged(nameof(IsEmpty));
-        Save();
+        Save($"add {NameOf(Tiles[^1])}");
     }
 
     [RelayCommand]
@@ -403,10 +447,11 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return; // the tile went away while the dialog was open (the sidebar builder replaced the layout)
         }
 
+        var step = $"edit {NameOf(tile)}";
         Document.Tiles[index] = edited;
         GridLayout.ResolveCollisions(Document.Tiles, edited);
         Rebuild();
-        Save();
+        Save(step);
     }
 
     private TileViewModel NewTile(TileSpec spec) => new(spec, _services.Store, _services.FanProfiles, fillNumbers: IsScreenLayout);
@@ -430,7 +475,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Document.Tiles.Add(copy);
         Tiles.Add(NewTile(copy));
         OnPropertyChanged(nameof(IsEmpty));
-        Save();
+        Save($"duplicate {NameOf(tile)}");
     }
 
     [RelayCommand]
@@ -441,12 +486,16 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return;
         }
 
+        var step = $"remove {NameOf(tile)}";
         Document.Tiles.Remove(tile.Spec);
         Tiles.Remove(tile);
         tile.Dispose();
         OnPropertyChanged(nameof(IsEmpty));
-        Save();
+        Save(step);
     }
+
+    /// <summary>What a step calls a tile: its heading, or what kind of tile it is ("clock").</summary>
+    private static string NameOf(TileViewModel tile) => LayoutStepNames.OfTile(tile.Spec, tile.Title);
 
     /// <summary>
     /// For each of the tile's sensors that no longer exists, asks which sensor replaces it and re-links it everywhere
@@ -473,27 +522,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     /// <summary>Replaces a sensor id in every tile of this dashboard. Returns true if anything changed.</summary>
     public bool ReplaceSensor(string oldId, string newId)
     {
-        var changed = false;
-        foreach (var spec in Document.Tiles)
-        {
-            var index = spec.Sensors.IndexOf(oldId);
-            if (index < 0)
-            {
-                continue;
-            }
-
-            if (spec.Sensors.Contains(newId))
-            {
-                spec.Sensors.RemoveAt(index);
-            }
-            else
-            {
-                spec.Sensors[index] = newId;
-            }
-
-            changed = true;
-        }
-
+        var changed = Document.ReplaceSensor(oldId, newId);
         if (changed)
         {
             foreach (var tile in Tiles)
@@ -508,7 +537,9 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         return changed;
     }
 
-    public void Save()
+    /// <param name="step">The change's name for undo, e.g. "remove GPU power"; null when it isn't the user's.</param>
+    /// <param name="repeatKey">See <see cref="LayoutHistory.Record"/>.</param>
+    public void Save(string? step = null, string? repeatKey = null)
     {
         foreach (var tile in Tiles)
         {
@@ -518,11 +549,15 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         try
         {
             _services.Repository.Save(Document);
+            SaveFailed = false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            SaveFailed = true;
             _services.Dialogs.ShowError($"Couldn't save the dashboard: {ex.Message}");
         }
+
+        Saved?.Invoke(step, repeatKey);
     }
 
     public void Dispose()

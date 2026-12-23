@@ -35,7 +35,7 @@ public partial class MainWindow : Window
     // Re-read FanControl's saved configs each time the picker opens, so new configs show up without a restart.
     private void FanProfiles_DropDownOpened(object? sender, EventArgs e) => _viewModel.RefreshFanProfiles();
 
-    /// <summary>Ctrl+1–9 opens that dashboard tab.</summary>
+    /// <summary>Ctrl+1–9 opens that dashboard tab; Ctrl+Z and Ctrl+Y undo and redo while a layout is being edited.</summary>
     protected override void OnPreviewKeyDown(System.Windows.Input.KeyEventArgs e)
     {
         ArgumentNullException.ThrowIfNull(e);
@@ -44,6 +44,14 @@ public partial class MainWindow : Window
             && e.Key is >= System.Windows.Input.Key.D1 and <= System.Windows.Input.Key.D9)
         {
             e.Handled = _viewModel.ShowDashboard(e.Key - System.Windows.Input.Key.D1);
+        }
+        else if (System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control
+            && e.Key is System.Windows.Input.Key.Z or System.Windows.Input.Key.Y
+            && _viewModel.SelectedNav?.Page is DashboardViewModel { IsEditing: true } dashboards
+            && System.Windows.Input.Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase) // text has its own undo
+        {
+            (e.Key == System.Windows.Input.Key.Z ? dashboards.UndoCommand : dashboards.RedoCommand).Execute(null);
+            e.Handled = true;
         }
     }
 
