@@ -1,3 +1,5 @@
+using SpaceDeck.Core.Dashboards;
+
 namespace SpaceDeck.Core.Layout;
 
 /// <summary>A dashboard's own window, and the monitor it belongs to.</summary>
@@ -46,6 +48,28 @@ public static class PlacedWindows
         }
 
         return digits < deviceName.Length ? $"Display {deviceName[digits..]}" : deviceName;
+    }
+
+    /// <summary>
+    /// Full screen on the monitor a layout was made for, the main one last; null when no monitor has that size (or the
+    /// layout is for a cooler).
+    /// </summary>
+    public static RememberedPlace? FullScreenFor(DashboardScreen? screen, IReadOnlyList<ConnectedMonitor> monitors)
+    {
+        ArgumentNullException.ThrowIfNull(monitors);
+        if (screen is not { IsMonitor: true }
+            || monitors.OrderBy(m => m.IsPrimary).FirstOrDefault(m => (int)m.Bounds.Width == screen.Width && (int)m.Bounds.Height == screen.Height) is not { } monitor)
+        {
+            return null;
+        }
+
+        return new RememberedPlace
+        {
+            Monitor = MonitorMatch.Remember(monitor, monitors),
+            Width = monitor.Bounds.Width / monitor.Scale,
+            Height = monitor.Bounds.Height / monitor.Scale,
+            Maximized = true,
+        };
     }
 
     private static string Label(RememberedMonitor remembered, ConnectedMonitor? connected, IReadOnlyList<ConnectedMonitor> monitors)

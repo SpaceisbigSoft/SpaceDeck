@@ -118,7 +118,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
 
     /// <summary>Under the square editor's frame: "Cooler screen · 480 × 480 · tiles inside the frame are shown".</summary>
     public string ScreenCaption => EffectiveScreen is { } screen
-        ? string.Create(CultureInfo.CurrentCulture, $"Cooler screen · {screen.Width} × {screen.Height} · only tiles inside the frame are shown")
+        ? string.Create(CultureInfo.CurrentCulture, $"{(screen.IsMonitor ? "Small screen" : "Cooler screen")} · {screen.Width} × {screen.Height} · only tiles inside the frame are shown")
         : "";
 
     /// <summary>Dashboard menu → "Square cooler screen layout": marks (or unmarks) this dashboard as a screen layout.</summary>

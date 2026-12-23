@@ -118,6 +118,10 @@ public partial class DashboardCanvas : UserControl
     /// <summary>"Replace sensor…" on a tile (the parameter) with sensors that are gone.</summary>
     public static readonly RoutedUICommand ReplaceSensorCommand = new("Replace sensor…", nameof(ReplaceSensorCommand), typeof(DashboardCanvas));
 
+    /// <summary>In a window of its own: a layout made for a monitor (<see cref="DashboardScreen.IsMonitor"/>) is drawn as large as fits.</summary>
+    public static readonly DependencyProperty FillsMonitorProperty = DependencyProperty.Register(
+        nameof(FillsMonitor), typeof(bool), typeof(DashboardCanvas), new PropertyMetadata(false, (d, _) => ((DashboardCanvas)d).FillMonitor()));
+
     private const int EditExtraRows = 6;
 
     /// <summary>Space between the square editor's frame and the preview beside it, and the preview's largest side.</summary>
@@ -130,6 +134,11 @@ public partial class DashboardCanvas : UserControl
     private static readonly TimeSpan FitDelay = TimeSpan.FromMilliseconds(200);
 
     private readonly DispatcherTimer _fitTimer;
+
+    /// <summary>While a layout fills its monitor (<see cref="FillMonitor"/>): its area, and the margin that centres it.</summary>
+    private (ScreenLayoutGrid Area, Thickness Margin)? _filled;
+
+    private Thickness _usualMargin;
     private bool _fitToHeight;
     private double _manualScale = 1;
     private double _scale = 1;
@@ -174,7 +183,11 @@ public partial class DashboardCanvas : UserControl
             _fitTimer.Stop();
             Fit();
         };
-        SizeChanged += (_, _) => ScheduleFit();
+        SizeChanged += (_, _) =>
+        {
+            FillMonitor();
+            ScheduleFit();
+        };
         Surface.SizeChanged += (_, e) =>
         {
             if (e.HeightChanged)
@@ -208,6 +221,12 @@ public partial class DashboardCanvas : UserControl
     {
         get => (bool)GetValue(IsEditableProperty);
         set => SetValue(IsEditableProperty, value);
+    }
+
+    public bool FillsMonitor
+    {
+        get => (bool)GetValue(FillsMonitorProperty);
+        set => SetValue(FillsMonitorProperty, value);
     }
 
     public bool ShowsRepairs
@@ -248,6 +267,11 @@ public partial class DashboardCanvas : UserControl
     {
         _fitToHeight = fitToHeight;
         _manualScale = ContentSize.Clamp(manualScale);
+        if (_filled is not null)
+        {
+            return; // filling a monitor decides the size; these count again for another dashboard
+        }
+
         if (fitToHeight)
         {
             Fit();
@@ -259,8 +283,69 @@ public partial class DashboardCanvas : UserControl
         }
     }
 
+    /// <summary>
+    /// A layout made for a monitor, in its window: exactly its area, as large as fits and in the middle, like a cooler
+    /// screen's picture. Laid out at the full 12 columns, so nothing wraps on a narrow screen. Any other dashboard is put
+    /// back to its usual size.
+    /// </summary>
+    private void FillMonitor()
+    {
+        if (!FillsMonitor || Document is not { EffectiveScreen.IsMonitor: true, ScreenGrid: { } area })
+        {
+            if (_filled is { } filled)
+            {
+                _filled = null;
+                if (ScaleHost.Margin == filled.Margin)
+                {
+                    ScaleHost.Margin = _usualMargin;
+                }
+
+                Surface.Width = double.NaN;
+                Surface.Height = double.NaN;
+                Surface.HorizontalAlignment = HorizontalAlignment.Stretch;
+                Surface.Clip = null;
+                SetContentSize(_fitToHeight, _manualScale);
+            }
+
+            return;
+        }
+
+        if (ActualWidth <= 0 || ActualHeight <= 0)
+        {
+            return; // not laid out yet: comes again with its size
+        }
+
+        // A pixel spare for layout rounding, or a scroll bar shows.
+        var scale = Math.Max(0.1, Math.Floor(Math.Min((ActualWidth - 1) / area.WidthPx, (ActualHeight - 1) / area.HeightPx) * 200) / 200);
+        var margin = new Thickness(
+            Math.Max(0, Math.Floor((ActualWidth - (area.WidthPx * scale)) / 2)), Math.Max(0, Math.Floor((ActualHeight - (area.HeightPx * scale)) / 2)), 0, 0);
+        if (ScaleHost.Margin != _filled?.Margin)
+        {
+            _usualMargin = ScaleHost.Margin;
+        }
+
+        if (_filled?.Area != area)
+        {
+            _fitTimer.Stop();
+            Surface.Width = GridLayout.FullWidthPx;
+            Surface.Height = area.HeightPx;
+            Surface.HorizontalAlignment = HorizontalAlignment.Left;
+            Surface.Clip = new RectangleGeometry(new Rect(0, 0, area.WidthPx, area.HeightPx));
+        }
+
+        _filled = (area, margin);
+        ScaleHost.Margin = margin;
+        ApplyScale(scale, overflow: false);
+    }
+
     private void ScheduleFit()
     {
+        if (_filled is not null)
+        {
+            FillMonitor();
+            return;
+        }
+
         if (!_fitToHeight)
         {
             return;
@@ -277,7 +362,7 @@ public partial class DashboardCanvas : UserControl
     /// </summary>
     private void Fit()
     {
-        if (!_fitToHeight || !IsLoaded)
+        if (!_fitToHeight || !IsLoaded || _filled is not null)
         {
             return;
         }
@@ -457,6 +542,7 @@ public partial class DashboardCanvas : UserControl
     /// </summary>
     private void UpdateScreenLayer()
     {
+        FillMonitor();
         var dashboard = DataContext as DashboardDocumentViewModel;
         var grid = dashboard?.ScreenGrid;
         var background = ShowsBackground && dashboard?.HasBackground == true;
@@ -505,7 +591,7 @@ public partial class DashboardCanvas : UserControl
         var visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         ScreenFrame.Visibility = visibility;
         ScreenCaption.Visibility = visibility;
-        ScreenPreviewPanel.Visibility = visibility;
+        ScreenPreviewPanel.Visibility = visible && Document?.EffectiveScreen is { IsMonitor: false } ? Visibility.Visible : Visibility.Collapsed; // the preview is the cooler's
     }
 
     private static void Place(FrameworkElement element, double left, double top, double width, double height)

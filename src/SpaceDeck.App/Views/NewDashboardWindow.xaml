@@ -1,0 +1,124 @@
+<Window x:Class="SpaceDeck.App.Views.NewDashboardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:SpaceDeck.App.Controls"
+        xmlns:t="clr-namespace:SpaceDeck.App.Themes"
+        Title="New dashboard" Width="640" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource Skin.Background}" Foreground="{DynamicResource Skin.Text}"
+        FontFamily="{DynamicResource Skin.Font.Body}">
+  <!-- Seven choices are higher than many screens: they scroll, the name and the buttons stay in view (MaxHeight is set in code). -->
+  <Window.Resources>
+    <t:VisibleWhenConverter x:Key="VisibleWhen" />
+    <!-- A choice: the ring of a radio button, a picture and words. The frame keeps its place when it gets thicker. -->
+    <Style x:Key="ChoiceItem" TargetType="ListBoxItem">
+      <Setter Property="OverridesDefaultStyle" Value="True" />
+      <Setter Property="FocusVisualStyle" Value="{DynamicResource Ui.FocusRing}" />
+      <Setter Property="IsEnabled" Value="{Binding IsAvailable}" />
+      <Setter Property="AutomationProperties.Name" Value="{Binding FullText}" />
+      <Setter Property="Margin" Value="5,4" />
+      <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Grid Background="Transparent" SnapsToDevicePixels="True">
+              <Border x:Name="Edge" BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="1" CornerRadius="4" />
+              <DockPanel Margin="14,8">
+                <Grid DockPanel.Dock="Left" Width="18" Height="18" VerticalAlignment="Center">
+                  <Ellipse x:Name="Ring" Fill="Transparent" Stroke="{DynamicResource Skin.Control.Edge}" StrokeThickness="1" />
+                  <Ellipse x:Name="Dot" Width="10" Height="10" Fill="{DynamicResource Skin.Accent}" Visibility="Hidden" />
+                </Grid>
+                <Grid x:Name="Picture" DockPanel.Dock="Left" Width="128" MinHeight="76" Margin="16,0">
+                  <c:StarterPicture Starter="{Binding Starter}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Grid>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock x:Name="Title" Text="{Binding Title}" Style="{DynamicResource Ui.Label}" FontWeight="{DynamicResource Skin.Weight.Strong}" />
+                  <TextBlock Text="{Binding Description}" Style="{DynamicResource Ui.Label}" Foreground="{DynamicResource Skin.TextMuted}" />
+                  <TextBlock Text="{Binding LeftOut}" Style="{DynamicResource Ui.Caption}" Margin="0,2,0,0"
+                             Visibility="{Binding LeftOut, Converter={StaticResource VisibleWhen}}" />
+                </StackPanel>
+              </DockPanel>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Edge" Property="BorderBrush" Value="{DynamicResource Skin.Control.Edge}" />
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Edge" Property="BorderBrush" Value="{DynamicResource Skin.Text}" />
+                <Setter TargetName="Edge" Property="BorderThickness" Value="2" />
+                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Skin.Accent}" />
+                <Setter TargetName="Dot" Property="Visibility" Value="Visible" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Title" Property="Foreground" Value="{DynamicResource Skin.TextFaint}" />
+                <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Skin.Rule}" />
+                <Setter TargetName="Picture" Property="Opacity" Value="0.5" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
+  <Grid Margin="24,20">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <StackPanel Margin="5,0">
+      <TextBlock x:Name="NameLabel" Text="Name" Style="{DynamicResource Ui.Label}" Foreground="{DynamicResource Skin.TextMuted}" />
+      <TextBox x:Name="NameBox" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Style="{DynamicResource Ui.TextBox}" MaxLength="200"
+               Margin="0,4,0,0" AutomationProperties.LabeledBy="{Binding ElementName=NameLabel}" AutomationProperties.HelpText="{Binding NameHint}" />
+      <!-- Its line is always kept, so the choices don't move while typing. -->
+      <TextBlock Text="{Binding NameHint}" Style="{DynamicResource Ui.Caption}" MinHeight="18" Margin="0,4,0,4" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                 AutomationProperties.LiveSetting="Polite" />
+    </StackPanel>
+
+    <ListBox x:Name="ChoiceList" Grid.Row="1" ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected}" SelectionMode="Single" KeyboardNavigation.TabNavigation="Once"
+             ItemContainerStyle="{StaticResource ChoiceItem}" AutomationProperties.Name="Start with" MinHeight="120">
+      <ListBox.Template>
+        <ControlTemplate TargetType="ListBox">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False" Focusable="False">
+            <!-- Clear of the scroll bar, which covers the content. -->
+            <ItemsPresenter Margin="0,0,8,0" KeyboardNavigation.DirectionalNavigation="Contained" />
+          </ScrollViewer>
+        </ControlTemplate>
+      </ListBox.Template>
+      <ListBox.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel />
+        </ItemsPanelTemplate>
+      </ListBox.ItemsPanel>
+    </ListBox>
+
+    <StackPanel Grid.Row="2" Margin="5,8,5,0">
+      <!-- Only for a small screen's choices; its place is always kept, so nothing moves. -->
+      <StackPanel Orientation="Horizontal" MinHeight="32">
+        <StackPanel.Style>
+          <Style TargetType="StackPanel">
+            <Setter Property="Visibility" Value="Hidden" />
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding ShowsStyles}" Value="True">
+                <Setter Property="Visibility" Value="Visible" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </StackPanel.Style>
+        <TextBlock Text="Style of the screen" Style="{DynamicResource Ui.Label}" VerticalAlignment="Center" />
+        <RadioButton Content="As the app" GroupName="ScreenStyle" IsChecked="{Binding IsPlain}" Style="{DynamicResource Ui.Radio}" Margin="16,0,0,0" />
+        <RadioButton Content="Headroom" GroupName="ScreenStyle" IsChecked="{Binding IsHeadroom}" Style="{DynamicResource Ui.Radio}" Margin="16,0,0,0" />
+        <RadioButton Content="Quiet Ruler" GroupName="ScreenStyle" IsChecked="{Binding IsQuiet}" Style="{DynamicResource Ui.Radio}" Margin="16,0,0,0" />
+      </StackPanel>
+      <DockPanel Margin="0,12,0,0">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0,0,0">
+          <Button Content="Cancel" IsCancel="True" Style="{DynamicResource Ui.Button}" />
+          <Button Content="Create" IsDefault="True" Click="Create_Click" Style="{DynamicResource Ui.Button.Filled}" Margin="8,0,0,0" />
+        </StackPanel>
+        <TextBlock Text="Your other dashboards stay as they are." Style="{DynamicResource Ui.Label}" Foreground="{DynamicResource Skin.TextMuted}" VerticalAlignment="Center" />
+      </DockPanel>
+    </StackPanel>
+  </Grid>
+</Window>

@@ -166,6 +166,10 @@ public sealed class DialogService
         return window.ShowDialog() == true && !string.IsNullOrWhiteSpace(window.Value) ? window.Value.Trim() : null;
     }
 
+    /// <summary>"New dashboard" in the new look: the dashboard to add, or null if cancelled.</summary>
+    public DashboardDocument? NewDashboard(NewDashboardViewModel model) =>
+        new NewDashboardWindow(model) { Owner = Owner }.ShowDialog() == true ? model.Create() : null;
+
     public bool Confirm(string message) =>
         Show(message, MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK;
 
@@ -288,6 +292,11 @@ public sealed class DialogService
         if (!_settings.DashboardWindows.TryGetValue(dashboard.Id, out var state))
         {
             state = new DashboardWindowState();
+            if (PlacedWindows.FullScreenFor(dashboard.Document.Screen, Monitors.Connected()) is { } place)
+            {
+                state.Set(place); // made for a monitor of this size: the first time it opens full screen there
+            }
+
             _settings.DashboardWindows[dashboard.Id] = state;
         }
 

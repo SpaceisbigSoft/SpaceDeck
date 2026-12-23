@@ -474,6 +474,12 @@ public sealed partial class DashboardViewModel : ObservableObject
     [RelayCommand]
     private void NewDashboard()
     {
+        if (SkinManager.NewLook)
+        {
+            NewDashboardFromStarter();
+            return;
+        }
+
         var name = _services.Dialogs.Prompt("New dashboard", "Name", UniqueName("Dashboard"));
         if (name is null)
         {
@@ -482,6 +488,27 @@ public sealed partial class DashboardViewModel : ObservableObject
 
         AsStep($"add dashboard {name}", () => Selected = Add(new DashboardDocument { Name = name, MoveGroups = MovesNewDashboards }));
         IsEditing = true;
+    }
+
+    /// <summary>The new look's dialog: a name and what to start with.</summary>
+    private void NewDashboardFromStarter()
+    {
+        if (_services.Dialogs.NewDashboard(new NewDashboardViewModel(_services.Store.Sensors, UniqueName)) is { } doc)
+        {
+            AddStarter(doc);
+        }
+    }
+
+    /// <summary>Adds what the dialog made, as one step. An empty one is opened for editing: there is nothing to see yet.</summary>
+    internal void AddStarter(DashboardDocument doc)
+    {
+        doc.Name = UniqueName(doc.Name);
+        doc.MoveGroups = doc.Screen is null ? MovesNewDashboards : null;
+        AsStep($"add dashboard {doc.Name}", () => Selected = Add(doc));
+        if (doc.Tiles.Count == 0)
+        {
+            IsEditing = true;
+        }
     }
 
     [RelayCommand]
