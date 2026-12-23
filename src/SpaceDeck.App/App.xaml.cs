@@ -122,11 +122,12 @@ public partial class App : Application
         var settings = AppSettings.Load();
         if (AppMode.IsReplay)
         {
+            settings.NewLook &= settings.SetupCompleted; // a replay's first start isn't a new install: as before
             settings.SetupCompleted = true; // a replay has nothing to set up
         }
 
         // Skin first: converters and views resolve "Skin.*" resources as soon as they're created.
-        SkinManager.Apply(settings.Skin);
+        SkinManager.Apply(settings.Skin, settings.NewLook);
         if (Appearance.TryParseColor(settings.AccentColor, out var accent))
         {
             SkinManager.SetAccent(accent);

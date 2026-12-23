@@ -37,6 +37,12 @@ public sealed class AppSettings
     /// <summary>Visual skin id (one of <c>SkinManager.Available</c>, see Themes/Skins); "Monochrome" by default.</summary>
     public string Skin { get; set; } = "Monochrome";
 
+    /// <summary>
+    /// The skin in its new form (0.3) instead of as it was before ("classic"). False when the file doesn't say, so an
+    /// update never changes anybody's look; only a brand-new install starts with it on (see <see cref="Load"/>).
+    /// </summary>
+    public bool NewLook { get; set; }
+
     /// <summary>Sensor ids picked on the History page.</summary>
     public List<string> HistorySensors { get; set; } = [];
 
@@ -197,7 +203,8 @@ public sealed class AppSettings
         }
 
         // No file at all = first run.
-        loaded ??= new AppSettings { SetupCompleted = file.State != StoredFileState.Missing };
+        var firstRun = file.State == StoredFileState.Missing;
+        loaded ??= new AppSettings { SetupCompleted = !firstRun, NewLook = firstRun };
         loaded._file = file;
         if (tokensHashed)
         {

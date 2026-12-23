@@ -1,0 +1,18 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+  <!-- New look of FrostedGlass: only what differs from Skins/FrostedGlass.xaml, which is loaded first and stays as it was (classic). -->
+
+  <SolidColorBrush x:Key="Skin.Line.Second" Color="#CDD5E1" />
+  <!-- Colour 3 of the classic skin is (nearly) its warning or full-load colour. -->
+  <SolidColorBrush x:Key="Skin.Series.3" Color="#B9C2FF" />
+
+  <!-- The accent choice "Blue": the classic one is the full-load blue. -->
+  <SolidColorBrush x:Key="Skin.Accent.Blue" Color="#60A5FA" />
+
+  <sys:Double x:Key="Skin.Size.Heading">16</sys:Double>
+  <sys:Double x:Key="Skin.Size.Tiny">12</sys:Double>
+  <sys:Double x:Key="Skin.BarThickness">6</sys:Double>
+
+</ResourceDictionary>

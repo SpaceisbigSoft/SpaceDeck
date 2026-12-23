@@ -1,0 +1,20 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+  <!-- New look of OledBlack: only what differs from Skins/OledBlack.xaml, which is loaded first and stays as it was (classic). -->
+
+  <SolidColorBrush x:Key="Skin.Line.Second" Color="#8E8E8E" />
+  <!-- 3:1, like every other state mark. -->
+  <SolidColorBrush x:Key="Skin.Unknown" Color="#757575" />
+  <!-- Colour 3 of the classic skin is (nearly) its warning or full-load colour. -->
+  <SolidColorBrush x:Key="Skin.Series.3" Color="#4DD0C4" />
+
+  <!-- The accent choice "Blue": the classic one is the full-load blue. -->
+  <SolidColorBrush x:Key="Skin.Accent.Blue" Color="#60A5FA" />
+
+  <sys:Double x:Key="Skin.Size.Heading">16</sys:Double>
+  <sys:Double x:Key="Skin.Size.Tiny">12</sys:Double>
+  <sys:Double x:Key="Skin.BarThickness">6</sys:Double>
+
+</ResourceDictionary>

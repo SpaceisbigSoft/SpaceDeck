@@ -1,0 +1,15 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+  <!-- New look of AmberCrt: only what differs from Skins/AmberCrt.xaml, which is loaded first and stays as it was (classic). -->
+
+  <SolidColorBrush x:Key="Skin.Line.Second" Color="#D69500" />
+
+  <!-- The accent choice "Blue": the classic one is the full-load blue. -->
+  <SolidColorBrush x:Key="Skin.Accent.Blue" Color="#60A5FA" />
+
+  <sys:Double x:Key="Skin.Size.Heading">15</sys:Double>
+  <sys:Double x:Key="Skin.Size.Tiny">12</sys:Double>
+
+</ResourceDictionary>
