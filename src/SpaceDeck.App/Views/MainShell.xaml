@@ -191,7 +191,7 @@
               </Style>
             </DockPanel.Style>
             <Button DockPanel.Dock="Right" Command="{Binding Dashboards.NewDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}"
-                    Padding="0" BorderThickness="0" Margin="0,0,0,2" VerticalAlignment="Bottom" ToolTip="Makes an empty dashboard of its own">
+                    Padding="0" BorderThickness="0" Margin="0,0,0,2" VerticalAlignment="Bottom" ToolTip="An empty one, or one made for the hardware in this PC">
               <TextBlock Text="+ New dashboard" FontSize="{DynamicResource Skin.Size.Heading}" Foreground="{DynamicResource Skin.TextMuted}" />
             </Button>
             <c:NavList ItemsSource="{Binding Dashboards.Dashboards}" SelectedItem="{Binding Dashboards.Selected}"
