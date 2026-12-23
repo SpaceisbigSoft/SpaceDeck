@@ -24,11 +24,14 @@ public static class Appearance
         Changed?.Invoke();
     }
 
-    /// <summary>Scales a window's content (call once per window; follows later changes).</summary>
-    public static void Attach(Window window)
+    /// <summary>
+    /// Scales a window's content (call once per window; follows later changes). <paramref name="minWidth"/>: its smallest
+    /// width at 100 %, where that depends on the look; otherwise the window's own.
+    /// </summary>
+    public static void Attach(Window window, Func<double>? minWidth = null)
     {
         ArgumentNullException.ThrowIfNull(window);
-        var minWidth = window.MinWidth;
+        var ownMinWidth = window.MinWidth;
         var minHeight = window.MinHeight;
         void Apply()
         {
@@ -38,12 +41,19 @@ public static class Appearance
             }
 
             // Scaled content needs a scaled minimum, or pages get squeezed at 150 %.
-            window.MinWidth = minWidth * _scale;
+            window.MinWidth = (minWidth?.Invoke() ?? ownMinWidth) * _scale;
             window.MinHeight = minHeight * _scale;
         }
 
         Changed += Apply;
         window.Closed += (_, _) => Changed -= Apply;
+        if (minWidth is not null)
+        {
+            void OnLookChanged(object? sender, EventArgs e) => Apply();
+            Themes.SkinManager.NewLookChanged += OnLookChanged;
+            window.Closed += (_, _) => Themes.SkinManager.NewLookChanged -= OnLookChanged;
+        }
+
         Apply();
     }
 

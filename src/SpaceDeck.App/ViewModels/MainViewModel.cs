@@ -3,8 +3,10 @@ using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
+using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Navigation;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Screens;
 using SpaceDeck.Core.Status;
@@ -86,6 +88,9 @@ public sealed partial class MainViewModel : ObservableObject
         SettingsViewModel settingsPage,
         DiagnosticsViewModel diagnostics,
         AboutViewModel about,
+        FanProfilesViewModel fanProfiles,
+        ScreensPageViewModel screens,
+        SettingsPageViewModel newSettingsPage,
         TrayService tray,
         StatusLineService status,
         RecordingService recorder)
@@ -116,21 +121,19 @@ public sealed partial class MainViewModel : ObservableObject
             new NavItem("about", "About", "\uE946", about),
         ];
 
+        CreatePages(dashboard, fanProfiles, screens, newSettingsPage);
+
         // First run starts on the setup checklist; "Looks good" moves on to the dashboard.
-        SelectedNav = !settings.SetupCompleted
-            ? NavItems.First(n => n.Key == "diagnostics")
-            : NavItems.FirstOrDefault(n => n.Key == settings.LastPage) ?? NavItems[0];
-        diagnostics.SetupFinished += () => SelectedNav = NavItems[0];
+        Go(PageMap.Find(settings.SetupCompleted ? settings.LastPage : "diagnostics") ?? new PagePlace(PageMap.Dashboard));
+        diagnostics.SetupFinished += () => Open(PageMap.Dashboard);
 
         // Settings → Cooler screen → "Edit layout": that dashboard, on the dashboard page, in edit mode (the square frame).
         settingsPage.CoolerScreens.EditLayoutRequested += screenDashboard =>
         {
-            SelectedNav = NavItems[0];
+            Open(PageMap.Dashboard);
             dashboard.Selected = screenDashboard;
             dashboard.IsEditing = true;
         };
-        diagnostics.IsPageVisible = SelectedNav?.Page == diagnostics;
-        history.IsPageVisible = SelectedNav?.Page == history;
 
         store.PropertyChanged += OnStorePropertyChanged;
         store.CatalogApplied += () =>
@@ -139,12 +142,12 @@ public sealed partial class MainViewModel : ObservableObject
             UpdateBanner(); // whether the Lian Li plugin matters depends on the hardware
         };
         fans.ProfileSwitched += OnProfileSwitched;
-        tray.NotificationClicked += page => SelectedNav = NavItems.FirstOrDefault(n => n.Key == page) ?? SelectedNav;
+        tray.NotificationClicked += Open;
         _alerts.Active.CollectionChanged += (_, _) => UpdateNotices();
         _automation.Evaluated += UpdateNotices; // every check: a pause starts, ends or moves
 
         // The notice bar's and badge's colours come from converters reading the skin: re-run them on a skin change.
-        SpaceDeck.App.Themes.SkinManager.SkinChanged += () =>
+        SkinManager.SkinChanged += () =>
         {
             OnPropertyChanged(nameof(BannerSeverity));
             OnPropertyChanged(nameof(AlertsBadgeLevel));
@@ -168,6 +171,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             SelectedFanProfile = FanProfiles.FirstOrDefault(p => p.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? SelectedFanProfile;
             FanProfileStatus = $"FanControl: {name}";
+            FanProfileProblem = null;
         }
         finally
         {
@@ -180,13 +184,13 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Shows the dashboard page with the n-th (0-based) dashboard tab. False if there is no such tab.</summary>
     public bool ShowDashboard(int index)
     {
-        if (NavItems[0].Page is not DashboardViewModel dashboards || index < 0 || index >= dashboards.Dashboards.Count)
+        if (index < 0 || index >= Dashboards.Dashboards.Count)
         {
             return false;
         }
 
-        SelectedNav = NavItems[0];
-        dashboards.Selected = dashboards.Dashboards[index];
+        Open(PageMap.Dashboard);
+        Dashboards.Selected = Dashboards.Dashboards[index];
         return true;
     }
 
@@ -202,16 +206,17 @@ public sealed partial class MainViewModel : ObservableObject
         switch (action?.Kind)
         {
             case StatusActionKind.ShowGraph when action.SensorId is { } id && _store.SensorsById.TryGetValue(id, out var sensor):
-                var history = NavItems.First(n => n.Page is HistoryViewModel);
-                ((HistoryViewModel)history.Page).Show(sensor);
-                SelectedNav = history;
+                NavItems.Select(n => n.Page).OfType<HistoryViewModel>().First().Show(sensor);
+                Open("history");
                 break;
             case StatusActionKind.ShowAll:
-                SelectedNav = NavItems.First(n => n.Key == "alerts");
+                Open("alerts");
                 break;
-            case StatusActionKind.Fix: // the cooler's panel, once there is one
+            case StatusActionKind.Fix: // the panel that restarts the cooler's USB connection
+                Open("screens/cooler");
+                break;
             case StatusActionKind.ShowChecks:
-                SelectedNav = NavItems.First(n => n.Key == "diagnostics");
+                Open("diagnostics");
                 break;
             case StatusActionKind.StartService:
                 Status.StartService();
@@ -237,28 +242,6 @@ public sealed partial class MainViewModel : ObservableObject
 
     public ObservableCollection<string> FanProfiles { get; } = [];
 
-    partial void OnSelectedNavChanged(NavItem? value)
-    {
-        if (value is null)
-        {
-            return;
-        }
-
-        if (value.Page is RecordingsViewModel recordingsPage)
-        {
-            recordingsPage.Refresh();
-        }
-
-        if (value.Page is AutomationViewModel automationPage)
-        {
-            automationPage.LoadProfiles(); // FanControl configs may have changed
-        }
-
-        UpdatePageVisibility();
-        _settings.LastPage = value.Key;
-        _settings.Save();
-    }
-
     /// <summary>
     /// The main window was shown or hidden (in the tray, or never shown: started with Windows). Pages that poll
     /// (History's long range runs a disk-history query each minute; Diagnostics) run only while the window shows them.
@@ -274,7 +257,9 @@ public sealed partial class MainViewModel : ObservableObject
     {
         foreach (var item in NavItems)
         {
-            var visible = _windowShown && item == SelectedNav;
+            // The new Settings page has the checks among its parts, not as a page of their own.
+            var visible = _windowShown && (item.Page == CurrentPage
+                || (item.Page is DiagnosticsViewModel && SkinManager.NewLook && Here is { Page: PageMap.Settings, Tab: null or "diagnostics" }));
             if (item.Page is DiagnosticsViewModel diagnostics)
             {
                 if (diagnostics.IsPageVisible != visible)
@@ -305,6 +290,7 @@ public sealed partial class MainViewModel : ObservableObject
             SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig => $"FanControl: {_fans.LastProfile ?? value}",
             _ => result.Message,
         };
+        FanProfileProblem = result.Outcome is SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig ? null : result.Message;
 
         if (result.Outcome is not (SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig))
         {
@@ -347,6 +333,8 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 FanProfileStatus = AppMode.IsReplay ? "Replay" : "FanControl not found";
             }
+
+            FanProfileProblem = FanControlAvailable || AppMode.IsReplay ? null : "FanControl not found";
         }
         finally
         {
@@ -369,10 +357,15 @@ public sealed partial class MainViewModel : ObservableObject
         {
             UpdateConnectionText();
         }
+        else if (e.PropertyName == nameof(SensorStore.LastUpdate))
+        {
+            UpdateLive();
+        }
     }
 
     private void UpdateConnectionText()
     {
+        UpdateLive();
         ConnectionText = _store.ConnectionState switch
         {
             ConnectionState.Connected when _store.IsStale => "No readings",
@@ -441,7 +434,7 @@ public sealed partial class MainViewModel : ObservableObject
                     ? $"The collector service is older than this app (protocol {collectorProtocol}, app {ProtocolInfo.Version}), so some features are off. Update the collector: rebuild it and run scripts\\Install-Collector.ps1 again (or reinstall SpaceDeck)."
                     : $"The collector service is newer than this app (protocol {collectorProtocol}, app {ProtocolInfo.Version}). Update SpaceDeck so everything works.",
                 "Details",
-                () => SelectedNav = NavItems.First(n => n.Key == "diagnostics"),
+                () => Open("diagnostics"),
                 isError: false,
                 SystemNoticeRank.Info);
             return;
@@ -515,7 +508,7 @@ public sealed partial class MainViewModel : ObservableObject
                 Show(storage, StorageNotices.Shared.Dismiss); // "OK" shows whatever else there is
                 break;
             case NoticeKind.Alerts:
-                Show(AppNotices.ForAlerts(active), () => SelectedNav = NavItems.First(n => n.Key == "alerts"));
+                Show(AppNotices.ForAlerts(active), () => Open("alerts"));
                 break;
             case NoticeKind.PausedAutomation:
                 Show(paused, _automation.Resume);

@@ -181,6 +181,9 @@ public partial class App : Application
         services.AddSingleton<SettingsViewModel>();
         services.AddSingleton<DiagnosticsViewModel>();
         services.AddSingleton<AboutViewModel>();
+        services.AddSingleton<FanProfilesViewModel>();
+        services.AddSingleton<ScreensPageViewModel>();
+        services.AddSingleton<SettingsPageViewModel>();
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<MainWindow>();
         _services = services.BuildServiceProvider();

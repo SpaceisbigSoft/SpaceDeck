@@ -38,13 +38,28 @@ public sealed partial class FanProfilesTile : ObservableObject, IDisposable
             service.Refresh();
         }
 
-        foreach (var config in service.Configs)
+        Reload();
+        service.ProfileSwitched += OnSwitched;
+    }
+
+    /// <summary>Takes over the service's list. Buttons whose profile is still there stay, with their keyboard focus.</summary>
+    public void Reload()
+    {
+        if (!Choices.Select(c => c.Name).SequenceEqual(_service.Configs.Select(c => c.Name), StringComparer.Ordinal))
         {
-            Choices.Add(new FanProfileChoice(config.Name, string.Equals(config.Name, service.LastProfile, StringComparison.OrdinalIgnoreCase)));
+            Choices.Clear();
+            foreach (var config in _service.Configs)
+            {
+                Choices.Add(new FanProfileChoice(config.Name, isCurrent: false));
+            }
         }
 
-        Status = service.Install is null ? "FanControl not found" : Choices.Count == 0 ? "No saved FanControl configs" : null;
-        service.ProfileSwitched += OnSwitched;
+        if (_service.LastProfile is { } current)
+        {
+            OnSwitched(current);
+        }
+
+        Status = _service.Install is null ? "FanControl not found" : Choices.Count == 0 ? "No saved FanControl configs" : null;
     }
 
     public ObservableCollection<FanProfileChoice> Choices { get; } = [];
