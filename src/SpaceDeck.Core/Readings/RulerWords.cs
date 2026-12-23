@@ -26,6 +26,11 @@ public static class RulerWords
         return double.IsFinite(peak) ? $"{words}, peak at {Percent(peak)}" : words;
     }
 
+    /// <summary>"69 % of the way to its warning limit"; empty without a reading.</summary>
+    /// <param name="share">The reading's share of its own limit; 1 = at or past it.</param>
+    public static string OfShare(double share) =>
+        !double.IsFinite(share) ? "" : share >= 1 ? "past its warning limit" : $"{Percent(share)} of the way to its warning limit";
+
     /// <summary>"2.2 % above nominal", for a voltage's scale; empty without a reading.</summary>
     /// <param name="position">The reading on the scale (0–1); 0.5 is the nominal value.</param>
     public static string OfDeviation(double position)

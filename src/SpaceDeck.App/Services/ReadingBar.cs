@@ -159,6 +159,8 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         Refresh();
     }
 
+    internal SensorItem Sensor => _sensor;
+
     /// <summary>The bar's normal colour: the tile's own, or the skin's ink.</summary>
     public Brush Fill => StyleSkin.Brush(_tile?.ShownStyle, _tile?.Accent is { } accent ? $"Skin.Series.{SectionColours.NormalizeAccent(accent)}" : "Skin.Fill");
 
