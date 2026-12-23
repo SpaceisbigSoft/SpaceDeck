@@ -145,6 +145,21 @@ public static class DefaultDashboard
         return doc;
     }
 
+    /// <summary>One of the ready-made dashboards of "New dashboard" for the sensors there are (<see cref="DashboardStarters"/>).</summary>
+    public static StarterResult CreateStarter(DashboardStarter starter, IReadOnlyList<SensorItem> sensors, string? style = null)
+    {
+        ArgumentNullException.ThrowIfNull(sensors);
+        var facts = sensors.Select(s => new StarterSensor(s.Id, s.HardwareId, s.GroupName, s.HardwareKind, s.Kind, s.OriginalName, s.Name,
+            s.HasNominal, s.IsHidden || s.IsAdvanced, Runs: s is { Kind: SensorKind.Fan, Value: > 0 })).ToList();
+        var result = DashboardStarters.Create(starter, facts, style);
+        foreach (var tile in result.Document.Tiles)
+        {
+            TileDevices.Remember(tile, sensors);
+        }
+
+        return result;
+    }
+
     /// <summary>The temperature a processor is judged by: its cores take that one's limits in the new look.</summary>
     internal static SensorItem? CpuPackage(IReadOnlyList<SensorItem> sensors, string hardwareId) =>
         Pick([.. sensors.Where(s => s.HardwareId == hardwareId)], HardwareKind.Cpu, SensorKind.Temperature, CpuTemperatureNames, anyFallback: false);
