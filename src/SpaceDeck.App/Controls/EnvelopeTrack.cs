@@ -64,9 +64,10 @@ public sealed class EnvelopeTrack : EnvelopeElement
         PixelGrid.Begin(drawingContext, unit);
         void Box(Brush brush, int from, int to, int inset = 0)
         {
-            if (to > from)
+            var tall = height - (2 * edge) - (2 * inset); // nothing is left of a bar that a small window scales down to 3 px
+            if (to > from && tall > 0)
             {
-                drawingContext.DrawRectangle(brush, null, new Rect(edge + from, edge + inset, to - from, height - (2 * edge) - (2 * inset)));
+                drawingContext.DrawRectangle(brush, null, new Rect(edge + from, edge + inset, to - from, tall));
             }
         }
 

@@ -108,6 +108,18 @@ public sealed class HeadroomTests : IDisposable
         Assert.True(double.IsNaN(track.Value));
     });
 
+    /// <summary>A layout made for a monitor, in a small window: an exception while drawing would take the app down.</summary>
+    [Fact]
+    public void ARail_DrawsAlsoWhenItIsVeryLow() => WpfApp.Run(true, () =>
+    {
+        using var rail = Bar(Board, "+12V", SensorKind.Voltage);
+        Assert.True(rail.IsDeviation);
+        foreach (var height in new[] { 1, 2, 3, 4, 9 })
+        {
+            WpfApp.Show(() => new EnvelopeTrack { Reading = rail, BarHeight = height }, 100, 20);
+        }
+    });
+
     [Theory]
     [InlineData("cpu", "Headroom.Cpu")]
     [InlineData("gpu", "Headroom.Gpu")]
