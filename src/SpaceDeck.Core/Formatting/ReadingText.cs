@@ -18,6 +18,22 @@ public static class ReadingText
         return text.StartsWith("-0 ", StringComparison.Ordinal) ? text[1..] : text;
     }
 
+    /// <summary>
+    /// The same for a dashboard tile: also whole watts ("95 W") and rails with two decimals ("12.10 V"), and the tile's own
+    /// decimals when it sets them.
+    /// </summary>
+    /// <param name="isRail">The voltage has a nominal value (a Vcore keeps its third decimal).</param>
+    public static string Tile(SensorKind kind, float? value, int? decimals = null, bool isRail = false, TemperatureUnit temperatureUnit = TemperatureUnit.Celsius, IFormatProvider? culture = null)
+    {
+        decimals ??= kind switch
+        {
+            SensorKind.Power => value is { } watts && Math.Abs(watts) < 9.95f ? 1 : 0,
+            SensorKind.Voltage when isRail => 2,
+            _ => null,
+        };
+        return decimals is { } d ? UnitFormatter.Format(kind, value, d, temperatureUnit, culture) : Value(kind, value, temperatureUnit, culture);
+    }
+
     /// <summary>"6.8 of 8 GB" (or "600 of 900 MB" below 1 GB); without a known total just "6.8 GB".</summary>
     /// <param name="kind">Both values' kind: <see cref="SensorKind.SmallData"/> counts in MB, <see cref="SensorKind.Data"/> in GB.</param>
     public static string Memory(SensorKind kind, double? used, double? total, IFormatProvider? culture = null)

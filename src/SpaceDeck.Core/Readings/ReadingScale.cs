@@ -27,6 +27,9 @@ public sealed record ReadingScale
     /// <summary>"0" at the middle of a voltage scale (its nominal value); null for other scales.</summary>
     public string? MiddleText { get; private init; }
 
+    /// <summary>The value halfway up, for a graph's middle line: "50", "122" (°F), "0" on a voltage scale.</summary>
+    public string HalfText { get; private init; } = "";
+
     /// <summary>
     /// Where the mark stands (0–1): the warning limit, or the critical one when there is no warning. It doesn't depend on
     /// the reading, so it never moves with the state. Null without an upper limit, on voltages, or past the scale.
@@ -72,6 +75,7 @@ public sealed record ReadingScale
                 Maximum = nominal + reach,
                 MinimumText = $"−{percent} %",
                 MiddleText = "0",
+                HalfText = "0",
                 MaximumText = $"+{percent} %",
             };
         }
@@ -91,6 +95,7 @@ public sealed record ReadingScale
             Maximum = max,
             MinimumText = End(reading.Kind, minimum, unit, culture),
             MaximumText = End(reading.Kind, max, unit, culture),
+            HalfText = End(reading.Kind, (minimum + max) / 2, unit, culture),
             Mark = mark is >= 0 and <= 1 ? mark : null,
         };
     }
