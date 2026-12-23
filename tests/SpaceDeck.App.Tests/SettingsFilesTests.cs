@@ -67,6 +67,16 @@ public sealed class SettingsFilesTests : IDisposable
     }
 
     [Fact]
+    public void SettingsFromALayoutCopy_AreRepairedLikeAtStartup()
+    {
+        var settings = AppSettings.ParseRepaired("""{ "Sidebar": { "Enabled": true, "Columns": 40, "Opacity": 0 } }""")!;
+        Assert.True(settings.Sidebar.Enabled);
+        Assert.Equal(SidebarSettings.MaxColumns, settings.Sidebar.Columns);
+        Assert.Equal(SidebarSettings.MinOpacity, settings.Sidebar.Opacity);
+        Assert.NotNull(AppSettings.ParseRepaired("""{ "Sidebar": null }""")!.Sidebar);
+    }
+
+    [Fact]
     public void KeysOfANewerVersion_SurviveASave()
     {
         File.WriteAllText(SettingsPath, """

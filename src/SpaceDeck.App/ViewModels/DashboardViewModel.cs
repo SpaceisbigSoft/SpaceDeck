@@ -320,6 +320,85 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
     }
 
+    private readonly string? _oldLayout = AppMode.IsReplay ? null : LayoutCopy.Find(AppSettings.Directory);
+
+    /// <summary>There is a copy from before an update that <see cref="RestoreOldLayoutCommand"/> can bring back.</summary>
+    public bool HasOldLayout => _oldLayout is not null;
+
+    /// <summary>Raised by "Restore my old layout…" with the settings from the copy; the sidebar takes its own from them.</summary>
+    public event Action<AppSettings>? OldSettingsRestored;
+
+    /// <summary>
+    /// "Restore my old layout…": the dashboards and the sidebar as they were before the update (<see cref="LayoutCopy"/>).
+    /// Dashboards made since stay, after the old ones. One step, so undo brings the replaced dashboards back.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(HasOldLayout))]
+    private void RestoreOldLayout()
+    {
+        if (_oldLayout is not { } copy)
+        {
+            return;
+        }
+
+        IReadOnlyList<DashboardDocument> old;
+        int unreadable;
+        AppSettings? settings = null;
+        try
+        {
+            (old, unreadable) = LayoutCopy.ReadDashboards(copy);
+            var settingsFile = Path.Combine(copy, "settings.json");
+            if (File.Exists(settingsFile))
+            {
+                settings = AppSettings.ParseRepaired(File.ReadAllText(settingsFile));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            _services.Dialogs.ShowError($"Couldn't read the copy of your old layout ({copy}): {ex.Message}");
+            return;
+        }
+
+        if (old.Count == 0)
+        {
+            _services.Dialogs.ShowError($"There are no dashboards in the copy of your old layout ({copy}).");
+            return;
+        }
+
+        var missing = unreadable == 0 ? "" : $" {unreadable} dashboard file(s) in the copy can't be read and stay as they are now.";
+        if (!_services.Dialogs.Confirm(
+                $"Put your dashboards and the sidebar back as they were before SpaceDeck {LayoutCopy.VersionOf(copy)}?{missing}\n\n"
+                + "Dashboards you made since then stay. Undo brings today's dashboards back, but not today's sidebar settings (edge, width, size)."))
+        {
+            return;
+        }
+
+        var state = Capture();
+        var order = 0;
+        foreach (var doc in old)
+        {
+            doc.Order = order++;
+            state[doc.Id] = DashboardRepository.Serialize(doc);
+        }
+
+        foreach (var dashboard in Dashboards.Where(d => old.All(o => o.Id != d.Id)))
+        {
+            var doc = DashboardRepository.FromSnapshot(state[dashboard.Id]);
+            doc.Order = order++;
+            state[dashboard.Id] = DashboardRepository.Serialize(doc);
+        }
+
+        if (!ApplyChanges(LayoutHistory.Changes(Capture(), state)))
+        {
+            return;
+        }
+
+        OnSaved("restore my old layout", null);
+        if (settings is not null)
+        {
+            OldSettingsRestored?.Invoke(settings);
+        }
+    }
+
     private void OnCatalogApplied()
     {
         if (Dashboards.Count == 0 && _services.Store.Sensors.Count > 0)

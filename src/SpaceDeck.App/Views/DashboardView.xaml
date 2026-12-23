@@ -96,6 +96,8 @@
               <MenuItem Header="Import…" Command="{Binding ImportDashboardCommand}" />
               <Separator />
               <MenuItem Header="Reset to default layout…" Command="{Binding ResetDashboardCommand}" />
+              <MenuItem Header="Restore my old layout…" Command="{Binding RestoreOldLayoutCommand}"
+                        Visibility="{Binding HasOldLayout, Converter={StaticResource VisibleWhen}}" />
               <MenuItem Header="Delete dashboard…" Command="{Binding DeleteDashboardCommand}" />
             </ContextMenu>
           </Button.ContextMenu>
