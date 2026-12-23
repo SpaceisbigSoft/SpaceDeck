@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
+using SpaceDeck.App.Controls;
 
 namespace SpaceDeck.App.Services;
 
@@ -38,6 +39,7 @@ public static class Appearance
             if (window.Content is FrameworkElement root)
             {
                 root.LayoutTransform = Math.Abs(_scale - 1) < 0.001 ? Transform.Identity : new ScaleTransform(_scale, _scale);
+                PixelGrid.SetScale(root, _scale);
             }
 
             // Scaled content needs a scaled minimum, or pages get squeezed at 150 %.

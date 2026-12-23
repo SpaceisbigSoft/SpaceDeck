@@ -7,19 +7,31 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
+using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Dashboards;
 
 namespace SpaceDeck.App.Views;
 
-/// <summary>Picks a tile's DataTemplate ("Tile.&lt;WidgetType&gt;", or "Tile.Missing") from the canvas resources.</summary>
+/// <summary>
+/// Picks a tile's DataTemplate ("Tile.&lt;WidgetType&gt;", or "Tile.Missing") from the canvas resources; in the new look
+/// "New.Tile.&lt;…&gt;" where there is one. A change of look rebuilds the tiles, so they are picked again.
+/// </summary>
 public sealed class TileTemplateSelector : DataTemplateSelector
 {
-    public override DataTemplate? SelectTemplate(object item, DependencyObject container) =>
-        item is TileViewModel tile && container is FrameworkElement element
-            ? element.TryFindResource(
-                tile.IsMissing ? "Tile.Missing" : tile.IsForScreen ? "Tile.BigNumber.Screen" : $"Tile.{tile.Type}") as DataTemplate
-            : null;
+    public override DataTemplate? SelectTemplate(object item, DependencyObject container)
+    {
+        if (item is not TileViewModel tile || container is not FrameworkElement element)
+        {
+            return null;
+        }
+
+        var key = KeyOf(tile);
+        return (SkinManager.NewLook ? element.TryFindResource("New." + key) as DataTemplate : null) ?? element.TryFindResource(key) as DataTemplate;
+    }
+
+    internal static string KeyOf(TileViewModel tile) =>
+        tile.IsMissing ? "Tile.Missing" : tile.IsForScreen ? "Tile.BigNumber.Screen" : $"Tile.{tile.Type}";
 }
 
 /// <summary>Visible when some (not all) of a tile's sensors are missing, outside edit mode.</summary>
@@ -70,6 +82,12 @@ public partial class DashboardCanvas : UserControl
     public static readonly DependencyProperty ShowsBackgroundProperty = DependencyProperty.Register(
         nameof(ShowsBackground), typeof(bool), typeof(DashboardCanvas), new PropertyMetadata(true, (d, _) => ((DashboardCanvas)d).UpdateScreenLayer()));
 
+    /// <summary>"Choose card…" on a tile (the parameter) whose device is gone; for templates outside this file.</summary>
+    public static readonly RoutedUICommand ChooseDeviceCommand = new("Choose another…", nameof(ChooseDeviceCommand), typeof(DashboardCanvas));
+
+    /// <summary>"Replace sensor…" on a tile (the parameter) with sensors that are gone.</summary>
+    public static readonly RoutedUICommand ReplaceSensorCommand = new("Replace sensor…", nameof(ReplaceSensorCommand), typeof(DashboardCanvas));
+
     private const int EditExtraRows = 6;
 
     /// <summary>Space between the square editor's frame and the preview beside it, and the preview's largest side.</summary>
@@ -100,6 +118,8 @@ public partial class DashboardCanvas : UserControl
     public DashboardCanvas()
     {
         InitializeComponent();
+        CommandBindings.Add(new CommandBinding(ChooseDeviceCommand, (_, e) => ChooseDevice(e.OriginalSource as FrameworkElement, e.Parameter as TileViewModel)));
+        CommandBindings.Add(new CommandBinding(ReplaceSensorCommand, (_, e) => Document?.FixSensorsCommand.Execute(e.Parameter)));
         SetBinding(IsEditingProperty, new Binding(nameof(DashboardDocumentViewModel.IsEditing)) { FallbackValue = false });
 
         // Elements inside tiles (focus changes, inner lists, layout updates) ask the page to scroll them into view,
@@ -266,6 +286,7 @@ public partial class DashboardCanvas : UserControl
         {
             _scale = scale;
             ScaleHost.LayoutTransform = Math.Abs(scale - 1) < 0.001 ? Transform.Identity : new ScaleTransform(scale, scale);
+            PixelGrid.SetScale(ScaleHost, scale);
         }
 
         FitHint.Text = Stacked
@@ -311,9 +332,12 @@ public partial class DashboardCanvas : UserControl
     /// "Choose another…" where a device is gone: the ones there are now, first for every tile and section of this dashboard
     /// that was set to the missing one, then for this one alone.
     /// </summary>
-    private void ChooseDevice_Click(object sender, RoutedEventArgs e)
+    private void ChooseDevice_Click(object sender, RoutedEventArgs e) =>
+        ChooseDevice(sender as FrameworkElement, (sender as FrameworkElement)?.DataContext as TileViewModel);
+
+    private void ChooseDevice(FrameworkElement? button, TileViewModel? tile)
     {
-        if (sender is not Button { DataContext: TileViewModel tile } button || DataContext is not DashboardDocumentViewModel dashboard)
+        if (button is null || tile is null || DataContext is not DashboardDocumentViewModel dashboard)
         {
             return;
         }
@@ -507,6 +531,16 @@ public partial class DashboardCanvas : UserControl
         _target = _origin;
         _captured = element;
 
+        // The new look's surface can be chosen: its buttons show while it has the focus. (Classic: nothing to focus.)
+        if (element.Focusable)
+        {
+            element.Focus();
+        }
+        else
+        {
+            ChooseTile(tile);
+        }
+
         // On a screen layout, a tile inside the frame stays inside its columns (one already outside moves on the whole grid).
         _dragColumns = Document?.ScreenGrid is { } screen && _origin.Right <= screen.Columns ? screen.Columns : GridLayout.Columns;
         if (_container is not null)
@@ -541,20 +575,11 @@ public partial class DashboardCanvas : UserControl
                 _container.RenderTransform = new TranslateTransform(dx, dy);
             }
 
-            _target = _origin with
-            {
-                Col = Math.Clamp(_origin.Col + colSteps, 0, columns - _origin.ColSpan),
-                Row = Math.Max(0, _origin.Row + rowSteps),
-            };
+            _target = Moved(_origin, colSteps, rowSteps, columns);
         }
         else
         {
-            var (minCols, minRows) = TileSpec.MinimumSize(_tile.Type);
-            _target = _origin with
-            {
-                ColSpan = Math.Clamp(_origin.ColSpan + colSteps, Math.Min(minCols, columns - _origin.Col), columns - _origin.Col),
-                RowSpan = Math.Clamp(_origin.RowSpan + rowSteps, minRows, 40),
-            };
+            _target = Resized(_tile.Type, _origin, _origin.ColSpan + colSteps, _origin.RowSpan + rowSteps, columns);
 
             // Resize live so the content reflows as you drag.
             _tile.ColSpan = _target.ColSpan;
@@ -598,11 +623,12 @@ public partial class DashboardCanvas : UserControl
         if (_container is not null)
         {
             _container.RenderTransform = null;
-            Panel.SetZIndex(_container, 0);
+            Panel.SetZIndex(_container, SkinManager.NewLook && _container.IsKeyboardFocusWithin ? ChosenZIndex : 0);
             _container = null;
         }
 
         Ghost.Visibility = Visibility.Collapsed;
+        DropPlace.Visibility = Visibility.Collapsed;
         var captured = _captured;
         _captured = null;
         captured?.ReleaseMouseCapture();
@@ -631,11 +657,159 @@ public partial class DashboardCanvas : UserControl
 
         var bounds = _panel.CellBounds(cells);
         var topLeft = _panel.TranslatePoint(bounds.TopLeft, GhostLayer);
+        if (SkinManager.NewLook)
+        {
+            // As large as a tile's outline.
+            Place(DropPlace, topLeft.X - OutlineMargin, topLeft.Y - OutlineMargin, bounds.Width + (2 * OutlineMargin), bounds.Height + (2 * OutlineMargin));
+            DropPlace.Visibility = Visibility.Visible;
+            return;
+        }
+
         Canvas.SetLeft(Ghost, topLeft.X);
         Canvas.SetTop(Ghost, topLeft.Y);
         Ghost.Width = bounds.Width;
         Ghost.Height = bounds.Height;
         Ghost.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>How far the new look's outline lies outside a tile (the margin of "NewEditChrome").</summary>
+    private const double OutlineMargin = 5;
+
+    /// <summary>The chosen tile lies over its neighbours, where its buttons are.</summary>
+    private const int ChosenZIndex = 5;
+
+    /// <summary>The resize grip can't have the focus: give it to the tile it belongs to (new look).</summary>
+    private void ChooseTile(TileViewModel tile)
+    {
+        if (SkinManager.NewLook && Surfaces().FirstOrDefault(s => s.DataContext == tile) is { } surface)
+        {
+            surface.Focus();
+        }
+    }
+
+    private IEnumerable<Button> Surfaces()
+    {
+        var style = TryFindResource("NewEditSurface");
+        var open = new Stack<DependencyObject>([TilesHost]);
+        while (open.TryPop(out var at))
+        {
+            if (at is Button button)
+            {
+                if (button.Style == style)
+                {
+                    yield return button;
+                }
+
+                continue;
+            }
+
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(at); i++)
+            {
+                open.Push(VisualTreeHelper.GetChild(at, i));
+            }
+        }
+    }
+
+    private void NewChrome_FocusChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: TileViewModel tile }
+            || TilesHost.ItemContainerGenerator.ContainerFromItem(tile) is not FrameworkElement container)
+        {
+            return;
+        }
+
+        var isChosen = e.NewValue is true;
+        if (!isChosen || _drag == DragKind.None)
+        {
+            Panel.SetZIndex(container, isChosen ? ChosenZIndex : 0);
+        }
+
+        if (isChosen && InputManager.Current.MostRecentInputDevice is KeyboardDevice)
+        {
+            ScrollTo(container);
+        }
+    }
+
+    /// <summary>Enter or Space (a mouse click starts a drag instead).</summary>
+    private void NewChrome_Click(object sender, RoutedEventArgs e) =>
+        Document?.EditTileCommand.Execute((sender as FrameworkElement)?.DataContext);
+
+    private void NewChrome_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: TileViewModel tile } || Document is not { } dashboard || _drag != DragKind.None)
+        {
+            return;
+        }
+
+        if (e.Key == Key.Delete)
+        {
+            e.Handled = true;
+            dashboard.DeleteTileCommand.Execute(tile);
+            return;
+        }
+
+        var (dx, dy) = e.Key switch
+        {
+            Key.Left => (-1, 0),
+            Key.Right => (1, 0),
+            Key.Up => (0, -1),
+            Key.Down => (0, 1),
+            _ => (0, 0),
+        };
+        if ((dx, dy) == (0, 0) || Keyboard.Modifiers is not (ModifierKeys.None or ModifierKeys.Shift))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        var cells = tile.Cells;
+        var columns = dashboard.ScreenGrid is { } screen && cells.Right <= screen.Columns ? screen.Columns : GridLayout.Columns;
+        var target = Keyboard.Modifiers == ModifierKeys.Shift
+            ? Resized(tile.Type, cells, cells.ColSpan + dx, cells.RowSpan + dy, columns)
+            : Moved(cells, dx, dy, columns);
+        if (target == cells)
+        {
+            return;
+        }
+
+        dashboard.CommitLayout(tile, target);
+        if (TilesHost.ItemContainerGenerator.ContainerFromItem(tile) is FrameworkElement container)
+        {
+            UpdateLayout();
+            ScrollTo(container);
+        }
+    }
+
+    private static CellRect Moved(CellRect cells, int colSteps, int rowSteps, int columns) => cells with
+    {
+        Col = Math.Clamp(cells.Col + colSteps, 0, columns - cells.ColSpan),
+        Row = Math.Max(0, cells.Row + rowSteps),
+    };
+
+    private static CellRect Resized(WidgetType type, CellRect cells, int colSpan, int rowSpan, int columns)
+    {
+        var (minCols, minRows) = TileSpec.MinimumSize(type);
+        return cells with
+        {
+            ColSpan = Math.Clamp(colSpan, Math.Min(minCols, columns - cells.Col), columns - cells.Col),
+            RowSpan = Math.Clamp(rowSpan, minRows, 40),
+        };
+    }
+
+    /// <summary>Brings a tile chosen or moved with the keyboard into view, with its buttons (<see cref="Surface"/> stops WPF's own way).</summary>
+    private void ScrollTo(FrameworkElement container)
+    {
+        const double Tools = 44;
+        var top = container.TranslatePoint(default, Scroller).Y - Tools;
+        var bottom = top + (container.ActualHeight * _scale) + (2 * Tools);
+        if (top < 0 || bottom - top > Scroller.ActualHeight)
+        {
+            Scroller.ScrollToVerticalOffset(Math.Max(0, Scroller.VerticalOffset + top));
+        }
+        else if (bottom > Scroller.ActualHeight)
+        {
+            Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset + bottom - Scroller.ActualHeight);
+        }
     }
 
     private void AutoScroll(MouseEventArgs e)

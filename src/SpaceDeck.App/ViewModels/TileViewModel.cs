@@ -133,7 +133,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         {
             if (string.IsNullOrWhiteSpace(Spec.Text))
             {
-                return string.Join("   ·   ", Readings.Select(r => $"{r.Name} {r.DisplayValue}"));
+                return string.Join("   ·   ", Readings.Select(r => $"{r.Name} {TextOf(r)}"));
             }
 
             return Placeholder().Replace(Spec.Text, m =>
@@ -150,10 +150,13 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
                     return "–";
                 }
 
-                return m.Groups["name"].Success ? reading.Name : reading.DisplayValue;
+                return m.Groups["name"].Success ? reading.Name : TextOf(reading);
             });
         }
     }
+
+    private static string TextOf(TileReading reading) => !SkinManager.NewLook ? reading.DisplayValue
+        : reading.Bar.IsLive ? reading.Bar.Text : reading.Bar.RowText;
 
     // ASCII digits, at most 4: the template can come from an imported dashboard, and int.Parse must not throw on
     // "{99999999999}" (overflow) or non-ASCII digits (\d also matches those).
@@ -177,8 +180,8 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     /// <summary>The tile's heading: the override if set (empty hides it), else the first sensor's name.</summary>
     public string Title => Spec.Title ?? Spec.Type switch
     {
-        WidgetType.Rails => "Voltage rails",
-        WidgetType.Fans => "Fans & pump",
+        WidgetType.Rails => SkinManager.NewLook ? "Voltages" : "Voltage rails",
+        WidgetType.Fans => SkinManager.NewLook ? "Fans and pump" : "Fans & pump",
         WidgetType.Chart => Readings.Count == 1 ? Readings[0].Name : "History",
         WidgetType.List => "Sensors",
         WidgetType.FanProfiles => "Fan profile",

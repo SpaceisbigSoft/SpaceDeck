@@ -4,13 +4,18 @@
              xmlns:c="clr-namespace:SpaceDeck.App.Controls"
              xmlns:w="clr-namespace:SpaceDeck.App.Widgets"
              xmlns:v="clr-namespace:SpaceDeck.App.Views"
+             xmlns:t="clr-namespace:SpaceDeck.App.Themes"
              x:Name="Root">
   <!--
     One dashboard: tiles on the 12-column grid. In edit mode each tile gets an outline, a toolbar
     (settings · duplicate · delete) and a resize grip, and can be dragged; the drop target is shown as a ghost.
-    Tile visuals are the DataTemplates below, picked per widget type by TileTemplateSelector.
+    Tile visuals are the DataTemplates below, picked per widget type by TileTemplateSelector; the new look's are in NewTiles.xaml.
   -->
   <UserControl.Resources>
+    <ResourceDictionary>
+    <ResourceDictionary.MergedDictionaries>
+      <ResourceDictionary Source="NewTiles.xaml" />
+    </ResourceDictionary.MergedDictionaries>
     <v:TileTemplateSelector x:Key="TileSelector" />
     <v:PartialMissingConverter x:Key="PartialMissing" />
 
@@ -623,6 +628,87 @@
         </Setter.Value>
       </Setter>
     </Style>
+
+    <!--
+      The new look while editing: everything lies outside the tile, so its content doesn't move. A click or Tab chooses a tile
+      and shows its buttons above it (below in the first row), over its neighbour. The surface is a Button for keyboard and
+      screen reader; Enter changes the tile, the arrows move it, Shift and the arrows resize it, Delete removes it.
+    -->
+    <Style x:Key="NewEditSurface" TargetType="Button">
+      <Setter Property="OverridesDefaultStyle" Value="True" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Cursor" Value="SizeAll" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Background="Transparent" />
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <DataTemplate x:Key="NewEditChrome">
+      <Grid x:Name="Chrome" Margin="-5" IsKeyboardFocusWithinChanged="NewChrome_FocusChanged">
+        <Rectangle x:Name="Outline" Stroke="{DynamicResource Skin.Control.Edge}" StrokeThickness="1" StrokeDashArray="4 3"
+                   SnapsToDevicePixels="True" IsHitTestVisible="False" />
+        <Rectangle x:Name="Chosen" Margin="-1" Stroke="{DynamicResource Skin.Text}" StrokeThickness="2" SnapsToDevicePixels="True"
+                   IsHitTestVisible="False" Visibility="Collapsed" />
+        <Button x:Name="Surface" Style="{StaticResource NewEditSurface}"
+                AutomationProperties.Name="{Binding Title, StringFormat='Tile {0}'}"
+                AutomationProperties.HelpText="Enter to change, arrows to move, Shift and arrows to resize, Delete to remove"
+                ToolTip="Drag to move, click for its buttons, double-click to change"
+                Click="NewChrome_Click" PreviewKeyDown="NewChrome_KeyDown"
+                PreviewMouseLeftButtonDown="Move_MouseDown" MouseMove="Drag_MouseMove" PreviewMouseLeftButtonUp="Drag_MouseUp"
+                LostMouseCapture="Drag_LostCapture" />
+        <Border Width="16" Height="16" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="Transparent"
+                Cursor="SizeNWSE" ToolTip="Drag to resize"
+                MouseLeftButtonDown="Resize_MouseDown" MouseMove="Drag_MouseMove" MouseLeftButtonUp="Drag_MouseUp"
+                LostMouseCapture="Drag_LostCapture">
+          <Path Data="M 12,2 L 2,12 M 12,7 L 7,12" Stroke="{DynamicResource Skin.TextMuted}" StrokeThickness="1.2"
+                HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+        <!-- A Canvas of no height: the buttons may be wider than a narrow tile. -->
+        <Canvas x:Name="Tools" Height="0" VerticalAlignment="Top" Visibility="Collapsed">
+          <Grid x:Name="ToolRow" Canvas.Bottom="4" MinWidth="{Binding ActualWidth, ElementName=Tools}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border Background="{DynamicResource Skin.Surface}" CornerRadius="4">
+              <Button Content="Change…" Style="{DynamicResource Ui.Button.Small}"
+                      Command="{Binding DataContext.EditTileCommand, ElementName=Root}" CommandParameter="{Binding}" />
+            </Border>
+            <Border Grid.Column="1" Margin="6,0,0,0" Background="{DynamicResource Skin.Surface}" CornerRadius="4">
+              <Button Content="Duplicate" Style="{DynamicResource Ui.Button.Small}"
+                      Command="{Binding DataContext.DuplicateTileCommand, ElementName=Root}" CommandParameter="{Binding}" />
+            </Border>
+            <Border Grid.Column="2" Margin="6,0,0,0" HorizontalAlignment="Right" Background="{DynamicResource Skin.Surface}" CornerRadius="4">
+              <Button Content="Remove tile" Style="{DynamicResource Ui.Button.Small}"
+                      Command="{Binding DataContext.DeleteTileCommand, ElementName=Root}" CommandParameter="{Binding}" />
+            </Border>
+          </Grid>
+        </Canvas>
+      </Grid>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding IsTopRow}" Value="True">
+          <Setter TargetName="Tools" Property="VerticalAlignment" Value="Bottom" />
+          <Setter TargetName="ToolRow" Property="Canvas.Top" Value="4" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding IsRightHalf}" Value="True">
+          <Setter TargetName="ToolRow" Property="Canvas.Right" Value="0" />
+        </DataTrigger>
+        <Trigger SourceName="Chrome" Property="IsMouseOver" Value="True">
+          <Setter TargetName="Outline" Property="Stroke" Value="{DynamicResource Skin.Text}" />
+        </Trigger>
+        <Trigger SourceName="Chrome" Property="IsKeyboardFocusWithin" Value="True">
+          <Setter TargetName="Outline" Property="Visibility" Value="Collapsed" />
+          <Setter TargetName="Chosen" Property="Visibility" Value="Visible" />
+          <Setter TargetName="Tools" Property="Visibility" Value="Visible" />
+        </Trigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
+    </ResourceDictionary>
   </UserControl.Resources>
 
   <Grid>
@@ -672,6 +758,12 @@
           <Canvas x:Name="GhostLayer" IsHitTestVisible="False">
             <Rectangle x:Name="Ghost" Visibility="Collapsed" Fill="{DynamicResource Skin.Hover}"
                        Stroke="{DynamicResource Skin.Accent}" StrokeThickness="1" StrokeDashArray="4 3" />
+            <!-- The same in the new look. -->
+            <Border x:Name="DropPlace" Visibility="Collapsed" Background="{DynamicResource Skin.Notice}"
+                    BorderBrush="{DynamicResource Skin.Control.Edge}" BorderThickness="1" SnapsToDevicePixels="True">
+              <TextBlock Text="Drops here" Style="{DynamicResource Ui.Label}" Foreground="{DynamicResource Skin.TextMuted}"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
           </Canvas>
 
           <ItemsControl x:Name="TilesHost" ItemsSource="{Binding Tiles}" Focusable="False">
@@ -696,6 +788,16 @@
                                   IsHitTestVisible="{Binding EditMode, ElementName=Root, Converter={StaticResource Not}}" />
 
                   <!-- Some (not all) of a multi-sensor tile's sensors are gone: a small fix link (view mode). -->
+                  <Grid>
+                  <Grid.Style>
+                    <Style TargetType="Grid">
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding Path=(t:SkinManager.NewLook)}" Value="True">
+                          <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </Grid.Style>
                   <Grid Visibility="{Binding ShowsRepairs, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}, Converter={StaticResource VisibleWhen}}">
                     <Button Content="⚠ Fix missing sensor" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,0,0" Padding="8,2"
                             FontSize="{DynamicResource Skin.Size.Small}" Foreground="{DynamicResource Skin.Warning}"
@@ -710,9 +812,39 @@
                       </Button.Visibility>
                     </Button>
                   </Grid>
+                  </Grid>
+
+                  <!-- The new look's edit mode, made only while editing. (Its button for missing sensors is part of the tile.) -->
+                  <ContentControl Content="{Binding}" Focusable="False">
+                    <ContentControl.Style>
+                      <Style TargetType="ContentControl">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                          <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                              <Condition Binding="{Binding Path=(t:SkinManager.NewLook)}" Value="True" />
+                              <Condition Binding="{Binding EditMode, ElementName=Root}" Value="True" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="Visibility" Value="Visible" />
+                            <Setter Property="ContentTemplate" Value="{StaticResource NewEditChrome}" />
+                          </MultiDataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </ContentControl.Style>
+                  </ContentControl>
 
                   <!-- Edit chrome -->
-                  <Grid Margin="-6" Visibility="{Binding EditMode, ElementName=Root, Converter={StaticResource VisibleWhen}}">
+                  <Grid Margin="-6">
+                    <Grid.Style>
+                      <Style TargetType="Grid">
+                        <Setter Property="Visibility" Value="{Binding EditMode, ElementName=Root, Converter={StaticResource VisibleWhen}}" />
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding Path=(t:SkinManager.NewLook)}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </Grid.Style>
                     <Rectangle Stroke="{DynamicResource Skin.TextFaint}" StrokeThickness="1" StrokeDashArray="4 3" IsHitTestVisible="False" />
                     <Border Background="Transparent" Cursor="SizeAll" ToolTip="Drag to move · double-click for settings"
                             MouseLeftButtonDown="Move_MouseDown" MouseMove="Drag_MouseMove" MouseLeftButtonUp="Drag_MouseUp"

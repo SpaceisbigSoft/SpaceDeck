@@ -16,6 +16,7 @@ public sealed class TileReading : ObservableObject, IDisposable
     private readonly TileSpec _spec;
     private readonly DisplayOptions _display;
     private ValueLevel _level;
+    private ReadingBar? _bar;
 
     public TileReading(SensorItem sensor, TileSpec spec, DisplayOptions display)
     {
@@ -30,6 +31,9 @@ public sealed class TileReading : ObservableObject, IDisposable
     public SensorItem Sensor { get; }
 
     public string Name => Sensor.Name;
+
+    /// <summary>The reading as the new look shows it; made when first asked for, so the classic look pays nothing.</summary>
+    public ReadingBar Bar => _bar ??= new ReadingBar(Sensor, _spec, _display);
 
     public float? Value => Sensor.Value;
 
@@ -67,7 +71,11 @@ public sealed class TileReading : ObservableObject, IDisposable
         _ => _spec.Accent is { } a ? SkinManager.Brush($"Skin.Series.{a}") : SkinManager.Brush("Skin.Text"),
     };
 
-    public void Dispose() => Sensor.PropertyChanged -= OnSensorChanged;
+    public void Dispose()
+    {
+        Sensor.PropertyChanged -= OnSensorChanged;
+        _bar?.Dispose();
+    }
 
     private ValueLevel ComputeLevel()
     {
