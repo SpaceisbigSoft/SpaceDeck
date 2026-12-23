@@ -39,10 +39,7 @@ public class PagesTests
                     var isNew = Descendants(content).OfType<UserControl>().Any(c => c.GetType().Namespace == typeof(SensorsPage).Namespace);
                     Assert.Equal(newLook, isNew);
                 });
-                if (newLook)
-                {
-                    Assert.Empty(errors); // the classic pages are as they were
-                }
+                Assert.Empty(newLook ? errors : errors.Where(e => !BindingErrors.IsWpfsOwn(e)));
             }
         }
     });

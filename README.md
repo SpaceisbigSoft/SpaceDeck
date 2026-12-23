@@ -36,9 +36,10 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
   and SpaceDeck's Lian Li plugin (off until you turn it on). Arrange its dashboard like any other, in a
   square editor with a live preview; the built-in layout fills the screen with large numbers. The plugin also lets
   [OpenRGB](https://openrgb.org) set the cooler's screen ring. If the cooler stops answering, "Restart cooler USB" (new
-  look) can ask Windows to restart its USB connection: only when you press it, and only while the pump runs.
+  look) can ask Windows to restart its USB connection: only when you press it, and only while the motherboard's pump
+  header reads at least 1,500 RPM. So far this has only been tested in simulation; if it doesn't help, shut the PC down.
 - **Phone and tablet dashboard:** view your dashboards live in a browser on your home network (phone, tablet, Steam
-  Deck), paired with a PIN.
+  Deck), paired with a PIN. The connection isn't encrypted: see [Good to know](#good-to-know).
 - **Sensor data for other programs:** optional `/data.json` in LibreHardwareMonitor's web-server format (Home
   Assistant's Libre Hardware Monitor integration, Stream Deck plugins, ESP32 displays) and `/metrics` for Prometheus
   and Grafana. See [below](#sensor-data-for-other-programs).
@@ -63,6 +64,14 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
    profile (File → Save as…). SpaceDeck finds it and lists the profiles.
 5. *(Optional, Lian Li GA II LCD)* For the cooler screen and screen ring, unzip `FanControl.LianLi-SpaceDeck-<version>.zip`
    from the same release and add `FanControl.LianLi-SpaceDeck.dll` with FanControl's **Install plugin** button.
+   - FanControl must be in a folder that only administrators can change, such as Program Files. From Downloads, the
+     desktop or `C:\Tools` its plugin is turned away, and SpaceDeck gets no cooler readings and can't use the screen.
+   - **Check FanControl afterwards:** installing or updating the plugin can leave the Lian Li controls switched off and
+     without their curves. Switch them on, choose their curves again, save the profile, and look at the fan and pump speeds.
+   - On a Galahad II Vision LCD (USB `0416:7391` or `0416:7395`, the GA II LCD among them) this plugin lets the pump follow
+     the motherboard's pump header. Give that header (**Pump Fan** in FanControl) a curve with a minimum of 60 %, and
+     leave it on a safe value in the BIOS too: a fixed high speed, or a curve that reaches full speed well before the
+     CPU's limit. The BIOS is what the pump follows while FanControl isn't running.
 
 **Requirements:** Windows 10 (2004 or later) or Windows 11, x64, on real hardware. Virtual machines expose few or no
 sensors.
@@ -83,6 +92,11 @@ off by default). Installing a new MSI over the old one keeps all settings and hi
 >   FACEIT's anti-cheat and SpaceDeck running together. Other anti-cheats may still object to the driver; SpaceDeck can't
 >   work around that.
 > - **Not a safety device:** readings can be wrong and alerts can be late. Keep your BIOS fan and thermal protections on.
+> - **The phone page isn't encrypted:** it uses plain `http`, so the pairing PIN, the key a paired device then keeps, and
+>   the readings travel readable through your home network. Someone on the same network who records the traffic could
+>   use that key like your device, also to switch fan profiles if you allowed that. Turn the page on only in a network
+>   you trust, not in a café or hotel. If in doubt, remove the device under *Paired devices* and pair it again. The same
+>   goes for the tokens of other programs, below.
 > - **Unsigned installer:** the installer isn't code-signed yet, so Windows SmartScreen may ask you to confirm
 >   ("More info" → "Run anyway").
 
@@ -166,8 +180,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Installer.ps
 
 GitHub Actions builds, tests and packages every push. Raising `<Version>` in `Directory.Build.props` and pushing to
 `main` publishes that version as a release (tag, MSI, FanControl plugin zip and `SHA256SUMS.txt`); the other ways to
-release are listed at the top of `.github/workflows/build.yml`. A push to `main` never replaces the files of a version
-that is already released. The installer carries its own .NET runtime, so a .NET security update needs a new SpaceDeck
+release are listed at the top of `.github/workflows/build.yml`. Nothing is published unless
+the installer test passes, and the files of a released version are never replaced: a changed build needs a new version. The installer carries its own .NET runtime, so a .NET security update needs a new SpaceDeck
 release: take Dependabot's `dotnet-sdk` update and raise `MinRuntime` in `scripts/Publish-Release.ps1`. The build fails if any NuGet package, direct or
 transitive, has a known high or critical vulnerability (lower ones show as a warning).
 

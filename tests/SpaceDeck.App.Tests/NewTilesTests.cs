@@ -243,7 +243,7 @@ public sealed class NewTilesTests : IDisposable
         });
 
         // The buttons ask the dashboard around them, which isn't there in this test.
-        Assert.DoesNotContain(errors, e => !e.Contains("DashboardCanvas", StringComparison.Ordinal));
+        Assert.DoesNotContain(errors, e => !BindingErrors.IsMissingCanvas(e));
     }
 
     private void ShowAll(string skin)

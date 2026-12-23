@@ -100,10 +100,14 @@ internal static class WpfApp
     }
 }
 
-/// <summary>Collects what WPF's bindings would only write to the debugger, until disposed.</summary>
+/// <summary>
+/// Collects what WPF's bindings would only write to the debugger, until disposed: whole lines, "System.Windows.Data
+/// Error: 40 : BindingExpression path error: …".
+/// </summary>
 internal sealed class BindingErrors : TraceListener
 {
     private readonly SourceLevels _level;
+    private string _start = "";
 
     public BindingErrors()
     {
@@ -116,14 +120,31 @@ internal sealed class BindingErrors : TraceListener
 
     public List<string> Found { get; } = [];
 
-    public override void Write(string? message)
+    /// <summary>The start of a line, with the error's number.</summary>
+    public override void Write(string? message) => _start += message;
+
+    public override void WriteLine(string? message)
     {
-        // Only the start of a line ("System.Windows.Data Error: 40 : ").
+        Found.Add(_start + message);
+        _start = "";
     }
 
-    public override void WriteLine(string? message) => Found.Add(message ?? "");
-
     public void AssertNone() => Assert.Empty(Found);
+
+    /// <summary>
+    /// A tile's template used without its <see cref="Views.DashboardCanvas"/>, which it asks whether it may offer buttons:
+    /// not a fault of the template. Any other line is.
+    /// </summary>
+    public static bool IsMissingCanvas(string line) =>
+        line.Contains("Data Error: 4 :", StringComparison.Ordinal) && line.Contains("AncestorType='SpaceDeck.App.Views.DashboardCanvas'", StringComparison.Ordinal);
+
+    /// <summary>
+    /// WPF's own style of a list's or drop-down's item asks the list for its alignment, which fails for an item that is
+    /// taken out again before its bindings ran. It has nothing to do with SpaceDeck's views, none of which bind to that.
+    /// </summary>
+    public static bool IsWpfsOwn(string line) =>
+        line.Contains("Data Error: 4 :", StringComparison.Ordinal) && line.Contains("AncestorType='System.Windows.Controls.ItemsControl'", StringComparison.Ordinal)
+        && (line.Contains("Path=HorizontalContentAlignment;", StringComparison.Ordinal) || line.Contains("Path=VerticalContentAlignment;", StringComparison.Ordinal));
 
     protected override void Dispose(bool disposing)
     {

@@ -557,7 +557,7 @@ public sealed partial class SensorStore : ObservableObject
 
     private void Post(Action action) => _dispatcher.InvokeAsync(action);
 
-    private void OnValues(ValuesMessage values)
+    internal void OnValues(ValuesMessage values)
     {
         Interlocked.Exchange(ref _pendingValues, values);
         if (Interlocked.Exchange(ref _valuesScheduled, 1) == 0)
