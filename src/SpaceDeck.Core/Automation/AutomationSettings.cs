@@ -147,10 +147,43 @@ public sealed class AutomationSettings
 /// <summary>Daily time windows like 22:00–07:00.</summary>
 public static class TimeWindow
 {
-    private static readonly string[] Formats = ["H:mm", "HH:mm"];
+    private static readonly string[] Formats = ["H:mm", "HH:mm", "h:mm tt", "h:mmtt", "h tt", "htt"];
 
-    public static bool TryParse(string? text, out TimeOnly time) =>
-        TimeOnly.TryParseExact(text?.Trim(), Formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out time);
+    /// <summary>"22:30" (how times are saved), "10:30 PM", or a time as Windows writes it.</summary>
+    /// <param name="culture">Whose own form is taken too; null = the user's.</param>
+    public static bool TryParse(string? text, out TimeOnly time, CultureInfo? culture = null)
+    {
+        // Windows writes the space before AM and PM in several ways.
+        var plain = text?.Trim().Replace('\u202F', ' ').Replace('\u00A0', ' ');
+        if (TimeOnly.TryParseExact(plain, Formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out time))
+        {
+            return true;
+        }
+
+        culture ??= CultureInfo.CurrentCulture;
+        string[] own = [culture.DateTimeFormat.ShortTimePattern, "h:mm tt"];
+        return TimeOnly.TryParseExact(plain, own, culture, DateTimeStyles.None, out time)
+            || TimeOnly.TryParseExact(text?.Trim(), own, culture, DateTimeStyles.None, out time);
+    }
+
+    /// <summary>The form times are saved in, whatever was typed or is shown.</summary>
+    public static string Saved(TimeOnly time) => time.ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// A saved time in the clock format the user chose. Stays as saved where that text couldn't be read back as the same
+    /// time (a language without words for AM and PM).
+    /// </summary>
+    public static string? Shown(string? saved, Func<DateTime, string> time, CultureInfo? culture = null)
+    {
+        ArgumentNullException.ThrowIfNull(time);
+        if (!TryParse(saved, out var at, culture))
+        {
+            return saved;
+        }
+
+        var text = time(DateTime.Today.Add(at.ToTimeSpan()));
+        return TryParse(text, out var back, culture) && back == at ? text : saved;
+    }
 
     /// <summary>From inclusive, to exclusive; crosses midnight when <paramref name="to"/> is earlier. Equal = empty.</summary>
     public static bool Contains(TimeOnly from, TimeOnly to, TimeOnly now) =>

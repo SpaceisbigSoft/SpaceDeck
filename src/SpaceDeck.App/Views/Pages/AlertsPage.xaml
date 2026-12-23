@@ -43,6 +43,8 @@
         <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding LimitsHint}" />
         <TextBlock Style="{DynamicResource Ui.Caption}" Margin="0,4,0,12"
                    Text="An alert starts once a reading stays past its limit for 3 updates, and ends only when it is clearly back for 5, so a value on the line doesn't flood you. Alerts run while SpaceDeck is open, also in the tray." />
+        <TextBox Style="{DynamicResource Ui.TextBox}" Width="420" HorizontalAlignment="Left" Margin="0,0,0,16" Tag="Search, like “nvme” or “system fan”"
+                 Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search limits and sensors" />
         <Grid Margin="0,0,0,8">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -61,7 +63,7 @@
           <TextBlock Grid.Column="4" Style="{DynamicResource Ui.Caption}" Text="Critical below" Margin="0,0,8,0" VerticalAlignment="Bottom" />
           <TextBlock Grid.Column="6" Style="{DynamicResource Ui.Caption}" Text="Alert" HorizontalAlignment="Right" VerticalAlignment="Bottom" />
         </Grid>
-        <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+        <ItemsControl ItemsSource="{Binding ShownRows}" Focusable="False">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
               <Border Style="{DynamicResource Ui.SettingRow}">
@@ -125,9 +127,10 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <TextBlock Style="{DynamicResource Ui.Label}" Text="Set limits for another sensor" Margin="0,16,0,8" />
-        <TextBox Style="{DynamicResource Ui.TextBox}" Width="420" HorizontalAlignment="Left" Tag="Search, like “nvme” or “system fan”"
-                 Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Find a sensor to set limits for" />
+        <TextBlock Style="{DynamicResource Ui.Caption}" Text="To set limits for another sensor, search for it above." Margin="0,16,0,0"
+                   Visibility="{Binding SearchText, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+        <TextBlock Style="{DynamicResource Ui.Label}" Text="Without limits. Choose one to set them." Margin="0,16,0,8"
+                   Visibility="{Binding Candidates.Count, Converter={StaticResource VisibleWhen}}" />
         <ItemsControl ItemsSource="{Binding Candidates}" Focusable="False" Width="420" HorizontalAlignment="Left" Margin="0,4,0,0">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
@@ -148,9 +151,9 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <WrapPanel Margin="0,4,0,0" Visibility="{Binding NoCandidates, Converter={StaticResource VisibleWhen}}">
-          <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding NoCandidates.Text}" Foreground="{DynamicResource Skin.TextMuted}" Margin="0,0,12,0" VerticalAlignment="Center" />
-          <Button Style="{DynamicResource Ui.Button.Small}" Content="{Binding NoCandidates.Button}" Command="{Binding ClearSearchCommand}" />
+        <WrapPanel Margin="0,16,0,0" Visibility="{Binding NoMatches, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding NoMatches.Text}" Foreground="{DynamicResource Skin.TextMuted}" Margin="0,0,12,0" VerticalAlignment="Center" />
+          <Button Style="{DynamicResource Ui.Button.Small}" Content="{Binding NoMatches.Button}" Command="{Binding ClearSearchCommand}" />
         </WrapPanel>
 
         <DockPanel Margin="0,32,0,8">
@@ -188,7 +191,7 @@
                       AutomationProperties.Name="Notify for warnings too" />
             <StackPanel VerticalAlignment="Center">
               <TextBlock Style="{DynamicResource Ui.Label}" Text="Warnings too" />
-              <TextBlock Style="{DynamicResource Ui.Caption}" Text="Critical alerts always notify." Margin="0,2,0,0" />
+              <TextBlock Style="{DynamicResource Ui.Caption}" Text="Critical alerts notify without this. Rows marked “Sends no notifications” under Active now, such as full memory, full drives and single cores, are only shown." Margin="0,2,0,0" />
             </StackPanel>
           </DockPanel>
         </Border>
@@ -224,9 +227,9 @@
                       AutomationProperties.Name="Quiet hours" />
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" IsEnabled="{Binding QuietHoursEnabled}">
               <TextBlock Style="{DynamicResource Ui.Label}" Text="From" VerticalAlignment="Center" />
-              <TextBox Style="{DynamicResource Ui.TextBox}" Text="{Binding QuietFrom}" Width="72" Margin="8,0" AutomationProperties.Name="Quiet hours start" />
+              <TextBox Style="{DynamicResource Ui.TextBox}" Text="{Binding QuietFrom}" Width="104" Margin="8,0" AutomationProperties.Name="Quiet hours start" />
               <TextBlock Style="{DynamicResource Ui.Label}" Text="to" VerticalAlignment="Center" />
-              <TextBox Style="{DynamicResource Ui.TextBox}" Text="{Binding QuietTo}" Width="72" Margin="8,0,0,0" AutomationProperties.Name="Quiet hours end" />
+              <TextBox Style="{DynamicResource Ui.TextBox}" Text="{Binding QuietTo}" Width="104" Margin="8,0,0,0" AutomationProperties.Name="Quiet hours end" />
             </StackPanel>
             <StackPanel VerticalAlignment="Center">
               <TextBlock Style="{DynamicResource Ui.Label}" Text="Quiet hours" />

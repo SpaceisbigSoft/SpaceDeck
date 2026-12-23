@@ -79,6 +79,9 @@ public static class Appearance
         }
     }
 
+    /// <summary>A saved time of day ("22:30") as the new look shows it; the classic look shows it as saved.</summary>
+    public static string TimeOfDay(string saved) => Themes.SkinManager.NewLook ? Core.Automation.TimeWindow.Shown(saved, t => Time(t))! : saved;
+
     /// <summary>"14:05", "2:05 PM" or the system's short time; with seconds when asked.</summary>
     public static string Time(DateTime time, bool seconds = false) => ClockFormat switch
     {

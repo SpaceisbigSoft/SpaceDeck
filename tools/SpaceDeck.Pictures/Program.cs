@@ -268,7 +268,7 @@ internal sealed class Job
         }
 
 #if NEW_LOOK
-        if (_situation is "trouble" or "gone")
+        if (_situation is "trouble" or "gone" or "stopped")
         {
             // For half a minute after a start what isn't there is waited for.
             Await(() => !parts.Store.IsSettling, 60, "the half minute after the start");
@@ -422,6 +422,11 @@ internal sealed class Job
         }
 
 #if NEW_LOOK
+        if (IsNew)
+        {
+            StyledDashboards(parts, main, sidebarWidth, isFirst);
+        }
+
         if (IsNew && _situation == "trouble")
         {
             RestartPanel(parts, pc);
@@ -514,6 +519,82 @@ internal sealed class Job
     }
 
 #if NEW_LOOK
+    /// <summary>
+    /// The dashboards by part, and those with a style of their own: as a page, in a window, as a sidebar and on the cooler.
+    /// There only while their pictures are taken, so the tabs in the other pictures stay the owner's.
+    /// </summary>
+    private void StyledDashboards(Parts parts, Stage main, double sidebarWidth, bool isFirst)
+    {
+        var dashboards = parts.Resolve<DashboardViewModel>();
+        var isCalm = _situation == "calm";
+        foreach (var document in MadeUpPc.StyledDashboards())
+        {
+            DashboardDocumentViewModel? made = null;
+            Guard("adding " + document.Id, () => made = dashboards.AddDashboard(document));
+            if (made is null)
+            {
+                continue;
+            }
+
+            void Show()
+            {
+                Open(parts, "overview");
+                dashboards.Selected = made;
+            }
+
+            if (document.Screen is not null)
+            {
+                if (_situation != "starting")
+                {
+                    TakeCooler(parts, made, document.Id);
+                }
+            }
+            else if (document.Id.EndsWith("sidebar", StringComparison.Ordinal))
+            {
+                TakeOwn(document.Id, sidebarWidth, 1392, () =>
+                {
+                    var window = new SidebarWindow(parts.Settings.Sidebar, () => { }, () => dashboards.Dashboards, () => { }, parts.Store, parts.Resolve<StatusLineService>());
+                    window.ShowDashboard(made);
+                    return window;
+                });
+            }
+            else
+            {
+                double[] widths = isFirst && isCalm ? [1344, 960, 768] : [1344]; // 1344 x 960: the approved pictures
+                foreach (var width in widths)
+                {
+                    Take(main, $"{width}-{document.Id}", width, 960, Show, isWhole: isFirst);
+                }
+
+                if (isFirst)
+                {
+                    TakeOwn(document.Id + "-own-window", 1344, 960, () => new DashboardWindow(new DashboardWindowState(), () => { }, made, () => dashboards.Dashboards, parts.Store));
+                }
+
+                if (isFirst && isCalm)
+                {
+                    Take(main, $"150-percent-{document.Id}", 1344, 960, Show, scale: 1.5);
+                    Take(main, $"1344-{document.Id}-edit", 1344, 960, () =>
+                    {
+                        Show();
+                        dashboards.IsEditing = true;
+                    });
+                    Guard("leaving edit mode", () => dashboards.IsEditing = false);
+                    TakeOwn($"dialog-tile-{document.Id}", null, null, () => new TileEditorWindow(new TileEditorViewModel(parts.Store, made.Document.Tiles.First(t => t.Section == "gpu"))));
+                }
+            }
+
+            Guard("removing " + document.Id, () =>
+            {
+                Open(parts, "overview");
+                dashboards.Selected = dashboards.Dashboards.First(d => d.Id == "main");
+                Stage.Pump(50);
+                dashboards.Dashboards.Remove(made);
+                made.Dispose();
+            });
+        }
+    }
+
     /// <summary>"Restart cooler USB" in every state the collector can report. The question is asked, never answered.</summary>
     private void RestartPanel(Parts parts, FakeCollector pc)
     {
@@ -531,7 +612,8 @@ internal sealed class Job
             ("answering", offered with { Block = CoolerRestartBlock.Answering, Stage = CoolerRestartStage.AnsweringAgain, CoolantCelsius = 28.4f, LastRun = run }),
             ("no-answer", offered with { Stage = CoolerRestartStage.StillNoAnswer, LastRun = run }),
             ("windows-refused", offered with { Stage = CoolerRestartStage.WindowsRefused, LastRun = run }),
-            ("pump-alarm", offered with { Block = CoolerRestartBlock.PumpSlow, Stage = CoolerRestartStage.StillNoAnswer, PumpRpm = 1240, PumpAlarm = CoolerPumpAlarm.Slow, LastRun = run }),
+            ("pump-alarm", offered with { Block = CoolerRestartBlock.PumpSlow, Stage = CoolerRestartStage.StillNoAnswer, PumpRpm = 900, PumpAlarm = CoolerPumpAlarm.Slow,
+                LastRun = run with { PumpLowestRpm = 900 } }), // it alarms below 1,000
         ];
         FrameworkElement Panel() => new Border { Padding = new Thickness(24), Child = new CoolerRestartPanel { DataContext = model } };
         void Say(CoolerRestartMessage message)
@@ -633,9 +715,9 @@ internal sealed class Job
     }
 
     /// <summary>The picture sent to the cooler, 480 x 480, drawn by the app's own renderer (internal, so by name).</summary>
-    private void TakeCooler(Parts parts, DashboardDocumentViewModel dashboard)
+    private void TakeCooler(Parts parts, DashboardDocumentViewModel dashboard, string name = "cooler-screen")
     {
-        var path = PathOf("cooler-screen");
+        var path = PathOf(name);
         if (!IsWanted(path))
         {
             return;
@@ -1719,6 +1801,85 @@ internal static class MadeUpPc
             return tile;
         }
     }
+
+#if NEW_LOOK
+    /// <summary>
+    /// "By part", Headroom and Quiet Ruler, with every tile spelled out here: what SpaceDeck itself makes may change, and
+    /// these pictures are for the tiles. Null in a group's choices = its defaults.
+    /// </summary>
+    public static IEnumerable<DashboardDocument> StyledDashboards()
+    {
+        static TileSpec Tile(WidgetType type, int col, int row, int width, int height, string? title = null, params string[] sensors) => new()
+        {
+            Type = type, Col = col, Row = row, ColSpan = width, RowSpan = height, Title = title, Sensors = [.. sensors],
+        };
+        static TileSpec Part(string section, int col, int row, int width, int height)
+        {
+            var tile = Tile(WidgetType.Section, col, row, width, height);
+            tile.Section = section;
+            tile.Layout = SectionLayouts.Part;
+            if (section == "gpu")
+            {
+                tile.Hardware = Gpu; // set to the card, so that it can be gone
+                tile.HardwareName = GpuName;
+            }
+
+            return tile;
+        }
+
+        static DashboardDocument Page(string id, string name, string? style, params TileSpec[] tiles) => new() { Id = id, Name = name, Style = style, Order = 9, Tiles = [.. tiles] };
+
+        static TileSpec Temperatures(int row)
+        {
+            var chart = Tile(WidgetType.Chart, 0, row, 12, 4, "Temperatures, last hour", CpuPackage, HotSpot);
+            chart.WindowSeconds = 3600;
+            return chart;
+        }
+
+        // Everything as it comes, then a group with choices of the user's own.
+        yield return Page("by-part", "By part", null,
+            Part("cpu", 0, 0, 6, 7), Part("gpu", 6, 0, 6, 7),
+            Part("cooling", 0, 7, 4, 5), Part("memory", 4, 7, 4, 5), Part("voltages", 8, 7, 4, 5),
+            Temperatures(12));
+        var gpu = Part("gpu", 0, 0, 6, 7);
+        gpu.Title = "My card";
+        gpu.BigRows = ["Hot spot", "Power"];
+        gpu.RowOrder = ["VRAM used", "Load", "Temperature"];
+        gpu.HiddenRows = ["Memory clock"];
+        gpu.PeakRows = ["Hot spot", "Load"];
+        gpu.Labels = new Dictionary<string, string> { ["VRAM used"] = "Memory on the card" };
+        var cpu = Part("cpu", 6, 0, 6, 7);
+        cpu.BigRows = [];
+        yield return Page("by-part-changed", "By part, changed", null,
+            gpu, cpu, Part("storage", 0, 7, 4, 5), Part("network", 4, 7, 4, 5), Part("motherboard", 8, 7, 4, 5),
+            Tile(WidgetType.ActiveWarnings, 0, 12, 5, 2), Tile(WidgetType.ClosestToLimit, 5, 12, 7, 2));
+
+        var cores = Tile(WidgetType.CoreMap, 0, 12, 6, 6);
+        cores.Metric = "temperature";
+        yield return Page("headroom", "Headroom", DashboardStyles.Headroom,
+            Tile(WidgetType.ActiveWarnings, 0, 0, 5, 2), Tile(WidgetType.ClosestToLimit, 5, 0, 7, 2),
+            Part("cpu", 0, 2, 4, 10), Part("gpu", 4, 2, 4, 10), Part("cooling", 8, 2, 4, 10),
+            cores, Part("memory", 6, 12, 3, 6), Part("voltages", 9, 12, 3, 6),
+            // A style draws only some kinds itself; the others stand beside them in the chosen look.
+            Temperatures(18));
+        yield return Page("quiet", "Quiet Ruler", DashboardStyles.QuietRuler,
+            Tile(WidgetType.ActiveWarnings, 0, 0, 5, 2), Tile(WidgetType.ClosestToLimit, 5, 0, 7, 2),
+            Part("cpu", 0, 2, 6, 9), Part("gpu", 6, 2, 6, 9),
+            Part("cooling", 0, 11, 6, 6), Part("memory", 6, 11, 6, 6),
+            Part("voltages", 0, 17, 12, 3),
+            Temperatures(20));
+
+        var items = Sensors.Select(s => new SensorItem(s.Info, Hardware.First(h => h.Id == s.Info.HardwareId).Name, Hardware.First(h => h.Id == s.Info.HardwareId).Kind, new DisplayOptions())).ToList();
+        foreach (var style in new[] { DashboardStyles.Headroom, DashboardStyles.QuietRuler })
+        {
+            yield return Page(style + "-sidebar", "Sidebar, " + style, style,
+                Part("cpu", 0, 0, 3, 12), Part("gpu", 0, 12, 3, 10), Part("memory", 0, 22, 3, 5), Part("cooling", 0, 27, 3, 6));
+            var cooler = DefaultDashboard.CreateCoolerScreen(items, Cooler, 480, 480);
+            (cooler.Id, cooler.Name, cooler.Style, cooler.Order) = (style + "-cooler-screen", "Cooler screen, " + style, style, 9);
+            yield return cooler;
+        }
+    }
+#endif
 }
 
 /// <summary>Stands in for the collector on a pipe of this process: the catalog, a reading a second, an invented history, and no hardware at all.</summary>

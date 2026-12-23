@@ -49,6 +49,7 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IPageWithP
             }
         };
         _store.PropertyChanged += OnStoreChanged;
+        diagnostics.ControllersSwitchWanted += () => Show(SettingsIndex.Troubleshooting, "group-usb");
     }
 
     public SettingsViewModel Settings { get; }

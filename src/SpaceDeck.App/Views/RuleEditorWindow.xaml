@@ -70,7 +70,7 @@
 
     <!-- Time -->
     <StackPanel Visibility="{Binding IsTime, Converter={StaticResource VisibleWhen}}">
-      <TextBlock Text="Between (24-hour, may cross midnight)" Style="{StaticResource Label}" />
+      <TextBlock x:Name="TimeCaption" Text="Between (24-hour, may cross midnight)" Style="{StaticResource Label}" />
       <StackPanel Orientation="Horizontal">
         <TextBox Text="{Binding FromText, UpdateSourceTrigger=PropertyChanged}" Width="90" Padding="8,5" AutomationProperties.Name="From time" />
         <TextBlock Text="and" VerticalAlignment="Center" Margin="10,0" />

@@ -36,6 +36,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     private readonly SensorStore _store;
     private readonly string? _missingName;
     private readonly string? _missingDevice;
+    private readonly SensorKind? _missingKind;
     private readonly bool _hasDevice;
 
     /// <summary>The tile's sensors in the order they were chosen; null for one that isn't there.</summary>
@@ -91,12 +92,14 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
             if (_chosen[i] is null)
             {
                 _missing.Add(Describe(spec, spec.Sensors[i], store));
+                MissingDevice ??= TileDevices.Of(spec, spec.Sensors[i], store);
                 _isTaken |= store.SensorsById.ContainsKey(spec.Sensors[i]);
             }
         }
 
         var known = spec.Sensors.Count > 0 && sensors.Count == 0 ? store.Customizations.Known(spec.Sensors[0]) : null;
         _missingName = known?.FirstName ?? known?.Name;
+        _missingKind = known?.Kind;
         var device = sensors.Count == 0 ? TileDevices.Of(spec, store) : null;
         _hasDevice = device is not null;
         _missingDevice = (device?.Name ?? known?.Hardware) is { } name ? Core.Formatting.DisplayNames.Short(name) : null;
@@ -218,7 +221,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     {
         WidgetType.Rails => SkinManager.NewLook ? "Voltages" : "Voltage rails",
         WidgetType.Fans => SkinManager.NewLook ? "Fans and pump" : "Fans & pump",
-        WidgetType.Chart => Readings.Count == 1 ? Readings[0].Name : "History",
+        WidgetType.Chart => Readings.Count == 1 ? AutomaticName(Readings[0].Sensor) : "History",
         WidgetType.List => "Sensors",
         WidgetType.FanProfiles => "Fan profile",
         WidgetType.Label => "",
@@ -231,8 +234,25 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         WidgetType.ClosestToLimit => "Closest to limit",
         WidgetType.ActiveWarnings => "Warnings",
         WidgetType.Section => Section?.HardwareName ?? Sections.Find(Spec.Section)?.Title ?? "Section", // "Intel Core i9-14900K" beats "CPU"
-        _ => Reading?.Name ?? (KeepsClassicWords ? null : _missingName) ?? "Sensor",
+        _ => (Reading is { } reading ? AutomaticName(reading.Sensor) : KeepsClassicWords ? null : AutomaticMissingName) ?? "Sensor",
     };
+
+    /// <summary>
+    /// A sensor's name as a tile's title. The hardware calls the load and the temperature of a graphics card "GPU Core" both,
+    /// so the new look says which; a name the user gave stays as it is.
+    /// </summary>
+    private static string AutomaticName(SensorItem sensor) =>
+        !SkinManager.NewLook || sensor.IsRenamed || sensor.HardwareId == "calc" ? sensor.Name
+            : Core.Status.StatusNames.For(sensor.OriginalName, sensor.Kind, sensor.HardwareKind, Core.Formatting.DisplayNames.Short(sensor.GroupName));
+
+    /// <summary>The same for a sensor that isn't there, so that its title doesn't change with it.</summary>
+    private string? AutomaticMissingName =>
+        SkinManager.NewLook && _missingName is { } name && _missingKind is { } kind && _missingDevice is { } device
+            ? Core.Status.StatusNames.For(name, kind, ReadingState.KindOfId(Spec.Sensors[0]), device)
+            : _missingName;
+
+    /// <summary>The processor or graphics card the first of the tile's missing sensors was chosen from; null without one.</summary>
+    internal TileDevice? MissingDevice { get; }
 
     public bool HasTitle => Title.Length > 0;
 
@@ -342,7 +362,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     public bool CanReplace => !IsWaiting && Spec.Sensors.Count > 0 && !CanChooseDevice;
 
     /// <summary>The tile's processor or graphics card is gone: "Choose another…" offers the ones there are (and any other sensor).</summary>
-    public bool CanChooseDevice => _hasDevice && State.CanChooseAnother && !KeepsClassicWords;
+    public bool CanChooseDevice => (_hasDevice || (SkinManager.NewLook && MissingDevice is not null)) && State.CanChooseAnother && !KeepsClassicWords;
 
     public string MissingText => !KeepsClassicWords ? State.TextWithDevice
         : _store.Sensors.Count == 0 ? "Waiting for sensors…"

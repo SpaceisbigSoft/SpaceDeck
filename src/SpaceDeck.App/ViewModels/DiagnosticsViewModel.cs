@@ -75,6 +75,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     private readonly AppSettings _settings;
     private readonly DialogService _dialogs;
     private readonly ReplayRecorder _recorder;
+    private readonly StatusLineService? _status;
     private readonly DispatcherTimer _recordTimer;
 
     [ObservableProperty]
@@ -92,7 +93,9 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     [ObservableProperty]
     private bool _isFirstRun;
 
-    public DiagnosticsViewModel(SensorStore store, FanProfileService fans, AppSettings settings, DialogService dialogs, ReplayRecorder recorder)
+    /// <param name="status">For its count of sensors; null = the checklist gives only its own.</param>
+    public DiagnosticsViewModel(SensorStore store, FanProfileService fans, AppSettings settings, DialogService dialogs, ReplayRecorder recorder,
+        StatusLineService? status = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(recorder);
@@ -130,6 +133,17 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             }
         };
         store.CatalogApplied += ScheduleRefresh;
+        _status = status;
+        if (status is not null)
+        {
+            status.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(StatusLineService.SensorCount))
+                {
+                    ScheduleRefresh();
+                }
+            };
+        }
     }
 
     /// <summary>Set by the main window when this page is shown or left; checks run only while it's visible.</summary>
@@ -176,10 +190,13 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     /// <summary>Raised when the user finishes first-run setup (the window navigates to the dashboard).</summary>
     public event Action? SetupFinished;
 
+    /// <summary>The checklist's button to the switch for USB fan and cooler controllers (new look).</summary>
+    public event Action? ControllersSwitchWanted;
+
     [RelayCommand]
     public void Refresh()
     {
-        List<DiagnosticCheck> fresh = [CheckPawnIo(), CheckCollectorService(), CheckConnection(), .. CheckSources(), CheckSensors(), CheckFanControl()];
+        List<DiagnosticCheck> fresh = [CheckPawnIo(), CheckCollectorService(), CheckConnection(), .. CheckSources(), CheckSensors(), CheckFanControl(), .. CheckControllers()];
 
         // Update rows in place and only when they changed, so a button isn't replaced under the mouse.
         for (var i = 0; i < fresh.Count; i++)
@@ -515,7 +532,24 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         }
 
         var board = _store.MotherboardName is { } b ? $" · {b}" : "";
-        return new DiagnosticCheck("Sensors", DiagnosticState.Ok, $"{count} sensors on {_store.HardwareCount} devices{board}.");
+        var used = Themes.SkinManager.NewLook && _status is { SensorCount: > 0 and var n } && n < count
+            ? $" {n} of them are in the lists or on dashboards: those are the ones counted at the top. The others are advanced, hidden or calculated, or have not sent a reading yet."
+            : "";
+        return new DiagnosticCheck("Sensors", DiagnosticState.Ok, $"{count} sensors on {_store.HardwareCount} devices{board}.{used}");
+    }
+
+    /// <summary>
+    /// Two programs talking to one USB controller can disturb each other. Whether they do share one can't be seen from here, so
+    /// it only asks to check. After <see cref="CheckFanControl"/>, which looks for FanControl. New look only.
+    /// </summary>
+    private IEnumerable<DiagnosticCheck> CheckControllers()
+    {
+        if (Themes.SkinManager.NewLook && _store.CollectorStatus is { ControllersEnabled: true } && _fans.Install is not null)
+        {
+            yield return new DiagnosticCheck("USB fan and cooler controllers", DiagnosticState.Warning,
+                "SpaceDeck reads these itself, and FanControl is installed too. If FanControl or one of its plugins uses the same controller, the two can disturb each other: then turn this off.",
+                "Show the switch", new RelayCommand(() => ControllersSwitchWanted?.Invoke()));
+        }
     }
 
     private DiagnosticCheck CheckFanControl()

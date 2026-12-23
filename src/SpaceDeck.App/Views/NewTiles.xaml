@@ -163,9 +163,16 @@
   <!-- Some of a tile's sensors are gone: a button below the rest. -->
   <DataTemplate x:Key="New.PartlyMissing">
     <Border Visibility="{Binding NeedsRepair, Converter={StaticResource New.VisibleWhen}}">
-      <Button Style="{DynamicResource Ui.Button.Small}" Content="Replace missing sensor…" HorizontalAlignment="Left" Margin="0,6,0,0"
-              Command="{x:Static v:DashboardCanvas.ReplaceSensorCommand}" CommandParameter="{Binding}"
-              Visibility="{Binding ShowsRepairs, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}, Converter={StaticResource New.VisibleWhen}, FallbackValue=Visible}" />
+      <StackPanel Margin="0,6,0,0"
+                  Visibility="{Binding ShowsRepairs, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}, Converter={StaticResource New.VisibleWhen}, FallbackValue=Visible}">
+        <!-- The same two buttons as in New.NoValue: one missing card has one button, whatever the tile. -->
+        <Button Style="{DynamicResource Ui.Button.Small}" Content="{Binding ChooseText}" HorizontalAlignment="Left"
+                Command="{x:Static v:DashboardCanvas.ChooseDeviceCommand}" CommandParameter="{Binding}"
+                Visibility="{Binding RepairsDevice, Mode=OneWay, Converter={StaticResource New.VisibleWhen}}" />
+        <Button Style="{DynamicResource Ui.Button.Small}" Content="Replace sensor…" HorizontalAlignment="Left"
+                Command="{x:Static v:DashboardCanvas.ReplaceSensorCommand}" CommandParameter="{Binding}"
+                Visibility="{Binding RepairsDevice, Mode=OneWay, Converter={StaticResource New.VisibleWhen}, ConverterParameter=invert}" />
+      </StackPanel>
     </Border>
   </DataTemplate>
 

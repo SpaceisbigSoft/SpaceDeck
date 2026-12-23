@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
+using System.Windows.Data;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
@@ -229,6 +231,9 @@ public sealed partial class AlertsViewModel : ObservableObject
                 RebuildRows();
             }
         };
+        ShownRows = new ListCollectionView(Rows) { Filter = row => SensorsViewModel.MatchesSearch(((AlertRuleRow)row).Sensor, SearchText) };
+        Appearance.Changed += ShowQuietTimes; // 12- or 24-hour clock
+        Themes.SkinManager.NewLookChanged += (_, _) => ShowQuietTimes();
         RebuildRows();
     }
 
@@ -270,8 +275,9 @@ public sealed partial class AlertsViewModel : ObservableObject
         }
     }
 
+    /// <summary>The search found no sensor at all, with or without limits.</summary>
     [ObservableProperty]
-    private EmptyList? _noCandidates;
+    private EmptyList? _noMatches;
 
     [RelayCommand]
     private void ClearSearch() => SearchText = "";
@@ -313,6 +319,9 @@ public sealed partial class AlertsViewModel : ObservableObject
     }
 
     public ObservableCollection<AlertRuleRow> Rows { get; } = [];
+
+    /// <summary>The rows matching the search (new look; the classic page shows them all and searches only for others).</summary>
+    public ICollectionView ShownRows { get; }
 
     /// <summary>Sensors matching the search that don't have a rule yet.</summary>
     public ObservableCollection<SensorItem> Candidates { get; } = [];
@@ -364,13 +373,13 @@ public sealed partial class AlertsViewModel : ObservableObject
 
     public string QuietFrom
     {
-        get => _settings.QuietFrom;
+        get => Appearance.TimeOfDay(_settings.QuietFrom);
         set => SetQuietTime(value, v => _settings.QuietFrom = v);
     }
 
     public string QuietTo
     {
-        get => _settings.QuietTo;
+        get => Appearance.TimeOfDay(_settings.QuietTo);
         set => SetQuietTime(value, v => _settings.QuietTo = v);
     }
 
@@ -385,18 +394,24 @@ public sealed partial class AlertsViewModel : ObservableObject
         }
     }
 
-    /// <summary>Saves "HH:mm" times; anything else shows an error and isn't saved.</summary>
+    private void ShowQuietTimes()
+    {
+        OnPropertyChanged(nameof(QuietFrom));
+        OnPropertyChanged(nameof(QuietTo));
+    }
+
+    /// <summary>Saves a time as "HH:mm", however it was typed; anything else shows an error and isn't saved.</summary>
     private void SetQuietTime(string value, Action<string> apply, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
     {
         if (SpaceDeck.Core.Automation.TimeWindow.TryParse(value, out var time))
         {
-            apply(time.ToString("HH:mm", CultureInfo.InvariantCulture));
+            apply(SpaceDeck.Core.Automation.TimeWindow.Saved(time));
             _settings.Save();
             QuietError = null;
         }
         else
         {
-            QuietError = "Use 24-hour times like 22:30.";
+            QuietError = Themes.LookWords.Pick("Use 24-hour times like 22:30.", "Use times like 22:30 or 10:30 PM.");
         }
 
         OnPropertyChanged(name);
@@ -465,7 +480,12 @@ public sealed partial class AlertsViewModel : ObservableObject
         RebuildRows();
     }
 
-    partial void OnSearchTextChanged(string value) => RefreshCandidates();
+    partial void OnSearchTextChanged(string value)
+    {
+        ShownRows.Refresh();
+        FindMissingRules();
+        RefreshCandidates();
+    }
 
     [RelayCommand]
     private void Add(SensorItem? sensor)
@@ -476,7 +496,10 @@ public sealed partial class AlertsViewModel : ObservableObject
         }
 
         _alerts.SetCustomRule(new AlertRule { SensorId = sensor.Id });
-        SearchText = "";
+        if (!Themes.SkinManager.NewLook)
+        {
+            SearchText = ""; // in the new look the search stays: it shows the new row
+        }
     }
 
     [RelayCommand]
@@ -551,15 +574,20 @@ public sealed partial class AlertsViewModel : ObservableObject
         {
             var known = _store.Customizations.Known(rule.SensorId);
             var state = _store.IsSettling ? ReadingState.WaitingFor(ReadingState.KindOfId(rule.SensorId)) : ReadingState.NotFound(null);
-            MissingRules.Add(new(rule.SensorId, _store.Customizations.Get(rule.SensorId)?.Name ?? known?.Name ?? rule.SensorId,
-                known is null ? state.Text : $"{state.Text} · {known.Hardware}"));
+            var missing = new MissingRule(rule.SensorId, _store.Customizations.Get(rule.SensorId)?.Name ?? known?.Name ?? rule.SensorId,
+                known is null ? state.Text : $"{state.Text} · {known.Hardware}");
+            if (SearchText.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word =>
+                    missing.Name.Contains(word, StringComparison.OrdinalIgnoreCase) || missing.Detail.Contains(word, StringComparison.OrdinalIgnoreCase)))
+            {
+                MissingRules.Add(missing);
+            }
         }
     }
 
     private void RefreshCandidates()
     {
         Candidates.Clear();
-        NoCandidates = null;
+        NoMatches = null;
         if (string.IsNullOrWhiteSpace(SearchText))
         {
             return;
@@ -575,9 +603,9 @@ public sealed partial class AlertsViewModel : ObservableObject
             Candidates.Add(sensor);
         }
 
-        if (Candidates.Count == 0)
+        if (Candidates.Count == 0 && ShownRows.IsEmpty && MissingRules.Count == 0)
         {
-            NoCandidates = SensorWords.Empty("sensor without limits", SearchText, isFiltered: false);
+            NoMatches = SensorWords.Empty("sensor", SearchText, isFiltered: false);
         }
     }
 }

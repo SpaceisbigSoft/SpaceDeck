@@ -460,6 +460,24 @@ public class StatusPickerTests
         Assert.Equal("Samsung 990 PRO used space", StatusNames.For("Used Space", SensorKind.Load, HardwareKind.Storage, "Samsung 990 PRO"));
         Assert.Equal("System Fan #5", StatusNames.For("System Fan #5", SensorKind.Fan, HardwareKind.SuperIo, "Board"));
     }
+
+    /// <summary>The hardware gives different readings the same name.</summary>
+    [Theory]
+    [InlineData("GPU Core", SensorKind.Temperature, HardwareKind.Gpu, "GPU core")]
+    [InlineData("GPU Core", SensorKind.Load, HardwareKind.Gpu, "GPU load")]
+    [InlineData("GPU Core", SensorKind.Clock, HardwareKind.Gpu, "GPU core clock")]
+    [InlineData("GPU Package", SensorKind.Power, HardwareKind.Gpu, "GPU power")]
+    [InlineData("GPU Memory", SensorKind.Load, HardwareKind.Gpu, "GPU memory")]
+    [InlineData("GPU Memory", SensorKind.Clock, HardwareKind.Gpu, "GPU memory clock")]
+    [InlineData("CPU Package", SensorKind.Power, HardwareKind.Cpu, "CPU power")]
+    [InlineData("Pump", SensorKind.Fan, HardwareKind.Cooler, "Cooler pump")]
+    [InlineData("Pump Fan", SensorKind.Fan, HardwareKind.SuperIo, "Motherboard pump")]
+    [InlineData("Pump Fan #2", SensorKind.Fan, HardwareKind.SuperIo, "Pump Fan #2")]
+    [InlineData("Pump Fan", SensorKind.Control, HardwareKind.SuperIo, "Pump Fan")]
+    public void Names_SayWhichReadingItIs(string original, SensorKind kind, HardwareKind hardware, string expected)
+    {
+        Assert.Equal(expected, StatusNames.For(original, kind, hardware, "Device"));
+    }
 }
 
 public class AlertSpellsTests
