@@ -484,6 +484,7 @@ public sealed class LhmSource : ISensorSource
         _devices.Keep(current);
         _sensors = [.. sensors];
         _owners = [.. owners];
-        Catalog = new SensorCatalog(++_catalogVersion, hardware, sensorInfos);
+        // Thread loads named as cores and repeated names ("D3D Copy" six times) get names that can be told apart.
+        Catalog = new SensorCatalog(++_catalogVersion, hardware, SensorNameFixes.Apply(sensorInfos));
     }
 }

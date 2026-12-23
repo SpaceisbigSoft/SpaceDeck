@@ -47,6 +47,14 @@ them switched off and without their curve.
   unexpected stops in 10 minutes it now stays on, tries again every 2 minutes and shows the problem in the app.
 - A clean stop, a Windows shutdown or an update reboot doesn't count as a failed start.
 - Motherboard sensors no longer vanish without a message when finding the Super I/O chip again fails.
+- **AMD Ryzen CPU temperature alerts** start at 100 °C (warning) and 105 °C (critical), up from 96 and 100 °C. Zen 4 and
+  Zen 5 chips run at 95 °C under full load by design and briefly go a few degrees over it, so every stress test warned.
+- A load that can't be real (below 0 %, or a graphics engine "D3D …" load above 100 %) is replaced by the last good
+  reading, in the live value, min/max, charts and history. Seen on an RTX 4080 as a minimum of -252,158 %. The collector
+  log counts them, once an hour.
+- Sensors of one kind with the same name on one device are numbered ("D3D Copy #1", "#2" …), so they can be told apart.
+- CPU thread loads reported as "CPU Core #1 … #32" on a 16-core CPU are named "CPU Core #n Thread #1/#2", so the
+  per-core tiles show 16 cores.
 - An unplugged Lian Li cooler is shown as a problem, not as normal.
 - A critical phone alert that couldn't be sent is tried again every 15 minutes until it goes out, still as urgent. One
   that started in quiet hours reaches the phone as a new alert, not as a reminder.
