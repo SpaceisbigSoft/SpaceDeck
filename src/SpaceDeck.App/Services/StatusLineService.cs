@@ -234,6 +234,8 @@ public sealed partial class StatusLineService : ObservableObject
             Replay = AppMode.IsReplay ? AppMode.ReplayName : null,
             Sensors = Sensors(),
             Alerts = alerts,
+            HasUncountedMarks = _watch.HasUncounted,
+            CoolerRestart = _store.CoolerRestart,
             Missing = [.. _dashboards.Dashboards.SelectMany(d => d.Tiles.SelectMany(t => t.MissingNames).Select(name => new StatusMissing(name, d.Id)))],
             IsSettling = _store.IsSettling,
             Sources = AppNotices.SourceProblems(_store.SourceStatuses, _store.Hardware),
@@ -290,6 +292,9 @@ public sealed partial class StatusLineService : ObservableObject
             readings.Add(new(ReadingStates.FactsOf(sensor, tile, total), sensor.HardwareId, sensor.Value));
         }
 
+        // One reading must not count as lasting only because the next one takes long.
+        var polls = TimeSpan.FromMilliseconds(_store.PollIntervalMs * 1.5);
+        _watch.Stays = polls > LimitWatch.ShortestStay ? polls : LimitWatch.ShortestStay;
         ReadingStates.TakeListColours(readings);
         foreach (var sensor in _store.Sensors)
         {
