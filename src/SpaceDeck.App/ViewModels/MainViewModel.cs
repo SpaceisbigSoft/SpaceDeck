@@ -120,6 +120,7 @@ public sealed partial class MainViewModel : ObservableObject
         SelectedNav = !settings.SetupCompleted
             ? NavItems.First(n => n.Key == "diagnostics")
             : NavItems.FirstOrDefault(n => n.Key == settings.LastPage) ?? NavItems[0];
+        alerts.ActionRequested += RunStatusAction; // "Show graph" on the Alerts page
         diagnostics.SetupFinished += () => SelectedNav = NavItems[0];
 
         // Settings → Cooler screen → "Edit layout": that dashboard, on the dashboard page, in edit mode (the square frame).

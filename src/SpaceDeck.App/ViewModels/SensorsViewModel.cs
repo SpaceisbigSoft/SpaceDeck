@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.Core.Customization;
 using SpaceDeck.App.Services;
+using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.ViewModels;
@@ -13,6 +14,7 @@ public sealed partial class SensorsViewModel : ObservableObject
 {
     private readonly SensorStore _store;
     private readonly DialogService _dialogs;
+    private readonly AlertsViewModel _alerts;
 
     [ObservableProperty]
     private string _searchText = "";
@@ -29,8 +31,13 @@ public sealed partial class SensorsViewModel : ObservableObject
     [ObservableProperty]
     private int _visibleCount;
 
-    public SensorsViewModel(SensorStore store, DialogService dialogs)
+    /// <summary>What the table says when nothing is left to show; null while there are rows.</summary>
+    [ObservableProperty]
+    private EmptyList? _empty;
+
+    public SensorsViewModel(SensorStore store, DialogService dialogs, AlertsViewModel alerts)
     {
+        _alerts = alerts;
         ArgumentNullException.ThrowIfNull(store);
         _store = store;
         _dialogs = dialogs;
@@ -40,6 +47,14 @@ public sealed partial class SensorsViewModel : ObservableObject
         View = view;
         store.CatalogApplied += Refresh;
         store.CustomizationApplied += _ => Refresh();
+        store.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SensorStore.MinMaxSinceText))
+            {
+                OnPropertyChanged(nameof(ExtremesSinceText));
+            }
+        };
+        Refresh();
     }
 
     public IReadOnlyList<string> Categories { get; } = ["All", "Temperatures", "Voltages", "Fans", "Power", "Clocks", "Load", "Data"];
@@ -47,6 +62,29 @@ public sealed partial class SensorsViewModel : ObservableObject
     public ICollectionView View { get; }
 
     public SensorStore Store => _store;
+
+    /// <summary>Since when the lowest and highest count, in the words of the columns.</summary>
+    public string ExtremesSinceText => _store.MinMaxSinceText.Replace("Min/max", "Lowest and highest", StringComparison.Ordinal);
+
+    /// <summary>Opens the limits of one sensor (new look: the button in its row).</summary>
+    [RelayCommand]
+    private void EditLimit(SensorItem? sensor)
+    {
+        if (sensor is not null)
+        {
+            var row = _alerts.OpenRow(sensor);
+            _dialogs.EditLimits(row);
+            _alerts.CloseRow(row);
+        }
+    }
+
+    /// <summary>Shows every row again: no search, no category.</summary>
+    [RelayCommand]
+    private void ClearSearch()
+    {
+        SearchText = "";
+        Category = Categories[0];
+    }
 
     /// <summary>Rename / hide / correct (double-click a row, or right-click → Customize…).</summary>
     [RelayCommand]
@@ -129,6 +167,7 @@ public sealed partial class SensorsViewModel : ObservableObject
     {
         View.Refresh();
         VisibleCount = View.Cast<object>().Count();
+        Empty = VisibleCount > 0 ? null : SensorWords.Empty(SensorWords.OneOf(Category), SearchText, Category != Categories[0]);
     }
 
     private bool Matches(object obj)

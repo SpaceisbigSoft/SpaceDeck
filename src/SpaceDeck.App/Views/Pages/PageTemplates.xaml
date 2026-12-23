@@ -1,0 +1,64 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:c="clr-namespace:SpaceDeck.App.Controls"
+                    xmlns:vm="clr-namespace:SpaceDeck.App.ViewModels"
+                    xmlns:views="clr-namespace:SpaceDeck.App.Views"
+                    xmlns:p="clr-namespace:SpaceDeck.App.Views.Pages">
+  <!-- Which view shows a page: the one from before 0.3 (untouched) in the classic look, the new one in the new look. -->
+
+  <DataTemplate DataType="{x:Type vm:SensorsViewModel}">
+    <c:LookSwitch Content="{Binding}">
+      <c:LookSwitch.ClassicTemplate><DataTemplate><views:SensorsView /></DataTemplate></c:LookSwitch.ClassicTemplate>
+      <c:LookSwitch.NewTemplate><DataTemplate><p:SensorsPage /></DataTemplate></c:LookSwitch.NewTemplate>
+    </c:LookSwitch>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:VoltagesViewModel}">
+    <c:LookSwitch Content="{Binding}">
+      <c:LookSwitch.ClassicTemplate><DataTemplate><views:VoltagesView /></DataTemplate></c:LookSwitch.ClassicTemplate>
+      <c:LookSwitch.NewTemplate><DataTemplate><p:VoltagesPage /></DataTemplate></c:LookSwitch.NewTemplate>
+    </c:LookSwitch>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:FansViewModel}">
+    <c:LookSwitch Content="{Binding}">
+      <c:LookSwitch.ClassicTemplate><DataTemplate><views:FansView /></DataTemplate></c:LookSwitch.ClassicTemplate>
+      <c:LookSwitch.NewTemplate><DataTemplate><p:FansPage /></DataTemplate></c:LookSwitch.NewTemplate>
+    </c:LookSwitch>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:HistoryViewModel}">
+    <c:LookSwitch Content="{Binding}">
+      <c:LookSwitch.ClassicTemplate><DataTemplate><views:HistoryView /></DataTemplate></c:LookSwitch.ClassicTemplate>
+      <c:LookSwitch.NewTemplate><DataTemplate><p:HistoryPage /></DataTemplate></c:LookSwitch.NewTemplate>
+    </c:LookSwitch>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:RecordingsViewModel}">
+    <c:LookSwitch Content="{Binding}">
+      <c:LookSwitch.ClassicTemplate><DataTemplate><views:RecordingsView /></DataTemplate></c:LookSwitch.ClassicTemplate>
+      <c:LookSwitch.NewTemplate><DataTemplate><p:RecordingsPage /></DataTemplate></c:LookSwitch.NewTemplate>
+    </c:LookSwitch>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:StabilityViewModel}">
+    <c:LookSwitch Content="{Binding}">
+      <c:LookSwitch.ClassicTemplate><DataTemplate><views:StabilityView /></DataTemplate></c:LookSwitch.ClassicTemplate>
+      <c:LookSwitch.NewTemplate><DataTemplate><p:StabilityPage /></DataTemplate></c:LookSwitch.NewTemplate>
+    </c:LookSwitch>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:AlertsViewModel}">
+    <c:LookSwitch Content="{Binding}">
+      <c:LookSwitch.ClassicTemplate><DataTemplate><views:AlertsView /></DataTemplate></c:LookSwitch.ClassicTemplate>
+      <c:LookSwitch.NewTemplate><DataTemplate><p:AlertsPage /></DataTemplate></c:LookSwitch.NewTemplate>
+    </c:LookSwitch>
+  </DataTemplate>
+
+  <DataTemplate DataType="{x:Type vm:AutomationViewModel}">
+    <c:LookSwitch Content="{Binding}">
+      <c:LookSwitch.ClassicTemplate><DataTemplate><views:AutomationView /></DataTemplate></c:LookSwitch.ClassicTemplate>
+      <c:LookSwitch.NewTemplate><DataTemplate><p:AutomationPage /></DataTemplate></c:LookSwitch.NewTemplate>
+    </c:LookSwitch>
+  </DataTemplate>
+</ResourceDictionary>

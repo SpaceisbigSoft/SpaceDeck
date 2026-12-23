@@ -22,6 +22,9 @@ public sealed partial class StatusAlertItem : ObservableObject
     }
 
     public string SensorId => Row.SensorId;
+
+    /// <summary>The hardware the sensor belongs to: two cards have a "GPU core" each.</summary>
+    public string? Hardware { get; init; }
 }
 
 /// <summary>
@@ -154,7 +157,7 @@ public sealed partial class StatusLineService : ObservableObject
 
             if (at == Alerts.Count)
             {
-                Alerts.Insert(i, new StatusAlertItem(row));
+                Alerts.Insert(i, new StatusAlertItem(row) { Hardware = _store.SensorsById.GetValueOrDefault(row.SensorId)?.GroupName });
                 continue;
             }
 

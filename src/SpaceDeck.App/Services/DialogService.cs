@@ -99,6 +99,9 @@ public sealed class DialogService
         new SensorEditWindow(model) { Owner = Owner }.ShowDialog();
     }
 
+    /// <summary>One sensor's limits; each change is saved as soon as it is typed, as on the Alerts page.</summary>
+    public void EditLimits(AlertRuleRow row) => new Views.Pages.SensorLimitWindow(row) { Owner = Owner }.ShowDialog();
+
     /// <summary>Add (<paramref name="existing"/> null) or edit a calculated sensor; saves or deletes it in the store.</summary>
     public void EditCalculatedSensor(SpaceDeck.Core.Calculated.CalculatedSensor? existing)
     {

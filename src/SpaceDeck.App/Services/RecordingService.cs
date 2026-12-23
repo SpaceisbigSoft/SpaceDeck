@@ -104,6 +104,9 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
         store.ValuesApplied += OnValues;
     }
 
+    /// <summary>The name a recording gets when the user gave none.</summary>
+    public const string Unnamed = "Recording";
+
     public static string Directory => Path.Combine(AppSettings.Directory, "recordings");
 
     /// <summary>The recording that is running, or null.</summary>
@@ -133,7 +136,7 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
         }
 
         var start = DateTimeOffset.Now;
-        var title = string.IsNullOrWhiteSpace(name) ? "Recording" : name.Trim();
+        var title = string.IsNullOrWhiteSpace(name) ? Unnamed : name.Trim();
         var baseName = $"{start:yyyy-MM-dd HHmmss} {Safe(title)}";
         try
         {
