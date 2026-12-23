@@ -8,6 +8,10 @@ namespace SpaceDeck.App;
 
 public partial class MainWindow : Window
 {
+    /// <summary>The new look's menu shows icons only when there is little room; the classic one can't.</summary>
+    private const double NewLookMinWidth = 768;
+    private const double MinWidthInClassic = 960;
+
     private readonly MainViewModel _viewModel;
     private readonly AppSettings _settings;
     private readonly TrayService _tray;
@@ -21,7 +25,7 @@ public partial class MainWindow : Window
         _tray = tray;
         InitializeComponent();
         DataContext = viewModel;
-        Appearance.Attach(this);
+        Appearance.Attach(this, minWidth: () => Themes.SkinManager.NewLook ? NewLookMinWidth : MinWidthInClassic);
 
         // Kept in the settings as it changes; written to disk when SpaceDeck exits (or Windows signs out).
         _return = new WindowReturn(this, settings.MainWindowPlacement?.CurrentPlace());

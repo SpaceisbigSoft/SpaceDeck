@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:SpaceDeck.App.ViewModels"
         xmlns:views="clr-namespace:SpaceDeck.App.Views"
+        xmlns:controls="clr-namespace:SpaceDeck.App.Controls"
         Title="SpaceDeck"
         Width="1320" Height="860" MinWidth="960" MinHeight="600"
         WindowStartupLocation="CenterScreen"
@@ -26,6 +27,15 @@
     <DataTemplate DataType="{x:Type vm:AboutViewModel}"><views:AboutView /></DataTemplate>
   </Window.Resources>
 
+  <!-- The window as it was before 0.3 (classic) and the new one (Views/MainShell.xaml); only the chosen one exists. -->
+  <controls:LookSwitch Content="{Binding}">
+    <controls:LookSwitch.NewTemplate>
+      <DataTemplate>
+        <views:MainShell />
+      </DataTemplate>
+    </controls:LookSwitch.NewTemplate>
+    <controls:LookSwitch.ClassicTemplate>
+      <DataTemplate>
   <Grid>
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="208" />
@@ -159,4 +169,7 @@
       <ContentControl Grid.Row="2" Content="{Binding SelectedNav.Page}" Margin="40,0,40,28" Focusable="False" />
     </Grid>
   </Grid>
+      </DataTemplate>
+    </controls:LookSwitch.ClassicTemplate>
+  </controls:LookSwitch>
 </Window>
