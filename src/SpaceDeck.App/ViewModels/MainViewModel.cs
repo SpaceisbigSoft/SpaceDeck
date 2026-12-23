@@ -7,6 +7,7 @@ using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Screens;
+using SpaceDeck.Core.Status;
 using SpaceDeck.Core.Storage;
 using SpaceDeck.Integrations.FanControl;
 
@@ -25,6 +26,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly FanProfileService _fans;
     private readonly AlertService _alerts;
     private readonly AutomationService _automation;
+    private readonly RecordingService _recorder;
     private Action? _bannerAction;
 
     /// <summary>The collector or sensor-source problem there is, or null; its rank decides what it goes before.</summary>
@@ -84,8 +86,12 @@ public sealed partial class MainViewModel : ObservableObject
         SettingsViewModel settingsPage,
         DiagnosticsViewModel diagnostics,
         AboutViewModel about,
-        TrayService tray)
+        TrayService tray,
+        StatusLineService status,
+        RecordingService recorder)
     {
+        Status = status;
+        _recorder = recorder;
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(settings);
         _store = store;
@@ -185,6 +191,49 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     public SensorStore Store => _store;
+
+    /// <summary>The status line, menu badge and active alerts of the new look (the notice bar stays the classic one's).</summary>
+    public StatusLineService Status { get; }
+
+    /// <summary>Does what a button of <see cref="Status"/> says: the line's, or a row's on the Alerts page.</summary>
+    [RelayCommand]
+    private void RunStatusAction(StatusAction? action)
+    {
+        switch (action?.Kind)
+        {
+            case StatusActionKind.ShowGraph when action.SensorId is { } id && _store.SensorsById.TryGetValue(id, out var sensor):
+                var history = NavItems.First(n => n.Page is HistoryViewModel);
+                ((HistoryViewModel)history.Page).Show(sensor);
+                SelectedNav = history;
+                break;
+            case StatusActionKind.ShowAll:
+                SelectedNav = NavItems.First(n => n.Key == "alerts");
+                break;
+            case StatusActionKind.Fix: // the cooler's panel, once there is one
+            case StatusActionKind.ShowChecks:
+                SelectedNav = NavItems.First(n => n.Key == "diagnostics");
+                break;
+            case StatusActionKind.StartService:
+                Status.StartService();
+                break;
+            case StatusActionKind.GetPawnIo:
+                CollectorServiceStatus.OpenUrl(PawnIoUrl);
+                break;
+            case StatusActionKind.Resume:
+                _automation.Resume();
+                break;
+            case StatusActionKind.Dismiss:
+                StorageNotices.Shared.Dismiss();
+                break;
+            case StatusActionKind.StopRecording:
+                _recorder.AutomaticStoppedByUser = _recorder.IsAutomatic; // or its rule would start another at once
+                _recorder.Stop();
+                break;
+            case StatusActionKind.Silence when action.SensorId is { } id:
+                _alerts.Silence(id);
+                break;
+        }
+    }
 
     public ObservableCollection<string> FanProfiles { get; } = [];
 

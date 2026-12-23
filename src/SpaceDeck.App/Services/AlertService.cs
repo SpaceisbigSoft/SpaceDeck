@@ -38,7 +38,7 @@ public sealed class AlertService : IDisposable
     private const int MaxLogEntries = 500;
 
     /// <summary>The stand-in sensor of the "Monitoring stopped" alert (no real sensor can have this id).</summary>
-    private const string MonitoringId = "app:monitoring";
+    internal const string MonitoringId = "app:monitoring";
 
     /// <summary>Under every reminder: how to stop them without turning repeats off for everything.</summary>
     private const string StopRemindersText = "To stop these reminders, click \"Silence until it clears\" on the Alerts page.";

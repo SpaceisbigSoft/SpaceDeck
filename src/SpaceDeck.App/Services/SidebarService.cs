@@ -12,8 +12,9 @@ public sealed class SidebarService
     private readonly SensorStore _store;
     private SidebarWindow? _window;
 
-    public SidebarService(AppSettings settings, DashboardViewModel dashboards, SensorStore store)
+    public SidebarService(AppSettings settings, DashboardViewModel dashboards, SensorStore store, StatusLineService status)
     {
+        Status = status;
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(dashboards);
         _settings = settings;
@@ -29,6 +30,9 @@ public sealed class SidebarService
             }
         };
     }
+
+    /// <summary>For the sidebar's header line (<see cref="StatusLineService.Header"/>).</summary>
+    public StatusLineService Status { get; }
 
     public SidebarSettings Settings => _settings.Sidebar;
 
