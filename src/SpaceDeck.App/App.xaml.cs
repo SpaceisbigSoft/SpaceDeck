@@ -181,6 +181,7 @@ public partial class App : Application
         PowerScale.Initialize(settings);
         BarPeakScale.Initialize(settings);
         BarLearning.Attach(sensorStore);
+        ReadingStates.Attach(sensorStore);
         _services.GetRequiredService<AlertService>();
         _services.GetRequiredService<TrayReadout>();
         // Applies restored collector settings once connected, or says why the collector refused them.

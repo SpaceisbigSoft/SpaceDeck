@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.Core.Formatting;
@@ -105,6 +106,27 @@ public static partial class VoltageRails
             : deviation <= critical ? RailStatus.Warning
             : RailStatus.Critical;
     }
+
+    /// <summary>The same bands as <see cref="Evaluate"/> as limits, for a rail without an alert rule (the default rules leave out −12 V).</summary>
+    public static AlertRule LimitsFor(string sensorId, double nominal)
+    {
+        if (IsBattery(nominal))
+        {
+            return new AlertRule { SensorId = sensorId, WarningBelow = BatteryWarningVolts, CriticalBelow = BatteryCriticalVolts };
+        }
+
+        var warning = Math.Abs(nominal) * (nominal < 0 ? 0.10 : AtxTolerance);
+        var critical = Math.Abs(nominal) * (nominal < 0 ? 0.15 : CriticalTolerance);
+        return new AlertRule
+        {
+            SensorId = sensorId,
+            WarningBelow = Math.Round(nominal - warning, 3),
+            WarningAbove = Math.Round(nominal + warning, 3),
+            CriticalBelow = Math.Round(nominal - critical, 3),
+            CriticalAbove = Math.Round(nominal + critical, 3),
+        };
+    }
+
     /// <summary>
     /// The Voltages page's one-line verdict. "Within tolerance" needs a reading from every rail: one without counts as
     /// unknown, never as good.

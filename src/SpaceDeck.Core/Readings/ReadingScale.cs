@@ -1,0 +1,156 @@
+using System.Globalization;
+using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Model;
+
+namespace SpaceDeck.Core.Readings;
+
+/// <summary>
+/// The scale under a reading in the new look: its ends, the texts printed there, the one mark for the limit, and the
+/// limit in words. Positions are in the sensor's base unit (°C), texts in the unit the app shows.
+/// </summary>
+public sealed record ReadingScale
+{
+    /// <summary>False when there is nothing to draw: the CMOS battery, or no known maximum yet.</summary>
+    public bool HasScale { get; private init; }
+
+    public double Minimum { get; private init; }
+
+    public double Maximum { get; private init; }
+
+    /// <summary>"0", "32" (°F), "−8 %".</summary>
+    public string MinimumText { get; private init; } = "";
+
+    /// <summary>"100", "212" (°F), "3,620", "+8 %".</summary>
+    public string MaximumText { get; private init; } = "";
+
+    /// <summary>"0" at the middle of a voltage scale (its nominal value); null for other scales.</summary>
+    public string? MiddleText { get; private init; }
+
+    /// <summary>
+    /// Where the mark stands (0–1): the warning limit, or the critical one when there is no warning. It doesn't depend on
+    /// the reading, so it never moves with the state. Null without an upper limit, on voltages, or past the scale.
+    /// </summary>
+    public double? Mark { get; private init; }
+
+    /// <summary>"warns at 85", "critical from 95", "no limit set" (temperatures only), or empty.</summary>
+    public string LimitText { get; private init; } = "";
+
+    /// <summary>The same with both limits, for a critical reading: "warns at 85, critical from 95".</summary>
+    public string FullLimitText { get; private init; } = "";
+
+    /// <summary>The words that belong to a state: both limits once it is critical.</summary>
+    public string LimitTextFor(BarState state) => state == BarState.Critical ? FullLimitText : LimitText;
+
+    /// <summary>A reading's position on the scale (0–1); null without a reading or a scale.</summary>
+    public double? PositionOf(double? value) =>
+        HasScale && value is { } v && double.IsFinite(v) ? Math.Clamp((v - Minimum) / (Maximum - Minimum), 0, 1) : null;
+
+    public static ReadingScale Of(ReadingFacts reading, TemperatureUnit unit = TemperatureUnit.Celsius, IFormatProvider? culture = null)
+    {
+        ArgumentNullException.ThrowIfNull(reading);
+        culture ??= CultureInfo.CurrentCulture;
+        var limits = ReadingRules.LimitsOf(reading);
+        var (shortText, fullText) = Words(reading, limits, unit, culture);
+        var scale = new ReadingScale { LimitText = shortText, FullLimitText = fullText };
+
+        var ownScale = reading.TileMinimum is not null || reading.TileMaximum is not null;
+        if (!ownScale && reading.Nominal is { } nominal)
+        {
+            // The battery only has a minimum: a percentage of 3 V says nothing about it.
+            if (VoltageRails.IsBattery(nominal) || nominal == 0)
+            {
+                return scale;
+            }
+
+            var reach = Math.Abs(nominal) * VoltageRails.CriticalTolerance;
+            var percent = (VoltageRails.CriticalTolerance * 100).ToString("0", culture);
+            return scale with
+            {
+                HasScale = true,
+                Minimum = nominal - reach,
+                Maximum = nominal + reach,
+                MinimumText = $"−{percent} %",
+                MiddleText = "0",
+                MaximumText = $"+{percent} %",
+            };
+        }
+
+        var minimum = reading.TileMinimum ?? 0;
+        var maximum = reading.TileMaximum is { } own && own > minimum ? own : ReadingRules.MaximumOf(reading);
+        if (maximum is not { } max || max <= minimum)
+        {
+            return scale;
+        }
+
+        double? mark = limits is { Rule: var rule } && (rule.WarningAbove ?? rule.CriticalAbove) is { } limit ? (limit - minimum) / (max - minimum) : null;
+        return scale with
+        {
+            HasScale = true,
+            Minimum = minimum,
+            Maximum = max,
+            MinimumText = End(reading.Kind, minimum, unit, culture),
+            MaximumText = End(reading.Kind, max, unit, culture),
+            Mark = mark is >= 0 and <= 1 ? mark : null,
+        };
+    }
+
+    private static (string Short, string Full) Words(ReadingFacts reading, ReadingLimits? limits, TemperatureUnit unit, IFormatProvider culture)
+    {
+        if (limits is null)
+        {
+            var none = reading.Kind == SensorKind.Temperature ? "no limit set" : "";
+            return (none, none);
+        }
+
+        var rule = limits.Rule;
+        if (reading.Kind == SensorKind.Fan && rule is { WarningAbove: null, CriticalAbove: null, WarningBelow: null, CriticalBelow: <= StoppedRpm })
+        {
+            return ("if it stops", "if it stops");
+        }
+
+        // Memory in GB or MB with the section's thresholds: those are percentages of the total.
+        var ofTotal = limits.Source == LimitSource.Section && reading.Kind is SensorKind.Data or SensorKind.SmallData ? ReadingRules.MaximumOf(reading) : null;
+        string Number(double limit) => ofTotal is { } total
+            ? (limit / total * 100).ToString("0", culture) + " %"
+            : Limit(reading.Kind, limit, unit, culture);
+
+        var warns = Phrase("warns", "at", rule.WarningBelow, rule.WarningAbove, Number);
+        var critical = Phrase("critical", "from", rule.CriticalBelow, rule.CriticalAbove, Number);
+        return warns is null ? (critical ?? "", critical ?? "")
+            : critical is null ? (warns, warns)
+            : (warns, $"{warns}, {critical}");
+    }
+
+    /// <summary>Limits up to this speed only catch a fan that has stopped (the default for pumps and CPU fans is 200).</summary>
+    private const double StoppedRpm = 200;
+
+    private static string? Phrase(string verb, string above, double? low, double? high, Func<double, string> number) => (low, high) switch
+    {
+        ({ } l, { } h) => $"{verb} below {number(l)} or above {number(h)}",
+        ({ } l, null) => $"{verb} below {number(l)}",
+        (null, { } h) => $"{verb} {above} {number(h)}",
+        _ => null,
+    };
+
+    private static double Shown(SensorKind kind, double value, TemperatureUnit unit) =>
+        unit != TemperatureUnit.Fahrenheit ? value
+        : kind == SensorKind.Temperature ? (value * 9 / 5) + 32
+        : kind == SensorKind.TemperatureDifference ? value * 9 / 5
+        : value;
+
+    private static string Limit(SensorKind kind, double value, TemperatureUnit unit, IFormatProvider culture) => kind == SensorKind.Throughput
+        ? UnitFormatter.Format(kind, (float)value, unit, culture)
+        : Shown(kind, value, unit).ToString(kind == SensorKind.Voltage ? "0.###" : "#,0.#", culture);
+
+    private static string End(SensorKind kind, double value, TemperatureUnit unit, IFormatProvider culture)
+    {
+        if (kind == SensorKind.Throughput && value != 0)
+        {
+            return UnitFormatter.Format(kind, (float)value, unit, culture);
+        }
+
+        var shown = Shown(kind, value, unit);
+        return shown.ToString(Math.Abs(shown) >= 10 && kind != SensorKind.Temperature ? "N0" : "0.##", culture);
+    }
+}
