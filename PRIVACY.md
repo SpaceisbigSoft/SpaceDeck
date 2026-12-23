@@ -17,8 +17,8 @@ turn on one of the optional features below, and each of those only talks to the 
   cooler screen (up to 64 MB each, 256 MB together). It also holds all your settings, with your PC's name, your
   monitors' names (so that windows find their monitor again; no serial numbers), folder paths (which often include your
   Windows user name) and the address of your ntfy server. Look at what is in it before you send one to someone.
-- Backups leave out paired network-dashboard devices, the pairing PIN, the ntfy topic and access token, recordings and
-  slideshow folders. Backups made with 0.2.3 or older still contain the ntfy topic: anyone who knows it can read your
+- Backups leave out paired network-dashboard devices, the pairing PIN, the ntfy topic and access token, recordings, past
+  alerts, stored history and slideshow folders. Backups made with 0.2.3 or older still contain the ntfy topic: anyone who knows it can read your
   phone alerts on a public server.
 
 ## Optional features that use the network (all off by default)

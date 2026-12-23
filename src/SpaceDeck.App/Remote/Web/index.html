@@ -137,6 +137,7 @@ let latest = 0, clockOffset = 0; // PC time of the newest frame; PC clock − th
 let state = null, values = {}, bars = {}, history = {}, updaters = [], stream = null, current = localStorage.getItem("sd.dashboard");
 const MAX_POINTS = 3600;
 let startRun = 0;                    // only the newest start() may go on
+let ended = false;                   // the readings stopped: curves are old (false again with the next frame)
 let live = false, lastFrameAt = 0;   // readings are coming in; when the last came (this device's clock)
 
 // ── Pairing ──────────────────────────────────────────────────────────
@@ -150,7 +151,7 @@ function guessName() {
 
 function showPairing(message) {
   if (stream) { stream.close(); stream = null; }
-  startRun++; state = null; live = false; updaters = [];
+  startRun++; state = null; live = ended = false; updaters = [];
   $("#bar").hidden = true; $("#note").hidden = true; $("#status").hidden = true;
   const main = $("#main"); main.replaceChildren();
   const box = el("form", "center");
@@ -230,7 +231,7 @@ function openStream() {
     if (frame.st) showStatus(frame.st[0], frame.st[1]);
     if (frame.since) showNoData(frame.since, frame.st);
     else {
-      live = true; lastFrameAt = Date.now();
+      live = true; ended = false; lastFrameAt = Date.now();
       $("#note").hidden = true; dot(true, "Live");
       for (const u of updaters) u();
     }
@@ -254,7 +255,7 @@ const hour12 = () => state.clock === "12" ? true : state.clock === "24" ? false 
 // The readings stopped (SpaceDeck says so, or nothing reaches this device): no value may look current.
 // status: SpaceDeck's own sentence about it (new look); without one nothing reaches this device any more.
 function showNoData(since, status) {
-  live = false;
+  live = false; ended = true;
   for (const id in bars) for (const b of bars[id]) {
     b[0] = 0; b[1] = null; b[7] = ""; // state, position, words for the state
     if (b[8] !== "Not found") b[8] = b[9] = null; // "0 RPM, stopped" is old too
@@ -582,9 +583,12 @@ function drawSmall(s, id, windowSeconds, r) {
   }
   let d = "", pen = false, last = null;
   hs.t.forEach((t, i) => { const v = hs.v[i]; if (t < since || v == null) { pen = false; last = null; return; } last = [X(t), Y(v)]; d += (pen ? "L" : "M") + last[0].toFixed(1) + " " + last[1].toFixed(1) + " "; pen = true; });
-  s.append(svg("path", { d, fill: "none", stroke: "var(--text)", "stroke-width": 1.6, "stroke-linejoin": "round" }));
+  s.append(svg("path", { d, fill: "none", stroke: "var(--text)", "stroke-width": 1.6, "stroke-linejoin": "round", opacity: faint(id) }));
   if (last) s.append(svg("circle", { cx: last[0], cy: last[1], r: 2.5, fill: "var(--text)" }));
 }
+
+// As on the PC: a line whose readings stopped is faint (new look). One missed reading is no stop, three are.
+const faint = (id) => { const v = history[id]?.v; return state.newLook && (ended || (v?.length >= 3 && v.slice(-3).every(x => x == null))) ? 0.35 : 1; };
 
 const NO_SENSOR = ["Label", "FanProfiles", "CoreMap", "Clock", "Uptime", "Throughput", "Section", "Image"];
 
@@ -796,7 +800,7 @@ function drawLines(s, ids, windowSeconds, colors, axes) {
     lab.textContent = Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1); s.append(lab); }
   ids.forEach((id, n) => { const hs = history[id]; if (!hs) return; let d = "", pen = false;
     hs.t.forEach((t, i) => { const v = shown(id, hs.v[i]); if (t < since || v == null) { pen = false; return; } d += (pen ? "L" : "M") + X(t).toFixed(1) + " " + Y(v).toFixed(1) + " "; pen = true; });
-    s.append(svg("path", { d, fill: "none", stroke: colors[n], "stroke-width": 1.6, "stroke-linejoin": "round" })); });
+    s.append(svg("path", { d, fill: "none", stroke: colors[n], "stroke-width": 1.6, "stroke-linejoin": "round", opacity: faint(id) })); });
 }
 
 function mix(a, b, t) {

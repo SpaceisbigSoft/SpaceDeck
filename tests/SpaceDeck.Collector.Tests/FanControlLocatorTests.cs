@@ -16,6 +16,46 @@ public class FanControlLocatorTests
     private const string CreatorOwner = "S-1-3-0";
 
     [Fact]
+    public void ALinkOnTheWay_IsFound_AndAPlainFolderIsNot()
+    {
+        var root = Directory.CreateTempSubdirectory("spacedeck-link-").FullName;
+        try
+        {
+            var real = Directory.CreateDirectory(Path.Combine(root, "real", "FanControl")).FullName;
+            File.WriteAllText(Path.Combine(real, "FanControl.exe"), "");
+            Assert.Null(FanControlLocator.FirstLink(new FileInfo(Path.Combine(real, "FanControl.exe"))));
+
+            var link = Path.Combine(root, "link");
+            if (!TryLink(link, Path.Combine(root, "real")))
+            {
+                return; // a file system without links
+            }
+
+            Assert.Equal(link, FanControlLocator.FirstLink(new FileInfo(Path.Combine(link, "FanControl", "FanControl.exe"))));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true); // removes the link, not what it leads to
+        }
+
+        static bool TryLink(string path, string target)
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                Directory.CreateSymbolicLink(path, target);
+                return true;
+            }
+
+            using var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{path}\" \"{target}\"")
+            {
+                CreateNoWindow = true,
+                UseShellExecute = false,
+            })!;
+            return mklink.WaitForExit(10_000) && mklink.ExitCode == 0;
+        }
+    }
+
+    [Fact]
     public void ProgramFilesStyleAcl_Passes()
     {
         // C:\Program Files (x86)\FanControl as inherited from Program Files (x86).

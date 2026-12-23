@@ -65,7 +65,7 @@
         </WrapPanel>
       </Border>
       <Button Style="{DynamicResource Ui.Button}" Padding="12,0" Content="Last night" Command="{Binding LastNightCommand}" Margin="0,0,8,8"
-              ToolTip="10 PM to 7 AM" />
+              ToolTip="From 10 in the evening to 7 in the morning" />
       <Button x:Name="PickButton" Style="{DynamicResource Ui.Button}" Padding="12,0" Content="Pick a time…" Margin="0,0,0,8" Click="Pick_Click" />
     </WrapPanel>
 

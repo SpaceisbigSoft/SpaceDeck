@@ -114,6 +114,29 @@ public sealed class HonestStatusTests : IDisposable
         Assert.False(item.History.IsStopped);
     }
 
+    /// <summary>Under a graph "now" is only said while readings come in, of whatever sensor.</summary>
+    [Fact]
+    public void AGraphWhoseReadingsAllStopped_SaysWhenItEnds()
+    {
+        var item = Item("CPU Package", HardwareKind.Cpu);
+        var other = Item("Core Average", HardwareKind.Cpu);
+        var last = new DateTimeOffset(new DateTime(2026, 12, 23, 21, 14, 0, DateTimeKind.Local));
+        IReadOnlyList<Controls.TrendLine> lines =
+            [new(item.History, System.Windows.Media.Brushes.Black, false, ""), new(other.History, System.Windows.Media.Brushes.Black, false, "")];
+        item.Update(50, 50, 50, last.ToUnixTimeMilliseconds());
+        other.Update(50, 50, 50, last.ToUnixTimeMilliseconds());
+        Assert.Equal(("5 min ago", "now"), Controls.TrendGraph.TimesOf(lines, 300, last.LocalDateTime));
+
+        item.Blank();
+        other.Blank();
+        var at = last.LocalDateTime;
+        Assert.Equal((Appearance.Time(at.AddMinutes(-5)), Appearance.Time(at)), Controls.TrendGraph.TimesOf(lines, 300, at.AddHours(1)));
+
+        other.Update(51, 50, 51, last.AddSeconds(30).ToUnixTimeMilliseconds());
+        Assert.Equal(("5 min ago", "now"), Controls.TrendGraph.TimesOf(lines, 300, at));
+        Assert.Equal(("5 min ago", "now"), Controls.TrendGraph.TimesOf([], 300, at));
+    }
+
     [Fact]
     public void MemorySticks_HaveTheSlotsNumber_InTheNewLookOnly() => WpfApp.Run(true, () =>
     {

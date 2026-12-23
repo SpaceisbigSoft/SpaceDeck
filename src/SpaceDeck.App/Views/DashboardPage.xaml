@@ -44,13 +44,13 @@
         <TextBlock Text="Style" Style="{DynamicResource Ui.Label}" VerticalAlignment="Center" Margin="0,0,8,4" />
         <ComboBox ItemsSource="{Binding Selected.StyleChoices}" SelectedItem="{Binding Selected.Style}" DisplayMemberPath="Label" Width="136"
                   Style="{DynamicResource Ui.ComboBox}" Margin="0,0,12,4" AutomationProperties.Name="Dashboard style"
-                  ToolTip="Headroom and Quiet Ruler draw this dashboard in their own way and colours. None: as the rest of SpaceDeck." />
+                  ToolTip="Headroom and Quiet Ruler draw this dashboard in their own way and colours. “As the app”: like the rest of SpaceDeck." />
         <Button Content="Import…" Command="{Binding ImportDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
                 ToolTip="Adds a dashboard from a file" />
         <Button Content="Export…" Command="{Binding ExportDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
                 ToolTip="Saves this dashboard to a file" />
-        <Button Content="Reset peaks" Command="{Binding ResetMinMaxCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
-                ToolTip="Peak and low of this dashboard’s sensors start again from now" />
+        <Button Content="Reset lows and peaks" Command="{Binding ResetMinMaxCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
+                ToolTip="The lows and peaks of every sensor on this dashboard start again from now. History keeps its readings." />
         <Button Content="Move tab left" Command="{Binding MoveLeftCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4" />
         <Button Content="Move tab right" Command="{Binding MoveRightCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,0,4" />
       </WrapPanel>

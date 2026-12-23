@@ -155,10 +155,35 @@ public static class FanControlLocator
     }
 
     /// <summary>
+    /// The exe or the first folder above it that is a symbolic link or a junction, or null. The permissions read here and the
+    /// program started later could be in different places if someone changes where it leads. Cloud folders (OneDrive) are
+    /// reparse points too but lead nowhere else, so they are fine.
+    /// </summary>
+    internal static string? FirstLink(FileInfo exe)
+    {
+        static bool IsLink(FileSystemInfo info) => info.Attributes.HasFlag(FileAttributes.ReparsePoint) && info.LinkTarget is not null;
+
+        if (IsLink(exe))
+        {
+            return "the exe";
+        }
+
+        for (var folder = exe.Directory; folder is not null; folder = folder.Parent)
+        {
+            if (IsLink(folder))
+            {
+                return folder.FullName;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Null if the exe and its folder are owned by this user, SYSTEM, Administrators or TrustedInstaller and no other
     /// account can modify them (<see cref="FirstUntrustedWriter"/>), and every folder above them up to the drive root is
     /// owned by one of those and can't be moved away by another account (<see cref="FirstUntrustedMover"/>: renaming
-    /// <c>C:\Tools</c> and recreating <c>C:\Tools\FanControl\FanControl.exe</c> replaces the exe as surely as writing to it);
+    /// <c>C:\Tools</c> and recreating <c>C:\Tools\FanControl\FanControl.exe</c> replaces the exe as surely as writing to it), and nothing on the way is a link (<see cref="FirstLink"/>);
     /// otherwise why not, for the user. Anything that can't be read counts as untrusted. Public so the collector applies
     /// the same rule to the FanControl that connects to its plugin pipe (there "this user" is the service account,
     /// SYSTEM), and to the programs it names as screen senders.
@@ -174,6 +199,11 @@ public static class FanControlLocator
             if (file.Directory is not { } folder)
             {
                 return $"{exePath}: couldn't check its folder";
+            }
+
+            if (FirstLink(file) is { } link)
+            {
+                return $"{exePath}: {link} is a link to another place, which could be changed after this check";
             }
 
             var problem = Untrusted(file.GetAccessControl(), user, "the exe", moveOnly: false)
