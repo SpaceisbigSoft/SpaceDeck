@@ -239,28 +239,36 @@ public sealed class PartLookTests
         Assert.Equal(["33.5 GB", "14.2 GB"], part.Rows.Select(r => r.Bar.Text));
         Assert.Equal([true, false], part.Rows.Select(r => r.ShowsBar));
         Assert.Equal("48 GB, warns at 80 %", part.ScaleNote);
+
+        // Also before the first reading: the note decides how the group is laid out.
+        using var early = new Pc((Ram, "Memory Used", SensorKind.Data, null), (Ram, "Memory Available", SensorKind.Data, null));
+        using var waiting = new SectionTile(Part("memory"), early.Store);
+        Assert.EndsWith("warns at 80 %", waiting.Part.ScaleNote, StringComparison.Ordinal);
     });
 
     /// <summary>Updating changes nobody's sections: the new kinds and choices are only for those who set them.</summary>
     [Fact]
-    public void TheSidebar_StaysAsItWas_UntilItIsGivenAnOrderOrPeaks() => WpfApp.Run(true, () =>
+    public void TheSidebar_StaysAsItWas() => WpfApp.Run(true, () =>
     {
         using var pc = Processor();
         Assert.DoesNotContain(Sections.Available(pc.Store.Sensors), c => c.Kind == Sections.Cooling || c.Kind == Sections.Voltages);
         var spec = new TileSpec { Type = WidgetType.Section, Section = "cpu" };
         using var before = new SectionTile(spec, pc.Store);
         Assert.Equal(["P-Core 1", "P-Core 2", "E-Core 1", "E-Core 2", "Temperature", "Load", "Power"], before.Rows.Select(r => r.Key));
-        Assert.All(before.Look.Rows, r => Assert.Equal((false, ""), (r.HasPeak, r.PeakText)));
+    });
 
-        (spec.RowOrder, spec.PeakRows) = (["Power"], ["Temperature", "P-Core 1"]);
-        using var after = new SectionTile(spec, pc.Store);
-        Assert.Equal(["Power", "P-Core 1"], after.Look.Rows.Take(2).Select(r => r.Row.Key));
-        var row = after.Look.Rows.First(r => r.Row.Key == "Temperature");
-        Assert.Equal((true, "peak 30"), (row.HasPeak, row.PeakText));
-        pc.Set(Cpu, "CPU Package", SensorKind.Temperature, 40, max: 51);
-        Assert.Equal("peak 51", row.PeakText);
-        Assert.Equal("peak 27", after.Look.Rows[1].PeakText);
-        Assert.False(after.Look.Rows[0].HasPeak);
+    [Fact]
+    public void AGroup_IsSizedByItsGrid_AndHasItsOwnOptions() => WpfApp.Run(true, () =>
+    {
+        using var pc = Processor();
+        var spec = Part("cpu");
+        Assert.Equal(7, Sections.FitRowSpan(Sections.Plan(spec, pc.Store.Sensors), spec)); // 286 px and a gap, in steps of 48
+        Assert.Equal(["name", "core_clock", "core_temp", "temp", "load", "power", "vcore"], Sections.Cpu.DefaultsFor(SectionLayouts.Part));
+        Assert.Equal(["used", "free", "temps"], Sections.Memory.DefaultsFor(SectionLayouts.Part));
+        Assert.Equal(Sections.Cpu.Defaults, Sections.Cpu.DefaultsFor(null));
+        spec.Layout = null;
+        var plan = Sections.Plan(spec, pc.Store.Sensors);
+        Assert.Equal(Sections.FitRowSpan(plan, showTitle: true), Sections.FitRowSpan(plan, spec));
     });
 
     [Fact]
@@ -270,16 +278,5 @@ public sealed class PartLookTests
         Assert.Equal([Sections.Cooling, Sections.Voltages], Sections.AvailableParts(pc.Store.Sensors).Select(c => c.Kind));
         using var other = Processor();
         Assert.Equal([Sections.Cpu], Sections.AvailableParts(other.Store.Sensors).Select(c => c.Kind)); // a Vcore alone is no voltage group
-    });
-
-    [Theory]
-    [InlineData(246)]
-    [InlineData(160)]
-    public void ASidebarWithPeaks_LoadsWithoutBindingErrors(double width) => WpfApp.Run(true, () =>
-    {
-        using var pc = Processor();
-        var spec = new TileSpec { Type = WidgetType.Section, Section = "cpu", PeakRows = ["Temperature", "Load", "P-Core 1"], BarRows = ["Load"], BarNumberRows = ["Load"] };
-        using var tile = new TileViewModel(spec, pc.Store, null!);
-        Assert.Empty(WpfApp.Show(() => new Views.SectionView { DataContext = tile, IsPlain = true }, width, 900));
     });
 }

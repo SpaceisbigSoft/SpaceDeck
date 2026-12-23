@@ -32,9 +32,6 @@ public partial class SectionView : UserControl
     /// <summary>What a row keeps for the symbol, the shortest bar and the number before a long name may have the rest.</summary>
     private const double BesideLabel = 13 + 3 + 39 + 8 + 66;
 
-    /// <summary>What a column of peaks takes ("peak 1,259").</summary>
-    private const double PeakColumn = 66;
-
     /// <summary>Shorter than this a name says nothing.</summary>
     private const double LeastLabel = 56;
 
@@ -94,7 +91,7 @@ public partial class SectionView : UserControl
     private void Fit(double width)
     {
         IsNarrow = width < NarrowWidth;
-        LabelRoom = Math.Max(LeastLabel, width - BesideLabel - ((DataContext as TileViewModel)?.Section?.Look.Rows.Any(r => r.HasPeak) == true ? PeakColumn : 0));
+        LabelRoom = Math.Max(LeastLabel, width - BesideLabel);
     }
 
     private void Choose_Click(object sender, RoutedEventArgs e)

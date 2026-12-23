@@ -252,17 +252,25 @@ public sealed partial class PartLook : ObservableObject, IDisposable
         };
     }
 
-    /// <summary>"48 GB, warns at 80 % and 55 °C": what there is of it, and the limits all sticks share.</summary>
+    /// <summary>
+    /// "48 GB, warns at 80 % and 55 °C": what there is of it, and the limits all sticks share. Never empty, also before the
+    /// first readings: a group with a note is laid out in its narrow rows from the start.
+    /// </summary>
     private string MemoryNote()
     {
-        var used = Big.Concat(Rows).FirstOrDefault(r => r.Key == "Used");
+        var used = Big.Concat(Rows).FirstOrDefault(r => r.Key == "Used")?.Sensor;
+        var facts = used is null ? null : ReadingStates.FactsOf(used, _spec);
+
         // Windows counts a little less than what is installed (47.7 of 48 GB).
-        var size = used is { Sensor: { } memory, Bar.Maximum: var total } && total >= 1 && ReadingStates.FactsOf(memory, _spec).MaximumIsReal ? string.Create(CultureInfo.CurrentCulture, $"{total:N0} GB") : null;
-        var share = used?.Bar.ShortLimitText is { } text && text.StartsWith("warns at", StringComparison.Ordinal) && text.EndsWith('%') ? text["warns at ".Length..] : null;
+        double? total = facts is { MaximumIsReal: true, Maximum: { } counted } ? counted
+            : MemoryModules.All.Sum(m => m.CapacityBytes) is > 0 and var bytes ? bytes / (1024.0 * 1024 * 1024) : null;
+        var size = total is >= 1 ? string.Create(CultureInfo.CurrentCulture, $"{total:N0} GB") : null;
+        var share = facts is { Rule: null, Colours: { NearMax: not SectionColours.Off } colours }
+            ? $"{SectionColours.NormalizeThresholds(colours.NearMaxWarn, colours.NearMaxCritical).Warn} %" : null;
         var limits = _sticks.Select(s => ReadingRules.LimitsOf(ReadingStates.FactsOf(s, _spec))?.Rule.WarningAbove).Distinct().ToList();
         var heat = limits is [{ } limit] ? UnitFormatter.Format(SensorKind.Temperature, (float)limit, 0, _store.Display.TemperatureUnit) : null;
         var warns = string.Join(" and ", new[] { share, heat }.OfType<string>());
-        return string.Join(", ", new[] { size, warns.Length > 0 ? "warns at " + warns : null }.OfType<string>());
+        return string.Join(", ", new[] { size, warns.Length > 0 ? "warns at " + warns : "no limit set" }.OfType<string>());
     }
 
     /// <summary>Keeps the texts of a group of cores and its hottest ones up to date.</summary>

@@ -62,8 +62,9 @@ public static partial class PartRules
     }
 
     /// <summary>
-    /// The rows in the order they are shown. Rows the user's order doesn't name follow in their automatic order. Under
-    /// headings (drives, network adapters) each device keeps its own rows together.
+    /// A group's rows in the order they are shown; a list stays as it is (the new look orders that one itself). Rows the
+    /// user's order doesn't name follow in their automatic order. Headings (drives, network adapters) stay where they are and
+    /// keep their own rows under them.
     /// </summary>
     /// <param name="rows">In the automatic order of the list.</param>
     /// <param name="keyOf">A row's automatic name.</param>
@@ -73,45 +74,28 @@ public static partial class PartRules
         ArgumentNullException.ThrowIfNull(keyOf);
         ArgumentNullException.ThrowIfNull(isHeading);
         ArgumentNullException.ThrowIfNull(spec);
-        var isPart = SectionLayouts.IsPart(spec.Layout);
-        if (!isPart && spec.RowOrder is null)
+        if (!SectionLayouts.IsPart(spec.Layout))
         {
             return rows;
         }
 
-        var blocks = new List<List<T>>();
-        foreach (var row in rows)
-        {
-            if (blocks.Count == 0 || isHeading(row))
-            {
-                blocks.Add([]);
-            }
-
-            blocks[^1].Add(row);
-        }
-
-        var (first, last) = DefaultOrder(isPart ? spec.Section : null);
+        var (first, last) = DefaultOrder(spec.Section);
         IReadOnlyList<string> chosen = spec.RowOrder ?? [];
+        var block = 0;
 
         // OrderBy keeps equal ones as they were.
         return
         [
-            .. blocks.OrderBy(b => isHeading(b[0]) ? Rank(chosen, b[0]) : -1).SelectMany(b => b
-                .OrderBy(r => isHeading(r) ? 0 : 1)
-                .ThenBy(r => Rank(chosen, r))
-                .ThenBy(r => Place(last, r))
-                .ThenBy(r => Rank(first, r))),
+            .. rows.Select(r => (Row: r, Key: keyOf(r), IsHeading: isHeading(r), Block: isHeading(r) ? ++block : block)).ToList()
+                .OrderBy(r => r.Block)
+                .ThenBy(r => r.IsHeading ? 0 : 1)
+                .ThenBy(r => Rank(chosen, r.Key))
+                .ThenBy(r => IndexOf(last, r.Key))
+                .ThenBy(r => Rank(first, r.Key))
+                .Select(r => r.Row),
         ];
 
-        // A core follows its own name, else its group's.
-        int Place(IReadOnlyList<string> names, T row)
-        {
-            var key = keyOf(row);
-            var place = IndexOf(names, key);
-            return place < 0 && CoreGroupOf(key) is { } group ? IndexOf(names, group) : place;
-        }
-
-        int Rank(IReadOnlyList<string> names, T row) => Place(names, row) is >= 0 and var place ? place : int.MaxValue;
+        static int Rank(IReadOnlyList<string> names, string key) => IndexOf(names, key) is >= 0 and var place ? place : int.MaxValue;
     }
 
     /// <summary>

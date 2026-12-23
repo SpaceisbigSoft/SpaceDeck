@@ -28,7 +28,7 @@ public sealed class SectionLook : IDisposable
         DeviceName = PartName.Contains(device, StringComparison.OrdinalIgnoreCase) || PartName == tile.HardwareName ? "" : device;
 
         var rows = tile.Rows.Select(r => new SectionLookRow(r, spec, store)).ToList();
-        if (kind == Sections.Gpu && spec.RowOrder is null && Index("VRAM used") is >= 0 and var vram && Index("Load") is >= 0 and var load && load < vram)
+        if (kind == Sections.Gpu && Index("VRAM used") is >= 0 and var vram && Index("Load") is >= 0 and var load && load < vram)
         {
             // As agreed for the new look: temperatures, clocks, memory, then load, power and fan.
             var row = rows[vram];
@@ -120,7 +120,6 @@ public sealed class SectionLookRow : ObservableObject
         Second = Cell(row.V2);
         Last = Bar ?? Cell(row.V3);
         Cells = [.. new[] { First, Second, Last }.OfType<SectionCell>()];
-        _peakOf = spec.PeakRows?.Contains(row.Key) == true ? (isCore ? Cells.FirstOrDefault(c => c.Kind == SensorKind.Temperature) : null) ?? Cells.FirstOrDefault() : null;
         foreach (var cell in Cells)
         {
             cell.PropertyChanged += (_, e) =>
@@ -128,10 +127,6 @@ public sealed class SectionLookRow : ObservableObject
                 if (e.PropertyName == nameof(SectionCell.State))
                 {
                     OnPropertyChanged(nameof(Mark));
-                }
-                else if (e.PropertyName == nameof(SectionCell.PeakText) && cell == _peakOf)
-                {
-                    OnPropertyChanged(nameof(PeakText));
                 }
             };
         }
@@ -157,14 +152,6 @@ public sealed class SectionLookRow : ObservableObject
 
     /// <summary>The number at the right edge (also a bar's).</summary>
     public SectionCell? Last { get; }
-
-    private readonly SectionCell? _peakOf;
-
-    /// <summary>The peak is ticked for this row (<see cref="TileSpec.PeakRows"/>).</summary>
-    public bool HasPeak => _peakOf is not null;
-
-    /// <summary>"peak 57", of a core its temperature's; empty when it isn't ticked or not known.</summary>
-    public string PeakText => _peakOf?.PeakText ?? "";
 
     /// <summary>The symbol: the worst state of the row's readings.</summary>
     public BarState Mark => Cells.Select(c => c.State.State).Where(s => s is BarState.Warning or BarState.Critical).DefaultIfEmpty(BarState.Normal).Max();
@@ -209,10 +196,6 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
     [ObservableProperty]
     private Brush? _line;
 
-    /// <summary>"peak 57": the highest reading since the peaks were last reset.</summary>
-    [ObservableProperty]
-    private string _peakText = "";
-
     internal SectionCell(SectionValue value, IReadOnlyList<SensorItem>? total, TileSpec spec, SensorStore store, bool isCore)
     {
         _value = value;
@@ -234,8 +217,6 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
     }
 
     public string SensorId => Sensor.Id;
-
-    internal SensorKind Kind => Sensor.Kind;
 
     /// <summary>Holds the number's column, so nothing moves when a number gets longer.</summary>
     public string Widest { get; }
@@ -286,22 +267,8 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
         IsStrong = hasValue && !IsInWords && (isMarked || !_isCore);
         TextBrush = SkinManager.Brush(!hasValue ? "Skin.TextFaint" : InkKey(isMarked));
         Line = isMarked && !_value.IsBar ? SkinManager.Brush(State.State == BarState.Critical ? "Skin.Critical" : "Skin.Warning") : null;
-        PeakText = FindPeakText();
         OnPropertyChanged(nameof(Fraction));
         OnPropertyChanged(nameof(ToolTip));
-    }
-
-    private string FindPeakText()
-    {
-        if (Sensor.Max is not { } max || !float.IsFinite(max))
-        {
-            return "";
-        }
-
-        // Without the unit where the number beside it has the same one.
-        var text = SectionText.Of(Sensor.Kind, max, null, null, _store.Display.TemperatureUnit);
-        var keepsUnit = Sensor.Kind is SensorKind.Data or SensorKind.SmallData or SensorKind.Throughput || (Sensor.Kind == SensorKind.Fan && SectionBars.Of(_spec).FanPercent);
-        return "peak " + (keepsUnit ? text : text.Split(' ')[0]);
     }
 
     /// <summary>The section's number colour. A number past a limit is always ink; the deep blue of full load is too dark for one.</summary>
@@ -357,9 +324,6 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
         {
             case nameof(SensorItem.State) or nameof(SensorItem.Rule):
                 Refresh();
-                break;
-            case nameof(SensorItem.DisplayMax): // also after a reset
-                PeakText = FindPeakText();
                 break;
             case nameof(SensorItem.Level): // also raised for another skin
                 Refresh();

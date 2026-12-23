@@ -16,14 +16,14 @@ public class PartRulesTests
         PartRules.Sort(rows, r => r.TrimStart('#'), r => r.StartsWith('#'), spec);
 
     [Fact]
-    public void AList_KeepsItsOrder_UnlessItHasOneOfItsOwn()
+    public void AList_KeepsItsOrder()
     {
         var spec = new TileSpec { Type = WidgetType.Section, Section = "cpu" };
         string[] rows = ["P-Core 1", "E-Core 1", "Temperature", "Load", "Vcore"];
         Assert.Equal(rows, Sort(spec, rows));
 
-        spec.RowOrder = ["Load", "gone", "E-cores"];
-        Assert.Equal(["Load", "E-Core 1", "P-Core 1", "Temperature", "Vcore"], Sort(spec, rows));
+        spec.RowOrder = ["Load"]; // for the new look's list, which sorts itself; the classic one stays
+        Assert.Equal(rows, Sort(spec, rows));
     }
 
     [Fact]
@@ -43,8 +43,8 @@ public class PartRulesTests
     public void EachDrive_KeepsItsRows()
     {
         var spec = Part("storage");
-        spec.RowOrder = ["B", "Used space"];
-        Assert.Equal(["#B", "Used space", "Temperature", "#A", "Used space", "Temperature"],
+        spec.RowOrder = ["B", "Used space"]; // a drive's name stays where it is
+        Assert.Equal(["#A", "Used space", "Temperature", "#B", "Used space", "Temperature"],
             Sort(spec, "#A", "Temperature", "Used space", "#B", "Temperature", "Used space"));
     }
 
