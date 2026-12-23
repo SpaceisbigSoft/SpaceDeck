@@ -3,15 +3,40 @@ using SpaceDeck.Core.Model;
 namespace SpaceDeck.Core.Customization;
 
 /// <summary>A sensor that could replace a missing one.</summary>
-public sealed record SensorCandidate(string Id, string Name, SensorKind Kind, string Hardware);
+/// <param name="HardwareKind">What it belongs to; null = judged by its id alone.</param>
+public sealed record SensorCandidate(string Id, string Name, SensorKind Kind, string Hardware, HardwareKind? HardwareKind = null);
 
 /// <summary>
 /// Suggests replacements for a sensor that disappeared (GPU/drive swapped, BIOS update renumbered a chip), so tiles and
-/// alerts can be re-linked in one click. Only same-kind sensors qualify; same name and same hardware family rank first.
+/// alerts can be re-linked in one click. Only sensors of the same kind on the same kind of hardware qualify: a processor's
+/// temperature is no match for a graphics card's.
 /// </summary>
 public static class SensorMatcher
 {
-    public static IReadOnlyList<SensorCandidate> Suggest(string missingId, KnownSensor? known, IEnumerable<SensorCandidate> candidates, int max = 6)
+    public static IReadOnlyList<SensorCandidate> Suggest(string missingId, KnownSensor? known, IEnumerable<SensorCandidate> candidates, int max = 6) =>
+        Rank(missingId, known, candidates, isSameHardware: true, max);
+
+    /// <summary>The same kind of reading on other hardware: to choose from, never to be called a match.</summary>
+    public static IReadOnlyList<SensorCandidate> OnOtherHardware(string missingId, KnownSensor? known, IEnumerable<SensorCandidate> candidates, int max = 12) =>
+        Rank(missingId, known, candidates, isSameHardware: false, max);
+
+    /// <summary>
+    /// Whether what was set for the missing sensor itself (alert limits, name, correction) still makes sense on this one: the
+    /// same kind of reading on the same kind of hardware.
+    /// </summary>
+    public static bool IsAlike(string missingId, KnownSensor? known, SensorCandidate candidate)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        return (known?.Kind ?? KindFromId(missingId)) == candidate.Kind && IsSameHardware(missingId, candidate);
+    }
+
+    private static bool IsSameHardware(string missingId, SensorCandidate candidate)
+    {
+        var family = Family(missingId);
+        return family == Family(candidate.Id) || family == FamilyOf(candidate.HardwareKind);
+    }
+
+    private static IReadOnlyList<SensorCandidate> Rank(string missingId, KnownSensor? known, IEnumerable<SensorCandidate> candidates, bool isSameHardware, int max)
     {
         ArgumentNullException.ThrowIfNull(candidates);
         var kind = known?.Kind ?? KindFromId(missingId);
@@ -20,16 +45,14 @@ public static class SensorMatcher
             return [];
         }
 
-        var family = Family(missingId);
         var tail = Tail(missingId);
         var name = known?.Name ?? "";
 
         return
         [
             .. candidates
-                .Where(c => c.Kind == kind && c.Id != missingId)
-                .Select(c => (Candidate: c, Score: Score(c, name, family, tail)))
-                .Where(x => x.Score > 0)
+                .Where(c => c.Kind == kind && c.Id != missingId && IsSameHardware(missingId, c) == isSameHardware)
+                .Select(c => (Candidate: c, Score: Score(c, name, tail)))
                 .OrderByDescending(x => x.Score)
                 .ThenBy(x => x.Candidate.Name, StringComparer.OrdinalIgnoreCase)
                 .Take(max)
@@ -37,9 +60,9 @@ public static class SensorMatcher
         ];
     }
 
-    private static double Score(SensorCandidate c, string name, string family, string tail)
+    private static double Score(SensorCandidate c, string name, string tail)
     {
-        var score = 0.1; // same kind
+        var score = 0.0;
         if (name.Length > 0)
         {
             if (string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase))
@@ -50,11 +73,6 @@ public static class SensorMatcher
             {
                 score += 3 * Similarity(c.Name, name);
             }
-        }
-
-        if (Family(c.Id) == family)
-        {
-            score += 2;
         }
 
         if (Tail(c.Id) == tail)
@@ -84,6 +102,21 @@ public static class SensorMatcher
         return shared / (double)wa.Union(wb).Count();
     }
 
+    /// <summary>The word <see cref="Family"/> has for hardware of this kind; null when there is none.</summary>
+    private static string? FamilyOf(HardwareKind? kind) => kind switch
+    {
+        HardwareKind.Gpu => "gpu",
+        HardwareKind.Cpu => "cpu",
+        HardwareKind.Storage => "storage",
+        HardwareKind.Motherboard or HardwareKind.SuperIo or HardwareKind.EmbeddedController => "board",
+        HardwareKind.Memory => "memory",
+        HardwareKind.Cooler => "cooler",
+        HardwareKind.Network => "network",
+        HardwareKind.Battery => "battery",
+        HardwareKind.Psu => "psu",
+        _ => null,
+    };
+
     /// <summary>"gpu", "cpu", "storage", "board" or the first id segment: "/gpu-nvidia/0/…" → "gpu".</summary>
     internal static string Family(string id)
     {
@@ -96,6 +129,9 @@ public static class SensorMatcher
             _ when first.Contains("CPU", StringComparison.Ordinal) => "cpu",
             "NVME" or "HDD" or "SSD" or "ATA" or "SCSI" => "storage",
             "LPC" or "MAINBOARD" or "MOTHERBOARD" => "board",
+            "RAM" or "VRAM" or "MEMORY" => "memory", // LibreHardwareMonitor's virtual memory, not a card's
+            "NIC" => "network",
+            "LIANLI" => "cooler",
             _ => first.ToLowerInvariant(),
         };
     }

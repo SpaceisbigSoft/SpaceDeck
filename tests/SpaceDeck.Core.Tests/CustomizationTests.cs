@@ -89,8 +89,30 @@ public sealed class CustomizationTests : IDisposable
 
         Assert.Equal("/gpu-amd/0/temperature/0", suggestions[0].Id);
         Assert.DoesNotContain(suggestions, s => s.Kind != SensorKind.Temperature);
-        Assert.Equal("/gpu-amd/0/temperature/1", suggestions[1].Id); // same family beats the CPU
+        Assert.Equal(["/gpu-amd/0/temperature/0", "/gpu-amd/0/temperature/1"], suggestions.Select(s => s.Id)); // never the CPU's
+        Assert.Equal(["/intelcpu/0/temperature/0"], SensorMatcher.OnOtherHardware("/gpu-nvidia/0/temperature/0", known, candidates).Select(s => s.Id));
     }
+
+    [Fact]
+    public void Matcher_AMissingCard_GetsNoProcessorTemperatureAsAMatch()
+    {
+        var known = new KnownSensor { Name = "GPU Core", Kind = SensorKind.Temperature, Hardware = "RTX 3060 Ti" };
+        SensorCandidate[] candidates =
+        [
+            new("lhm:/intelcpu/0/temperature/0", "CPU Core", SensorKind.Temperature, "i9-14900K", HardwareKind.Cpu),
+            new("lhm:/lpc/nct6687d/0/temperature/0", "GPU Core", SensorKind.Temperature, "NCT6687D", HardwareKind.SuperIo), // not even with its name
+        ];
+        Assert.Empty(SensorMatcher.Suggest("lhm:/gpu-nvidia/0/temperature/0", known, candidates));
+        Assert.Equal(2, SensorMatcher.OnOtherHardware("lhm:/gpu-nvidia/0/temperature/0", known, candidates).Count);
+    }
+
+    [Theory]
+    [InlineData("lhm:/gpu-amd/0/temperature/0", SensorKind.Temperature, HardwareKind.Gpu, true)]
+    [InlineData("other:/card/temp", SensorKind.Temperature, HardwareKind.Gpu, true)] // an id that says nothing
+    [InlineData("lhm:/gpu-amd/0/fan/0", SensorKind.Fan, HardwareKind.Gpu, false)]
+    [InlineData("lhm:/intelcpu/0/temperature/0", SensorKind.Temperature, HardwareKind.Cpu, false)]
+    public void Matcher_LimitsGoAlong_OnlyToTheSameReadingOfTheSameHardware(string id, SensorKind kind, HardwareKind hardware, bool expected) =>
+        Assert.Equal(expected, SensorMatcher.IsAlike("lhm:/gpu-nvidia/0/temperature/0", null, new SensorCandidate(id, "GPU Core", kind, "", hardware)));
 
     [Fact]
     public void Matcher_WithoutKnownName_UsesKindFromId()
@@ -106,5 +128,7 @@ public sealed class CustomizationTests : IDisposable
     [InlineData("/intelcpu/0/load/0", "cpu")]
     [InlineData("lhm:/nvme/1/temperature/0", "storage")]
     [InlineData("lhm:/lpc/nct6687d/0/fan/1", "board")]
+    [InlineData("lhm:/memory/dimm/1/temperature/0", "memory")]
+    [InlineData("lianli:/LianLi/0/coolant/temp", "cooler")]
     public void Family_IgnoresSourcePrefix(string id, string expected) => Assert.Equal(expected, SensorMatcher.Family(id));
 }
