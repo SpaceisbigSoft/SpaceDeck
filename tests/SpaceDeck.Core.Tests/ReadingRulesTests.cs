@@ -1,0 +1,223 @@
+using System.Globalization;
+using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Readings;
+
+namespace SpaceDeck.Core.Tests;
+
+public sealed class ReadingRulesTests
+{
+    private static readonly CultureInfo Us = CultureInfo.GetCultureInfo("en-US");
+
+    private static ReadingFacts Facts(SensorKind kind, HardwareKind hardware, string name = "x", string hardwareName = "", string id = "id") =>
+        new(id, kind, hardware, name, hardwareName);
+
+    private static ReadingFacts CpuTemperature(double? warning = 85, double? critical = 95) =>
+        Facts(SensorKind.Temperature, HardwareKind.Cpu, "CPU Package") with { Rule = new AlertRule { WarningAbove = warning, CriticalAbove = critical } };
+
+    private static ReadingFacts Ram() => Facts(SensorKind.Load, HardwareKind.Memory, "Memory", "Total Memory");
+
+    private static SectionColours Mode(string mode, int warn = 80, int critical = 90) => new(mode, SectionColours.Ink, 0, warn, critical);
+
+    [Theory]
+    [InlineData(SensorKind.Load, HardwareKind.Cpu, "CPU Total", "", NearMaximum.FullLoad)]
+    [InlineData(SensorKind.Load, HardwareKind.Gpu, "GPU Core", "", NearMaximum.FullLoad)]
+    [InlineData(SensorKind.Power, HardwareKind.Gpu, "GPU Package", "", NearMaximum.FullLoad)]
+    [InlineData(SensorKind.Control, HardwareKind.Gpu, "GPU Fan", "", NearMaximum.FullLoad)]
+    [InlineData(SensorKind.Load, HardwareKind.Memory, "Memory", "Total Memory", NearMaximum.FillingUp)]
+    [InlineData(SensorKind.Load, HardwareKind.Storage, "Used Space", "", NearMaximum.FillingUp)]
+    [InlineData(SensorKind.Load, HardwareKind.Memory, "Virtual Memory", "Virtual Memory", NearMaximum.Plain)]
+    [InlineData(SensorKind.Load, HardwareKind.Storage, "Total Activity", "", NearMaximum.Plain)]
+    [InlineData(SensorKind.Load, HardwareKind.Network, "Network Utilization", "", NearMaximum.Plain)]
+    [InlineData(SensorKind.Clock, HardwareKind.Gpu, "GPU Memory", "", NearMaximum.Plain)]
+    [InlineData(SensorKind.Voltage, HardwareKind.SuperIo, "Vcore", "", NearMaximum.Plain)]
+    [InlineData(SensorKind.Temperature, HardwareKind.Cpu, "CPU Package", "", NearMaximum.Plain)]
+    [InlineData(SensorKind.Level, HardwareKind.Battery, "Charge Level", "", NearMaximum.Plain)]
+    [InlineData(SensorKind.Power, HardwareKind.Battery, "Discharge Rate", "", NearMaximum.Plain)]
+    [InlineData(SensorKind.Level, HardwareKind.Storage, "Available Spare", "", NearMaximum.Plain)]
+    public void WhatNearTheMaximumMeans(SensorKind kind, HardwareKind hardware, string name, string hardwareName, NearMaximum expected) =>
+        Assert.Equal(expected, ReadingRules.NearMaximumOf(Facts(kind, hardware, name, hardwareName) with { Maximum = 100 }));
+
+    [Fact]
+    public void AFanNeedsARealMaximum()
+    {
+        var fan = Facts(SensorKind.Fan, HardwareKind.SuperIo, "System Fan #5") with { Maximum = 1800 };
+        Assert.Null(ReadingRules.FullLoadPercentOf(fan));
+        Assert.Equal(BarState.Normal, ReadingRules.Decide(fan, 1800, isFullLoad: true).State);
+
+        var measured = fan with { MaximumIsReal = true };
+        Assert.Equal(90, ReadingRules.FullLoadPercentOf(measured));
+        Assert.Equal(BarState.FullLoad, ReadingRules.Decide(measured, 1800, isFullLoad: true).State);
+    }
+
+    [Theory]
+    [InlineData("lhm:/gpu-nvidia/0/load/3", NearMaximum.FillingUp)]
+    [InlineData("lhm:/gpu-amd/0/load/1", NearMaximum.FullLoad)]
+    public void GpuMemoryLoad_IsTheShareInUseOnNvidiaOnly(string id, NearMaximum expected) =>
+        Assert.Equal(expected, ReadingRules.NearMaximumOf(Facts(SensorKind.Load, HardwareKind.Gpu, "GPU Memory", id: id)));
+
+    [Theory]
+    [InlineData("GPU Memory Used", 6000, BarState.Normal)]
+    [InlineData("GPU Memory Used", 6800, BarState.Warning)]
+    [InlineData("GPU Memory Used", 7600, BarState.Critical)]
+    [InlineData("GPU Memory Free", 7600, BarState.Normal)]
+    [InlineData("D3D Shared Memory Used", 7600, BarState.Normal)]
+    public void MemoryWarnsAtTheSectionsThresholds(string name, double value, BarState expected)
+    {
+        var vram = Facts(SensorKind.SmallData, HardwareKind.Gpu, name) with { Maximum = 8000, MaximumIsReal = true };
+        Assert.Equal(expected, ReadingRules.Decide(vram, value, isFullLoad: true).State);
+        Assert.Equal(BarState.Normal, ReadingRules.Decide(vram with { MaximumIsReal = false }, value, false).State); // only the highest seen
+    }
+
+    [Fact]
+    public void ThresholdsAndModesOfTheSectionCount()
+    {
+        var ram = Ram() with { Colours = Mode(SectionColours.Whole, 60, 70) };
+        Assert.Equal(new BarDecision(BarState.Warning), ReadingRules.Decide(ram, 60, false));
+        Assert.Equal(new BarDecision(BarState.Critical), ReadingRules.Decide(ram, 70, false));
+        Assert.Equal(new BarDecision(BarState.Critical, TopOnly: true), ReadingRules.Decide(ram with { Colours = Mode(SectionColours.Top) }, 95, false));
+        Assert.Equal(default, ReadingRules.Decide(ram with { Colours = Mode(SectionColours.Off) }, 95, false));
+
+        var load = Facts(SensorKind.Load, HardwareKind.Cpu) with { Colours = Mode(SectionColours.Whole, 60, 70) };
+        Assert.Equal(70, ReadingRules.FullLoadPercentOf(load));
+        Assert.Equal(new BarDecision(BarState.FullLoad, TopOnly: true), ReadingRules.Decide(load with { Colours = Mode(SectionColours.Top) }, 95, true));
+        var off = load with { Colours = Mode(SectionColours.Off) };
+        Assert.Null(ReadingRules.FullLoadPercentOf(off));
+        Assert.Equal(default, ReadingRules.Decide(off, 95, true));
+    }
+
+    [Fact]
+    public void AlertLimitsWinOverFullLoad_AndColourTheWholeBar()
+    {
+        var load = Facts(SensorKind.Load, HardwareKind.Cpu) with
+        {
+            Rule = new AlertRule { WarningAbove = 95, CriticalAbove = 99 },
+            Colours = Mode(SectionColours.Top),
+        };
+        Assert.Equal(new BarDecision(BarState.FullLoad, TopOnly: true), ReadingRules.Decide(load, 94, true));
+        Assert.Equal(new BarDecision(BarState.Warning), ReadingRules.Decide(load, 96, true));
+        Assert.Equal(new BarDecision(BarState.Critical), ReadingRules.Decide(load, 99, true));
+        Assert.Equal(new BarDecision(BarState.Critical), ReadingRules.Decide(load with { Colours = Mode(SectionColours.Off) }, 99, true));
+    }
+
+    [Fact]
+    public void TheUsersRuleReplacesTheThresholds_AndSwitchedOffMeansNoLimit()
+    {
+        var own = Ram() with { Rule = new AlertRule { WarningAbove = 97 } };
+        Assert.Equal(BarState.Normal, ReadingRules.Decide(own, 95, false).State);
+        Assert.Equal(BarState.Warning, ReadingRules.Decide(own, 97, false).State);
+
+        var off = CpuTemperature() with { Rule = new AlertRule { Enabled = false, WarningAbove = 85 } };
+        Assert.Null(ReadingRules.LimitsOf(off));
+        Assert.Equal(BarState.Normal, ReadingRules.Decide(off, 99, false).State);
+    }
+
+    [Fact]
+    public void ATilesOwnLimitsReplaceTheRule()
+    {
+        var tile = CpuTemperature() with { TileWarning = 60 };
+        Assert.Equal(BarState.Warning, ReadingRules.Decide(tile, 96, false).State);
+        Assert.Equal("warns at 60", ReadingScale.Of(tile, culture: Us).LimitTextFor(BarState.Critical));
+    }
+
+    [Fact]
+    public void ATemperatureWithoutARule_HasNoHiddenLimit()
+    {
+        var coolant = Facts(SensorKind.Temperature, HardwareKind.Cooler, "Coolant");
+        Assert.Equal(BarState.Normal, ReadingRules.Decide(coolant, 99, false).State);
+        var scale = ReadingScale.Of(coolant, culture: Us);
+        Assert.Equal("no limit set", scale.LimitText);
+        Assert.Null(scale.Mark);
+        Assert.Equal(("0", "100"), (scale.MinimumText, scale.MaximumText));
+        Assert.Equal("", ReadingScale.Of(Facts(SensorKind.Load, HardwareKind.Gpu), culture: Us).LimitText);
+    }
+
+    [Fact]
+    public void AnEmptyFanHeader_AndAMissingReading_AreNormal()
+    {
+        var fan = Facts(SensorKind.Fan, HardwareKind.SuperIo, "Pump Fan") with { Rule = new AlertRule { CriticalBelow = 200 } };
+        Assert.Equal(BarState.Critical, ReadingRules.Decide(fan, 0, false).State);
+        Assert.Equal(BarState.Normal, ReadingRules.Decide(fan with { IsRuleArmed = false }, 0, false).State);
+        Assert.Equal(BarState.Normal, ReadingRules.Decide(CpuTemperature(), null, true).State);
+        Assert.Equal(BarState.Normal, ReadingRules.Decide(CpuTemperature(), double.NaN, true).State);
+    }
+
+    [Fact]
+    public void TemperatureScale_InBothUnits()
+    {
+        var c = ReadingScale.Of(CpuTemperature(), culture: Us);
+        Assert.Equal(0.85, c.Mark!.Value, 6);
+        Assert.Equal(0.45, c.PositionOf(45)!.Value, 6);
+        Assert.Equal(1, c.PositionOf(120));
+        Assert.Equal("warns at 85", c.LimitTextFor(BarState.Warning));
+        Assert.Equal("warns at 85, critical from 95", c.LimitTextFor(BarState.Critical));
+
+        var f = ReadingScale.Of(CpuTemperature(), TemperatureUnit.Fahrenheit, Us);
+        Assert.Equal(("32", "212"), (f.MinimumText, f.MaximumText));
+        Assert.Equal("warns at 185, critical from 203", f.FullLimitText);
+        Assert.Equal(c.Mark, f.Mark);
+        Assert.Equal(c.PositionOf(45), f.PositionOf(45));
+    }
+
+    [Fact]
+    public void OnlyACriticalLimit_StandsAtTheMark()
+    {
+        var scale = ReadingScale.Of(CpuTemperature(warning: null), culture: Us);
+        Assert.Equal(0.95, scale.Mark!.Value, 6);
+        Assert.Equal("critical from 95", scale.LimitText);
+        Assert.Null(ReadingScale.Of(CpuTemperature(105, 110), culture: Us).Mark); // past the end
+    }
+
+    [Fact]
+    public void VoltageScale_IsEightPercentEachWay()
+    {
+        var rail = Facts(SensorKind.Voltage, HardwareKind.SuperIo, "+12V") with { Nominal = 12 };
+        var scale = ReadingScale.Of(rail, culture: Us);
+        Assert.Equal(11.04, scale.Minimum, 6);
+        Assert.Equal(12.96, scale.Maximum, 6);
+        Assert.Equal(("−8 %", "0", "+8 %"), (scale.MinimumText, scale.MiddleText, scale.MaximumText));
+        Assert.Equal(0.5, scale.PositionOf(12)!.Value, 6);
+        Assert.Equal("warns below 11.4 or above 12.6", scale.LimitText);
+        Assert.Equal(BarState.Warning, ReadingRules.Decide(rail, 11.28, false).State);
+
+        var negative = ReadingScale.Of(rail with { Nominal = -12 }, culture: Us);
+        Assert.True(negative.Minimum < negative.Maximum);
+        Assert.Equal(BarState.Normal, ReadingRules.Decide(rail with { Nominal = -12 }, -11, false).State);
+        Assert.Equal(BarState.Warning, ReadingRules.Decide(rail with { Nominal = -12 }, -10.5, false).State);
+    }
+
+    [Fact]
+    public void CmosBattery_HasNoScale_OnlyAMinimum()
+    {
+        var battery = Facts(SensorKind.Voltage, HardwareKind.SuperIo, "CMOS Battery") with { Nominal = 3 };
+        var scale = ReadingScale.Of(battery, culture: Us);
+        Assert.False(scale.HasScale);
+        Assert.Null(scale.PositionOf(3.16));
+        Assert.Equal("warns below 2.8", scale.LimitText);
+        Assert.Equal(BarState.Normal, ReadingRules.Decide(battery, 3.16, false).State);
+        Assert.Equal(BarState.Warning, ReadingRules.Decide(battery, 2.7, false).State);
+    }
+
+    [Fact]
+    public void OtherScales()
+    {
+        var pump = Facts(SensorKind.Fan, HardwareKind.SuperIo, "Pump Fan") with { Maximum = 3620, Rule = new AlertRule { CriticalBelow = 200 } };
+        var scale = ReadingScale.Of(pump, culture: Us);
+        Assert.Equal(("0", "3,620", "if it stops"), (scale.MinimumText, scale.MaximumText, scale.LimitText));
+        Assert.Null(scale.Mark);
+        Assert.Equal("critical below 800", ReadingScale.Of(pump with { Rule = new AlertRule { CriticalBelow = 800 } }, culture: Us).LimitText);
+
+        var power = Facts(SensorKind.Power, HardwareKind.Cpu);
+        Assert.False(ReadingScale.Of(power, culture: Us).HasScale); // nothing learned yet
+        Assert.Equal("172", ReadingScale.Of(power with { Maximum = 171.6 }, culture: Us).MaximumText);
+
+        var vram = Facts(SensorKind.SmallData, HardwareKind.Gpu, "GPU Memory Used") with { Maximum = 8192, MaximumIsReal = true };
+        Assert.Equal("warns at 80 %, critical from 90 %", ReadingScale.Of(vram, culture: Us).FullLimitText);
+        Assert.Equal(0.8, ReadingScale.Of(vram, culture: Us).Mark!.Value, 6);
+
+        var own = ReadingScale.Of(CpuTemperature() with { TileMinimum = 20, TileMaximum = 90 }, culture: Us);
+        Assert.Equal(("20", "90"), (own.MinimumText, own.MaximumText));
+    }
+}

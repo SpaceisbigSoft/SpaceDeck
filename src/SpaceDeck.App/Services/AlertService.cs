@@ -51,6 +51,8 @@ public sealed class AlertService : IDisposable
     private readonly List<(SensorItem Sensor, AlertRule Rule, AlertTracker Tracker)> _watched = [];
     /// <summary>Id: the alert's sensor, for critical ones (a missed phone message is sent again). Repeat: a reminder.</summary>
     private readonly List<(string Title, string Text, bool Critical, string? Id, bool Repeat)> _pending = [];
+    /// <summary>Each memory stick's temperature with its own limit sensors.</summary>
+    private readonly List<(SensorItem Stick, IReadOnlyList<SensorItem> Limits)> _sticks = [];
     private readonly ReadingGuard _guard = new();
     private readonly FanMemory _fanMemory;
     private readonly AlertReminders _reminders = new();
@@ -183,6 +185,8 @@ public sealed class AlertService : IDisposable
     {
         _watched.Clear();
         DefaultAlertRules.IsLaptop = _store.Sensors.Any(s => s.HardwareKind == HardwareKind.Battery);
+        FindSticks();
+        ReadStickLimits();
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var stillWatched = new HashSet<string>(StringComparer.Ordinal);
 
@@ -237,6 +241,12 @@ public sealed class AlertService : IDisposable
     {
         _guard.Frame(timestampUnixMs);
         WatchFans(timestampUnixMs);
+        if (ReadStickLimits())
+        {
+            Rebuild();
+            RulesChanged?.Invoke();
+        }
+
         foreach (var (sensor, rule, tracker) in _watched)
         {
             // Below-limits on fans only count once the fan has been seen spinning: an unused header reads 0 RPM.
@@ -250,6 +260,42 @@ public sealed class AlertService : IDisposable
         }
 
         FlushNotifications();
+    }
+
+    /// <summary>The memory sticks among the sensors; a stick reports its limits as temperatures of its own hardware.</summary>
+    private void FindSticks()
+    {
+        _sticks.Clear();
+        foreach (var stick in _store.Sensors.Where(s => s is { HardwareKind: HardwareKind.Memory, Kind: SensorKind.Temperature }).GroupBy(s => s.HardwareId))
+        {
+            var limits = stick.Where(s => !TemperatureNames.IsRealTemperature(s.OriginalName)).ToList();
+            if (limits.Count > 0)
+            {
+                _sticks.AddRange(stick.Except(limits).Select(s => (s, (IReadOnlyList<SensorItem>)limits)));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Takes the sticks' own limits over into their default rules. The sensor list comes before the first readings, so
+    /// this looks again with every reading; true when a limit changed. Without any reading the last known ones stay.
+    /// </summary>
+    private bool ReadStickLimits()
+    {
+        var changed = false;
+        foreach (var (stick, limits) in _sticks)
+        {
+            if (limits.All(l => l.Value is null))
+            {
+                continue;
+            }
+
+            var own = MemoryStickLimits.From(limits.Select(l => (l.OriginalName, l.Value)));
+            changed |= own != (stick.StickLimits ?? (MemoryStickLimits.Warning, MemoryStickLimits.Critical));
+            stick.StickLimits = own;
+        }
+
+        return changed;
     }
 
     /// <summary>Remembers fans that spin, and lets remembered ones count once they had time to start.</summary>
