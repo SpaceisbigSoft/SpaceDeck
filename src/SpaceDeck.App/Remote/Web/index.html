@@ -216,6 +216,7 @@ async function start() {
 
 function openStream() {
   if (stream) stream.close();
+  let lost = false;
   stream = new EventSource("/api/stream?token=" + encodeURIComponent(token));
   stream.addEventListener("values", (e) => {
     const frame = JSON.parse(e.data);
@@ -235,7 +236,11 @@ function openStream() {
     }
   });
   stream.addEventListener("reload", () => start());
+  // Back after a lost connection: the dashboards may have changed meanwhile, and nobody told this page. start() opens a
+  // new stream, which begins with lost = false, so this happens once.
+  stream.addEventListener("open", () => { if (lost) { lost = false; start(); } });
   stream.onerror = () => {
+    lost = true;
     dot(false, "Not connected");
     // Paired still? (401 sends us back to pairing.)
     api("/api/state").catch(() => {});
@@ -288,7 +293,9 @@ async function loadHistory(run) {
   if (!ids.size) { history = {}; return; }
   const loaded = {};
   try {
-    const r = await api(`/api/history?ids=${encodeURIComponent([...ids].join(","))}&seconds=${Math.min(seconds, 3600)}`);
+    const r = await api(`/api/history?ids=${encodeURIComponent([...ids].join(","))}&seconds=${Math.min(seconds, 3600)}`,
+      // A deadline: the old tiles stand still until this answers. Older browsers have no such signal and wait.
+      { headers: { Authorization: "Bearer " + token }, signal: AbortSignal.timeout?.(5000) });
     const data = await r.json();
     for (const id of ids) loaded[id] = data[id] ? { t: data[id][0], v: data[id][1] } : { t: [], v: [] };
   } catch { for (const id of ids) loaded[id] = { t: [], v: [] }; }
