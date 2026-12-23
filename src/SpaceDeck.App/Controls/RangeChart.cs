@@ -420,7 +420,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
 
         PixelGrid.PushCorner(dc);
         DrawGrid(dc, layout);
-        DrawGaps(dc, layout);
+        var taken = DrawGaps(dc, layout);
         DrawMarkLines(dc, layout);
         var limits = LimitsOfActive().Select(l => (Limit: l, Y: Snap(layout.Y(l.Value)))).Where(l => l.Limit.Value >= layout.Scale.Low && l.Limit.Value <= layout.Scale.High).ToList();
         foreach (var (limit, y) in limits)
@@ -444,7 +444,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         }
 
         dc.Pop();
-        DrawTexts(dc, layout, limits);
+        DrawTexts(dc, layout, limits, taken);
         dc.Pop();
     }
 
@@ -482,11 +482,13 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         }
     }
 
-    private void DrawGaps(DrawingContext dc, Layout layout)
+    /// <returns>Where its words stand.</returns>
+    private List<RangeBox> DrawGaps(DrawingContext dc, Layout layout)
     {
+        var taken = new List<RangeBox>();
         if (Data.Length == 0)
         {
-            return; // nothing picked is not a gap
+            return taken; // nothing picked is not a gap
         }
 
         foreach (var gap in layout.Gaps)
@@ -505,11 +507,15 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
                 var text = Text(words, LabelBrush);
                 if (text.Width + 12 <= right - left)
                 {
-                    dc.DrawText(text, new Point((left + right - text.Width) / 2, layout.Plot.Top + ((layout.Plot.Height - text.Height) / 2)));
+                    var box = new RangeBox((left + right - text.Width) / 2, layout.Plot.Top + ((layout.Plot.Height - text.Height) / 2), text.Width, text.Height);
+                    dc.DrawText(text, new Point(box.Left, box.Top));
+                    taken.Add(box);
                     break;
                 }
             }
         }
+
+        return taken;
     }
 
     private void DrawMarkLines(DrawingContext dc, Layout layout)
@@ -537,10 +543,9 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     }
 
     /// <summary>The words of the limits and the highest points, each where it covers no other.</summary>
-    private void DrawTexts(DrawingContext dc, Layout layout, IEnumerable<(RangeChartLimit Limit, double Y)> limits)
+    private void DrawTexts(DrawingContext dc, Layout layout, IEnumerable<(RangeChartLimit Limit, double Y)> limits, List<RangeBox> taken)
     {
         var bounds = layout.Plot;
-        var taken = new List<RangeBox>();
         var peaks = new List<(int Index, HistoryPoint Point, double X, double Y)>();
         for (var i = 0; i < Data.Length; i++)
         {
