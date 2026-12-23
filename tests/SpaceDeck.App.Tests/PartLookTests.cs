@@ -264,7 +264,9 @@ public sealed class PartLookTests
     {
         using var pc = Processor();
         var spec = Part("cpu");
-        Assert.Equal(7, Sections.FitRowSpan(Sections.Plan(spec, pc.Store.Sensors), spec)); // 286 px and a gap, in steps of 48
+        Assert.Equal(8, Sections.FitRowSpan(Sections.Plan(spec, pc.Store.Sensors), spec)); // three columns wide: two big numbers a line
+        spec.ColSpan = 6;
+        Assert.InRange(Sections.FitRowSpan(Sections.Plan(spec, pc.Store.Sensors), spec), 6, 7); // all three on one line
         Assert.Equal(["name", "core_clock", "core_temp", "temp", "load", "power", "vcore"], Sections.Cpu.DefaultsFor(SectionLayouts.Part));
         Assert.Equal(["used", "free", "temps"], Sections.Memory.DefaultsFor(SectionLayouts.Part));
         Assert.Equal(Sections.Cpu.Defaults, Sections.Cpu.DefaultsFor(null));

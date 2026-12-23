@@ -63,13 +63,13 @@ In both looks:
 - **Backups leave out the topic of your phone alerts.** On a new PC, subscribe to the new topic.
 - Replacing a missing sensor suggests only the same kind of reading on the same kind of hardware. Alert limits move only
   between those.
-- Coolant is shown only from a sensor named for it, and "Load per core" shows each core's busiest thread.
 - Past alerts are kept for a year. The CSV export says on every row whether it is a reading or an average.
 
 In the new look only:
 - **Full load is blue, not amber or red**: CPU and GPU load, power and fans after 10 seconds at 90 % or more. Used memory
   and drive space still warn at 80 % and are critical at 90 %.
 - Temperature bars all run from 0 to 100 °C, or further if a limit is higher, so they can be compared.
+- Coolant is shown only from a sensor named for it, and "Load per core" shows each core's busiest thread.
 - When readings stop, their graphs turn faint and the cooler goes back to its own picture after about 20 seconds.
 - Quiet hours and time rules follow your 12- or 24-hour clock.
 - The phone page follows the look you chose on the PC.
@@ -82,6 +82,7 @@ In the new look only:
 - After waking up, or when the hardware can't be read, old values no longer look new.
 - One tile SpaceDeck can't read no longer hides the whole dashboard.
 - A settings file that is locked or damaged together with its copy no longer counts as a first start.
+- Going back to 0.2.3 and forward again keeps new tiles and small-screen layouts.
 - Two recordings started in the same second no longer overwrite each other.
 - The phone page shows changed dashboards after a lost connection.
 - A recording's details are a table again.
