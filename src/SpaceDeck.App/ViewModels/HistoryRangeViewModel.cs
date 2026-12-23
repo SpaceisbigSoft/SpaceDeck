@@ -773,7 +773,10 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
         IsLoading = version == _version && _isBusy;
     }
 
-    /// <summary>Goes on with the readings while the range ends now: as often as a chart can show, from once a second to once a minute.</summary>
+    /// <summary>
+    /// Goes on with the readings while the range ends now: as often as a chart can show, from once a second to every five
+    /// minutes (a week or more is some 30 MB of files for the collector each time); once a minute while something is missing.
+    /// </summary>
     private void Follow()
     {
         if (!_isShown || _view.Fixed is not null || _sensors.Count == 0)
@@ -782,7 +785,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
             return;
         }
 
-        _live.Interval = TimeSpan.FromMilliseconds(Math.Clamp(_view.Seconds * 1000L / 300, Math.Clamp(_store.PollIntervalMs, 1000, 60_000), 60_000));
+        _live.Interval = TimeSpan.FromMilliseconds(Math.Clamp(_view.Seconds * 1000L / 300, Math.Clamp(_store.PollIntervalMs, 1000, 60_000), _isLoaded && Notice is null ? 300_000 : 60_000));
         _live.Start();
     }
 
