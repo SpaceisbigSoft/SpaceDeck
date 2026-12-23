@@ -56,7 +56,7 @@ public static class Edid
 
     private static string? Text(ReadOnlySpan<byte> bytes)
     {
-        var end = bytes.IndexOf((byte)0x0A);
+        var end = bytes.IndexOfAny((byte)0x0A, (byte)0x00); // LF ends it; some monitors pad with NUL instead
         var text = Encoding.ASCII.GetString(end >= 0 ? bytes[..end] : bytes).Trim();
         return text.Length == 0 || text.Any(c => c < 0x20 || c > 0x7E) ? null : text;
     }

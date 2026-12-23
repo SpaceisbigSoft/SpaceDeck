@@ -21,7 +21,7 @@ them switched off and without their curve.
 - **The hardware report lists the PC's hardware** under "Detected": the PC and BIOS version, CPU, graphics cards, drives,
   monitors (from their EDID) and USB devices, with cooler, pump, fan-hub and lighting makers (Corsair, NZXT, Lian Li,
   DeepCool, Thermaltake, Cooler Master, ASUS, MSI and others) first. It reads Windows' device list without opening any
-  device, and keeps no serial numbers. AIOs with no USB cable can't be seen this way.
+  device, and leaves out serial numbers and names you gave your devices. AIOs with no USB cable can't be seen this way.
 - `/metrics` has `spacedeck_up` (0 when readings stop) and `spacedeck_last_update_timestamp_seconds`.
 - The collector's log names a hardware read that is stuck for over 2 seconds, with its thread's state, and says when it
   goes on.

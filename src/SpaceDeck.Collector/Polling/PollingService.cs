@@ -815,7 +815,7 @@ public sealed partial class PollingService : BackgroundService
     [LoggerMessage(Level = LogLevel.Information, Message = "Fan and pump speeds: single misreadings left out since the last such line: {Dropped}.")]
     private static partial void LogGlitchesDropped(ILogger logger, string dropped);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Loads: impossible readings (below 0 %, or a D3D engine above 100 %) left out since the last such line: {Dropped}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Loads: impossible readings (below 0 %, or a D3D engine far above 100 %) left out since the last such line: {Dropped}.")]
     private static partial void LogLoadsDropped(ILogger logger, string dropped);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Poll interval set to {IntervalMs} ms.")]

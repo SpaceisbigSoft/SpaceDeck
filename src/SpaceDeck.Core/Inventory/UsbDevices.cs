@@ -16,18 +16,21 @@ public enum UsbDeviceKind
 
 /// <summary>One present USB device as Windows lists it (one entry per device node, composite parts included).</summary>
 /// <param name="InstanceId">The device instance id, e.g. <c>USB\VID_0416&amp;PID_7395&amp;MI_00\7&amp;1E605747&amp;1&amp;0000</c>.</param>
-/// <param name="Name">Windows' name for it (friendly name or description), often generic ("USB Input Device").</param>
+/// <param name="Name">Windows' description of it, often generic ("USB Input Device"). Never its friendly name, which can be one the
+/// owner gave it ("Anna's phone").</param>
 /// <param name="ProductName">The name the device reports about itself (its USB product string), when there is one.</param>
 public sealed record UsbDeviceNode(string InstanceId, string? Name, string? ProductName);
 
 /// <summary>One USB device in the report: its parts merged, with no serial number.</summary>
 /// <param name="Ids">"VVVV:PPPP" vendor and product id.</param>
-public sealed record UsbDevice(string Name, string Ids, string? Maker, UsbDeviceKind Kind);
+/// <param name="Count">How many of it are connected (two identical fan hubs).</param>
+public sealed record UsbDevice(string Name, string Ids, string? Maker, UsbDeviceKind Kind, int Count = 1);
 
 /// <summary>Turns Windows' list of present USB device nodes into the report's list of devices.</summary>
 /// <remarks>
 /// Only names and vendor/product ids are kept: instance ids end in a serial number or port path, which a report someone
-/// sends to us has no need for. Hubs and the host controllers' root hubs are left out.
+/// sends to us has no need for. A name that repeats the device's own serial number is passed over.
+/// Hubs and the host controllers' root hubs are left out.
 /// </remarks>
 public static class UsbDevices
 {
@@ -41,10 +44,13 @@ public static class UsbDevices
         [0x3633] = ("DeepCool", UsbDeviceKind.Cooling),
         [0x264A] = ("Thermaltake", UsbDeviceKind.Cooling),
         [0x2516] = ("Cooler Master", UsbDeviceKind.Cooling),
-        [0x0C70] = ("Aqua Computer", UsbDeviceKind.Cooling),
+        [0x0C70] = ("MCT (Aqua Computer and others)", UsbDeviceKind.Cooling),
         [0x3842] = ("EVGA", UsbDeviceKind.Cooling),
         [0x0B05] = ("ASUS", UsbDeviceKind.Cooling),
         [0x0DB0] = ("MSI", UsbDeviceKind.Cooling),
+        [0x1462] = ("MSI", UsbDeviceKind.Cooling),
+        [0x2433] = ("Asetek", UsbDeviceKind.Cooling),
+        [0x048D] = ("ITE (Gigabyte and other lighting)", UsbDeviceKind.Cooling),
         [0x26CE] = ("ASRock", UsbDeviceKind.Cooling),
         [0x1532] = ("Razer", UsbDeviceKind.Peripheral),
         [0x046D] = ("Logitech", UsbDeviceKind.Peripheral),
@@ -99,7 +105,7 @@ public static class UsbDevices
             var name = BestName(parts) ?? "USB device";
             var maker = MakerOf(vendor);
             devices.Add(new UsbDevice(name, string.Create(CultureInfo.InvariantCulture, $"{vendor:X4}:{product:X4}"),
-                maker?.Maker, maker?.Kind ?? UsbDeviceKind.Other));
+                maker?.Maker, maker?.Kind ?? UsbDeviceKind.Other, Math.Max(1, parts.Count(p => !IsInterface(p)))));
         }
 
         return [.. devices.OrderBy(d => d.Kind == UsbDeviceKind.Cooling ? 0 : d.Kind == UsbDeviceKind.Peripheral ? 1 : 2)
@@ -111,16 +117,27 @@ public static class UsbDevices
         node.InstanceId.StartsWith(@"USB\ROOT_HUB", StringComparison.OrdinalIgnoreCase)
         || (node.Name is { } name && name.Contains("USB Hub", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>One part of a composite device (its instance id has an interface number), not a device of its own.</summary>
+    private static bool IsInterface(UsbDeviceNode node) => node.InstanceId.Contains("&MI_", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The serial numbers in the parts' instance ids: the last segment, unless Windows made it up (those contain "&amp;").</summary>
+    private static List<string> Serials(List<UsbDeviceNode> parts) =>
+        [.. parts.Select(p => p.InstanceId[(p.InstanceId.LastIndexOf('\\') + 1)..]).Where(s => s.Length >= 4 && !s.Contains('&', StringComparison.Ordinal))];
+
     /// <summary>The device's own product string if any part has one, else a Windows name that isn't generic, else any.</summary>
     private static string? BestName(List<UsbDeviceNode> parts)
     {
-        var product = parts.Select(p => Clean(p.ProductName)).FirstOrDefault(n => n is not null && !IsGeneric(n));
+        var serials = Serials(parts);
+        string? Safe(string? name) =>
+            Clean(name) is { } n && !serials.Any(s => n.Contains(s, StringComparison.OrdinalIgnoreCase)) ? n : null;
+
+        var product = parts.Select(p => Safe(p.ProductName)).FirstOrDefault(n => n is not null && !IsGeneric(n));
         if (product is not null)
         {
             return product;
         }
 
-        var names = parts.Select(p => Clean(p.Name)).Where(n => n is not null).ToList();
+        var names = parts.Select(p => Safe(p.Name)).Where(n => n is not null).ToList();
         return names.FirstOrDefault(n => !IsGeneric(n!)) ?? names.FirstOrDefault();
     }
 

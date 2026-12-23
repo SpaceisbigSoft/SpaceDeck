@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
@@ -14,9 +13,9 @@ namespace SpaceDeck.App.Services;
 /// </summary>
 /// <remarks>
 /// Read-only and safe next to FanControl and vendor software: it reads Windows' device list and registry and never opens
-/// a device, so it can't wake a sleeping drive or disturb a cooler another program talks to. No serial numbers are kept
-/// (not the USB instance ids, not the monitor's EDID serial). Coolers with no USB link (most Arctic and budget AIOs) can't
-/// be seen: only their pump header's speed is.
+/// a device, so it can't wake a sleeping drive or disturb a cooler another program talks to. Serial numbers aren't kept
+/// (not the USB instance ids, not the monitor's EDID serial), nor the names people give their USB
+/// devices. Coolers with no USB link (most Arctic and budget AIOs) can't be seen: only their pump header's speed is.
 /// </remarks>
 public static class HardwareInventory
 {
@@ -35,7 +34,7 @@ public static class HardwareInventory
             {
                 return read();
             }
-            catch (Exception ex) when (ex is Win32Exception or IOException or UnauthorizedAccessException or System.Security.SecurityException or ExternalException)
+            catch (Exception ex) // an extra in the report: whatever goes wrong here, the report is still saved
             {
                 problems.Add($"{what}: {ex.Message}");
                 return null;
@@ -54,6 +53,7 @@ public static class HardwareInventory
                 d.Name,
                 d.Ids,
                 d.Maker,
+                d.Count,
                 Kind = d.Kind.ToString(),
             }).ToList()),
             Problems = problems.Count > 0 ? problems : null,
@@ -130,7 +130,7 @@ public static class HardwareInventory
         {
             if (InstanceId(set, ref data) is { } id)
             {
-                nodes.Add(new UsbDeviceNode(id, Name(set, ref data), BusReportedName(set, ref data)));
+                nodes.Add(new UsbDeviceNode(id, RegistryString(set, ref data, SpdrpDeviceDesc), BusReportedName(set, ref data)));
             }
         });
         return nodes;

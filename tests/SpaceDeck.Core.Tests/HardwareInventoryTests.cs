@@ -122,6 +122,38 @@ public sealed class HardwareInventoryTests
     }
 
     [Fact]
+    public void ANameThatRepeatsTheSerialNumberIsPassedOver()
+    {
+        var device = Assert.Single(UsbDevices.Summarize([new(@"USB\VID_ABCD&PID_0002\SN998877", "USB Input Device", "Widget sn998877")]));
+        Assert.Equal("USB Input Device", device.Name);
+    }
+
+    [Fact]
+    public void IdenticalDevicesAreCountedAndPartsAreNot()
+    {
+        var device = Assert.Single(UsbDevices.Summarize(
+        [
+            new(@"USB\VID_1E71&PID_2007\5&1&0&1", "USB Composite Device", "NZXT Hub"),
+            new(@"USB\VID_1E71&PID_2007&MI_00\6&1&0&0000", "USB Input Device", null),
+            new(@"USB\VID_1E71&PID_2007\5&1&0&2", "USB Composite Device", "NZXT Hub"),
+            new(@"USB\VID_1E71&PID_2007&MI_00\6&2&0&0000", "USB Input Device", null),
+        ]));
+        Assert.Equal(2, device.Count);
+    }
+
+    [Fact]
+    public void AMonitorNamePaddedWithNulsIsRead()
+    {
+        var edid = AsusEdid("PG27");
+        for (var i = 90 + 5 + 4; i < 108; i++)
+        {
+            edid[i] = 0;
+        }
+
+        Assert.Equal("PG27", Edid.Parse(edid)?.Name);
+    }
+
+    [Fact]
     public void AnUnknownMakersDeviceKeepsAGenericNameWhenThatIsAllThereIs()
     {
         var device = Assert.Single(UsbDevices.Summarize([new(@"USB\VID_ABCD&PID_0001\1", "USB Input Device", null)]));

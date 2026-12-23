@@ -36,11 +36,29 @@ public sealed class LoadRangeFilterTests
     }
 
     [Fact]
-    public void AD3DLoadAbove100IsHeldBack_OtherLoadsMayPassIt()
+    public void AD3DLoadFarAbove100IsHeldBack_OtherLoadsMayPassIt()
     {
         var filter = Filter();
         Shows([40f, 40f], Run(filter, 0, 40f, 250f));
         Shows([95f, 112f], Run(filter, 1, 95f, 112f));
+    }
+
+    [Fact]
+    public void ABusyEngineALittleOver100Shows100_NotTheReadingBeforeIt()
+    {
+        Shows([5f, 100f, 100f, 99.9f], Run(Filter(), 0, 5f, 100.2f, 110f, 99.9f));
+    }
+
+    [Fact]
+    public void AfterAGapABadReadingDoesNotBringTheOldLoadBack()
+    {
+        Shows([80f, null, null], Run(Filter(), 0, 80f, null, -5000f));
+    }
+
+    [Fact]
+    public void BadReadingsWithoutEndGoBlank()
+    {
+        Shows([80f, 80f, 80f, 80f, null, null, 7f], Run(Filter(), 0, 80f, -1f, -1f, -1f, -1f, -1f, 7f));
     }
 
     [Fact]
