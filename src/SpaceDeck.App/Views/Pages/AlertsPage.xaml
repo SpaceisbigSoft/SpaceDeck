@@ -19,7 +19,7 @@
             <DataTemplate>
               <Border Style="{DynamicResource Ui.SettingRow}">
                 <DockPanel>
-                  <c:StateSymbol DockPanel.Dock="Left" Level="{Binding Row.Level}" VerticalAlignment="Center" Margin="0,0,18,0" />
+                  <c:StateMark DockPanel.Dock="Left" State="{Binding Row.Level}" VerticalAlignment="Center" Margin="0,0,18,0" />
                   <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="{Binding Row.Action.Text}" VerticalAlignment="Center" Margin="12,0,0,0"
                           Command="{Binding DataContext.RunActionCommand, ElementName=Root}" CommandParameter="{Binding Row.Action}"
                           AutomationProperties.HelpText="{Binding Row.Text}"
@@ -97,7 +97,7 @@
                         Visibility="{Binding CanReset, Mode=OneWay, Converter={StaticResource VisibleWhen}}" />
                 </Grid>
                 <DockPanel Margin="0,8,0,0" Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}">
-                  <c:StateSymbol Level="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
+                  <c:StateMark State="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
                   <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Error}" />
                 </DockPanel>
                 </StackPanel>
@@ -168,7 +168,11 @@
         </Border>
         <Border Style="{DynamicResource Ui.SettingRow}">
           <DockPanel>
-            <c:StateSymbol DockPanel.Dock="Right" Level="Warning" VerticalAlignment="Center" Margin="16,0,0,0" Visibility="{Binding Phone.HasFailed, Converter={StaticResource VisibleWhen}}" />
+            <CheckBox DockPanel.Dock="Right" Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Phone.IsEnabled}" VerticalAlignment="Center" Margin="16,0,0,0"
+                      AutomationProperties.Name="Phone alerts" />
+            <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Set up…" Command="{Binding SetUpPhoneCommand}" VerticalAlignment="Center"
+                    Margin="16,0,0,0" AutomationProperties.Name="Set up phone alerts" />
+            <c:StateMark DockPanel.Dock="Right" State="Warning" VerticalAlignment="Center" Margin="16,0,0,0" Visibility="{Binding Phone.HasFailed, Converter={StaticResource VisibleWhen}}" />
             <StackPanel VerticalAlignment="Center">
               <TextBlock Style="{DynamicResource Ui.Label}" Text="Phone alerts" />
               <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Phone.StatusText}" Margin="0,2,0,0" />
@@ -230,7 +234,7 @@
           </DockPanel>
         </Border>
         <DockPanel Margin="0,0,0,12" Visibility="{Binding QuietError, Converter={StaticResource VisibleWhen}}">
-          <c:StateSymbol Level="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
+          <c:StateMark State="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
           <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding QuietError}" />
         </DockPanel>
         <Border Style="{DynamicResource Ui.SettingRow}" IsEnabled="{Binding QuietHoursEnabled}">
@@ -263,7 +267,7 @@
                     <ColumnDefinition Width="*" />
                   </Grid.ColumnDefinitions>
                   <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Time, Converter={StaticResource TimeText}, ConverterParameter=seconds}" Margin="0,2,0,0" />
-                  <c:StateSymbol Grid.Column="1" Level="{Binding ShownLevel, Mode=OneWay}" Width="14" Height="14" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,3,0,0" />
+                  <c:StateMark Grid.Column="1" State="{Binding ShownLevel, Mode=OneWay}" Size="14" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,3,0,0" />
                   <TextBlock Grid.Column="2" Style="{DynamicResource Ui.Label}" Text="{Binding LevelText, Mode=OneWay}" />
                   <StackPanel Grid.Column="3" Margin="0,0,12,0">
                     <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding SensorName}" />

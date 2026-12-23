@@ -25,7 +25,17 @@ public sealed class NtfyService : ObservableObject, IDisposable
 
     public NtfySettings Settings => _settings.Ntfy;
 
-    public bool IsEnabled => Settings.Enabled;
+    /// <summary>The switch, on the Alerts page as well as with the phone's settings.</summary>
+    public bool IsEnabled
+    {
+        get => Settings.Enabled;
+        set
+        {
+            Settings.Enabled = value;
+            _settings.Save();
+            RefreshStatus();
+        }
+    }
 
     /// <summary>How phone alerts are doing (the Alerts page): off, last sent, or why the last one didn't go out.</summary>
     public string StatusText
@@ -34,7 +44,8 @@ public sealed class NtfyService : ObservableObject, IDisposable
         {
             if (!IsEnabled)
             {
-                return "Phone alerts are off. Turn them on in Settings, under Phone notifications.";
+                return Themes.SkinManager.NewLook ? "Phone alerts are off. They come through ntfy, a free app for Android and iPhone."
+                    : "Phone alerts are off. Turn them on in Settings, under Phone notifications.";
             }
 
             var sent = _lastSent is { } at ? $"Last phone alert sent at {Appearance.Time(at)}." : null;
@@ -50,8 +61,7 @@ public sealed class NtfyService : ObservableObject, IDisposable
     /// <summary>The topic's web address (also what the phone app subscribes to).</summary>
     public string TopicUrl => $"{Settings.Server.TrimEnd('/')}/{Uri.EscapeDataString(Settings.Topic)}";
 
-    /// <summary>Call after the phone switch changed.</summary>
-    public void RefreshStatus()
+    private void RefreshStatus()
     {
         OnPropertyChanged(nameof(IsEnabled));
         OnPropertyChanged(nameof(StatusText));
