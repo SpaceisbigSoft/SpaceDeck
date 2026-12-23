@@ -22,7 +22,6 @@ public abstract class RulerBase : AnimatedValueElement, IPixelGridElement
 
     protected RulerBase()
     {
-        SetResourceReference(FillProperty, "Skin.Fill");
         SetResourceReference(TrackProperty, "Skin.Track");
         SetResourceReference(FullLoadFillProperty, "Skin.FullLoad");
         SetResourceReference(WarningFillProperty, "Skin.Warning");
@@ -53,6 +52,12 @@ public abstract class RulerBase : AnimatedValueElement, IPixelGridElement
     {
         get => (Brush)GetValue(CriticalFillProperty);
         set => SetValue(CriticalFillProperty, value);
+    }
+
+    protected override void OnInitialized(EventArgs e)
+    {
+        base.OnInitialized(e);
+        SkinDefault.Follow(this, FillProperty, "Skin.Fill"); // a tile's own colour comes from its template
     }
 
     double IPixelGridElement.DrawnUnit => _drawnUnit;
