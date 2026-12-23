@@ -32,6 +32,22 @@ public sealed class TimeSeries
 
     public event Action? Changed;
 
+    private bool _isStopped;
+
+    /// <summary>No readings come any more (<see cref="SensorItem.IsLost"/>): the new look draws its line faint, or it would look live.</summary>
+    public bool IsStopped
+    {
+        get => _isStopped;
+        internal set
+        {
+            if (value != _isStopped)
+            {
+                _isStopped = value;
+                Changed?.Invoke();
+            }
+        }
+    }
+
     public void Add(long timeUnixMs, float? value)
     {
         // Ignore duplicates and out-of-order samples (e.g. live frames overlapping a backfill). A big jump back is

@@ -26,6 +26,9 @@ public static class MemoryModules
     /// <summary>The modules, in slot order (empty if Windows didn't say, or in a replay of another PC).</summary>
     public static IReadOnlyList<MemoryModule> All => AppMode.IsReplay ? Array.Empty<MemoryModule>() : Installed.Value;
 
+    /// <summary><see cref="All"/> answers at once.</summary>
+    public static bool IsRead => AppMode.IsReplay || Installed.IsValueCreated;
+
     /// <summary>"F5-8000J4048F24G", or "A + B" for mixed modules; null when unknown.</summary>
     public static string? PartNumbers(IReadOnlyList<MemoryModule> modules)
     {

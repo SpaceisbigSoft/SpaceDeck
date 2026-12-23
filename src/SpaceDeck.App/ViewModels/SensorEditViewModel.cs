@@ -68,7 +68,8 @@ public sealed partial class SensorEditViewModel : ObservableObject, IDisposable
 
     public SensorItem Sensor { get; }
 
-    public string OriginalName => Sensor.OriginalName;
+    /// <summary>What it is called without a name of the user's.</summary>
+    public string OriginalName => Sensor.AutomaticName;
 
     /// <summary>"Hardware reports 1.104 V → shown as 12.144 V".</summary>
     public string Preview
@@ -108,7 +109,7 @@ public sealed partial class SensorEditViewModel : ObservableObject, IDisposable
 
         _customizations.Set(Sensor.Id, new SensorOverride
         {
-            Name = string.IsNullOrWhiteSpace(NameText) || NameText.Trim() == Sensor.OriginalName ? null : NameText.Trim(),
+            Name = string.IsNullOrWhiteSpace(NameText) || NameText.Trim() == OriginalName ? null : NameText.Trim(),
             Hidden = Hidden,
             Scale = scale,
             Offset = offset,

@@ -4,6 +4,17 @@ namespace SpaceDeck.Core.Tests;
 
 public class MemorySlotsTests
 {
+    [Fact]
+    public void Sticks_AreCalledByTheirSlot_WhenThatIsCertain()
+    {
+        Assert.Equal(["DIMM 2", "DIMM 4"], MemorySlots.StickNames(["DIMM #1", "DIMM #3"], [2, 4]));
+        string?[] none = [null, null];
+        Assert.Equal(none, MemorySlots.StickNames(["DIMM #1", "DIMM #3"], []));
+        Assert.Equal(none, MemorySlots.StickNames(["DIMM #1", "DIMM #3"], [2, null]));
+        Assert.Equal(none, MemorySlots.StickNames(["DIMM #0", "DIMM #1"], [1, 1])); // two controllers with a channel A each
+        Assert.Equal(none, MemorySlots.StickNames(["DIMM #1", "Temperature"], [2, 4]));
+    }
+
     [Theory]
     [InlineData("Controller0-DIMMA1", 1)]
     [InlineData("Controller0-DIMMA2", 2)]
