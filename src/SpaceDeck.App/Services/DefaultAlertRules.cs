@@ -52,6 +52,8 @@ public static class DefaultAlertRules
             HardwareKind.Gpu when Is(name, "GPU Memory Junction") => (95, 105),
             // NVMe drives throttle around 70–80 °C.
             HardwareKind.Storage when Is(name, "Temperature") || Is(name, "Composite Temperature") => (60, 70),
+            // The sensor's own limits, once read (AlertService); a stick with only its limits as temperatures has no reading.
+            HardwareKind.Memory when TemperatureNames.IsRealTemperature(name) => sensor.StickLimits ?? (MemoryStickLimits.Warning, MemoryStickLimits.Critical),
             HardwareKind.SuperIo when Is(name, "VRM MOS") => (90, 105),
             _ => null,
         };

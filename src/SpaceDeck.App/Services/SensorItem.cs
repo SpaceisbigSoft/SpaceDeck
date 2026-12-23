@@ -168,6 +168,9 @@ public sealed class SensorItem : ObservableObject
         }
     }
 
+    /// <summary>A memory stick's temperature: the limits the stick reports itself, set by the alert service for the default rule.</summary>
+    internal (double Warning, double Critical)? StickLimits { get; set; }
+
     private float? _rememberedRpm;
 
     /// <summary>The speed this fan has reached on this PC before, set by the alert service once it had time to spin up.</summary>
