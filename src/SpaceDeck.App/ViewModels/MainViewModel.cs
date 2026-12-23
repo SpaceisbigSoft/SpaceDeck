@@ -222,6 +222,12 @@ public sealed partial class MainViewModel : ObservableObject
                 Open(PageMap.Dashboard);
                 Dashboards.Selected = Dashboards.Dashboards.FirstOrDefault(d => d.Id == action.DashboardId) ?? Dashboards.Selected;
                 break;
+            case StatusActionKind.ChooseDevice:
+                Open(PageMap.Dashboard);
+                Dashboards.Selected = Dashboards.Dashboards.FirstOrDefault(d => d.Id == action.DashboardId) ?? Dashboards.Selected;
+                System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeAsync( // once the page is there, if it wasn't
+                    () => Dashboards.Selected?.AskForDevice(), System.Windows.Threading.DispatcherPriority.Loaded);
+                break;
             case StatusActionKind.ShowAll:
                 Open("alerts");
                 break;

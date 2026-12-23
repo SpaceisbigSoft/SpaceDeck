@@ -818,6 +818,18 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     /// <summary>How many of this dashboard's tiles and sections "for all" would set to this device.</summary>
     public int CountFor(TileViewModel tile, string hardwareId) => SetToSameDevice(tile, hardwareId).Count;
 
+    /// <summary>"Choose card…" in the status line: the view shows the choices for this tile.</summary>
+    public event Action<TileViewModel>? ChooseDeviceRequested;
+
+    /// <summary>Asks for another card or processor for the first tile whose own is gone.</summary>
+    public void AskForDevice()
+    {
+        if (Tiles.FirstOrDefault(t => t.ReplaceableDevice is not null) is { } tile)
+        {
+            ChooseDeviceRequested?.Invoke(tile);
+        }
+    }
+
     /// <summary>What <see cref="SetDevice"/> can set this tile to.</summary>
     public IReadOnlyList<Option<string?>> DevicesFor(TileViewModel tile)
     {

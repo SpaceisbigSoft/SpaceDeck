@@ -67,6 +67,11 @@ public sealed partial class TileViewModel
     /// <summary>With <see cref="NeedsRepair"/>: a card is gone, so the button is the one a tile without any reading has.</summary>
     public bool RepairsDevice => MissingDevice is not null;
 
+    /// <summary>The graphics card or processor that is gone, when this PC has another one to choose; else null.</summary>
+    internal HardwareKind? ReplaceableDevice =>
+        (Section is { } section ? section.MissingName is null ? null : Sections.DeviceKind(Spec.Section) : MissingDevice?.Kind) is (HardwareKind.Cpu or HardwareKind.Gpu) and var kind
+            && _store.Sensors.Any(s => s.HardwareKind == kind) ? kind : null;
+
     /// <summary>The rails with a scale around their nominal value.</summary>
     public IReadOnlyList<TileReading> RailRows => [.. Readings.Where(r => r.Bar.IsDeviation)];
 

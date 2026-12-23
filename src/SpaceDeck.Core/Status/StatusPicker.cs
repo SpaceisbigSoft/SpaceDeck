@@ -197,13 +197,23 @@ public static class StatusPicker
         : null;
 
     /// <summary>
-    /// "Not found: RTX 3060 Ti." Information, no warning: the user may have taken the device out himself. No button while the
-    /// dashboard that shows it is open: it would lead nowhere.
+    /// "Not found: RTX 3060 Ti." Information, no warning: the user may have taken the device out himself. On the dashboard that
+    /// shows it the button chooses another card; for a single sensor there is none, the tile has its own.
     /// </summary>
-    private static Problem? NotFound(StatusInput input) => input.Missing.Count == 0 ? null
-        : new(StatusSeverity.Info, $"Not found: {List(MissingNames(input))}.",
-            input.Missing.Any(m => m.DashboardId == input.OpenDashboardId) ? null : new(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: input.Missing[0].DashboardId),
-            "missing");
+    private static Problem? NotFound(StatusInput input)
+    {
+        if (input.Missing.Count == 0)
+        {
+            return null;
+        }
+
+        var here = input.Missing.Where(m => m.DashboardId == input.OpenDashboardId).ToList();
+        var action = here.Count == 0 ? new StatusAction(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: input.Missing[0].DashboardId)
+            : here.Find(m => m.Device is not null) is { } device
+                ? new(StatusActionKind.ChooseDevice, device.Device == HardwareKind.Cpu ? "Choose processor…" : "Choose card…", DashboardId: device.DashboardId)
+            : null;
+        return new(StatusSeverity.Info, $"Not found: {List(MissingNames(input))}.", action, "missing");
+    }
 
     private static List<string> MissingNames(StatusInput input) => [.. input.Missing.Select(m => m.Name).Distinct(StringComparer.Ordinal)];
 
