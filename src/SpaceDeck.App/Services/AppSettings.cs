@@ -501,6 +501,9 @@ public sealed class SidebarSettings
     /// <summary>0.4–1.</summary>
     public double Opacity { get; set; } = 1;
 
+    /// <summary>The new look's first line: "All within limits" and the clock, or what is wrong. Off: only a word when the readings stopped.</summary>
+    public bool StatusLine { get; set; }
+
     /// <summary>Width in dashboard columns (2–6; 3 ≈ 250 px). Wider dashboards reflow to fit.</summary>
     public int Columns { get; set; } = 3;
 

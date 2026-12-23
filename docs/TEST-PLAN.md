@@ -286,6 +286,7 @@ files are).
 - [ ] **Full load:** load CPU and GPU: after 10 s at 90 % or more the bars turn deep blue and stay so until 10 s below
       85 %. In the sidebar the steps close to one solid bar. No alert, and the status line stays calm. Clocks stay
       plain.
+- [ ] **Sidebar status line:** off at first: nothing above the first section. Screens, Sidebar turns it on and off at once.
 - [ ] **Past a limit:** set a low limit for the CPU package: bar, triangle or octagon, status line, sidebar header,
       Alerts badge and "Active now" agree within 3 seconds, and the bar goes visibly past its mark. A hot core or RAM
       past 80 % is counted too, but sends no notification. Many hot cores are one row, "Stands for all cores."

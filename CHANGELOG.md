@@ -23,7 +23,8 @@ is the same as in 0.2.3.
   cooler screen, phone, other monitors and other programs are under Screens; Diagnostics and About are in Settings,
   which has a search.
 - **A status line on every page** (new look) says in one sentence that all is well, or what is wrong and since when,
-  with a button for it. The sidebar's first line says it in short, and "Active now" on the Alerts page lists everything.
+  with a button for it, and "Active now" on the Alerts page lists everything. The sidebar can say it in short in a first
+  line of its own (Screens, Sidebar; off at first).
   Memory, drives and single CPU cores past a limit are counted too (all cores of a processor as one), but never notify;
   a full drive is named only when there is nothing else to say. A bar reacts at once, the line only to what lasts 3
   seconds.

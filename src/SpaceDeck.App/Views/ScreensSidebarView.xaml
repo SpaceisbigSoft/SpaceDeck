@@ -48,6 +48,10 @@
                              Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Show the sidebar” first.'}">
           <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Opacities}" SelectedItem="{Binding Opacity}" DisplayMemberPath="Label" />
         </controls:SettingRow>
+        <controls:SettingRow Title="Status line at the top" Help="“All within limits” and the clock, or what is wrong. Without it a problem still shows on its own row."
+                             Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Show the sidebar” first.'}">
+          <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding StatusLine}" />
+        </controls:SettingRow>
         <controls:SettingRow Title="Reserve screen space" Help="Other windows stop at its edge, as at the taskbar."
                              Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Show the sidebar” first.'}">
           <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding ReserveSpace}" />

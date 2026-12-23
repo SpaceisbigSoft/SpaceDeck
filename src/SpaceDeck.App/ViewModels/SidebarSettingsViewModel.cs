@@ -158,6 +158,12 @@ public sealed partial class SidebarSettingsViewModel : ObservableObject
         set => _sidebar.Update(s => s.ReserveSpace = value);
     }
 
+    public bool StatusLine
+    {
+        get => S.StatusLine;
+        set => _sidebar.Update(s => s.StatusLine = value);
+    }
+
     public bool HideWhenFullscreen
     {
         get => S.HideWhenFullscreen;

@@ -50,6 +50,7 @@ public partial class SidebarWindow : Window
         InitializeComponent();
         var header = new SidebarHeader(store, status);
         Header.Content = header;
+        ChooseHeader();
         Appearance.Attach(this);
         GlassEffect.Attach(this);
         Opacity = ClampOpacity(settings.Opacity);
@@ -84,6 +85,9 @@ public partial class SidebarWindow : Window
     }
 
     public void ShowDashboard(DashboardDocumentViewModel? dashboard) => DataContext = dashboard;
+
+    /// <summary>The new look's status line only when it is turned on; else, as in the classic look, a line only when the readings stopped.</summary>
+    private void ChooseHeader() => Header.NewTemplate = (DataTemplate)Resources[_settings.StatusLine ? "Header.New" : "Header.Classic"];
 
     /// <summary>Places the window on its monitor edge (and reserves the space when asked). Safe to call any time.</summary>
     public void Dock()
@@ -279,6 +283,7 @@ public partial class SidebarWindow : Window
         ArgumentNullException.ThrowIfNull(change);
         change();
         Opacity = ClampOpacity(_settings.Opacity);
+        ChooseHeader();
         DashCanvas.SetContentSize(_settings.FitToHeight, _settings.ContentScale);
         if (_hiddenForFullscreen && !_settings.HideWhenFullscreen)
         {
