@@ -23,6 +23,10 @@
     <File Path="scripts/Test-ReleaseExists.ps1" />
     <File Path="scripts/Uninstall-Collector.ps1" />
   </Folder>
+  <Folder Name="/tools/">
+    <File Path="tools/Make-Pictures.ps1" />
+    <Project Path="tools/SpaceDeck.Pictures/SpaceDeck.Pictures.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/SpaceDeck.Core.Tests/SpaceDeck.Core.Tests.csproj" />
     <Project Path="tests/SpaceDeck.Collector.Tests/SpaceDeck.Collector.Tests.csproj" />

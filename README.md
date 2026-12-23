@@ -195,6 +195,7 @@ against the build job's checksum, creates the tag and release. Report security p
 | `tests/` | xUnit tests: Core, collector (history, pipes end to end), app logic (Windows only) |
 | `installer/` | WiX v5 MSI |
 | `scripts/` | Release publish, installer build, test run for CI, development service install |
+| `tools/` | For developers, never shipped: `Make-Pictures.ps1` saves pictures of every page with made-up readings |
 | `docs/` | Pipe protocol, test plan, LibreHardwareMonitor update routine |
 
 </details>

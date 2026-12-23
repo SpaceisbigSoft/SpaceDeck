@@ -1,0 +1,1892 @@
+// Pictures of SpaceDeck without looking at its screens: starts the app's real view models and views with made-up readings,
+// draws them off screen and saves PNG files, with a report of binding errors, missing resources, exceptions and text that is
+// cut off or overlaps. Run it with tools\Make-Pictures.ps1.
+//
+// What it stays away from: the real settings (its own folder under %TEMP%), the running SpaceDeck (no instance name, tray
+// icon, hotkey, sidebar or window is ever made), the collector (its own pipe name, answered by this process), FanControl (a
+// made-up folder with an empty FanControl.exe) and every device. No window is shown: the views stand in a hidden one.
+// It only reads what the app's own pages read: installed memory, connected monitors, whether FanControl and the service run.
+//
+// One file on purpose: the same one builds against 0.2.3 (Make-Pictures.ps1 -Tag v0.2.3), to compare the classic look. What
+// 0.2.3 doesn't have, and so stands under NEW_LOOK here: the look switch (SkinManager.Apply has one argument there), the new
+// menu's pages and tabs, StatusLineService, ReadingStates, SensorStore.IsSettling ("Waiting", "Not found"), the cooler
+// restart (message, view model and panel), SensorLimitWindow, TileSpec.HardwareName, and the notice on the cooler screen.
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.IO.Pipes;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Documents;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using SpaceDeck.App;
+using SpaceDeck.App.Services;
+using SpaceDeck.App.Themes;
+using SpaceDeck.App.ViewModels;
+using SpaceDeck.App.Views;
+using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Automation;
+using SpaceDeck.Core.Calculated;
+using SpaceDeck.Core.Customization;
+using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Protocol;
+using SpaceDeck.Core.Screens;
+
+namespace SpaceDeck.Pictures;
+
+internal static class Program
+{
+#if NEW_LOOK
+    private static readonly string[] Looks = ["new", "classic"];
+#else
+    private static readonly string[] Looks = ["classic"];
+#endif
+    private static readonly string[] Situations = ["calm", "trouble", "stopped", "gone", "starting"];
+
+    /// <summary>A job that takes longer hangs; its pictures so far and its report stay.</summary>
+    private static readonly TimeSpan JobLimit = TimeSpan.FromMinutes(15);
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        Console.OutputEncoding = Encoding.UTF8;
+        if (args is ["--compare", var first, var second])
+        {
+            return Compare.Folders(first, second);
+        }
+
+        string? Option(string name) => Array.IndexOf(args, name) is >= 0 and var at && at + 1 < args.Length ? args[at + 1] : null;
+        string[] List(string name) => (Option(name) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        if (Option("--out") is not { } output)
+        {
+            Console.WriteLine("Use tools\\Make-Pictures.ps1, or: SpaceDeck.Pictures --out FOLDER [--jobs new-calm,classic-calm] [--only text,text] [--parallel 3]\n"
+                + "SpaceDeck.Pictures --compare FOLDER FOLDER");
+            return 2;
+        }
+
+        output = Path.GetFullPath(output);
+        if (Option("--job") is { } job && Option("--work") is { } work)
+        {
+            return Job.Run(job, output, work, List("--only"));
+        }
+
+        return RunAll(output, List("--jobs"), List("--only"), int.TryParse(Option("--parallel"), out var n) ? Math.Clamp(n, 1, 8) : 3);
+    }
+
+    /// <summary>One process per look and situation: a crash or a hang costs that one alone, and nothing carries over.</summary>
+    private static int RunAll(string output, string[] wanted, string[] only, int parallel)
+    {
+        var watch = Stopwatch.StartNew();
+        var all = Looks.SelectMany(l => Situations.Select(s => $"{l}-{s}")).ToList();
+        if (wanted.Except(all).ToList() is { Count: > 0 } unknown)
+        {
+            Console.WriteLine($"No such job: {string.Join(", ", unknown)}. There are: {string.Join(", ", all)}");
+            return 2;
+        }
+
+        var jobs = all.Where(j => wanted.Length == 0 || wanted.Contains(j)).ToList();
+        Directory.CreateDirectory(output);
+        var temp = Path.Combine(Path.GetTempPath(), "SpaceDeck.Pictures." + Guid.NewGuid().ToString("N"));
+        var failures = new ConcurrentBag<string>();
+        try
+        {
+            Parallel.ForEach(jobs, new ParallelOptions { MaxDegreeOfParallelism = parallel }, job =>
+            {
+                try
+                {
+                    if (Start(job, output, Path.Combine(temp, job), only) is { } problem)
+                    {
+                        failures.Add($"{job}: {problem}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    failures.Add($"{job}: {ex.Message}");
+                }
+            });
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(temp, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.WriteLine($"Left behind: {temp} ({ex.Message})");
+            }
+        }
+
+        var report = Path.Combine(output, "report.txt");
+        var (pictures, problems) = Report.Combine(output, all, report, [.. failures.Order(StringComparer.Ordinal)], watch.Elapsed);
+        Console.WriteLine($"\n{pictures} pictures, {problems} different problems, {watch.Elapsed:m\\:ss} minutes.\nPictures: {output}\nReport:   {report}");
+        foreach (var failure in failures)
+        {
+            Console.WriteLine($"FAILED {failure}");
+        }
+
+        return failures.IsEmpty ? 0 : 1;
+    }
+
+    private static string? Start(string job, string output, string work, string[] only)
+    {
+        var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+        foreach (var argument in new[] { "--job", job, "--out", output, "--work", work, "--only", string.Join(',', only) })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using var process = Process.Start(start)!;
+        try
+        {
+            process.PriorityClass = ProcessPriorityClass.BelowNormal; // the PC may be busy with something that matters
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // Over already.
+        }
+
+        if (!process.WaitForExit(JobLimit))
+        {
+            process.Kill(entireProcessTree: true);
+            return $"stopped after {JobLimit.TotalMinutes:0} minutes, it hung. The last lines of its part of the report say where";
+        }
+
+        return process.ExitCode == 0 ? null : $"ended with exit code {process.ExitCode}";
+    }
+}
+
+/// <summary>One look in one situation: starts the app's parts, waits until they show it, and takes the pictures.</summary>
+internal sealed class Job
+{
+    private const int Tallest = 3000;
+
+    private readonly string _look;
+    private readonly string _situation;
+    private readonly string[] _only;
+    private readonly Report _report;
+    private readonly string _folder;
+    private string _skin = "";
+
+    private Job(string name, string output, string[] only)
+    {
+        (_look, _situation) = name.Split('-') is [var look, var situation] ? (look, situation) : throw new ArgumentException($"Not a job: {name}");
+        _only = only;
+        _folder = Path.Combine(output, _look, _situation);
+        _report = new Report(output, name);
+    }
+
+    private bool IsNew => _look == "new";
+
+    public static int Run(string name, string output, string work, string[] only)
+    {
+        Thread.CurrentThread.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = CultureInfo.GetCultureInfo("en-US");
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+        var job = new Job(name, output, only);
+        try
+        {
+            job.Run(work);
+            job._report.Dispose();
+            Environment.Exit(0); // whatever still runs (timers, the pipe) ends here
+        }
+        catch (Exception ex)
+        {
+            job._report.Failed("starting", ex);
+            job._report.Dispose();
+            Environment.Exit(1);
+        }
+
+        return 1;
+    }
+
+    private void Run(string work)
+    {
+        UseFolder(work);
+        Dispatcher.CurrentDispatcher.UnhandledException += (_, e) =>
+        {
+            _report.Add(e.Exception);
+            e.Handled = true;
+        };
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            _report.Add(e.Exception);
+            e.SetObserved();
+        };
+
+        // Not the app's own App class: making one starts the whole app.
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        foreach (var file in new[]
+                 {
+                     "Themes/Tokens",
+#if NEW_LOOK
+                     "Views/NewPages",
+#endif
+                 }) // as in App.xaml
+        {
+            app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"pack://application:,,,/SpaceDeck;component/{file}.xaml", UriKind.Absolute) });
+        }
+
+        var skins = IsNew || _situation == "calm" ? new[] { "MonochromeDark", "Monochrome", "Nord", "HighContrast" } : ["MonochromeDark", "Monochrome"];
+        Wear(skins[0]);
+        using var pc = new FakeCollector(_situation);
+        var parts = new Parts(work, IsNew, pc);
+        parts.Resolve<MainWindow>(); // makes everything the app makes at its start
+        Stage.Pump(200);
+        if (_situation != "starting")
+        {
+            pc.Start();
+            parts.Client.Start();
+            Await(() => parts.Store.LastUpdate is not null, 30, "the first readings");
+            Await(() => pc.Frames >= 6, 30, "enough readings for the alerts"); // three in a row
+        }
+
+        switch (_situation)
+        {
+            case "stopped":
+                pc.IsPaused = true;
+                Await(() => parts.Store.IsStale, 30, "the readings to count as stopped");
+                break;
+            case "gone":
+                pc.RemoveGraphicsCard();
+                Stage.Pump(3000);
+                break;
+        }
+
+#if NEW_LOOK
+        if (_situation is "trouble" or "gone")
+        {
+            // For half a minute after a start what isn't there is waited for.
+            Await(() => !parts.Store.IsSettling, 60, "the half minute after the start");
+        }
+#endif
+        Stage.Pump(1500);
+        _report.Startup();
+
+        var main = new Stage(parts.Resolve<MainWindow>());
+        parts.Resolve<MainViewModel>().SetWindowShown(true); // pages that ask for something do so only in a shown window
+        for (var i = 0; i < skins.Length; i++)
+        {
+            Wear(skins[i]);
+            Stage.Pump(700);
+            _report.Startup($"changing to {skins[i]}");
+            Shoot(parts, main, pc, isFirst: i == 0);
+        }
+    }
+
+    private void Await(Func<bool> done, int seconds, string what)
+    {
+        if (!Stage.Wait(done, TimeSpan.FromSeconds(seconds)))
+        {
+            _report.Add($"WAITED {seconds} s in vain for {what}; the pictures are taken anyway");
+        }
+    }
+
+    private void Wear(string skin)
+    {
+        _skin = skin;
+#if NEW_LOOK
+        SkinManager.Apply(skin, IsNew);
+#else
+        SkinManager.Apply(skin);
+#endif
+    }
+
+    /// <summary>AppSettings.UseDirectory is internal, and 0.2.3 doesn't know this tool.</summary>
+    private static void UseFolder(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        typeof(AppSettings).GetMethod("UseDirectory", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!.Invoke(null, [folder]);
+        if (!string.Equals(AppSettings.Directory, folder, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The settings folder couldn't be changed: stopping before anything touches the real one.");
+        }
+    }
+
+    // ── What is photographed ────────────────────────────────────────────
+
+    /// <param name="isFirst">The first skin gets every width and the whole length of long pages; the others the usual size.</param>
+    private void Shoot(Parts parts, Stage main, FakeCollector pc, bool isFirst)
+    {
+        var isCalm = _situation == "calm";
+        double[] widths = IsNew ? [1320, 960, 768] : [1320, 960]; // the classic window can't be narrower
+        var everyPage = isCalm || _situation == "trouble";
+        var few = new[] { "overview", "sensors-sensors", "sensors-voltages", "history-history", "alerts", "stability", "screens-cooler", "settings-diagnostics", "voltages", "fans", "diagnostics" };
+        foreach (var width in widths)
+        {
+            foreach (var (name, open) in Pages(parts))
+            {
+                var isWanted = width == widths[0] ? isFirst ? everyPage || few.Contains(name) : isCalm || name is "overview" or "alerts"
+                    : isFirst || _skin == "HighContrast" // its text is bigger
+                        ? isCalm || name is "overview" or "alerts" or "sensors-sensors" or "screens-cooler"
+                        : name == "overview";
+                if (isWanted)
+                {
+                    Take(main, $"{width}-{name}", width, 860, open, isWhole: isFirst && width == widths[0]);
+                }
+            }
+        }
+
+        var dashboards = parts.Resolve<DashboardViewModel>();
+        void Dashboard(string id)
+        {
+            Open(parts, "overview");
+            dashboards.Selected = dashboards.Dashboards.First(d => d.Id == id);
+        }
+
+        if (isCalm)
+        {
+            foreach (var width in isFirst ? widths : [widths[0]])
+            {
+                Take(main, $"{width}-dashboard-more", width, 860, () => Dashboard("more"), isWhole: isFirst);
+                Take(main, $"{width}-edit-main", width, 860, () =>
+                {
+                    Dashboard("main");
+                    dashboards.IsEditing = true;
+                });
+                if (isFirst && width == widths[0])
+                {
+                    Take(main, $"{width}-edit-sidebar", width, 860, () => Dashboard("sidebar"));
+                    Take(main, $"{width}-edit-cooler", width, 860, () => Dashboard("cooler"));
+#if NEW_LOOK
+                    if (IsNew) // undone again here, so the pictures after it show Main as it was
+                    {
+                        Take(main, $"{width}-edit-after-a-change", width, 860, () =>
+                        {
+                            Dashboard("main");
+                            dashboards.Selected!.DeleteTileCommand.Execute(dashboards.Selected.Tiles[^1]);
+                        });
+                        Take(main, $"{width}-edit-done", width, 860, () => dashboards.IsEditing = false);
+                        Guard("undoing the change", () => dashboards.UndoCommand.Execute(null));
+                    }
+#endif
+                }
+
+                Guard("leaving edit mode", () => dashboards.IsEditing = false);
+            }
+        }
+
+        Guard("going back to Main", () => Dashboard("main"));
+
+        // The sidebar at the height a 1440-pixel monitor leaves it.
+        var settings = parts.Settings.Sidebar;
+        var sidebarWidth = (settings.Columns * GridLayout.ColumnPitchPx) - GridLayout.GapPx + 16 + 10 + 1; // SidebarWindow.Dock
+        FrameworkElement Sidebar()
+        {
+#if NEW_LOOK
+            var window = new SidebarWindow(settings, () => { }, () => dashboards.Dashboards, () => { }, parts.Store, parts.Resolve<StatusLineService>());
+#else
+            var window = new SidebarWindow(settings, () => { }, () => dashboards.Dashboards, () => { }, parts.Store);
+#endif
+            window.ShowDashboard(dashboards.Dashboards.First(d => d.Id == "sidebar"));
+            return window;
+        }
+
+        TakeOwn("sidebar", sidebarWidth, 1392, Sidebar);
+        if (isFirst)
+        {
+            TakeOwn("sidebar-1080p", sidebarWidth, 1032, Sidebar); // fits by getting smaller
+            TakeOwn("own-window", 1280, 800, () => new DashboardWindow(new DashboardWindowState(), () => { }, dashboards.Dashboards.First(d => d.Id == "main"), () => dashboards.Dashboards, parts.Store));
+        }
+
+        if (_situation != "starting")
+        {
+            TakeCooler(parts, dashboards.Dashboards.First(d => d.Id == "cooler"));
+        }
+
+        if (isFirst && _situation is "calm" or "trouble")
+        {
+            Take(main, "150-percent-overview", 1320, 860, () => Open(parts, "overview"), scale: 1.5);
+            TakeOwn("150-percent-sidebar", sidebarWidth, 920, Sidebar, scale: 1.5);
+            Take(main, "150-percent-sensors", 1320, 860, () => Open(parts, "sensors"), scale: 1.5);
+        }
+
+        if (isCalm)
+        {
+            Dialogs(parts, dashboards, all: isFirst || _skin == "HighContrast");
+        }
+
+#if NEW_LOOK
+        if (IsNew && _situation == "trouble")
+        {
+            RestartPanel(parts, pc);
+        }
+
+        if (IsNew && _situation == "gone")
+        {
+            TakeOwn("dialog-replace-sensor", null, null, () => new RelinkWindow(new RelinkViewModel(parts.Store, "lhm:/gpu-nvidia/0/temperature/0")));
+        }
+#endif
+    }
+
+    /// <summary>Every page and tab of the look that is on: picture name and how to get there.</summary>
+    private IEnumerable<(string Name, Action Open)> Pages(Parts parts)
+    {
+        var view = parts.Resolve<MainViewModel>();
+#if NEW_LOOK
+        if (IsNew)
+        {
+            foreach (var page in view.Pages)
+            {
+                string[] tabs = page.Page switch
+                {
+                    TabbedPageViewModel tabbed => [.. tabbed.Tabs.Select(t => t.Key)],
+                    SettingsPageViewModel settings => [.. settings.Groups.Select(g => g.Key)],
+                    _ => [],
+                };
+                if (tabs.Length == 0)
+                {
+                    yield return (page.Key, () => view.Open(page.Key));
+                }
+
+                foreach (var tab in tabs)
+                {
+                    yield return ($"{page.Key}-{tab}", () => view.Open($"{page.Key}/{tab}"));
+                }
+
+                if (page.Page is SettingsPageViewModel search && _situation == "calm")
+                {
+                    yield return ("settings-search", () =>
+                    {
+                        view.Open(page.Key);
+                        search.SearchText = "tray";
+                    });
+                }
+            }
+
+            yield break;
+        }
+#endif
+        foreach (var item in view.NavItems)
+        {
+            yield return (item.Key, () => view.SelectedNav = item);
+        }
+    }
+
+    private static void Open(Parts parts, string key)
+    {
+        var view = parts.Resolve<MainViewModel>();
+        view.SelectedNav = view.NavItems.First(n => n.Key == key); // the classic keys lead to the right page in both looks
+    }
+
+    /// <summary>Every dialog, without its title bar. Never through DialogService: that shows them.</summary>
+    private void Dialogs(Parts parts, DashboardViewModel dashboards, bool all)
+    {
+        var store = parts.Store;
+        TileSpec Tile(string dashboard, Func<TileSpec, bool> which) => dashboards.Dashboards.First(d => d.Id == dashboard).Document.Tiles.First(which);
+
+        TakeOwn("dialog-tile-number", null, null, () => new TileEditorWindow(new TileEditorViewModel(store, Tile("main", t => t.Type == WidgetType.BigNumber))));
+        TakeOwn("dialog-tile-section", null, null, () => new TileEditorWindow(new TileEditorViewModel(store, Tile("sidebar", t => t.Section == "gpu"))));
+        if (!all)
+        {
+            return;
+        }
+
+        TakeOwn("dialog-tile-add", null, null, () => new TileEditorWindow(new TileEditorViewModel(store, null)));
+        TakeOwn("dialog-tile-chart", null, null, () => new TileEditorWindow(new TileEditorViewModel(store, Tile("main", t => t.Type == WidgetType.Chart))));
+        TakeOwn("dialog-sidebar-new", null, null, () => new SidebarBuilderWindow(new SidebarBuilderViewModel(store, 3)));
+        TakeOwn("dialog-sidebar-update", null, null, () => new SidebarBuilderWindow(new SidebarBuilderViewModel(store, 3, dashboards.Dashboards.First(d => d.Id == "sidebar").Document)));
+        TakeOwn("dialog-sensor", null, null, () => new SensorEditWindow(new SensorEditViewModel(store.SensorsById[MadeUpPc.CpuPackage], store.Customizations, store.TemperatureUnit)));
+        TakeOwn("dialog-calculated", null, null, () => new CalculatedSensorWindow(new CalculatedSensorViewModel(store, parts.Settings.CalculatedSensors[0])));
+        var rule = parts.Settings.Automation.Rules;
+        TakeOwn("dialog-rule-program", null, null, () => new RuleEditorWindow(new RuleEditorViewModel(store, ["Full speed", "Quiet", "Smooth Ramps"], ["dwarfort", "explorer"], rule[0])));
+        TakeOwn("dialog-rule-sensor", null, null, () => new RuleEditorWindow(new RuleEditorViewModel(store, ["Full speed", "Quiet", "Smooth Ramps"], ["dwarfort", "explorer"], rule[1])));
+        TakeOwn("dialog-name", null, null, () => new PromptWindow("New dashboard", "Name", "Dashboard 2"));
+        TakeOwn("dialog-recording", null, null, () => new RecordingSummaryWindow(new RecordingSummaryViewModel(parts.Resolve<RecordingService>().List()[0], store.TemperatureUnit)));
+#if NEW_LOOK
+        TakeOwn("dialog-limits", null, null, () => new SpaceDeck.App.Views.Pages.SensorLimitWindow(parts.Resolve<AlertsViewModel>().Rows.First(r => r.Sensor.Id == MadeUpPc.CpuPackage)));
+#endif
+    }
+
+#if NEW_LOOK
+    /// <summary>"Restart cooler USB" in every state the collector can report. The question is asked, never answered.</summary>
+    private void RestartPanel(Parts parts, FakeCollector pc)
+    {
+        var model = parts.Resolve<CoolerRestartViewModel>();
+        var now = DateTimeOffset.UtcNow;
+        var offered = pc.CoolerSilent;
+        var run = new CoolerRestartRun(now.AddMinutes(-1).ToUnixTimeMilliseconds(), 1, 0, 2910, 1240);
+        (string Name, CoolerRestartMessage Message)[] states =
+        [
+            ("offered", offered),
+            ("blocked-pump-slow", offered with { Block = CoolerRestartBlock.PumpSlow, PumpRpm = 1180 }),
+            ("blocked-cpu-hot", offered with { Block = CoolerRestartBlock.CpuHot, CpuCelsius = 97 }),
+            ("blocked-too-soon", offered with { Block = CoolerRestartBlock.TooSoon, AvailableAtUnixMs = now.AddMinutes(9).ToUnixTimeMilliseconds() }),
+            ("working", offered with { Block = CoolerRestartBlock.Running, Stage = CoolerRestartStage.Working, LastRun = run }),
+            ("answering", offered with { Block = CoolerRestartBlock.Answering, Stage = CoolerRestartStage.AnsweringAgain, CoolantCelsius = 28.4f, LastRun = run }),
+            ("no-answer", offered with { Stage = CoolerRestartStage.StillNoAnswer, LastRun = run }),
+            ("windows-refused", offered with { Stage = CoolerRestartStage.WindowsRefused, LastRun = run }),
+            ("pump-alarm", offered with { Block = CoolerRestartBlock.PumpSlow, Stage = CoolerRestartStage.StillNoAnswer, PumpRpm = 1240, PumpAlarm = CoolerPumpAlarm.Slow, LastRun = run }),
+        ];
+        FrameworkElement Panel() => new Border { Padding = new Thickness(24), Child = new CoolerRestartPanel { DataContext = model } };
+        void Say(CoolerRestartMessage message)
+        {
+            pc.Send(message);
+            if (!Stage.Wait(() => parts.Store.CoolerRestart == message, TimeSpan.FromSeconds(5)))
+            {
+                _report.Add("The app didn't take in the cooler's new state");
+            }
+        }
+
+        foreach (var (name, message) in states)
+        {
+            TakeOwn($"cooler-restart-{name}", 720, null, () =>
+            {
+                Say(message);
+                return Panel();
+            });
+        }
+
+        TakeOwn("cooler-restart-asking", 720, null, () =>
+        {
+            Say(offered);
+            model.PrimaryCommand.Execute(null); // only asks
+            return Panel();
+        });
+        Guard("closing the question", () => model.SecondaryCommand.Execute(null));
+    }
+#endif
+
+    // ── Taking a picture ────────────────────────────────────────────────
+
+    private bool IsWanted(string path) => _only.Length == 0 || _only.Any(o => path.Contains(o, StringComparison.OrdinalIgnoreCase));
+
+    private string PathOf(string name) => Path.Combine(_folder, _skin, name + ".png");
+
+    /// <summary>Something between two pictures: a failure is written down and the rest goes on.</summary>
+    private void Guard(string what, Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception ex)
+        {
+            _report.Failed(what, ex);
+        }
+    }
+
+    /// <summary>A picture of the main window after <paramref name="open"/>.</summary>
+    private void Take(Stage stage, string name, double width, double height, Action open, double scale = 1, bool isWhole = false)
+    {
+        var path = PathOf(name);
+        if (!IsWanted(path))
+        {
+            // Later pictures may stand on this one (edit mode).
+            Guard(name, open);
+            return;
+        }
+
+        var missing = Shot(path, () =>
+        {
+            stage.Resize(width, height, scale);
+            open();
+            Stage.Pump(350); // pages that ask the collector or Windows first
+            return stage;
+        }, isWhole);
+        if (missing > 4)
+        {
+            Shot(PathOf(name + "-whole"), () =>
+            {
+                stage.Resize(width, Math.Min(Tallest, height + missing), scale);
+                Stage.Pump(200);
+                return stage;
+            }, false);
+        }
+
+        Guard("the size after " + name, () => stage.Resize(width, height, 1));
+    }
+
+    /// <summary>A picture of a window or view of its own, made for this and dropped. No size: as the window is.</summary>
+    private void TakeOwn(string name, double? width, double? height, Func<FrameworkElement> make, double scale = 1)
+    {
+        var path = PathOf(name);
+        if (!IsWanted(path))
+        {
+            return;
+        }
+
+        Stage? stage = null;
+        Shot(path, () =>
+        {
+            stage = new Stage(make());
+            stage.Resize(width ?? stage.OwnWidth, height ?? stage.OwnHeight, scale);
+            Stage.Pump(250);
+            return stage;
+        }, false);
+        Guard("closing " + name, () => stage?.Dispose());
+    }
+
+    /// <summary>The picture sent to the cooler, 480 x 480, drawn by the app's own renderer (internal, so by name).</summary>
+    private void TakeCooler(Parts parts, DashboardDocumentViewModel dashboard)
+    {
+        var path = PathOf("cooler-screen");
+        if (!IsWanted(path))
+        {
+            return;
+        }
+
+        _report.Begin(path);
+        IDisposable? renderer = null;
+        try
+        {
+            var type = typeof(CoolerScreenService).Assembly.GetType("SpaceDeck.App.Services.CoolerScreenRenderer", throwOnError: true)!;
+            renderer = (IDisposable)Activator.CreateInstance(type, nonPublic: true)!;
+            var render = type.GetMethod("Render")!;
+            var notice = IsNew ? parts.Store.StaleText : null; // CoolerScreenService.NoReadings
+            object?[] arguments = render.GetParameters().Length == 4 ? [dashboard, 480, 480, notice] : [dashboard, 480, 480];
+            render.Invoke(renderer, arguments); // the first one makes the tiles
+            Stage.Pump(300);
+            var picture = (BitmapSource)render.Invoke(renderer, arguments)!;
+            Stage.Save(picture, path);
+            if (type.GetField("_outer", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(renderer) is FrameworkElement root)
+            {
+                Inspector.Look(root, _report);
+            }
+
+            _report.End(480, 480);
+        }
+        catch (Exception ex)
+        {
+            _report.End(ex);
+        }
+        finally
+        {
+            Guard("closing the cooler screen", () => renderer?.Dispose());
+        }
+    }
+
+    /// <returns>With <paramref name="measureRest"/>: how much of the page is still below its lower edge.</returns>
+    private double Shot(string path, Func<Stage> prepare, bool measureRest)
+    {
+        _report.Begin(path);
+        try
+        {
+            var stage = prepare();
+            var picture = stage.Draw();
+            Stage.Save(picture, path);
+            Inspector.Look(stage.Root, _report);
+            _report.End(picture.PixelWidth, picture.PixelHeight);
+            return measureRest ? Inspector.Below(stage.Root) : 0;
+        }
+        catch (Exception ex)
+        {
+            _report.End(ex);
+            return 0;
+        }
+    }
+}
+
+/// <summary>
+/// A hidden window (never shown, disabled, no taskbar button) with one view in it: a real presentation source, so views load,
+/// bind and find their resources as in the app. For a Window it takes the content out and stands in for the rest.
+/// </summary>
+internal sealed class Stage : IDisposable
+{
+    private readonly Canvas _floor = new(); // gives the view any size, whatever the hidden window's is
+    private readonly HwndSource _source;
+    private readonly Window? _window;
+    private double _scale = 1;
+
+    public Stage(FrameworkElement view)
+    {
+        if (view is Window window)
+        {
+            _window = window;
+            var content = (UIElement)window.Content;
+            window.Content = null;
+            if (window is not SidebarWindow)
+            {
+                // WPF's Fluent theme dresses a window when it gets its handle. Still never shown. Not the sidebar: with a handle
+                // it registers with Windows as a bar at the screen's edge.
+                new WindowInteropHelper(window).EnsureHandle();
+            }
+
+            Root = new Border { Child = content, Resources = window.Resources, DataContext = window.DataContext };
+            if (NameScope.GetNameScope(window) is { } names)
+            {
+                NameScope.SetNameScope(Root, names); // for ElementName bindings
+            }
+
+            Follow(Border.BackgroundProperty, Control.BackgroundProperty);
+            Follow(TextElement.ForegroundProperty, Control.ForegroundProperty);
+            Follow(TextElement.FontFamilyProperty, Control.FontFamilyProperty);
+            Follow(TextElement.FontSizeProperty, Control.FontSizeProperty);
+            Follow(TextElement.FontWeightProperty, Control.FontWeightProperty);
+            void Follow(DependencyProperty mine, DependencyProperty its) =>
+                Root.SetBinding(mine, new Binding { Source = window, Path = new PropertyPath(its), Mode = BindingMode.OneWay });
+        }
+        else
+        {
+            Root = new Border { Child = view };
+            Root.SetResourceReference(Border.BackgroundProperty, "Skin.Background");
+            Root.SetResourceReference(TextElement.ForegroundProperty, "Skin.Text");
+            Root.SetResourceReference(TextElement.FontFamilyProperty, "Skin.Font.Body");
+        }
+
+        const int popup = unchecked((int)0x80000000);
+        const int disabled = 0x08000000; // it can't take the keyboard from whatever is in front
+        const int toolWindow = 0x00000080;
+        const int noActivate = 0x08000000;
+        _floor.Children.Add(Root);
+        _source = new HwndSource(new HwndSourceParameters("SpaceDeck pictures")
+        {
+            WindowStyle = popup | disabled, // without WS_VISIBLE it is never on screen
+            ExtendedWindowStyle = toolWindow | noActivate,
+            PositionX = -32000,
+            PositionY = -32000,
+            Width = 16,
+            Height = 16,
+        })
+        {
+            RootVisual = _floor,
+        };
+    }
+
+    public Border Root { get; }
+
+    /// <summary>The window's inside at the size it opens with (Windows 11 takes 16 and 39 for the frame).</summary>
+    public double OwnWidth => _window is { Width: > 0 } w ? w.Width - 16 : 800;
+
+    /// <inheritdoc cref="OwnWidth"/>
+    public double OwnHeight => _window is { SizeToContent: SizeToContent.Manual, Height: > 0 } w ? w.Height - 39 : double.NaN;
+
+    public void Resize(double width, double height, double scale)
+    {
+        // The scaling of the monitor it would be on, not of the PC's own.
+        _scale = scale;
+        if (Math.Abs(VisualTreeHelper.GetDpi(_floor).DpiScaleX - scale) > 0.001)
+        {
+            VisualTreeHelper.SetRootDpi(_floor, new DpiScale(scale, scale));
+        }
+
+        Root.Width = width;
+        Root.Height = height;
+        _floor.UpdateLayout();
+    }
+
+    public BitmapSource Draw()
+    {
+        _floor.UpdateLayout();
+        if (Root.ActualWidth < 1 || Root.ActualHeight < 1)
+        {
+            throw new InvalidOperationException("The view has no size: nothing to draw.");
+        }
+
+        var picture = new RenderTargetBitmap((int)Math.Ceiling(Root.ActualWidth * _scale), (int)Math.Ceiling(Math.Min(6000, Root.ActualHeight) * _scale), 96 * _scale, 96 * _scale, PixelFormats.Pbgra32);
+        picture.Render(Root);
+        picture.Freeze();
+        return picture;
+    }
+
+    public static void Save(BitmapSource picture, string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(picture));
+        using var file = File.Create(path);
+        encoder.Save(file);
+    }
+
+    public void Dispose()
+    {
+        _floor.Children.Clear();
+        _source.RootVisual = null;
+        _source.Dispose();
+        _window?.Close(); // it was never open, but it listens to things until it closes
+    }
+
+    /// <summary>Lets the app work for a while, and until it has nothing left to lay out, bind or draw.</summary>
+    public static void Pump(int milliseconds)
+    {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(milliseconds) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            frame.Continue = false;
+        };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
+        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+    }
+
+    public static bool Wait(Func<bool> done, TimeSpan limit)
+    {
+        var watch = Stopwatch.StartNew();
+        while (!done())
+        {
+            if (watch.Elapsed > limit)
+            {
+                return false;
+            }
+
+            Pump(50);
+        }
+
+        return true;
+    }
+}
+
+/// <summary>Reads the drawn texts back out of a view and says which are cut off, shortened, outside their box or on top of each other.</summary>
+internal static class Inspector
+{
+    private static readonly Rect Everywhere = new(-1e6, -1e6, 2e6, 2e6);
+
+    /// <param name="Seen">What a scrolled list shows: a text outside it is merely scrolled away.</param>
+    /// <param name="Hard">What cuts for good.</param>
+    private readonly record struct Limits(Rect Seen, Rect Hard);
+
+    private sealed record Ink(string Text, Rect Box, Visual Owner);
+
+    public static void Look(FrameworkElement root, Report report)
+    {
+        try
+        {
+            var found = new List<Ink>();
+            Walk(root, root, new Limits(Everywhere, new Rect(0, 0, root.ActualWidth, root.ActualHeight)), found, report);
+            Overlaps(found, report);
+        }
+        catch (Exception ex)
+        {
+            report.Add(ex); // the picture is there all the same
+        }
+    }
+
+    /// <summary>How far the page's biggest list still scrolls, in pixels.</summary>
+    public static double Below(DependencyObject root)
+    {
+        double most = 0;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is ScrollViewer { IsVisible: true, ActualWidth: > 300, ScrollableHeight: > 0 } viewer)
+            {
+                var byItem = viewer.CanContentScroll && viewer.ScrollInfoIsByItem();
+                most = Math.Max(most, viewer.ScrollableHeight * (byItem ? 32 : 1));
+            }
+
+            most = Math.Max(most, Below(child));
+        }
+
+        return most;
+    }
+
+    /// <summary>A list that counts in rows instead of pixels has a view that is far smaller than itself.</summary>
+    private static bool ScrollInfoIsByItem(this ScrollViewer viewer) => viewer.ViewportHeight < viewer.ActualHeight / 4;
+
+    private static void Walk(Visual visual, Visual root, Limits limits, List<Ink> found, Report report)
+    {
+        if (visual is UIElement { IsVisible: false } or UIElement { Opacity: 0 })
+        {
+            return;
+        }
+
+        var toRoot = ReferenceEquals(visual, root) ? Matrix.Identity : visual.TransformToAncestor(root) is Transform t ? t.Value : Matrix.Identity;
+        Rect OnRoot(Rect r) => r.IsEmpty ? r : new MatrixTransform(toRoot).TransformBounds(r);
+
+        if (visual is ScrollContentPresenter { ScrollOwner: { } scroller } presenter)
+        {
+            var box = OnRoot(new Rect(presenter.RenderSize));
+            var across = scroller.ScrollableWidth > 0;
+            var tall = new Rect(box.X, Everywhere.Y, box.Width, Everywhere.Height);
+            limits = new Limits(
+                Rect.Intersect(limits.Seen, across ? box : new Rect(Everywhere.X, box.Y, Everywhere.Width, box.Height)),
+                across ? limits.Hard : Rect.Intersect(limits.Hard, tall));
+        }
+        else if (VisualTreeHelper.GetClip(visual) is { } clip && !ReferenceEquals(visual, root))
+        {
+            limits = limits with { Hard = Rect.Intersect(limits.Hard, OnRoot(clip.Bounds)) };
+        }
+
+        if (limits.Seen.IsEmpty || limits.Hard.IsEmpty)
+        {
+            return; // closed or scrolled away as a whole
+        }
+
+        if (VisualTreeHelper.GetDrawing(visual) is { } drawing)
+        {
+            Texts(drawing, Matrix.Identity, visual, (text, box) => Judge(text, box, visual, OnRoot(box), limits, found, report));
+        }
+
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(visual); i++)
+        {
+            if (VisualTreeHelper.GetChild(visual, i) is Visual child)
+            {
+                Walk(child, root, limits, found, report);
+            }
+        }
+    }
+
+    private static void Texts(DrawingGroup group, Matrix matrix, Visual owner, Action<string, Rect> found)
+    {
+        if (group.Transform is { } own)
+        {
+            matrix = own.Value * matrix;
+        }
+
+        foreach (var drawing in group.Children)
+        {
+            switch (drawing)
+            {
+                case DrawingGroup inner:
+                    Texts(inner, matrix, owner, found);
+                    break;
+                case GlyphRunDrawing { GlyphRun: { } run }:
+                    var text = run.Characters is { Count: > 0 } characters ? new string([.. characters]) : "";
+                    if (!string.IsNullOrWhiteSpace(text) && !drawing.Bounds.IsEmpty)
+                    {
+                        found(text, new MatrixTransform(matrix).TransformBounds(drawing.Bounds));
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    private static void Judge(string text, Rect local, Visual owner, Rect box, Limits limits, List<Ink> found, Report report)
+    {
+        var seen = limits.Seen;
+        seen.Inflate(0.5, 0.5);
+        if (!seen.Contains(box))
+        {
+            return;
+        }
+
+        var where = $"[{Place(owner)}] at {box.X:0},{box.Y:0}";
+        if (text.EndsWith('…') && owner is TextBlock { TextTrimming: not TextTrimming.None } block && !block.Text.TrimEnd().EndsWith('…'))
+        {
+            report.Add($"SHORTENED \"{block.Text}\" {where}");
+        }
+
+        var visible = Rect.Intersect(box, limits.Hard);
+        if (visible.IsEmpty)
+        {
+            report.Add($"CUT OFF completely: \"{Shown(text)}\" {where}");
+            return;
+        }
+
+        var lostAcross = box.Width - visible.Width;
+        var lostDown = box.Height - visible.Height;
+        if (lostAcross > 1 || lostDown > 1)
+        {
+            report.Add($"CUT OFF \"{Shown(text)}\" by {Math.Max(lostAcross, 0):0} px in width, {Math.Max(lostDown, 0):0} px in height {where}");
+        }
+        else if (owner is FrameworkElement element && (local.Left < -2 || local.Right > element.RenderSize.Width + 2))
+        {
+            report.Add($"WIDER THAN ITS BOX \"{Shown(text)}\" by {Math.Max(-local.Left, local.Right - element.RenderSize.Width):0} px {where}");
+        }
+
+        found.Add(new Ink(text, visible, owner));
+    }
+
+    private static void Overlaps(List<Ink> found, Report report)
+    {
+        var told = new HashSet<(Visual, Visual)>();
+        for (var i = 0; i < found.Count; i++)
+        {
+            for (var j = i + 1; j < found.Count; j++)
+            {
+                var (a, b) = (found[i], found[j]);
+                if (ReferenceEquals(a.Owner, b.Owner) || !a.Box.IntersectsWith(b.Box))
+                {
+                    continue;
+                }
+
+                var both = Rect.Intersect(a.Box, b.Box);
+                if (both is { Width: > 2, Height: > 2 } && told.Add((a.Owner, b.Owner)))
+                {
+                    report.Add($"OVERLAP \"{Shown(a.Text)}\" and \"{Shown(b.Text)}\" by {both.Width:0} x {both.Height:0} px [{Place(a.Owner)}] at {both.X:0},{both.Y:0}");
+                }
+            }
+        }
+    }
+
+    /// <summary>An icon font's signs mean nothing in a text file.</summary>
+    private static string Shown(string text) =>
+        string.Concat(text.Select(c => char.IsBetween(c, '\uE000', '\uF8FF') ? $"(icon {(int)c:X4})" : c.ToString()));
+
+    /// <summary>"TextBlock in SettingsLookView": enough to find it in the XAML.</summary>
+    private static string Place(DependencyObject visual)
+    {
+        var name = visual is FrameworkElement { Name.Length: > 0 } named ? $"{visual.GetType().Name} {named.Name}" : visual.GetType().Name;
+        for (var at = VisualTreeHelper.GetParent(visual); at is not null; at = VisualTreeHelper.GetParent(at))
+        {
+            if (at is UserControl)
+            {
+                return $"{name} in {at.GetType().Name}";
+            }
+        }
+
+        return name;
+    }
+}
+
+/// <summary>
+/// One job's part of the report, written line by line so that a crash loses nothing. Also listens to what WPF would only tell
+/// a debugger: binding errors and resources that aren't there.
+/// </summary>
+internal sealed class Report : TraceListener
+{
+    private const string PartsFolder = "report-parts";
+
+    private readonly string _output;
+    private readonly string _job;
+    private readonly StreamWriter _file;
+    private readonly Dictionary<string, int> _lines = new(StringComparer.Ordinal);
+    private readonly Lock _gate = new();
+    private readonly Stopwatch _watch = new();
+    private string _picture = "";
+    private string _start = "";
+
+    public Report(string output, string job)
+    {
+        _output = output;
+        _job = job;
+        Directory.CreateDirectory(Path.Combine(output, PartsFolder));
+        _file = new StreamWriter(PartOf(output, job), append: false) { AutoFlush = true };
+        PresentationTraceSources.Refresh(); // without a debugger WPF says nothing unless asked
+        foreach (var source in new[] { PresentationTraceSources.DataBindingSource, PresentationTraceSources.ResourceDictionarySource })
+        {
+            source.Switch.Level = source == PresentationTraceSources.DataBindingSource ? SourceLevels.Error : SourceLevels.Warning;
+            source.Listeners.Add(this);
+        }
+    }
+
+    private static string PartOf(string output, string job) => Path.Combine(output, PartsFolder, job + ".txt");
+
+    public override void Write(string? message) => _start += message;
+
+    public override void WriteLine(string? message)
+    {
+        var line = _start + message;
+        _start = "";
+        if (line.Contains("Resource not found", StringComparison.Ordinal))
+        {
+            Add("MISSING RESOURCE " + (Regex.Match(line, "ResourceKey='(?<key>[^']*)'") is { Success: true } key ? key.Groups["key"].Value : line));
+        }
+        else if (line.Contains(" Error", StringComparison.Ordinal))
+        {
+            // Without the object numbers, so that the same mistake is the same line.
+            Add("BINDING " + Regex.Replace(line, @"\(HashCode=\d+\)", ""));
+        }
+    }
+
+    public void Add(string line)
+    {
+        lock (_gate)
+        {
+            line = line.ReplaceLineEndings(" ");
+            _lines[line] = _lines.GetValueOrDefault(line) + 1;
+        }
+    }
+
+    public void Add(Exception exception)
+    {
+        while (exception is TargetInvocationException { InnerException: { } inner })
+        {
+            exception = inner;
+        }
+
+        var cause = exception.InnerException is { } reason ? $" <- {reason.GetType().Name}: {reason.Message}" : "";
+        var at = string.Join(" < ", (exception.InnerException?.StackTrace ?? exception.StackTrace ?? "").Split('\n').Select(l => l.Trim())
+            .Where(l => l.Contains("SpaceDeck", StringComparison.Ordinal)).Take(4));
+        Add($"EXCEPTION {exception.GetType().Name}: {exception.Message}{cause} {at}");
+    }
+
+    public void Begin(string path)
+    {
+        _picture = Path.GetRelativePath(_output, path).Replace('\\', '/');
+        _file.WriteLine($"... {_picture}"); // the last one of these is where it hung
+        _watch.Restart();
+        lock (_gate)
+        {
+            _lines.Clear();
+        }
+    }
+
+    public void End(int width, int height) => Close($"{width} x {height}");
+
+    public void End(Exception exception)
+    {
+        Add(exception);
+        Close("NO PICTURE");
+    }
+
+    /// <summary>What came up before the first picture.</summary>
+    public void Startup(string what = "starting")
+    {
+        _picture = $"({_job}: {what})";
+        Close("");
+        lock (_gate)
+        {
+            _lines.Clear();
+        }
+    }
+
+    public void Failed(string what, Exception exception)
+    {
+        _picture = $"({_job}: {what})";
+        Add(exception);
+        Close("FAILED");
+    }
+
+    private void Close(string result)
+    {
+        lock (_gate)
+        {
+            _file.WriteLine($"== {_picture}  {result}  {_watch.ElapsedMilliseconds} ms{(_lines.Count == 0 ? "  ok" : "")}");
+            foreach (var (line, count) in _lines)
+            {
+                _file.WriteLine($"   {line}{(count > 1 ? $"  (x{count})" : "")}");
+            }
+        }
+
+        Console.WriteLine($"{_picture}  {result}{(_lines.Count == 0 ? "" : $"  {_lines.Count} remarks")}");
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _file.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    /// <summary>All parts in one file: first every different problem with how many pictures have it, then picture by picture.</summary>
+    public static (int Pictures, int Problems) Combine(string output, IEnumerable<string> jobs, string path, IReadOnlyList<string> failures, TimeSpan took)
+    {
+        var pictures = 0;
+        var problems = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var details = new StringBuilder();
+        foreach (var part in jobs.Select(j => PartOf(output, j)).Where(File.Exists))
+        {
+            var picture = "";
+            foreach (var line in File.ReadLines(part))
+            {
+                if (line.StartsWith("... ", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                details.AppendLine(line);
+                if (line.StartsWith("== ", StringComparison.Ordinal))
+                {
+                    picture = line[3..].Split("  ")[0];
+                    pictures += picture.EndsWith(".png", StringComparison.Ordinal) && !line.Contains("NO PICTURE", StringComparison.Ordinal) ? 1 : 0;
+                }
+                else
+                {
+                    // Without the place and the count: the same problem in another size.
+                    var same = Regex.Replace(Regex.Replace(line.Trim(), @"  \(x\d+\)$", ""), @" at -?\d+,-?\d+$| by \d+ (px|x \d+ px)", "");
+                    (problems.TryGetValue(same, out var where) ? where : problems[same] = []).Add(picture);
+                }
+            }
+        }
+
+        using var file = new StreamWriter(path);
+        file.WriteLine($"SpaceDeck {typeof(AppSettings).Assembly.GetName().Version?.ToString(3)}, {DateTime.Now:yyyy-MM-dd HH:mm}, {pictures} pictures in {took:m\\:ss} minutes");
+        foreach (var failure in failures)
+        {
+            file.WriteLine($"FAILED {failure}");
+        }
+
+        file.WriteLine($"\n{problems.Count} DIFFERENT PROBLEMS (number of pictures, the problem, the first picture)\n");
+        foreach (var (problem, where) in problems.OrderBy(p => p.Key.Split(' ')[0], StringComparer.Ordinal).ThenByDescending(p => p.Value.Count))
+        {
+            file.WriteLine($"{where.Count,4}  {problem}\n      {where[0]}");
+        }
+
+        file.WriteLine("\nPICTURE BY PICTURE\n");
+        file.Write(details);
+        return (pictures, problems.Count);
+    }
+}
+
+/// <summary>Which pictures of two folders differ (the classic look of two versions), and where.</summary>
+internal static class Compare
+{
+    public static int Folders(string first, string second)
+    {
+        var differ = 0;
+        using var file = new StreamWriter(Path.Combine(first, "compare.txt"));
+        void Say(string line)
+        {
+            Console.WriteLine(line);
+            file.WriteLine(line);
+        }
+
+        Say($"{Path.GetFullPath(first)}\n{Path.GetFullPath(second)}\nClocks and \"last update\" times always differ.\n");
+        foreach (var path in Directory.EnumerateFiles(first, "*.png", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+            var name = Path.GetRelativePath(first, path);
+            var other = Path.Combine(second, name);
+            if (!File.Exists(other))
+            {
+                Say($"only in the first   {name}");
+                continue;
+            }
+
+            try
+            {
+                var (a, b) = (Read(path), Read(other));
+                if (a.Width != b.Width || a.Height != b.Height)
+                {
+                    differ++;
+                    Say($"DIFFERENT SIZE      {name}: {a.Width} x {a.Height}, {b.Width} x {b.Height}");
+                    continue;
+                }
+
+                int count = 0, left = int.MaxValue, top = int.MaxValue, right = 0, bottom = 0;
+                for (var i = 0; i < a.Pixels.Length; i += 4)
+                {
+                    if (Math.Abs(a.Pixels[i] - b.Pixels[i]) + Math.Abs(a.Pixels[i + 1] - b.Pixels[i + 1]) + Math.Abs(a.Pixels[i + 2] - b.Pixels[i + 2]) <= 6)
+                    {
+                        continue;
+                    }
+
+                    count++;
+                    var (x, y) = (i / 4 % a.Width, i / 4 / a.Width);
+                    (left, top, right, bottom) = (Math.Min(left, x), Math.Min(top, y), Math.Max(right, x), Math.Max(bottom, y));
+                }
+
+                differ += count > 0 ? 1 : 0;
+                Say(count == 0 ? $"same                {name}" : $"DIFFERENT           {name}: {count} pixels between {left},{top} and {right},{bottom}");
+            }
+            catch (Exception ex) when (ex is IOException or NotSupportedException or FileFormatException)
+            {
+                Say($"can't be read       {name}: {ex.Message}");
+            }
+        }
+
+        Say($"\n{differ} pictures differ.");
+        return 0;
+    }
+
+    private static (int Width, int Height, byte[] Pixels) Read(string path)
+    {
+        using var file = File.OpenRead(path);
+        var picture = new FormatConvertedBitmap(BitmapFrame.Create(file, BitmapCreateOptions.None, BitmapCacheOption.OnLoad), PixelFormats.Bgra32, null, 0);
+        var pixels = new byte[picture.PixelWidth * picture.PixelHeight * 4];
+        picture.CopyPixels(pixels, picture.PixelWidth * 4, 0);
+        return (picture.PixelWidth, picture.PixelHeight, pixels);
+    }
+}
+
+/// <summary>
+/// The app's services and view models, made as App.xaml.cs makes them, with made-up settings. Each class is made with what its
+/// constructor asks for, so this needs no list that has to follow the app's.
+/// </summary>
+internal sealed class Parts
+{
+    private readonly Dictionary<Type, object> _made = [];
+
+    public Parts(string folder, bool newLook, FakeCollector pc)
+    {
+        Settings = MakeSettings(folder, newLook);
+        Client = new CollectorClient(pc.PipeName);
+        Client.TrustServerProcess(Environment.ProcessId);
+        _made[typeof(AppSettings)] = Settings;
+        _made[typeof(CollectorClient)] = Client;
+        _made[typeof(TrayService)] = QuietTray();
+
+        var names = Resolve<SensorCustomizationService>();
+        names.Set("lhm:/lpc/nct6687d/0/fan/0", new SensorOverride { Name = "Dongle Power" });
+        names.Set(MadeUpPc.Pump, new SensorOverride { Name = "Pump" });
+
+        var repository = new DashboardRepository(Path.Combine(folder, "dashboards"));
+        _made[typeof(DashboardRepository)] = repository;
+        foreach (var dashboard in MadeUpPc.Dashboards())
+        {
+            repository.Save(dashboard);
+        }
+
+        MakeRecordings();
+        Store = Resolve<SensorStore>();
+        FanScale.Initialize(Settings, Resolve<FanProfileService>(), id => Store.SensorsById.GetValueOrDefault(id));
+        PowerScale.Initialize(Settings);
+        BarPeakScale.Initialize(Settings);
+        BarLearning.Attach(Store);
+#if NEW_LOOK
+        ReadingStates.Attach(Store);
+#endif
+        Resolve<AlertService>();
+        // Not TrayReadout, hotkeys, automation, the phone page's server, updates or the sidebar service's window.
+    }
+
+    public AppSettings Settings { get; }
+
+    public CollectorClient Client { get; }
+
+    public SensorStore Store { get; }
+
+    public T Resolve<T>()
+        where T : class => (T)Resolve(typeof(T));
+
+    private object Resolve(Type type)
+    {
+        if (_made.TryGetValue(type, out var made))
+        {
+            return made;
+        }
+
+        var constructor = type.GetConstructors().MaxBy(c => c.GetParameters().Length) ?? throw new InvalidOperationException($"{type.Name} can't be made: no public constructor.");
+        try
+        {
+            return _made[type] = constructor.Invoke([.. constructor.GetParameters().Select(p => Resolve(p.ParameterType))]);
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is { } inner)
+        {
+            throw new InvalidOperationException($"{type.Name} couldn't be made: {inner.Message}", inner);
+        }
+    }
+
+    /// <summary>A TrayService whose icon is never shown: its constructor would put one beside the real SpaceDeck's.</summary>
+    private static TrayService QuietTray()
+    {
+        var tray = (TrayService)RuntimeHelpers.GetUninitializedObject(typeof(TrayService));
+        var icon = typeof(TrayService).GetField("_icon", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        icon.SetValue(tray, Activator.CreateInstance(icon.FieldType)); // hidden until told otherwise; a hidden one shows no notifications
+        return tray;
+    }
+
+    private static AppSettings MakeSettings(string folder, bool newLook)
+    {
+        var fanControl = Path.Combine(folder, "FanControl");
+        Directory.CreateDirectory(Path.Combine(fanControl, "Configurations"));
+        File.WriteAllText(Path.Combine(fanControl, "FanControl.exe"), ""); // only its place counts; nothing here switches a profile
+        foreach (var profile in new[] { "Full speed", "Quiet", "Smooth Ramps" })
+        {
+            File.WriteAllText(Path.Combine(fanControl, "Configurations", profile + ".json"), "{ \"Main\": {} }");
+        }
+
+        File.WriteAllText(Path.Combine(fanControl, "Configurations", "CACHE"), "{ \"CurrentConfigFileName\": \"Smooth Ramps.json\" }");
+        var settings = new AppSettings
+        {
+            FanControlExePath = Path.Combine(fanControl, "FanControl.exe"),
+            LastFanProfile = "Smooth Ramps",
+            LastPage = "overview",
+            LastDashboard = "main",
+            ClockFormat = "12",
+            HistorySensors = [MadeUpPc.CpuPackage, MadeUpPc.GpuCore, MadeUpPc.HotSpot],
+            HistoryWindowSeconds = 900,
+            CloseToTray = true,
+            PeakLearning = 1,
+            CoolerScreens = [new CoolerScreenSettings { HardwareId = MadeUpPc.Cooler, Enabled = true, DashboardId = "cooler", IntervalSeconds = CoolerScreenSettings.MaxIntervalSeconds }],
+            CalculatedSensors =
+            [
+                new CalculatedSensor
+                {
+                    Id = "both", Name = "CPU and GPU power", Operation = CalcOperation.Sum, Kind = SensorKind.Power, Unit = "W",
+                    Inputs = ["lhm:/intelcpu/0/power/0", "lhm:/gpu-nvidia/0/power/0"],
+                },
+            ],
+        };
+#if NEW_LOOK
+        settings.NewLook = newLook;
+#endif
+        settings.PowerMaxWatts["lhm:/intelcpu/0/power/0"] = 172;
+        settings.PowerMaxWatts["lhm:/gpu-nvidia/0/power/0"] = 287;
+        foreach (var (fan, rpm) in new[] { (0, 1500f), (1, 3620f), (2, 1700f), (3, 1700f), (4, 1700f), (6, 1817f), (7, 1700f) })
+        {
+            settings.FanFullRpm[$"lhm:/lpc/nct6687d/0/fan/{fan}"] = rpm;
+        }
+
+        settings.FanFullRpm["lhm:/gpu-nvidia/0/fan/1"] = settings.FanFullRpm["lhm:/gpu-nvidia/0/fan/2"] = 2700;
+        settings.BarPeaks["lhm:/lpc/nct6687d/0/voltage/6"] = 1.36f;
+        settings.BarPeaks["lhm:/gpu-nvidia/0/clock/0"] = 2055;
+        settings.BarPeaks["lhm:/gpu-nvidia/0/clock/4"] = 7000;
+        settings.Remote.Pin = "123456";
+        settings.Ntfy.Topic = "spacedeck-0123456789abcdef";
+        settings.Sidebar.Enabled = true; // for the settings page; nothing opens it
+        settings.Sidebar.DashboardId = "sidebar";
+        settings.DashboardWindows["more"] = new DashboardWindowState { HasPosition = true, Left = 100, Top = 100 };
+        settings.Automation.Enabled = true;
+        settings.Automation.Alerts.CriticalSound = false; // no beeps on the owner's PC
+        settings.Automation.Rules =
+        [
+            new AutomationRule { Id = "game", Name = "Dwarf Fortress", Trigger = TriggerKind.Process, Processes = ["dwarfort"], Profile = "Full speed", Record = true },
+            new AutomationRule { Id = "hot", Name = "GPU hot spot", Trigger = TriggerKind.SensorAbove, SensorId = MadeUpPc.HotSpot, Threshold = 95, Profile = "Full speed" },
+            new AutomationRule { Id = "night", Name = "Night", Trigger = TriggerKind.TimeOfDay, From = "23:00", To = "07:00", Profile = "Quiet", Enabled = false },
+        ];
+        Appearance.Set(settings.UiScale, settings.ClockFormat);
+        return settings;
+    }
+
+    private static void MakeRecordings()
+    {
+        Directory.CreateDirectory(RecordingService.Directory);
+        var options = new JsonSerializerOptions { Converters = { new JsonStringEnumConverter() } }; // as RecordingService writes them
+        foreach (var (name, daysAgo, minutes, hot) in new[] { ("Dwarf Fortress, 6 copies", 1, 412, 96.0), ("Recording", 3, 25, 81.0) })
+        {
+            var start = new DateTimeOffset(DateTime.Today.AddDays(-daysAgo).AddHours(21.67));
+            var summary = new RecordingSummary
+            {
+                Name = name,
+                Start = start,
+                End = start.AddMinutes(minutes),
+                Samples = minutes * 60,
+                Automatic = daysAgo == 1,
+                CsvFile = $"recording-{daysAgo}.csv",
+                Sensors =
+                [
+                    new(MadeUpPc.CpuPackage, "CPU Package", MadeUpPc.CpuName, SensorKind.Temperature, "°C", 38, 66.4, 84, 0, 0),
+                    new(MadeUpPc.HotSpot, "GPU Hot Spot", MadeUpPc.GpuName, SensorKind.Temperature, "°C", 41, 86.1, hot, hot > 95 ? 74 : 0, 0),
+                    new(MadeUpPc.Pump, "Pump", MadeUpPc.BoardChip, SensorKind.Fan, "RPM", 2890, 2911, 2935, 0, 0, "Pump Fan"),
+                ],
+            };
+            File.WriteAllText(Path.Combine(RecordingService.Directory, summary.CsvFile), "");
+            File.WriteAllText(Path.Combine(RecordingService.Directory, $"recording-{daysAgo}.summary.json"), JsonSerializer.Serialize(summary, options));
+        }
+    }
+}
+
+/// <summary>A PC like the owner's: names and ids as LibreHardwareMonitor and the Lian Li plugin give them, values as on the design sheet.</summary>
+internal static class MadeUpPc
+{
+    public const string CpuName = "Intel Core i9-14900K";
+    public const string GpuName = "NVIDIA GeForce RTX 3060 Ti";
+    public const string BoardChip = "Nuvoton NCT6687D";
+    public const string Cpu = "lhm:/intelcpu/0";
+    public const string Gpu = "lhm:/gpu-nvidia/0";
+    public const string Chip = "lhm:/lpc/nct6687d/0";
+    public const string Cooler = "lianli:/LianLi/0";
+    public const string CpuPackage = Cpu + "/temperature/0";
+    public const string GpuCore = Gpu + "/temperature/0";
+    public const string HotSpot = Gpu + "/temperature/2";
+    public const string Pump = Chip + "/fan/1";
+    public const string Coolant = Cooler + "/coolant/temp";
+
+    /// <param name="Wobble">How far it moves in the history; the value now is always <paramref name="Value"/>.</param>
+    /// <param name="Trouble">The value when something is wrong; NaN = no reading.</param>
+    public sealed record Sensor(SensorInfo Info, float Value, float Low, float Peak, float Wobble, float Trouble);
+
+    public static IReadOnlyList<HardwareInfo> Hardware { get; } =
+    [
+        new("lhm:/motherboard", "MSI PRO Z790-A WIFI (MS-7E07)", HardwareKind.Motherboard, null, "lhm"),
+        new(Chip, BoardChip, HardwareKind.SuperIo, "lhm:/motherboard", "lhm"),
+        new(Cpu, CpuName, HardwareKind.Cpu, null, "lhm"),
+        new("lhm:/ram", "Total Memory", HardwareKind.Memory, null, "lhm"),
+        new("lhm:/memory/dimm/1", "G.Skill DDR5 - #1", HardwareKind.Memory, null, "lhm"),
+        new("lhm:/memory/dimm/3", "G.Skill DDR5 - #3", HardwareKind.Memory, null, "lhm"),
+        new(Gpu, GpuName, HardwareKind.Gpu, null, "lhm"),
+        new("lhm:/nvme/0", "Samsung SSD 990 PRO 2TB", HardwareKind.Storage, null, "lhm"),
+        new("lhm:/nvme/1", "WD_BLACK SN850X 4000GB", HardwareKind.Storage, null, "lhm"),
+        new("lhm:/nic/1", "Ethernet", HardwareKind.Network, null, "lhm"),
+        new(Cooler, "Lian Li GA II LCD", HardwareKind.Cooler, null, "lianli", new ScreenInfo(480, 480)),
+    ];
+
+    public static IReadOnlyList<Sensor> Sensors { get; } = [.. All()];
+
+    private static IEnumerable<Sensor> All()
+    {
+        static Sensor S(string hardware, string path, string name, SensorKind kind, double value, double low, double peak, double wobble = 0, double? trouble = null)
+        {
+            var unit = kind switch
+            {
+                SensorKind.Temperature => "°C",
+                SensorKind.Load or SensorKind.Control or SensorKind.Level => "%",
+                SensorKind.Power => "W",
+                SensorKind.Clock => "MHz",
+                SensorKind.Voltage => "V",
+                SensorKind.Fan => "RPM",
+                SensorKind.Data => "GB",
+                SensorKind.SmallData => "MB",
+                SensorKind.Throughput => "B/s",
+                _ => "",
+            };
+            return new Sensor(new SensorInfo($"{hardware}/{path}", hardware, name, kind, unit, hardware.Split(':')[0], kind == SensorKind.Voltage ? VoltageRails.InferNominal(name) : null),
+                (float)value, (float)low, (float)peak, (float)wobble, (float)(trouble ?? value));
+        }
+
+        // Board chip
+        (string Name, double Value, double Trouble)[] rails =
+            [("+12V", 12.10, 11.28), ("+5V", 5.03, 5.03), ("+3.3V", 3.31, 3.31), ("VSB", 3.35, 3.35), ("AVSB", 3.35, 3.35), ("CMOS Battery", 3.16, 3.16), ("Vcore", 1.234, 1.234)];
+        for (var i = 0; i < rails.Length; i++)
+        {
+            yield return S(Chip, $"voltage/{i}", rails[i].Name, SensorKind.Voltage, rails[i].Value, rails[i].Trouble * 0.99, rails[i].Value * 1.01, 0.01, rails[i].Trouble);
+        }
+
+        (string Name, double Value)[] board = [("CPU", 67), ("System", 36), ("VRM MOS", 58), ("PCH", 52), ("CPU Socket", 49), ("PCIe x1", 38), ("M2_1", 44)];
+        for (var i = 0; i < board.Length; i++)
+        {
+            yield return S(Chip, $"temperature/{i}", board[i].Name, SensorKind.Temperature, board[i].Value, 28, board[i].Value + 5, 1.5);
+        }
+
+        (string Name, double Value, double Duty)[] fans =
+        [
+            ("CPU Fan", 1000, 60), ("Pump Fan", 2910, 80), ("System Fan #1", 0, 0), ("System Fan #2", 1120, 55), ("System Fan #3", 1085, 55),
+            ("System Fan #4", 0, 0), ("System Fan #5", 1130, 55), ("System Fan #6", 980, 50),
+        ];
+        for (var i = 0; i < fans.Length; i++)
+        {
+            yield return S(Chip, $"fan/{i}", fans[i].Name, SensorKind.Fan, fans[i].Value, fans[i].Value * 0.7, fans[i].Value * 1.05, fans[i].Value * 0.01);
+            yield return S(Chip, $"control/{i}", fans[i].Name, SensorKind.Control, fans[i].Duty, 0, 100);
+        }
+
+        // Processor: 8 P-cores and 16 E-cores
+        int[] pCores = [56, 61, 66, 58, 63, 68, 60, 65];
+        int[] pClocks = [5400, 5400, 5500, 5300, 5400, 5400, 5300, 5500];
+        int[] eCores = [52, 59, 57, 55, 53, 60, 58, 56, 54, 52, 59, 57, 55, 53, 60, 58];
+        yield return S(Cpu, "load/0", "CPU Total", SensorKind.Load, 34, 3, 91, 6);
+        yield return S(Cpu, "load/1", "CPU Core Max", SensorKind.Load, 88, 9, 100, 8);
+        for (var i = 0; i < 24; i++)
+        {
+            for (var thread = 1; thread <= (i < 8 ? 2 : 1); thread++)
+            {
+                yield return S(Cpu, $"load/{2 + (i < 8 ? (i * 2) + thread - 1 : i + 8)}", i < 8 ? $"CPU Core #{i + 1} Thread #{thread}" : $"CPU Core #{i + 1}",
+                    SensorKind.Load, (17 + (i * 29) + (thread * 13)) % 97, 0, 100, 9);
+            }
+        }
+
+        yield return S(Cpu, "temperature/0", "CPU Package", SensorKind.Temperature, 69, 38, 74, 4, 97);
+        for (var i = 0; i < 24; i++)
+        {
+            var isP = i < 8;
+            double value = isP ? pCores[i] : eCores[i - 8];
+            var name = isP ? $"P-Core #{i + 1}" : $"E-Core #{i - 7}";
+            yield return S(Cpu, $"temperature/{i + 1}", name, SensorKind.Temperature, value, 31, value + 9, 4, i == 4 ? 97 : value);
+            yield return S(Cpu, $"temperature/{i + 27}", name + " Distance to TjMax", SensorKind.Temperature, 100 - value, 20, 69);
+        }
+
+        yield return S(Cpu, "temperature/25", "Core Max", SensorKind.Temperature, 68, 38, 75, 4, 97);
+        yield return S(Cpu, "temperature/26", "Core Average", SensorKind.Temperature, 58, 33, 64, 2);
+        for (var i = 0; i < 24; i++)
+        {
+            yield return S(Cpu, $"clock/{i + 1}", i < 8 ? $"P-Core #{i + 1}" : $"E-Core #{i - 7}", SensorKind.Clock, i < 8 ? pClocks[i] : 4300, 800, i < 8 ? 5700 : 4400, 60);
+        }
+
+        yield return S(Cpu, "clock/0", "Bus Speed", SensorKind.Clock, 100, 99.8, 100.1);
+        yield return S(Cpu, "power/0", "CPU Package", SensorKind.Power, 95, 12, 172, 14);
+        yield return S(Cpu, "power/1", "CPU Cores", SensorKind.Power, 82, 6, 158, 12);
+        yield return S(Cpu, "voltage/0", "CPU Core", SensorKind.Voltage, 1.241, 0.72, 1.36, 0.02);
+
+        // Memory
+        yield return S("lhm:/ram", "load/0", "Memory", SensorKind.Load, 38, 22, 61, 1);
+        yield return S("lhm:/ram", "data/0", "Memory Used", SensorKind.Data, 18.2, 10.4, 29.1, 0.3);
+        yield return S("lhm:/ram", "data/1", "Memory Available", SensorKind.Data, 29.6, 18.6, 37.3, 0.3);
+        foreach (var (dimm, value) in new[] { (1, 43), (3, 44) })
+        {
+            yield return S($"lhm:/memory/dimm/{dimm}", "temperature/0", $"DIMM #{dimm}", SensorKind.Temperature, value, 31, value + 3, 0.5);
+            yield return S($"lhm:/memory/dimm/{dimm}", "temperature/1", "Thermal Sensor High Limit", SensorKind.Temperature, 55, 55, 55);
+            yield return S($"lhm:/memory/dimm/{dimm}", "temperature/2", "Thermal Sensor Critical High Limit", SensorKind.Temperature, 85, 85, 85);
+        }
+
+        // Graphics card
+        yield return S(Gpu, "temperature/0", "GPU Core", SensorKind.Temperature, 78, 34, 79, 1);
+        yield return S(Gpu, "temperature/2", "GPU Hot Spot", SensorKind.Temperature, 88, 41, 90, 1.5, 96);
+        yield return S(Gpu, "clock/0", "GPU Core", SensorKind.Clock, 1950, 210, 2055, 15);
+        yield return S(Gpu, "clock/4", "GPU Memory", SensorKind.Clock, 7000, 405, 7000);
+        yield return S(Gpu, "load/0", "GPU Core", SensorKind.Load, 99, 2, 100, 0.8);
+        yield return S(Gpu, "load/1", "GPU Memory Controller", SensorKind.Load, 61, 0, 74, 4);
+        yield return S(Gpu, "load/2", "GPU Video Engine", SensorKind.Load, 0, 0, 12);
+        yield return S(Gpu, "load/3", "GPU Memory", SensorKind.Load, 62.3, 9, 71, 1, 83);
+        yield return S(Gpu, "smalldata/0", "GPU Memory Free", SensorKind.SmallData, 2970, 1300, 7400, 20, 1229);
+        yield return S(Gpu, "smalldata/1", "GPU Memory Used", SensorKind.SmallData, 5222, 790, 6100, 20, 6963);
+        yield return S(Gpu, "smalldata/2", "GPU Memory Total", SensorKind.SmallData, 8192, 8192, 8192);
+        yield return S(Gpu, "power/0", "GPU Package", SensorKind.Power, 197, 14, 231, 6);
+        yield return S(Gpu, "fan/1", "GPU Fan 1", SensorKind.Fan, 1620, 0, 1710, 12);
+        yield return S(Gpu, "fan/2", "GPU Fan 2", SensorKind.Fan, 1618, 0, 1709, 12);
+        yield return S(Gpu, "control/1", "GPU Fan 1", SensorKind.Control, 58, 0, 62);
+        yield return S(Gpu, "control/2", "GPU Fan 2", SensorKind.Control, 58, 0, 62);
+
+        // Drives and network
+        foreach (var (drive, temperature, used) in new[] { (0, 47, 71.4), (1, 41, 38.2) })
+        {
+            yield return S($"lhm:/nvme/{drive}", "temperature/0", "Composite Temperature", SensorKind.Temperature, temperature, 33, temperature + 6, 1);
+            yield return S($"lhm:/nvme/{drive}", "load/0", "Used Space", SensorKind.Load, used, used - 1, used);
+            yield return S($"lhm:/nvme/{drive}", "throughput/0", "Read Rate", SensorKind.Throughput, 5_400_000, 0, 912_000_000, 2_000_000);
+            yield return S($"lhm:/nvme/{drive}", "throughput/1", "Write Rate", SensorKind.Throughput, 1_250_000, 0, 488_000_000, 800_000);
+        }
+
+        yield return S("lhm:/nic/1", "data/0", "Data Uploaded", SensorKind.Data, 1.8, 0, 1.8);
+        yield return S("lhm:/nic/1", "data/1", "Data Downloaded", SensorKind.Data, 14.6, 0, 14.6);
+        yield return S("lhm:/nic/1", "throughput/0", "Upload Speed", SensorKind.Throughput, 46_000, 0, 5_100_000, 20_000);
+        yield return S("lhm:/nic/1", "throughput/1", "Download Speed", SensorKind.Throughput, 1_310_000, 0, 92_000_000, 400_000);
+        yield return S("lhm:/nic/1", "load/0", "Network Utilization", SensorKind.Load, 1.1, 0, 74, 0.5);
+
+        // Cooler
+        yield return S(Cooler, "coolant/temp", "Coolant", SensorKind.Temperature, 28, 22, 31, 0.4, double.NaN);
+        yield return S(Cooler, "pump/fan", "Pump", SensorKind.Fan, 2910, 2890, 2935, 8, double.NaN);
+        yield return S(Cooler, "ch1/fan", "Radiator fans", SensorKind.Fan, 1240, 1200, 1300, 10, double.NaN);
+    }
+
+    /// <summary>Main (as SpaceDeck makes it for this PC, which is also what the owner uses), every other kind of tile, the sidebar and the cooler screen.</summary>
+    public static IEnumerable<DashboardDocument> Dashboards()
+    {
+        var items = Sensors.Select(s => new SensorItem(s.Info, Hardware.First(h => h.Id == s.Info.HardwareId).Name, Hardware.First(h => h.Id == s.Info.HardwareId).Kind, new DisplayOptions())).ToList();
+        var main = DefaultDashboard.Create(items);
+        main.Id = "main";
+        yield return main;
+
+        static TileSpec T(WidgetType type, int col, int row, int width, int height, string? title, params string[] sensors) => new()
+        {
+            Type = type, Col = col, Row = row, ColSpan = width, RowSpan = height, Title = title, Sensors = [.. sensors],
+        };
+        var text = T(WidgetType.Text, 0, 11, 6, 1, null, CpuPackage, GpuCore);
+        text.Text = "CPU {1} · GPU {2}";
+        var note = T(WidgetType.Label, 0, 0, 12, 1, "Everything else");
+        note.Text = "One tile of each other kind";
+        var cores = T(WidgetType.CoreMap, 6, 6, 6, 5, null);
+        cores.Metric = "temperature";
+        var sidebar = new DashboardDocument { Id = "sidebar", Name = "Sidebar", Order = 2 };
+        var row = 0;
+        sidebar.Tiles.AddRange(new[]
+        {
+            Section("cpu", 32, ["name", "core_clock", "core_temp", "temp", "coolant", "load", "power", "vcore"], ["Temperature", "Coolant", "Load", "Power", "Vcore"]),
+            Section("gpu", 8, ["name", "temp", "hotspot", "core_clock", "mem_clock", "vram", "load", "power", "fan"],
+                ["Temperature", "Hot spot", "Core clock", "Memory clock", "VRAM used", "Load", "Power", "Fan"], Gpu, GpuName),
+            Section("memory", 4, ["name", "used", "free", "temps"], ["Used", "Available", "Slot 2", "Slot 4", "Module 1", "Module 2"]),
+            Section("motherboard", 5, ["name", "fans"], ["Pump", "System Fan #2", "System Fan #3", "System Fan #5", "System Fan #6"]),
+        });
+        yield return new DashboardDocument
+        {
+            Id = "more",
+            Name = "Every other tile",
+            Order = 1,
+            Tiles =
+            [
+                note,
+                T(WidgetType.Gauge, 0, 1, 3, 5, null, Gpu + "/load/0"),
+                T(WidgetType.Bar, 3, 1, 3, 2, null, Gpu + "/power/0"),
+                T(WidgetType.Bar, 3, 3, 3, 2, "NVIDIA GeForce RTX 3060 Ti hot spot temperature", HotSpot),
+                T(WidgetType.Clock, 6, 1, 3, 3, null),
+                T(WidgetType.Uptime, 9, 1, 3, 2, null),
+                T(WidgetType.BigNumber, 9, 3, 2, 3, "Coolant", Coolant),
+                T(WidgetType.List, 0, 6, 6, 5, "Everything hot", CpuPackage, GpuCore, HotSpot, "lhm:/nvme/0/temperature/0", Gpu + "/smalldata/1", Chip + "/fan/5"),
+                cores,
+                text,
+                T(WidgetType.FanProfiles, 6, 11, 6, 2, null),
+                T(WidgetType.Throughput, 0, 12, 6, 5, null),
+                T(WidgetType.Chart, 6, 13, 6, 6, "Six lines", CpuPackage, GpuCore, HotSpot, Chip + "/temperature/1", Chip + "/temperature/2", Coolant),
+            ],
+        };
+        yield return sidebar;
+
+        var cooler = DefaultDashboard.CreateCoolerScreen(items, Cooler, 480, 480);
+        cooler.Id = "cooler";
+        cooler.Order = 3;
+        yield return cooler;
+
+        TileSpec Section(string kind, int rows, string[] parts, string[] bars, string? hardware = null, string? name = null)
+        {
+            var tile = T(WidgetType.Section, 0, row, 3, (int)Math.Ceiling((14 + 28 + (rows * 20) + GridLayout.GapPx) / (double)GridLayout.RowPitchPx), null); // Sections.FitRowSpan
+            row += tile.RowSpan;
+            tile.Section = kind;
+            tile.Hardware = hardware;
+#if NEW_LOOK
+            tile.HardwareName = name;
+#else
+            _ = name;
+#endif
+            tile.Rows = [.. parts];
+            tile.BarRows = [.. bars];
+            tile.BarNumberRows = [.. bars];
+            tile.BarStyle = SectionBars.Steps5;
+            tile.Accent = 3; // the owner's light blue
+            tile.HiddenRows = ["Dongle Power", "System Fan #1", "System Fan #4"];
+            tile.Labels = new Dictionary<string, string> { ["Slot 2"] = "DIMM 2", ["Slot 4"] = "DIMM 4", ["Module 1"] = "DIMM 2", ["Module 2"] = "DIMM 4" };
+            return tile;
+        }
+    }
+}
+
+/// <summary>Stands in for the collector on a pipe of this process: the catalog, a reading a second, an invented history, and no hardware at all.</summary>
+internal sealed class FakeCollector(string situation) : IDisposable
+{
+    private readonly bool _trouble = situation == "trouble";
+    private readonly CancellationTokenSource _stop = new();
+    private readonly SemaphoreSlim _writing = new(1, 1);
+    private volatile NamedPipeServerStream? _pipe;
+    private volatile IReadOnlyList<MadeUpPc.Sensor> _sensors = MadeUpPc.Sensors;
+    private volatile int _version = 1;
+    private int _frames;
+
+    /// <summary>Like nobody else's: neither the real collector's nor a replay's.</summary>
+    public string PipeName { get; } = $"SpaceDeck-pictures-{Environment.ProcessId}-{Guid.NewGuid():N}";
+
+    public int Frames => Volatile.Read(ref _frames);
+
+    public volatile bool IsPaused;
+
+#if NEW_LOOK
+    /// <summary>Not answering for 12 minutes, the pump fine: the restart is offered.</summary>
+    public CoolerRestartMessage CoolerSilent { get; } =
+        new(CoolerRestartBlock.None, SilentSinceUnixMs: DateTimeOffset.UtcNow.AddMinutes(-12).ToUnixTimeMilliseconds(), PumpRpm: 2910, CpuCelsius: 69);
+#endif
+
+    public void Start() => _ = Task.Run(ServeAsync);
+
+    public void Dispose() => _stop.Cancel();
+
+    /// <summary>From here on the collector finds no graphics card.</summary>
+    public void RemoveGraphicsCard()
+    {
+        _sensors = [.. MadeUpPc.Sensors.Where(s => s.Info.HardwareId != MadeUpPc.Gpu)];
+        _version++;
+        Send(Catalog());
+    }
+
+    public void Send(IProtocolMessage message) => _ = Task.Run(() => WriteAsync(message));
+
+    private CatalogMessage Catalog()
+    {
+        var ids = _sensors.Select(s => s.Info.HardwareId).ToHashSet(StringComparer.Ordinal);
+        return new CatalogMessage(new SensorCatalog(_version, [.. MadeUpPc.Hardware.Where(h => h.Kind == HardwareKind.Motherboard || ids.Contains(h.Id))], [.. _sensors.Select(s => s.Info)]));
+    }
+
+    private async Task ServeAsync()
+    {
+        try
+        {
+            // This user only (CurrentUserOnly), and one client: the app parts in this process.
+            await using var pipe = new NamedPipeServerStream(PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            await pipe.WaitForConnectionAsync(_stop.Token);
+            _pipe = pipe;
+            var now = DateTimeOffset.UtcNow;
+            var version = typeof(AppSettings).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+            await WriteAsync(new HelloMessage(ProtocolInfo.Version, version, 1000));
+            await WriteAsync(new CollectorStatusMessage(1000, true, true, true, 3600, IsService: true, IsElevated: true, @"C:\ProgramData\SpaceDeck\collector.json", null,
+                now.AddHours(-9).ToUnixTimeMilliseconds(), null, DiskHistory: true, null, CanRestartSensors: true));
+            await WriteAsync(new SourceStatusMessage([new("lhm", SourceStatus.Ok, null), new("gpu", SourceStatus.Ok, null), new("lianli", SourceStatus.Ok, null)]));
+            await WriteAsync(Stability(now));
+#if NEW_LOOK
+            await WriteAsync(_trouble ? CoolerSilent : new CoolerRestartMessage(CoolerRestartBlock.Answering));
+#endif
+            await WriteAsync(Catalog());
+            await Task.WhenAll(SendValuesAsync(), AnswerAsync(pipe));
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException)
+        {
+            // The job is over.
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"The made-up collector failed: {ex}");
+        }
+    }
+
+    private async Task SendValuesAsync()
+    {
+        for (long sequence = 1; !_stop.IsCancellationRequested; sequence++)
+        {
+            if (!IsPaused)
+            {
+                var (sensors, version) = (_sensors, _version);
+                await WriteAsync(new ValuesMessage(version, sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    [.. sensors.Select(s => Now(s))], [.. sensors.Select(s => (float?)Math.Min(s.Low, Now(s) ?? s.Low))], [.. sensors.Select(s => (float?)Math.Max(s.Peak, Now(s) ?? s.Peak))]));
+                Interlocked.Increment(ref _frames);
+            }
+
+            await Task.Delay(1000, _stop.Token);
+        }
+    }
+
+    private async Task AnswerAsync(NamedPipeServerStream pipe)
+    {
+        while (await FrameCodec.ReadAsync(pipe, _stop.Token) is { } message)
+        {
+            // Everything else (settings, cooler pictures, restarts) goes nowhere: there is nothing behind this pipe.
+            if (message is HistoryRequest request)
+            {
+                await WriteAsync(History(request));
+            }
+        }
+    }
+
+    private async Task WriteAsync(IProtocolMessage message)
+    {
+        await _writing.WaitAsync(_stop.Token);
+        try
+        {
+            if (_pipe is { } pipe)
+            {
+                await FrameCodec.WriteAsync(pipe, message, _stop.Token);
+            }
+        }
+        finally
+        {
+            _writing.Release();
+        }
+    }
+
+    private HistoryResponse History(HistoryRequest request)
+    {
+        var to = request.ToUnixMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var from = request.FromUnixMs ?? to - (request.WindowSeconds * 1000L);
+        var points = request.MaxPoints > 0 ? Math.Min(request.MaxPoints, 600) : 1800;
+        var step = Math.Max(1000, (to - from) / points);
+        long[] times = [.. Enumerable.Range(0, (int)((to - from) / step)).Select(i => from + ((i + 1) * step))];
+        var known = _sensors.ToDictionary(s => s.Info.Id, StringComparer.Ordinal);
+        float?[][] Rows(float shift) =>
+            [.. request.SensorIds.Select(id => times.Select(t => known.TryGetValue(id, out var s) && Past(s, (to - t) / 1000.0) is { } v ? v + (shift * s.Wobble) : (float?)null).ToArray())];
+        return request.MaxPoints > 0
+            ? new HistoryResponse(request.RequestId, times, request.SensorIds, Rows(0), Rows(-1), Rows(1))
+            : new HistoryResponse(request.RequestId, times, request.SensorIds, Rows(0));
+    }
+
+    private float? Now(MadeUpPc.Sensor sensor)
+    {
+        var value = _trouble ? sensor.Trouble : sensor.Value;
+        return float.IsNaN(value) ? null : value;
+    }
+
+    /// <summary>A calm hour, then 40 minutes of gaming until now, and the same every two hours before that. The same in every run.</summary>
+    private float? Past(MadeUpPc.Sensor sensor, double age)
+    {
+        if (_trouble && float.IsNaN(sensor.Trouble) && age < 12 * 60)
+        {
+            return null;
+        }
+
+        var now = _trouble && !float.IsNaN(sensor.Trouble) && age < 300 ? sensor.Trouble : sensor.Value;
+        if (sensor.Wobble == 0)
+        {
+            return now;
+        }
+
+        var seed = sensor.Info.Id.Aggregate(17, (hash, c) => unchecked((hash * 31) + c)) & 0xFFFF;
+        var level = age % 7200 > 2400 ? sensor.Low + ((now - sensor.Low) * 0.25) : now;
+        var wave = Math.Sin((age / 37) + seed) + (0.5 * Math.Sin((age / 11) + (seed * 2)));
+        return (float)Math.Clamp(level + (wave * sensor.Wobble * Math.Min(1, age / 20)), Math.Min(sensor.Low, now), Math.Max(sensor.Peak, now));
+    }
+
+    private static StabilityMessage Stability(DateTimeOffset now)
+    {
+        long Ago(double hours) => now.AddHours(-hours).ToUnixTimeMilliseconds();
+        string Day(int ago) => DateTime.Today.AddDays(-ago).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return new StabilityMessage(Ago(9), Ago(720), 0, 3, Ago(74), Ago(171),
+            [new WheaDayCount(Day(3), 2, 0), new WheaDayCount(Day(7), 0, 1)],
+            [
+                new WheaEventInfo(Ago(74), 19, false, "Processor Core", "Corrected Machine Check", "Internal parity error", "APIC ID 4", 3),
+                new WheaEventInfo(Ago(75), 19, false, "Processor Core", "Corrected Machine Check", "Internal parity error", "APIC ID 4", 2),
+                new WheaEventInfo(Ago(171), 18, true, "Processor Core", "Machine Check Exception", "Cache Hierarchy Error", "APIC ID 4", 1),
+            ],
+            [
+                new CrashReport("20261216-010203-1", Ago(171), Ago(171.05), "Blue screen: WHEA_UNCORRECTABLE_ERROR", 0x124, "WHEA_UNCORRECTABLE_ERROR", "The processor reported a hardware error it couldn't correct.",
+                    [0, 0, 0, 0], ["Machine check", "", "", ""], false, true, @"C:\Windows\Minidump\121626-1.dmp", "The previous system shutdown was unexpected.", 1, 300,
+                    [
+                        new CrashSensorPeak(MadeUpPc.CpuPackage, "CPU Package", MadeUpPc.CpuName, SensorKind.Temperature, 91, 64, 96, 83, Ago(171.06)),
+                        new CrashSensorPeak(MadeUpPc.Cpu + "/power/0", "CPU Package", MadeUpPc.CpuName, SensorKind.Power, 168, 71, 213, 140, Ago(171.06)),
+                    ],
+                    null, Ago(170)),
+            ],
+            null, false);
+    }
+}
