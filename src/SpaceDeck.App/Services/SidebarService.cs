@@ -62,7 +62,7 @@ public sealed class SidebarService
 
         if (_window is null)
         {
-            var window = new SidebarWindow(Settings, SaveAndNotify, () => _dashboards.Dashboards, () => SetEnabled(false), _store);
+            var window = new SidebarWindow(Settings, SaveAndNotify, () => _dashboards.Dashboards, () => SetEnabled(false), _store, Status);
             window.Closed += (_, _) =>
             {
                 if (!ReferenceEquals(_window, window))

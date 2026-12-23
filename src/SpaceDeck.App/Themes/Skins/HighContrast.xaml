@@ -61,6 +61,7 @@
   <sys:Double x:Key="Skin.Size.Heading">13</sys:Double>
   <sys:Double x:Key="Skin.Size.Body">16</sys:Double>
   <sys:Double x:Key="Skin.Size.Small">14</sys:Double>
+  <sys:Double x:Key="Skin.Size.Row">14</sys:Double>
   <sys:Double x:Key="Skin.Size.Tiny">13</sys:Double>
 
   <!-- ── Cards (tiles and page sections) ─────────────────────────── -->

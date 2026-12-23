@@ -136,7 +136,7 @@ public static class DefaultDashboard
     {
         ArgumentNullException.ThrowIfNull(sensors);
         var facts = sensors.Select(s => new ScreenSensor(s.Id, s.HardwareId, s.HardwareKind, s.Kind, s.OriginalName, s.IsAdvanced)).ToList();
-        var doc = CoolerScreenLayout.Create(CoolerScreenLayout.Pick(facts, coolerHardwareId), width, height);
+        var doc = CoolerScreenLayout.Create(CoolerScreenLayout.Pick(facts, coolerHardwareId), width, height, Themes.SkinManager.NewLook);
         foreach (var tile in doc.Tiles)
         {
             TileDevices.Remember(tile, sensors);
@@ -144,6 +144,10 @@ public static class DefaultDashboard
 
         return doc;
     }
+
+    /// <summary>The temperature a processor is judged by: its cores take that one's limits in the new look.</summary>
+    internal static SensorItem? CpuPackage(IReadOnlyList<SensorItem> sensors, string hardwareId) =>
+        Pick([.. sensors.Where(s => s.HardwareId == hardwareId)], HardwareKind.Cpu, SensorKind.Temperature, CpuTemperatureNames, anyFallback: false);
 
     /// <summary>GPUs in order of importance: discrete (has a temperature) first, then by how many sensors they report.</summary>
     internal static List<List<SensorItem>> GpusByImportance(IReadOnlyList<SensorItem> sensors) =>

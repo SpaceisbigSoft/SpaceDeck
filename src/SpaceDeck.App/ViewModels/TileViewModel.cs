@@ -43,6 +43,11 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     public System.Windows.Thickness ScreenNumberMargin =>
         new(0, -ScreenText.Number * ScreenTileText.TrimTop, 0, -ScreenText.Number * ScreenTileText.TrimBottom);
 
+    private ScreenLook? _screen;
+
+    /// <summary>The number as the new look draws it on a cooler screen; made when its view asks for it.</summary>
+    public ScreenLook Screen => _screen ??= new ScreenLook(this, _store);
+
     /// <param name="fillNumbers">On a cooler screen layout: the main number is as large as the tile allows.</param>
     public TileViewModel(TileSpec spec, SensorStore store, FanProfileService fanProfiles, bool fillNumbers = false)
     {
@@ -325,6 +330,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ScreenNumberMargin));
         OnPropertyChanged(nameof(GaugeNumberSize));
         OnPropertyChanged(nameof(CompactNumberSize));
+        _screen?.Resize();
     }
 
     partial void OnColSpanChanged(int value)
@@ -334,6 +340,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ScreenNumberMargin));
         OnPropertyChanged(nameof(GaugeNumberSize));
         OnPropertyChanged(nameof(CompactNumberSize));
+        _screen?.Resize();
     }
 
     public void Dispose()
@@ -355,6 +362,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
             reading.Dispose();
         }
 
+        _screen?.Dispose();
         Profiles?.Dispose();
         Clock?.Dispose();
         Section?.Dispose();

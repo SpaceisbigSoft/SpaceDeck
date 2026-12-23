@@ -74,7 +74,8 @@ public static class CoolerScreenLayout
     }
 
     /// <summary>The built-in layout for these readings, as a screen layout for a <paramref name="width"/> × <paramref name="height"/> screen.</summary>
-    public static DashboardDocument Create(CoolerScreenPicks picks, int width, int height)
+    /// <param name="newLook">The coolant stands before the graphics card, which is named "GPU core" there.</param>
+    public static DashboardDocument Create(CoolerScreenPicks picks, int width, int height, bool newLook = false)
     {
         ArgumentNullException.ThrowIfNull(picks);
         var screen = new DashboardScreen
@@ -92,12 +93,12 @@ public static class CoolerScreenLayout
 
         if (picks.Gpu is { } gpu)
         {
-            readings.Add(("GPU", gpu));
+            readings.Add((newLook ? "GPU core" : "GPU", gpu));
         }
 
         if (picks.Coolant is { } coolant)
         {
-            readings.Add(("Coolant", coolant));
+            readings.Insert(newLook && picks.Gpu is not null ? readings.Count - 1 : readings.Count, ("Coolant", coolant));
         }
 
         if (picks.Pump is { } pump)

@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
+using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Dashboards;
 
@@ -18,7 +19,7 @@ public sealed class TileTemplateSelector : DataTemplateSelector
     public override DataTemplate? SelectTemplate(object item, DependencyObject container) =>
         item is TileViewModel tile && container is FrameworkElement element
             ? element.TryFindResource(
-                tile.IsMissing ? "Tile.Missing" : tile.IsForScreen ? "Tile.BigNumber.Screen" : $"Tile.{tile.Type}") as DataTemplate
+                tile.IsMissing ? (tile.IsForScreen ? "Tile.Missing.Screen" : "Tile.Missing") : tile.IsForScreen ? "Tile.BigNumber.Screen" : $"Tile.{tile.Type}") as DataTemplate
             : null;
 }
 
@@ -221,8 +222,8 @@ public partial class DashboardCanvas : UserControl
     }
 
     /// <summary>
-    /// Scale = min(1, room ÷ content height at 100 %), floored at <see cref="ContentSize.Minimum"/> (then it scrolls and
-    /// a hint shows). The content is measured unscaled — at the unscaled width with unlimited height — so the result
+    /// Scale = min(1, room ÷ content height at 100 %), floored at <see cref="ContentSize.Minimum"/> or, in the new look's
+    /// sidebar, at 12 px text (then it scrolls and a hint shows). The content is measured unscaled — at the unscaled width with unlimited height — so the result
     /// depends only on the content and the room, never on the scale currently applied: no layout loop.
     /// </summary>
     private void Fit()
@@ -257,7 +258,8 @@ public partial class DashboardCanvas : UserControl
         // A pixel spare for layout rounding (or the scrollbar shows); half-percent steps so tiny height changes don't
         // re-layout the whole page.
         var fit = Math.Floor((room - 1) / content * 200) / 200;
-        ApplyScale(Math.Clamp(fit, ContentSize.Minimum, 1), overflow: fit < ContentSize.Minimum);
+        var floor = Stacked && SkinManager.NewLook ? ContentSize.SidebarFloor(SkinManager.Double("Skin.Size.Row", 13)) : ContentSize.Minimum;
+        ApplyScale(Math.Clamp(fit, floor, 1), overflow: fit < floor);
     }
 
     private void ApplyScale(double scale, bool overflow)
@@ -311,9 +313,12 @@ public partial class DashboardCanvas : UserControl
     /// "Choose another…" where a device is gone: the ones there are now, first for every tile and section of this dashboard
     /// that was set to the missing one, then for this one alone.
     /// </summary>
-    private void ChooseDevice_Click(object sender, RoutedEventArgs e)
+    private void ChooseDevice_Click(object sender, RoutedEventArgs e) => ChooseDevice(sender as Button);
+
+    /// <summary>The same for a tile view of its own; <paramref name="button"/>'s DataContext is the tile.</summary>
+    internal void ChooseDevice(Button? button)
     {
-        if (sender is not Button { DataContext: TileViewModel tile } button || DataContext is not DashboardDocumentViewModel dashboard)
+        if (button is not { DataContext: TileViewModel tile } || DataContext is not DashboardDocumentViewModel dashboard)
         {
             return;
         }

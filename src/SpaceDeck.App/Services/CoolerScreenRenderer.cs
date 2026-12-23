@@ -6,6 +6,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using SpaceDeck.App.Controls;
+using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.App.Views;
 using SpaceDeck.Core.Dashboards;
@@ -42,6 +43,8 @@ internal sealed class CoolerScreenRenderer : IDisposable
     private readonly DashboardCanvas _canvas;
     private readonly AnimatedImage _background;
     private readonly TextBlock _notice;
+    private readonly TextBlock _strip;
+    private readonly Border _stripPlace;
     private HwndSource? _source;
     private bool _showsBackground;
 
@@ -81,6 +84,13 @@ internal sealed class CoolerScreenRenderer : IDisposable
         var layers = new Grid();
         layers.Children.Add(_background);
         layers.Children.Add(_root);
+
+        // The new look says it in the place of the bottom line, so the tiles stay where they are.
+        _strip = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
+        _strip.SetResourceReference(TextBlock.ForegroundProperty, "Skin.Text");
+        _strip.SetResourceReference(TextBlock.FontFamilyProperty, "Skin.Font.Body");
+        _stripPlace = new Border { Child = _strip, VerticalAlignment = VerticalAlignment.Bottom, Visibility = Visibility.Collapsed };
+        layers.Children.Add(_stripPlace);
 
         // An opaque layer under it: a JPEG has no transparency, and see-through skins would otherwise turn black.
         _outer = new Border { Child = layers, Background = Brushes.Black };
@@ -135,13 +145,21 @@ internal sealed class CoolerScreenRenderer : IDisposable
         _canvas.Width = GridLayout.FullWidthPx + CanvasRight;
         _canvas.Height = CanvasTop + contentHeight + CanvasBottom + 2; // a pixel or two spare, so no scrollbar shows
 
+        var side = Math.Min(drawWidth, drawHeight);
+        var newLook = SkinManager.NewLook;
         _notice.Text = notice ?? "";
-        _notice.FontSize = Math.Min(drawWidth, drawHeight) * 0.06; // as on the design sheet: about 29 px on a 480-pixel LCD
-        _notice.Visibility = notice is null ? Visibility.Collapsed : Visibility.Visible;
+        _notice.FontSize = side * 0.06; // as on the design sheet: about 29 px on a 480-pixel LCD
+        _notice.Visibility = notice is null || newLook ? Visibility.Collapsed : Visibility.Visible;
+        _strip.Text = notice ?? "";
+        _strip.FontSize = _notice.FontSize;
+        _stripPlace.Height = Math.Round(side * 0.135);
+        _stripPlace.Padding = new Thickness(Math.Round(side * 0.06), 0, Math.Round(side * 0.04), 0);
+        _stripPlace.Visibility = notice is not null && newLook ? Visibility.Visible : Visibility.Collapsed;
 
         _outer.Width = drawWidth;
         _outer.Height = drawHeight;
         _outer.Background = OpaqueBackground();
+        _stripPlace.Background = _outer.Background;
         _root.Padding = new Thickness(Math.Round(Math.Min(drawWidth, drawHeight) * EdgeMargin));
 
         EnsureSource(drawWidth, drawHeight);
