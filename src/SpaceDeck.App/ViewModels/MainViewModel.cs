@@ -24,6 +24,7 @@ public sealed partial class MainViewModel : ObservableObject
     private const string PawnIoUrl = "https://pawnio.eu";
 
     private readonly SensorStore _store;
+    private readonly ScreensPageViewModel _screens;
     private readonly AppSettings _settings;
     private readonly FanProfileService _fans;
     private readonly AlertService _alerts;
@@ -122,6 +123,8 @@ public sealed partial class MainViewModel : ObservableObject
         ];
 
         CreatePages(dashboard, fanProfiles, screens, newSettingsPage);
+        _screens = screens;
+        newSettingsPage.ElsewhereRequested += e => Open(e.Tab is null ? e.Page : $"{e.Page}/{e.Tab}"); // found by the settings search
 
         // First run starts on the setup checklist; "Looks good" moves on to the dashboard.
         Go(PageMap.Find(settings.SetupCompleted ? settings.LastPage : "diagnostics") ?? new PagePlace(PageMap.Dashboard));
@@ -215,6 +218,7 @@ public sealed partial class MainViewModel : ObservableObject
                 break;
             case StatusActionKind.Fix: // the panel that restarts the cooler's USB connection
                 Open("screens/cooler");
+                _screens.ShowCoolerRestart();
                 break;
             case StatusActionKind.ShowChecks:
                 Open("diagnostics");

@@ -137,6 +137,21 @@ public sealed partial class SidebarSettingsViewModel : ObservableObject
         }
     }
 
+    /// <summary>The same steps as the sidebar's own menu.</summary>
+    public IReadOnlyList<Option<double>> Opacities { get; } = [new("100 %", 1), new("90 %", 0.9), new("75 %", 0.75), new("60 %", 0.6)];
+
+    public Option<double>? Opacity
+    {
+        get => Opacities.MinBy(o => Math.Abs(o.Value - S.Opacity));
+        set
+        {
+            if (value is not null && value != Opacity)
+            {
+                _sidebar.Update(s => s.Opacity = value.Value);
+            }
+        }
+    }
+
     public bool ReserveSpace
     {
         get => S.ReserveSpace;

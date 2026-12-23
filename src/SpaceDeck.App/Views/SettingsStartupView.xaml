@@ -1,0 +1,18 @@
+<UserControl x:Class="SpaceDeck.App.Views.SettingsStartupView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:SpaceDeck.App.Controls">
+  <StackPanel>
+    <controls:SettingRow Key="start-with-windows" Title="Start with Windows" Help="Opens quietly, without showing the window."
+                         Reason="{Binding NotInReplay, Mode=OneTime}" Problem="{Binding Settings.StartupStatus}">
+      <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Settings.StartWithWindows}" />
+    </controls:SettingRow>
+    <controls:SettingRow Key="minimize-to-tray" Title="Minimize to the tray" Help="When off, it stays on the taskbar.">
+      <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Settings.MinimizeToTray}" />
+    </controls:SettingRow>
+    <controls:SettingRow Key="keep-running" Title="Keep running when I close the window"
+                         Help="Alerts keep working from the tray. Point at the tray icon for temperatures; right-click it to open or exit.">
+      <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Settings.CloseToTray}" />
+    </controls:SettingRow>
+  </StackPanel>
+</UserControl>

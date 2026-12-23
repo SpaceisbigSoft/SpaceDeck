@@ -24,6 +24,13 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
     [ObservableProperty]
     private string _dataPortText = "";
 
+    /// <summary>What came of applying the port, for the new look (null: nothing applied yet).</summary>
+    [ObservableProperty]
+    private string? _portStatus;
+
+    [ObservableProperty]
+    private string? _dataPortStatus;
+
     [ObservableProperty]
     private string? _ntfyStatus;
 
@@ -166,11 +173,13 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
         if (!int.TryParse(PortText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var port) || port is < 1024 or > 65535)
         {
             PortText = _settings.Remote.Port.ToString(CultureInfo.InvariantCulture);
+            PortStatus = "Not saved: the port is a number from 1024 to 65535.";
             return;
         }
 
         _settings.Remote.Port = port;
         _settings.Save();
+        PortStatus = "Saved.";
         OnPropertyChanged(nameof(AddressText));
         OnPropertyChanged(nameof(DataAddressText));
         await ApplyAsync();
@@ -187,12 +196,14 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
                 || (port != 0 && (port is < 1024 or > 65535 || port == _settings.Remote.Port))))
         {
             DataPortText = DataPortString(_settings.Remote.DataPort);
+            DataPortStatus = "Not saved: the port is a number from 1024 to 65535, and not the one of the phone page.";
             return;
         }
 
         _settings.Remote.DataPort = port;
         _settings.Save();
         DataPortText = DataPortString(port);
+        DataPortStatus = port == 0 ? "Saved. There is no extra port." : "Saved.";
         OnPropertyChanged(nameof(DataAddressText));
         if (Enabled)
         {

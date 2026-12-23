@@ -20,6 +20,21 @@ public static class PlacedWindows
         return new PlacedWindow(dashboardId, name, isOpen, Label(place.Monitor, connected, monitors), connected is not null);
     }
 
+    /// <summary>Where the window is, or where it will open, in one or two sentences.</summary>
+    public static string StateText(PlacedWindow window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        return window switch
+        {
+            { IsOpen: true, MonitorLabel: null } => "Open.",
+            { IsOpen: false, MonitorLabel: null } => "Closed.",
+            { IsOpen: true, IsConnected: true } => $"Open on {window.MonitorLabel}.",
+            { IsOpen: false, IsConnected: true } => $"Closed. It opens on {window.MonitorLabel}.",
+            { IsOpen: true } => $"{window.MonitorLabel} is not connected. The window goes back there when it returns.",
+            _ => $"Closed. {window.MonitorLabel} is not connected.",
+        };
+    }
+
     /// <summary>"Display 2" for \\.\DISPLAY2.</summary>
     public static string DisplayNumber(string deviceName)
     {

@@ -1,0 +1,19 @@
+<UserControl x:Class="SpaceDeck.App.Views.SettingsBackupView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:SpaceDeck.App.Controls">
+  <StackPanel>
+    <controls:SettingRow Key="backup-save" Title="Save a backup" Reason="{Binding NotInReplay, Mode=OneTime}"
+                         Help="One file with your dashboards, alert limits, sensor names, calculated sensors, fan profile rules and settings, the pictures, GIFs and videos they show (up to 64 MB each), and the background service's settings. Paired devices, access tokens, recordings and slideshow folders are not in it.">
+      <Button Style="{DynamicResource Ui.Button}" Content="Save backup…" Command="{Binding Settings.SaveBackupCommand}" />
+    </controls:SettingRow>
+    <controls:SettingRow Key="backup-restore" Title="Restore a backup" Reason="{Binding NotInReplay, Mode=OneTime}" Status="{Binding Settings.BackupStatus}"
+                         Help="Asks first, keeps a copy of today's files, and restarts SpaceDeck.">
+      <Button Style="{DynamicResource Ui.Button}" Content="Restore backup…" Command="{Binding Settings.RestoreBackupCommand}" />
+    </controls:SettingRow>
+    <controls:SettingRow Key="backup-old-layout" Title="Restore my old layout" Reason="{Binding OldLayoutReason, Mode=OneTime}"
+                         Help="Your dashboards and the sidebar as they were before the update. Dashboards you made since then stay.">
+      <Button Style="{DynamicResource Ui.Button}" Content="Restore my old layout…" Command="{Binding Dashboards.RestoreOldLayoutCommand}" />
+    </controls:SettingRow>
+  </StackPanel>
+</UserControl>
