@@ -38,4 +38,8 @@
   <sys:Double x:Key="Skin.Size.Tiny">12</sys:Double>
   <sys:Double x:Key="Skin.BarThickness">6</sys:Double>
 
+  <!-- No orange in this look: it was the accent, and colour is kept for states. -->
+  <SolidColorBrush x:Key="Skin.Series.1" Color="#2F7A72" />
+  <SolidColorBrush x:Key="Skin.Series.5" Color="#7A4E96" />
+
 </ResourceDictionary>
