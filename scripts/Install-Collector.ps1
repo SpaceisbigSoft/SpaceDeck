@@ -144,6 +144,16 @@ function Set-AdminOnlyAcl([string]$Path, [switch]$AdoptContents, [switch]$SetAsi
     icacls.exe $Path /inheritance:r /grant:r $aclGrants /Q | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "icacls failed for $Path." }
 
+    # /grant:r replaces only the rights of those three. Anyone else named on the folder itself (whoever made it can add
+    # their own account) would keep theirs, and everything inside would inherit them.
+    $others = @((Get-Acl -LiteralPath $Path).GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]) |
+        ForEach-Object { $_.IdentityReference.Value } |
+        Where-Object { $_ -notin "S-1-5-18", "S-1-5-32-544", "S-1-5-32-545" } | Sort-Object -Unique)
+    foreach ($sid in $others) {
+        icacls.exe $Path /remove "*$sid" /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "icacls /remove failed for $sid on $Path." }
+    }
+
     Remove-Links $Path -SetAsideHardLinks:$SetAsideHardLinks
     if (Get-ChildItem -LiteralPath $Path -Force | Select-Object -First 1) {
         if ($AdoptContents) {
@@ -194,7 +204,14 @@ if ($old) {
     if ($LASTEXITCODE -ne 0) { throw "Couldn't remove the old $legacyService service." }
 }
 $dataDirEmpty = -not (Test-Path -LiteralPath $dataDir) -or -not (Get-ChildItem -LiteralPath $dataDir -Force | Select-Object -First 1)
-if ((Test-Path -LiteralPath $legacyDataDir) -and $dataDirEmpty) {
+$legacyIsLink = (Test-Path -LiteralPath $legacyDataDir) -and
+    ((Get-Item -LiteralPath $legacyDataDir -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint)
+if ($legacyIsLink) {
+    # Anyone may create folders in ProgramData: a link there could send the copy to files only an administrator can read,
+    # and every user can read the copy. /XJ below is about links inside the folder, not about the folder itself.
+    Write-Warning "$legacyDataDir is a link (junction or symbolic link), not SensorDeck's old data folder: nothing is copied from it."
+} elseif ((Test-Path -LiteralPath $legacyDataDir) -and $dataDirEmpty) {
+    Set-AdminOnlyAcl $dataDir -SetAsideHardLinks # before anything is in it
     Write-Host "Copying $legacyDataDir to $dataDir..."
     # /XJ /XJD /XJF: links are skipped, never followed. Permissions aren't copied; Set-AdminOnlyAcl below sets them.
     robocopy.exe $legacyDataDir $dataDir /E /XJ /XJD /XJF /COPY:DAT /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
@@ -206,9 +223,15 @@ if (Test-Path -LiteralPath $legacyInstallDir) {
 }
 
 $programFiles = [System.IO.Path]::GetFullPath($env:ProgramFiles).TrimEnd('\') + '\'
-if (-not $InstallDir.StartsWith($programFiles, [StringComparison]::OrdinalIgnoreCase)) {
+$isCustomDir = -not $InstallDir.StartsWith($programFiles, [StringComparison]::OrdinalIgnoreCase)
+if ($isCustomDir) {
     Write-Warning ("$InstallDir is outside Program Files. The service runs these files as SYSTEM: make sure normal users " +
         "can't rename or replace any folder above it, or they could swap in their own program.")
+
+    # Program Files is already admin-only; anywhere else, lock the folder down ourselves, before anything is written into
+    # it: a link in it could send the files elsewhere, and a file could be swapped before the service runs it.
+    Write-Host "Restricting write access to $InstallDir..."
+    Set-AdminOnlyAcl $InstallDir -AdoptContents
 }
 
 # Self-contained like the release (scripts\Publish-Release.ps1), so the folder never mixes a framework-dependent build
@@ -229,10 +252,8 @@ foreach ($project in $projects) {
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for $project." }
 }
 
-if (-not $InstallDir.StartsWith($programFiles, [StringComparison]::OrdinalIgnoreCase)) {
-    # Program Files is already admin-only; anywhere else, lock the folder down ourselves.
-    Write-Host "Restricting write access to $InstallDir..."
-    Set-AdminOnlyAcl $InstallDir -AdoptContents
+if ($isCustomDir) {
+    Set-AdminOnlyAcl $InstallDir -AdoptContents # again: the published files belong to Administrators too
 }
 
 Write-Host "Securing $dataDir..."
