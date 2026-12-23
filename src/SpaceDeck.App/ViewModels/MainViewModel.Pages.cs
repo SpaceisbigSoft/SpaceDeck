@@ -120,6 +120,14 @@ public sealed partial class MainViewModel
             }
         };
 
+        dashboard.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(DashboardViewModel.Selected))
+            {
+                TellOpenDashboard();
+            }
+        };
+
         var dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         SkinManager.NewLookChanged += (_, _) =>
         {
@@ -188,6 +196,7 @@ public sealed partial class MainViewModel
     private void Arrived()
     {
         OnPropertyChanged(nameof(ShownPage));
+        TellOpenDashboard();
         switch (CurrentPage)
         {
             case RecordingsViewModel recordings:
@@ -205,6 +214,9 @@ public sealed partial class MainViewModel
         _settings.LastPage = SkinManager.NewLook ? PageMap.KeyOf(Here) : SelectedNav?.Key;
         _settings.Save();
     }
+
+    /// <summary>The status line offers no way to the dashboard that is open already.</summary>
+    private void TellOpenDashboard() => Status.OpenDashboardId = SelectedPage.Key == PageMap.Dashboard ? Dashboards.Selected?.Id : null;
 
     private void UpdateLive()
     {

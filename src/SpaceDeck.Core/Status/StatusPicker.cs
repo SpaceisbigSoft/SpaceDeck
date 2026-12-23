@@ -196,9 +196,14 @@ public static class StatusPicker
         : group.Severity == StatusSeverity.Warning ? ShowChecks
         : null;
 
-    /// <summary>"Not found: RTX 3060 Ti." Information, no warning: the user may have taken the device out himself.</summary>
+    /// <summary>
+    /// "Not found: RTX 3060 Ti." Information, no warning: the user may have taken the device out himself. No button while the
+    /// dashboard that shows it is open: it would lead nowhere.
+    /// </summary>
     private static Problem? NotFound(StatusInput input) => input.Missing.Count == 0 ? null
-        : new(StatusSeverity.Info, $"Not found: {List(MissingNames(input))}.", new(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: input.Missing[0].DashboardId), "missing");
+        : new(StatusSeverity.Info, $"Not found: {List(MissingNames(input))}.",
+            input.Missing.Any(m => m.DashboardId == input.OpenDashboardId) ? null : new(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: input.Missing[0].DashboardId),
+            "missing");
 
     private static List<string> MissingNames(StatusInput input) => [.. input.Missing.Select(m => m.Name).Distinct(StringComparer.Ordinal)];
 
@@ -510,10 +515,13 @@ public static class StatusPicker
             : $"No reading from {group.Lost.Count} sensors of {group.First.HardwareName}{since}.";
     }
 
-    /// <summary>Whether water still moves, the first question then. Said only from a reading of the motherboard that is there now.</summary>
+    /// <summary>
+    /// What the board's pump header reads, a hint whether water still moves. Only a hint: a case fan can be on that header, so
+    /// it never says that the pump runs. Said only from a reading that is there now.
+    /// </summary>
     private static string Pump(StatusInput input) =>
-        input.Sensors.FirstOrDefault(s => !s.IsLost && s.Value >= 1 && StatusNames.IsPumpHeader(s.Kind, s.HardwareKind, s.OriginalName)) is { Value: { } rpm }
-            ? $" The pump is running at {Value(SensorKind.Fan, rpm, input)}."
+        input.Sensors.FirstOrDefault(s => !s.IsLost && s.Value >= 1 && StatusNames.IsPumpHeader(s.Kind, s.HardwareKind, s.OriginalName)) is { Value: { } rpm } header
+            ? $" The motherboard’s {header.Name} header reads {Value(SensorKind.Fan, rpm, input)}."
             : "";
 
     /// <summary>

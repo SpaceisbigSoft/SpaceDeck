@@ -208,6 +208,9 @@ public sealed record StatusInput
     /// <summary>What dashboards and the sidebar show as "Not found" (or as waited for, while <see cref="IsSettling"/>).</summary>
     public IReadOnlyList<StatusMissing> Missing { get; init; } = [];
 
+    /// <summary>The dashboard the main window shows now; null on another page.</summary>
+    public string? OpenDashboardId { get; init; }
+
     /// <summary>The first half minute after a start, a restart or a wake (<see cref="DeviceWait"/>): what is silent is waited for.</summary>
     public bool IsSettling { get; init; }
 
