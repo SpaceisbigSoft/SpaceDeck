@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Media;
 using SpaceDeck.Core.Readings;
 
@@ -105,6 +106,23 @@ public abstract class RulerBase : AnimatedValueElement, IPixelGridElement
         PixelGrid.RedrawLater(this);
     }
 
+    /// <summary>What a screen reader says for it (<see cref="RulerWords"/>); a view may give it a name of its own instead.</summary>
+    protected abstract string Words { get; }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+    /// <summary>Left out while there is nothing to say.</summary>
+    private sealed class Peer(RulerBase owner) : FrameworkElementAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Image;
+
+        protected override string GetNameCore() => base.GetNameCore() is { Length: > 0 } own ? own : owner.Words;
+
+        protected override bool IsControlElementCore() => GetNameCore().Length > 0;
+
+        protected override bool IsContentElementCore() => GetNameCore().Length > 0;
+    }
+
     private protected static DependencyProperty RegisterBrush(string name, Brush fallback) => DependencyProperty.Register(
         name, typeof(Brush), typeof(RulerBase), new FrameworkPropertyMetadata(fallback, FrameworkPropertyMetadataOptions.AffectsRender));
 }
@@ -114,7 +132,7 @@ public abstract class RulerBase : AnimatedValueElement, IPixelGridElement
 /// critical, so the state doesn't show by colour alone) and one mark for the limit, which never moves.
 /// <see cref="AnimatedValueElement.Value"/> is the reading's share of the scale (<see cref="ReadingScale.PositionOf"/>).
 /// </summary>
-public sealed class Ruler : RulerBase
+public class Ruler : RulerBase
 {
     /// <summary>Past the limit, at least this much bar shows beyond the mark.</summary>
     private const double Beyond = 4;
@@ -158,6 +176,16 @@ public sealed class Ruler : RulerBase
     protected override Size MeasureOverride(Size availableSize) =>
         new(double.IsInfinity(availableSize.Width) ? 100 : 0, Math.Max(Thickness, CriticalThickness));
 
+    protected override string Words => RulerWords.Of(Value, Mark);
+
+    /// <summary>The room a marker on the line takes (<see cref="PeakRuler"/>): the line is cut there. Empty = none.</summary>
+    protected virtual RulerPiece MarkerAt(int width, RulerGeometry geometry, double unit) => default;
+
+    /// <summary>Draws that marker; the limit's mark comes after it, on top.</summary>
+    protected virtual void DrawMarker(DrawingContext dc, RulerPiece at, int middle, double unit)
+    {
+    }
+
     protected override void Draw(DrawingContext dc, int width, int middle, double unit)
     {
         var markWidth = PixelGrid.Even(2, unit);
@@ -167,13 +195,19 @@ public sealed class Ruler : RulerBase
         // The line shows in the slit where the mark cuts the bar, so it is cut there too.
         var line = PixelGrid.Even(2, unit);
         var slit = geometry is { IsPast: true, Mark: { } at } ? at : width;
-        Box(dc, Track, 0, slit, middle, line);
-        Box(dc, Track, slit + markWidth, width, middle, line);
+        var marker = MarkerAt(width, geometry, unit);
+        Line(0, slit);
+        Line(slit + markWidth, width);
         Box(dc, Track, Math.Max(0, width - line), width, middle, PixelGrid.Even(8, unit));
 
         foreach (var piece in geometry.Bar)
         {
             Box(dc, BrushOf(State), piece.From, piece.To, middle, barHeight);
+        }
+
+        if (marker.To > marker.From)
+        {
+            DrawMarker(dc, marker, middle, unit);
         }
 
         if (geometry.Mark is not { } mark)
@@ -191,6 +225,18 @@ public sealed class Ruler : RulerBase
         var reach = (barHeight / 2) + Math.Max(1, (int)Math.Round(unit));
         dc.DrawRectangle(MarkBrush, null, new Rect(mark, middle - reach - tick, markWidth, tick));
         dc.DrawRectangle(MarkBrush, null, new Rect(mark, middle + reach, markWidth, tick));
+
+        void Line(int from, int to)
+        {
+            if (marker.To <= marker.From)
+            {
+                Box(dc, Track, from, to, middle, line);
+                return;
+            }
+
+            Box(dc, Track, from, Math.Min(to, marker.From), middle, line);
+            Box(dc, Track, Math.Max(from, marker.To), to, middle, line);
+        }
     }
 }
 
@@ -202,6 +248,19 @@ public sealed class DeviationRuler : RulerBase
 {
     private const double MarkerHeight = 14;
 
+    public static readonly DependencyProperty ShowsNominalProperty = DependencyProperty.Register(
+        nameof(ShowsNominal), typeof(bool), typeof(DeviationRuler),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>A thin tick at the nominal value, where no "0" is printed below the scale.</summary>
+    public bool ShowsNominal
+    {
+        get => (bool)GetValue(ShowsNominalProperty);
+        set => SetValue(ShowsNominalProperty, value);
+    }
+
+    protected override string Words => RulerWords.OfDeviation(Value);
+
     protected override Size MeasureOverride(Size availableSize) =>
         new(double.IsInfinity(availableSize.Width) ? 100 : 0, MarkerHeight);
 
@@ -212,6 +271,10 @@ public sealed class DeviationRuler : RulerBase
         Box(dc, Track, 0, width, middle, line);
         Box(dc, Track, 0, Math.Min(line, width), middle, tick);
         Box(dc, Track, Math.Max(0, width - line), width, middle, tick);
+        if (ShowsNominal)
+        {
+            Box(dc, Track, width / 2, (width / 2) + PixelGrid.Whole(1, unit), middle, tick);
+        }
 
         var fraction = Fraction;
         var marker = PixelGrid.Even(4, unit);

@@ -34,6 +34,9 @@ public sealed partial class TileViewModel
     /// <summary>Words stand in place of the number (<see cref="StateWord"/>, <see cref="StateLine"/>).</summary>
     public bool HasNoValue => IsMissing || !State.HasValue;
 
+    /// <summary>All readings stopped: the status line says so once, and the tile only shows dashes.</summary>
+    public bool HasStopped => _store.IsStale;
+
     /// <summary>Some, not all, of the tile's sensors are gone.</summary>
     public bool NeedsRepair => MissingCount > 0 && !IsMissing && !IsWaiting;
 
