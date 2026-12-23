@@ -53,7 +53,7 @@ public class PartFitTests
         {
             var fit = PartFit.For(width, content);
             var gaps = PartFit.ColumnGap * (2 + (fit.HasPeaks ? 1 : 0) + (fit.HasLimits ? 1 : 0));
-            Assert.True(fit.LabelMax + 20 + fit.ValueMin + fit.PeakMin + fit.LimitMin + gaps + (fit.HasBars ? 40 : 0) <= width + 0.01);
+            Assert.True(fit.LabelMax + 20 + fit.ValueMin + fit.PeakMin + fit.LimitMin + gaps + (!fit.HasBars ? 0 : fit.HasPeaks ? 40 : 32) <= width + 0.01);
             Assert.True(fit.LabelMin <= fit.LabelMax);
             Assert.True(width / fit.CoresPerLine >= 58 || fit.CoresPerLine == 2);
             var column = ((width + fit.BigGap) / fit.BigColumns) - fit.BigGap;

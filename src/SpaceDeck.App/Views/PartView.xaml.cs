@@ -114,8 +114,8 @@ public partial class PartView : UserControl
 
         SetValue(CoreNumberWidthKey, number);
         SetValue(CoreTextWidthKey, degrees);
-        SetValue(BigMarginKey, new Thickness(0, 0, sizes.BigGap, 12));
-        SetValue(BigOverhangKey, part.Big.Count == 0 ? default : new Thickness(0, 6, -sizes.BigGap, 0));
+        SetValue(BigMarginKey, new Thickness(0, 0, sizes.BigGap, sizes.BigBottom));
+        SetValue(BigOverhangKey, part.Big.Count == 0 ? default : new Thickness(0, sizes.BigTop, -sizes.BigGap, 0));
         SetValue(HasPeakHeadingKey, sizes is { HasPeaks: true, IsWide: false } && (cores.Count > 0 || part.Rows.Any(r => r.ShowsPeak)));
         string[] notes = [.. new[] { part.DeviceName, part.ScaleNote }.Where(n => n.Length > 0)];
         SetValue(HeadingNoteKey, string.Concat(notes.Select(n => "\u2002" + n)));

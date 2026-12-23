@@ -165,6 +165,12 @@ public sealed partial class ChooseRowsViewModel : ObservableObject
     private readonly TileSpec _original;
     private readonly Dictionary<string, RowFacts> _loaded;
     private readonly List<string> _loadedBig;
+
+    /// <summary>
+    /// A cooling group's fans that haven't turned yet: they have no line here, but must come with their bar and peak when
+    /// the lists are written, not without them.
+    /// </summary>
+    private readonly List<string> _later = [];
     private bool _isReset;
     private bool _busy;
 
@@ -179,6 +185,11 @@ public sealed partial class ChooseRowsViewModel : ObservableObject
         var facts = Read(spec);
         _loaded = facts.ToDictionary(f => f.Key, StringComparer.Ordinal);
         _loadedBig = [.. facts.Where(f => f.Big).Select(f => f.Key)];
+        if (HasBig)
+        {
+            _later = [.. PlanOf(spec).UnusedFans.Select(f => f.Name).Where(n => !_loaded.ContainsKey(n)).Distinct(StringComparer.Ordinal)];
+        }
+
         Rows = [.. facts.Select(f => new ChooseRow(f))];
         foreach (var row in Rows)
         {
@@ -251,7 +262,7 @@ public sealed partial class ChooseRowsViewModel : ObservableObject
         spec.Id = _original.Id;
         var defaults = Defaults().ToDictionary(f => f.Key, StringComparer.Ordinal);
         spec.HiddenRows = Keys(r => !r.IsShown, f => !f.Shown, _original.HiddenRows);
-        spec.PeakRows = Keys(r => r.HasPeak, f => f.Peak, _original.PeakRows);
+        spec.PeakRows = Keys(r => r.HasPeak, f => f.Peak, _original.PeakRows, _later);
         spec.Labels = LabelsNow();
         if (HasBig)
         {
@@ -267,17 +278,19 @@ public sealed partial class ChooseRowsViewModel : ObservableObject
         return spec;
 
         // Untouched: as saved. Back to the defaults: null, so that the row list follows them again.
-        List<string>? Keys(Func<ChooseRow, bool> now, Func<RowFacts, bool> on, List<string>? saved)
+        List<string>? Keys(Func<ChooseRow, bool> now, Func<RowFacts, bool> on, List<string>? saved, List<string>? later = null)
         {
-            var kept = Kept(saved);
+            var kept = Kept(saved, later);
             return !_isReset && Rows.All(r => now(r) == on(_loaded[r.Automatic])) ? saved?.ToList()
                 : kept.Count == 0 && Rows.All(r => !defaults.TryGetValue(r.Automatic, out var f) || now(r) == on(f)) ? null
-                : [.. Rows.Where(now).Select(r => r.Automatic).Concat(kept).Order(StringComparer.Ordinal)];
+                : [.. Rows.Where(now).Select(r => r.Automatic).Concat(kept).Concat(later ?? []).Order(StringComparer.Ordinal)];
         }
     }
 
     /// <summary>Saved choices for rows that aren't there at the moment (a sensor that is gone); a reset drops them.</summary>
-    private List<string> Kept(List<string>? saved) => _isReset || saved is null ? [] : [.. saved.Where(k => !_loaded.ContainsKey(k))];
+    /// <param name="later">Rows that are added anyway (<see cref="_later"/>).</param>
+    private List<string> Kept(List<string>? saved, List<string>? later = null) =>
+        _isReset || saved is null ? [] : [.. saved.Where(k => !_loaded.ContainsKey(k) && later?.Contains(k) != true)];
 
     private Dictionary<string, string>? LabelsNow()
     {
@@ -307,7 +320,7 @@ public sealed partial class ChooseRowsViewModel : ObservableObject
             return;
         }
 
-        var kept = Kept(_original.BarRows);
+        var kept = Kept(_original.BarRows, _later);
         if (HasBig && kept.Count == 0 && Same(defaults))
         {
             (spec.BarRows, spec.BarNumberRows) = (null, null);
@@ -316,15 +329,16 @@ public sealed partial class ChooseRowsViewModel : ObservableObject
 
         // From now on the rows decide, not the kinds of an older section.
         SectionRowChoices.DropKinds(spec);
-        spec.BarRows = [.. Rows.Where(r => r.IsBar).Select(r => r.Automatic).Concat(kept).Order(StringComparer.Ordinal)];
+        spec.BarRows = [.. Rows.Where(r => r.IsBar).Select(r => r.Automatic).Concat(kept).Concat(_later).Order(StringComparer.Ordinal)];
 
         // Never null: in a group that means every bar has its number.
-        spec.BarNumberRows = [.. Rows.Where(r => r.IsBar && r.HasNumber).Select(r => r.Automatic).Concat(Kept(_original.BarNumberRows)).Order(StringComparer.Ordinal)];
+        spec.BarNumberRows = [.. Rows.Where(r => r.IsBar && r.HasNumber).Select(r => r.Automatic).Concat(Kept(_original.BarNumberRows, _later)).Concat(_later).Order(StringComparer.Ordinal)];
     }
 
     private void SetOrder(TileSpec spec)
     {
-        bool IsRight() => Read(spec).Select(f => f.Key).SequenceEqual(Rows.Select(r => r.Automatic));
+        // A fan that began to turn since the window opened has no line in it.
+        bool IsRight() => Read(spec).Select(f => f.Key).Where(_loaded.ContainsKey).SequenceEqual(Rows.Select(r => r.Automatic));
 
         spec.RowOrder = _isReset ? null : _original.RowOrder?.ToList();
         if (IsRight())
@@ -460,9 +474,12 @@ public sealed partial class ChooseRowsViewModel : ObservableObject
         return [.. (HasBig ? ReadPart(all) : ReadList(all)).Select(Own)];
     }
 
+    private SectionPlan PlanOf(TileSpec spec) =>
+        Sections.Plan(spec, _store.Sensors, includeHidden: true, boardName: _store.MotherboardName, firstNames: _store.Customizations.FirstHardware);
+
     private IEnumerable<RowFacts> ReadList(TileSpec spec)
     {
-        var plan = Sections.Plan(spec, _store.Sensors, includeHidden: true, boardName: _store.MotherboardName, firstNames: _store.Customizations.FirstHardware);
+        var plan = PlanOf(spec);
         return SectionLook.InOrder(plan.Kind, spec, [.. plan.Rows], r => r.Key, r => r.IsHeading)
             .GroupBy(r => r.Key, StringComparer.Ordinal)
             .Select(rows =>
@@ -512,8 +529,8 @@ public sealed partial class ChooseRowsViewModel : ObservableObject
         return
         [
             .. rows.Where(r => big.Contains(r.Key)).Select(Row),
-            .. part.CoreGroups.Select(g => new RowFacts(g.Title, false, "The cores stand between the big numbers and the rows.",
-                "The cores are shown as a grid.", "The cores are shown as a grid.", null) { Peak = spec.PeakRows?.Contains(g.Title) != false }),
+            .. part.CoreGroups.Select(g => new RowFacts(g.Key, false, "The cores stand between the big numbers and the rows.",
+                "The cores are shown as a grid.", "The cores are shown as a grid.", null) { Peak = spec.PeakRows?.Contains(g.Key) != false }),
             .. rows.Where(r => !big.Contains(r.Key)).Select(Row),
         ];
     }

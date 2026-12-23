@@ -177,14 +177,25 @@ public sealed partial class QuietPart : ObservableObject
 
     private void OnSourceChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (_source is { } source && e.PropertyName is nameof(PartLook.Big) or nameof(PartLook.Rows) or nameof(PartLook.CoreGroups))
+        if (_source is not { } source)
+        {
+            return;
+        }
+
+        if (e.PropertyName == nameof(PartLook.ScaleNote))
+        {
+            ScaleNote = source.ScaleNote; // another unit, or the memory's size is known now
+            RefreshState();
+        }
+        else if (e.PropertyName == nameof(PartLook.Rows)) // the last of them when a fan was found
         {
             foreach (var reading in _all)
             {
                 reading.PropertyChanged -= OnReadingChanged;
             }
 
-            Take(source!.Big, source.Rows, source.CoreGroups);
+            DeviceName = source.DeviceName;
+            Take(source.Big, source.Rows, source.CoreGroups);
             OnPropertyChanged(string.Empty);
         }
     }
@@ -214,10 +225,13 @@ public sealed partial class QuietPart : ObservableObject
         }
 
         (Boxes, Foot) = (boxes, foot);
-        Hero = Wide.FirstOrDefault() ?? boxes.FirstOrDefault();
+
+        // The one the user chose as a big number; else memory in use, which runs out first.
+        Hero = (_tile.Spec.BigRows is { Count: > 0 } ? _all.FirstOrDefault(r => big.Any(b => b.Bar == r.Bar) && (r.IsMemory || boxes.Contains(r))) : null)
+            ?? Wide.FirstOrDefault() ?? boxes.FirstOrDefault();
         Others = [.. Wide.Concat(boxes).Where(r => r != Hero).Concat(Fans)];
 
-        CoreGroups = [.. cores.Where(g => g.Cores.Count > 0).Select(g => (IReadOnlyList<QuietCore>)[.. g.Cores.Select(c => new QuietCore(c))])];
+        CoreGroups = [.. cores.Where(g => g.Cores.Count > 0).Select(g => (IReadOnlyList<QuietCore>)[.. g.Cores.Select(c => new QuietCore(c, g.Key))])];
         var bar = cores.SelectMany(g => g.Cores).FirstOrDefault(c => c.Temperature is not null)?.Temperature;
         CoreScale = bar is { HasRuler: true } ? $"{bar.MinimumText}–{bar.MaximumText}{Unit(bar.Format(0))}" : "";
         Arrange();
@@ -240,8 +254,7 @@ public sealed partial class QuietPart : ObservableObject
     /// <summary>The cores in as many columns as the tile has room for.</summary>
     private void Arrange()
     {
-        var columns = Math.Clamp(_tile.ColSpan / 2, 1, _tile.ColSpan >= 12 ? 6 : 3);
-        var rows = QuietRuler.CoreRows([.. CoreGroups.Select(g => g.Count)], columns);
+        var rows = QuietRuler.CoreRows([.. CoreGroups.Select(g => g.Count)], QuietRuler.CoreColumns(_tile.ColSpan));
         CoreColumns = rows == 0 ? [] : [.. CoreGroups.SelectMany(g => g.Chunk(rows))];
     }
 
@@ -300,9 +313,10 @@ public sealed partial class QuietCore : ObservableObject
     [ObservableProperty]
     private string? _toolTip;
 
-    internal QuietCore(PartCore core)
+    internal QuietCore(PartCore core, string groupKey)
     {
         _core = core;
+        GroupKey = groupKey;
         Refresh();
         if (core.Clock is { } clock)
         {
@@ -316,6 +330,9 @@ public sealed partial class QuietCore : ObservableObject
     }
 
     public string Name => _core.ShortName;
+
+    /// <summary>"P-cores": they are hidden together.</summary>
+    public string GroupKey { get; }
 
     /// <summary>Its temperature; null when the processor reports none per core.</summary>
     public ReadingBar? Temperature => _core.Temperature;

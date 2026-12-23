@@ -293,20 +293,14 @@ public sealed class QuietStyleTests : IDisposable
     });
 
     [Fact]
-    public void AGridOfWholeItems_SaysHowManyFit() => WpfApp.Run(true, () =>
+    public void ABigNumberTheUserChose_IsTheLargeOne_ElseMemoryInUse()
     {
-        var grid = new QuietGrid { MinItemWidth = 100, MaxColumns = 4, Gap = 10, RowGap = 10, OnlyWhole = true };
-        for (var i = 0; i < 6; i++)
-        {
-            grid.Children.Add(new Border { Height = 40 });
-        }
-
-        WpfApp.Show(() => grid, 210, 95, _ =>
-        {
-            Assert.Equal(4, grid.Fits);
-            Assert.True(grid.Children[4].TransformToAncestor(grid).Transform(default).X < 0); // not cut in half
-        });
-    });
+        using var usual = SectionTile(SectionLayouts.Part, 3);
+        Assert.Equal(Used, Part(usual, [Package], [Used]).Hero!.Bar.Sensor.Id);
+        using var chosen = SectionTile(SectionLayouts.Part, 3);
+        chosen.Spec.BigRows = [Sensor(Package).Name];
+        Assert.Equal(Package, Part(chosen, [Package], [Used]).Hero!.Bar.Sensor.Id);
+    }
 
     private static double WidthOf(TileViewModel tile) => (tile.ColSpan * GridLayout.ColumnPitchPx) - GridLayout.GapPx;
 

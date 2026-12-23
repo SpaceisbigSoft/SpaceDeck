@@ -27,7 +27,8 @@ public sealed class DashboardStartersTests
             [(SensorKind.Temperature, "Core (Tctl/Tdie)"), (SensorKind.Load, "CPU Total"), (SensorKind.Power, "Package"), .. Enumerable.Range(1, cores).Select(n => (SensorKind.Clock, $"Core #{n}"))]);
 
         public Pc Nvidia(string id = "gpu", string name = "NVIDIA GeForce RTX 3060 Ti") => Add(id, name, HardwareKind.Gpu,
-            (SensorKind.Temperature, "GPU Core"), (SensorKind.Temperature, "GPU Hot Spot"), (SensorKind.Load, "GPU Core"), (SensorKind.Power, "GPU Package"), (SensorKind.SmallData, "GPU Memory Used"));
+            (SensorKind.Temperature, "GPU Core"), (SensorKind.Temperature, "GPU Hot Spot"), (SensorKind.Load, "GPU Core"), (SensorKind.Power, "GPU Package"), (SensorKind.SmallData, "GPU Memory Used"),
+            (SensorKind.Fan, "GPU Fan"), (SensorKind.Clock, "GPU Core"), (SensorKind.Clock, "GPU Memory"));
 
         /// <summary>Graphics in the processor: no temperature.</summary>
         public Pc Integrated() => Add("igpu", "Intel UHD Graphics 770", HardwareKind.Gpu, (SensorKind.Load, "D3D 3D"), (SensorKind.SmallData, "D3D Dedicated Memory Used"));
@@ -49,6 +50,12 @@ public sealed class DashboardStartersTests
         {
             Add("sio", "Nuvoton", HardwareKind.SuperIo, [.. Enumerable.Range(1, fans).Select(n => (SensorKind.Fan, $"System Fan #{n}"))]);
             Sensors.AddRange(Enumerable.Range(1, rails).Select(n => new StarterSensor($"rail{n}", "sio", "Nuvoton", HardwareKind.SuperIo, SensorKind.Voltage, $"+{n}V", $"+{n}V", HasNominal: true)));
+            if (rails > 0)
+            {
+                Sensors.Add(new StarterSensor("vbat", "sio", "Nuvoton", HardwareKind.SuperIo, SensorKind.Voltage, "CMOS Battery", "CMOS Battery", HasNominal: true));
+                Sensors.Add(new StarterSensor("vcore", "sio", "Nuvoton", HardwareKind.SuperIo, SensorKind.Voltage, "Vcore", "Vcore"));
+            }
+
             return this;
         }
 
@@ -162,15 +169,33 @@ public sealed class DashboardStartersTests
     }
 
     [Fact]
-    public void Headroom_IsThePicture_OnTheOwnersPc()
+    public void Headroom_HasThePartsOfThePicture_OnTheOwnersPc()
     {
         var doc = DashboardStarters.Create(DashboardStarter.Headroom, Pcs["the owner's"].Sensors).Document;
         Assert.Equal(DashboardStyles.Headroom, doc.Style);
         Assert.Equal(
-            [("ActiveWarnings", new CellRect(0, 0, 5, 2)), ("ClosestToLimit", new(5, 0, 7, 2)), ("cpu", new(0, 2, 4, 10)), ("gpu", new(4, 2, 4, 10)), ("cooling", new(8, 2, 4, 10)),
-             ("CoreMap", new(0, 12, 6, 6)), ("memory", new(6, 12, 3, 6)), ("voltages", new(9, 12, 3, 6))],
+            [("ActiveWarnings", new CellRect(0, 0, 5, 3)), ("ClosestToLimit", new(5, 0, 7, 3)), ("cpu", new(0, 3, 4, 11)), ("gpu", new(4, 3, 4, 11)), ("cooling", new(8, 3, 4, 11)),
+             ("cpu", new(0, 14, 6, 7)), ("memory", new(6, 14, 3, 7)), ("voltages", new(9, 14, 3, 7))],
             doc.Tiles.Select(t => (t.Section ?? t.Type.ToString(), CellRect.Of(t))));
-        Assert.Equal("temperature", doc.Tiles.Single(t => t.Type == WidgetType.CoreMap).Metric);
+        Assert.Equal(["Temperature"], doc.Tiles[2].BigRows!);
+        Assert.Empty(doc.Tiles[3].BigRows!);
+        Assert.Null(doc.Tiles[2].Rows); // its cores are a chart there
+        Assert.Equal(["core_clock", "core_temp"], doc.Tiles[5].Rows!);
+    }
+
+    [Fact]
+    public void Headroom_ShowsNoCoresTwice()
+    {
+        // Without a temperature per core the processor's own panel would show the same cells.
+        var amd = DashboardStarters.Create(DashboardStarter.Headroom, Pcs["no cooler"].Sensors).Document;
+        Assert.DoesNotContain("core_clock", amd.Tiles.First(t => t.Section == "cpu").Rows!);
+        Assert.Contains("core_clock", amd.Tiles.Last(t => t.Section == "cpu").Rows!);
+
+        // Only the load of each core, or several processors: the core map.
+        var loads = new Pc().Add("cpu", "Intel Core i5", HardwareKind.Cpu, (SensorKind.Load, "CPU Total"), (SensorKind.Load, "CPU Core #1"), (SensorKind.Load, "CPU Core #2"));
+        Assert.Equal("load", DashboardStarters.Create(DashboardStarter.Headroom, loads.Sensors).Document.Tiles.Single(t => t.Type == WidgetType.CoreMap).Metric);
+        var two = new Pc().Intel().Add("cpu2", "Intel Xeon", HardwareKind.Cpu, (SensorKind.Temperature, "CPU Package"));
+        Assert.Single(DashboardStarters.Create(DashboardStarter.Headroom, two.Sensors).Document.Tiles, t => t.Type == WidgetType.CoreMap);
     }
 
     [Fact]
@@ -178,8 +203,9 @@ public sealed class DashboardStartersTests
     {
         var doc = DashboardStarters.Create(DashboardStarter.QuietRuler, Pcs["the owner's"].Sensors).Document;
         Assert.Equal(DashboardStyles.QuietRuler, doc.Style);
-        Assert.Equal(["ActiveWarnings", "cpu", "gpu", "cooling", "memory", "voltages"], doc.Tiles.Select(t => t.Section ?? t.Type.ToString()));
-        Assert.Equal([12, 6, 6, 6, 6, 12], doc.Tiles.Select(t => t.ColSpan));
+        Assert.Equal(
+            [("ActiveWarnings", new CellRect(0, 0, 12, 2)), ("cpu", new(0, 2, 6, 10)), ("gpu", new(6, 2, 6, 10)), ("cooling", new(0, 12, 6, 7)), ("memory", new(6, 12, 6, 7)), ("voltages", new(0, 19, 12, 3))],
+            doc.Tiles.Select(t => (t.Section ?? t.Type.ToString(), CellRect.Of(t))));
     }
 
     [Fact]
@@ -188,13 +214,20 @@ public sealed class DashboardStartersTests
         var wide = DashboardStarters.Create(DashboardStarter.WideScreen, Pcs["the owner's"].Sensors);
         Assert.Equal([(0, 3), (3, 3), (6, 3), (9, 3)], wide.Document.Tiles.Select(t => (t.Col, t.ColSpan)));
         Assert.Equal(["Temperature", "Hot spot", "Coolant", "Used"], wide.Document.Tiles.Select(t => t.BigRows!.Single()));
+        Assert.Contains("vram", wide.Document.Tiles[1].Rows!);
         Assert.Equal(["System Fan #3", "System Fan #4"], wide.Document.Tiles[2].HiddenRows);
         Assert.Equal("Left out: Intel UHD Graphics 770, 2 fans.", wide.LeftOutText);
 
-        var tall = DashboardStarters.Create(DashboardStarter.TallScreen, Pcs["the owner's"].Sensors, DashboardStyles.QuietRuler);
+        var tall = DashboardStarters.Create(DashboardStarter.TallScreen, Pcs["the owner's"].Sensors);
         Assert.Equal([5, 5, 6, 5], tall.Document.Tiles.Select(t => t.RowSpan));
         Assert.Equal(["System Fan #4"], tall.Document.Tiles[2].HiddenRows);
-        Assert.Equal(DashboardStyles.QuietRuler, tall.Document.Style);
+
+        // The styles need more room for a reading.
+        var quiet = DashboardStarters.Create(DashboardStarter.WideScreen, Pcs["the owner's"].Sensors, DashboardStyles.QuietRuler);
+        Assert.Equal(DashboardStyles.QuietRuler, quiet.Document.Style);
+        Assert.Equal("Left out: Intel UHD Graphics 770, graphics card power, 3 fans.", quiet.LeftOutText);
+        var headroom = DashboardStarters.Create(DashboardStarter.WideScreen, Pcs["the owner's"].Sensors, DashboardStyles.Headroom);
+        Assert.Equal("Left out: Intel UHD Graphics 770, processor power, graphics card power, graphics memory, 4 fans, memory stick temperatures.", headroom.LeftOutText);
     }
 
     [Fact]
@@ -203,6 +236,15 @@ public sealed class DashboardStartersTests
         var sensors = Pcs["the owner's"].Sensors.Select(s => s with { Runs = s.Name is "System Fan #3" or "System Fan #4" }).ToList();
         var tile = DashboardStarters.Create(DashboardStarter.WideScreen, sensors).Document.Tiles[2];
         Assert.Equal(["System Fan #1", "System Fan #2"], tile.HiddenRows);
+    }
+
+    [Fact]
+    public void EmptyHeaders_TakeNoRoom()
+    {
+        var pc = new Pc().Intel().Cooler().Board(8, 5);
+        var tall = DashboardStarters.Create(DashboardStarter.ByPart, pc.Sensors).Document.Tiles.Single(t => t.Section == "cooling").RowSpan;
+        var sensors = pc.Sensors.Select(s => s.Name is "System Fan #7" or "System Fan #8" or "System Fan #6" or "System Fan #5" ? s with { HasTurned = false } : s).ToList();
+        Assert.True(DashboardStarters.Create(DashboardStarter.ByPart, sensors).Document.Tiles.Single(t => t.Section == "cooling").RowSpan < tall);
     }
 
     [Fact]

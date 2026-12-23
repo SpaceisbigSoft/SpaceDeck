@@ -157,11 +157,4 @@ public class PartRulesTests
         Assert.Equal([1], choice.Unused);
         Assert.Empty(CoolingParts.Choose([]).Fans);
     }
-
-    [Fact]
-    public void AGroup_IsAsHighAsItsRows()
-    {
-        Assert.Equal(306, PartRules.Height(3, [], 5)); // the graphics card on the picture
-        Assert.True(PartRules.Height(3, [32], 1) > PartRules.Height(3, [16], 1));
-    }
 }

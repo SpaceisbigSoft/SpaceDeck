@@ -771,7 +771,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         var plan = Sections.Plan(spec, store.Sensors, boardName: store.MotherboardName, firstNames: store.Customizations.FirstHardware);
         return store.Sensors.Count == 0 || plan.IsMissing
             ? Math.Max(spec.RowSpan, TileSpec.DefaultSize(WidgetType.Section, 0).RowSpan) // no sensors yet, or its device is gone: don't shrink it to nothing
-            : Sections.FitRowSpan(plan, spec);
+            : Sections.FitRowSpan(plan, spec, ShownStyle);
     }
 
     /// <summary>
