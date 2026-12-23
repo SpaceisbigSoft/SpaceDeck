@@ -5,6 +5,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.History;
 using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.Services;
@@ -105,6 +106,12 @@ public sealed class AlertService : IDisposable
     public ObservableCollection<AlertEvent> Log { get; } = [];
 
     public ObservableCollection<ActiveAlert> Active { get; } = [];
+
+    /// <summary>A year of level changes, also from earlier sessions (for the History page's marks).</summary>
+    public PastAlertFile Past { get; } = new(Path.Combine(AppSettings.Directory, "alert-history.jsonl"), LogFilePath, TimeZoneInfo.Local);
+
+    /// <summary>Raised after a level change was added to <see cref="Log"/> and <see cref="Past"/>.</summary>
+    public event Action? AlertRecorded;
 
     /// <summary>Raised after rules change (so the Alerts page can refresh).</summary>
     public event Action? RulesChanged;
@@ -468,11 +475,13 @@ public sealed class AlertService : IDisposable
         var hint = transition.IsRaise && sensor.Kind == SensorKind.Fan && transition.Value < 1 && sensor.Max is not > 0
             ? "It has spun on this PC before. If you removed it, turn its alert off on the Alerts page."
             : null;
-        Report(sensor, transition.From, transition.To, message, notify, hint);
+        Report(sensor, transition.From, transition.To, message, notify, hint,
+            transition.IsRaise && rule is not null ? CrossedLimit(rule, transition.To, transition.Value) : null, transition.Value);
     }
 
     /// <summary>Puts a level change in the history and the active list, and notifies.</summary>
-    private void Report(SensorItem sensor, AlertLevel from, AlertLevel to, string message, bool notify, string? hint = null)
+    private void Report(SensorItem sensor, AlertLevel from, AlertLevel to, string message, bool notify, string? hint = null,
+        (double Limit, bool IsBelow)? crossed = null, double? value = null)
     {
         var entry = new AlertEvent(DateTime.Now, sensor.Name, sensor.GroupName, from, to, message);
         Log.Insert(0, entry);
@@ -481,7 +490,12 @@ public sealed class AlertService : IDisposable
             Log.RemoveAt(Log.Count - 1);
         }
 
+        // Before the text log: the first time, this takes over what the log holds.
+        Past.Append(new PastAlertEvent(
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), sensor.Id, OneLine(sensor.Name), OneLine(sensor.GroupName), from, to, OneLine(message),
+            crossed is null ? null : sensor.Kind, value, crossed?.Limit, crossed?.IsBelow == true));
         AppendToFile(entry);
+        AlertRecorded?.Invoke();
 
         RemoveActive(sensor.Id);
         var silenced = to != AlertLevel.Normal && _reminders.IsSilenced(sensor.Id);
@@ -547,7 +561,14 @@ public sealed class AlertService : IDisposable
     }
 
     /// <summary>"limit 95.0 °C" / "below 2.600 V": which limit was crossed.</summary>
-    private string LimitText(SensorItem sensor, AlertRule rule, AlertLevel level, double value)
+    private string LimitText(SensorItem sensor, AlertRule rule, AlertLevel level, double value) => CrossedLimit(rule, level, value) switch
+    {
+        { IsBelow: false } above => $"limit {Format(sensor, above.Limit)}",
+        { } below => $"below {Format(sensor, below.Limit)}",
+        null => "limit crossed",
+    };
+
+    private static (double Limit, bool IsBelow)? CrossedLimit(AlertRule rule, AlertLevel level, double value)
     {
         var (above, below) = level == AlertLevel.Critical
             ? (rule.CriticalAbove, rule.CriticalBelow)
@@ -555,10 +576,10 @@ public sealed class AlertService : IDisposable
 
         if (above is { } a && value >= a)
         {
-            return $"limit {Format(sensor, a)}";
+            return (a, false);
         }
 
-        return below is { } b ? $"below {Format(sensor, b)}" : "limit crossed";
+        return below is { } b ? (b, true) : null;
     }
 
     private string Format(SensorItem sensor, double value) =>
