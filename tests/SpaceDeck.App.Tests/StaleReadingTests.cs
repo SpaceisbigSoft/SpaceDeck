@@ -60,6 +60,11 @@ public class StaleReadingTests
         gone.History.Backfill([100, 200], [28, null]);
         Assert.Equal((100L, 28f), gone.History.LastReading());
 
+        gone.FindTimes();
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(100).LocalDateTime, gone.LastReading);
+        Assert.Equal(ReadingStateKind.NoReading, gone.State.Kind);
+        Assert.DoesNotContain("SpaceDeck started", gone.State.Text, StringComparison.Ordinal);
+
         gone.Update(28, 22, 31, 4000);
         Assert.False(gone.IsLost);
     }

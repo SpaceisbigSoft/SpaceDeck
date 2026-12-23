@@ -3,6 +3,7 @@ using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
+using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Storage;
 
@@ -65,24 +66,15 @@ public sealed partial class DashboardViewModel : ObservableObject
 
         linker.Relinked += (oldId, newId) =>
         {
-            // Not a step: the sensor's new id also went into the alerts and History. Undo must not bring the old one back.
-            _busy = true;
-            try
+            // One step for all dashboards. Undo brings back the tiles with the missing sensor, as they were; the alert limits,
+            // the name and History stay with the new one, where nothing is lost.
+            var name = store.SensorsById.TryGetValue(newId, out var sensor) ? sensor.Name : "another";
+            AsStep(LayoutStepNames.ReplaceSensor(name), () =>
             {
                 foreach (var dashboard in Dashboards)
                 {
                     dashboard.ReplaceSensor(oldId, newId);
                 }
-            }
-            finally
-            {
-                _busy = false;
-            }
-
-            _history.Rewrite(text =>
-            {
-                var doc = DashboardRepository.FromSnapshot(text);
-                return doc.ReplaceSensor(oldId, newId) ? DashboardRepository.Serialize(doc) : text;
             });
         };
 
@@ -411,7 +403,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         if (Dashboards.Count == 0 && _services.Store.Sensors.Count > 0)
         {
             var doc = DefaultDashboard.Create(_services.Store.Sensors);
-            doc.MoveGroups = true;
+            doc.MoveGroups = MovesNewDashboards;
             Selected = Add(doc);
             _history.Track(Capture()); // not a step: there was nothing before it
             return;
@@ -459,7 +451,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             return;
         }
 
-        AsStep($"add dashboard {name}", () => Selected = Add(new DashboardDocument { Name = name, MoveGroups = true }));
+        AsStep($"add dashboard {name}", () => Selected = Add(new DashboardDocument { Name = name, MoveGroups = MovesNewDashboards }));
         IsEditing = true;
     }
 
@@ -494,7 +486,9 @@ public sealed partial class DashboardViewModel : ObservableObject
     private void DeleteDashboard()
     {
         if (Selected is not { } doomed
-            || !_services.Dialogs.Confirm($"Delete the dashboard \"{doomed.Name}\"? Undo can bring it back until you close SpaceDeck."))
+            || !_services.Dialogs.Confirm(SkinManager.NewLook // classic has no undo button
+                ? $"Delete the dashboard \"{doomed.Name}\"? Undo can bring it back until you close SpaceDeck."
+                : $"Delete the dashboard \"{doomed.Name}\"? This can't be undone."))
         {
             return;
         }
@@ -520,7 +514,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             {
                 // Never leave the page empty: start over from the detected hardware.
                 var doc = DefaultDashboard.Create(_services.Store.Sensors);
-                doc.MoveGroups = true;
+                doc.MoveGroups = MovesNewDashboards;
                 Selected = Add(doc);
             }
             else
@@ -668,7 +662,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         doc.Name = UniqueName(doc.Name);
         if (doc.Screen is null)
         {
-            doc.MoveGroups = true;
+            doc.MoveGroups = MovesNewDashboards;
         }
 
         var vm = Add(doc);
@@ -680,6 +674,9 @@ public sealed partial class DashboardViewModel : ObservableObject
 
         return vm;
     }
+
+    /// <summary>New dashboards fill a wide window, except in the classic look, which keeps what it did before 0.3.</summary>
+    private static bool? MovesNewDashboards => SkinManager.NewLook ? true : null;
 
     private DashboardDocumentViewModel Add(DashboardDocument doc)
     {

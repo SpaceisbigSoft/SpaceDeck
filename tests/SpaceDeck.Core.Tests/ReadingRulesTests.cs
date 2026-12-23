@@ -9,6 +9,23 @@ namespace SpaceDeck.Core.Tests;
 
 public sealed class ReadingRulesTests
 {
+    [Theory]
+    [InlineData("P-Core #1", true)]
+    [InlineData("E-Core #16", true)]
+    [InlineData("CPU Core #3", true)]
+    [InlineData("Core #12", true)]
+    [InlineData("CPU Package", false)]
+    [InlineData("Core Max", false)]
+    [InlineData("Core Average", false)]
+    [InlineData("CPU Core #3 Distance to TjMax", false)]
+    [InlineData("Core (Tctl/Tdie)", false)]
+    public void ACoresTemperature(string name, bool expected)
+    {
+        Assert.Equal(expected, ReadingRules.IsCpuCore(SensorKind.Temperature, HardwareKind.Cpu, name));
+        Assert.False(ReadingRules.IsCpuCore(SensorKind.Load, HardwareKind.Cpu, name));
+        Assert.False(ReadingRules.IsCpuCore(SensorKind.Temperature, HardwareKind.Gpu, name));
+    }
+
     private static readonly CultureInfo Us = CultureInfo.GetCultureInfo("en-US");
 
     private static ReadingFacts Facts(SensorKind kind, HardwareKind hardware, string name = "x", string hardwareName = "", string id = "id") =>

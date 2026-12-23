@@ -505,26 +505,32 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             t.SyncSpec();
         }
 
+        var name = NameOf(tile);
+        var store = _services.Store;
+        var from = TileDevices.Of(tile.Spec, store);
         List<TileSpec> specs = all && hardwareId is not null ? SetToSameDevice(tile, hardwareId) : [tile.Spec];
         foreach (var spec in specs)
         {
             if (spec.Type == WidgetType.Section)
             {
                 spec.Hardware = hardwareId;
-                spec.HardwareName = Sections.DeviceName(hardwareId, _services.Store.Sensors);
+                spec.HardwareName = Sections.DeviceName(hardwareId, store.Sensors);
                 spec.RowSpan = FitSection(spec);
                 GridLayout.ResolveCollisions(Document.Tiles, spec);
             }
-            else if (hardwareId is not null && TileDevices.Of(spec, _services.Store) is { } device
-                && TileDevices.SameSensorOn(spec, device, hardwareId, _services.Store) is { } sensor)
+            else if (hardwareId is not null && from is not null)
             {
-                SetSensor(spec, sensor.Id);
+                foreach (var (id, sensor) in TileDevices.Replacements(spec, from, hardwareId, store))
+                {
+                    TileDevices.Replace(spec, id, sensor);
+                }
             }
         }
 
         // Rebuilt first: saving copies the tiles' places into their specs, and the old tiles still have the old ones.
         Rebuild();
-        Save();
+        var device = Sections.DeviceName(hardwareId, store.Sensors) is { } full ? Core.Formatting.DisplayNames.Short(full) : null;
+        Save(LayoutStepNames.SetDevice(name, specs.Count, device));
     }
 
     /// <summary>How many of this dashboard's tiles and sections "for all" would set to this device.</summary>
@@ -542,7 +548,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
 
         return TileDevices.Of(tile.Spec, store) is { } device
             ? [.. Sections.Devices(device.Kind == Core.Model.HardwareKind.Cpu ? "cpu" : "gpu", store.Sensors)
-                .Where(d => d.Value is { } id && TileDevices.SameSensorOn(tile.Spec, device, id, store) is not null)]
+                .Where(d => d.Value is { } id && TileDevices.Replacements(tile.Spec, device, id, store).Count > 0)]
             : [];
     }
 
@@ -550,26 +556,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     public void ChooseSensor(TileViewModel tile)
     {
         ArgumentNullException.ThrowIfNull(tile);
-        if (tile.Spec.Sensors.Count > 0 && !_services.Store.SensorsById.ContainsKey(tile.Spec.Sensors[0]))
-        {
-            FixSensors(tile); // re-links alerts and History too
-            return;
-        }
-
-        // Another device has the id now, and its alerts and names with it: only this tile moves.
-        if (tile.Spec.Sensors.Count > 0 && _services.Dialogs.PickReplacement(tile.Spec.Sensors[0]) is { } id)
-        {
-            tile.SyncSpec();
-            SetSensor(tile.Spec, id);
-            Rebuild();
-            Save();
-        }
-    }
-
-    private void SetSensor(TileSpec spec, string sensorId)
-    {
-        spec.Sensors = [sensorId];
-        TileDevices.Remember(spec, _services.Store.Sensors);
+        FixSensors(tile);
     }
 
     /// <summary>This dashboard's tiles and sections set to the same missing device that can be set to this one instead.</summary>
@@ -578,8 +565,9 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         ArgumentNullException.ThrowIfNull(tile);
         var store = _services.Store;
         return TileDevices.Of(tile.Spec, store) is not { } missing ? []
-            : [.. Document.Tiles.Where(t => TileDevices.Of(t, store) is { } device && TileDevices.IsSame(missing, device)
-                && (t.Type == WidgetType.Section || TileDevices.SameSensorOn(t, device, hardwareId, store) is not null))];
+            : [.. Document.Tiles.Where(t => t.Type == WidgetType.Section
+                ? TileDevices.Of(t, store) is { } device && TileDevices.IsSame(missing, device)
+                : TileDevices.Replacements(t, missing, hardwareId, store).Count > 0)];
     }
 
     [RelayCommand]
@@ -619,8 +607,9 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     private static string NameOf(TileViewModel tile) => LayoutStepNames.OfTile(tile.Spec, tile.Title);
 
     /// <summary>
-    /// For each of the tile's sensors that no longer exists, asks which sensor replaces it and re-links it everywhere
-    /// (every tile on every dashboard, alerts, History).
+    /// For each of the tile's sensors that is gone, asks which sensor replaces it. One whose id is gone too is re-linked
+    /// everywhere (every tile on every dashboard, alerts, History). Where another device has the id now, that device's alerts
+    /// and names go with the id, so only this tile changes.
     /// </summary>
     [RelayCommand]
     private void FixSensors(TileViewModel? tile)
@@ -630,12 +619,30 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return;
         }
 
-        var missing = tile.Spec.Sensors.Where(id => !_services.Store.SensorsById.ContainsKey(id)).Distinct().ToList();
-        foreach (var id in missing)
+        var store = _services.Store;
+        var spec = tile.Spec;
+        var name = NameOf(tile);
+        foreach (var id in spec.Sensors.Where(id => TileDevices.SensorFor(spec, id, store) is null).Distinct().ToList())
         {
-            if (_services.Dialogs.PickReplacement(id) is { } replacement)
+            if (_services.Dialogs.PickReplacement(id) is not { } replacement)
+            {
+                continue;
+            }
+
+            if (!store.SensorsById.ContainsKey(id))
             {
                 _services.Linker.Relink(id, replacement);
+            }
+            else if (store.SensorsById.TryGetValue(replacement, out var sensor))
+            {
+                foreach (var t in Tiles)
+                {
+                    t.SyncSpec();
+                }
+
+                TileDevices.Replace(spec, id, sensor);
+                Rebuild();
+                Save(LayoutStepNames.ReplaceSensor(name, sensor.Name));
             }
         }
     }
@@ -645,9 +652,12 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     {
         var changedTiles = Document.Tiles.Where(t => t.Sensors.Contains(oldId)).ToList();
         var changed = Document.ReplaceSensor(oldId, newId);
-        foreach (var spec in changedTiles)
+        if (_services.Store.SensorsById.TryGetValue(newId, out var sensor))
         {
-            TileDevices.Remember(spec, _services.Store.Sensors);
+            foreach (var spec in changedTiles)
+            {
+                TileDevices.Remember(spec, [sensor]);
+            }
         }
 
         if (changed)

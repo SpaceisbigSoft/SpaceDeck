@@ -41,6 +41,17 @@ public static class KeptOrder
     }
 
     /// <summary>
+    /// The user's own choice with one more for a moment ("Show graph"), which takes the last one's place when there is no room.
+    /// The choice itself is never changed.
+    /// </summary>
+    public static IReadOnlyList<T> WithGuest<T>(IReadOnlyList<T> own, T? guest, int max)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(own);
+        return guest is null || own.Contains(guest) ? own : [.. own.Take(max - 1), guest];
+    }
+
+    /// <summary>
     /// As <see cref="MergeKept"/>, for a list whose first id has a meaning of its own (a difference's "A"): when the user
     /// put another one first, it is first, also before missing ids.
     /// </summary>

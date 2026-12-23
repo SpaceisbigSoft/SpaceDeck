@@ -206,17 +206,104 @@ public class StatusPickerTests
     public void Sources()
     {
         var pawnIo = Input() with { Sources = [new("lhm", SourceStatus.DriverMissing, "PawnIO driver not found. Install it from https://pawnio.eu.")] };
-        Check(pawnIo, StatusSeverity.Warning, "The PawnIO driver isn’t installed, so motherboard and CPU readings are missing.", "Get PawnIO", "Some readings missing");
-        Check(Input() with { Sources = [new("lhm", SourceStatus.DriverMissing, "PawnIO driver is installed but Stopped.")] }, StatusSeverity.Warning,
+        Check(pawnIo, StatusSeverity.Critical, "The PawnIO driver isn’t installed, so motherboard and CPU readings are missing.", "Get PawnIO", "Some readings missing");
+        Check(Input() with { Sources = [new("lhm", SourceStatus.DriverMissing, "PawnIO driver is installed but Stopped.")] }, StatusSeverity.Critical,
             "The PawnIO driver isn’t running, so motherboard and CPU readings are missing.", "Show checks", "Some readings missing");
-        Check(Input() with { Sources = [new("history", SourceStatus.Error, "History isn't being saved to disk: full")] }, StatusSeverity.Warning,
+        Check(Input() with { Sources = [new("history", SourceStatus.Error, "History isn't being saved to disk: full")] }, StatusSeverity.Critical,
             "History isn't being saved to disk: full", "Show checks", "All within limits");
 
         // The plugin says the same as the lost coolant; without that it speaks for itself.
         SourceStatusEntry plugin = new("lianli", SourceStatus.Error, "The cooler stopped answering 5 minutes ago.");
         Check(Input() with { Sources = [plugin], Sensors = LostCooler(At(22, 16)) }, StatusSeverity.Warning,
             "No coolant reading since 10:16 PM.", "Fix…", "Coolant: no reading");
-        Check(Input() with { Sources = [plugin] }, StatusSeverity.Warning, plugin.Message!, "Fix…", "Some readings missing");
+        Check(Input() with { Sources = [plugin] }, StatusSeverity.Critical, plugin.Message!, "Fix…", "Some readings missing");
+    }
+
+    /// <summary>As the classic notice bar: errors and a missing driver critical, before warnings; the rest information.</summary>
+    [Fact]
+    public void Sources_KeepTheirSeverityFromTheNoticeBar()
+    {
+        SourceStatusEntry driver = new("lhm", SourceStatus.DriverMissing, "PawnIO driver not found.");
+        Check(Input() with { Sources = [driver], Alerts = [HotSpot()] }, StatusSeverity.Critical,
+            "The PawnIO driver isn’t installed, so motherboard and CPU readings are missing. Also 1 alert.", "Get PawnIO", "Some readings missing");
+        Check(Input() with { Sources = [driver], Alerts = [Package()] }, StatusSeverity.Critical,
+            "CPU package is 97 °C, critical from 95. Since 9:12 PM. 1 more problem.", "Show all", "1 critical");
+        Check(Input() with { Sources = [new("lhm", SourceStatus.NotElevated, "Not running as administrator.")] }, StatusSeverity.Info,
+            "Not running as administrator.", "Show checks", "Some readings missing");
+        Check(Input() with { Sources = [new("lianli", SourceStatus.DeviceNotFound, "FanControl isn't running.")] }, StatusSeverity.Info,
+            "FanControl isn't running.", "Show checks", "Some readings missing");
+    }
+
+    private static List<StatusSensor> Silent(HardwareKind kind, string name, int count = 2) =>
+        [.. Enumerable.Range(0, count).Select(i => new StatusSensor($"x{i}", "lhm:/x/0", name, kind, SensorKind.Load, $"Load {i}", $"Load {i}", null, true, At(21, 0), i == 0))];
+
+    /// <summary>Devices that may sleep or be switched off don't warn; the others do.</summary>
+    [Theory]
+    [InlineData(HardwareKind.Storage, "No readings from Device 1 since 9:00 PM. It may be asleep.", "Drive: no readings")]
+    [InlineData(HardwareKind.Gpu, "No readings from Device 1 since 9:00 PM. It may be switched off to save power.", "GPU: no readings")]
+    [InlineData(HardwareKind.Network, "No readings from Device 1 since 9:00 PM.", "Network: no readings")]
+    [InlineData(HardwareKind.Battery, "No readings from Device 1 since 9:00 PM.", "1 missing")]
+    [InlineData(HardwareKind.Other, "No readings from Device 1 since 9:00 PM.", "1 missing")]
+    public void ADeviceThatMaySleep_IsNoWarning(HardwareKind kind, string text, string header)
+    {
+        var input = Input() with { Sensors = [.. Many(3), .. Silent(kind, "Device 1")] };
+        Check(input, StatusSeverity.Info, text, null, header);
+        Assert.Equal(StatusSeverity.Info, StatusPicker.Pick(input).Header.Severity);
+
+        // Nor does it hide or count towards what is really wrong.
+        Check(input with { Alerts = [HotSpot()] }, StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95. Since 9:10 PM.", "Show graph", "1 warning");
+    }
+
+    [Theory]
+    [InlineData(HardwareKind.Cpu)]
+    [InlineData(HardwareKind.Motherboard)]
+    [InlineData(HardwareKind.SuperIo)]
+    [InlineData(HardwareKind.Memory)]
+    [InlineData(HardwareKind.Cooler)]
+    public void ADeviceThatNeverSleeps_Warns(HardwareKind kind)
+    {
+        var report = StatusPicker.Pick(Input() with { Sensors = [.. Many(3), .. Silent(kind, "Device 1")] });
+        Assert.Equal((StatusSeverity.Warning, StatusSeverity.Warning), (report.Line.Severity, report.Header.Severity));
+    }
+
+    [Fact]
+    public void TheCollectorsWordDecides()
+    {
+        // The reader of the graphics cards has a problem: the card isn't just asleep.
+        SourceStatusEntry reader = new("gpu", SourceStatus.Error, "The GPU values stopped changing.");
+        Check(Input() with { Sensors = [.. Many(3), .. Silent(HardwareKind.Gpu, "RTX")], Sources = [reader] }, StatusSeverity.Warning,
+            "No readings from RTX since 9:00 PM.", "Show checks", "GPU: no readings");
+
+        // FanControl was closed: the cooler is fine.
+        SourceStatusEntry closed = new("lianli", SourceStatus.DeviceNotFound, "FanControl isn't running.");
+        Check(Input() with { Sensors = [.. LostCooler(At(22, 16)), Pump], Sources = [closed] }, StatusSeverity.Info,
+            "No coolant reading since 10:16 PM. The pump is running at 2,910 RPM.", "Show checks", "Coolant: no reading");
+    }
+
+    [Fact]
+    public void AfterAStartOrWake_NothingIsMissingYet()
+    {
+        var input = Input() with { IsSettling = true, Sensors = [.. Many(3), .. Silent(HardwareKind.Cpu, "Intel Core i9-14900K")], Missing = [new("RTX 3060 Ti", "main")] };
+        Check(input, StatusSeverity.Waiting, "Waiting for Core i9-14900K and RTX 3060 Ti.", null, "Waiting for readings");
+        Check(Input() with { IsSettling = true }, StatusSeverity.Calm, "All 270 sensors reading, none past a limit.", null, "All within limits");
+        Check(input with { Alerts = [HotSpot()] }, StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95. Since 9:10 PM.", "Show graph", "1 warning");
+    }
+
+    [Fact]
+    public void WhatIsNotFound_BlocksTheCalmLineAndIsNamed()
+    {
+        var one = Input() with { Missing = [new("RTX 3060 Ti", "side"), new("RTX 3060 Ti", "main")] };
+        Check(one, StatusSeverity.Info, "Not found: RTX 3060 Ti.", "Show dashboard", "Not found: RTX 3060 Ti");
+        Assert.Equal("side", StatusPicker.Pick(one).Line.Action?.DashboardId);
+        Check(one with { Missing = [.. one.Missing, new("System Fan #5", "main")] }, StatusSeverity.Info,
+            "Not found: RTX 3060 Ti and System Fan #5.", "Show dashboard", "2 not found");
+        Check(one with { Missing = [.. one.Missing, new("System Fan #5", "main"), new("a", "main"), new("b", "main")] }, StatusSeverity.Info,
+            "Not found: RTX 3060 Ti, System Fan #5 and 2 more.", "Show dashboard", "4 not found");
+
+        // Named also behind what the user started himself, and counted beside alerts.
+        Check(one with { Recording = ("Heaven", At(21, 40)) }, StatusSeverity.Info,
+            "Recording “Heaven” since 9:40 PM. Not found: RTX 3060 Ti.", "Stop recording", "Not found: RTX 3060 Ti");
+        Check(one with { Alerts = [HotSpot()] }, StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95. Since 9:10 PM.", "Show graph", "1 warning, 1 missing");
     }
 
     [Fact]

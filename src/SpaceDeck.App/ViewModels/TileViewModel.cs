@@ -9,6 +9,11 @@ using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.ViewModels;
 
+/// <summary>One of a tile's sensors that isn't there: its own row in place of a reading.</summary>
+/// <param name="Name">The sensor's name when it was there; "Sensor" when it was never seen.</param>
+/// <param name="State">"Not found" with the device, or "Waiting for the graphics card".</param>
+public sealed record MissingRow(string Name, ReadingState State);
+
 /// <summary>
 /// One tile on a dashboard: its <see cref="TileSpec"/> (what gets saved) plus the live sensors it resolved to.
 /// Rebuilt whenever the collector sends a new catalog or the tile's settings change.
@@ -32,6 +37,15 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     private readonly string? _missingName;
     private readonly string? _missingDevice;
     private readonly bool _hasDevice;
+
+    /// <summary>The tile's sensors in the order they were chosen; null for one that isn't there.</summary>
+    private readonly IReadOnlyList<SensorItem?> _chosen = [];
+
+    /// <summary>The missing ones: sensor id, name, device (short) and what kind of device it is.</summary>
+    private readonly List<(string Name, string? Device, string StatusName, HardwareKind Hardware)> _missing = [];
+
+    /// <summary>A sensor's id is there, but another processor or graphics card has it now.</summary>
+    private readonly bool _isTaken;
 
     /// <summary>The big number is drawn for a cooler screen layout: large title and unit (<see cref="ScreenText"/>).</summary>
     public bool IsForScreen => _fillNumbers && Type == WidgetType.BigNumber;
@@ -60,15 +74,27 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         ColSpan = spec.ColSpan;
         RowSpan = spec.RowSpan;
 
-        var byId = store.SensorsById;
+        if (spec.Type != WidgetType.Throughput)
+        {
+            _chosen = [.. (TileDevices.IsSingleSensor(spec.Type) ? spec.Sensors.Take(1) : spec.Sensors).Select(id => TileDevices.SensorFor(spec, id, store))];
+        }
+
         List<SensorItem> sensors = spec.Type == WidgetType.Throughput
             ? [.. store.Sensors.Where(s => s.Kind == Core.Model.SensorKind.Throughput && !s.IsHidden
                                             && s.HardwareKind is Core.Model.HardwareKind.Network or Core.Model.HardwareKind.Storage)]
-            : TileDevices.IsSingleSensor(spec.Type) ? [.. new[] { TileDevices.SensorFor(spec, store) }.OfType<SensorItem>()]
-            : spec.Sensors.Select(id => byId.TryGetValue(id, out var s) ? s : null).OfType<SensorItem>().ToList();
+            : [.. _chosen.OfType<SensorItem>()];
         Readings = [.. sensors.Select(s => new TileReading(s, spec, store.Display))];
-        MissingCount = Math.Max(0, spec.Sensors.Count - sensors.Count);
+        MissingCount = _chosen.Count(s => s is null);
         _store = store;
+        for (var i = 0; i < _chosen.Count && store.Sensors.Count > 0; i++)
+        {
+            if (_chosen[i] is null)
+            {
+                _missing.Add(Describe(spec, spec.Sensors[i], store));
+                _isTaken |= store.SensorsById.ContainsKey(spec.Sensors[i]);
+            }
+        }
+
         var known = spec.Sensors.Count > 0 && sensors.Count == 0 ? store.Customizations.Known(spec.Sensors[0]) : null;
         _missingName = known?.FirstName ?? known?.Name;
         var device = sensors.Count == 0 ? TileDevices.Of(spec, store) : null;
@@ -150,9 +176,9 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
                 }
 
                 // {n} is the n-th chosen sensor, even when an earlier one is missing right now.
-                if (index >= Spec.Sensors.Count || Readings.FirstOrDefault(r => r.Sensor.Id == Spec.Sensors[index]) is not { } reading)
+                if (index >= _chosen.Count || Readings.FirstOrDefault(r => r.Sensor == _chosen[index]) is not { } reading)
                 {
-                    return "–";
+                    return SkinManager.NewLook && index < _chosen.Count && !IsWaiting ? "Not found" : "–";
                 }
 
                 return m.Groups["name"].Success ? reading.Name : TextOf(reading);
@@ -198,7 +224,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         WidgetType.Text => "",
         WidgetType.Image => "",
         WidgetType.Section => Section?.HardwareName ?? Sections.Find(Spec.Section)?.Title ?? "Section", // "Intel Core i9-14900K" beats "CPU"
-        _ => Reading?.Name ?? _missingName ?? "Sensor",
+        _ => Reading?.Name ?? (KeepsClassicWords ? null : _missingName) ?? "Sensor",
     };
 
     public bool HasTitle => Title.Length > 0;
@@ -223,7 +249,41 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     public bool IsMissing => !TileSpec.NeedsNoSensor(Spec.Type) && Readings.Count == 0;
 
     /// <summary>No sensor list yet, or the first half minute after a start or wake: sensors aren't "missing", just not there yet.</summary>
-    public bool IsWaiting => _store.Sensors.Count == 0 || _store.IsSettling;
+    public bool IsWaiting => _store.Sensors.Count == 0 || (_store.IsSettling && !KeepsClassicWords);
+
+    /// <summary>
+    /// The classic look says and offers what it did before 0.3 for a sensor that is gone. Not where another card has taken its
+    /// id: before 0.3 the tile then showed that card's readings, so there are no classic words.
+    /// </summary>
+    private bool KeepsClassicWords => !SkinManager.NewLook && !_isTaken;
+
+    /// <summary>The tile's sensors that aren't there, in order, each a row of its own beside <see cref="Readings"/>.</summary>
+    public IReadOnlyList<MissingRow> MissingRows =>
+        [.. _missing.Select(m => new MissingRow(m.Name, _store.IsSettling ? ReadingState.WaitingFor(m.Hardware) : ReadingState.NotFound(m.Device)))];
+
+    /// <summary>Per chosen sensor, in the tile's own order: the sensor, or the row that stands in for it.</summary>
+    internal IEnumerable<(SensorItem? Sensor, MissingRow? Missing)> Slots()
+    {
+        var missing = new Queue<MissingRow>(MissingRows);
+        return _chosen.Select(s => (s, s is null && missing.TryDequeue(out var row) ? row : null));
+    }
+
+    /// <summary>What isn't there, as the status line names it: the card, or the sensor.</summary>
+    public IEnumerable<string> MissingNames =>
+        Section is not null ? Section.MissingName is { } device ? [device] : [] : _missing.Select(m => m.StatusName);
+
+    private static (string Name, string? Device, string StatusName, HardwareKind Hardware) Describe(TileSpec spec, string id, SensorStore store)
+    {
+        var known = store.Customizations.Known(id);
+        var device = TileDevices.Of(spec, id, store);
+        var kind = device?.Kind ?? ReadingState.KindOfId(id);
+        var hardware = (device?.Name ?? known?.Hardware) is { Length: > 0 } full ? Core.Formatting.DisplayNames.Short(full) : null;
+        var name = known?.FirstName ?? known?.Name;
+        var status = device is not null && hardware is not null ? hardware
+            : name is null ? "a sensor"
+            : Core.Status.StatusNames.For(name, known!.Kind, kind, hardware ?? "");
+        return (name ?? "Sensor", hardware, status.Trim(), kind);
+    }
 
     /// <summary>
     /// What the tile says in place of its number: its section's state, its (first) sensor's, or why it has none. Several
@@ -246,7 +306,12 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(CanReplace));
             OnPropertyChanged(nameof(CanChooseDevice));
             OnPropertyChanged(nameof(MissingText));
+            OnPropertyChanged(nameof(MissingRows));
             OnPropertyChanged(nameof(State));
+            if (Type == WidgetType.Text)
+            {
+                OnPropertyChanged(nameof(TextValue));
+            }
         }
     }
 
@@ -270,9 +335,12 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     public bool CanReplace => !IsWaiting && Spec.Sensors.Count > 0 && !CanChooseDevice;
 
     /// <summary>The tile's processor or graphics card is gone: "Choose another…" offers the ones there are (and any other sensor).</summary>
-    public bool CanChooseDevice => _hasDevice && State.CanChooseAnother;
+    public bool CanChooseDevice => _hasDevice && State.CanChooseAnother && !KeepsClassicWords;
 
-    public string MissingText => State.TextWithDevice;
+    public string MissingText => !KeepsClassicWords ? State.TextWithDevice
+        : _store.Sensors.Count == 0 ? "Waiting for sensors…"
+        : Spec.Sensors.Count == 0 ? "No sensor chosen"
+        : "Sensor not found";
 
     public string? Text => Spec.Text;
 

@@ -21,6 +21,16 @@ public sealed partial class RelinkViewModel : ObservableObject
         MissingId = missingId;
         var known = store.Customizations.Known(missingId);
         MissingDescription = known is not null ? $"{known.Name} — {known.Hardware}" : missingId;
+        if (store.SensorsById.TryGetValue(missingId, out var taker))
+        {
+            // Another device has the id now: name the one that is gone, and offer the taker's sensor first.
+            if (known is not null && store.Customizations.FirstHardware(taker.HardwareId) is { } gone)
+            {
+                MissingDescription = $"{known.FirstName ?? known.Name} — {gone}";
+            }
+
+            Suggestions.Add(taker);
+        }
 
         var candidates = store.Sensors.Select(s => new SensorCandidate(s.Id, s.OriginalName, s.Kind, s.GroupName));
         foreach (var match in SensorMatcher.Suggest(missingId, known, candidates))

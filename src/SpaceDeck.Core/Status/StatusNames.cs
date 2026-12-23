@@ -36,7 +36,10 @@ public static class StatusNames
         && hardware is HardwareKind.Motherboard or HardwareKind.SuperIo or HardwareKind.EmbeddedController
         && originalName.Contains("Pump", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>A moment after "since": the time when it was today, else with the date ("21 Dec, 9:14 PM").</summary>
+    /// <summary>
+    /// A moment after "since": the time when it was today, else with the date ("21 Dec, 9:14 PM"). The one wording for tiles
+    /// (<see cref="ReadingState"/>), the status line and the cooler's panel.
+    /// </summary>
     /// <param name="time">The clock format the user chose.</param>
     public static string When(DateTime moment, DateTime now, Func<DateTime, string> time, CultureInfo? culture = null)
     {

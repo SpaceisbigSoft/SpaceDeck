@@ -32,6 +32,27 @@ public class ReadingStatesTests
     }
 
     [Fact]
+    public void ACore_GoesByTheProcessorsLimits()
+    {
+        using var client = new CollectorClient("SpaceDeck.App.Tests.None");
+        var store = new SensorStore(client, new AppSettings(), new SensorCustomizationService());
+        ReadingStates.Attach(store);
+        store.ApplyCatalog(new SensorCatalog(1, [new HardwareInfo("cpu", "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm")],
+        [
+            new SensorInfo("cpu/t/0", "cpu", "CPU Package", SensorKind.Temperature, "°C", "lhm", null),
+            new SensorInfo("cpu/t/1", "cpu", "P-Core #1", SensorKind.Temperature, "°C", "lhm", null),
+        ]));
+        store.SensorsById["cpu/t/0"].Rule = new AlertRule { SensorId = "cpu/t/0", WarningAbove = 85, CriticalAbove = 95 };
+        var core = store.SensorsById["cpu/t/1"];
+
+        core.Update(96, 30, 96, 1000);
+        Assert.Equal(BarState.Critical, ReadingStates.StateOf(core, ReadingStates.FactsOf(core)).State);
+        core.Update(90, 30, 96, 2000);
+        Assert.Equal(BarState.Warning, ReadingStates.StateOf(core, ReadingStates.FactsOf(core)).State);
+        Assert.Null(core.Rule); // no alert of its own
+    }
+
+    [Fact]
     public void AMemoryStick_GetsItsOwnLimitsOr55And85()
     {
         var stick = Item("states/dimm", "DIMM #1", SensorKind.Temperature, HardwareKind.Memory);
@@ -50,7 +71,7 @@ public class ReadingStatesTests
         item.Update(45, 30, 71, 100_000);
         Assert.Null(item.MaxAt);
         item.History.Backfill([80_000, 90_000, 100_000], [71, 40, 45]);
-        item.FindExtremeTimes();
+        item.FindTimes();
         Assert.Equal(80_000, item.MaxAt?.ToUnixTimeMilliseconds());
         Assert.Null(item.MinAt);
     }

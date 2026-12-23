@@ -196,18 +196,26 @@ public class LayoutHistoryTests
     }
 
     [Fact]
-    public void ARelinkedSensor_IsAlsoNewInEveryEarlierState()
+    public void AReplacedSensor_IsAStep()
     {
-        _history.BeginEdit();
-        Change("add old", "old 1");
-        Change("add more", "old 2");
-        _state["main"] = "new 2";
-        _history.Rewrite(t => t.Replace("old", "new", StringComparison.Ordinal));
+        Change("add GPU Core", "old 1");
+        Change(LayoutStepNames.ReplaceSensor("GPU Core"), "new 1");
+        Change("resize GPU Core", "new 2");
 
-        Assert.False(_history.Record("nothing", _state));
         Undo();
+        Assert.Equal("replace sensor with GPU Core", _history.UndoName);
+        Undo();
+        Assert.Equal("old 1", _state["main"]);
+        Assert.True(_history.Redo(Apply));
         Assert.Equal("new 1", _state["main"]);
     }
+
+    [Theory]
+    [InlineData(1, "RTX 4070", "set GPU to RTX 4070")]
+    [InlineData(5, "RTX 4070", "set 5 tiles to RTX 4070")]
+    [InlineData(1, null, "set GPU to automatic")]
+    public void StepsNameTheDevice(int count, string? device, string expected) =>
+        Assert.Equal(expected, LayoutStepNames.SetDevice("GPU", count, device));
 
     [Theory]
     [InlineData(WidgetType.BigNumber, "GPU power", "GPU power")]

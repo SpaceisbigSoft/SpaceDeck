@@ -225,6 +225,10 @@ public sealed class DashboardRepositoryTests : IDisposable
         Assert.Equal("Intel Core i9-14900K", copy.HardwareName);
         Assert.Equal(tile.Rows, copy.Rows);
         Assert.NotSame(tile.Rows, copy.Rows);
+
+        var chart = new TileSpec { Type = WidgetType.Chart, SensorDevices = new() { ["lhm:/gpu-nvidia/0/load/0"] = "NVIDIA GeForce RTX 3060 Ti" } };
+        Assert.Equal(chart.SensorDevices, chart.Clone().SensorDevices);
+        Assert.NotSame(chart.SensorDevices, chart.Clone().SensorDevices);
         Assert.True(TileSpec.NeedsNoSensor(WidgetType.Section));
     }
 }
