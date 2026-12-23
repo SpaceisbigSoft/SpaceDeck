@@ -51,6 +51,12 @@ public class ReadingStatesTests
         Assert.Equal(BarState.Warning, ReadingStates.StateOf(core, ReadingStates.FactsOf(core)).State);
         Assert.Null(core.Rule); // no alert of its own
 
+        // A recording counts what the chosen look shows: the classic one colours a core from 80 and 90 °C.
+        Assert.Equal(ValueLevel.Warning, RecordingService.LevelOf(core, newLook: true));
+        Assert.Equal(ValueLevel.Critical, RecordingService.LevelOf(core, newLook: false));
+        core.Update(82, 30, 96, 3000);
+        Assert.Equal((ValueLevel.Normal, ValueLevel.Warning), (RecordingService.LevelOf(core, newLook: true), RecordingService.LevelOf(core, newLook: false)));
+
         // A new sensor list has new items: the limits come from those.
         store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo("cpu", "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm")],
         [

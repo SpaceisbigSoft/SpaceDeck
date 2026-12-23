@@ -4,7 +4,10 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using SpaceDeck.App.Themes;
+using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Replay;
 
 namespace SpaceDeck.App.Services;
 
@@ -141,8 +144,8 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
         try
         {
             System.IO.Directory.CreateDirectory(Directory);
-            var csv = Path.Combine(Directory, baseName + ".csv");
-            _writer = new StreamWriter(csv, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+            var (csv, summaryPath) = RecordingFiles.Create(Directory, baseName);
+            _writer = new StreamWriter(csv, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
             _writer.WriteLine(string.Join(",", new[] { "Time" }.Concat(sensors.Select(s => HistoryExport.Escape(HistoryExport.ColumnName(s))))));
             _current = new RecordingSummary
             {
@@ -151,8 +154,8 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
                 End = start,
                 Automatic = automatic,
                 InProgress = true,
-                CsvFile = Path.GetFileName(csv),
-                SummaryPath = Path.Combine(Directory, baseName + ".summary.json"),
+                CsvFile = Path.GetFileName(csv.Name),
+                SummaryPath = summaryPath,
             };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -272,8 +275,9 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
         foreach (var (path, extension) in new[] { (summary.CsvPath, ".csv"), (summary.SummaryPath, ".json") })
         {
             // The CSV name comes from the summary JSON (CsvPath keeps it in this folder): only ever delete the
-            // recording's own file types, so an edited summary can't make Delete remove some other file.
-            if (!path.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+            // recording's own files, so an edited summary can't make Delete remove another recording's CSV or some other file.
+            if (!path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)
+                || (extension == RecordingFiles.CsvExtension && !RecordingFiles.IsOwnCsv(summary.SummaryPath, path)))
             {
                 continue;
             }
@@ -319,7 +323,7 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
             var sensor = _store.SensorsById.TryGetValue(_ids[i], out var s) ? s : null;
             var value = sensor?.Value;
             _line.Append(',').Append(HistoryExport.Cell(value));
-            _stats[i].Add(value, sensor?.Level ?? ValueLevel.Normal, step);
+            _stats[i].Add(value, sensor is null ? ValueLevel.Normal : LevelOf(sensor, SkinManager.NewLook), step);
         }
 
         var save = false;
@@ -351,6 +355,27 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
         }
 
         StatusText = $"Recording “{_current.Name}” · {Format(_current.Duration)}";
+    }
+
+    /// <summary>
+    /// The level the dashboards show. The new look has no limits for a temperature without a rule, but gives a processor
+    /// core the processor's (<see cref="ReadingStates.LimitsFrom"/>); the classic look colours both from 80 and 90 °C.
+    /// </summary>
+    internal static ValueLevel LevelOf(SensorItem sensor, bool newLook)
+    {
+        if (!newLook || sensor.Rule is not null || sensor.Kind != SensorKind.Temperature)
+        {
+            return sensor.Level;
+        }
+
+        return ReadingStates.LimitsFrom(sensor) is { Rule: { Enabled: true } rule, IsRuleArmed: true } && sensor.Value is { } value && float.IsFinite(value)
+            ? rule.Classify(value) switch
+            {
+                AlertLevel.Critical => ValueLevel.Critical,
+                AlertLevel.Warning => ValueLevel.Warning,
+                _ => ValueLevel.Normal,
+            }
+            : ValueLevel.Normal;
     }
 
     private static string Safe(string name)

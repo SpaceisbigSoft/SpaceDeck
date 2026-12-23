@@ -207,6 +207,16 @@ public class ScreenMediaTests
         Assert.Equal(@"D:\Pictures", (string?)screens[1]!["SlideshowFolder"]);
         Assert.Equal("Dark", (string?)settings!["Theme"]);
 
+        // Each path is judged by itself, and the name goes only with its own file.
+        var mixed = System.Text.Json.Nodes.JsonNode.Parse("""
+            {"CoolerScreens":[
+              {"MediaPath":"C:\\x.gif","MediaName":"x.gif","SlideshowFolder":"\\\\evil\\share"},
+              {"MediaPath":"\\\\evil\\share\\x.gif","MediaName":"x.gif","SlideshowFolder":"D:\\Pictures"}]}
+            """);
+        Assert.Equal(2, MediaPathGuard.DropFromSettings(mixed));
+        Assert.Equal("MediaPath,MediaName", string.Join(",", mixed!["CoolerScreens"]![0]!.AsObject().Select(p => p.Key)));
+        Assert.Equal("SlideshowFolder", string.Join(",", mixed["CoolerScreens"]![1]!.AsObject().Select(p => p.Key)));
+
         Assert.Equal(0, MediaPathGuard.DropFromSettings(System.Text.Json.Nodes.JsonNode.Parse("""{"Theme":"Dark"}""")));
         Assert.Equal(0, MediaPathGuard.DropFromSettings(null));
     }

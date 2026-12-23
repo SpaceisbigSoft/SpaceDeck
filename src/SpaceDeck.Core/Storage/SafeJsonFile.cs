@@ -94,9 +94,22 @@ public sealed class SafeJsonFile
             return value;
         }
 
-        var copyIsGood = TryRead(CopyPath, parse, RetryStep, out var copy, out var copyText) == ReadResult.Ok;
+        // Without the file the copy is all there is: a locked one is waited for as long as the file itself.
+        var copyRead = TryRead(CopyPath, parse, read == ReadResult.Locked ? RetryStep : _retryFor, out var copy, out var copyText);
+        var copyIsGood = copyRead == ReadResult.Ok;
         switch (read)
         {
+            case ReadResult.Missing or ReadResult.Damaged when copyRead == ReadResult.Locked:
+                State = StoredFileState.Locked; // the next saves would write over what may be the only good version
+                CanSave = false;
+                return null;
+
+            case ReadResult.Missing when copyRead == ReadResult.Damaged:
+                // Not a first run: there was a file once.
+                KeptAs = KeepDamaged(CopyPath);
+                CanSave = KeptAs is not null;
+                break;
+
             case ReadResult.Locked:
                 State = StoredFileState.Locked;
                 UsedCopy = copyIsGood;
@@ -111,7 +124,7 @@ public sealed class SafeJsonFile
                 _fileIsGood = false;
                 if (copyIsGood || keepDamaged)
                 {
-                    KeptAs = KeepDamaged();
+                    KeptAs = KeepDamaged(FilePath);
                 }
 
                 CanSave = KeptAs is not null;
@@ -273,12 +286,12 @@ public sealed class SafeJsonFile
         }
     }
 
-    private string? KeepDamaged()
+    private static string? KeepDamaged(string path)
     {
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
         for (var n = 1; n <= 20; n++)
         {
-            var target = $"{FilePath}.unreadable-{stamp}{(n == 1 ? "" : "-" + n.ToString(CultureInfo.InvariantCulture))}";
+            var target = $"{path}.unreadable-{stamp}{(n == 1 ? "" : "-" + n.ToString(CultureInfo.InvariantCulture))}";
             if (File.Exists(target))
             {
                 continue;
@@ -286,7 +299,7 @@ public sealed class SafeJsonFile
 
             try
             {
-                File.Copy(FilePath, target, overwrite: false);
+                File.Copy(path, target, overwrite: false);
                 return target;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -10,12 +10,7 @@ namespace SpaceDeck.Core.Dashboards;
 /// </summary>
 public sealed class DashboardRepository
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-    };
+    private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
     /// <summary>Largest file <see cref="Import"/> accepts; real dashboards are a few KB.</summary>
     public const long MaxImportBytes = 4L * 1024 * 1024;
@@ -59,7 +54,8 @@ public sealed class DashboardRepository
             var left = retryUntil - DateTime.UtcNow;
             var file = new SafeJsonFile(path, left > TimeSpan.Zero ? left : TimeSpan.Zero);
             // A damaged one stays where it is: nothing writes to it, and the version that made it may still read it.
-            var doc = file.Load(Deserialize, keepDamaged: false);
+            var leftOut = 0;
+            var doc = file.Load(json => Deserialize(json, out leftOut), keepDamaged: false);
             if (file.State == StoredFileState.Recovered || file.State == StoredFileState.Locked && file.UsedCopy)
             {
                 problems.Add(file.Problem($"the dashboard \"{doc?.Name}\"")!);
@@ -72,6 +68,11 @@ public sealed class DashboardRepository
             if (doc is null)
             {
                 continue;
+            }
+
+            if (leftOut > 0)
+            {
+                problems.Add($"This version of SpaceDeck can't show {(leftOut == 1 ? "1 tile" : $"{leftOut} tiles")} of the dashboard \"{doc.Name}\". The rest is shown, and nothing was removed from its file.");
             }
 
             // The file name is the id (a hand-edited "id" inside the file can't point somewhere else).
@@ -176,7 +177,13 @@ public sealed class DashboardRepository
             throw new InvalidDataException("This file isn't a SpaceDeck dashboard.");
         }
 
+        if (doc.Tiles.Count == 0 && doc.UnreadTiles is not null)
+        {
+            throw new InvalidDataException("This version of SpaceDeck can't show any tile of this dashboard.");
+        }
+
         doc.Tiles = [.. doc.Tiles.Take(MaxTiles)];
+        doc.UnreadTiles = doc.UnreadTiles?.Take(MaxTiles).ToList();
         doc.Id = DashboardDocument.NewId();
         return doc;
     }
@@ -187,17 +194,33 @@ public sealed class DashboardRepository
     public static DashboardDocument FromSnapshot(string json) =>
         JsonSerializer.Deserialize<DashboardDocument>(json, JsonOptions) ?? throw new JsonException("Not a dashboard.");
 
-    /// <summary>Parses and repairs a document (missing lists, out-of-range tiles). Null for "null" JSON.</summary>
-    public static DashboardDocument? Deserialize(string json)
+    /// <summary>
+    /// Parses and repairs a document (missing lists, out-of-range tiles). A tile that can't be read costs that tile, not
+    /// the dashboard (<see cref="DashboardDocument.UnreadTiles"/>). Null for "null" JSON.
+    /// </summary>
+    public static DashboardDocument? Deserialize(string json) => Deserialize(json, out _);
+
+    /// <param name="leftOut">How many tiles were left out now, without those already set aside in the file.</param>
+    private static DashboardDocument? Deserialize(string json, out int leftOut)
     {
-        var doc = JsonSerializer.Deserialize<DashboardDocument>(json, JsonOptions);
+        var unread = new List<JsonElement>();
+        var doc = Read(json, unread);
         if (doc is null)
         {
+            leftOut = 0;
             return null;
         }
 
         doc.Name = string.IsNullOrWhiteSpace(doc.Name) ? "Dashboard" : doc.Name.Trim();
         doc.Tiles = [.. (doc.Tiles ?? []).Where(t => t is not null)];
+        foreach (var tile in doc.Tiles.Where(t => !Enum.IsDefined(t.Type)).ToList()) // a number no version gave a name
+        {
+            unread.Add(JsonSerializer.SerializeToElement(tile, JsonOptions));
+            doc.Tiles.Remove(tile);
+        }
+
+        leftOut = unread.Count;
+        TakeBackUnread(doc, unread);
         foreach (var tile in doc.Tiles)
         {
             tile.Sensors = [.. (tile.Sensors ?? []).Where(s => !string.IsNullOrEmpty(s))];
@@ -207,6 +230,10 @@ public sealed class DashboardRepository
             tile.Accent = tile.Accent is { } a ? Math.Clamp(a, 0, 5) : null;
             tile.Media = MediaFiles.IsLocalPath(tile.Media) ? tile.Media : null; // a network path would sign in to its server
             tile.Opacity = tile.Opacity is { } o ? ClampOpacity(o) : null;
+            tile.ScaleMin = Finite(tile.ScaleMin);
+            tile.ScaleMax = Finite(tile.ScaleMax);
+            tile.Warning = Finite(tile.Warning);
+            tile.Critical = Finite(tile.Critical);
             tile.Fit = tile.Fit is { } fit && !Enum.IsDefined(fit) ? null : tile.Fit;
             SectionBars.Normalize(tile);
             GridLayout.Clamp(tile);
@@ -226,6 +253,99 @@ public sealed class DashboardRepository
 
         return doc;
     }
+
+    private static JsonSerializerOptions CreateJsonOptions()
+    {
+        var options = new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+        };
+        FiniteNumbers.AddTo(options);
+        return options;
+    }
+
+    /// <summary>The document as it is in the file. When that fails, tile by tile: those that can't be read go to <paramref name="unread"/>.</summary>
+    private static DashboardDocument? Read(string json, List<JsonElement> unread)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<DashboardDocument>(json, JsonOptions);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            using var file = JsonDocument.Parse(json); // throws again when it isn't JSON at all
+            var root = file.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("tiles", out var tiles) || tiles.ValueKind != JsonValueKind.Array)
+            {
+                throw;
+            }
+
+            // Damage anywhere else still counts for the whole file.
+            var rest = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            foreach (var property in root.EnumerateObject().Where(p => p.Name != "tiles"))
+            {
+                rest[property.Name] = property.Value;
+            }
+
+            var doc = JsonSerializer.SerializeToElement(rest).Deserialize<DashboardDocument>(JsonOptions)!;
+            foreach (var element in tiles.EnumerateArray().Where(e => e.ValueKind != JsonValueKind.Null))
+            {
+                if (ReadTile(element) is { } tile)
+                {
+                    doc.Tiles.Add(tile);
+                }
+                else
+                {
+                    unread.Add(element.Clone());
+                }
+            }
+
+            return doc;
+        }
+    }
+
+    /// <summary>
+    /// Tiles set aside in the file come back when this version can read them (after an update), at their place or below the
+    /// others when it was taken meanwhile. The rest stays set aside, with those in <paramref name="unread"/>.
+    /// </summary>
+    private static void TakeBackUnread(DashboardDocument doc, List<JsonElement> unread)
+    {
+        foreach (var element in doc.UnreadTiles ?? [])
+        {
+            if (ReadTile(element) is not { } tile)
+            {
+                unread.Add(element);
+                continue;
+            }
+
+            GridLayout.Clamp(tile);
+            if (doc.Tiles.Exists(t => CellRect.Of(t).Overlaps(CellRect.Of(tile))))
+            {
+                tile.Row = doc.Tiles.Max(t => t.Row + t.RowSpan);
+            }
+
+            doc.Tiles.Add(tile);
+        }
+
+        doc.UnreadTiles = unread.Count > 0 ? unread : null;
+    }
+
+    /// <summary>The tile, or null when this version can't read it or doesn't know its kind.</summary>
+    private static TileSpec? ReadTile(JsonElement element)
+    {
+        try
+        {
+            return element.Deserialize<TileSpec>(JsonOptions) is { } tile && Enum.IsDefined(tile.Type) ? tile : null;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private static double? Finite(double? value) => value is { } v && double.IsFinite(v) ? v : null;
 
     /// <summary>An opacity in range (0.05–1); NaN and infinities become fully opaque.</summary>
     private static double ClampOpacity(double opacity) =>

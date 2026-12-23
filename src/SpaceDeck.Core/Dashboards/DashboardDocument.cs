@@ -145,8 +145,15 @@ public sealed class DashboardDocument
         Screen = Screen?.Clone(),
         MoveGroups = MoveGroups,
         Style = Style,
+        UnreadTiles = UnreadTiles?.ToList(),
         OtherKeys = OtherKeys,
     };
+
+    /// <summary>
+    /// Tiles this version can't show (a kind only a newer one knows, or damaged), exactly as they were in the file: not on
+    /// the dashboard, but saved with it, and tried again at every load. Null = none.
+    /// </summary>
+    public List<JsonElement>? UnreadTiles { get; set; }
 
     /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
     [JsonExtensionData]

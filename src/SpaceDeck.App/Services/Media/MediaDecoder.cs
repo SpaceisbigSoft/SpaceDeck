@@ -349,21 +349,32 @@ internal static class MediaLibrary
             return full;
         }
 
-        string hash;
-        using (var stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        var target = TargetFor(full);
+        if (File.Exists(target))
         {
-            hash = Convert.ToHexStringLower(SHA256.HashData(stream));
+            return target;
         }
 
-        var target = Path.Combine(folder, MediaFiles.StoredName(hash, full));
-        if (!File.Exists(target))
+        System.IO.Directory.CreateDirectory(folder);
+        var temp = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".tmp"); // its own: the same file may be imported twice at once
+        try
         {
-            System.IO.Directory.CreateDirectory(folder);
-            var temp = target + ".tmp";
-            File.Copy(full, temp, overwrite: true);
+            File.Copy(full, temp);
+            target = TargetFor(temp); // named by what was copied: the original may have changed since it was read above
             File.Move(temp, target, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(temp);
+            throw;
         }
 
         return target;
+
+        string TargetFor(string file)
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return Path.Combine(folder, MediaFiles.StoredName(Convert.ToHexStringLower(SHA256.HashData(stream)), full));
+        }
     }
 }

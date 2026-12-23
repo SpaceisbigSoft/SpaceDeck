@@ -120,6 +120,41 @@ public sealed class SafeJsonFileTests : IDisposable
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData("{ nope")]
+    public void ALockedCopy_IsNotTakenForAFirstRun(string? damaged)
+    {
+        File.WriteAllText(_path + ".bak", "[7]");
+        if (damaged is not null)
+        {
+            File.WriteAllText(_path, damaged);
+        }
+
+        var file = Open();
+        using (new FileStream(_path + ".bak", FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Null(file.Load(Parse));
+        }
+
+        Assert.Equal(StoredFileState.Locked, file.State);
+        Assert.False(file.Save("[1]"));
+        Assert.Equal([7], Open().Load(Parse)!); // the next start finds it
+    }
+
+    [Fact]
+    public void AnUnreadableCopyWithoutTheFile_IsKept_AndIsNoFirstRun()
+    {
+        File.WriteAllText(_path + ".bak", "{ nope");
+        var file = Open();
+
+        Assert.Null(file.Load(Parse));
+        Assert.Equal(StoredFileState.Damaged, file.State);
+        file.Save("[1]");
+        file.Save("[2]"); // this one writes over the copy
+        Assert.Equal("{ nope", File.ReadAllText(Assert.Single(Kept())));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void LockedFile_IsNeverWrittenOver(bool hasCopy)
@@ -242,6 +277,17 @@ public sealed class SafeJsonFileTests : IDisposable
         Assert.Equal(3, copy.OtherKeys!["glow"].GetInt32());
         Assert.Equal("round", Assert.Single(copy.Tiles).OtherKeys!["shape"].GetString());
     }
+
+    [Fact]
+    public void NumbersTooBigForTheirType_AreWrittenAsNotSet()
+    {
+        var options = new JsonSerializerOptions();
+        FiniteNumbers.AddTo(options);
+        var numbers = JsonSerializer.Deserialize<Numbers>("""{ "A": 1e999, "B": 1e999, "C": 1e99, "D": null, "E": 1.5 }""", options)!;
+        Assert.Equal("""{"A":0,"B":null,"C":0,"D":null,"E":1.5}""", JsonSerializer.Serialize(numbers, options));
+    }
+
+    private sealed record Numbers(double A, double? B, float C, double? D, float E);
 
     [Fact]
     public void ComputedValuesInAFile_AreNotUnknownKeys()
