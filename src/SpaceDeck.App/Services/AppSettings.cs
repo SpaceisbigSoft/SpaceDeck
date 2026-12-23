@@ -16,11 +16,14 @@ namespace SpaceDeck.App.Services;
 /// <summary>Per-user UI settings, stored in <c>%AppData%\SpaceDeck\settings.json</c>.</summary>
 public sealed class AppSettings
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
+
+    private static JsonSerializerOptions CreateJsonOptions()
     {
-        WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
-    };
+        var options = new JsonSerializerOptions { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
+        FiniteNumbers.AddTo(options);
+        return options;
+    }
 
     /// <summary>%AppData%\SpaceDeck.</summary>
     public static string DefaultDirectory { get; } =
@@ -123,6 +126,8 @@ public sealed class AppSettings
     /// </summary>
     public int PeakLearning { get; set; }
 
+    private const int CurrentPeakLearning = 1;
+
     /// <summary>Highest watts seen per power sensor id (100 % of a power bar in a section).</summary>
     public Dictionary<string, float> PowerMaxWatts { get; set; } = new();
 
@@ -206,12 +211,12 @@ public sealed class AppSettings
 
         // No file at all = first run.
         var firstRun = file.State == StoredFileState.Missing;
-        loaded ??= new AppSettings { SetupCompleted = !firstRun, NewLook = firstRun };
+        loaded ??= new AppSettings { SetupCompleted = !firstRun, NewLook = firstRun, PeakLearning = CurrentPeakLearning };
         loaded._file = file;
         if (tokensHashed)
         {
-            loaded.Save(); // the plain tokens leave the file now, not at the next unrelated save
-            if (file.CanSave) // else nothing was saved, and the copy may be the only good one
+            // The plain tokens leave the file now, not at the next unrelated save.
+            if (loaded.TrySave()) // else the copy may be the only good one
             {
                 TryDelete(file.CopyPath); // …and the copy of the old file that save just made
             }
@@ -273,12 +278,12 @@ public sealed class AppSettings
         loaded.Sidebar ??= new();
         loaded.FanMaxRpm ??= new();
         loaded.FanFullRpm ??= new();
-        if (loaded.PeakLearning < 1)
+        if (loaded.PeakLearning < CurrentPeakLearning)
         {
             // Fan maxima learned from single readings could hold a glitch (one at ~3,600 RPM left a ~1,790 RPM fan
             // half full): learn them again from held levels. Power and other peaks are kept (resettable per section).
             loaded.FanMaxRpm.Clear();
-            loaded.PeakLearning = 1;
+            loaded.PeakLearning = CurrentPeakLearning;
         }
         loaded.FansSeenSpinning ??= new();
         loaded.AlertRepeatMinutes = Math.Clamp(loaded.AlertRepeatMinutes, 0, 1440);
@@ -307,12 +312,14 @@ public sealed class AppSettings
     /// Writes settings.json, so that a crash or power cut leaves the old file or the new one (<see cref="SafeJsonFile"/>).
     /// Serialized, because background work may save too. A failed save shows in the notice bar.
     /// </summary>
-    public void Save()
+    public void Save() => TrySave();
+
+    private bool TrySave()
     {
         lock (SaveLock)
         {
             _file ??= new SafeJsonFile(FilePath);
-            StorageNotices.Shared.Save(_file, JsonSerializer.Serialize(this, JsonOptions));
+            return StorageNotices.Shared.Save(_file, JsonSerializer.Serialize(this, JsonOptions));
         }
     }
 
