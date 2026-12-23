@@ -303,6 +303,11 @@ public sealed partial class SensorStore : ObservableObject
         try
         {
             await _client.ResetMinMaxAsync(sensorIds);
+            foreach (var item in _ordered.Concat(_calcItems).Where(i => sensorIds is null || sensorIds.Contains(i.Id)))
+            {
+                item.RestartExtremeTimes();
+            }
+
             return null;
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException)
@@ -590,6 +595,7 @@ public sealed partial class SensorStore : ObservableObject
             for (var i = 0; i < batch.Length && i < response.Values.Length; i++)
             {
                 batch[i].History.Backfill(response.TimestampsUnixMs, batch[i].CorrectRaw(response.Values[i]));
+                batch[i].FindExtremeTimes();
             }
         }
     }

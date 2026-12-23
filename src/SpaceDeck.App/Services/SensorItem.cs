@@ -4,6 +4,7 @@ using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Readings;
 
 namespace SpaceDeck.App.Services;
 
@@ -202,6 +203,14 @@ public sealed class SensorItem : ObservableObject
 
     public float? Max { get; private set; }
 
+    private ExtremeTimes _extremes = new();
+
+    /// <summary>When <see cref="Min"/> was reached (local time); null when that isn't known.</summary>
+    public DateTimeOffset? MinAt => LocalTime(_extremes.MinAt);
+
+    /// <summary>When <see cref="Max"/> was reached (local time); null when that isn't known.</summary>
+    public DateTimeOffset? MaxAt => LocalTime(_extremes.MaxAt);
+
     /// <summary>Recent samples for sparklines and charts (backfilled from the collector on connect).</summary>
     public TimeSeries History { get; } = new(HistoryCapacity);
 
@@ -250,14 +259,19 @@ public sealed class SensorItem : ObservableObject
             Value = Value is { } v ? Remap(v) : null;
             Min = Min is { } mn ? Remap(mn) : null;
             Max = Max is { } mx ? Remap(mx) : null;
-            if (Min is { } a && Max is { } b && a > b)
+            var swapped = Min is { } a && Max is { } b && a > b;
+            if (swapped)
             {
-                (Min, Max) = (b, a); // negative scale
+                (Min, Max) = (Max, Min); // negative scale
             }
+
+            _extremes.Convert(Min, Max, swapped);
 
             OnPropertyChanged(nameof(Value));
             OnPropertyChanged(nameof(Min));
             OnPropertyChanged(nameof(Max));
+            OnPropertyChanged(nameof(MinAt));
+            OnPropertyChanged(nameof(MaxAt));
             OnPropertyChanged(nameof(HasCorrection));
 
             // Bars/gauges: start the scale over for the corrected range.
@@ -353,7 +367,58 @@ public sealed class SensorItem : ObservableObject
             GrowScale(max);
             UpdateLevel(); // a fan's first maximum arms its rule, also while the value stays 0
         }
+
+        var (minAt, maxAt) = (_extremes.MinAt, _extremes.MaxAt);
+        if (_extremes.Update(value, min, max, timestampUnixMs))
+        {
+            FindInHistory();
+        }
+
+        NotifyExtremeTimes(minAt, maxAt);
     }
+
+    /// <summary>Looks up when min and max were reached, where that isn't known, after the collector's history was loaded.</summary>
+    internal void FindExtremeTimes()
+    {
+        var (minAt, maxAt) = (_extremes.MinAt, _extremes.MaxAt);
+        FindInHistory();
+        NotifyExtremeTimes(minAt, maxAt);
+    }
+
+    /// <summary>Min and max were reset: their times start over too.</summary>
+    internal void RestartExtremeTimes() => _extremes.Restart();
+
+    private void FindInHistory()
+    {
+        if (_extremes.MinAt is not null && _extremes.MaxAt is not null)
+        {
+            return;
+        }
+
+        long? minAt = null, maxAt = null;
+        History.ForEach((time, v) =>
+        {
+            minAt = v == Min ? time : minAt;
+            maxAt = v == Max ? time : maxAt;
+        });
+        _extremes.Fill(minAt, maxAt);
+    }
+
+    private void NotifyExtremeTimes(long? minAt, long? maxAt)
+    {
+        if (_extremes.MinAt != minAt)
+        {
+            OnPropertyChanged(nameof(MinAt));
+        }
+
+        if (_extremes.MaxAt != maxAt)
+        {
+            OnPropertyChanged(nameof(MaxAt));
+        }
+    }
+
+    private static DateTimeOffset? LocalTime(long? unixMs) =>
+        unixMs is { } ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime() : null;
 
     private void SetValue(float? value)
     {
@@ -412,6 +477,7 @@ public sealed class SensorItem : ObservableObject
         _scaleMaximum = Math.Max(_scaleMaximum, earlier._scaleMaximum);
         Min = earlier.Min;
         Max = earlier.Max;
+        _extremes = earlier._extremes.Copy();
         if (keepValue)
         {
             Value = earlier.Value;
