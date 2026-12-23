@@ -189,7 +189,7 @@ whatever SpaceDeck does. Never unplug a pump to test an alert.
       `dashboards`. Each time SpaceDeck starts, says what happened, uses the last good copy when there is one, and leaves
       the damaged file beside it. Open `settings.json` in a program that locks it and start SpaceDeck: after the lock is gone
       and SpaceDeck is restarted, every setting is still there. Put your copy back at the end.
-- [ ] **Backup and restore:** save a backup and open the .zip: no paired devices, PIN or ntfy token in `settings.json`.
+- [ ] **Backup and restore:** save a backup and open the .zip: no paired devices, PIN, ntfy topic or token in `settings.json`.
       Restore it: dashboards, sensor names and pictures are back, and the phone is still paired.
 - [ ] **History peaks:** make a short peak (a 20-second CPU load), then look at 24 hours and 7 days: the peak is visible at
       its real height in both.
@@ -321,7 +321,7 @@ files are).
 
 ### 7. Layout copy and restore
 - [ ] After the first start `%AppData%\SpaceDeck\layout copy before 0.3.0` has your dashboards and a `settings.json`
-      without paired devices, PIN and ntfy token. A second start doesn't change it.
+      without paired devices, PIN, ntfy topic and token. A second start doesn't change it.
 - [ ] **Restore my old layout…**, in both looks: the question names the folder for today's copy, and promises Undo only
       in the new look. Afterwards dashboards and sidebar are as before the update, and
       `%AppData%\SpaceDeck\before-restore\<time>` has today's, also without those three. With one dashboard file locked

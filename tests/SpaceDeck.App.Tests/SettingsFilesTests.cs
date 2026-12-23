@@ -2,6 +2,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Text.Json.Nodes;
 using SpaceDeck.App.Services;
+using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Layout;
 using SpaceDeck.Core.Storage;
 
@@ -197,6 +198,90 @@ public sealed class SettingsFilesTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_dir, "sensors.json")));
         Assert.False(File.Exists(Path.Combine(_dir, "sensors.json.bak"))); // or the old names would come back from it
         Assert.False(File.Exists(Path.Combine(_dir, "collector-restore.json")));
+    }
+
+    [Fact]
+    public void ABackup_LeavesOutTheUsersOwnCopies_AndARestoreLeavesThemAlone()
+    {
+        var settings = AppSettings.Load();
+        settings.Ntfy.Topic = "my-topic";
+        settings.Save();
+        var own = Path.Combine(_dir, "settings - Copy.json");
+        File.Copy(SettingsPath, own);
+        var backup = Path.Combine(_dir, "backup.zip");
+        Assert.Equal(1, BackupService.Create(backup, settings));
+
+        using (var zip = ZipFile.Open(backup, ZipArchiveMode.Update))
+        {
+            Assert.Null(zip.GetEntry("settings - Copy.json"));
+            using var writer = new StreamWriter(zip.CreateEntry("settings - Copy.json").Open()); // as 0.2.3 did
+            writer.Write("{}");
+        }
+
+        StageWithoutCollector(backup);
+        Assert.StartsWith("Restored", BackupService.ApplyPendingRestore(), StringComparison.Ordinal);
+        Assert.Contains("my-topic", File.ReadAllText(own), StringComparison.Ordinal);
+        Assert.Equal("my-topic", AppSettings.Load().Ntfy.Topic);
+    }
+
+    [Fact]
+    public void ABackupThatCouldNotBeRestored_DoesNotReplaceTheOldOne()
+    {
+        var settings = AppSettings.Load();
+        var backup = Path.Combine(_dir, "backup.zip");
+        BackupService.Create(backup, settings);
+        var before = File.ReadAllBytes(backup);
+
+        File.WriteAllText(Path.Combine(_dir, "sensors.json"), "[]"); // JSON, but no sensor names
+        Assert.Contains("sensors.json", Assert.Throws<InvalidDataException>(() => BackupService.Create(backup, settings)).Message, StringComparison.Ordinal);
+        Assert.Equal(before, File.ReadAllBytes(backup));
+        Assert.False(File.Exists(backup + ".tmp"));
+    }
+
+    [Fact]
+    public void ADashboardsNewSettings_SurviveBackupAndRestore()
+    {
+        var settings = AppSettings.Load();
+        var repo = new DashboardRepository(Path.Combine(_dir, "dashboards"));
+        var doc = new DashboardDocument
+        {
+            Id = "part",
+            Style = DashboardStyles.Headroom,
+            Tiles =
+            [
+                new TileSpec { Type = WidgetType.Section, Section = "cpu", Layout = SectionLayouts.Part, BigRows = ["a"], PeakRows = ["b"], RowOrder = ["b", "a"] },
+                new TileSpec { Type = WidgetType.ClosestToLimit, Row = 20 },
+                new TileSpec { Type = WidgetType.ActiveWarnings, Row = 30 },
+            ],
+        };
+        repo.Save(doc);
+        var path = Path.Combine(_dir, "dashboards", "part.json");
+        var saved = File.ReadAllText(path);
+        var backup = Path.Combine(_dir, "backup.zip");
+        Assert.Equal(2, BackupService.Create(backup, settings));
+        File.Delete(path);
+        File.SetAttributes(backup, FileAttributes.ReadOnly); // a write-protected backup restores too
+        try
+        {
+            BackupService.Stage(backup);
+        }
+        finally
+        {
+            File.SetAttributes(backup, FileAttributes.Normal);
+        }
+
+        Assert.StartsWith("Restored", BackupService.ApplyPendingRestore(), StringComparison.Ordinal);
+        Assert.Equal(saved, File.ReadAllText(path));
+        Assert.Equal(3, Assert.Single(repo.LoadAll()).Tiles.Count);
+    }
+
+    [Fact]
+    public void ANumberTooBigInTheSettings_DoesNotStopSaving()
+    {
+        File.WriteAllText(SettingsPath, """{ "Skin": "Nord", "MainWindowPlacement": { "Left": 1e999 }, "FanMaxRpm": { "a": 1e99 } }""");
+        AppSettings.Load().Save();
+        Assert.Equal("Nord", AppSettings.Load().Skin);
+        Assert.Equal(0, AppSettings.Load().MainWindowPlacement!.Left);
     }
 
     [Fact]

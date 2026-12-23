@@ -167,7 +167,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             var files = BackupService.Create(path, _settings);
             BackupStatus = $"Saved {Path.GetFileName(path)} ({files} files).";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
         {
             BackupStatus = $"Couldn't save the backup: {ex.Message}";
         }

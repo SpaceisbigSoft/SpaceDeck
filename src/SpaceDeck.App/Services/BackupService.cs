@@ -18,9 +18,9 @@ namespace SpaceDeck.App.Services;
 /// <c>screens\</c>), plus the collector's settings when they can be read.
 /// </summary>
 /// <remarks>
-/// <para>Secrets stay on this PC: paired network-dashboard devices, the pairing PIN and the ntfy access token are
-/// left out of backups and never taken from one, and a restore keeps the current ones (the ntfy token only while the
-/// restored ntfy server is still this PC's server). Settings that decide what SpaceDeck runs or links to
+/// <para>Secrets stay on this PC: paired network-dashboard devices, the pairing PIN, and the ntfy topic and access
+/// token are left out of backups and never taken from one, and a restore keeps the current ones (the ntfy token only
+/// while the restored ntfy server is still this PC's server; without a topic here, a new one is made). Settings that decide what SpaceDeck runs or links to
 /// (FanControl's location, the update feed) are this PC's too: a restore keeps the current values, so a backup from
 /// someone else can't point FanControl's location at another program.</para>
 /// <para>A backup is untrusted input: only known JSON file names (no folders but <c>dashboards/</c>) and media copies
@@ -62,6 +62,9 @@ public sealed partial class BackupService
     /// <summary>Network dashboard settings that grant access: always this PC's own, never the backup's.</summary>
     private static readonly string[] RemoteAccessKeys = ["Devices", "Pin", "DataWithoutPairing", "AllowControl"];
 
+    /// <summary>The files in the settings folder itself that are part of the setup; any other is the user's own (a copy of settings.json would hold secrets).</summary>
+    private static readonly string[] SetupNames = ["settings.json", "sensors.json"];
+
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     private readonly CollectorClient _client;
@@ -94,7 +97,7 @@ public sealed partial class BackupService
     /// </summary>
     public event Action<string>? CollectorRestoreRefused;
 
-    /// <summary>Top-level files that make up "your setup" (logs, recordings and replay profiles are not included).</summary>
+    /// <summary>A plain JSON file name.</summary>
     [GeneratedRegex(@"^[A-Za-z0-9 ._-]{1,100}\.json$")]
     private static partial Regex SafeJsonNameShape();
 
@@ -106,7 +109,11 @@ public sealed partial class BackupService
     private static bool IsSafeJsonName(string name) =>
         SafeJsonNameShape().IsMatch(name) && !ReservedDeviceName().IsMatch(name.Split('.')[0].TrimEnd(' '));
 
-    /// <summary>Writes a backup of the current setup to <paramref name="path"/>. Returns how many files it holds.</summary>
+    /// <summary>
+    /// Writes a backup of the current setup to <paramref name="path"/>. Returns how many files it holds. A backup already
+    /// there is replaced only by one that can be restored.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The setup can't be backed up as it is; the message says why.</exception>
     public static int Create(string path, AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -149,8 +156,15 @@ public sealed partial class BackupService
 
                 foreach (var file in MediaToBackUp(dir, texts))
                 {
+                    var content = File.ReadAllBytes(file);
+                    if (!SpaceDeck.Core.Screens.MediaFiles.IsStoredNameOf(Path.GetFileName(file), content))
+                    {
+                        continue; // damaged: with it, the whole backup would be refused later
+                    }
+
                     // Already compressed (PNG, JPEG, GIF, video): stored as they are.
-                    zip.CreateEntryFromFile(file, MediaFolder + "/" + Path.GetFileName(file), CompressionLevel.NoCompression);
+                    using var entry = zip.CreateEntry(MediaFolder + "/" + Path.GetFileName(file), CompressionLevel.NoCompression).Open();
+                    entry.Write(content);
                     count++;
                 }
 
@@ -158,6 +172,15 @@ public sealed partial class BackupService
                 {
                     Write(zip, CollectorEntry, collector);
                 }
+            }
+
+            try
+            {
+                Inspect(temp);
+            }
+            catch (InvalidDataException ex)
+            {
+                throw new InvalidDataException($"It couldn't be restored later, so it wasn't kept, and an earlier backup was not replaced. {ex.Message}", ex);
             }
 
             File.Move(temp, path, overwrite: true);
@@ -178,7 +201,9 @@ public sealed partial class BackupService
     {
         var info = Inspect(path);
         Directory.CreateDirectory(AppSettings.Directory);
-        File.Copy(path, Path.Combine(AppSettings.Directory, PendingFile), overwrite: true);
+        var pending = Path.Combine(AppSettings.Directory, PendingFile);
+        File.Copy(path, pending, overwrite: true);
+        File.SetAttributes(pending, FileAttributes.Normal); // from a write-protected backup it couldn't be deleted afterwards
         return info;
     }
 
@@ -254,9 +279,7 @@ public sealed partial class BackupService
                     // (restored dashboards are loaded as they are).
                     if (entry.FullName.StartsWith("dashboards/", StringComparison.Ordinal)
                         && json.RootElement.ValueKind == JsonValueKind.Object
-                        && json.RootElement.TryGetProperty("tiles", out var tiles)
-                        && tiles.ValueKind == JsonValueKind.Array
-                        && tiles.GetArrayLength() > SpaceDeck.Core.Dashboards.DashboardRepository.MaxTiles)
+                        && CountOf(json.RootElement, "tiles") + CountOf(json.RootElement, "unreadTiles") > SpaceDeck.Core.Dashboards.DashboardRepository.MaxTiles)
                     {
                         throw new InvalidDataException($"A dashboard in the backup ({entry.FullName}) has more than {SpaceDeck.Core.Dashboards.DashboardRepository.MaxTiles} tiles; it won't be restored.");
                     }
@@ -287,6 +310,9 @@ public sealed partial class BackupService
         }
     }
 
+    private static int CountOf(JsonElement dashboard, string list) =>
+        dashboard.TryGetProperty(list, out var items) && items.ValueKind == JsonValueKind.Array ? items.GetArrayLength() : 0;
+
     /// <summary>
     /// Refuses settings or sensor names this version can't load, e.g. with a value only a newer one knows: they would be
     /// "restored" and then start as defaults.
@@ -301,7 +327,7 @@ public sealed partial class BackupService
             }
             else if (entry.Equals("sensors.json", StringComparison.OrdinalIgnoreCase))
             {
-                _ = CustomizationStore.Parse(text);
+                _ = CustomizationStore.Parse(text) ?? throw new JsonException("Empty.");
             }
         }
         catch (JsonException ex)
@@ -363,9 +389,18 @@ public sealed partial class BackupService
                 }
             }
 
+            // Collector settings still waiting from an earlier restore aren't part of this one.
+            var waiting = Path.Combine(dir, CollectorRestoreFile);
+            if (File.Exists(waiting))
+            {
+                Directory.CreateDirectory(keep);
+                File.Move(waiting, Path.Combine(keep, CollectorRestoreFile));
+                moved.Add((waiting, Path.Combine(keep, CollectorRestoreFile)));
+            }
+
             var mediaFolder = Path.Combine(dir, MediaFolder);
             var networkPaths = 0;
-            var hasCollector = false;
+            var newTopic = false;
             using (var zip = ZipFile.OpenRead(pending))
             {
                 // Pictures first, so the settings and dashboards can be pointed at them.
@@ -395,13 +430,18 @@ public sealed partial class BackupService
                         var collectorFile = Path.Combine(dir, CollectorRestoreFile);
                         written.Add(collectorFile);
                         File.WriteAllText(collectorFile, text);
-                        hasCollector = true;
                         continue;
+                    }
+
+                    if (!entry.FullName.Contains('/') && !SetupNames.Contains(entry.FullName, StringComparer.OrdinalIgnoreCase))
+                    {
+                        continue; // someone's own file, in a backup from before 0.3.0: it is no part of the setup
                     }
 
                     if (entry.FullName.Equals("settings.json", StringComparison.OrdinalIgnoreCase))
                     {
                         text = WithSecretsFrom(text, currentSettings);
+                        newTopic = PhoneAlertsNeedNewTopic(text, currentSettings);
                     }
 
                     text = WithLocalMediaPaths(text, mediaFolder);
@@ -419,14 +459,9 @@ public sealed partial class BackupService
                 }
             }
 
-            if (!hasCollector)
-            {
-                // Collector settings still waiting from an earlier restore aren't part of this one.
-                TryDelete(Path.Combine(dir, CollectorRestoreFile));
-            }
-
             File.Delete(pending);
-            var restored = $"Restored your setup from the backup. Your previous files are in {keep}.";
+            var restored = $"Restored your setup from the backup. Your previous files are in {keep}."
+                + (newTopic ? " Phone alerts have a new topic on this PC: subscribe to it in the ntfy app to get them." : "");
             return networkPaths == 0
                 ? restored
                 : $"{restored} {networkPaths} picture, video or folder location(s) in it were on another computer and were left out: choose them again.";
@@ -507,7 +542,7 @@ public sealed partial class BackupService
             var root = JsonNode.Parse(await File.ReadAllTextAsync(path).ConfigureAwait(false),
                 new JsonNodeOptions { PropertyNameCaseInsensitive = true },
                 new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
-            var section = root?["Collector"];
+            var section = (root as JsonObject)?["Collector"] as JsonObject;
             var request = new SetConfigRequest(
                 Int(section?["PollIntervalMs"]),
                 Bool(section?["StorageEnabled"]),
@@ -529,10 +564,10 @@ public sealed partial class BackupService
 
             File.Delete(path);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException)
         {
-            // Not connected after all: try again on the next connection. A damaged file is dropped.
-            if (ex is JsonException)
+            // Not connected after all: try again on the next connection. A damaged file (also a key that is in it twice) is dropped.
+            if (ex is JsonException or ArgumentException)
             {
                 TryDelete(path);
             }
@@ -555,7 +590,7 @@ public sealed partial class BackupService
         }
     }
 
-    /// <summary>settings.json, sensors.json, any other top-level *.json, and dashboards\*.json.</summary>
+    /// <summary>settings.json, sensors.json and dashboards\*.json.</summary>
     private static IEnumerable<string> SetupFiles(string dir)
     {
         if (!Directory.Exists(dir))
@@ -565,8 +600,7 @@ public sealed partial class BackupService
 
         foreach (var file in Directory.EnumerateFiles(dir, "*.json"))
         {
-            var name = Path.GetFileName(file);
-            if (IsSafeJsonName(name) && !name.Equals(CollectorRestoreFile, StringComparison.OrdinalIgnoreCase))
+            if (SetupNames.Contains(Path.GetFileName(file), StringComparer.OrdinalIgnoreCase))
             {
                 yield return file;
             }
@@ -761,7 +795,7 @@ public sealed partial class BackupService
         }
     }
 
-    /// <summary>Drops paired devices, the pairing PIN and the ntfy access token.</summary>
+    /// <summary>Drops paired devices, the pairing PIN, and the ntfy topic (whoever knows it can read the alerts) and access token.</summary>
     internal static string WithoutSecrets(string settingsJson)
     {
         if (JsonNode.Parse(settingsJson) is not JsonObject root)
@@ -777,13 +811,14 @@ public sealed partial class BackupService
 
         if (root["Ntfy"] is JsonObject ntfy)
         {
+            ntfy.Remove("Topic");
             ntfy.Remove("AccessToken");
         }
 
         return root.ToJsonString(Indented);
     }
 
-    /// <summary>Restored settings, with this PC's paired devices, PIN and ntfy token carried over.</summary>
+    /// <summary>Restored settings, with this PC's paired devices, PIN and ntfy token carried over, and its ntfy topic or a new one.</summary>
     internal static string WithSecretsFrom(string restoredJson, string? currentJson)
     {
         if (JsonNode.Parse(restoredJson) is not JsonObject restored)
@@ -815,6 +850,14 @@ public sealed partial class BackupService
         if (restored["Ntfy"] is JsonObject restoredNtfy)
         {
             restoredNtfy.Remove("AccessToken");
+
+            // Someone else's topic would send this PC's alerts to them. A new one is written down now, or every start
+            // before the first save would make another.
+            restoredNtfy["Topic"] = TopicOf(current) ?? NtfySettings.NewTopic();
+        }
+        else if (TopicOf(current) is { } topic)
+        {
+            restored["Ntfy"] = new JsonObject { ["Topic"] = topic };
         }
 
         if (current?["Remote"] is JsonObject currentRemote)
@@ -869,6 +912,26 @@ public sealed partial class BackupService
             (section?["Server"] is JsonValue node && node.TryGetValue<string>(out var url) ? url : NtfySettings.DefaultServer)
                 .Trim().TrimEnd('/');
     }
+
+    /// <summary>The restored setup sends alerts to a phone, but not under a topic the phone can know yet (a new PC).</summary>
+    internal static bool PhoneAlertsNeedNewTopic(string restoredJson, string? currentJson)
+    {
+        try
+        {
+            return JsonNode.Parse(restoredJson)?["Ntfy"] is JsonObject ntfy
+                && ntfy["Enabled"] is JsonValue enabled && enabled.TryGetValue<bool>(out var on) && on
+                && (currentJson is null || TopicOf(JsonNode.Parse(currentJson) as JsonObject) is null);
+        }
+        catch (JsonException)
+        {
+            return true; // the current settings are unreadable: their topic is gone too
+        }
+    }
+
+    private static string? TopicOf(JsonObject? settings) =>
+        settings?["Ntfy"] is JsonObject ntfy && ntfy["Topic"] is JsonValue value && value.TryGetValue<string>(out var topic) && !string.IsNullOrWhiteSpace(topic)
+            ? topic
+            : null;
 
     private static void Write(ZipArchive zip, string name, string text)
     {

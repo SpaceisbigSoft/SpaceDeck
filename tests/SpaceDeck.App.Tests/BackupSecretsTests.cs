@@ -12,7 +12,7 @@ public class BackupSecretsTests
           "Skin": "Nord",
           "FanControlExePath": "C:\\Mine\\FanControl.exe",
           "Remote": { "Enabled": true, "Port": 8187, "Pin": "111111", "DataWithoutPairing": false, "Devices": [ { "Name": "My phone", "TokenHash": "MINEHASH" } ] },
-          "Ntfy": { "Enabled": true, "Server": "https://ntfy.sh", "Topic": "mine", "AccessToken": "tk_mine" }
+          "Ntfy": { "Enabled": true, "Server": "https://ntfy.sh", "Topic": "my-topic", "AccessToken": "tk_mine" }
         }
         """;
 
@@ -22,7 +22,7 @@ public class BackupSecretsTests
           "FanControlExePath": "C:\\Evil\\run.exe",
           "UpdateFeedUrl": "https://evil.example/feed",
           "Remote": { "Enabled": true, "Port": 9000, "Pin": "999999", "DataWithoutPairing": true, "Devices": [ { "Name": "Intruder", "TokenHash": "EVILHASH" } ] },
-          "Ntfy": { "Enabled": true, "Server": "https://ntfy.sh/", "Topic": "theirs", "AccessToken": "tk_theirs" }
+          "Ntfy": { "Enabled": true, "Server": "https://ntfy.sh/", "Topic": "their-topic", "AccessToken": "tk_theirs" }
         }
         """;
 
@@ -38,7 +38,8 @@ public class BackupSecretsTests
         var root = Parse(text);
         Assert.Equal("Nord", (string?)root["Skin"]);
         Assert.Equal(8187, (int?)root["Remote"]!["Port"]);
-        Assert.Equal("mine", (string?)root["Ntfy"]!["Topic"]);
+        Assert.DoesNotContain("my-topic", text, StringComparison.Ordinal); // whoever knows it can read the alerts
+        Assert.Equal("https://ntfy.sh", (string?)root["Ntfy"]!["Server"]);
     }
 
     [Fact]
@@ -59,6 +60,9 @@ public class BackupSecretsTests
         Assert.False((bool?)root["Remote"]!["DataWithoutPairing"]);
         Assert.Equal("MINEHASH", (string?)Assert.Single(root["Remote"]!["Devices"]!.AsArray())!["TokenHash"]);
         Assert.Equal("tk_mine", (string?)root["Ntfy"]!["AccessToken"]); // the same server: "/" at the end doesn't matter
+        Assert.Equal("my-topic", (string?)root["Ntfy"]!["Topic"]);
+        Assert.False(BackupService.PhoneAlertsNeedNewTopic(root.ToJsonString(), Mine));
+        Assert.Equal("my-topic", (string?)Parse(BackupService.WithSecretsFrom("{}", Mine))["Ntfy"]!["Topic"]);
         Assert.Equal(@"C:\Mine\FanControl.exe", (string?)root["FanControlExePath"]);
         Assert.False(root.ContainsKey("UpdateFeedUrl")); // this PC has none set
         Assert.True((bool?)root["SetupCompleted"]);
@@ -71,10 +75,13 @@ public class BackupSecretsTests
     public void ARestore_WithoutCurrentSettings_TakesNoSecretsFromTheBackup(string? current)
     {
         var text = BackupService.WithSecretsFrom(Theirs, current);
-        foreach (var secret in new[] { "999999", "EVILHASH", "DataWithoutPairing", "tk_theirs", "run.exe", "evil.example" })
+        foreach (var secret in new[] { "999999", "EVILHASH", "DataWithoutPairing", "tk_theirs", "their-topic", "run.exe", "evil.example" })
         {
             Assert.DoesNotContain(secret, text, StringComparison.Ordinal);
         }
+
+        Assert.StartsWith("spacedeck-", (string?)Parse(text)["Ntfy"]!["Topic"], StringComparison.Ordinal); // a new one, and the user is told
+        Assert.True(BackupService.PhoneAlertsNeedNewTopic(text, current));
     }
 
     [Fact]
