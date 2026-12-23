@@ -246,6 +246,7 @@ files are).
       11. Sidebar builder: "Fan numbers as" starts with the first section's choice, also without a GPU or motherboard
           section.
       12. The cooler restart isn't there; the notice bar is.
+      13. Settings: the color swatches beside the accents follow a change of the skin at once.
 - [ ] **A card that works is found:** after the first start no tile of the graphics card or processor in the PC says
       "Not found".
 
@@ -286,8 +287,13 @@ files are).
       85 %. In the sidebar the steps close to one solid bar. No alert, and the status line stays calm. Clocks stay
       plain.
 - [ ] **Past a limit:** set a low limit for the CPU package: bar, triangle or octagon, status line, sidebar header,
-      Alerts badge and "Active now" agree, and the bar goes visibly past its mark. A hot core or RAM past 80 % is
-      counted too, but sends no notification.
+      Alerts badge and "Active now" agree within 3 seconds, and the bar goes visibly past its mark. A hot core or RAM
+      past 80 % is counted too, but sends no notification. Many hot cores are one row, "Stands for all cores."
+- [ ] **Short spikes:** under a changing load (a game), marks that come and go within a second or two don't change the
+      status line's color and leave no "It keeps coming back" rows; it then says "… sensors reading." without "none past
+      a limit".
+- [ ] **Full drive or memory:** with one past 80 %, a recording, a pause of the fan switching and lost coolant still have
+      the line ("… Also 1 alert."); header, badge and "Active now" count it, without "Since".
 - [ ] **Two problems at once:** "Show all" opens Alerts with every one of them in "Active now", each with its button.
 - [ ] **Show graph** (six sensors charted): on an alert, "Show graph" shows its sensor in the sixth one's place. Leave
       History and come back, then restart: your six are there.
@@ -343,7 +349,10 @@ this order; stop at the first surprise. If the pump stops at any step, shut the 
       Expected: "Restarting…", then "The cooler is answering again." within about a minute, and the pump's lowest speed
       in the log. A second press within 10 minutes isn't possible, also after `Restart-Service SpaceDeckCollector`.
       (Restarting the service within 2 minutes of the press shows "Restarting…" again while it watches the pump; the log
-      has no second request.)
+      has no second request, and no pump alarm while the pump runs.) After that restart, and with the cooler still silent
+      or hanging again: put the clock a day forward and back without pressing; "Available again" never
+      comes earlier than 10 minutes after the press. After a
+      PC restart the button waits until the PC has been on for 10 minutes.
 - [ ] **The limits' file:** with a cooler that answers, stop the service, put the word `x` into
       `%ProgramData%\SpaceDeck\cooler-usb-restarts.txt` and start it: the log says that the file can't be read. Delete
       the file and restart the service.

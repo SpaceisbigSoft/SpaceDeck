@@ -92,7 +92,15 @@ Every check must hold at the moment of the press; a missing reading counts as a 
 6. No restart is under way, the last one was at least 10 minutes ago, and there were at most two in the last 24 hours. Restarts
    are written to `%ProgramData%\SpaceDeck\cooler-usb-restarts.txt` before they start (in one step, so a full disk can't
    empty the file), so this holds across service and PC restarts. When that can't be written, or the file holds anything but
-   those times, there is no restart (to allow it again, delete the file and restart the service; the log names it).
+   those times, there is no restart (to allow it again, delete the file and restart the service; the log and the app name it).
+
+   The limits don't follow the PC's clock (`CoolerRestartTimes`). While the PC runs, a restart's age grows by the time since
+   the PC started, and a clock that is set only moves the times shown. The file's last line, `looked <clock> <time since the
+   start>`, tells the next service how far the clock was moved meanwhile. After a start of the PC only the clock can say how
+   long it was off, so after any earlier restart 10 minutes must also have passed since the start (`PcJustStarted`), and a
+   recorded time the clock contradicts (it is later than now) counts as the moment the PC started. If that is why three count
+   within 24 hours, `Block` is `ClockUnsure` instead of `TooManyToday`; it ends at the latest after a day of the PC being on.
+   A clock put forward while the PC is off can't be noticed: then the limit per day may end early, the 10 minutes still hold.
 
 A press that can't be honoured is refused, never kept for later; also one that is more than 3 s old when the collector gets to
 it. Presses less than 1 s apart count as one, and the same refusal is logged at most every 10 minutes. The pipe knows accounts,
@@ -108,7 +116,9 @@ Windows is done: two readings below 1,000 rpm, or none for 10 s, set `PumpAlarm`
 and the lowest speed, without the device's serial number.
 
 If the service ends during a restart, `pnputil` goes on by itself. A service that starts less than 2 minutes after a recorded
-restart shows it as under way and watches the pump and the cooler again (30 s to open the hardware, then the usual 60 s). It
+restart shows it as under way and watches the pump and the cooler again (30 s to open the hardware, then the usual 60 s; the
+pump's 60 s count from its first reading). A missing pump speed counts once 30 s have passed and the service reads the CPU, or
+after 2 minutes at the latest; that alarm ends if the pump then reads 1,000 rpm or more twice in a row. It
 never asks Windows again, and what Windows answered is unknown. Between the two there is no pump watch.
 
 ### Stability logbook and crash reports
