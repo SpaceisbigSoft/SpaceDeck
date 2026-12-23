@@ -21,6 +21,7 @@ internal sealed class DeviceUpdater
     private const int MaxLogged = 200;
 
     private readonly Dictionary<IHardware, int> _failures = new(ReferenceEqualityComparer.Instance);
+    private bool _allFailed;
     private readonly HashSet<string> _logged = new(StringComparer.Ordinal);
     private readonly List<string> _notices = [];
     private readonly List<(string Name, long Ms)> _slow = [];
@@ -33,7 +34,10 @@ internal sealed class DeviceUpdater
     public string? SlowDevices => _slow.Count == 0 ? null : string.Join(", ", _slow.Select(d => FormattableString.Invariant($"{d.Name} {d.Ms}")));
 
     /// <summary>True when the device's last read failed: its sensors hold old values.</summary>
-    public bool HasFailed(IHardware hardware) => _failures.ContainsKey(hardware);
+    public bool HasFailed(IHardware hardware) => _allFailed || _failures.ContainsKey(hardware);
+
+    /// <summary>Reading stopped before or between the devices: all of them hold old values until an <see cref="Update"/> gets through.</summary>
+    public void FailAll() => _allFailed = true;
 
     /// <summary>The devices that keep failing, for the status; null when none does.</summary>
     public string? Problem
@@ -63,9 +67,11 @@ internal sealed class DeviceUpdater
     public void Update(IEnumerable<IHardware> hardware, Func<IHardware, bool>? skip = null)
     {
         _slow.Clear();
+        _allFailed = true;
         try
         {
             UpdateAll(hardware, skip);
+            _allFailed = false;
         }
         finally
         {

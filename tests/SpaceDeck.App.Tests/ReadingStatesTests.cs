@@ -83,4 +83,63 @@ public class ReadingStatesTests
         Assert.Equal(80_000, item.MaxAt?.ToUnixTimeMilliseconds());
         Assert.Null(item.MinAt);
     }
+
+    [Fact]
+    public void PowerIsAtFullLoad_OnlyOnceItsMaximumWasLearnedUnderLoad_NeverWhileIdle()
+    {
+        using var client = new CollectorClient("SpaceDeck.App.Tests.None");
+        var settings = new AppSettings();
+        var store = new SensorStore(client, settings, new SensorCustomizationService());
+        ReadingStates.Attach(store);
+        PowerScale.Initialize(settings);
+        store.ApplyCatalog(new SensorCatalog(1, [new HardwareInfo("card", "GeForce RTX 3060 Ti", HardwareKind.Gpu, null, "lhm")],
+        [
+            new SensorInfo("card/power", "card", "GPU Package", SensorKind.Power, "W", "lhm", null),
+            new SensorInfo("card/load", "card", "GPU Core", SensorKind.Load, "%", "lhm", null),
+        ]));
+        var power = store.SensorsById["card/power"];
+        settings.PowerMaxWatts[power.Id] = 20; // all an idle card has shown so far
+        void Run(float watts, float load, int from)
+        {
+            for (var s = from; s <= from + 11; s++)
+            {
+                power.Update(watts, 10, watts, s * 1000);
+                store.SensorsById["card/load"].Update(load, 0, 100, s * 1000);
+            }
+        }
+
+        Run(20, 3, 1);
+        using (var idle = new ReadingBar(power, null, store.Display))
+        {
+            Assert.Equal(BarState.Normal, idle.State);
+            Assert.DoesNotContain(" of ", idle.RowText, StringComparison.Ordinal);
+        }
+
+        settings.PowerMaxWatts[power.Id] = 200;
+        settings.PowerBusyWatts[power.Id] = 200;
+        Run(195, 99, 20);
+        using var busy = new ReadingBar(power, null, store.Display); // from the history: nothing asked before
+        Assert.Equal(BarState.FullLoad, busy.State);
+        Assert.Contains(" of ", busy.RowText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MemoryWithoutATotal_IsAddedUpFromTheSameReading()
+    {
+        using var client = new CollectorClient("SpaceDeck.App.Tests.None");
+        var store = new SensorStore(client, new AppSettings(), new SensorCustomizationService());
+        ReadingStates.Attach(store);
+        store.ApplyCatalog(new SensorCatalog(1, [new HardwareInfo("ram", "Total Memory", HardwareKind.Memory, null, "lhm")],
+        [
+            new SensorInfo("ram/used", "ram", "Memory Used", SensorKind.Data, "GB", "lhm", null),
+            new SensorInfo("ram/free", "ram", "Memory Available", SensorKind.Data, "GB", "lhm", null),
+        ]));
+        var used = store.SensorsById["ram/used"];
+        used.Update(8, 8, 8, 1000);
+        store.SensorsById["ram/free"].Update(24, 24, 24, 1000);
+        using var bar = new ReadingBar(used, null, store.Display);
+        used.Update(16, 8, 16, 2000); // its own reading comes first
+        store.SensorsById["ram/free"].Update(16, 16, 24, 2000);
+        Assert.Equal((32, 0.5), (bar.Maximum, bar.Position));
+    }
 }

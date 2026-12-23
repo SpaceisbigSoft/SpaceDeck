@@ -92,9 +92,10 @@ public static partial class ReadingRules
                     _ => NearMaximum.Plain,
                 };
 
-            // Other hardware's power often never changes, so it always sits at its highest.
+            // Other hardware's power often never changes, so it always sits at its highest. So does an idle card's on a new
+            // installation: its maximum counts only once it was learned while the card (or processor) was busy.
             case SensorKind.Power:
-                return reading.Hardware is HardwareKind.Cpu or HardwareKind.Gpu ? NearMaximum.FullLoad : NearMaximum.Plain;
+                return reading.MaximumIsReal && reading.Hardware is HardwareKind.Cpu or HardwareKind.Gpu ? NearMaximum.FullLoad : NearMaximum.Plain;
 
             case SensorKind.Fan:
                 return reading.MaximumIsReal ? NearMaximum.FullLoad : NearMaximum.Plain;
@@ -141,14 +142,47 @@ public static partial class ReadingRules
         return reading.Nominal is { } nominal ? new(VoltageRails.LimitsFor(reading.Id, nominal), LimitSource.VoltageRail) : null;
     }
 
-    /// <summary>The reading at 100 % of the bar: 100 for temperatures (°C) and percentages; null when it isn't known.</summary>
+    /// <summary>
+    /// The reading at 100 % of the bar: 100 for percentages, and for temperatures (°C) unless a limit is that high
+    /// (<see cref="TemperatureEnd"/>); null when it isn't known.
+    /// </summary>
     public static double? MaximumOf(ReadingFacts reading)
     {
         ArgumentNullException.ThrowIfNull(reading);
-        return reading.Kind is SensorKind.Temperature or SensorKind.Load or SensorKind.Control or SensorKind.Level or SensorKind.Humidity
+        return reading.Kind == SensorKind.Temperature ? TemperatureEnd(LimitsOf(reading)?.Rule)
+            : reading.Kind is SensorKind.Load or SensorKind.Control or SensorKind.Level or SensorKind.Humidity
             ? 100
             : reading.Maximum is { } max && double.IsFinite(max) && max > 0 ? max : null;
     }
+
+    /// <summary>
+    /// A temperature bar ends at 100 °C. With a limit of 100 °C or more (105 for a hot spot) that bar would be full before
+    /// the limit, so it ends at the next ten above the highest one: 110.
+    /// </summary>
+    private static double TemperatureEnd(AlertRule? limits)
+    {
+        var highest = Math.Max(limits?.WarningAbove ?? 0, limits?.CriticalAbove ?? 0);
+        return highest >= 100 ? (Math.Floor(highest / 10) + 1) * 10 : 100;
+    }
+
+    /// <summary>Percent load from which a processor or graphics card is busy enough for its watts to be a maximum (<see cref="ReadingFacts.MaximumIsReal"/>).</summary>
+    public const double BusyLoad = 90;
+
+    /// <summary>
+    /// What the <see cref="FullLoadTracker"/> goes by: the reading's share of its maximum. For power never more than the
+    /// load of the same device: near the highest watts seen so far isn't full load while the device idles. Null when unknown.
+    /// </summary>
+    /// <param name="deviceLoad">The load of the whole processor or graphics card in percent; only power needs it.</param>
+    public static double? FullLoadShareOf(ReadingFacts reading, double? value, double? deviceLoad)
+    {
+        ArgumentNullException.ThrowIfNull(reading);
+        var share = value / MaximumOf(reading);
+        return reading.Kind != SensorKind.Power ? share
+            : share is { } s && deviceLoad is { } load ? Math.Min(s, load / 100) : null;
+    }
+
+    /// <summary>A fan that stands still can't be at full speed.</summary>
+    public static bool IsStopped(SensorKind kind, double? value) => kind == SensorKind.Fan && value < 1;
 
     /// <summary>
     /// Percent of the maximum from which this reading is at full load (for <see cref="FullLoadTracker"/>): the section's
@@ -179,7 +213,7 @@ public static partial class ReadingRules
             }
         }
 
-        return isFullLoad && FullLoadPercentOf(reading) is not null ? new(BarState.FullLoad, topOnly) : default;
+        return isFullLoad && !IsStopped(reading.Kind, v) && FullLoadPercentOf(reading) is not null ? new(BarState.FullLoad, topOnly) : default;
     }
 
     /// <summary>The state in words, for the corner of a tile; empty when normal.</summary>
@@ -187,7 +221,8 @@ public static partial class ReadingRules
     {
         BarState.Critical => "Critical",
         BarState.Warning => "Warning",
-        BarState.FullLoad => kind is SensorKind.Fan or SensorKind.Control ? "Full speed" : "Full load",
+        // The duty is what the fan is told to do: it may stand still at 100 %.
+        BarState.FullLoad => kind == SensorKind.Fan ? "Full speed" : kind == SensorKind.Control ? "Full duty" : "Full load",
         _ => "",
     };
 

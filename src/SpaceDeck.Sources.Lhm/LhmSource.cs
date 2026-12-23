@@ -210,7 +210,9 @@ public sealed class LhmSource : ISensorSource
         }
         catch (Exception ex)
         {
-            // Not one device (those are handled one by one): keep polling and report until it works again.
+            // Not one device (those are handled one by one): keep polling and report until it works again. No sensor was
+            // surely read, so all read blank: old values would look new.
+            _devices.FailAll();
             SetProblem($"Update failed: {ex.Message}");
         }
     }

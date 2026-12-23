@@ -81,4 +81,27 @@ public sealed class FullLoadTrackerTests
         Assert.False(tracker.Update(1, 90, 5000));
         Assert.True(tracker.Update(1, 90, 10_000));
     }
+
+    [Fact]
+    public void MissingAndLowReadingsInTurn_EndItToo()
+    {
+        var tracker = new FullLoadTracker();
+        Run(tracker, 1, 0, 10);
+        for (var s = 11; s <= 20; s++)
+        {
+            Assert.True(tracker.Update(s % 2 == 0 ? 0.1 : null, 90, s * 1000L));
+        }
+
+        Assert.False(tracker.Update(0.1, 90, 21_000));
+    }
+
+    [Fact]
+    public void AStoppedFan_EndsItAtOnce_AndItStartsOver()
+    {
+        var tracker = new FullLoadTracker();
+        Run(tracker, 1, 0, 10);
+        Assert.False(tracker.Update(0, 90, 11_000, isStopped: true));
+        Assert.False(Run(tracker, 1, 12, 21));
+        Assert.True(Run(tracker, 1, 22, 22));
+    }
 }

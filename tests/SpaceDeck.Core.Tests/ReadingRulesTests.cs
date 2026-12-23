@@ -41,7 +41,7 @@ public sealed class ReadingRulesTests
     [Theory]
     [InlineData(SensorKind.Load, HardwareKind.Cpu, "CPU Total", "", NearMaximum.FullLoad)]
     [InlineData(SensorKind.Load, HardwareKind.Gpu, "GPU Core", "", NearMaximum.FullLoad)]
-    [InlineData(SensorKind.Power, HardwareKind.Gpu, "GPU Package", "", NearMaximum.FullLoad)]
+    [InlineData(SensorKind.Power, HardwareKind.Gpu, "GPU Package", "", NearMaximum.Plain)] // only the highest seen
     [InlineData(SensorKind.Control, HardwareKind.Gpu, "GPU Fan", "", NearMaximum.FullLoad)]
     [InlineData(SensorKind.Load, HardwareKind.Memory, "Memory", "Total Memory", NearMaximum.FillingUp)]
     [InlineData(SensorKind.Load, HardwareKind.Storage, "Used Space", "", NearMaximum.FillingUp)]
@@ -184,7 +184,6 @@ public sealed class ReadingRulesTests
         var scale = ReadingScale.Of(CpuTemperature(warning: null), culture: Us);
         Assert.Equal(0.95, scale.Mark!.Value, 6);
         Assert.Equal("critical from 95", scale.LimitText);
-        Assert.Null(ReadingScale.Of(CpuTemperature(105, 110), culture: Us).Mark); // past the end
     }
 
     [Fact]
@@ -236,5 +235,48 @@ public sealed class ReadingRulesTests
 
         var own = ReadingScale.Of(CpuTemperature() with { TileMinimum = 20, TileMaximum = 90 }, culture: Us);
         Assert.Equal(("20", "90"), (own.MinimumText, own.MaximumText));
+    }
+
+    [Fact]
+    public void PowerIsAtFullLoad_OnlyWithALearnedMaximum_WhileTheDeviceIsBusy()
+    {
+        var idle = Facts(SensorKind.Power, HardwareKind.Gpu, "GPU Package") with { Maximum = 20 };
+        Assert.Equal(BarState.Normal, ReadingRules.Decide(idle, 20, isFullLoad: true).State);
+
+        var card = idle with { Maximum = 200, MaximumIsReal = true };
+        Assert.Equal(90, ReadingRules.FullLoadPercentOf(card));
+        Assert.Equal(BarState.FullLoad, ReadingRules.Decide(card, 190, isFullLoad: true).State);
+        Assert.Equal(0.95, ReadingRules.FullLoadShareOf(card, 190, 99)!.Value, 6);
+        Assert.Equal(0.03, ReadingRules.FullLoadShareOf(card, 190, 3)!.Value, 6); // near its highest, but idle
+        Assert.Null(ReadingRules.FullLoadShareOf(card, 190, null));
+        Assert.Null(ReadingRules.FullLoadShareOf(card, null, 99));
+        Assert.Equal(0.95, ReadingRules.FullLoadShareOf(Facts(SensorKind.Load, HardwareKind.Gpu), 95, null)!.Value, 6);
+    }
+
+    [Fact]
+    public void AStoppedFan_IsNeverAtFullSpeed_AndADutyIsNoSpeed()
+    {
+        var fan = Facts(SensorKind.Fan, HardwareKind.SuperIo) with { Maximum = 1800, MaximumIsReal = true };
+        Assert.Equal(BarState.Normal, ReadingRules.Decide(fan, 0, isFullLoad: true).State);
+        Assert.Equal("Full speed", ReadingRules.TextOf(BarState.FullLoad, SensorKind.Fan));
+        Assert.Equal("Full duty", ReadingRules.TextOf(BarState.FullLoad, SensorKind.Control));
+    }
+
+    [Theory]
+    [InlineData(85, 95.0, 100)]
+    [InlineData(95, 99.5, 100)]
+    [InlineData(97, 100.0, 110)]
+    [InlineData(95, 105.0, 110)]
+    [InlineData(105, null, 110)]
+    [InlineData(105, 110.0, 120)]
+    public void ATemperatureBar_EndsAboveItsLimits(double warning, double? critical, double end)
+    {
+        var scale = ReadingScale.Of(CpuTemperature(warning, critical), culture: Us);
+        Assert.Equal(end, scale.Maximum);
+        Assert.Equal(warning / end, scale.Mark!.Value, 6);
+        Assert.Equal(critical / end, scale.CriticalMark);
+
+        var off = CpuTemperature() with { Rule = new AlertRule { Enabled = false, WarningAbove = 105 } };
+        Assert.Equal(100, ReadingScale.Of(off, culture: Us).Maximum);
     }
 }

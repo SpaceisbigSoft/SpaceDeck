@@ -46,6 +46,31 @@ public class DeviceUpdaterTests
     }
 
     [Fact]
+    public void WhenReadingFailsAsAWhole_EveryDeviceIsBlankUntilItWorksAgain()
+    {
+        var first = new FakeHardware("CPU", "cpu", "0");
+        var last = new FakeHardware("Drive", "ssd", "0");
+        IEnumerable<IHardware> Breaking()
+        {
+            yield return first;
+            throw new InvalidOperationException("list changed.");
+        }
+
+        _updater.Update([first, last]);
+        Assert.False(_updater.HasFailed(last));
+
+        Assert.Throws<InvalidOperationException>(() => _updater.Update(Breaking()));
+        Assert.True(_updater.HasFailed(first));
+        Assert.True(_updater.HasFailed(last));
+
+        _updater.Update([first, last]);
+        Assert.False(_updater.HasFailed(first) || _updater.HasFailed(last));
+
+        _updater.FailAll(); // it failed before the devices' turn
+        Assert.True(_updater.HasFailed(first) && _updater.HasFailed(last));
+    }
+
+    [Fact]
     public void SlowDevices_AreNamed()
     {
         var slow = new FakeHardware("DIMM #1", "memory", "dimm", "1") { Delay = DeviceUpdater.SlowDevice + TimeSpan.FromMilliseconds(50) };

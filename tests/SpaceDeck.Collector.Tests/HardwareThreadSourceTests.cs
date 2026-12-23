@@ -66,11 +66,50 @@ public sealed class HardwareThreadSourceTests : IDisposable
         Assert.Equal(1, _inner.Updates);
 
         _inner.Gate.Set();
-        Assert.True(SpinWait.SpinUntil(() => !_source.IsLate, TimeSpan.FromSeconds(5))); // the read has returned
+        Assert.True(SpinWait.SpinUntil(() => !_source.IsBusy, TimeSpan.FromSeconds(5))); // the read has returned
+        Assert.Equal([null], Values()); // but wasn't taken yet: the values are still the old ones
         _inner.Next = 3;
         _source.Update(); // takes the late read, then starts a new one
         Assert.Equal([3f], Values());
         Assert.Equal(2, _inner.Updates);
+    }
+
+    [Fact]
+    public void ReadingsFromBeforeASleep_AreBlankUntilAReadBegunAfterIt()
+    {
+        _inner.Gate.Reset();
+        _inner.Next = 2;
+        _source.Update(); // the PC goes to sleep in the middle of this read
+        _source.OnResumed();
+        Assert.Equal([null], Values());
+
+        _inner.Gate.Set();
+        Assert.True(SpinWait.SpinUntil(() => !_source.IsBusy, TimeSpan.FromSeconds(5)));
+        _inner.Next = 3;
+        _source.Update(); // drops the read from before the sleep for a new one
+        Assert.Equal([3f], Values());
+
+        _source.OnResumed();
+        _inner.Gate.Reset();
+        _source.Update(); // the first read after the sleep takes long
+        Assert.Equal([null], Values());
+    }
+
+    [Fact]
+    public void ReadingsNobodyAskedForInALongTime_AreNotShownAsNew()
+    {
+        _time.Advance(TimeSpan.FromSeconds(5)); // the slowest interval
+        _inner.Gate.Reset();
+        _source.Update();
+        Assert.Equal([1f], Values());
+
+        _inner.Gate.Set();
+        Assert.True(SpinWait.SpinUntil(() => !_source.IsBusy, TimeSpan.FromSeconds(5)));
+        _source.Update();
+        _time.Advance(TimeSpan.FromMinutes(1));
+        _inner.Gate.Reset();
+        _source.Update();
+        Assert.Equal([null], Values());
     }
 
     [Fact]

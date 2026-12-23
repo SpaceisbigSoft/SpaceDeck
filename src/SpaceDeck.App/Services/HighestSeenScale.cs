@@ -65,6 +65,12 @@ public sealed class HighestSeenScale
     public void Observe(SensorItem sensor)
     {
         ArgumentNullException.ThrowIfNull(sensor);
+        Observe(sensor, sensor.Value);
+    }
+
+    /// <summary>The same for a scale that counts only some of the readings: null for one that doesn't count starts the hold over.</summary>
+    internal void Observe(SensorItem sensor, float? value)
+    {
         if (_settings is not { } settings)
         {
             return;
@@ -74,7 +80,7 @@ public sealed class HighestSeenScale
         lock (Gate)
         {
             var limit = _limit(sensor.Kind);
-            if (_held.Add(sensor.Id, Environment.TickCount64, sensor.Value, limit) is { } held
+            if (_held.Add(sensor.Id, Environment.TickCount64, value, limit) is { } held
                 && HighestSeen.Raise(_map(settings), sensor.Id, held, limit))
             {
                 _dirty = true;

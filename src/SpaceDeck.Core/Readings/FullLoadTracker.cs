@@ -2,7 +2,7 @@ namespace SpaceDeck.Core.Readings;
 
 /// <summary>
 /// Whether one reading is at full load, with a delay both ways: on after <see cref="Hold"/> at the threshold or more, off
-/// after <see cref="Hold"/> more than <see cref="OffBelow"/> points below it. Without it a graphics card in a game
+/// after <see cref="Hold"/> without a reading that supports it (too low or missing, in any mix). Without it a graphics card in a game
 /// changed colour 94 times an hour (measured 2026-12-23); with it, 5 times.
 /// </summary>
 public sealed class FullLoadTracker
@@ -18,7 +18,6 @@ public sealed class FullLoadTracker
 
     private long? _lastMs;
     private long? _sinceMs;
-    private long? _missingMs;
 
     public bool IsFull { get; private set; }
 
@@ -26,7 +25,8 @@ public sealed class FullLoadTracker
     /// <param name="share">The reading as a share of its maximum (0–1); null or NaN without a reading or a maximum.</param>
     /// <param name="percent">The threshold (<see cref="ReadingRules.FullLoadPercentOf"/>).</param>
     /// <param name="nowMs">The reading's time.</param>
-    public bool Update(double? share, int percent, long nowMs)
+    /// <param name="isStopped">A fan that reads 0 RPM: it can't be at full speed, so nothing is waited for.</param>
+    public bool Update(double? share, int percent, long nowMs, bool isStopped = false)
     {
         if (nowMs == _lastMs)
         {
@@ -37,26 +37,23 @@ public sealed class FullLoadTracker
         {
             // The clock was set back: only the run being timed is lost.
             _sinceMs = null;
-            _missingMs = null;
         }
         else if (nowMs - _lastMs > (long)Forget.TotalMilliseconds)
         {
             _sinceMs = null;
-            _missingMs = null;
             IsFull = false;
         }
 
         _lastMs = nowMs;
-        if (share is not { } s || !double.IsFinite(s))
+        if (isStopped)
         {
-            // One missed reading doesn't end full load, but it breaks a run.
             _sinceMs = null;
-            _missingMs ??= nowMs;
-            IsFull &= nowMs - _missingMs < (long)Hold.TotalMilliseconds;
-            return IsFull;
+            IsFull = false;
+            return false;
         }
 
-        _missingMs = null;
+        // A missed reading doesn't end full load at once, but it doesn't support it either, and it breaks a run up.
+        var s = share is { } known && double.IsFinite(known) ? known : double.NegativeInfinity;
         var changing = IsFull ? s < Math.Max(1, percent - OffBelow) / 100.0 : s >= percent / 100.0;
         if (!changing)
         {

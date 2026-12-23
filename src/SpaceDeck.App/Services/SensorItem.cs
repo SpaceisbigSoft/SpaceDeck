@@ -242,6 +242,9 @@ public sealed class SensorItem : ObservableObject
     /// <summary>A fan's duty sensor, set with every new sensor list: tells a fan that stopped on purpose from a stalled one.</summary>
     public SensorItem? Duty { get; internal set; }
 
+    /// <summary>A thread's load: the load of its whole core (<see cref="CoreLoads"/>), set with every new sensor list; null for anything else.</summary>
+    internal SensorItem? CoreLoad { get; set; }
+
     /// <summary>The first half minute after a start, a collector restart or a wake (<see cref="SensorStore.IsSettling"/>).</summary>
     internal void SetSettling(bool settling)
     {
