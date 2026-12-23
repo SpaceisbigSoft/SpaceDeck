@@ -55,6 +55,7 @@ public static class DefaultDashboard
         var battery = sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Battery && s.Kind == SensorKind.Level && s.OriginalName.Contains("Charge", StringComparison.OrdinalIgnoreCase))
             ?? sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Battery && s.Kind == SensorKind.Level);
         var batteryRate = sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Battery && s.Kind == SensorKind.Power);
+        var pump = sensors.FirstOrDefault(s => s.Kind == SensorKind.Fan && s.OriginalName.Contains("Pump", StringComparison.OrdinalIgnoreCase));
         foreach (var (title, sensor) in new[]
                  {
                      ("CPU power", Pick(sensors, HardwareKind.Cpu, SensorKind.Power, ["CPU Package", "Package"], anyFallback: false)),
@@ -63,7 +64,7 @@ public static class DefaultDashboard
                      ("GPU 2", gpu2 is null ? null : Pick(gpu2, HardwareKind.Gpu, SensorKind.Temperature, GpuTemperatureNames)),
                      ("Battery", battery),
                      ("Battery power", batteryRate),
-                     ("Pump", sensors.FirstOrDefault(s => s.Kind == SensorKind.Fan && s.OriginalName.Contains("Pump", StringComparison.OrdinalIgnoreCase))),
+                     (pump is not null && Themes.SkinManager.NewLook ? Core.Status.StatusNames.Pump(pump.HardwareKind) ?? "Pump" : "Pump", pump),
                      ("System", Pick(sensors, HardwareKind.SuperIo, SensorKind.Temperature, ["System", "Motherboard", "MB"], anyFallback: false)),
                      ("Memory used", memory),
                  })

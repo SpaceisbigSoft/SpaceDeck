@@ -572,7 +572,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
 
         var name = NameOf(tile);
         var store = _services.Store;
-        var from = TileDevices.Of(tile.Spec, store);
+        var from = DeviceOf(tile);
         List<TileSpec> specs = all && hardwareId is not null ? SetToSameDevice(tile, hardwareId) : [tile.Spec];
         foreach (var spec in specs)
         {
@@ -611,11 +611,14 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return Sections.Devices(tile.Spec.Section, store.Sensors);
         }
 
-        return TileDevices.Of(tile.Spec, store) is { } device
+        return DeviceOf(tile) is { } device
             ? [.. Sections.Devices(device.Kind == Core.Model.HardwareKind.Cpu ? "cpu" : "gpu", store.Sensors)
                 .Where(d => d.Value is { } id && TileDevices.Replacements(tile.Spec, device, id, store).Count > 0)]
             : [];
     }
+
+    /// <summary>What a tile was set to; for one with several sensors the device that is gone.</summary>
+    private TileDevice? DeviceOf(TileViewModel tile) => TileDevices.Of(tile.Spec, _services.Store) ?? tile.MissingDevice;
 
     /// <summary>"Another sensor…" for a tile whose device is gone: asks for any sensor.</summary>
     public void ChooseSensor(TileViewModel tile)
@@ -629,7 +632,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     {
         ArgumentNullException.ThrowIfNull(tile);
         var store = _services.Store;
-        return TileDevices.Of(tile.Spec, store) is not { } missing ? []
+        return DeviceOf(tile) is not { } missing ? []
             : [.. Document.Tiles.Where(t => t.Type == WidgetType.Section
                 ? TileDevices.Of(t, store) is { } device && TileDevices.IsSame(missing, device)
                 : TileDevices.Replacements(t, missing, hardwareId, store).Count > 0)];

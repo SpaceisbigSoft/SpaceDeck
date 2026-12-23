@@ -9,6 +9,7 @@ using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Readings;
@@ -96,6 +97,48 @@ public sealed class NewTilesTests : IDisposable
         Assert.Contains("95", bar.LimitText, StringComparison.Ordinal);
         Assert.DoesNotContain("95", bar.ShortLimitText, StringComparison.Ordinal);
     }
+
+    /// <summary>The hardware calls both "CPU Package"; a name the user gave is his.</summary>
+    [Fact]
+    public void AnAutomaticTitle_SaysWhichReadingItIs() => WpfApp.Run(true, () =>
+    {
+        string TitleOf(WidgetType type, string sensor)
+        {
+            using var tile = Tile(type, 3, 4, sensor);
+            return tile.Title;
+        }
+
+        Assert.Equal("CPU package", TitleOf(WidgetType.BigNumber, Package));
+        Assert.Equal("CPU power", TitleOf(WidgetType.Bar, Power));
+        Assert.Equal("CPU power", TitleOf(WidgetType.Chart, Power));
+        _store.Customizations.Set(Power, new SensorOverride { Name = "GPU Package" });
+        Assert.Equal("GPU Package", TitleOf(WidgetType.BigNumber, Power));
+
+        SkinManager.Apply("MonochromeDark", newLook: false);
+        Assert.Equal("CPU Package", TitleOf(WidgetType.BigNumber, Package));
+    });
+
+    /// <summary>One missing card, one name for its button, whether the tile still has other readings or not.</summary>
+    [Fact]
+    public void AMissingCard_HasTheSameButtonOnEveryTile() => WpfApp.Run(true, () =>
+    {
+        const string gone = "lhm:/gpu-nvidia/0/temperature/0";
+        _store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo("lhm:/gpu-nvidia/0", "NVIDIA GeForce RTX 3060 Ti", HardwareKind.Gpu, null, "lhm")],
+            [new SensorInfo(gone, "lhm:/gpu-nvidia/0", "GPU Core", SensorKind.Temperature, "°C", "lhm", null)]));
+        _store.ApplyCatalog(new SensorCatalog(3, [new HardwareInfo(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm")],
+            [new SensorInfo(Package, Cpu, "CPU Package", SensorKind.Temperature, "°C", "lhm", null)]));
+        _store.ShowSettling(false);
+
+        using var number = Tile(WidgetType.BigNumber, 3, 4, gone);
+        using var all = Tile(WidgetType.List, 4, 4, gone);
+        using var some = Tile(WidgetType.List, 4, 4, Package, gone);
+        Assert.All([number, all], t => Assert.Equal((true, false, "Choose card…"), (t.CanChooseDevice, t.CanReplace, t.ChooseText)));
+        Assert.Equal((true, true, "Choose card…"), (some.NeedsRepair, some.RepairsDevice, some.ChooseText));
+        Assert.Equal("GPU core", number.Title);
+
+        using var fan = Tile(WidgetType.List, 4, 4, Package, "lhm:/lpc/other/fan/9");
+        Assert.Equal((true, false), (fan.NeedsRepair, fan.RepairsDevice));
+    });
 
     /// <summary>A clock has no fixed top: any tile that shows one makes it learned, and shows it without waiting for another reading.</summary>
     [Theory]

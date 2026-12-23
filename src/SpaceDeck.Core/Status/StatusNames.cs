@@ -12,8 +12,14 @@ public static class StatusNames
     /// <summary>A sensor's own name as a sentence uses it: "CPU Package" → "CPU package". Not for names the user gave.</summary>
     public static string For(string originalName, SensorKind kind, HardwareKind hardware, string hardwareName) => originalName switch
     {
+        // The hardware gives a load, a power and a temperature the same name.
+        "CPU Package" when kind == SensorKind.Power => "CPU power",
         "CPU Package" => "CPU package",
+        "GPU Core" when kind == SensorKind.Load => "GPU load",
+        "GPU Core" when kind == SensorKind.Clock => "GPU core clock",
         "GPU Core" => "GPU core",
+        "GPU Package" when kind == SensorKind.Power => "GPU power",
+        "GPU Memory" when kind == SensorKind.Clock => "GPU memory clock",
         "GPU Hot Spot" => "GPU hot spot",
         "GPU Memory" => "GPU memory",
         "GPU Memory Junction" => "GPU memory junction",
@@ -25,9 +31,21 @@ public static class StatusNames
         "GPU Memory Used" or "D3D Dedicated Memory Used" => "VRAM used",
         "Memory" or "Memory Used" when hardware == HardwareKind.Memory && kind is SensorKind.Load or SensorKind.Data
             && !hardwareName.Contains("Virtual", StringComparison.OrdinalIgnoreCase) => "RAM used",
+        "Pump" or "Pump Fan" when kind == SensorKind.Fan => Pump(hardware) ?? originalName,
         "Used Space" when hardware == HardwareKind.Storage => $"{hardwareName} used space",
         _ when ReadingRules.IsCpuCore(kind, hardware, originalName) => originalName.Replace("#", "", StringComparison.Ordinal), // "P-Core 5", as in the sidebar
         _ => originalName,
+    };
+
+    /// <summary>
+    /// Whose reading of the pump it is, or null when neither: the cooler's own stops when the cooler stops answering, the
+    /// motherboard's doesn't.
+    /// </summary>
+    public static string? Pump(HardwareKind hardware) => hardware switch
+    {
+        HardwareKind.Cooler => "Cooler pump",
+        HardwareKind.Motherboard or HardwareKind.SuperIo or HardwareKind.EmbeddedController => "Motherboard pump",
+        _ => null,
     };
 
     /// <summary>A liquid cooler's coolant temperature.</summary>

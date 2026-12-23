@@ -54,13 +54,15 @@ public sealed partial class TileViewModel
     };
 
     /// <summary>The button that finds a replacement for a device that is gone.</summary>
-    public string ChooseText => (Spec.Hardware ?? Spec.Sensors.FirstOrDefault()) is not { } id ? "Choose another…"
-        : ReadingState.KindOfId(id) switch
-        {
-            HardwareKind.Gpu => "Choose card…",
-            HardwareKind.Cpu => "Choose processor…",
-            _ => "Choose another…",
-        };
+    public string ChooseText => (MissingDevice?.Kind ?? ((Spec.Hardware ?? Spec.Sensors.FirstOrDefault()) is { } id ? ReadingState.KindOfId(id) : null)) switch
+    {
+        HardwareKind.Gpu => "Choose card…",
+        HardwareKind.Cpu => "Choose processor…",
+        _ => "Choose another…",
+    };
+
+    /// <summary>With <see cref="NeedsRepair"/>: a card is gone, so the button is the one a tile without any reading has.</summary>
+    public bool RepairsDevice => MissingDevice is not null;
 
     /// <summary>The rails with a scale around their nominal value.</summary>
     public IReadOnlyList<TileReading> RailRows => [.. Readings.Where(r => r.Bar.IsDeviation)];
