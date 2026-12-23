@@ -18,6 +18,10 @@ them switched off and without their curve.
 - The collector keeps the lowest, average and highest of every sensor per hour for a year (about 28 MB), so a later
   version can show a year of history. Set the length with `DiskHourDays` in `collector.json`. At the first start it
   fills this in from the minute history already there, which can log a few slow polls for some minutes.
+- **The hardware report lists the PC's hardware** under "Detected": the PC and BIOS version, CPU, graphics cards, drives,
+  monitors (from their EDID) and USB devices, with cooler, pump, fan-hub and lighting makers (Corsair, NZXT, Lian Li,
+  DeepCool, Thermaltake, Cooler Master, ASUS, MSI and others) first. It reads Windows' device list without opening any
+  device, and keeps no serial numbers. AIOs with no USB cable can't be seen this way.
 - `/metrics` has `spacedeck_up` (0 when readings stop) and `spacedeck_last_update_timestamp_seconds`.
 - The collector's log names a hardware read that is stuck for over 2 seconds, with its thread's state, and says when it
   goes on.

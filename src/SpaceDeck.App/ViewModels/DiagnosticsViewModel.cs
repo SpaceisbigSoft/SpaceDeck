@@ -602,6 +602,8 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             Collector = _store.ServerVersion,
             Windows = Environment.OSVersion.Version.ToString(),
             Board = _store.MotherboardName,
+            // What Windows lists (PC and BIOS, CPU, graphics cards, drives, monitors, USB coolers and hubs), no serials.
+            Detected = HardwareInventory.Collect(),
             // Calculated sensors are this app's own (recreated from settings), so they're left out.
             Sensors = _store.Sensors.Where(s => !s.Id.StartsWith("calc:", StringComparison.Ordinal)).Select(s => new
             {
