@@ -1,7 +1,6 @@
 <UserControl x:Class="SpaceDeck.App.Views.DashboardView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:t="clr-namespace:SpaceDeck.App.Themes"
              xmlns:v="clr-namespace:SpaceDeck.App.Views">
   <UserControl.Resources>
     <!-- Plain text action in the toolbar. -->
@@ -35,7 +34,6 @@
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
-    <StackPanel>
     <!-- Tabs · actions -->
     <DockPanel Margin="0,0,0,14">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -92,9 +90,6 @@
                         IsEnabled="{Binding Selected.HasBackground}" />
               <MenuItem Header="Square layout for a cooler screen" IsCheckable="True" IsChecked="{Binding Selected.IsMarkedScreenLayout}"
                         ToolTip="Edit it in a frame of the cooler screen's shape; the cooler shows exactly that area" />
-              <MenuItem Header="Move groups to fill a wide window" IsCheckable="True" IsChecked="{Binding Selected.MoveGroups}"
-                        Visibility="{Binding Path=(t:SkinManager.NewLook), Converter={StaticResource VisibleWhen}}"
-                        ToolTip="Only when you resize the window. Tiles keep their size. Off keeps every tile in place." />
               <Separator />
               <MenuItem Header="Export…" Command="{Binding ExportDashboardCommand}" />
               <MenuItem Header="Import…" Command="{Binding ImportDashboardCommand}" />
@@ -126,31 +121,6 @@
         </ListBox>
       </DockPanel>
     </DockPanel>
-
-    <!-- Not in the classic look, which is as it was before 0.3 (Ctrl+Z works there too). -->
-    <StackPanel Visibility="{Binding Path=(t:SkinManager.NewLook), Converter={StaticResource VisibleWhen}}">
-    <!-- While editing. The undo name is a TextBlock, not the Content: a tile's name can hold "_". -->
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,14"
-                Visibility="{Binding IsEditing, Converter={StaticResource VisibleWhen}}">
-      <Button Command="{Binding UndoCommand}" Padding="10,6" MaxWidth="360"
-              ToolTip="Ctrl+Z" AutomationProperties.Name="{Binding UndoText}">
-        <TextBlock Text="{Binding UndoText}" TextTrimming="CharacterEllipsis" />
-      </Button>
-      <Button Content="Redo" Command="{Binding RedoCommand}" Margin="8,0,0,0" Padding="10,6"
-              ToolTip="{Binding RedoText}" AutomationProperties.Name="{Binding RedoText}" />
-      <Button Content="Discard changes" Command="{Binding DiscardChangesCommand}" Margin="8,0,0,0" Padding="10,6"
-              ToolTip="Back to how the dashboards were when you chose Edit layout" />
-    </StackPanel>
-
-    <!-- After Done, or after a change made without editing, until the next edit. -->
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,14"
-                Visibility="{Binding ShowLayoutSaved, Converter={StaticResource VisibleWhen}}">
-      <TextBlock Text="Layout saved." Style="{StaticResource Caption}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
-      <Button Content="Undo" Command="{Binding UndoCommand}" Margin="8,0,0,0" Padding="10,6"
-              ToolTip="{Binding UndoText}" AutomationProperties.Name="{Binding UndoText}" />
-    </StackPanel>
-    </StackPanel>
-    </StackPanel>
 
     <TextBlock Grid.Row="1" Text="Waiting for sensors from the collector…" Style="{StaticResource Caption}" FontSize="14"
                Visibility="{Binding IsWaiting, Converter={StaticResource VisibleWhen}}" />
