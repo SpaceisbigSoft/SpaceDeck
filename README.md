@@ -8,9 +8,11 @@ and power on dashboards you lay out yourself, with alerts, history and automatic
 LibreHardwareMonitor library, which is built in, on top of the signed PawnIO driver. The only thing to install besides
 SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
 
-![The SpaceDeck dashboard](docs/images/dashboard.png)
+![The SpaceDeck dashboard in the classic look](docs/images/dashboard.png)
 
-> **Status: early access (0.2).** Everything below works on the developer's own PC. Hardware support comes from
+*The pictures here show the classic look. Since 0.3.0 there is also a new one; both are in the Look list.*
+
+> **Status: early access (0.3).** Everything below works on the developer's own PC. Hardware support comes from
 > LibreHardwareMonitor, so most desktops and laptops work, but less common boards may show generic sensor names that
 > you can rename.
 
@@ -18,7 +20,8 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
 
 - **Dashboards you design:** a 12-column grid of tiles (big numbers, gauges, bars, sparklines, charts, voltage rails,
   fans, core maps, network and disk throughput, clocks, pictures and animated GIFs), with an optional picture or GIF
-  behind all tiles. Several dashboards as tabs, or each in its own window or overlay.
+  behind all tiles. Several dashboards as tabs, or each in its own window or overlay. Undo and redo while
+  you edit.
 - **Screen-edge sidebar:** dock a compact dashboard to the edge of any monitor, [Sidebar Diagnostics](https://github.com/ArcadeRenegade/SidebarDiagnostics) style. It fits
   itself to the screen height and hides during fullscreen games.
 - **All sensors in one place:** search, rename, hide or correct any sensor, and add calculated sensors (e.g. CPU + GPU power).
@@ -30,15 +33,17 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
   "while a game runs" or "CPU above 80 °C for 30 s". SpaceDeck never writes to fans itself.
 - **Cooler screen:** show a dashboard, a picture, an animated GIF, a video (whatever Windows plays) or a slideshow on
   the Lian Li GA II LCD's own 480×480 screen, smooth at up to 30 frames a second (24 by default), through FanControl
-  and SpaceDeck's Lian Li plugin (off until you turn it on in Settings). Arrange its dashboard like any other, in a
+  and SpaceDeck's Lian Li plugin (off until you turn it on). Arrange its dashboard like any other, in a
   square editor with a live preview; the built-in layout fills the screen with large numbers. The plugin also lets
-  [OpenRGB](https://openrgb.org) set the cooler's screen ring.
+  [OpenRGB](https://openrgb.org) set the cooler's screen ring. If the cooler stops answering, "Restart cooler USB" (new
+  look) can ask Windows to restart its USB connection: only when you press it, and only while the pump runs.
 - **Phone and tablet dashboard:** view your dashboards live in a browser on your home network (phone, tablet, Steam
   Deck), paired with a PIN.
 - **Sensor data for other programs:** optional `/data.json` in LibreHardwareMonitor's web-server format (Home
   Assistant's Libre Hardware Monitor integration, Stream Deck plugins, ESP32 displays) and `/metrics` for Prometheus
   and Grafana. See [below](#sensor-data-for-other-programs).
-- **16 skins**, °C/°F, 12/24-hour clock, backup and restore, and no telemetry.
+- **16 skins**, each in the new look and as it was before 0.3 ("classic"), °C/°F, 12/24-hour clock, backup and restore,
+  and no telemetry.
 
 <p>
   <img src="docs/images/sidebar.png" alt="The screen-edge sidebar" height="420">
@@ -52,8 +57,8 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
    read sensors; it is never bundled.
 2. Download `SpaceDeck-<version>-x64.msi` from [Releases](../../releases) and run it. It installs the app and the
    background collector service, and includes .NET, so nothing else is needed.
-3. Open **SpaceDeck** from the Start menu. The first start opens **Diagnostics**, which checks each piece and offers a
-   fix where it can.
+3. Open **SpaceDeck** from the Start menu. The first start opens the setup checklist (Settings → Troubleshooting; in the
+   classic look **Diagnostics**), which checks each piece and offers a fix where it can.
 4. *(Optional)* Install [FanControl](https://github.com/Rem0o/FanControl.Releases) and save one config per fan
    profile (File → Save as…). SpaceDeck finds it and lists the profiles.
 5. *(Optional, Lian Li GA II LCD)* For the cooler screen and screen ring, unzip `FanControl.LianLi-SpaceDeck-<version>.zip`
@@ -64,9 +69,11 @@ sensors.
 
 **What's new:** see [CHANGELOG.md](CHANGELOG.md) or the [Releases](../../releases) page.
 
-**Updating:** SpaceDeck can check for new versions (About → Updates, off by default). Installing a new MSI over the old
-one keeps all settings and history. **Uninstalling** (Settings → Apps) removes the program and the service and keeps
-your data in `%AppData%\SpaceDeck` and `%ProgramData%\SpaceDeck`.
+**Updating:** SpaceDeck can check for new versions (Settings → About and updates, in the classic look About → Updates;
+off by default). Installing a new MSI over the old one keeps all settings and history, and your look: the new look of
+0.3.0 is an entry in the Look list. The app and the background service belong together; the MSI updates both.
+**Uninstalling** (Settings → Apps) removes the program and the service and keeps your data in `%AppData%\SpaceDeck` and
+`%ProgramData%\SpaceDeck`.
 
 ### Good to know
 
@@ -81,8 +88,8 @@ your data in `%AppData%\SpaceDeck` and `%ProgramData%\SpaceDeck`.
 
 ### Sensor data for other programs
 
-Settings → Network dashboard → *Sensor data for other programs* (both off by default, and only while the network
-dashboard is on):
+Screens → Other programs, in the classic look Settings → Network dashboard → *Sensor data for other programs* (both off
+by default, and only while the network dashboard is on):
 
 - **`/data.json`**: the same tree LibreHardwareMonitor's remote web server serves (hardware → "Temperatures", "Fans"…
   → sensors, values like `45.0 °C`, LHM's own sensor ids), so tools written for LHM work unchanged. In Home Assistant,
@@ -96,7 +103,7 @@ dashboard is on):
   port LibreHardwareMonitor and its clients use; pick another if LibreHardwareMonitor itself runs on this PC).
 - **Access:** home-network addresses only, like the dashboard. Use this PC's IP address or its name in the URL
   (other host names are refused). By default a program must send a paired device's token. Get one by pairing it like a
-  browser, from any PC on the network, with the PIN shown in Settings:
+  browser, from any PC on the network, with the PIN shown under Screens → Phone (classic: Settings):
 
   ```powershell
   Invoke-RestMethod -Method Post -ContentType application/json -Body '{"pin":"123456","name":"Home Assistant"}' http://192.168.1.20:8187/api/pair
@@ -105,10 +112,10 @@ dashboard is on):
   It answers with a token, and the program appears under *Paired devices*, where *Remove* revokes it. Home Assistant: enter the
   token as the **password** (any user name). Prometheus: `authorization: { credentials: <token> }` (bearer), or
   `basic_auth` with the token as the password.
-- **Allow these without pairing** is for programs that can send neither. Then anyone on your home network (and anyone
-  on a café or hotel network you allowed SpaceDeck on) can read every sensor reading. It's read-only: nothing can be
-  changed through these endpoints, and the dashboard and fan profile switching still need pairing. A restored backup
-  never turns it on.
+- **Allow without pairing** (classic: *Allow these without pairing*) is for programs that can send neither. Then anyone
+  on your home network (and anyone on a café or hotel network you allowed SpaceDeck on) can read every sensor reading.
+  It's read-only: nothing can be changed through these endpoints, and the dashboard and fan profile switching still need
+  pairing. A restored backup never turns it on.
 
 ## How it works
 

@@ -10,7 +10,7 @@ possible; fixes ship in a new release, and the advisory is published once the re
 
 ## Supported versions
 
-Only the latest release gets security fixes. Update first (About → Updates) and check the problem is still there.
+Only the latest release gets security fixes. Update first (Settings → About and updates; classic look: About → Updates) and check the problem is still there.
 
 ## Scope
 

@@ -6,6 +6,70 @@ About → Updates.
 
 ## [Unreleased]
 
+## [0.3.0] - unreleased
+
+A new look, and your own look stays: updating changes nothing until you choose it (Settings → Display → Look, any entry
+without "classic"). A new installation starts with it. Update the app and the background service together; the installer
+does both. With an older service everything works except restarting the cooler's USB connection. The FanControl plugin
+is the same as in 0.2.3.
+
+### Added
+- **The new look, in all skins.** Numbers keep one colour; the bar and a symbol say the state: amber with a triangle is
+  a warning, red with an octagon is critical, and deep blue is full load, which is no problem. A bar shows its scale and
+  one mark for the limit. The skins as they were are in the same list under "As before 0.3", so you can switch back at
+  any time.
+- **A shorter menu** (new look): Dashboard, Sensors, History, Alerts, Fan profiles, Stability, Screens and Settings.
+  Voltages and fans are tabs of Sensors, Recordings a tab of History, and automation a tab of Fan profiles. The sidebar,
+  cooler screen, phone, other monitors and other programs are under Screens; Diagnostics and About are in Settings,
+  which has a search.
+- **A status line on every page** (new look) says in one sentence that all is well, or what is wrong and since when,
+  with a button for it. The sidebar's first line says it in short, and "Active now" on the Alerts page lists everything.
+  Memory, drives and single CPU cores past a limit are counted too, but never notify.
+- **Undo and redo** while editing dashboards (Ctrl+Z, Ctrl+Y), until you close SpaceDeck. The new look also has buttons
+  that name the step, "Discard changes", and editing with the keyboard: arrows move a tile, Shift and arrows resize it,
+  Delete removes it.
+- **Restore my old layout…** SpaceDeck keeps a copy of your dashboards and settings before its first start as 0.3.0.
+  This brings the dashboards and the sidebar back; today's are copied to a folder first.
+- **Restart cooler USB** (new look), for a Lian Li GA II LCD that has stopped answering: Windows restarts its USB
+  connection, so you may not have to shut the PC down. Only when you press it and confirm, never by itself, and only
+  while
+  - the cooler hasn't answered for 2 minutes and it is the only one,
+  - the motherboard reads the pump at 1,500 RPM or more, steady for 10 seconds,
+  - the CPU is below 70 °C,
+  - the last restart was over 10 minutes ago, with at most 3 in 24 hours.
+
+  Otherwise it says why not. It watches the pump and tells you if it slows down. So far it is tested only against a
+  simulated Windows and cooler. If it doesn't help, shut the PC down fully.
+- "Move groups to fill a wide window", for each dashboard (while editing in the new look). Off for the dashboards you
+  have, on for new ones made in the new look.
+- "Limit…" on every sensor in the new Sensors tables, and a list of dashboard windows with their monitors under Screens
+  → Other monitors.
+
+### Changed
+In both looks:
+- **Memory sticks have temperature limits**: the ones the stick reports, else 55 °C (warning) and 85 °C (critical). They
+  count like other temperature alerts, also for notifications and the alert fan profile, if you use those. Change or
+  remove them on the Alerts page.
+- **Windows return to their monitor.** The main window, dashboard windows and the sidebar come back after their monitor
+  was off or unplugged, and after sleep or a restart, unless you moved them meanwhile. They keep their size between
+  monitors with different scaling, and the sidebar no longer moves when Windows numbers the monitors differently.
+- **A graphics card or processor that is gone** is "Not found" with a button to choose another one, instead of showing a
+  different card's readings under its name.
+- The cooler screen shows no buttons that nobody can press there.
+- The Look list has every skin twice; the ones as before end in "classic".
+- Times say the date when it wasn't today.
+
+In the new look only:
+- **CPU and GPU load, power and fans at full speed turn blue instead of amber and red**: after 10 seconds at 90 % or
+  more, until they were below 85 % for 10 seconds. Clocks stay plain. Used memory and drive space still warn at 80 % and
+  are critical at 90 %, unless you changed that.
+- Temperatures all use the same scale, 0 to 100 °C, and small graphs a fixed one, so they can be compared. Without a
+  limit it says "no limit set".
+- When the readings stop, the cooler screen says since when, then goes back to its own picture after about 20 seconds.
+- "Show graph" shows a sensor in History without changing the sensors you chose there.
+- The sidebar fits itself to the height without text smaller than 12 pixels. If that isn't enough, it scrolls.
+- The phone page follows the look you chose on the PC.
+
 ## [0.2.3] - 2026-12-23
 
 Steadier readings and sensors that come back by themselves. To get the plugin fixes, also install the new plugin zip in
