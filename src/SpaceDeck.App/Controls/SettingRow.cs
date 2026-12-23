@@ -82,15 +82,15 @@ public sealed class SettingRow : ContentControl
 
     /// <summary>
     /// A switch or list has no words of its own: a screen reader says the row's title and explanation.
-    /// Buttons keep their own words.
+    /// Buttons keep their own words. WPF takes no null for either, and not every row has an explanation.
     /// </summary>
     protected override void OnContentChanged(object oldContent, object newContent)
     {
         base.OnContentChanged(oldContent, newContent);
         if (newContent is Control control and (ToggleButton or not ButtonBase) && control.ReadLocalValue(AutomationProperties.NameProperty) == DependencyProperty.UnsetValue)
         {
-            control.SetBinding(AutomationProperties.NameProperty, new Binding(nameof(Title)) { Source = this });
-            control.SetBinding(AutomationProperties.HelpTextProperty, new Binding(nameof(Help)) { Source = this });
+            control.SetBinding(AutomationProperties.NameProperty, new Binding(nameof(Title)) { Source = this, TargetNullValue = "" });
+            control.SetBinding(AutomationProperties.HelpTextProperty, new Binding(nameof(Help)) { Source = this, TargetNullValue = "" });
         }
     }
 
