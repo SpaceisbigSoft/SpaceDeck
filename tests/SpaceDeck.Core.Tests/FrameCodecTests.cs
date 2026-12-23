@@ -57,7 +57,7 @@ public class FrameCodecTests
             new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", "refused", ChangesRefused: "refused"),
             new ScreenFrameRequest("lianli:/LianLi/0", [0xFF, 0xD8, 0xFF, 0xD9]),
             new RestartSensorsRequest(),
-            new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", null, CanRestartSensors: true),
+            new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", null, CanRestartSensors: true, HourlyHistory: true),
             new RestartCoolerUsbRequest(),
             new RestartCoolerUsbRequest(1_766_000_000_000),
             new CoolerRestartMessage(CoolerRestartBlock.Answering),
@@ -182,16 +182,17 @@ public class FrameCodecTests
     [Fact]
     public void CollectorStatus_FromAnOlderCollector_WithoutChangesRefused_ReadsAsAllowed()
     {
-        // The same status as an older collector writes it: 12 fields, no ChangesRefused (key 12), no CanRestartSensors (13).
+        // The same status as an older collector writes it: 12 fields, no ChangesRefused (key 12), no CanRestartSensors (13), no HourlyHistory (14).
         var current = FrameCodec.Serialize(new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", null, 5, 6, true));
-        Assert.Equal(new byte[] { 0x92, 0x07, 0x9E }, current[..3]); // union [7, array of 14]
-        Assert.Equal(0xC0, current[^2]); // ChangesRefused: nil
-        Assert.Equal(0xC2, current[^1]); // CanRestartSensors: false
-        byte[] older = [0x92, 0x07, 0x9C, .. current[3..^2]];
+        Assert.Equal(new byte[] { 0x92, 0x07, 0x9F }, current[..3]); // union [7, array of 15]
+        Assert.Equal(0xC0, current[^3]); // ChangesRefused: nil
+        Assert.Equal(new byte[] { 0xC2, 0xC2 }, current[^2..]); // CanRestartSensors, HourlyHistory: false
+        byte[] older = [0x92, 0x07, 0x9C, .. current[3..^3]];
 
         var status = Assert.IsType<CollectorStatusMessage>(FrameCodec.Deserialize(older));
         Assert.Null(status.ChangesRefused);
         Assert.False(status.CanRestartSensors); // the app hides "Restart sensors"
+        Assert.False(status.HourlyHistory); // History says it only has 7 days
         Assert.True(status.DiskHistory);
         Assert.Equal(6, status.MinMaxResetUnixMs);
     }

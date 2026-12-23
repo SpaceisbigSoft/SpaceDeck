@@ -103,5 +103,11 @@ public sealed class HistoryDataTests : IDisposable
         var load = Wait(new HistoryLoader(store).LoadAsync([store.SensorsById["lhm:/a"]], 0, 1000));
         Assert.Equal("Not connected to the collector.", load?.Problem);
         Assert.Empty(Assert.Single(load!.Data.Lines).Points);
+
+        // Connected, but the collector hasn't said yet what it keeps: not "only the last hour".
+        store.CollectorProtocolVersion = ProtocolInfo.Version;
+        store.ConnectionState = ConnectionState.Connected;
+        load = Wait(new HistoryLoader(store).LoadAsync([store.SensorsById["lhm:/a"]], 0, 1000));
+        Assert.Equal(("Not connected to the collector.", null), (load?.Problem, load?.Limit));
     });
 }

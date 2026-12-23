@@ -1938,7 +1938,7 @@ internal sealed class FakeCollector(string situation) : IDisposable
             var version = typeof(AppSettings).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
             await WriteAsync(new HelloMessage(ProtocolInfo.Version, version, 1000));
             await WriteAsync(new CollectorStatusMessage(1000, true, true, true, 3600, IsService: true, IsElevated: true, @"C:\ProgramData\SpaceDeck\collector.json", null,
-                now.AddHours(-9).ToUnixTimeMilliseconds(), null, DiskHistory: true, null, CanRestartSensors: true));
+                now.AddHours(-9).ToUnixTimeMilliseconds(), null, DiskHistory: true, null, CanRestartSensors: true, HourlyHistory: true));
             await WriteAsync(new SourceStatusMessage([new("lhm", SourceStatus.Ok, null), new("gpu", SourceStatus.Ok, null), new("lianli", SourceStatus.Ok, null)]));
             await WriteAsync(Stability(now));
 #if NEW_LOOK

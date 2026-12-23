@@ -109,6 +109,9 @@ public sealed class HistoryRangeLoaderTests
         Assert.Equal(50, line.Lowest!.Value.Low);
         Assert.InRange(line.Average, 50, 55);
 
+        // A week is all minutes: not one hour at its start that makes every time as vague.
+        Assert.Equal(Math.Max((span + 600) / 600, span > 7 * Day ? Hour : span >= 10 * Hour ? Minute : 1000), data.PointMs);
+
         // The ends are there too, but for what isn't stored yet.
         Assert.InRange(line.Points[0].AtUnixMs, data.FromUnixMs, data.FromUnixMs + data.PointMs + Minute);
         Assert.InRange(line.Points[^1].AtUnixMs, data.ToUnixMs - data.PointMs - (2 * Minute), data.ToUnixMs);
@@ -276,10 +279,9 @@ public sealed class HistoryRangeLoaderTests
         Assert.All(collector.Requests, r => Assert.True(r.FromUnixMs >= Now - (8 * Day)));
         Assert.InRange(data.Lines[0].Points[0].AtUnixMs, Now - (7 * Day) - Hour, Now - (7 * Day) + (2 * Hour));
 
-        Assert.Equal(Week, HistoryReach.Of(4, true, "0.2.3", 3600));
-        Assert.Equal(Year, HistoryReach.Of(4, true, "0.3.0", 3600));
-        Assert.Equal(Year, HistoryReach.Of(4, true, "0.3.0-beta+abc", 3600));
-        Assert.Equal(new HistoryReach(Hour, false), HistoryReach.Of(2, false, "0.1", 3600));
+        Assert.Equal(Week, HistoryReach.Of(4, true, false, 3600));
+        Assert.Equal(Year, HistoryReach.Of(4, true, true, 3600));
+        Assert.Equal(new HistoryReach(Hour, false), HistoryReach.Of(2, false, false, 3600));
         Assert.Equal("This collector only shows the last 7 days. Update the collector to see up to a year.", Week.Limit(Now - (8 * Day), Now));
         Assert.Null(Week.Limit(Now - (7 * Day), Now));
         Assert.Null(Year.Limit(Now - (300 * Day), Now));
