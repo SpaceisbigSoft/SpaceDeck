@@ -266,6 +266,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
                 : _duty?.Value is { } driven ? $"Driven at {ReadingText.Tile(SensorKind.Control, driven)}" : null,
             scale.FullLimitText.Length > 0 ? char.ToUpper(scale.FullLimitText[0], CultureInfo.CurrentCulture) + scale.FullLimitText[1..] : null,
             ExtremesToolTip);
+        RefreshRow(facts, scale, value, state);
     }
 
     /// <summary>"95 of 172 W" and "6.8 of 8 GB" where the maximum means something; else just the value.</summary>

@@ -16,15 +16,18 @@ public static class SectionRowMenu
     {
         TileViewModel? tile = null;
         SectionRow? row = null;
+        string? partRow = null;
         for (var element = originalSource as DependencyObject; element is not null;
              element = element is Visual ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element))
         {
             if (element is FrameworkElement fe)
             {
                 row ??= fe.DataContext as SectionRow ?? (fe.DataContext as SectionLookRow)?.Row;
+                partRow ??= (fe.DataContext as PartRow)?.Key;
                 if (fe.DataContext is TileViewModel t)
                 {
                     tile = t;
+                    row ??= partRow is null ? null : t.Section?.Rows.FirstOrDefault(r => r.Key == partRow);
                     break;
                 }
             }

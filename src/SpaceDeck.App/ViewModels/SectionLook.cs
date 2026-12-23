@@ -242,7 +242,10 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
     /// <summary>A bar says nothing about a fan that stands still, and words need its room when there is no column for a number.</summary>
     public bool HasBar => _value.IsBar && !IsStopped && (ShowsNumber || !IsInWords);
 
-    public string ToolTip => _value.ToolTip;
+    /// <summary>With the highest reading since it was last reset; the row itself has no room for it.</summary>
+    public string ToolTip => Sensor.Max is { } max && float.IsFinite(max)
+        ? $"{_value.ToolTip}{Environment.NewLine}Peak {ReadingText.Tile(Sensor.Kind, max, isRail: Sensor.HasNominal, temperatureUnit: _store.Display.TemperatureUnit)}"
+        : _value.ToolTip;
 
     public void Dispose()
     {

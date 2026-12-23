@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Media;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Readings;
@@ -92,6 +93,8 @@ public sealed class StepBar : FrameworkElement, IPixelGridElement
     protected override Size MeasureOverride(Size availableSize) =>
         new(double.IsInfinity(availableSize.Width) ? 100 : 0, HasEndMark ? MarkHeight : CriticalHeight);
 
+    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
         base.OnDpiChanged(oldDpi, newDpi);
@@ -137,6 +140,18 @@ public sealed class StepBar : FrameworkElement, IPixelGridElement
             var pixels = Math.Min(height, PixelGrid.Whole(tall, scale));
             dc.DrawRectangle(brush, null, new Rect(x / scale, (height - pixels) / 2 / scale, wide / scale, pixels / scale));
         }
+    }
+
+    /// <summary>Read out like a ruler: a row may have its number switched off.</summary>
+    private sealed class Peer(StepBar owner) : FrameworkElementAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Image;
+
+        protected override string GetNameCore() => base.GetNameCore() is { Length: > 0 } own ? own : RulerWords.Of(owner.Fraction);
+
+        protected override bool IsControlElementCore() => GetNameCore().Length > 0;
+
+        protected override bool IsContentElementCore() => GetNameCore().Length > 0;
     }
 
     private bool HasEndMark => SectionBars.NormalizeStyle(BarStyle) is SectionBars.Accent or SectionBars.Marker;

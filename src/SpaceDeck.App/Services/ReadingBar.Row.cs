@@ -1,0 +1,62 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Readings;
+
+namespace SpaceDeck.App.Services;
+
+/// <summary>The texts only a dashboard group's rows and big numbers ask for (Views/PartView.xaml).</summary>
+public sealed partial class ReadingBar
+{
+    /// <summary>"95 W", "7.1 of 8 GB" on a graphics card; a power's maximum has a column of its own (<see cref="ScaleText"/>).</summary>
+    [ObservableProperty]
+    private string _valueText = "";
+
+    /// <summary>The widest <see cref="ValueText"/> gets: holds its column.</summary>
+    [ObservableProperty]
+    private string _widestValue = "";
+
+    /// <summary>The widest <see cref="Number"/> gets.</summary>
+    [ObservableProperty]
+    private string _widestNumber = "";
+
+    /// <summary>In place of the value, in full: "No reading since 1:58 AM", "0 RPM, stopped"; empty while there is one.</summary>
+    [ObservableProperty]
+    private string _wordsText = "";
+
+    /// <summary>The device is there but the reading stopped: a problem, unlike waiting for one.</summary>
+    [ObservableProperty]
+    private bool _isLost;
+
+    /// <summary>What a row's bar is measured by: "warns 80 %", "of 287", "no limit set", "+2.2 %"; empty where that is plain.</summary>
+    [ObservableProperty]
+    private string _scaleText = "";
+
+    /// <summary>Whether the bar's end is a real maximum or only the highest seen; null where that is plain (100 °C, 100 %).</summary>
+    [ObservableProperty]
+    private string? _scaleToolTip;
+
+    /// <summary>"+2.2 %" from a voltage's nominal value; empty for others.</summary>
+    [ObservableProperty]
+    private string _deviationText = "";
+
+    private void RefreshRow(ReadingFacts facts, ReadingScale scale, float? value, ReadingState state)
+    {
+        var isCardMemory = _sensor.HardwareKind == HardwareKind.Gpu && _sensor.Kind is SensorKind.Data or SensorKind.SmallData;
+        var widest = scale.HasScale ? (float)scale.Maximum : _sensor.Max ?? value;
+        ValueText = isCardMemory ? RowOf(facts, value) : Text;
+        WidestValue = isCardMemory ? RowOf(facts, widest) : Format(widest);
+        WidestNumber = Split(Format(widest)).Number;
+        WordsText = IsLive ? "" : state.Text;
+        IsLost = state.Kind == ReadingStateKind.NoReading;
+        DeviationText = IsDeviation ? _sensor.DeviationText.Replace("%", " %", StringComparison.Ordinal) : "";
+
+        var isPlainScale = _sensor.Kind is SensorKind.Temperature or SensorKind.Load or SensorKind.Control or SensorKind.Level or SensorKind.Humidity;
+        ScaleText = IsDeviation ? DeviationText
+            : !HasRuler ? ""
+            : scale.Mark is not null || _sensor.Kind == SensorKind.Temperature ? scale.LimitText.Replace("warns at ", "warns ", StringComparison.Ordinal) // a narrow column
+            : isPlainScale || isCardMemory ? ""
+            : "of " + scale.MaximumText;
+        ScaleToolTip = !HasRuler || isPlainScale ? null
+            : $"The bar ends at {Format((float)scale.Maximum)}, {(!facts.MaximumIsReal ? "the highest seen" : _sensor.Kind == SensorKind.Fan ? "its full speed" : "all there is")}.";
+    }
+}

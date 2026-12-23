@@ -320,6 +320,10 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(TextValue));
             }
         }
+        else if (e.PropertyName == nameof(SensorStore.IsStale))
+        {
+            OnPropertyChanged(nameof(HasStopped));
+        }
     }
 
     private void OnFirstReadingChanged(object? sender, PropertyChangedEventArgs e)
