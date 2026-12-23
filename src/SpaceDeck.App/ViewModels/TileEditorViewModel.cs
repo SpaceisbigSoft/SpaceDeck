@@ -93,6 +93,11 @@ public sealed partial class TileEditorViewModel : ObservableObject
     [ObservableProperty]
     private Option<string> _sectionKind = null!;
 
+    /// <summary>Rows, or a group with big numbers (<see cref="SectionLayouts"/>). Only the new look offers it; the classic one keeps it.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPart))]
+    private Option<string?> _sectionLayout = null!;
+
     [ObservableProperty]
     private IReadOnlyList<Option<string?>> _sectionHardwareOptions = [];
 
@@ -149,6 +154,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
         Window = Windows[1];
         Decimals = DecimalOptions[0];
         Metric = Metrics[0];
+        SectionLayout = Layouts[0];
         SectionKind = SectionKinds[0];
 
         if (existing is not null)
@@ -185,6 +191,8 @@ public sealed partial class TileEditorViewModel : ObservableObject
         new(WidgetType.Uptime, "Uptime", "How long Windows has been running."),
         new(WidgetType.Section, "Hardware section", "CPU, GPU, RAM, drives… as aligned rows of readings, sidebar style (per-core clocks and temperatures)."),
         new(WidgetType.Image, "Picture or GIF", "A picture or an animated GIF, filling the tile or fitted inside it. Animates on a cooler screen too."),
+        new(WidgetType.ClosestToLimit, "Closest to limit", "The readings closest to their limits, the closest first."),
+        new(WidgetType.ActiveWarnings, "Warnings", "What is past its limit now."),
     ];
 
     /// <summary>The same kinds in the words the rest of the new look uses.</summary>
@@ -205,8 +213,10 @@ public sealed partial class TileEditorViewModel : ObservableObject
         new(WidgetType.Throughput, "Network and drives", "How fast network adapters and drives transfer."),
         new(WidgetType.Clock, "Clock", "Time and date."),
         new(WidgetType.Uptime, "Uptime", "How long Windows has been running."),
-        new(WidgetType.Section, "Hardware section", "CPU, GPU, memory, drives and more as rows of readings, as in the sidebar."),
+        new(WidgetType.Section, "Hardware section", "One part of the PC: rows as in the sidebar, or a group with big numbers."),
         new(WidgetType.Image, "Picture or GIF", "Fills the tile or fits inside it. A GIF also moves on a cooler screen."),
+        new(WidgetType.ClosestToLimit, "Closest to limit", "The readings closest to their limits, the closest first."),
+        new(WidgetType.ActiveWarnings, "Warnings", "What is past its limit now."),
     ];
 
     public bool IsImage => Widget.Type == WidgetType.Image;
@@ -257,12 +267,41 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
     public bool HasSection => Widget.Type == WidgetType.Section;
 
-    public IReadOnlyList<Option<string>> SectionKinds { get; } = [.. Sections.Kinds.Select(k => new Option<string>(k.Title, k.Key))];
+    /// <summary>The classic editor offers the parts it always had; a section of a newer kind keeps its own.</summary>
+    public IReadOnlyList<Option<string>> SectionKinds => _sectionKinds ??= [.. Sections.Kinds
+        .Where(k => SkinManager.NewLook || k.Key is not ("cooling" or "voltages") || k.Key == _existing?.Section)
+        .Select(k => new Option<string>(k.Title, k.Key))];
+
+    private IReadOnlyList<Option<string>>? _sectionKinds;
+
+    public IReadOnlyList<Option<string?>> Layouts { get; } =
+        [new("Rows, as in the sidebar", null), new("Group with big numbers", SectionLayouts.Part)];
+
+    /// <summary>A group with big numbers: its rows are chosen on the tile ("Choose rows…").</summary>
+    public bool IsPart => SectionLayouts.IsPart(SectionLayout?.Value);
+
+    /// <summary>What a section starts with. A group shows more than the sidebar (hot spot, Vcore), and its cores in a grid.</summary>
+    private IReadOnlyList<string> DefaultOptions(SectionKind kind) => !IsPart ? kind.Defaults : kind.Key switch
+    {
+        "cpu" => ["name", "temp", "load", "power", "core_clock", "core_temp", "vcore"],
+        "memory" => ["used", "temps", "free"],
+        "gpu" or "cooling" or "voltages" => [.. kind.Options.Select(o => o.Key)],
+        _ => kind.Defaults,
+    };
+
+    partial void OnSectionLayoutChanged(Option<string?> value)
+    {
+        if (SectionKind is not null)
+        {
+            var kind = Sections.Find(SectionKind.Value) ?? Sections.Cpu;
+            SectionOptions = SectionOptionChoice.For(kind, DefaultOptions(kind));
+        }
+    }
 
     partial void OnSectionKindChanged(Option<string> value)
     {
         var kind = Sections.Find(value?.Value) ?? Sections.Cpu;
-        SectionOptions = SectionOptionChoice.For(kind, null);
+        SectionOptions = SectionOptionChoice.For(kind, DefaultOptions(kind));
         var options = Sections.Devices(kind.Key, _store.Sensors);
         _missingDevice = null;
         SectionHardwareOptions = options;
@@ -282,7 +321,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
     }
 
     /// <summary>Lists the rows the section would show now, so each can be hidden, renamed or made a bar.</summary>
-    private void RefreshRowNames() => RowChoices.Show(!HasSection ? null : new TileSpec
+    private void RefreshRowNames() => RowChoices.Show(!HasSection || IsPart ? null : new TileSpec
     {
         Type = WidgetType.Section,
         Section = SectionKind?.Value,
@@ -494,7 +533,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
             // Hidden (near maximum off), the thresholds stay as they were saved.
             (spec.NearMaxWarn, spec.NearMaxCritical) = (_existing?.NearMaxWarn, _existing?.NearMaxCritical);
             Bars.ApplyTo(spec);
-            RowChoices.ApplyTo(spec);
+            SaveRows(spec);
         }
 
         if (spec.Type == WidgetType.Label && spec.Title is null && spec.Text is null)
@@ -504,6 +543,37 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
         Result = spec;
         RequestClose?.Invoke();
+    }
+
+    /// <summary>A list's rows are chosen here; a group's ("Choose rows…" on the tile) stay as they were saved.</summary>
+    private void SaveRows(TileSpec spec)
+    {
+        spec.Layout = SectionLayout?.Value;
+        var saved = _existing?.Type == WidgetType.Section && _existing.Section == spec.Section ? _existing : null;
+        if (saved is not null && saved.Layout == spec.Layout)
+        {
+            (spec.BigRows, spec.PeakRows, spec.RowOrder) = (saved.BigRows?.ToList(), saved.PeakRows?.ToList(), saved.RowOrder?.ToList());
+        }
+
+        if (!IsPart)
+        {
+            RowChoices.ApplyTo(spec);
+            return;
+        }
+
+        spec.HiddenRows = saved?.HiddenRows?.ToList();
+        spec.Labels = saved?.Labels is { } labels ? new Dictionary<string, string>(labels, StringComparer.Ordinal) : null;
+        if (saved is not null && saved.Layout == spec.Layout)
+        {
+            (spec.BarRows, spec.BarNumberRows) = (saved.BarRows?.ToList(), saved.BarNumberRows?.ToList());
+        }
+
+        // Null = a group's own choice, which can grow with a later version.
+        var kind = Sections.Find(spec.Section) ?? Sections.Cpu;
+        if (saved?.Rows is null && DefaultOptions(kind).ToHashSet(StringComparer.Ordinal).SetEquals(spec.Rows ?? []))
+        {
+            spec.Rows = null;
+        }
     }
 
     private void Load(TileSpec spec)
@@ -541,9 +611,12 @@ public sealed partial class TileEditorViewModel : ObservableObject
         MediaOpacity = Opacities.MinBy(o => Math.Abs(o.Value - (spec.Opacity ?? 1))) ?? Opacities[0];
         if (spec.Type == WidgetType.Section)
         {
+            RowChoices.StartsWithBars = SectionLayouts.IsPart(spec.Layout) && spec.BarRows is null; // made a list, a group keeps its bars
             RowChoices.Load(spec);
+            SectionLayout = Layouts.FirstOrDefault(l => l.Value == spec.Layout) ?? Layouts[0];
             SectionKind = SectionKinds.FirstOrDefault(k => k.Value == spec.Section) ?? SectionKinds[0];
-            SectionOptions = SectionOptionChoice.For(Sections.Find(spec.Section) ?? Sections.Cpu, spec.Rows);
+            var kind = Sections.Find(spec.Section) ?? Sections.Cpu;
+            SectionOptions = SectionOptionChoice.For(kind, spec.Rows ?? DefaultOptions(kind));
             if (Sections.IsGone(spec, _store.Sensors, _store.Customizations.FirstHardware, out var missingName))
             {
                 // Not there right now: keep it rather than silently switching to the main one.

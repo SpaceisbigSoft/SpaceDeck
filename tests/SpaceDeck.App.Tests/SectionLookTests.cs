@@ -22,7 +22,7 @@ public sealed class SectionLookTests
     private const string Cooler = "lianli:/LianLi/0";
 
     /// <summary>A store with a processor of two cores, a graphics card and a cooler, on the stage's thread.</summary>
-    private sealed class Pc : IDisposable
+    internal sealed class Pc : IDisposable
     {
         private readonly string _folder = Path.Combine(Path.GetTempPath(), "SpaceDeck.App.Tests." + Guid.NewGuid().ToString("N"));
         private readonly string _previous = AppSettings.Directory;

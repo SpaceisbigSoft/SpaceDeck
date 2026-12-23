@@ -105,7 +105,7 @@ public sealed partial class SectionRowChoices : ObservableObject
     public bool IsChanged { get; private set; }
 
     /// <summary>For a section made in the new look: every row that can have a bar starts with one, as in its picture.</summary>
-    public bool StartsWithBars { get; init; }
+    public bool StartsWithBars { get; set; }
 
     /// <summary>Lists the rows <paramref name="preview"/> would show now; null = none.</summary>
     public void Show(TileSpec? preview)
@@ -152,13 +152,19 @@ public sealed partial class SectionRowChoices : ObservableObject
         spec.Labels = labels.Count > 0 ? labels : null;
         spec.HiddenRows = _hiddenEdits.Count > 0 ? _hiddenEdits.Order(StringComparer.Ordinal).ToList() : null;
 
-        var now = SectionBars.Of(spec);
-        (SectionBars.Default with { Style = now.Style, FanNumbers = now.FanNumbers }).ApplyTo(spec);
+        DropKinds(spec);
 
         // An empty list rather than null, so the rows decide and not the old kind settings.
         spec.BarRows = [.. _barEdits.Order(StringComparer.Ordinal)];
         var numbers = _barNumberEdits.Where(_barEdits.Contains).Order(StringComparer.Ordinal).ToList();
         spec.BarNumberRows = numbers.Count > 0 ? numbers : null;
+    }
+
+    /// <summary>Clears an older section's kind settings, once its rows decide about their bars; its style and fan numbers stay.</summary>
+    internal static void DropKinds(TileSpec spec)
+    {
+        var now = SectionBars.Of(spec);
+        (SectionBars.Default with { Style = now.Style, FanNumbers = now.FanNumbers }).ApplyTo(spec);
     }
 
     private RowNameChoice Choice(string key, string? barHint)
@@ -179,7 +185,7 @@ public sealed partial class SectionRowChoices : ObservableObject
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
 
     /// <summary>Why rows can't be a bar (only a row with one value can); null when they can.</summary>
-    private static string? BarHint(IEnumerable<SectionRowPlan> rows) =>
+    internal static string? BarHint(IEnumerable<SectionRowPlan> rows) =>
         rows.Any(r => r.IsHeading) ? "Headings have no value to show as a bar"
         : rows.All(r => r.Values.Count(v => v is not null) == 1) ? null
         : "Rows with more than one value show numbers";

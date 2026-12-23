@@ -338,7 +338,8 @@ public partial class DashboardCanvas : UserControl
     /// <summary>Right-click on a section row: hide it / show hidden rows / edit (the window's own menu shows elsewhere).</summary>
     private void OnContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
-        if (!RowMenus || EditMode || DataContext is not DashboardDocumentViewModel dashboard)
+        // While editing only in the new look: the classic one keeps its buttons alone.
+        if (!RowMenus || (EditMode && !SkinManager.NewLook) || DataContext is not DashboardDocumentViewModel dashboard)
         {
             return;
         }

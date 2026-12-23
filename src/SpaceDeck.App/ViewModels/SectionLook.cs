@@ -27,7 +27,15 @@ public sealed class SectionLook : IDisposable
         var device = tile.HardwareName is { } name ? DisplayNames.Short(name) : "";
         DeviceName = PartName.Contains(device, StringComparison.OrdinalIgnoreCase) || PartName == tile.HardwareName ? "" : device;
 
-        var rows = tile.Rows.Select(r => new SectionLookRow(r, spec, store)).ToList();
+        Rows = InOrder(kind, spec, [.. tile.Rows.Select(r => new SectionLookRow(r, spec, store))], r => r.Row.Key, r => r.Row.IsHeading);
+        _cells.AddRange(Rows.SelectMany(r => r.Cells));
+        ReadingStates.FullLoadChanged += OnFullLoadChanged;
+        store.PropertyChanged += OnStoreChanged;
+    }
+
+    /// <summary>The section's rows in the new look's order, then in the user's (<see cref="TileSpec.RowOrder"/>).</summary>
+    internal static IReadOnlyList<T> InOrder<T>(SectionKind kind, TileSpec spec, List<T> rows, Func<T, string> key, Func<T, bool> isHeading)
+    {
         if (kind == Sections.Gpu && Index("VRAM used") is >= 0 and var vram && Index("Load") is >= 0 and var load && load < vram)
         {
             // As agreed for the new look: temperatures, clocks, memory, then load, power and fan.
@@ -36,12 +44,9 @@ public sealed class SectionLook : IDisposable
             rows.Insert(load, row);
         }
 
-        Rows = rows;
-        _cells.AddRange(rows.SelectMany(r => r.Cells));
-        ReadingStates.FullLoadChanged += OnFullLoadChanged;
-        store.PropertyChanged += OnStoreChanged;
+        return SectionRowOrder.Sort(rows, key, isHeading, spec.RowOrder);
 
-        int Index(string key) => rows.FindIndex(r => r.Row.Key == key);
+        int Index(string name) => rows.FindIndex(r => key(r) == name);
     }
 
     /// <summary>"CPU", or the user's own heading.</summary>
@@ -114,7 +119,8 @@ public sealed class SectionLookRow : ObservableObject
 
         // The per-core rows (they have a column for each number switched on, so a clock is never alone with a "–").
         var isCore = row.Values.OfType<SectionValue>().Any(v => v.Reading.Sensor.HardwareKind == HardwareKind.Cpu) && Sections.IsCoreRow(row.Key);
-        SectionCell? Cell(SectionValue? value) => value is null ? null : new SectionCell(value, row.Total, spec, store, isCore);
+        var hasPeak = spec.PeakRows?.Contains(row.Key) == true;
+        SectionCell? Cell(SectionValue? value) => value is null ? null : new SectionCell(value, row.Total, spec, store, isCore, hasPeak);
         Bar = Cell(row.WideBar);
         First = Cell(row.V1);
         Second = Cell(row.V2);
@@ -168,6 +174,7 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
     private readonly SectionColours _colours;
     private readonly SensorStore _store;
     private readonly bool _isCore;
+    private readonly bool _hasPeak;
     private readonly SensorItem? _package;
 
     [ObservableProperty]
@@ -196,7 +203,7 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
     [ObservableProperty]
     private Brush? _line;
 
-    internal SectionCell(SectionValue value, IReadOnlyList<SensorItem>? total, TileSpec spec, SensorStore store, bool isCore)
+    internal SectionCell(SectionValue value, IReadOnlyList<SensorItem>? total, TileSpec spec, SensorStore store, bool isCore, bool hasPeak)
     {
         _value = value;
         _total = total;
@@ -204,6 +211,7 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
         _colours = SectionColours.Of(spec);
         _store = store;
         _isCore = isCore;
+        _hasPeak = hasPeak && value.IsBar;
         _package = ReadingStates.LimitsFrom(Sensor);
         Widest = WidestText();
         value.PropertyChanged += OnValueChanged;
@@ -224,6 +232,9 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
     /// <summary>The bar's fill, 0–1; NaN without a reading.</summary>
     public double Fraction => _value.Fraction;
 
+    /// <summary>The highest reading's place on the bar; NaN unless the row's Peak is ticked (<see cref="TileSpec.PeakRows"/>).</summary>
+    public double PeakFraction => _hasPeak ? _value.HighFraction : double.NaN;
+
     public string BarStyle => SectionBars.Of(_spec).Style;
 
     public int WarnPercent => _colours.NearMaxWarn;
@@ -242,7 +253,9 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
     /// <summary>A bar says nothing about a fan that stands still, and words need its room when there is no column for a number.</summary>
     public bool HasBar => _value.IsBar && !IsStopped && (ShowsNumber || !IsInWords);
 
-    public string ToolTip => _value.ToolTip;
+    public string ToolTip => _hasPeak && Sensor.Max is { } max && float.IsFinite(max)
+        ? $"{_value.ToolTip}\nPeak {UnitFormatter.Format(Sensor.Kind, max, _store.Display.TemperatureUnit)}"
+        : _value.ToolTip;
 
     public void Dispose()
     {
@@ -268,6 +281,7 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
         TextBrush = SkinManager.Brush(!hasValue ? "Skin.TextFaint" : InkKey(isMarked));
         Line = isMarked && !_value.IsBar ? SkinManager.Brush(State.State == BarState.Critical ? "Skin.Critical" : "Skin.Warning") : null;
         OnPropertyChanged(nameof(Fraction));
+        OnPropertyChanged(nameof(PeakFraction));
         OnPropertyChanged(nameof(ToolTip));
     }
 

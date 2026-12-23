@@ -82,6 +82,9 @@ public sealed class DialogService
         return window.ShowDialog() == true ? window.Result : null;
     }
 
+    /// <summary>"Choose rows…" of a section tile. True for Done; the model has the result.</summary>
+    public bool ChooseRows(ChooseRowsViewModel model) => new ChooseRowsWindow(model) { Owner = Owner }.ShowDialog() == true;
+
     /// <summary>The "Build sidebar" checklist. Returns the layout and whether it replaces <paramref name="existing"/>; null if cancelled.</summary>
     /// <param name="existing">The sidebar dashboard to update, or null for a new one.</param>
     public (SpaceDeck.Core.Dashboards.DashboardDocument Document, bool Replace)? BuildSidebar(int columns, SpaceDeck.Core.Dashboards.DashboardDocument? existing)

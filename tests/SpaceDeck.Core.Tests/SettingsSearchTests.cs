@@ -111,7 +111,7 @@ public partial class SettingsSearchTests
     [Fact]
     public void TheNewViews_NameThingsAlike()
     {
-        string[] views = ["NewTiles", "MainShell", "DashboardPage", "TileEditorView", "SensorEditView", "BarChoicesView", "RowBarsView", "FanProfilesView", "CoolerRestartPanel"];
+        string[] views = ["NewTiles", "MainShell", "DashboardPage", "TileEditorView", "SensorEditView", "BarChoicesView", "RowBarsView", "ChooseRowsWindow", "FanProfilesView", "CoolerRestartPanel"];
         foreach (var file in Directory.GetFiles(Path.Combine(Views, "Pages"), "*.xaml").Concat(views.Select(v => Path.Combine(Views, v + ".xaml"))))
         {
             var words = ShownPattern().Matches(CommentPattern().Replace(File.ReadAllText(file), "")).Select(m => m.Groups[1].Value).Where(t => !t.StartsWith('{'));
