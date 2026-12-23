@@ -306,8 +306,8 @@ public sealed class HistoryRangeLoaderTests
             collector.Ask, [new("a")], Now - (10 * Day), Now, writer, t => t.ToString(System.Globalization.CultureInfo.InvariantCulture), v => v is null ? "" : "x");
         var lines = writer.ToString().TrimEnd('\n').Split('\n').Select(l => l.Split(',')).ToList();
         Assert.Equal(rows, lines.Count);
-        Assert.Equal(["1 h average", "1 min average", "sample"], lines.Select(l => l[1]).Distinct());
-        Assert.All(lines, l => Assert.Equal("x", l[2]));
+        Assert.Equal(["1 h average", "1 min average", "sample"], lines.Select(l => l[2]).Distinct());
+        Assert.All(lines, l => Assert.Equal("x", l[1]));
         Assert.All(lines.Zip(lines.Skip(1)), p => Assert.True(long.Parse(p.First[0]) < long.Parse(p.Second[0])));
     }
 }
