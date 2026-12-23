@@ -1,0 +1,93 @@
+using System.Globalization;
+using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Model;
+
+namespace SpaceDeck.Core.Formatting;
+
+/// <summary>What a list says when its search or filter leaves nothing, and the button that brings the rows back.</summary>
+/// <param name="Button">Null when clearing wouldn't help.</param>
+public sealed record EmptyList(string Text, string? Button = null);
+
+/// <summary>Words of the sensor tables and pickers in the new look.</summary>
+public static class SensorWords
+{
+    /// <summary>A sensor's type in plain words ("SmallData" is no word).</summary>
+    public static string For(SensorKind kind) => kind switch
+    {
+        SensorKind.Control => "Fan duty",
+        SensorKind.Data or SensorKind.SmallData => "Data",
+        SensorKind.TemperatureDifference => "Temperature difference",
+        SensorKind.TimeSpan => "Time",
+        SensorKind.Timing => "Memory timing",
+        _ => kind.ToString(),
+    };
+
+    /// <summary>One item of a filter in a sentence: "No temperature matches…".</summary>
+    public static string OneOf(string category) => category switch
+    {
+        "Temperatures" => "temperature",
+        "Voltages" => "voltage",
+        "Fans" => "fan",
+        "Power" => "power reading",
+        "Clocks" => "clock",
+        "Load" => "load",
+        "Data" => "data reading",
+        _ => "sensor",
+    };
+
+    /// <summary>Names what was searched and in which filter; the button clears exactly what is set.</summary>
+    /// <param name="one">What the list holds under the chosen filter: "sensor", "temperature", "spinning fan".</param>
+    /// <param name="isFiltered">Something other than the search hides rows.</param>
+    public static EmptyList Empty(string one, string? search, bool isFiltered)
+    {
+        var words = search?.Trim() ?? "";
+        return (words.Length > 0, isFiltered) switch
+        {
+            (true, true) => new($"No {one} matches “{words}”.", "Clear search and filter"),
+            (true, false) => new($"No {one} matches “{words}”.", "Clear search"),
+            (false, true) => new($"No {one} here.", "Clear filter"),
+            _ => new($"No {one} yet."),
+        };
+    }
+
+    /// <summary>
+    /// The lowest or highest reading beside the current one: without the unit the current one has. Speeds change
+    /// their unit with the size of the number, so they keep it.
+    /// </summary>
+    public static string WithoutUnit(SensorKind kind, string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var space = text.IndexOf(' ', StringComparison.Ordinal);
+        return kind == SensorKind.Throughput || space < 0 ? text : text[..space];
+    }
+
+    /// <summary>
+    /// A fan that is driven but doesn't turn, or null. In words, because the row looks calm otherwise.
+    /// </summary>
+    /// <param name="dutyText">The duty as shown, "45.0 %".</param>
+    public static string? Stalled(double? rpm, double? duty, string dutyText) =>
+        SensorAdvisories.IsStalled(rpm, duty) ? $"Not turning at {dutyText} duty: stalled or unplugged?" : null;
+
+    /// <summary>"22 Dec, 9:40 to 10:05 PM"; with both dates when it ran past midnight.</summary>
+    /// <param name="time">The clock format the user chose.</param>
+    public static string Period(DateTime start, DateTime end, DateTime now, Func<DateTime, string> time, CultureInfo? culture = null)
+    {
+        ArgumentNullException.ThrowIfNull(time);
+        culture ??= CultureInfo.CurrentCulture;
+        string Day(DateTime day) => day.ToString(day.Year == now.Year ? "d MMM" : "d MMM yyyy", culture);
+        var (from, to) = (time(start), time(end));
+        if (start.Date != end.Date)
+        {
+            return $"{Day(start)}, {from} to {Day(end)}, {to}";
+        }
+
+        // The same half of the day is said once. Windows writes the space before it in two ways.
+        var half = from.LastIndexOfAny([' ', '\u202F', '\u00A0']);
+        if (half > 0 && to.EndsWith(from[half..], StringComparison.Ordinal))
+        {
+            from = from[..half];
+        }
+
+        return $"{Day(start)}, {from} to {to}";
+    }
+}

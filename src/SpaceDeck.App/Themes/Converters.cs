@@ -91,6 +91,19 @@ public sealed class SeriesBrushConverter : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
+/// <summary>
+/// For the buttons of a segmented choice: checked while the value is the parameter ("Fans", "300"); checking one sets it.
+/// </summary>
+public sealed class IsConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        string.Equals(System.Convert.ToString(value, CultureInfo.InvariantCulture), parameter as string, StringComparison.Ordinal);
+
+    // The button that was let go says nothing: the new one sets the value.
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is true ? System.Convert.ChangeType(parameter, targetType, CultureInfo.InvariantCulture) : Binding.DoNothing;
+}
+
 /// <summary>true ↔ false.</summary>
 public sealed class NotConverter : IValueConverter
 {

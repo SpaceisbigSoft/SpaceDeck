@@ -15,6 +15,7 @@
   <t:ToDoubleConverter x:Key="ToDouble" />
   <t:SeriesBrushConverter x:Key="SeriesBrush" />
   <t:NotConverter x:Key="Not" />
+  <t:IsConverter x:Key="Is" />
 
   <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 

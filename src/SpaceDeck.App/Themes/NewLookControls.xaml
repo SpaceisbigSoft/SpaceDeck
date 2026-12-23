@@ -459,6 +459,120 @@
     </Style.Triggers>
   </Style>
 
+  <!-- ── Text box. Its Tag is the grey hint while it is empty ("Search sensors"). ── -->
+  <Style x:Key="Ui.TextBox" TargetType="TextBox">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Ui.FocusRing}" />
+    <Setter Property="FontFamily" Value="{DynamicResource Skin.Font.Body}" />
+    <Setter Property="FontSize" Value="{DynamicResource Skin.Size.Body}" />
+    <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
+    <Setter Property="CaretBrush" Value="{DynamicResource Skin.Text}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource Skin.Accent}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Skin.Control.Edge}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="AllowDrop" Value="True" />
+    <Setter Property="ScrollViewer.PanningMode" Value="VerticalFirst" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4" SnapsToDevicePixels="True">
+            <Grid>
+              <!-- The text itself stands 2 px inside its host. -->
+              <TextBlock x:Name="Hint" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Margin="{TemplateBinding Padding}"
+                         Padding="2,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" IsHitTestVisible="False"
+                         Foreground="{DynamicResource Skin.TextFaint}" Visibility="Collapsed" />
+              <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" Focusable="False"
+                            HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Text" Value="">
+              <Setter TargetName="Hint" Property="Visibility" Value="Visible" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{DynamicResource Skin.Hover}" />
+      </Trigger>
+      <!-- After a click there is no focus ring: a line of ink. -->
+      <Trigger Property="IsKeyboardFocused" Value="True">
+        <Setter Property="BorderBrush" Value="{DynamicResource Skin.Text}" />
+      </Trigger>
+      <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Skin.TextFaint}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Skin.Rule}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- ── Column heading of a table that sorts by it. ── -->
+  <Style x:Key="Ui.ColumnHead" TargetType="Button" BasedOn="{StaticResource Ui.Button.Quiet}">
+    <Setter Property="FontSize" Value="{DynamicResource Skin.Size.Small}" />
+    <Setter Property="Foreground" Value="{DynamicResource Skin.TextMuted}" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <!-- ── Expander: the header, and a button right of it that says what it does. ── -->
+  <Style x:Key="Ui.Expander" TargetType="Expander">
+    <Setter Property="OverridesDefaultStyle" Value="True" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="FontFamily" Value="{DynamicResource Skin.Font.Body}" />
+    <Setter Property="FontSize" Value="{DynamicResource Skin.Size.Body}" />
+    <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Expander">
+          <DockPanel>
+            <DockPanel DockPanel.Dock="Top">
+              <ToggleButton x:Name="Opener" DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" Content="Show details"
+                            FocusVisualStyle="{StaticResource Ui.FocusRing}" Foreground="{TemplateBinding Foreground}"
+                            IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Edge" Background="Transparent" BorderBrush="{DynamicResource Skin.Control.Edge}" BorderThickness="1"
+                            Padding="12,0" MinHeight="28" CornerRadius="4" SnapsToDevicePixels="True">
+                      <ContentPresenter VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Edge" Property="Background" Value="{DynamicResource Skin.Hover}" />
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
+            </DockPanel>
+            <ContentPresenter x:Name="Body" Visibility="Collapsed" />
+          </DockPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsExpanded" Value="True">
+              <Setter TargetName="Body" Property="Visibility" Value="Visible" />
+              <Setter TargetName="Opener" Property="Content" Value="Hide details" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- ── Tabs: a ListBox (Ui.TabStrip) with a dividing line; the open tab has a 2 px line of ink on it. ── -->
   <Style x:Key="Ui.Tab" TargetType="ListBoxItem">
     <Setter Property="OverridesDefaultStyle" Value="True" />
