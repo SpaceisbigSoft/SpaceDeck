@@ -55,6 +55,10 @@ public partial class DashboardCanvas : UserControl
     public static readonly DependencyProperty RowMenusProperty = DependencyProperty.Register(
         nameof(RowMenus), typeof(bool), typeof(DashboardCanvas), new PropertyMetadata(true));
 
+    /// <summary>Tiles offer buttons for what is missing (off for a picture nobody can click: the cooler screen).</summary>
+    public static readonly DependencyProperty ShowsRepairsProperty = DependencyProperty.Register(
+        nameof(ShowsRepairs), typeof(bool), typeof(DashboardCanvas), new PropertyMetadata(true));
+
     /// <summary>Stack tiles in one column, each as tall as needed (the sidebar). Ignored while editing.</summary>
     public static readonly DependencyProperty StackedProperty = DependencyProperty.Register(
         nameof(Stacked), typeof(bool), typeof(DashboardCanvas), new PropertyMetadata(false, (d, _) => ((DashboardCanvas)d).ApplyEditMode()));
@@ -154,6 +158,12 @@ public partial class DashboardCanvas : UserControl
     {
         get => (bool)GetValue(IsEditableProperty);
         set => SetValue(IsEditableProperty, value);
+    }
+
+    public bool ShowsRepairs
+    {
+        get => (bool)GetValue(ShowsRepairsProperty);
+        set => SetValue(ShowsRepairsProperty, value);
     }
 
     public bool RowMenus

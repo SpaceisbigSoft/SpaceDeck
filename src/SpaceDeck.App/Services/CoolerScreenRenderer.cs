@@ -51,6 +51,7 @@ internal sealed class CoolerScreenRenderer : IDisposable
         {
             IsEditable = false,
             RowMenus = false,
+            ShowsRepairs = false, // text only: nobody can click there
             ShowsBackground = false, // drawn here instead, over the whole screen
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
