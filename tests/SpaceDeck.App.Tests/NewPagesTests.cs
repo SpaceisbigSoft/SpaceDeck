@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -170,16 +171,22 @@ public sealed class NewPagesTests : IDisposable
             Store = new SensorStore(client, settings, customizations);
             var fans = new FanProfileService(settings);
             var dialogs = new DialogService(Store, settings, fans);
+            var linker = new SensorLinker(customizations, settings);
             var dashboards = new DashboardViewModel(Store, fans, new DashboardRepository(Path.Combine(AppSettings.Directory, "dashboards")), dialogs, settings,
-                new SensorLinker(customizations, settings));
-            var remote = new RemoteSettingsViewModel(new RemoteServer(settings, Store, fans, dialogs, null!), new NtfyService(settings), settings);
-            var sidebar = new SidebarSettingsViewModel(new SidebarService(settings, dashboards, Store, null!), dashboards, dialogs);
+                linker);
+            var phone = new NtfyService(settings);
+            var tray = (TrayService)RuntimeHelpers.GetUninitializedObject(typeof(TrayService)); // no icon on this PC; nothing here notifies
+            var alerts = new AlertService(Store, settings, tray, linker, phone);
+            var recorder = new RecordingService(Store);
+            var status = new StatusLineService(Store, alerts, new AutomationService(settings, fans, Store, alerts, recorder), recorder, dashboards);
+            var remote = new RemoteSettingsViewModel(new RemoteServer(settings, Store, fans, dialogs, status), phone, settings);
+            var sidebar = new SidebarSettingsViewModel(new SidebarService(settings, dashboards, Store, status), dashboards, dialogs);
             CoolerScreens = new CoolerScreenService(Store, dashboards, settings, dialogs);
             Screens = new ScreensPageViewModel(sidebar, CoolerScreens, new CoolerRestartViewModel(Store), remote, dialogs, dashboards);
             Settings = new SettingsPageViewModel(
                 new SettingsViewModel(Store, client, settings, fans, dialogs, new GlobalHotkeyService(settings, dialogs), remote, sidebar, CoolerScreens),
                 new DiagnosticsViewModel(Store, fans, settings, dialogs, new ReplayRecorder(client)),
-                new AboutViewModel(Store, settings, new UpdateService(settings, null!)),
+                new AboutViewModel(Store, settings, new UpdateService(settings, tray)),
                 dashboards);
         }
 
