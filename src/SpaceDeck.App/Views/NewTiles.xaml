@@ -241,7 +241,7 @@
   </DataTemplate>
 
   <!-- ── Title left, symbol and value right: the first line of the trend and bar tiles ── -->
-  <DataTemplate x:Key="New.Value">
+  <DataTemplate x:Key="New.TileValue">
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
       <c:StateMark Size="12" State="{Binding Bar.State}" HasNotice="{Binding Bar.HasNotice}" VerticalAlignment="Center" Margin="0,0,6,0" />
       <TextBlock>
@@ -261,7 +261,7 @@
 
   <DataTemplate x:Key="New.TitleAndValue">
     <DockPanel MinHeight="19">
-      <ContentPresenter DockPanel.Dock="Right" Margin="8,0,0,0" Content="{Binding Reading}" ContentTemplate="{StaticResource New.Value}" />
+      <ContentPresenter DockPanel.Dock="Right" Margin="8,0,0,0" Content="{Binding Reading}" ContentTemplate="{StaticResource New.TileValue}" />
       <TextBlock Style="{StaticResource New.Title}" />
     </DockPanel>
   </DataTemplate>
@@ -273,7 +273,7 @@
         <!-- In a card a small tile is too narrow for both: the number stands below its name, which is never cut. -->
         <c:SideBySidePanel DockPanel.Dock="Top" MinHeight="19" Gap="8" RowGap="0" Steady="12">
           <TextBlock Style="{StaticResource New.Title}" />
-          <ContentPresenter Content="{Binding Reading}" ContentTemplate="{StaticResource New.Value}" HorizontalAlignment="Right" />
+          <ContentPresenter Content="{Binding Reading}" ContentTemplate="{StaticResource New.TileValue}" HorizontalAlignment="Right" />
         </c:SideBySidePanel>
         <TextBlock DockPanel.Dock="Bottom" Text="{Binding StateLine}" Style="{StaticResource New.SmallStrong}" Margin="0,4,0,0"
                    Visibility="{Binding StateLine, Converter={StaticResource New.VisibleWhen}}" />
