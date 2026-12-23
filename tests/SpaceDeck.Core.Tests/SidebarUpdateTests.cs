@@ -30,6 +30,15 @@ public sealed class SidebarUpdateTests
     }
 
     [Fact]
+    public void Entries_ASectionWhoseCardWasReplaced_IsMissing()
+    {
+        var gpu = Section("gpu", "g0", 0); // another card has the id now
+        var entries = SidebarUpdate.Entries([gpu], Available, isGone: t => t == gpu);
+        Assert.Equal(new SidebarEntry(gpu, null), entries[0]);
+        Assert.Contains(new SidebarEntry(null, 1), entries); // the new card is offered
+    }
+
+    [Fact]
     public void Entries_KeepASecondSectionOfTheSameHardware()
     {
         var first = Section("cpu", null, 0);

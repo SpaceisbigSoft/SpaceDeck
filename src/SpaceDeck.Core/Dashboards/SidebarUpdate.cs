@@ -20,7 +20,8 @@ public static class SidebarUpdate
 
     /// <summary>The sections to offer: first every one the sidebar has, in its order, then what else this PC can show.</summary>
     /// <param name="available">Section kind ("cpu", "gpu"…) and hardware id (null when the kind has only one section).</param>
-    public static IReadOnlyList<SidebarEntry> Entries(IEnumerable<TileSpec> tiles, IReadOnlyList<(string Kind, string? Hardware)> available)
+    /// <param name="isGone">True for a section whose device isn't there although another one has its id now.</param>
+    public static IReadOnlyList<SidebarEntry> Entries(IEnumerable<TileSpec> tiles, IReadOnlyList<(string Kind, string? Hardware)> available, Func<TileSpec, bool>? isGone = null)
     {
         ArgumentNullException.ThrowIfNull(available);
         var result = new List<SidebarEntry>();
@@ -29,7 +30,7 @@ public static class SidebarUpdate
         {
             // A section without a chosen hardware shows the first one of its kind.
             int? found = null;
-            for (var i = 0; i < available.Count && found is null; i++)
+            for (var i = 0; i < available.Count && found is null && isGone?.Invoke(tile) != true; i++)
             {
                 if (available[i].Kind == tile.Section && (tile.Hardware is null || available[i].Hardware is null || available[i].Hardware == tile.Hardware))
                 {

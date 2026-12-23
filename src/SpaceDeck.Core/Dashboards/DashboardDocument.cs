@@ -210,6 +210,12 @@ public sealed class TileSpec
     /// <summary>Hardware id a section shows (a particular CPU or GPU); null = the main one.</summary>
     public string? Hardware { get; set; }
 
+    /// <summary>
+    /// The name <see cref="Hardware"/> had when it was chosen ("NVIDIA GeForce RTX 3060 Ti"): named when it is gone, and
+    /// told apart from another device that got its id (<see cref="Customization.TiedHardware"/>). Null in older files.
+    /// </summary>
+    public string? HardwareName { get; set; }
+
     /// <summary>A section's rows that are switched on (option keys); null = the section's defaults.</summary>
     public List<string>? Rows { get; set; }
 
@@ -301,6 +307,7 @@ public sealed class TileSpec
         Metric = Metric,
         Section = Section,
         Hardware = Hardware,
+        HardwareName = HardwareName,
         Rows = Rows?.ToList(),
         Labels = Labels is null ? null : new Dictionary<string, string>(Labels, StringComparer.Ordinal),
         HiddenRows = HiddenRows?.ToList(),

@@ -56,6 +56,12 @@ public sealed class SensorCustomizations
 
     public Dictionary<string, KnownSensor> Known { get; set; } = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Processors and graphics cards by hardware id, with the name first seen there; never overwritten, so a section saved
+    /// without a name (<see cref="Dashboards.TileSpec.HardwareName"/>) still knows its card after a swap.
+    /// </summary>
+    public Dictionary<string, string> FirstHardware { get; set; } = new(StringComparer.Ordinal);
+
     /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? OtherKeys { get; set; }
@@ -148,6 +154,9 @@ public static class CustomizationStore
         c.Overrides = Clean(c.Overrides);
         c.Known = new Dictionary<string, KnownSensor>(
             (c.Known ?? new Dictionary<string, KnownSensor>()).Where(kv => !string.IsNullOrEmpty(kv.Key) && kv.Value is not null),
+            StringComparer.Ordinal);
+        c.FirstHardware = new Dictionary<string, string>(
+            (c.FirstHardware ?? new Dictionary<string, string>()).Where(kv => !string.IsNullOrEmpty(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value)),
             StringComparer.Ordinal);
         return c;
     }

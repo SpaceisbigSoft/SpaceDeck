@@ -1,11 +1,43 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace SpaceDeck.Core.Formatting;
 
 /// <summary>Cleans up names reported by hardware, which are sometimes garbage (e.g. undecodable SPD vendor strings).</summary>
-public static class DisplayNames
+public static partial class DisplayNames
 {
+    /// <summary>
+    /// A processor's or graphics card's name as people say it: "Intel Core i9-14900K" → "Core i9-14900K", "NVIDIA GeForce
+    /// RTX 3060 Ti" → "RTX 3060 Ti". Names it doesn't know stay as they are.
+    /// </summary>
+    public static string Short(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var text = Spaces().Replace(Marks().Replace(name, ""), " ").Trim();
+        text = Maker().Replace(text, "");
+        text = Tail().Replace(text, "");
+        text = Series().Replace(text, "");
+        return text.Length == 0 ? name.Trim() : text;
+    }
+
+    [GeneratedRegex(@"\((R|TM|C)\)|[®™]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Marks();
+
+    [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
+    private static partial Regex Spaces();
+
+    /// <summary>The maker before a model ("13th Gen Intel Core…", "NVIDIA NVIDIA GeForce…"), never before anything else ("Intel Ethernet…" stays).</summary>
+    [GeneratedRegex(@"^(\d+th Gen )?((Intel|AMD|NVIDIA|ATI) )+(?=(Core|Xeon|Pentium|Celeron|Arc|UHD|HD|Iris|Ryzen|Threadripper|EPYC|Athlon|Radeon|GeForce|Quadro|RTX|GTX|TITAN|Tesla)\b)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Maker();
+
+    [GeneratedRegex(@"( CPU)?( @ [\d.]+ ?GHz)$|( w/| with) Radeon.*$|( \d+-Core)? Processor$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Tail();
+
+    /// <summary>"GeForce" and "Radeon" say nothing before RTX, GTX, GT and RX.</summary>
+    [GeneratedRegex(@"^(GeForce (?=(RTX|GTX|GT) )|Radeon (?=RX ))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Series();
+
     /// <summary>
     /// Returns <paramref name="name"/> with control characters removed and whitespace collapsed,
     /// or <paramref name="fallback"/> if the name looks garbled.
