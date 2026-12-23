@@ -53,6 +53,12 @@ public sealed class AppSettings
 
     public int HistoryWindowSeconds { get; set; } = 300;
 
+    /// <summary>The same for the new look's page, which has longer ranges too; 0 = as <see cref="HistoryWindowSeconds"/>.</summary>
+    public int HistoryRangeSeconds { get; set; }
+
+    /// <summary>New look: crashes and alerts aren't marked on the History page.</summary>
+    public bool HistoryHidesMarks { get; set; }
+
     /// <summary>Optional override when FanControl isn't found automatically.</summary>
     public string? FanControlExePath { get; set; }
 

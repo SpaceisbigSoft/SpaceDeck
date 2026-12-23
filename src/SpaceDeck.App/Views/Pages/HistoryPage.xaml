@@ -2,177 +2,378 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:c="clr-namespace:SpaceDeck.App.Controls"
-             x:Name="Root">
-  <!-- New look of Views/HistoryView: the same view model and chart (the chart itself is redesigned in 0.5.0). -->
-  <Grid>
-    <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="*" />
-      <ColumnDefinition Width="24" />
-      <ColumnDefinition Width="280" />
-    </Grid.ColumnDefinitions>
+             x:Name="Root" SizeChanged="OnSizeChanged">
+  <!--
+    New look of Views/HistoryView. The sensors are the same view model's (HistoryViewModel); the time shown, the charts and
+    the table are its Range (HistoryRangeViewModel). The page's name and its tabs are the shell's. Right margin 18: the
+    scrollbar lies over the content; left 4: room for the focus ring.
+  -->
+  <DockPanel x:Name="Page" DataContext="{Binding Range}">
+    <WrapPanel DockPanel.Dock="Top" Margin="4,4,18,4">
+      <Button x:Name="AddButton" Style="{DynamicResource Ui.Button}" Content="Add sensor" Margin="0,0,8,8" Click="Add_Click"
+              ToolTip="Choose which sensors are shown, up to 6" />
+      <Button Style="{DynamicResource Ui.Button}" Command="{Binding ExportCommand}" Margin="0,0,8,8"
+              ToolTip="These sensors in the time shown, as a CSV file: every stored reading, and averages where only those are kept (older readings).">
+        <TextBlock>
+          <TextBlock.Style>
+            <Style TargetType="TextBlock">
+              <Setter Property="Text" Value="Export…" />
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding IsExporting}" Value="True">
+                  <Setter Property="Text" Value="Cancel export" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
+      </Button>
+      <Button Style="{DynamicResource Ui.Button}" Command="{Binding History.Recordings.ToggleRecordingCommand}" Margin="0,0,12,8"
+              ToolTip="Saves every reading of every visible sensor until you stop it. The Recordings tab keeps them.">
+        <TextBlock>
+          <TextBlock.Style>
+            <Style TargetType="TextBlock">
+              <Setter Property="Text" Value="Record in detail" />
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding History.Recordings.Recorder.IsRecording}" Value="True">
+                  <Setter Property="Text" Value="Stop and save" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
+      </Button>
+      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding History.Recordings.Recorder.StatusText}" VerticalAlignment="Center" Margin="0,0,12,8"
+                 Visibility="{Binding History.Recordings.Recorder.StatusText, Converter={StaticResource VisibleWhen}}" />
+      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding History.Recordings.Message}" VerticalAlignment="Center" Margin="0,0,12,8"
+                 Visibility="{Binding History.Recordings.Message, Converter={StaticResource VisibleWhen}}" />
+      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding ExportStatus}" VerticalAlignment="Center" Margin="0,0,0,8"
+                 Visibility="{Binding ExportStatus, Converter={StaticResource VisibleWhen}}" />
+    </WrapPanel>
 
-    <DockPanel>
-      <Border DockPanel.Dock="Top" Style="{DynamicResource Ui.Segments}" Margin="0,0,0,8">
+    <WrapPanel DockPanel.Dock="Top" Margin="4,0,18,0">
+      <Border Style="{DynamicResource Ui.Segments}" Margin="0,0,8,8">
         <WrapPanel KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Cycle" AutomationProperties.Name="Time shown">
-          <RadioButton Style="{DynamicResource Ui.Segment}" Content="1 min" IsChecked="{Binding WindowSeconds, Converter={StaticResource Is}, ConverterParameter=60}" />
-          <RadioButton Style="{DynamicResource Ui.Segment}" Content="5 min" IsChecked="{Binding WindowSeconds, Converter={StaticResource Is}, ConverterParameter=300}" />
-          <RadioButton Style="{DynamicResource Ui.Segment}" Content="15 min" IsChecked="{Binding WindowSeconds, Converter={StaticResource Is}, ConverterParameter=900}" />
-          <RadioButton Style="{DynamicResource Ui.Segment}" Content="1 hour" IsChecked="{Binding WindowSeconds, Converter={StaticResource Is}, ConverterParameter=3600}" />
-          <RadioButton Style="{DynamicResource Ui.Segment}" Content="6 hours" IsChecked="{Binding WindowSeconds, Converter={StaticResource Is}, ConverterParameter=21600}" />
-          <RadioButton Style="{DynamicResource Ui.Segment}" Content="24 hours" IsChecked="{Binding WindowSeconds, Converter={StaticResource Is}, ConverterParameter=86400}" />
-          <RadioButton Style="{DynamicResource Ui.Segment}" Content="7 days" IsChecked="{Binding WindowSeconds, Converter={StaticResource Is}, ConverterParameter=604800}" />
+          <RadioButton Style="{DynamicResource Ui.Segment}" Padding="10,0" Content="1 min" IsChecked="{Binding ChosenSeconds, Converter={StaticResource Is}, ConverterParameter=60}" />
+          <RadioButton Style="{DynamicResource Ui.Segment}" Padding="10,0" Content="5 min" IsChecked="{Binding ChosenSeconds, Converter={StaticResource Is}, ConverterParameter=300}" />
+          <RadioButton Style="{DynamicResource Ui.Segment}" Padding="10,0" Content="15 min" IsChecked="{Binding ChosenSeconds, Converter={StaticResource Is}, ConverterParameter=900}" />
+          <RadioButton Style="{DynamicResource Ui.Segment}" Padding="10,0" Content="1 hour" IsChecked="{Binding ChosenSeconds, Converter={StaticResource Is}, ConverterParameter=3600}" />
+          <RadioButton Style="{DynamicResource Ui.Segment}" Padding="10,0" Content="6 hours" IsChecked="{Binding ChosenSeconds, Converter={StaticResource Is}, ConverterParameter=21600}" />
+          <RadioButton Style="{DynamicResource Ui.Segment}" Padding="10,0" Content="24 hours" IsChecked="{Binding ChosenSeconds, Converter={StaticResource Is}, ConverterParameter=86400}" />
+          <RadioButton Style="{DynamicResource Ui.Segment}" Padding="10,0" Content="7 days" IsChecked="{Binding ChosenSeconds, Converter={StaticResource Is}, ConverterParameter=604800}" />
+          <RadioButton Style="{DynamicResource Ui.Segment}" Padding="10,0" Content="30 days" IsChecked="{Binding ChosenSeconds, Converter={StaticResource Is}, ConverterParameter=2592000}" />
+          <RadioButton Style="{DynamicResource Ui.Segment}" Padding="10,0" Content="1 year" IsChecked="{Binding ChosenSeconds, Converter={StaticResource Is}, ConverterParameter=31536000}" />
         </WrapPanel>
       </Border>
+      <Button Style="{DynamicResource Ui.Button}" Padding="12,0" Content="Last night" Command="{Binding LastNightCommand}" Margin="0,0,8,8"
+              ToolTip="10 PM to 7 AM" />
+      <Button x:Name="PickButton" Style="{DynamicResource Ui.Button}" Padding="12,0" Content="Pick a time…" Margin="0,0,0,8" Click="Pick_Click" />
+    </WrapPanel>
 
-      <!-- Export and record; what came of it stands beside the buttons. -->
-      <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
-        <Button Style="{DynamicResource Ui.Button.Small}" Command="{Binding ExportCsvCommand}" Margin="0,0,8,8"
-                ToolTip="The charted sensors in this range as a CSV file: every stored sample, and one-minute averages where only those are kept (older readings).">
-          <TextBlock>
-            <TextBlock.Style>
-              <Style TargetType="TextBlock">
-                <Setter Property="Text" Value="Export CSV…" />
-                <Style.Triggers>
-                  <DataTrigger Binding="{Binding IsExporting}" Value="True">
-                    <Setter Property="Text" Value="Cancel export" />
-                  </DataTrigger>
-                </Style.Triggers>
-              </Style>
-            </TextBlock.Style>
-          </TextBlock>
-        </Button>
-        <Button Style="{DynamicResource Ui.Button.Small}" Command="{Binding Recordings.ToggleRecordingCommand}" Margin="0,0,12,8"
-                ToolTip="Saves every reading of every visible sensor until you stop it. The Recordings tab keeps them.">
-          <TextBlock>
-                <TextBlock.Style>
-                  <Style TargetType="TextBlock">
-                    <Setter Property="Text" Value="Start recording" />
-                    <Style.Triggers>
-                      <DataTrigger Binding="{Binding Recordings.Recorder.IsRecording}" Value="True">
-                        <Setter Property="Text" Value="Stop and save" />
-                      </DataTrigger>
-                    </Style.Triggers>
-                  </Style>
-                </TextBlock.Style>
-              </TextBlock>
-        </Button>
-        <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Recordings.Recorder.StatusText}" VerticalAlignment="Center" Margin="0,0,12,8"
-                   Visibility="{Binding Recordings.Recorder.StatusText, Converter={StaticResource VisibleWhen}}" />
-        <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Recordings.Message}" VerticalAlignment="Center" Margin="0,0,12,8"
-                   Visibility="{Binding Recordings.Message, Converter={StaticResource VisibleWhen}}" />
-        <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding ExportStatus, Converter={StaticResource PlainWords}}" VerticalAlignment="Center" Margin="0,0,0,8"
-                   Visibility="{Binding ExportStatus, Converter={StaticResource VisibleWhen}}" />
-      </WrapPanel>
-
-      <!-- What is on the chart: colour, name, reading, take it off. -->
-      <ItemsControl DockPanel.Dock="Bottom" ItemsSource="{Binding Legend}" Focusable="False" Margin="0,12,0,0">
-        <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate>
-            <WrapPanel />
-          </ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate>
-            <DockPanel Margin="0,0,20,4" MaxWidth="340">
-              <Rectangle Width="14" Height="3" Fill="{Binding Brush}" VerticalAlignment="Center" />
-              <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Quiet.Small}"
-                      Command="{Binding DataContext.ToggleCommand, ElementName=Root}" CommandParameter="{Binding Sensor}"
-                      AutomationProperties.Name="{Binding Sensor.Name, StringFormat='Take {0} off the chart'}" ToolTip="Take off the chart">
-                <TextBlock Text="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" />
-              </Button>
-              <c:SensorCell DockPanel.Dock="Right" Sensor="{Binding Sensor}" Part="Now" Width="92" FontWeight="{DynamicResource Skin.Weight.Strong}" />
-              <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Sensor.Name}" ToolTip="{Binding Sensor.GroupName}" Margin="8,0,12,0"
-                         TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-            </DockPanel>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-
-      <Grid MinHeight="160">
-        <c:HistoryChart Series="{Binding Series}" WindowSeconds="{Binding WindowSeconds}"
-                        GridBrush="{DynamicResource Skin.Grid}" LabelBrush="{DynamicResource Skin.TextMuted}"
-                        LabelFont="{DynamicResource Skin.Font.Body}" LineThickness="{DynamicResource Skin.LineThickness}" />
-        <TextBlock Style="{DynamicResource Ui.Label}" Text="Tick sensors in the list to chart them." Foreground="{DynamicResource Skin.TextMuted}"
-                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                   Visibility="{Binding Legend.Count, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
-        <TextBlock Style="{DynamicResource Ui.Caption}" Text="Loading…" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,8,0"
-                   Visibility="{Binding IsLoading, Converter={StaticResource VisibleWhen}}" />
-        <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Hint, Converter={StaticResource PlainWords}}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="60,0,8,0"
-                   Visibility="{Binding Hint, Converter={StaticResource VisibleWhen}}" />
-      </Grid>
+    <DockPanel DockPanel.Dock="Top" Margin="4,0,18,8">
+      <Button Style="{DynamicResource Ui.Button.Small}" Content="Previous" Command="{Binding EarlierCommand}" Margin="0,0,4,0" VerticalAlignment="Center"
+              ToolTip="As much time again, right before this" />
+      <Button Style="{DynamicResource Ui.Button.Small}" Content="Next" Command="{Binding LaterCommand}" Margin="0,0,4,0" VerticalAlignment="Center"
+              ToolTip="As much time again, right after this" />
+      <!-- Always there, so nothing moves with the first zoom. -->
+      <Button Style="{DynamicResource Ui.Button.Small}" Content="Back" Command="{Binding BackCommand}" Margin="0,0,16,0" VerticalAlignment="Center"
+              ToolTip="Zooms out again (Esc)" />
+      <TextBlock DockPanel.Dock="Right" Style="{DynamicResource Ui.Caption}" Text="Loading…" VerticalAlignment="Center" Margin="12,0,0,0"
+                 Visibility="{Binding IsLoading, Converter={StaticResource VisibleWhen}}" />
+      <StackPanel VerticalAlignment="Center">
+        <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding RangeText}" FontWeight="{DynamicResource Skin.Weight.Strong}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+        <TextBlock Style="{DynamicResource Ui.Caption}" Text="Drag across a chart to zoom" />
+      </StackPanel>
     </DockPanel>
 
-    <!-- The list of sensors -->
-    <DockPanel Grid.Column="2">
-      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-        <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Clear chart" Command="{Binding ClearCommand}" />
-        <TextBlock Style="{DynamicResource Ui.Heading}" Text="Sensors" VerticalAlignment="Center" />
-      </DockPanel>
-      <TextBox DockPanel.Dock="Top" Style="{DynamicResource Ui.TextBox}" Tag="Search sensors"
-               Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search sensors" />
-      <TextBlock DockPanel.Dock="Top" Style="{DynamicResource Ui.Caption}" Text="The chart is full with 6 sensors. Take one off first." Margin="0,8,0,0"
-                 Visibility="{Binding IsFull, Converter={StaticResource VisibleWhen}}" />
-      <WrapPanel DockPanel.Dock="Top" Margin="0,12,0,0" Visibility="{Binding EmptyPicker, Converter={StaticResource VisibleWhen}}">
-        <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding EmptyPicker.Text}" Foreground="{DynamicResource Skin.TextMuted}" Margin="0,0,12,8" VerticalAlignment="Center" />
-        <Button Style="{DynamicResource Ui.Button.Small}" Content="{Binding EmptyPicker.Button}" Command="{Binding ClearSearchCommand}" Margin="0,0,0,8"
-                Visibility="{Binding EmptyPicker.Button, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}" />
-      </WrapPanel>
-      <ItemsControl ItemsSource="{Binding Picker}" Focusable="False" Margin="0,4,0,0"
-                    KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained"
-                    VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True"
-                    VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="1" VirtualizingPanel.CacheLengthUnit="Page"
-                    ScrollViewer.CanContentScroll="True">
-        <ItemsControl.Template>
-          <ControlTemplate TargetType="ItemsControl">
-            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Focusable="False"
-                          CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}">
-              <!-- Left 4: room for the focus ring. -->
-              <ItemsPresenter Margin="4,0,18,0" />
-            </ScrollViewer>
-          </ControlTemplate>
-        </ItemsControl.Template>
-        <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate>
-            <VirtualizingStackPanel />
-          </ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-        <ItemsControl.GroupStyle>
-          <GroupStyle>
-            <GroupStyle.HeaderTemplate>
+    <TextBlock DockPanel.Dock="Top" Style="{DynamicResource Ui.Label}" Text="{Binding Notice}" Margin="4,0,18,8"
+               Visibility="{Binding Notice, Converter={StaticResource VisibleWhen}}" />
+    <TextBlock DockPanel.Dock="Top" Style="{DynamicResource Ui.Label}" Text="{Binding History.Hint, Converter={StaticResource PlainWords}}" Margin="4,0,18,8"
+               Visibility="{Binding History.Hint, Converter={StaticResource VisibleWhen}}" />
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <StackPanel Margin="4,0,18,24">
+        <!-- Recordings: each where its time is on the charts below. The word stands where they have their numbers. -->
+        <Grid Margin="0,4,0,4" Visibility="{Binding HasRecordings, Converter={StaticResource VisibleWhen}}">
+          <ItemsControl ItemsSource="{Binding RecordingSpans}" Focusable="False" Height="22" AutomationProperties.Name="Recordings">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <c:TimeLane FromUnixMs="{Binding FromUnixMs}" ToUnixMs="{Binding ToUnixMs}" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemContainerStyle>
+              <Style TargetType="ContentPresenter">
+                <Setter Property="c:TimeLane.Start" Value="{Binding Start}" />
+                <Setter Property="c:TimeLane.End" Value="{Binding End}" />
+              </Style>
+            </ItemsControl.ItemContainerStyle>
+            <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <TextBlock Text="{Binding Name}" Style="{DynamicResource Ui.Caption}" FontWeight="{DynamicResource Skin.Weight.Strong}" Margin="0,16,0,4" />
+                <Button Style="{DynamicResource Ui.Button.Small}" MinHeight="22" Padding="4,0" HorizontalContentAlignment="Left" ToolTip="{Binding Tip}"
+                        Command="{Binding DataContext.ShowRecordingCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
+                        AutomationProperties.Name="{Binding Tip, StringFormat='Show {0}'}">
+                  <TextBlock Text="{Binding Name}" FontSize="{DynamicResource Skin.Size.Small}" TextTrimming="CharacterEllipsis" />
+                </Button>
               </DataTemplate>
-            </GroupStyle.HeaderTemplate>
-          </GroupStyle>
-        </ItemsControl.GroupStyle>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate>
-            <Grid Height="28">
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Style="{DynamicResource Ui.Caption}" Text="Recordings" TextWrapping="NoWrap" HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False" />
+        </Grid>
+
+        <Grid MinHeight="220">
+          <ItemsControl ItemsSource="{Binding Charts}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Margin="0,0,0,8">
+                  <TextBlock Style="{DynamicResource Ui.Heading}" Text="{Binding Title}" Margin="0,4,0,2" />
+                  <c:RangeChart Height="{Binding Height}" Lines="{Binding Lines}" Kind="{Binding Kind}" ZoomsScale="{Binding ZoomsScale}"
+                                Limits="{Binding Limits}" Marks="{Binding Marks}" AutomationProperties.Name="{Binding Title}"
+                                FromUnixMs="{Binding DataContext.FromUnixMs, ElementName=Page}" ToUnixMs="{Binding DataContext.ToUnixMs, ElementName=Page}"
+                                PointMs="{Binding DataContext.PointMs, ElementName=Page}" TemperatureUnit="{Binding DataContext.TemperatureUnit, ElementName=Page}"
+                                HoverUnixMs="{Binding DataContext.HoverUnixMs, ElementName=Page, Mode=TwoWay}"
+                                ActiveSensorId="{Binding DataContext.ActiveSensorId, ElementName=Page, Mode=TwoWay}"
+                                ZoomCommand="{Binding DataContext.ZoomCommand, ElementName=Page}" MarkCommand="{Binding DataContext.ShowMarkCommand, ElementName=Page}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <!-- Over the empty first chart. -->
+          <Border Background="{DynamicResource Skin.Background}" Padding="12,8" Margin="72,96,12,0" HorizontalAlignment="Center" VerticalAlignment="Top"
+                  Visibility="{Binding EmptyText, Converter={StaticResource VisibleWhen}}">
+            <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding EmptyText}" TextAlignment="Center" />
+          </Border>
+        </Grid>
+
+        <!-- Crashes and alerts, in words. -->
+        <StackPanel Margin="0,4,0,8" Visibility="{Binding HasMarks, Converter={StaticResource VisibleWhen}}">
+          <CheckBox Style="{DynamicResource Ui.CheckBox}" Content="Mark crashes and alerts" IsChecked="{Binding ShowsMarks}" HorizontalAlignment="Left" />
+          <DockPanel Margin="0,4,0,0" Visibility="{Binding ShowsMarks, Converter={StaticResource VisibleWhen}}">
+            <TextBlock Style="{DynamicResource Ui.Label}" Text="Marked:" Margin="0,5,4,0" VerticalAlignment="Top" />
+            <StackPanel>
+              <ItemsControl ItemsSource="{Binding MarkEntries}" Focusable="False">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Button Style="{DynamicResource Ui.Button.Quiet.Small}" MaxWidth="560" Margin="0,0,8,0" ToolTip="{Binding Text}"
+                            Command="{Binding DataContext.ShowEntryCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
+                            AutomationProperties.Name="{Binding SpokenName}">
+                      <DockPanel>
+                        <c:StateMark State="{Binding Level}" Size="14" Margin="0,0,6,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding When}" Foreground="{DynamicResource Skin.TextMuted}" Margin="0,0,8,0" />
+                        <TextBlock Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                      </DockPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Style="{DynamicResource Ui.Button.Small}" Content="{Binding MoreMarksText}" Command="{Binding ShowAllMarksCommand}" Margin="8,4,0,0" HorizontalAlignment="Left"
+                      Visibility="{Binding MoreMarksText, Converter={StaticResource VisibleWhen}}" />
+            </StackPanel>
+          </DockPanel>
+        </StackPanel>
+
+        <!-- The sensors: which line is whose, and the numbers of the time shown. The headings carry the widest texts, unseen, so
+             that every row and skin has the same columns and a new reading moves nothing. -->
+        <StackPanel Grid.IsSharedSizeScope="True" Margin="0,8,0,0" Visibility="{Binding Rows.Count, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}">
+          <Border BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="0,0,0,1" Padding="0,0,0,6">
+            <Grid>
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="80" />
+                <ColumnDefinition Width="Auto" SharedSizeGroup="HistoryNow" />
+                <ColumnDefinition Width="Auto" SharedSizeGroup="HistoryLowest" />
+                <ColumnDefinition Width="Auto" SharedSizeGroup="HistoryAverage" />
+                <ColumnDefinition Width="Auto" SharedSizeGroup="HistoryHighest" />
+                <ColumnDefinition Width="Auto" SharedSizeGroup="HistoryWhen" />
+                <ColumnDefinition Width="Auto" SharedSizeGroup="HistoryRemove" />
               </Grid.ColumnDefinitions>
-              <!-- Ticking runs the command, which decides; the box follows IsCharted. -->
-              <CheckBox x:Name="Tick" IsChecked="{Binding IsCharted, Mode=OneWay}" Style="{DynamicResource Ui.CheckBox}" VerticalAlignment="Center"
-                        Command="{Binding DataContext.ToggleCommand, ElementName=Root}" CommandParameter="{Binding}"
-                        AutomationProperties.Name="{Binding Name, StringFormat='{}{0} on the chart'}">
-                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-              </CheckBox>
-              <c:SensorCell Grid.Column="1" Sensor="{Binding}" Part="Now" Margin="8,0,0,0" FontSize="{DynamicResource Skin.Size.Small}" />
+              <TextBlock Style="{DynamicResource Ui.Caption}" Text="Sensor" Margin="8,0,0,0" />
+              <TextBlock Grid.Column="1" Style="{DynamicResource Ui.Caption}" Text="Now" Margin="16,0,0,0" />
+              <TextBlock Grid.Column="1" Style="{DynamicResource Ui.Label}" Text="0 RPM, stopped" FontWeight="{DynamicResource Skin.Weight.Strong}" TextWrapping="NoWrap" Height="0" Visibility="Hidden" Margin="16,0,4,0" />
+              <TextBlock Grid.Column="2" Style="{DynamicResource Ui.Caption}" Text="Lowest" Margin="16,0,0,0" />
+              <TextBlock Grid.Column="2" Style="{DynamicResource Ui.Label}" Text="10,000.0" TextWrapping="NoWrap" Height="0" Visibility="Hidden" Margin="16,0,0,0" />
+              <TextBlock Grid.Column="3" Style="{DynamicResource Ui.Caption}" Text="Average" Margin="16,0,0,0" />
+              <TextBlock Grid.Column="3" Style="{DynamicResource Ui.Label}" Text="10,000.0" TextWrapping="NoWrap" Height="0" Visibility="Hidden" Margin="16,0,0,0" />
+              <TextBlock Grid.Column="4" Style="{DynamicResource Ui.Caption}" Text="Highest" Margin="16,0,0,0" />
+              <TextBlock Grid.Column="4" Style="{DynamicResource Ui.Label}" Text="10,000.0" TextWrapping="NoWrap" Height="0" Visibility="Hidden" Margin="16,0,0,0" />
+              <Grid Grid.Column="5" Visibility="{Binding IsNarrow, ElementName=Root, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
+                <TextBlock Style="{DynamicResource Ui.Caption}" Text="When" Margin="16,0,0,0" ToolTip="When it was highest" />
+                <TextBlock Style="{DynamicResource Ui.Label}" Text="30 Dec, 10:00 PM" TextWrapping="NoWrap" Height="0" Visibility="Hidden" Margin="16,0,0,0" />
+              </Grid>
             </Grid>
-            <!-- A full chart takes no more; the line above the list says why. -->
-            <DataTemplate.Triggers>
-              <MultiDataTrigger>
-                <MultiDataTrigger.Conditions>
-                  <Condition Binding="{Binding IsCharted}" Value="False" />
-                  <Condition Binding="{Binding DataContext.IsFull, ElementName=Root}" Value="True" />
-                </MultiDataTrigger.Conditions>
-                <Setter TargetName="Tick" Property="IsEnabled" Value="False" />
-              </MultiDataTrigger>
-            </DataTemplate.Triggers>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-    </DockPanel>
-  </Grid>
+          </Border>
+          <ItemsControl x:Name="Table" ItemsSource="{Binding Rows}" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="0,0,0,1" MinHeight="37">
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="HistoryNow" />
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="HistoryLowest" />
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="HistoryAverage" />
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="HistoryHighest" />
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="HistoryWhen" />
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="HistoryRemove" />
+                    </Grid.ColumnDefinitions>
+                    <Button Style="{DynamicResource Ui.ListRow}" Command="{Binding DataContext.HighlightCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
+                            ToolTip="{Binding Sensor.GroupName}" AutomationProperties.Name="{Binding SpokenName}">
+                      <AutomationProperties.HelpText>Brings out its line, its lowest to highest and its limits; again: no longer</AutomationProperties.HelpText>
+                      <DockPanel>
+                        <Line X1="0" X2="28" Y1="1" Y2="1" Height="2" StrokeThickness="2" Stroke="{Binding Brush}" StrokeDashArray="{Binding Dash}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <StackPanel VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Sensor.Name}" TextTrimming="CharacterEllipsis">
+                            <TextBlock.Style>
+                              <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                  <DataTrigger Binding="{Binding IsPinned}" Value="True">
+                                    <Setter Property="FontWeight" Value="{DynamicResource Skin.Weight.Strong}" />
+                                  </DataTrigger>
+                                </Style.Triggers>
+                              </Style>
+                            </TextBlock.Style>
+                          </TextBlock>
+                          <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding WhenLine}" Margin="0,0,0,2"
+                                     Visibility="{Binding IsNarrow, ElementName=Root, Converter={StaticResource VisibleWhen}}" />
+                          <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Note}" Margin="0,0,0,2" Visibility="{Binding Note, Converter={StaticResource VisibleWhen}}" />
+                        </StackPanel>
+                      </DockPanel>
+                    </Button>
+                    <c:SensorCell Grid.Column="1" Sensor="{Binding Sensor}" Part="Now" FontWeight="{DynamicResource Skin.Weight.Strong}" Margin="16,0,0,0" />
+                    <TextBlock Grid.Column="2" Style="{DynamicResource Ui.Label}" Text="{Binding Lowest}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="16,0,0,0" />
+                    <TextBlock Grid.Column="3" Style="{DynamicResource Ui.Label}" Text="{Binding Average}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="16,0,0,0" />
+                    <TextBlock Grid.Column="4" Style="{DynamicResource Ui.Label}" Text="{Binding Highest}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="16,0,0,0" />
+                    <TextBlock Grid.Column="5" Style="{DynamicResource Ui.Label}" Text="{Binding When}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="16,0,0,0"
+                               Visibility="{Binding IsNarrow, ElementName=Root, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+                    <Button Grid.Column="6" Style="{DynamicResource Ui.Button.Quiet.Small}" Margin="12,0,0,0" VerticalAlignment="Center" Click="Remove_Click"
+                            ToolTip="Take off the charts" AutomationProperties.Name="{Binding Sensor.Name, StringFormat='Take {0} off the charts'}">
+                      <TextBlock Text="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" />
+                    </Button>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+
+        <!-- Not in the flow: they open under their buttons. -->
+        <Popup x:Name="AddPopup" PlacementTarget="{Binding ElementName=AddButton}" Placement="Bottom" VerticalOffset="4" AllowsTransparency="True" StaysOpen="False"
+               IsOpen="{Binding IsAdding, Mode=TwoWay}" Opened="Popup_Opened" Closed="Popup_Closed">
+          <Border Width="380" MaxHeight="480" Padding="12,12,0,12" CornerRadius="4" Background="{DynamicResource Skin.Background}" BorderBrush="{DynamicResource Skin.Control.Edge}"
+                  BorderThickness="1" SnapsToDevicePixels="True" PreviewKeyDown="Popup_PreviewKeyDown">
+            <DockPanel>
+              <DockPanel DockPanel.Dock="Top" Margin="0,0,12,0">
+                <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button}" Padding="12,0" Content="Remove all" Command="{Binding History.ClearCommand}" Margin="8,0,0,0" />
+                <TextBox x:Name="SearchBox" Style="{DynamicResource Ui.TextBox}" Tag="Search sensors"
+                         Text="{Binding History.SearchText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search sensors" />
+              </DockPanel>
+              <TextBlock DockPanel.Dock="Top" Style="{DynamicResource Ui.Caption}" Text="That is 6 sensors, as many as fit. Take one off first." Margin="0,8,12,0"
+                         Visibility="{Binding History.IsFull, Converter={StaticResource VisibleWhen}}" />
+              <WrapPanel DockPanel.Dock="Top" Margin="0,12,12,0" Visibility="{Binding History.EmptyPicker, Converter={StaticResource VisibleWhen}}">
+                <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding History.EmptyPicker.Text}" Foreground="{DynamicResource Skin.TextMuted}" Margin="0,0,12,8" VerticalAlignment="Center" />
+                <Button Style="{DynamicResource Ui.Button.Small}" Content="{Binding History.EmptyPicker.Button}" Command="{Binding History.ClearSearchCommand}" Margin="0,0,0,8"
+                        Visibility="{Binding History.EmptyPicker.Button, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}" />
+              </WrapPanel>
+              <ItemsControl ItemsSource="{Binding History.Picker}" Focusable="False" Margin="0,4,0,0"
+                            KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained"
+                            VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+                            VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="1" VirtualizingPanel.CacheLengthUnit="Page"
+                            ScrollViewer.CanContentScroll="True">
+                <ItemsControl.Template>
+                  <ControlTemplate TargetType="ItemsControl">
+                    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Focusable="False"
+                                  CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}">
+                      <!-- Left 4: room for the focus ring. -->
+                      <ItemsPresenter Margin="4,0,18,0" />
+                    </ScrollViewer>
+                  </ControlTemplate>
+                </ItemsControl.Template>
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <VirtualizingStackPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.GroupStyle>
+                  <GroupStyle>
+                    <GroupStyle.HeaderTemplate>
+                      <DataTemplate>
+                        <TextBlock Text="{Binding Name}" Style="{DynamicResource Ui.Caption}" FontWeight="{DynamicResource Skin.Weight.Strong}" Margin="0,16,0,4" />
+                      </DataTemplate>
+                    </GroupStyle.HeaderTemplate>
+                  </GroupStyle>
+                </ItemsControl.GroupStyle>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid Height="28">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <!-- Ticking runs the command, which decides; the box follows IsCharted. -->
+                      <CheckBox x:Name="Tick" IsChecked="{Binding IsCharted, Mode=OneWay}" Style="{DynamicResource Ui.CheckBox}" VerticalAlignment="Center"
+                                Command="{Binding DataContext.History.ToggleCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
+                                AutomationProperties.Name="{Binding Name, StringFormat='{}{0} on the charts'}">
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      </CheckBox>
+                      <!-- Unseen: as wide as the longest text a reading can have, in every skin. -->
+                      <TextBlock Grid.Column="1" Style="{DynamicResource Ui.Caption}" Text="0 RPM, stopped" TextWrapping="NoWrap" Visibility="Hidden" Margin="8,0,2,0" />
+                      <c:SensorCell Grid.Column="1" Sensor="{Binding}" Part="Now" Margin="8,0,0,0" FontSize="{DynamicResource Skin.Size.Small}" />
+                    </Grid>
+                    <!-- A full page takes no more; the line above the list says why. -->
+                    <DataTemplate.Triggers>
+                      <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                          <Condition Binding="{Binding IsCharted}" Value="False" />
+                          <Condition Binding="{Binding DataContext.History.IsFull, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True" />
+                        </MultiDataTrigger.Conditions>
+                        <Setter TargetName="Tick" Property="IsEnabled" Value="False" />
+                      </MultiDataTrigger>
+                    </DataTemplate.Triggers>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </DockPanel>
+          </Border>
+        </Popup>
+
+        <Popup x:Name="PickPopup" PlacementTarget="{Binding ElementName=PickButton}" Placement="Bottom" VerticalOffset="4" AllowsTransparency="True" StaysOpen="False"
+               IsOpen="{Binding IsPicking, Mode=TwoWay}" Opened="Popup_Opened" Closed="Popup_Closed">
+          <Border Width="340" Padding="16" CornerRadius="4" Background="{DynamicResource Skin.Background}" BorderBrush="{DynamicResource Skin.Control.Edge}"
+                  BorderThickness="1" SnapsToDevicePixels="True" PreviewKeyDown="Popup_PreviewKeyDown">
+            <Border.InputBindings>
+              <KeyBinding Key="Enter" Command="{Binding ShowPickedCommand}" />
+            </Border.InputBindings>
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+              </Grid.RowDefinitions>
+              <TextBlock Style="{DynamicResource Ui.Label}" Text="From" VerticalAlignment="Center" />
+              <TextBox x:Name="FromDateBox" Grid.Column="1" Style="{DynamicResource Ui.TextBox}" Tag="Today" Margin="12,0,0,0"
+                       Text="{Binding PickFromDate, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="From, date" />
+              <TextBox Grid.Column="2" Style="{DynamicResource Ui.TextBox}" Tag="Start of day" Margin="8,0,0,0"
+                       Text="{Binding PickFromTime, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="From, time" />
+              <TextBlock Grid.Row="1" Style="{DynamicResource Ui.Label}" Text="To" VerticalAlignment="Center" Margin="0,8,0,0" />
+              <TextBox Grid.Row="1" Grid.Column="1" Style="{DynamicResource Ui.TextBox}" Tag="Same day" Margin="12,8,0,0"
+                       Text="{Binding PickToDate, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="To, date" />
+              <TextBox Grid.Row="1" Grid.Column="2" Style="{DynamicResource Ui.TextBox}" Tag="End of day" Margin="8,8,0,0"
+                       Text="{Binding PickToTime, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="To, time" />
+              <DockPanel Grid.Row="2" Grid.ColumnSpan="3" Margin="0,12,0,0">
+                <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Filled}" Content="Show" Command="{Binding ShowPickedCommand}" Margin="12,0,0,0" VerticalAlignment="Top" />
+                <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding PickProblem}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive" />
+              </DockPanel>
+            </Grid>
+          </Border>
+        </Popup>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
 </UserControl>

@@ -77,9 +77,13 @@ public sealed partial class HistoryViewModel : ObservableObject
     [ObservableProperty]
     private EmptyList? _emptyPicker;
 
-    public HistoryViewModel(SensorStore store, AppSettings settings, SensorLinker linker, DialogService dialogs, RecordingsViewModel recordings)
+    /// <param name="loader">For the new look's page only, as is <paramref name="marks"/>.</param>
+    public HistoryViewModel(
+        SensorStore store, AppSettings settings, SensorLinker linker, DialogService dialogs, RecordingsViewModel recordings,
+        HistoryLoader? loader = null, HistoryMarks? marks = null)
     {
         Recordings = recordings;
+        _range = new(() => new HistoryRangeViewModel(this, store, settings, dialogs, loader ?? new HistoryLoader(store), marks));
         _dialogs = dialogs;
         _longRefresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         _longRefresh.Tick += (_, _) => _ = LoadLongAsync();
@@ -105,6 +109,16 @@ public sealed partial class HistoryViewModel : ObservableObject
             }
         };
         Themes.SkinManager.SkinChanged += RebuildSeries; // series colors come from the skin
+        SkinManager.NewLookChanged += (_, _) =>
+        {
+            // The new look's page loads its own data: nothing was loaded for this one meanwhile.
+            if (_guest is null)
+            {
+                Hint = null;
+            }
+
+            _ = LoadLongAsync();
+        };
         store.CustomizationApplied += _ =>
         {
             Picker.Refresh(); // renamed / hidden sensors
@@ -130,6 +144,14 @@ public sealed partial class HistoryViewModel : ObservableObject
         set => SelectedWindow = Windows.FirstOrDefault(w => w.Seconds == value) ?? SelectedWindow;
     }
 
+    private readonly Lazy<HistoryRangeViewModel> _range;
+
+    /// <summary>What the new look's page adds to the sensors chosen here; made when that page is first opened.</summary>
+    public HistoryRangeViewModel Range => _range.Value;
+
+    /// <summary>The sensor "Show graph" was pressed for, until the user leaves the page. Announced each time.</summary>
+    internal SensorItem? Focus { get; private set; }
+
     /// <summary>Starts and stops a recording from the chart too.</summary>
     public RecordingsViewModel Recordings { get; }
 
@@ -148,6 +170,7 @@ public sealed partial class HistoryViewModel : ObservableObject
             if (!value)
             {
                 _longRefresh.Stop();
+                Focus = null;
                 if (_guest is not null)
                 {
                     _guest = null;
@@ -212,7 +235,7 @@ public sealed partial class HistoryViewModel : ObservableObject
     /// <summary>Loads the chosen range for the charted sensors from the collector (averaged to ~600 points).</summary>
     private async Task LoadLongAsync()
     {
-        if (!IsLongWindow || SelectedWindow is not { } window)
+        if (!IsLongWindow || SkinManager.NewLook || SelectedWindow is not { } window)
         {
             return;
         }
@@ -405,6 +428,8 @@ public sealed partial class HistoryViewModel : ObservableObject
         Hint = _guest is null ? null
             : _own.Count >= MaxSeries ? $"{sensor.Name} is shown in place of {_own[^1].Name} until you leave this page."
             : $"{sensor.Name} is shown until you leave this page.";
+        Focus = sensor;
+        OnPropertyChanged(nameof(Focus));
         if (IsLongWindow)
         {
             _ = LoadLongAsync();
