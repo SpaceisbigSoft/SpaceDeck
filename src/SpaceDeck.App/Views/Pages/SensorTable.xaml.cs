@@ -187,12 +187,44 @@ public partial class SensorTable : UserControl
     /// <summary>The rarer commands of a row. Built when asked for, so rows stay light.</summary>
     private void More_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { DataContext: SensorItem sensor } button || Actions is not { } actions)
+        if (sender is Button { DataContext: SensorItem sensor } button && Actions is { } actions)
+        {
+            Open(new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom }, sensor, actions);
+        }
+    }
+
+    /// <summary>A double click renames, as in the classic table. The buttons take their own clicks.</summary>
+    private void Row_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2 && sender is FrameworkElement { DataContext: SensorItem sensor } && Actions?.CustomizeCommand is { } rename)
+        {
+            e.Handled = true;
+            rename.Execute(sensor);
+        }
+    }
+
+    /// <summary>Right click, or the menu key on one of the row's buttons: all of the row's commands.</summary>
+    private void Row_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: SensorItem sensor } row || Actions is not { } actions)
         {
             return;
         }
 
-        var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
+        e.Handled = true;
+        var byKeyboard = e.CursorLeft < 0;
+        var menu = new ContextMenu
+        {
+            PlacementTarget = byKeyboard ? e.OriginalSource as UIElement ?? row : row,
+            Placement = byKeyboard ? PlacementMode.Bottom : PlacementMode.MousePoint,
+        };
+        menu.Items.Add(new MenuItem { Header = "Rename…", Command = actions.CustomizeCommand, CommandParameter = sensor });
+        menu.Items.Add(new MenuItem { Header = "Limit…", Command = actions.EditLimitCommand, CommandParameter = sensor });
+        Open(menu, sensor, actions);
+    }
+
+    private static void Open(ContextMenu menu, SensorItem sensor, SensorsViewModel actions)
+    {
         Add(sensor.IsHidden ? "Show again" : "Hide", actions.ToggleHiddenCommand);
         Add("Reset lowest and highest", actions.ResetMinMaxCommand);
         Add("Correct the reading…", actions.CustomizeCommand);
