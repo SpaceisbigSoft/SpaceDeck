@@ -7,6 +7,7 @@ using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
+using SpaceDeck.Core.Readings;
 
 namespace SpaceDeck.App.Services;
 
@@ -21,6 +22,7 @@ public sealed partial class SensorStore : ObservableObject
     private readonly CollectorClient _client;
     private readonly SensorCustomizationService _customizations;
     private SensorItem[] _ordered = [];
+    private (SensorItem Core, SensorItem[] Threads)[] _coreLoads = [];
     private SensorItem[] _calcItems = [];
     private CalculatedSensor[] _calcDefs = [];
     private (float Min, float Max)[] _calcRange = [];
@@ -159,7 +161,7 @@ public sealed partial class SensorStore : ObservableObject
         Appearance.Changed += RefreshStates; // 12- or 24-hour clock
         Themes.SkinManager.SkinChanged += () =>
         {
-            foreach (var item in _ordered.Concat(_calcItems))
+            foreach (var item in AllItems)
             {
                 item.RefreshDisplay();
             }
@@ -327,7 +329,7 @@ public sealed partial class SensorStore : ObservableObject
         try
         {
             await _client.ResetMinMaxAsync(sensorIds);
-            foreach (var item in _ordered.Concat(_calcItems).Where(i => sensorIds is null || sensorIds.Contains(i.Id)))
+            foreach (var item in AllItems.Where(i => sensorIds is null || sensorIds.Contains(i.Id)))
             {
                 item.RestartExtremeTimes();
             }
@@ -428,6 +430,14 @@ public sealed partial class SensorStore : ObservableObject
 
     private static DateTime Local(long unixMs) => DateTimeOffset.FromUnixTimeMilliseconds(unixMs).LocalDateTime;
 
+    /// <summary>
+    /// The load of each processor core with several threads (<see cref="Core.Readings.CoreLoads"/>), for sections. Found by id
+    /// too, but not among <see cref="Sensors"/>: the collector doesn't know them, so no list or picker offers them.
+    /// </summary>
+    internal IEnumerable<SensorItem> CoreLoadItems => _coreLoads.Select(c => c.Core);
+
+    private IEnumerable<SensorItem> AllItems => _ordered.Concat(CoreLoadItems).Concat(_calcItems);
+
     /// <summary>All sensors in catalog order. Rebuilt when the collector sends a new catalog.</summary>
     public ObservableCollection<SensorItem> Sensors { get; } = [];
 
@@ -457,7 +467,7 @@ public sealed partial class SensorStore : ObservableObject
             Display.TemperatureUnit = value;
             _settings.TemperatureUnit = value;
             _settings.Save();
-            foreach (var item in _ordered.Concat(_calcItems))
+            foreach (var item in AllItems)
             {
                 item.RefreshDisplay();
             }
@@ -479,7 +489,7 @@ public sealed partial class SensorStore : ObservableObject
     {
         if (sensorId is null)
         {
-            foreach (var item in _ordered.Concat(_calcItems))
+            foreach (var item in AllItems)
             {
                 item.ApplyOverride(_customizations.Get(item.Id));
             }
@@ -505,7 +515,7 @@ public sealed partial class SensorStore : ObservableObject
         // TickCount64 also counts time asleep, which is how the rule notices a wake.
         if (_freshness.Check(Environment.TickCount64, DateTimeOffset.Now, ConnectionState == ConnectionState.Connected, PollIntervalMs) && !IsStale)
         {
-            foreach (var item in _ordered.Concat(_calcItems))
+            foreach (var item in AllItems)
             {
                 item.Blank();
             }
@@ -539,7 +549,7 @@ public sealed partial class SensorStore : ObservableObject
             return;
         }
 
-        foreach (var item in _ordered.Concat(_calcItems))
+        foreach (var item in AllItems)
         {
             item.SetSettling(settling);
         }
@@ -549,7 +559,7 @@ public sealed partial class SensorStore : ObservableObject
 
     private void RefreshStates()
     {
-        foreach (var item in _ordered.Concat(_calcItems))
+        foreach (var item in AllItems)
         {
             item.RefreshState();
         }
@@ -581,11 +591,22 @@ public sealed partial class SensorStore : ObservableObject
             _ordered[i].Update(values.Values[i], At(values.Min, i), At(values.Max, i), values.TimestampUnixMs);
         }
 
+        UpdateCoreLoads(values.TimestampUnixMs);
         UpdateCalculated(values.TimestampUnixMs);
         _freshness.DataArrived(Environment.TickCount64, DateTimeOffset.FromUnixTimeMilliseconds(values.TimestampUnixMs));
         ShowFreshness();
         LastUpdate = DateTimeOffset.FromUnixTimeMilliseconds(values.TimestampUnixMs).LocalDateTime;
         ValuesApplied?.Invoke(values.TimestampUnixMs);
+    }
+
+    /// <summary>After the threads: each core's load is that of its busiest one. No lowest value: the threads' own don't tell it.</summary>
+    internal void UpdateCoreLoads(long timestampUnixMs)
+    {
+        foreach (var (core, threads) in _coreLoads)
+        {
+            var shown = threads.Where(t => !t.IsHidden);
+            core.Update(CoreLoads.Busiest(shown.Select(t => t.Value)), null, CoreLoads.Busiest(shown.Select(t => t.Max)), timestampUnixMs);
+        }
     }
 
     private static float? At(float?[] array, int index) => index < array.Length ? array[index] : null;
@@ -621,11 +642,9 @@ public sealed partial class SensorStore : ObservableObject
                 Display))
             .ToArray();
 
-        foreach (var item in items)
+        // Same sensor as before a reconnect or hardware change: its value, min/max and history go on.
+        void Continue(SensorItem item)
         {
-            item.ApplyOverride(_customizations.Get(item.Id));
-
-            // Same sensor as before a reconnect or hardware change: its value, min/max and history go on.
             if (_seen.TryGetValue(item.Id, out var earlier))
             {
                 item.ContinueFrom(earlier, keepValue: !IsStale && _byId.TryGetValue(item.Id, out var shown) && ReferenceEquals(shown, earlier));
@@ -634,6 +653,26 @@ public sealed partial class SensorStore : ObservableObject
             _seen[item.Id] = item;
             item.SetSettling(IsSettling);
         }
+
+        foreach (var item in items)
+        {
+            item.ApplyOverride(_customizations.Get(item.Id));
+            Continue(item);
+        }
+
+        _coreLoads = [.. CoreLoads.Group(catalog.Sensors).Select(g =>
+        {
+            SensorItem[] threads = [.. g.Threads.Select(i => items[i])];
+            var first = threads[0];
+            var core = new SensorItem(new SensorInfo(first.Id + "#core", first.HardwareId, g.Name, SensorKind.Load, first.Unit, "calc", null), first.GroupName, first.HardwareKind, Display);
+            Continue(core);
+            foreach (var thread in threads)
+            {
+                thread.CoreLoad = core;
+            }
+
+            return (core, threads);
+        })];
 
         foreach (var row in ViewModels.FanRow.Build(items))
         {
@@ -647,6 +686,11 @@ public sealed partial class SensorStore : ObservableObject
         _catalogVersion = catalog.Version;
         _ordered = items;
         _byId = items.GroupBy(i => i.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        foreach (var core in CoreLoadItems)
+        {
+            _byId.TryAdd(core.Id, core);
+        }
+
         Sensors.Clear();
         foreach (var item in items)
         {

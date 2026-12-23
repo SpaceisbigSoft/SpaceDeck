@@ -243,6 +243,13 @@ public static partial class CoreMap
         SensorItem? Pick(IEnumerable<(SensorItem Sensor, string Type, int Core, int Thread)> group, SensorKind kind) =>
             group.Where(x => x.Sensor.Kind == kind && !x.Sensor.IsHidden).OrderBy(x => x.Thread).Select(x => x.Sensor).FirstOrDefault();
 
+        // A core with several threads: the load of the busiest one, not of the first.
+        SensorItem? PickLoad(IEnumerable<(SensorItem Sensor, string Type, int Core, int Thread)> group)
+        {
+            var loads = group.Where(x => x.Sensor.Kind == SensorKind.Load && !x.Sensor.IsHidden).OrderBy(x => x.Thread).ToList();
+            return loads.Count > 1 && loads[0].Thread > 0 ? loads[0].Sensor.CoreLoad ?? loads[0].Sensor : loads.FirstOrDefault().Sensor;
+        }
+
         var result = new List<CoreReadings>();
         var typed = parsed.Where(x => x.Type.Length > 0).ToList();
         if (typed.Count > 0)
@@ -263,7 +270,7 @@ public static partial class CoreMap
                     continue; // a load-only number past the last real core
                 }
 
-                result.Add(new CoreReadings($"{(g.Key.Type == "P" ? "P" : "E")}-Core {g.Key.Core}", clock, temp, Pick(g, SensorKind.Load)));
+                result.Add(new CoreReadings($"{(g.Key.Type == "P" ? "P" : "E")}-Core {g.Key.Core}", clock, temp, PickLoad(g)));
             }
 
             return result;
@@ -274,7 +281,7 @@ public static partial class CoreMap
         var cores = parsed
             .GroupBy(x => x.Core)
             .Select(g => (Core: g.Key, P: twoThreads.Contains(g.Key),
-                          Clock: Pick(g, SensorKind.Clock), Temp: Pick(g, SensorKind.Temperature), Load: Pick(g, SensorKind.Load)))
+                          Clock: Pick(g, SensorKind.Clock), Temp: Pick(g, SensorKind.Temperature), Load: PickLoad(g)))
             .Where(c => c.Clock is not null || c.Temp is not null || c.Load is not null)
             .OrderByDescending(c => c.P)
             .ThenBy(c => c.Core)

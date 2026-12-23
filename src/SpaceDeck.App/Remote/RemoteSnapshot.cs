@@ -57,7 +57,7 @@ internal static class RemoteSnapshot
             w.WriteString("profile", fans.LastProfile);
 
             w.WriteStartObject("sensors");
-            foreach (var s in store.Sensors)
+            foreach (var s in store.Sensors.Concat(store.CoreLoadItems)) // sections show those
             {
                 w.WriteStartObject(s.Id);
                 w.WriteString("n", s.Name);
@@ -180,7 +180,7 @@ internal static class RemoteSnapshot
             w.WriteNumber("t", timestampUnixMs);
             WriteSince(w, store);
             w.WriteStartObject("v");
-            foreach (var s in store.Sensors)
+            foreach (var s in store.Sensors.Concat(store.CoreLoadItems))
             {
                 w.WriteStartArray(s.Id);
                 if (s.Value is { } v && float.IsFinite(v))
