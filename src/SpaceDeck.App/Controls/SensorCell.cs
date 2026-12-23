@@ -235,7 +235,7 @@ public sealed class SensorCell : FrameworkElement
         drawingContext.DrawText(text, new Point(0, (ActualHeight - text.Height) / 2));
         if (hasSymbol)
         {
-            StateSymbol.Draw(drawingContext, _shown.Level, _shown.Level == AlertLevel.Critical ? Critical : Warning,
+            StateMark.Draw(drawingContext, _shown.Level, _shown.Level == AlertLevel.Critical ? Critical : Warning,
                 new Point(Math.Min(text.Width, width) + SymbolGap, (ActualHeight - SymbolSize) / 2), SymbolSize);
         }
     }

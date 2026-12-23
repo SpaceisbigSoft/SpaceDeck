@@ -26,7 +26,7 @@ internal static class PixelGrid
         "Scale", typeof(double), typeof(PixelGrid),
         new FrameworkPropertyMetadata(1d, FrameworkPropertyMetadataOptions.Inherits, (d, _) => RedrawLater(d)));
 
-    public static double GetScale(DependencyObject element) => (double)element.GetValue(ScaleProperty);
+    private static readonly GuidelineSet Corner = MakeCorner();
 
     public static void SetScale(DependencyObject element, double value) => element.SetValue(ScaleProperty, value);
 
@@ -44,30 +44,42 @@ internal static class PixelGrid
         }
     }
 
-    /// <summary>Device pixels per layout unit where the element stands.</summary>
+    /// <summary>
+    /// Device pixels per layout unit where the element stands. A parent's own scale is read from its layout transform: it is
+    /// not in effect yet while its children draw.
+    /// </summary>
     public static double UnitOf(Visual visual)
     {
         var unit = VisualTreeHelper.GetDpi(visual).DpiScaleX;
         for (DependencyObject? at = visual; at is Visual v; at = VisualTreeHelper.GetParent(at))
         {
-            if (VisualTreeHelper.GetTransform(v) is { } transform && !transform.Value.IsIdentity)
+            var scale = v is FrameworkElement element ? element.LayoutTransform.Value.Determinant * element.RenderTransform.Value.Determinant
+                : VisualTreeHelper.GetTransform(v)?.Value.Determinant ?? 1;
+            if (scale != 1)
             {
-                unit *= Math.Sqrt(Math.Abs(transform.Value.Determinant));
+                unit *= Math.Sqrt(Math.Abs(scale));
             }
         }
 
         return double.IsFinite(unit) && unit > 0.01 ? unit : 1;
     }
 
+    /// <summary>A length in whole device pixels, at least one.</summary>
+    public static int Whole(double length, double unit) => Math.Max(1, (int)Math.Round(length * unit, MidpointRounding.AwayFromZero));
+
     /// <summary>An even number of device pixels near <paramref name="size"/>, at least 2: bars, line and marks share one middle.</summary>
     public static int Even(double size, double unit) => 2 * Math.Max(1, (int)Math.Floor((size * unit / 2) + 0.4));
+
+    /// <summary>
+    /// Puts the element's corner on a device pixel for what is drawn next: everything drawn in whole device pixels from there
+    /// is then sharp, wherever the element stands. End with <see cref="DrawingContext.Pop"/>.
+    /// </summary>
+    public static void PushCorner(DrawingContext dc) => dc.PushGuidelineSet(Corner);
 
     /// <summary>Starts drawing in device pixels, from the element's own corner. End with <see cref="End"/>.</summary>
     public static void Begin(DrawingContext dc, double unit)
     {
-        var guidelines = new GuidelineSet([0], [0]);
-        guidelines.Freeze();
-        dc.PushGuidelineSet(guidelines);
+        PushCorner(dc);
         var scale = new ScaleTransform(1 / unit, 1 / unit);
         scale.Freeze();
         dc.PushTransform(scale);
@@ -77,6 +89,13 @@ internal static class PixelGrid
     {
         dc.Pop();
         dc.Pop();
+    }
+
+    private static GuidelineSet MakeCorner()
+    {
+        var corner = new GuidelineSet([0], [0]);
+        corner.Freeze();
+        return corner;
     }
 
     private static void RedrawIfScaled(UIElement element)

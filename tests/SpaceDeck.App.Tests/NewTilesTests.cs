@@ -1,10 +1,10 @@
-using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
+using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Dashboards;
@@ -35,6 +35,7 @@ public sealed class NewTilesTests : IDisposable
     {
         AppSettings.UseDirectory(_folder); // nothing may touch the real settings
         _store = new SensorStore(_client, new AppSettings(), new SensorCustomizationService());
+        ReadingStates.Attach(_store); // the cores' limits
         _store.ApplyCatalog(new SensorCatalog(1,
             [
                 new HardwareInfo(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm"),
@@ -132,6 +133,15 @@ public sealed class NewTilesTests : IDisposable
     }
 
     [Fact]
+    public void ASensorThatIsGone_KeepsItsPlaceInAListAndAText() => WpfApp.Run(true, () =>
+    {
+        using var list = Tile(WidgetType.List, 4, 5, Package, "gone", Fan);
+        Assert.Equal([Package, "Not found", Fan], list.ListRows.Select(r => r is MissingRow m ? m.State.ShortText : ((TileReading)r).Sensor.Id));
+        using var text = Tile(WidgetType.Text, 6, 2, Package, "gone");
+        Assert.Contains("Not found", text.TextValue, StringComparison.Ordinal);
+    });
+
+    [Fact]
     public void ALostReading_SaysSinceWhen()
     {
         using var tile = Tile(WidgetType.BigNumber, 3, 4, Package);
@@ -155,23 +165,15 @@ public sealed class NewTilesTests : IDisposable
     public void EveryTemplate_LoadsBindsAndFits()
     {
         var errors = new List<string>();
-        OnStaThread(() =>
+        WpfApp.Run(true, () =>
         {
-            using var listener = new Listener(errors);
-            PresentationTraceSources.Refresh();
-            PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Error;
-            PresentationTraceSources.DataBindingSource.Listeners.Add(listener);
-            try
+            using var found = new BindingErrors();
+            foreach (var skin in new[] { "MonochromeDark", "Monochrome", "FluentDark", "FrostedGlass" })
             {
-                foreach (var skin in new[] { "MonochromeDark", "Monochrome", "FluentDark", "FrostedGlass" })
-                {
-                    ShowAll(skin);
-                }
+                ShowAll(skin);
             }
-            finally
-            {
-                PresentationTraceSources.DataBindingSource.Listeners.Remove(listener);
-            }
+
+            errors.AddRange(found.Found);
         });
 
         // The buttons ask the dashboard around them, which isn't there in this test.
@@ -180,6 +182,7 @@ public sealed class NewTilesTests : IDisposable
 
     private void ShowAll(string skin)
     {
+        SkinManager.Apply(skin, newLook: true);
         static ResourceDictionary Load(string file) =>
             (ResourceDictionary)Application.LoadComponent(new Uri($"/SpaceDeck;component/{file}.xaml", UriKind.Relative));
 
@@ -202,6 +205,10 @@ public sealed class NewTilesTests : IDisposable
             Tile(WidgetType.Rails, 4, 5, Rail, Battery),
             Tile(WidgetType.Fans, 4, 5, Fan),
             Tile(WidgetType.List, 4, 5, Package, Power, Rail, Fan),
+            Tile(WidgetType.List, 4, 5, Package, "gone", Fan),
+            Tile(WidgetType.Rails, 4, 5, Rail, "gone"),
+            Tile(WidgetType.Chart, 4, 6, Package, "gone"),
+            Tile(WidgetType.Text, 6, 3, Package, "gone"),
             Tile(WidgetType.Chart, 4, 6, Package, Core),
             Tile(WidgetType.CoreMap, 6, 5),
             Tile(WidgetType.Text, 6, 1, Package, Fan),
@@ -236,42 +243,5 @@ public sealed class NewTilesTests : IDisposable
                 tile.Dispose();
             }
         }
-    }
-
-    private static void OnStaThread(Action action)
-    {
-        Exception? error = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                action();
-            }
-            catch (Exception ex)
-            {
-                error = ex;
-            }
-            finally
-            {
-                Dispatcher.CurrentDispatcher.InvokeShutdown();
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        if (error is not null)
-        {
-            throw new InvalidOperationException("Failed on the STA thread: " + error.Message, error);
-        }
-    }
-
-    private sealed class Listener(List<string> errors) : TraceListener
-    {
-        public override void Write(string? message)
-        {
-            // Only the start of a line ("System.Windows.Data Error: 40 : ").
-        }
-
-        public override void WriteLine(string? message) => errors.Add(message ?? "");
     }
 }

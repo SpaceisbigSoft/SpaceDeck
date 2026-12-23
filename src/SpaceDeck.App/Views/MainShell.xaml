@@ -24,7 +24,7 @@
               Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" />
         <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />
         <StackPanel Orientation="Horizontal" Margin="12,0,0,0" Visibility="{Binding Badge, Converter={StaticResource VisibleWhen}}">
-          <c:StatusMark Status="{Binding Badge.Level}" Width="12" Height="12" Margin="0,0,4,0" VerticalAlignment="Center" />
+          <c:StateMark State="{Binding Badge.Level}" Size="12" Margin="0,0,4,0" VerticalAlignment="Center" />
           <TextBlock Text="{Binding Badge.Text}" FontSize="{DynamicResource Skin.Size.Small}" FontWeight="Normal" VerticalAlignment="Center"
                      Foreground="{DynamicResource Skin.Text}" />
         </StackPanel>
@@ -36,7 +36,7 @@
       <Grid Width="36" Height="24">
         <Path Data="{Binding Icon}" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" StrokeThickness="1.2" StrokeLineJoin="Round"
               Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" />
-        <c:StatusMark Status="{Binding Badge.Level}" Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Top"
+        <c:StateMark State="{Binding Badge.Level}" Size="12" HorizontalAlignment="Right" VerticalAlignment="Top"
                       Visibility="{Binding Badge, Converter={StaticResource VisibleWhen}}" />
       </Grid>
     </DataTemplate>
@@ -291,7 +291,7 @@
           </Style>
         </Border.Style>
         <DockPanel>
-          <c:StatusMark DockPanel.Dock="Left" Status="{Binding Status.Line.Severity}" Margin="0,0,14,0" VerticalAlignment="Center" />
+          <c:StateMark DockPanel.Dock="Left" State="{Binding Status.Line.Severity}" Margin="0,0,14,0" VerticalAlignment="Center" />
           <!-- Two buttons, one shown: the button that repairs what the line is about is filled. -->
           <Button DockPanel.Dock="Right" Content="{Binding Status.Line.Action.Text}" Margin="16,0,0,0" VerticalAlignment="Center"
                   Command="{Binding RunStatusActionCommand}" CommandParameter="{Binding Status.Line.Action}" Style="{DynamicResource Ui.Button.Filled}"

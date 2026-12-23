@@ -13,10 +13,10 @@
       <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding NtfyEnabled}" />
     </controls:SettingRow>
     <controls:SettingRow Title="Topic" Help="Keep it long and random: on ntfy.sh, anyone who knows a topic can read it. Empty: a new one is made.">
-      <TextBox Style="{DynamicResource NewPages.TextBox}" Width="280" FontFamily="{DynamicResource Skin.Font.Mono}" Text="{Binding NtfyTopic}" />
+      <TextBox Style="{DynamicResource Ui.TextBox}" Width="280" FontFamily="{DynamicResource Skin.Font.Mono}" Text="{Binding NtfyTopic}" />
     </controls:SettingRow>
     <controls:SettingRow Title="Server">
-      <TextBox Style="{DynamicResource NewPages.TextBox}" Width="280" Text="{Binding NtfyServer}" />
+      <TextBox Style="{DynamicResource Ui.TextBox}" Width="280" Text="{Binding NtfyServer}" />
     </controls:SettingRow>
     <controls:SettingRow Title="Access token" Help="Only for protected servers or your own.">
       <!-- A PasswordBox can't bind: the code-behind fills it and saves it, like the classic page. -->

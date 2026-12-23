@@ -34,9 +34,6 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
     [ObservableProperty]
     private string? _ntfyStatus;
 
-    [ObservableProperty]
-    private bool _isApplying;
-
     public RemoteSettingsViewModel(RemoteServer server, NtfyService ntfy, AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(server);
@@ -51,6 +48,13 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
             if (e.PropertyName == nameof(RemoteServer.Settings))
             {
                 OnPropertyChanged(nameof(Pin));
+            }
+        };
+        ntfy.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(NtfyService.IsEnabled))
+            {
+                OnPropertyChanged(nameof(NtfyEnabled)); // also switched on the Alerts page
             }
         };
         RefreshDevices();
@@ -238,14 +242,8 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
 
     public bool NtfyEnabled
     {
-        get => _settings.Ntfy.Enabled;
-        set
-        {
-            _settings.Ntfy.Enabled = value;
-            _settings.Save();
-            _ntfy.RefreshStatus();
-            OnPropertyChanged();
-        }
+        get => _ntfy.IsEnabled;
+        set => _ntfy.IsEnabled = value;
     }
 
     public string NtfyServer
@@ -302,14 +300,12 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
 
     private async Task ApplyAsync()
     {
-        IsApplying = true;
         try
         {
             await _server.ApplyAsync();
         }
         finally
         {
-            IsApplying = false;
             OnPropertyChanged(nameof(AddressText));
             OnPropertyChanged(nameof(DataAddressText));
         }

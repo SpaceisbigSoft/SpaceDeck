@@ -32,6 +32,7 @@ public sealed class SectionLookTests
         {
             AppSettings.UseDirectory(_folder); // names of hardware seen by other tests don't belong here
             Store = new SensorStore(_client, new AppSettings(), new SensorCustomizationService());
+            ReadingStates.Attach(Store); // the cores' limits
             Store.ApplyCatalog(new SensorCatalog(1,
                 [
                     new HardwareInfo(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm"),
@@ -95,7 +96,7 @@ public sealed class SectionLookTests
     private static SectionLookRow Row(SectionLook look, string key) => look.Rows.First(r => r.Row.Key == key);
 
     [Fact]
-    public void ACore_TakesThePackagesLimits_ForItsMarkOnly() => WpfStage.Run(true, () =>
+    public void ACore_TakesThePackagesLimits_ForItsMarkOnly() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc();
         using var tile = new TileViewModel(Section("cpu", "Temperature"), pc.Store, null!);
@@ -120,7 +121,7 @@ public sealed class SectionLookTests
     [InlineData(SectionColours.Ink)]
     [InlineData(SectionColours.SameAsBar)]
     [InlineData(SectionColours.Own)]
-    public void PastALimit_TheNumberIsInk_InEveryNumberColour(string colour) => WpfStage.Run(true, () =>
+    public void PastALimit_TheNumberIsInk_InEveryNumberColour(string colour) => WpfApp.Run(true, () =>
     {
         using var pc = new Pc();
         var spec = Section("cpu", "Temperature");
@@ -138,7 +139,7 @@ public sealed class SectionLookTests
     });
 
     [Fact]
-    public void TheCard_HasItsMemoryBeforeTheLoad_AndRenamedAndHiddenRowsStay() => WpfStage.Run(true, () =>
+    public void TheCard_HasItsMemoryBeforeTheLoad_AndRenamedAndHiddenRowsStay() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc();
         var spec = Section("gpu");
@@ -154,7 +155,7 @@ public sealed class SectionLookTests
     });
 
     [Fact]
-    public void AMissingReading_SaysSoInWords_AndAllOfThemShowDashes() => WpfStage.Run(true, () =>
+    public void AMissingReading_SaysSoInWords_AndAllOfThemShowDashes() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc();
         using var tile = new TileViewModel(Section("cpu", "Coolant"), pc.Store, null!);
@@ -168,7 +169,7 @@ public sealed class SectionLookTests
     [InlineData(true, 246)]
     [InlineData(true, 160)]
     [InlineData(false, 246)]
-    public void SectionTiles_LoadWithoutBindingErrors(bool newLook, double width) => WpfStage.Run(newLook, () =>
+    public void SectionTiles_LoadWithoutBindingErrors(bool newLook, double width) => WpfApp.Run(newLook, () =>
     {
         using var pc = new Pc();
         pc.Set(Cpu, "P-Core #1", SensorKind.Temperature, 97);
@@ -191,7 +192,7 @@ public sealed class SectionLookTests
             return panel;
         }
 
-        var errors = WpfStage.Show(Make, width, 1200, shown =>
+        var errors = WpfApp.Show(Make, width, 1200, shown =>
         {
             if (!newLook)
             {
@@ -215,7 +216,7 @@ public sealed class SectionLookTests
     [InlineData(6, 5, CoolerTileLayout.Main)]
     [InlineData(3, 3, CoolerTileLayout.Small)]
     [InlineData(6, 3, CoolerTileLayout.Line)]
-    public void CoolerNumbers_LoadWithoutBindingErrors(int columns, int rows, CoolerTileLayout layout) => WpfStage.Run(true, () =>
+    public void CoolerNumbers_LoadWithoutBindingErrors(int columns, int rows, CoolerTileLayout layout) => WpfApp.Run(true, () =>
     {
         using var pc = new Pc();
         var spec = new TileSpec { Type = WidgetType.BigNumber, ColSpan = columns, RowSpan = rows, ShowMinMax = false, Title = "CPU package", Sensors = [Pc.Id(Cpu, "CPU Package", SensorKind.Temperature)] };
@@ -225,18 +226,18 @@ public sealed class SectionLookTests
         pc.Set(Cpu, "CPU Package", SensorKind.Temperature, 97);
         Assert.Equal((BarState.Critical, layout == CoolerTileLayout.Line), (tile.Screen.State, tile.Screen.Line is not null));
 
-        Assert.Empty(WpfStage.Show(() => new ScreenNumberView { DataContext = tile }, (columns * GridLayout.ColumnPitchPx) - GridLayout.GapPx, (rows * GridLayout.RowPitchPx) - GridLayout.GapPx));
+        Assert.Empty(WpfApp.Show(() => new ScreenNumberView { DataContext = tile }, (columns * GridLayout.ColumnPitchPx) - GridLayout.GapPx, (rows * GridLayout.RowPitchPx) - GridLayout.GapPx));
         spec.Sensors = ["gone"];
         using var missing = new TileViewModel(spec, pc.Store, null!, fillNumbers: true);
         Assert.False(missing.Screen.HasNumber);
         Assert.StartsWith("Not found", missing.Screen.Message, StringComparison.Ordinal);
-        Assert.Empty(WpfStage.Show(() => new ScreenNumberView { DataContext = missing }, 400, 200));
+        Assert.Empty(WpfApp.Show(() => new ScreenNumberView { DataContext = missing }, 400, 200));
     });
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void TheEditorAndTheBuilder_LoadInBothLooks(bool newLook) => WpfStage.Run(newLook, () =>
+    public void TheEditorAndTheBuilder_LoadInBothLooks(bool newLook) => WpfApp.Run(newLook, () =>
     {
         using var pc = new Pc();
         var editor = new TileEditorWindow(new TileEditorViewModel(pc.Store, Section("gpu", "Load")));
@@ -245,7 +246,7 @@ public sealed class SectionLookTests
         {
             var content = (FrameworkElement)window.Content!;
             window.Content = null; // only what is in it: nothing appears on the screen
-            var errors = WpfStage.Show(() =>
+            var errors = WpfApp.Show(() =>
             {
                 content.DataContext = window.DataContext;
                 return content;
@@ -256,7 +257,7 @@ public sealed class SectionLookTests
     });
 
     [Fact]
-    public void SavingAnUntouchedSection_ChangesNothing() => WpfStage.Run(true, () =>
+    public void SavingAnUntouchedSection_ChangesNothing() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc();
         var spec = Section("gpu", "Load", "VRAM used");
@@ -275,7 +276,7 @@ public sealed class SectionLookTests
     });
 
     [Fact]
-    public void Thresholds_MustBeInOrder() => WpfStage.Run(true, () =>
+    public void Thresholds_MustBeInOrder() => WpfApp.Run(true, () =>
     {
         var bars = new BarChoicesViewModel { FirstStart = "95 %" };
         Assert.False(bars.Check(out var problem));
@@ -285,7 +286,7 @@ public sealed class SectionLookTests
     });
 
     [Fact]
-    public void TheBuilder_GivesNewSectionsBars_AndLeavesTheOthersAlone() => WpfStage.Run(true, () =>
+    public void TheBuilder_GivesNewSectionsBars_AndLeavesTheOthersAlone() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc();
         var old = Section("cpu");

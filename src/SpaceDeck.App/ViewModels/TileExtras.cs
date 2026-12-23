@@ -118,13 +118,10 @@ public sealed partial class CoreCell : ObservableObject, IDisposable
     [ObservableProperty]
     private Brush _foreground = Brushes.Transparent;
 
-    private readonly SensorItem? _package;
     private ReadingBar? _bar;
 
-    /// <param name="package">The processor's own temperature: its limits are the core's, in the new look.</param>
-    public CoreCell(SensorItem sensor, string label, double low, double high, DisplayOptions display, SensorItem? package = null)
+    public CoreCell(SensorItem sensor, string label, double low, double high, DisplayOptions display)
     {
-        _package = package;
         _sensor = sensor;
         _low = low;
         _high = high;
@@ -137,7 +134,7 @@ public sealed partial class CoreCell : ObservableObject, IDisposable
     public string Label { get; }
 
     /// <summary>The core as the new look shows it; made when first asked for.</summary>
-    public ReadingBar Bar => _bar ??= new ReadingBar(_sensor, null, _display, _package);
+    public ReadingBar Bar => _bar ??= new ReadingBar(_sensor, null, _display);
 
     public string ToolTip => $"{_sensor.Name} · {_sensor.GroupName}";
 
@@ -217,17 +214,10 @@ public static partial class CoreMap
 
     public static List<CoreGroup> Build(IEnumerable<SensorItem> sensors, string? metric, DisplayOptions display)
     {
-        var all = sensors as IReadOnlyList<SensorItem> ?? [.. sensors];
-        var layout = Describe(all, metric);
+        var layout = Describe(sensors, metric);
         return [.. layout.Groups.Select(g => new CoreGroup(g.Label, [.. g.Cells.Select(c =>
-            new CoreCell(c.Sensor, c.Label, layout.Low, layout.High, display, PackageOf(c.Sensor, all)))]))];
+            new CoreCell(c.Sensor, c.Label, layout.Low, layout.High, display))]))];
     }
-
-    /// <summary>The temperature of the processor a core belongs to ("CPU Package", "Core (Tctl/Tdie)"); null for other readings.</summary>
-    internal static SensorItem? PackageOf(SensorItem core, IReadOnlyList<SensorItem> sensors) =>
-        core is not { Kind: SensorKind.Temperature, HardwareKind: HardwareKind.Cpu } ? null
-        : DefaultDashboard.Pick([.. sensors.Where(s => s.HardwareId == core.HardwareId)], HardwareKind.Cpu, SensorKind.Temperature,
-            DefaultDashboard.CpuTemperatureNames, anyFallback: false);
 
     /// <summary>One physical core with its clock, temperature and load sensors (any may be missing).</summary>
     public sealed record CoreReadings(string Label, SensorItem? Clock, SensorItem? Temperature, SensorItem? Load);

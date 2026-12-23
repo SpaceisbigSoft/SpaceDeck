@@ -164,7 +164,9 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         {
             if (string.IsNullOrWhiteSpace(Spec.Text))
             {
-                return string.Join("   ·   ", Readings.Select(r => $"{r.Name} {TextOf(r)}"));
+                return string.Join("   ·   ", SkinManager.NewLook
+                    ? ListRows.Select(r => r is MissingRow gone ? $"{gone.Name} {gone.State.ShortText}" : $"{((TileReading)r).Name} {TextOf((TileReading)r)}")
+                    : Readings.Select(r => $"{r.Name} {TextOf(r)}"));
             }
 
             return Placeholder().Replace(Spec.Text, m =>
@@ -178,7 +180,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
                 // {n} is the n-th chosen sensor, even when an earlier one is missing right now.
                 if (index >= _chosen.Count || Readings.FirstOrDefault(r => r.Sensor == _chosen[index]) is not { } reading)
                 {
-                    return SkinManager.NewLook && index < _chosen.Count && !IsWaiting ? "Not found" : "–";
+                    return SkinManager.NewLook && index < _chosen.Count && !IsWaiting ? ReadingState.NotFound(null).ShortText : "–";
                 }
 
                 return m.Groups["name"].Success ? reading.Name : TextOf(reading);

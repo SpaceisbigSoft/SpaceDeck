@@ -68,7 +68,9 @@
         </ItemsControl.GroupStyle>
         <ItemsControl.ItemTemplate>
           <DataTemplate>
-            <Border Height="53" BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="0,0,0,1">
+            <!-- Double-click and right-click are only shortcuts: every command has its button. -->
+            <Border Height="53" Background="Transparent" BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="0,0,0,1"
+                    MouseLeftButtonDown="Row_MouseLeftButtonDown" ContextMenuOpening="Row_ContextMenuOpening">
               <c:TableRow>
                 <StackPanel VerticalAlignment="Center">
                   <c:SensorCell Sensor="{Binding}" Part="Name" />

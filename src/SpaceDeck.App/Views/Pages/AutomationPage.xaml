@@ -33,7 +33,7 @@
           </StackPanel>
         </DockPanel>
         <DockPanel Margin="0,0,0,12" Visibility="{Binding FanControlMissing, Mode=OneWay, Converter={StaticResource VisibleWhen}}">
-          <c:StateSymbol Level="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
+          <c:StateMark State="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
           <TextBlock Style="{DynamicResource Ui.Label}" Text="FanControl wasn't found. Set its location in Settings; until then nothing can be switched." />
         </DockPanel>
         <Border Style="{DynamicResource Ui.SettingRow}">
@@ -130,7 +130,7 @@
                    Text="Alerts come from the limits on the Alerts page. Only temperature, fan and pump alerts switch the profile: at once, before any rule and also during a pause. Quiet hours silence the sounds." />
         <Border Style="{DynamicResource Ui.SettingRow}">
           <DockPanel>
-            <c:StateSymbol DockPanel.Dock="Left" Level="Warning" VerticalAlignment="Center" Margin="0,0,12,0" />
+            <c:StateMark DockPanel.Dock="Left" State="Warning" VerticalAlignment="Center" Margin="0,0,12,0" />
             <CheckBox DockPanel.Dock="Right" Style="{DynamicResource Ui.CheckBox}" Content="Play a sound" IsChecked="{Binding WarningSound}" VerticalAlignment="Center" Margin="16,0,0,0"
                       AutomationProperties.Name="Play a sound for a warning" />
             <ComboBox DockPanel.Dock="Right" Style="{DynamicResource Ui.ComboBox}" ItemsSource="{Binding AlertChoices}" SelectedItem="{Binding WarningChoice}" Width="240" VerticalAlignment="Center"
@@ -140,7 +140,7 @@
         </Border>
         <Border Style="{DynamicResource Ui.SettingRow}">
           <DockPanel>
-            <c:StateSymbol DockPanel.Dock="Left" Level="Critical" VerticalAlignment="Center" Margin="0,0,12,0" />
+            <c:StateMark DockPanel.Dock="Left" State="Critical" VerticalAlignment="Center" Margin="0,0,12,0" />
             <CheckBox DockPanel.Dock="Right" Style="{DynamicResource Ui.CheckBox}" Content="Play a sound" IsChecked="{Binding CriticalSound}" VerticalAlignment="Center" Margin="16,0,0,0"
                       AutomationProperties.Name="Play a sound for a critical alert" />
             <ComboBox DockPanel.Dock="Right" Style="{DynamicResource Ui.ComboBox}" ItemsSource="{Binding CriticalChoices}" SelectedItem="{Binding CriticalChoice}" Width="240" VerticalAlignment="Center"

@@ -238,6 +238,12 @@ public sealed partial class AlertsViewModel : ObservableObject
     /// <summary>A row's button that leads to another page ("Show graph"); the main window's view model does it.</summary>
     public event Action<StatusAction>? ActionRequested;
 
+    /// <summary>"Set up…" beside the phone switch: the topic, the server and a test are on the phone's own page.</summary>
+    public event Action? PhoneSetupRequested;
+
+    [RelayCommand]
+    private void SetUpPhone() => PhoneSetupRequested?.Invoke();
+
     [RelayCommand]
     private void RunAction(StatusAction? action)
     {

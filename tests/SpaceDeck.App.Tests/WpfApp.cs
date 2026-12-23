@@ -1,30 +1,45 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using SpaceDeck.App.Themes;
 
 namespace SpaceDeck.App.Tests;
 
 /// <summary>
-/// The one Application a process may have, on a UI thread of its own that lives until the tests end: for tests that load
-/// views, which look their styles up in it.
+/// The one Application a process may have, on a UI thread of its own that lives until the tests end: for every test that
+/// loads views, which look their styles up in it.
 /// </summary>
 internal static class WpfApp
 {
+    private const string Skin = "MonochromeDark";
+
     private static readonly Lazy<Dispatcher> Ui = new(Start);
 
-    public static void Run(Action action)
+    /// <summary>Runs a test on the UI thread, starting in the classic look; that is on again afterwards.</summary>
+    public static void Run(Action test) => Run(false, test);
+
+    /// <summary>Runs a test in the given look; the classic one is on again afterwards.</summary>
+    public static void Run(bool newLook, Action test)
     {
         ExceptionDispatchInfo? error = null;
         Ui.Value.Invoke(() =>
         {
+            Thread.CurrentThread.CurrentCulture = CultureInfo.GetCultureInfo("en-US"); // the tests compare shown numbers
             try
             {
-                action();
+                SkinManager.Apply(Skin, newLook);
+                test();
             }
             catch (Exception ex)
             {
                 error = ExceptionDispatchInfo.Capture(ex);
+            }
+            finally
+            {
+                SkinManager.Apply(Skin, newLook: false);
             }
         });
         error?.Throw();
@@ -33,23 +48,41 @@ internal static class WpfApp
     /// <summary>Layout, bindings, Loaded and whatever they started.</summary>
     public static void Settle() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
 
+    /// <summary>
+    /// Makes a view, lays it out at this size in a window that is never shown, lets its bindings run, and returns what they
+    /// complained about.
+    /// </summary>
+    public static IReadOnlyList<string> Show(Func<FrameworkElement> make, double width, double height, Action<FrameworkElement>? look = null)
+    {
+        using var errors = new BindingErrors();
+        var view = make();
+        const int popup = unchecked((int)0x80000000); // without WS_VISIBLE it is never on screen
+        using var source = new HwndSource(new HwndSourceParameters("SpaceDeck test") { WindowStyle = popup, PositionX = -32000, PositionY = -32000, Width = (int)width, Height = (int)height })
+        {
+            RootVisual = view,
+        };
+        view.Width = width;
+        view.Height = height;
+        view.Measure(new Size(width, height));
+        view.Arrange(new Rect(0, 0, width, height));
+        view.UpdateLayout();
+        Settle();
+        look?.Invoke(view);
+        source.RootVisual = null;
+        return errors.Found;
+    }
+
     private static Dispatcher Start()
     {
-        if (Application.Current is { } existing)
-        {
-            return existing.Dispatcher;
-        }
-
         using var ready = new ManualResetEventSlim();
         ExceptionDispatchInfo? error = null;
         var thread = new Thread(() =>
         {
             try
             {
-                Thread.CurrentThread.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("en-US"); // the tests compare shown numbers
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 app.Resources.MergedDictionaries.Add((ResourceDictionary)Application.LoadComponent(new Uri("/SpaceDeck;component/Themes/Tokens.xaml", UriKind.Relative)));
-                SkinManager.Apply("MonochromeDark", newLook: false);
+                SkinManager.Apply(Skin, newLook: false);
             }
             catch (Exception ex)
             {
@@ -64,5 +97,38 @@ internal static class WpfApp
         ready.Wait();
         error?.Throw();
         return Dispatcher.FromThread(thread) ?? throw new InvalidOperationException("No dispatcher.");
+    }
+}
+
+/// <summary>Collects what WPF's bindings would only write to the debugger, until disposed.</summary>
+internal sealed class BindingErrors : TraceListener
+{
+    private readonly SourceLevels _level;
+
+    public BindingErrors()
+    {
+        PresentationTraceSources.Refresh();
+        var source = PresentationTraceSources.DataBindingSource;
+        _level = source.Switch.Level;
+        source.Switch.Level = SourceLevels.Error;
+        source.Listeners.Add(this);
+    }
+
+    public List<string> Found { get; } = [];
+
+    public override void Write(string? message)
+    {
+        // Only the start of a line ("System.Windows.Data Error: 40 : ").
+    }
+
+    public override void WriteLine(string? message) => Found.Add(message ?? "");
+
+    public void AssertNone() => Assert.Empty(Found);
+
+    protected override void Dispose(bool disposing)
+    {
+        PresentationTraceSources.DataBindingSource.Listeners.Remove(this);
+        PresentationTraceSources.DataBindingSource.Switch.Level = _level;
+        base.Dispose(disposing);
     }
 }

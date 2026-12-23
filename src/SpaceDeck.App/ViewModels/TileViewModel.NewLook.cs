@@ -73,14 +73,19 @@ public sealed partial class TileViewModel
     /// <summary>The scale printed below the rails; they all have the same one.</summary>
     public ReadingBar? RailScale => Readings.FirstOrDefault(r => r.Bar.IsDeviation)?.Bar;
 
+    /// <summary>A list's rows in the order the sensors were chosen: <see cref="TileReading"/>s, and a <see cref="MissingRow"/> for each that isn't there.</summary>
+    public IReadOnlyList<object> ListRows =>
+        [.. Slots().Select(s => s.Missing ?? (object?)Readings.FirstOrDefault(r => r.Sensor == s.Sensor)).OfType<object>()];
+
     /// <summary>A row's height: 28, or a little less where the tile was sized for the classic look's rows.</summary>
     public double ListRowHeight
     {
         get
         {
             var scaleTexts = Type == WidgetType.Rails && HasRailRows ? 20 : 0;
-            var room = (RowSpan * GridLayout.RowPitchPx) - GridLayout.GapPx - FrameHeight - (HasTitle ? 24 : 0) - scaleTexts;
-            return Readings.Count == 0 ? 28 : Math.Clamp(Math.Floor(room / Readings.Count), 24, 28);
+            var room = (RowSpan * GridLayout.RowPitchPx) - GridLayout.GapPx - FrameHeight - (HasTitle ? 24 : 0) - scaleTexts - (NeedsRepair ? 34 : 0);
+            var rows = Readings.Count + _missing.Count;
+            return rows == 0 ? 28 : Math.Clamp(Math.Floor(room / rows), 24, 28);
         }
     }
 
@@ -135,6 +140,10 @@ public sealed partial class TileViewModel
         {
             case nameof(IsWaiting):
                 OnPropertyChanged(nameof(NeedsRepair));
+                OnPropertyChanged(nameof(ListRowHeight));
+                break;
+            case nameof(MissingRows):
+                OnPropertyChanged(nameof(ListRows));
                 break;
             case nameof(State):
                 OnPropertyChanged(nameof(HasNoValue));

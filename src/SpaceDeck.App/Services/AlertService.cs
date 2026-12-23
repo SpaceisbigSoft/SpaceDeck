@@ -363,7 +363,7 @@ public sealed class AlertService : IDisposable
                 if (Active.FirstOrDefault(a => a.Sensor.Id == id) is { } alert)
                 {
                     var text = id == MonitoringId ? StoppedText() : Format(alert.Sensor, alert.Sensor.Value ?? double.NaN);
-                    Queue($"{(repeat ? "Still critical" : "Critical")}: {alert.Sensor.Name}", $"{text}, since {Appearance.Time(alert.Since)}\n{alert.Sensor.GroupName}", critical: true, id, repeat);
+                    Queue($"{(repeat ? "Still critical" : "Critical")}: {alert.Sensor.Name}", $"{text}, since {Since(alert)}\n{alert.Sensor.GroupName}", critical: true, id, repeat);
                 }
             }
 
@@ -373,7 +373,7 @@ public sealed class AlertService : IDisposable
                 if (Active.FirstOrDefault(a => a.Sensor.Id == id) is { } alert)
                 {
                     var text = id == MonitoringId ? StoppedText() : Format(alert.Sensor, alert.Sensor.Value ?? double.NaN);
-                    var body = $"{text}, since {Appearance.Time(alert.Since)}\n{alert.Sensor.GroupName}{(repeat ? "\n" + StopRemindersText : "")}";
+                    var body = $"{text}, since {Since(alert)}\n{alert.Sensor.GroupName}{(repeat ? "\n" + StopRemindersText : "")}";
                     _ = PublishToPhoneAsync($"{(repeat ? "Still critical" : "Critical")}: {alert.Sensor.Name}", body, critical: true, repeat, [id]);
                 }
             }
@@ -381,6 +381,9 @@ public sealed class AlertService : IDisposable
 
         FlushNotifications();
     }
+
+    /// <summary>With the date when it wasn't today.</summary>
+    private static string Since(ActiveAlert alert) => Core.Status.StatusNames.When(alert.Since, DateTime.Now, t => Appearance.Time(t));
 
     private string StoppedText() =>
         _store.StaleSince is { } since ? ReadingState.NoReadingsSince(since.LocalDateTime, DateTime.Now, t => Appearance.Time(t)) : "No readings";

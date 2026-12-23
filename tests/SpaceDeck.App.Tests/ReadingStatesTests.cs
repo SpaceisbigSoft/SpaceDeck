@@ -50,6 +50,14 @@ public class ReadingStatesTests
         core.Update(90, 30, 96, 2000);
         Assert.Equal(BarState.Warning, ReadingStates.StateOf(core, ReadingStates.FactsOf(core)).State);
         Assert.Null(core.Rule); // no alert of its own
+
+        // A new sensor list has new items: the limits come from those.
+        store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo("cpu", "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm")],
+        [
+            new SensorInfo("cpu/t/0", "cpu", "CPU Package", SensorKind.Temperature, "°C", "lhm", null),
+            new SensorInfo("cpu/t/1", "cpu", "P-Core #1", SensorKind.Temperature, "°C", "lhm", null),
+        ]));
+        Assert.Same(store.SensorsById["cpu/t/0"], ReadingStates.LimitsFrom(store.SensorsById["cpu/t/1"]));
     }
 
     [Fact]

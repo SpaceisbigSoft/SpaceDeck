@@ -130,6 +130,7 @@ public sealed partial class MainViewModel : ObservableObject
         Go(PageMap.Find(settings.SetupCompleted ? settings.LastPage : "diagnostics") ?? new PagePlace(PageMap.Dashboard));
         diagnostics.SetupFinished += () => Open(PageMap.Dashboard);
         alerts.ActionRequested += RunStatusAction; // "Show graph" on the Alerts page
+        alerts.PhoneSetupRequested += () => Open("screens/phone");
 
         // Settings → Cooler screen → "Edit layout": that dashboard, on the dashboard page, in edit mode (the square frame).
         settingsPage.CoolerScreens.EditLayoutRequested += screenDashboard =>
@@ -215,10 +216,8 @@ public sealed partial class MainViewModel : ObservableObject
                 Open("history");
                 break;
             case StatusActionKind.ShowDashboard:
-                var page = NavItems.First(n => n.Page is DashboardViewModel);
-                var dashboards = (DashboardViewModel)page.Page;
-                dashboards.Selected = dashboards.Dashboards.FirstOrDefault(d => d.Id == action.DashboardId) ?? dashboards.Selected;
-                SelectedNav = page;
+                Open(PageMap.Dashboard);
+                Dashboards.Selected = Dashboards.Dashboards.FirstOrDefault(d => d.Id == action.DashboardId) ?? Dashboards.Selected;
                 break;
             case StatusActionKind.ShowAll:
                 Open("alerts");

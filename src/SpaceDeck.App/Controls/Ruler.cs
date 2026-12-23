@@ -126,18 +126,6 @@ public sealed class Ruler : RulerBase
         nameof(CriticalThickness), typeof(double), typeof(Ruler),
         new FrameworkPropertyMetadata(10d, FrameworkPropertyMetadataOptions.AffectsRender | FrameworkPropertyMetadataOptions.AffectsMeasure));
 
-    public static readonly DependencyProperty TopOnlyProperty = DependencyProperty.Register(
-        nameof(TopOnly), typeof(bool), typeof(Ruler),
-        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty WarnFromProperty = DependencyProperty.Register(
-        nameof(WarnFrom), typeof(double), typeof(Ruler),
-        new FrameworkPropertyMetadata(0.8, FrameworkPropertyMetadataOptions.AffectsRender));
-
-    public static readonly DependencyProperty CriticalFromProperty = DependencyProperty.Register(
-        nameof(CriticalFrom), typeof(double), typeof(Ruler),
-        new FrameworkPropertyMetadata(0.9, FrameworkPropertyMetadataOptions.AffectsRender));
-
     static Ruler() => ThicknessProperty.OverrideMetadata(typeof(Ruler), new FrameworkPropertyMetadata(
         6d, FrameworkPropertyMetadataOptions.AffectsRender | FrameworkPropertyMetadataOptions.AffectsMeasure));
 
@@ -162,35 +150,13 @@ public sealed class Ruler : RulerBase
         set => SetValue(CriticalThicknessProperty, value);
     }
 
-    /// <summary>Only the bar's top end shows the state (<see cref="BarDecision.TopOnly"/>): what lies past the shares below.</summary>
-    public bool TopOnly
-    {
-        get => (bool)GetValue(TopOnlyProperty);
-        set => SetValue(TopOnlyProperty, value);
-    }
-
-    /// <summary>With <see cref="TopOnly"/>: the share of the scale from which the warning colour starts.</summary>
-    public double WarnFrom
-    {
-        get => (double)GetValue(WarnFromProperty);
-        set => SetValue(WarnFromProperty, value);
-    }
-
-    /// <summary>With <see cref="TopOnly"/>: the share from which the critical colour (or full load) starts.</summary>
-    public double CriticalFrom
-    {
-        get => (double)GetValue(CriticalFromProperty);
-        set => SetValue(CriticalFromProperty, value);
-    }
-
     protected override Size MeasureOverride(Size availableSize) =>
         new(double.IsInfinity(availableSize.Width) ? 100 : 0, Math.Max(Thickness, CriticalThickness));
 
     protected override void Draw(DrawingContext dc, int width, int middle, double unit)
     {
         var markWidth = PixelGrid.Even(2, unit);
-        var geometry = RulerGeometry.Of(width, markWidth, Math.Max(4, (int)Math.Round(Beyond * unit)), Fraction, Mark,
-            new BarDecision(State, TopOnly), WarnFrom, CriticalFrom);
+        var geometry = RulerGeometry.Of(width, markWidth, Math.Max(4, (int)Math.Round(Beyond * unit)), Fraction, Mark);
         var barHeight = PixelGrid.Even(State == BarState.Critical ? CriticalThickness : Thickness, unit);
 
         // The line shows in the slit where the mark cuts the bar, so it is cut there too.
@@ -202,7 +168,7 @@ public sealed class Ruler : RulerBase
 
         foreach (var piece in geometry.Bar)
         {
-            Box(dc, BrushOf(piece.State), piece.From, piece.To, middle, barHeight);
+            Box(dc, BrushOf(State), piece.From, piece.To, middle, barHeight);
         }
 
         if (geometry.Mark is not { } mark)

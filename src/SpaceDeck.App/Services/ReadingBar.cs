@@ -117,15 +117,14 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
     private bool _hasNotice;
 
     /// <param name="tile">The tile showing it (its limits, scale and decimals); null = defaults.</param>
-    /// <param name="limitsFrom">Take the limits from this sensor (a core: its processor).</param>
-    public ReadingBar(SensorItem sensor, TileSpec? tile, DisplayOptions display, SensorItem? limitsFrom = null)
+    public ReadingBar(SensorItem sensor, TileSpec? tile, DisplayOptions display)
     {
         ArgumentNullException.ThrowIfNull(sensor);
         ArgumentNullException.ThrowIfNull(display);
         _sensor = sensor;
         _tile = tile;
         _display = display;
-        _limitsFrom = limitsFrom;
+        _limitsFrom = ReadingStates.LimitsFrom(sensor);
         sensor.PropertyChanged += OnSensorChanged;
         _duty = sensor.Duty;
         if (_duty is not null)
@@ -133,9 +132,9 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
             _duty.PropertyChanged += OnDutyChanged;
         }
 
-        if (limitsFrom is not null)
+        if (_limitsFrom is not null)
         {
-            limitsFrom.PropertyChanged += OnLimitsChanged;
+            _limitsFrom.PropertyChanged += OnLimitsChanged;
         }
 
         ReadingStates.FullLoadChanged += OnFullLoadChanged;
@@ -209,11 +208,6 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
     private void Refresh()
     {
         var facts = ReadingStates.FactsOf(_sensor, _tile);
-        if (_limitsFrom is not null)
-        {
-            facts = facts with { Rule = _sensor.Rule ?? _limitsFrom.Rule };
-        }
-
         var value = _sensor.Value;
         var state = _sensor.State;
         var bar = ReadingStates.StateOf(_sensor, facts).State;

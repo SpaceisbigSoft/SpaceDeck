@@ -2,7 +2,9 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:c="clr-namespace:SpaceDeck.App.Controls"
                     xmlns:t="clr-namespace:SpaceDeck.App.Themes"
-                    xmlns:v="clr-namespace:SpaceDeck.App.Views">
+                    xmlns:s="clr-namespace:SpaceDeck.App.Services"
+                    xmlns:v="clr-namespace:SpaceDeck.App.Views"
+                    xmlns:vm="clr-namespace:SpaceDeck.App.ViewModels">
 
   <!--
     The new look of the dashboard tiles: "New.Tile.<WidgetType>", picked by TileTemplateSelector. A kind without one here
@@ -161,8 +163,8 @@
   <!-- ── Symbol and state word at a tile's top right. DataContext: a ReadingBar. ── -->
   <DataTemplate x:Key="New.StateCorner">
     <StackPanel Orientation="Horizontal" Margin="8,0,0,0">
-      <c:TileMark State="{Binding State}" HasNotice="{Binding HasNotice}" VerticalAlignment="Center" />
-      <TextBlock x:Name="Word" Text="{Binding StateText}" Style="{StaticResource New.Text}" Margin="6,0,0,0" />
+      <c:StateMark Size="12" State="{Binding State}" HasNotice="{Binding HasNotice}" VerticalAlignment="Center" />
+      <TextBlock x:Name="Word" Text="{Binding StateText}" Style="{StaticResource New.Text}" Margin="7,0,0,0" />
     </StackPanel>
     <DataTemplate.Triggers>
       <!-- In a narrow tile the symbol says it; full load has none, so its word stays. -->
@@ -233,7 +235,7 @@
   <DataTemplate x:Key="New.TitleAndValue">
     <DockPanel MinHeight="19">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0" DataContext="{Binding Reading}">
-        <c:TileMark State="{Binding Bar.State}" HasNotice="{Binding Bar.HasNotice}" VerticalAlignment="Center" Margin="0,0,5,0" />
+        <c:StateMark Size="12" State="{Binding Bar.State}" HasNotice="{Binding Bar.HasNotice}" VerticalAlignment="Center" Margin="0,0,6,0" />
         <TextBlock>
           <TextBlock.Style>
             <Style TargetType="TextBlock" BasedOn="{StaticResource New.RowValue}">
@@ -348,7 +350,7 @@
       </Grid.ColumnDefinitions>
       <TextBlock Text="{Binding Name}" Style="{StaticResource New.Label}" VerticalAlignment="Center"
                  MaxWidth="{Binding DataContext.RowLabelWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
-      <c:TileMark Grid.Column="1" State="{Binding Bar.State}" HasNotice="{Binding Bar.HasNotice}" VerticalAlignment="Center" Margin="6,0,8,0" />
+      <c:StateMark Size="12" Grid.Column="1" State="{Binding Bar.State}" HasNotice="{Binding Bar.HasNotice}" VerticalAlignment="Center" Margin="6,0,9,0" />
       <c:Ruler Grid.Column="2" VerticalAlignment="Center" Value="{Binding Bar.Position}" State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}"
                Visibility="{Binding Bar.HasRuler, Converter={StaticResource New.VisibleWhen}}" />
       <c:DeviationRuler Grid.Column="2" VerticalAlignment="Center" Value="{Binding Bar.Position}" State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}"
@@ -392,6 +394,23 @@
     </Grid>
   </DataTemplate>
 
+  <!-- The row of a sensor that isn't there, in the same columns. DataContext: a MissingRow. -->
+  <DataTemplate x:Key="New.MissingRow">
+    <Grid Height="{Binding DataContext.ListRowHeight, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+          Background="Transparent" ToolTip="{Binding State.TextWithDevice, Mode=OneTime}">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" SharedSizeGroup="RowLabel" />
+        <ColumnDefinition Width="27" />
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" SharedSizeGroup="RowValue" />
+      </Grid.ColumnDefinitions>
+      <TextBlock Text="{Binding Name, Mode=OneTime}" Style="{StaticResource New.Label}" VerticalAlignment="Center"
+                 MaxWidth="{Binding DataContext.RowLabelWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+      <TextBlock Grid.Column="3" Text="{Binding State.ShortText, Mode=OneTime}" Style="{StaticResource New.Text}" Foreground="{DynamicResource Skin.TextFaint}"
+                 Margin="12,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center" />
+    </Grid>
+  </DataTemplate>
+
   <!-- ── Fans and pump, and any sensors as rows ── -->
   <DataTemplate x:Key="New.Tile.List">
     <Border Style="{StaticResource New.Frame}">
@@ -399,7 +418,16 @@
         <TextBlock DockPanel.Dock="Top" Style="{StaticResource New.ListTitle}" />
         <ContentPresenter DockPanel.Dock="Bottom" Content="{Binding}" ContentTemplate="{StaticResource New.PartlyMissing}" />
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-          <ItemsControl ItemsSource="{Binding Readings}" ItemTemplate="{StaticResource New.Row}" Focusable="False" Grid.IsSharedSizeScope="True" />
+          <ItemsControl ItemsSource="{Binding ListRows}" Focusable="False" Grid.IsSharedSizeScope="True">
+            <ItemsControl.Resources>
+              <DataTemplate DataType="{x:Type s:TileReading}">
+                <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource New.Row}" />
+              </DataTemplate>
+              <DataTemplate DataType="{x:Type vm:MissingRow}">
+                <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource New.MissingRow}" />
+              </DataTemplate>
+            </ItemsControl.Resources>
+          </ItemsControl>
         </ScrollViewer>
       </DockPanel>
     </Border>
@@ -418,7 +446,7 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
           <StackPanel Grid.IsSharedSizeScope="True">
             <ItemsControl ItemsSource="{Binding RailRows}" ItemTemplate="{StaticResource New.Row}" Focusable="False" />
-            <!-- The same columns as a row: 6 + 13 + 8 px for the symbol. -->
+            <!-- The same columns as a row: 6 + 12 + 9 px for the symbol. -->
             <Grid Height="20" Visibility="{Binding HasRailRows, Converter={StaticResource New.VisibleWhen}}">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" SharedSizeGroup="RowLabel" />
@@ -433,6 +461,7 @@
               </c:RulerLabels>
             </Grid>
             <ItemsControl ItemsSource="{Binding OtherRailRows}" ItemTemplate="{StaticResource New.Row}" Focusable="False" />
+            <ItemsControl ItemsSource="{Binding MissingRows}" ItemTemplate="{StaticResource New.MissingRow}" Focusable="False" />
           </StackPanel>
         </ScrollViewer>
       </DockPanel>
@@ -475,6 +504,14 @@
           </ItemsControl>
         </Grid>
         <ContentPresenter DockPanel.Dock="Bottom" Content="{Binding}" ContentTemplate="{StaticResource New.PartlyMissing}" />
+        <ItemsControl DockPanel.Dock="Bottom" ItemsSource="{Binding MissingRows}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <TextBlock Style="{StaticResource New.SmallStrong}" Margin="0,2,0,0" ToolTip="{Binding State.TextWithDevice, Mode=OneTime}"><Run
+                         Text="{Binding Name, Mode=OneTime}" /><Run Text=": " /><Run Text="{Binding State.ShortText, Mode=OneTime}" /></TextBlock>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
         <c:TrendGraph Lines="{Binding TrendLines}" WindowSeconds="{Binding WindowSeconds}" ShowsTimes="True"
                       Minimum="{Binding ChartScale.Minimum}" Maximum="{Binding ChartScale.Maximum}" MinimumText="{Binding ChartScale.MinimumText}"
                       HalfText="{Binding ChartScale.HalfText}" MaximumText="{Binding ChartScale.MaximumText}" />
@@ -506,7 +543,7 @@
                       <DataTemplate>
                         <Grid Width="43" Height="38" Margin="0,0,6,3" Background="Transparent" ToolTip="{Binding ToolTip}">
                           <TextBlock Text="{Binding Text}" Style="{StaticResource New.Text}" VerticalAlignment="Top" />
-                          <c:TileMark State="{Binding Bar.State}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,0,0" />
+                          <c:StateMark Size="12" State="{Binding Bar.State}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,1,0" />
                           <DockPanel VerticalAlignment="Bottom">
                             <TextBlock Text="{Binding Label}" Style="{StaticResource New.Small}" Margin="0,0,4,0" />
                             <c:Ruler VerticalAlignment="Center" Thickness="4" CriticalThickness="6" Value="{Binding Bar.Position}" State="{Binding Bar.State}" />
