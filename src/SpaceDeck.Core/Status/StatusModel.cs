@@ -139,6 +139,15 @@ public sealed record StatusAlert(
     /// <summary>It has no alert and never notifies: memory, drives, a single core, a tile's own limit.</summary>
     public bool IsOnlyShown { get; init; }
 
+    /// <summary>
+    /// Past the limit every memory and drive has, not one the user set: a drive can be so for months. Counted and listed, but
+    /// named in the line only when there is nothing else to say, and without a "since" (it would be the app's start).
+    /// </summary>
+    public bool IsSectionLimit { get; init; }
+
+    /// <summary>Stands for all cores of the processor that are past its limit.</summary>
+    public bool IsOneOfTheCores { get; init; }
+
     /// <summary>Used memory in GB or MB: all there is of it. Its limits are then percentages of this.</summary>
     public double? Total { get; init; }
 
@@ -193,6 +202,9 @@ public sealed record StatusInput
 
     public IReadOnlyList<StatusAlert> Alerts { get; init; } = [];
 
+    /// <summary><see cref="LimitWatch.HasUncounted"/>: then nothing may claim that all is within its limits.</summary>
+    public bool HasUncountedMarks { get; init; }
+
     /// <summary>What dashboards and the sidebar show as "Not found" (or as waited for, while <see cref="IsSettling"/>).</summary>
     public IReadOnlyList<StatusMissing> Missing { get; init; } = [];
 
@@ -207,6 +219,9 @@ public sealed record StatusInput
 
     /// <summary>The background service is older (below 0) or newer (above 0) than the app.</summary>
     public int ServiceAge { get; init; }
+
+    /// <summary>The collector's word on a cooler that stopped answering; null from an older one.</summary>
+    public CoolerRestartMessage? CoolerRestart { get; init; }
 
     /// <summary>Automation rules are in use and paused.</summary>
     public bool RulesPaused { get; init; }

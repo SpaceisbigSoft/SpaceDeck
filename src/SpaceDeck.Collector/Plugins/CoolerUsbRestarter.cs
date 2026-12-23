@@ -48,8 +48,11 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
     /// <summary>A restart this recent at the service's start was cut off by its end (Windows goes on by itself): the pump is watched again.</summary>
     internal static readonly TimeSpan ResumeWithin = TimeSpan.FromMinutes(2);
 
-    /// <summary>The service needs this long at most to open the hardware: only then is a missing pump speed an alarm.</summary>
+    /// <summary>The service normally needs this long at most to open the hardware: only then is a missing pump speed an alarm.</summary>
     internal static readonly TimeSpan OpeningTakes = TimeSpan.FromSeconds(30);
+
+    /// <summary>While nothing at all can be read, opening may take this long before the missing pump speed is an alarm.</summary>
+    internal static readonly TimeSpan OpeningLimit = TimeSpan.FromMinutes(2);
 
     /// <summary>Changed numbers alone are sent at most this often.</summary>
     private static readonly TimeSpan NumbersEvery = TimeSpan.FromSeconds(5);
@@ -128,8 +131,14 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
 
         public TimeSpan? AnsweredAt { get; set; }
 
-        /// <summary>The pump is watched until this is set.</summary>
+        /// <summary>The pump is watched while this is set.</summary>
         public bool IsPumpWatched { get; set; } = true;
+
+        /// <summary>The service started in the middle of it.</summary>
+        public bool IsResumed { get; init; }
+
+        /// <summary>When the watch had its first pump speed.</summary>
+        public TimeSpan? PumpSeenAt { get; set; }
     }
 
     public CoolerUsbRestarter(SensorHub hub, PluginBridgeSource bridge, ICoolerUsb usb, CoolerRestartLog log, ILogger<CoolerUsbRestarter> logger,
@@ -163,18 +172,23 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
     /// <summary>The service ended during a restart: watch the pump and wait for the cooler as if Windows had just finished. Asks for nothing.</summary>
     private void ResumeWatch()
     {
-        if (_log.Times is not [.., var last] || NowUnixMs - last is < 0 || NowUnixMs - last >= (long)ResumeWithin.TotalMilliseconds)
+        _log.Look(NowUnixMs, UptimeMs);
+        if (_log.Times is not [.., var last] || _log.NowUnixMs - last >= (long)ResumeWithin.TotalMilliseconds
+            || _log.UptimeMs - (_log.NowUnixMs - last) is >= 0 and < 1000) // only put at the PC's start, because the clock can't be right
         {
             return;
         }
 
         var from = Now + OpeningTakes;
-        _watch = new PumpWatch(from);
-        _run = new Run("", last, pumpBefore: null, () => false) { Attempts = 1, DoneAt = from };
+        _watch = new PumpWatch(from, opensBy: Now + OpeningLimit);
+        _run = new Run("", last, pumpBefore: null, () => false) { Attempts = 1, DoneAt = from, IsResumed = true };
         LogResumed(_logger);
     }
 
     private TimeSpan Now => _time.GetElapsedTime(_origin);
+
+    /// <summary>Since the PC started, sleep included, on Windows. Nobody can set it.</summary>
+    private long UptimeMs => (long)_time.GetElapsedTime(0).TotalMilliseconds;
 
     private long NowUnixMs => _time.GetUtcNow().ToUnixTimeMilliseconds();
 
@@ -220,6 +234,11 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
             var rpm = known ? CoolerRestartSensors.Lowest(values.Values, _pumpHeaders) : null;
             _cpu = known ? CoolerRestartSensors.Highest(values.Values, _cpuTemperatures) : null;
             _pump.Add(Now, rpm);
+            if (_cpu is not null)
+            {
+                _watch?.Opened(Now);
+            }
+
             _watch?.Add(Now, rpm);
         }
     }
@@ -265,7 +284,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
                 {
                     LogRefusal(decision.Block.ToString(), press.Client);
                 }
-                else if (_log.TryAdd(NowUnixMs))
+                else if (_log.TryAdd())
                 {
                     LogPressed(_logger, press.Client);
                     _loggedRefusal = null;
@@ -413,7 +432,9 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
                 return;
         }
 
-        if (run is { IsPumpWatched: true, DoneAt: { } since } && now - since >= AnswerWithin)
+        // After a start of the service the minute counts from the first speed, and an alarm that it can't be read may still end.
+        var since = !run.IsResumed ? run.DoneAt : run.PumpAlarm == CoolerPumpAlarm.NoReading ? null : Later(run.DoneAt, run.PumpSeenAt);
+        if (run.IsPumpWatched && now - since >= AnswerWithin)
         {
             run.IsPumpWatched = false;
             lock (_readingLock)
@@ -423,6 +444,8 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
 
             LogPumpWatched(_logger, run.PumpBefore, run.PumpLowest, run.PumpAlarm);
         }
+
+        static TimeSpan? Later(TimeSpan? a, TimeSpan? b) => a > b ? a : a is null ? null : b;
     }
 
     private void AskWindows(Run run)
@@ -498,9 +521,14 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
             watch.Check(now);
             run.PumpLowest = watch.LowestRpm;
             run.PumpAlarm = watch.Alarm;
+            run.PumpSeenAt = watch.FirstReadingAt;
         }
 
-        if (run.PumpAlarm != before)
+        if (run.PumpAlarm == CoolerPumpAlarm.None && before != CoolerPumpAlarm.None)
+        {
+            LogPumpBack(_logger, run.PumpLowest);
+        }
+        else if (run.PumpAlarm != before)
         {
             LogPumpAlarm(_logger, run.PumpAlarm, run.PumpLowest);
         }
@@ -538,11 +566,12 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
     /// <param name="retry">The restart whose next try is decided: it doesn't stand in its own way, all others do.</param>
     private CoolerRestartDecision Decide(Run? retry = null)
     {
+        _log.Look(NowUnixMs, UptimeMs);
         var cooler = _bridge.Cooler();
         var (pump, cpu) = Readings();
         var running = (retry is null && _run is { Stage: CoolerRestartStage.Working }) || _windows is { IsCompleted: false };
         return CoolerRestartRules.Decide(new CoolerRestartFacts(cooler.Coolers, cooler.State, cooler.For, cooler.HasScreen, _coolers.Count,
-            pump, cpu, running, retry is null ? _log.Times : [.. _log.Times.SkipLast(1)], NowUnixMs, _log.CanRecord));
+            pump, cpu, running, retry is null ? _log.Times : [.. _log.Times.SkipLast(1)], _log.NowUnixMs, _log.UptimeMs, _log.CanRecord));
     }
 
     private CoolerRestartMessage Describe()
@@ -651,6 +680,9 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "Pump alarm since the cooler USB restart: {Alarm}. Lowest {LowestRpm} RPM.")]
     private static partial void LogPumpAlarm(ILogger logger, CoolerPumpAlarm alarm, float? lowestRpm);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The pump can be read again after the service's start, so that alarm is over. Lowest {LowestRpm} RPM.")]
+    private static partial void LogPumpBack(ILogger logger, float? lowestRpm);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The cooler USB restart failed (logged once per reason).")]
     private static partial void LogError(ILogger logger, Exception ex);

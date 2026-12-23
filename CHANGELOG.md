@@ -24,7 +24,9 @@ is the same as in 0.2.3.
   which has a search.
 - **A status line on every page** (new look) says in one sentence that all is well, or what is wrong and since when,
   with a button for it. The sidebar's first line says it in short, and "Active now" on the Alerts page lists everything.
-  Memory, drives and single CPU cores past a limit are counted too, but never notify.
+  Memory, drives and single CPU cores past a limit are counted too (all cores of a processor as one), but never notify;
+  a full drive is named only when there is nothing else to say. A bar reacts at once, the line only to what lasts 3
+  seconds.
 - **Undo and redo** while editing dashboards (Ctrl+Z, Ctrl+Y), until you close SpaceDeck. The new look also has buttons
   that name the step, "Discard changes", and editing with the keyboard: arrows move a tile, Shift and arrows resize it,
   Delete removes it.
@@ -36,7 +38,8 @@ is the same as in 0.2.3.
   - the cooler hasn't answered for 2 minutes and it is the only one,
   - the motherboard reads the pump at 1,500 RPM or more, steady for 10 seconds,
   - the CPU is below 70 °C,
-  - the last restart was over 10 minutes ago, with at most 3 in 24 hours.
+  - the last restart was over 10 minutes ago, with at most 3 in 24 hours. Setting the PC's clock doesn't change that, and
+    after an earlier restart it also waits until the PC has been on for 10 minutes.
 
   Otherwise it says why not. It watches the pump and tells you if it slows down. So far it is tested only against a
   simulated Windows and cooler. If it doesn't help, shut the PC down fully.

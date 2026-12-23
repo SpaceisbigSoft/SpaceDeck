@@ -56,7 +56,12 @@ public sealed class PumpHistory
 }
 
 /// <summary>Watches the pump header from the moment a restart starts. Not thread-safe.</summary>
-public sealed class PumpWatch(TimeSpan startedAt)
+/// <param name="opensBy">
+/// Set when the service has just started: it can't read anything until its hardware is open. Readings count as missing from
+/// <paramref name="startedAt"/> or from <see cref="Opened"/>, whichever is later, but no later than this; and as it can't know
+/// what it missed, a pump that reads normally again ends that alarm.
+/// </param>
+public sealed class PumpWatch(TimeSpan startedAt, TimeSpan? opensBy = null)
 {
     public const float AlarmRpm = 1000;
 
@@ -66,27 +71,55 @@ public sealed class PumpWatch(TimeSpan startedAt)
     /// <summary>No speed at all for this long is an alarm too.</summary>
     public static readonly TimeSpan BlindAfter = TimeSpan.FromSeconds(10);
 
-    private TimeSpan _lastReadingAt = startedAt;
+    /// <summary>One reading could be a misread here too.</summary>
+    public const int GoodReadings = 2;
+
+    private TimeSpan _lastReadingAt = opensBy ?? startedAt;
+    private bool _isOpen = opensBy is null;
     private int _low;
+    private int _good;
+
+    /// <summary>When the first speed came; null before that.</summary>
+    public TimeSpan? FirstReadingAt { get; private set; }
 
     public float? LowestRpm { get; private set; }
 
-    /// <summary>The worst seen so far; it stays (a pump that recovers was still in trouble).</summary>
+    /// <summary>The worst seen so far; it stays (a pump that recovers was still in trouble), except as told for opensBy.</summary>
     public CoolerPumpAlarm Alarm { get; private set; }
 
     public void Add(TimeSpan at, float? rpm)
     {
         if (rpm is not { } v || !float.IsFinite(v))
         {
+            _good = 0;
             Check(at);
             return;
         }
 
+        FirstReadingAt ??= at;
+        _isOpen = true;
         _lastReadingAt = at;
         LowestRpm = LowestRpm is { } lowest ? Math.Min(lowest, v) : v;
         if (v < AlarmRpm && ++_low >= AlarmReadings)
         {
             Alarm = CoolerPumpAlarm.Slow;
+        }
+
+        _good = v < AlarmRpm ? 0 : _good + 1;
+        if (opensBy is not null && Alarm == CoolerPumpAlarm.NoReading && _good >= GoodReadings)
+        {
+            Alarm = CoolerPumpAlarm.None;
+        }
+    }
+
+    /// <summary>The hardware is open (it delivers other readings): from now on the pump's is expected.</summary>
+    public void Opened(TimeSpan at)
+    {
+        if (!_isOpen)
+        {
+            _isOpen = true;
+            var expected = at > startedAt ? at : startedAt;
+            _lastReadingAt = expected < _lastReadingAt ? expected : _lastReadingAt;
         }
     }
 

@@ -14,9 +14,11 @@ namespace SpaceDeck.Core.Cooling;
 /// <param name="CpuCelsius">The hottest CPU reading; null without one.</param>
 /// <param name="Running">A restart is under way, or Windows hasn't finished an earlier one.</param>
 /// <param name="RestartsUnixMs">Restarts so far (<see cref="CoolerRestartRules.PerDay"/> at most count).</param>
+/// <param name="NowUnixMs">Now by the same clock (<see cref="CoolerRestartTimes.NowUnixMs"/>).</param>
+/// <param name="UptimeMs">Since the PC started: the only time that no clock has a say in.</param>
 /// <param name="CanRecord">Restarts can be written down, so the limits also hold after the collector restarts.</param>
 public sealed record CoolerRestartFacts(int Coolers, PluginDeviceState State, TimeSpan SilentFor, bool IsSupported, int UsbDevices,
-    PumpCheck Pump, float? CpuCelsius, bool Running, IReadOnlyList<long> RestartsUnixMs, long NowUnixMs, bool CanRecord);
+    PumpCheck Pump, float? CpuCelsius, bool Running, IReadOnlyList<long> RestartsUnixMs, long NowUnixMs, long UptimeMs, bool CanRecord);
 
 /// <param name="Block">Why not, or <see cref="CoolerRestartBlock.None"/>.</param>
 /// <param name="AvailableAtUnixMs">When a time limit ends; null for the other reasons.</param>
@@ -85,7 +87,7 @@ public static class CoolerRestartRules
             return new(CoolerRestartBlock.CpuHot);
         }
 
-        if (Limit(facts.RestartsUnixMs, facts.NowUnixMs) is { Block: not CoolerRestartBlock.None } limit)
+        if (Limit(facts.RestartsUnixMs, facts.NowUnixMs, facts.UptimeMs) is { Block: not CoolerRestartBlock.None } limit)
         {
             return limit;
         }
@@ -104,23 +106,34 @@ public static class CoolerRestartRules
         : facts.UsbDevices < 1 ? CoolerRestartBlock.NotSeenByWindows
         : CoolerRestartBlock.None;
 
-    private static CoolerRestartDecision Limit(IReadOnlyList<long> restarts, long now)
+    private static CoolerRestartDecision Limit(IReadOnlyList<long> restarts, long now, long uptime)
     {
-        // A time after now (the clock was set back) counts as now: it must not open the way for another one.
-        var day = restarts.Select(t => Math.Min(t, now)).Where(t => now - t < (long)Day.TotalMilliseconds).Order().ToList();
-        if (day.Count == 0)
+        if (restarts.Count == 0)
         {
             return new(CoolerRestartBlock.None);
         }
 
-        var next = day[^1] + (long)MinInterval.TotalMilliseconds;
+        // A time after now counts as now: it must not open the way for another one.
+        var times = restarts.Select(t => Math.Min(t, now)).Order().ToList();
+
+        // Before the PC started only the clock can say when, and it may be wrong: ten minutes must have passed since the start too.
+        var started = now - uptime;
+        var isOfThisRun = times[^1] > started + ClockContradicted;
+        var next = Math.Max(times[^1], started) + (long)MinInterval.TotalMilliseconds;
+        var day = times.Where(t => now - t < (long)Day.TotalMilliseconds).ToList();
         if (day.Count >= PerDay)
         {
-            return new(CoolerRestartBlock.TooManyToday, Math.Max(next, day[^PerDay] + (long)Day.TotalMilliseconds));
+            var isUnsure = day.TakeLast(PerDay).Any(t => Math.Abs(t - started) <= ClockContradicted);
+            return new(isUnsure ? CoolerRestartBlock.ClockUnsure : CoolerRestartBlock.TooManyToday,
+                Math.Max(next, day[^PerDay] + (long)Day.TotalMilliseconds));
         }
 
-        return next > now ? new(CoolerRestartBlock.TooSoon, next) : new(CoolerRestartBlock.None);
+        return next <= now ? new(CoolerRestartBlock.None)
+            : new(isOfThisRun ? CoolerRestartBlock.TooSoon : CoolerRestartBlock.PcJustStarted, next);
     }
+
+    /// <summary><see cref="CoolerRestartTimes"/> puts a time the clock contradicts at the PC's start; no press can be that early.</summary>
+    private const long ClockContradicted = 1000;
 }
 
 /// <summary>Finds the readings the decision needs in the collector's catalog.</summary>

@@ -22,6 +22,7 @@ public class StatusPickerTests
         HasReadings = true,
         IsConnected = true,
         Sensors = Many(270),
+        CoolerRestart = new CoolerRestartMessage(CoolerRestartBlock.None),
     };
 
     private static DateTime At(int hour, int minute, int day = 22) => new(2026, 12, day, hour, minute, 0);
@@ -115,6 +116,60 @@ public class StatusPickerTests
             "No coolant reading since 10:16 PM. The pump is running at 2,910 RPM. Also 1 alert.", "Fix…", "1 warning, 1 missing");
         Check(input with { Alerts = [HotSpot(), Package()] }, StatusSeverity.Critical,
             "CPU package is 97 °C, critical from 95. Since 9:12 PM. 2 more problems.", "Show all", "1 critical, 1 warning, 1 missing");
+    }
+
+    /// <summary>"Fix…" only where the panel has something to offer.</summary>
+    [Fact]
+    public void LostCooler_WithoutARepair_HasNoFixButton()
+    {
+        string? Button(StatusInput input) => StatusPicker.Pick(input).Line.Action?.Text;
+        var lost = Input() with { Sensors = LostCooler(At(22, 16)) };
+        Assert.Equal("Fix…", Button(lost));
+        Assert.Equal("Fix…", Button(lost with { CoolerRestart = new(CoolerRestartBlock.SilentTooShort) }));
+        Assert.Equal("Fix…", Button(lost with { CoolerRestart = new(CoolerRestartBlock.TooSoon, CoolerRestartStage.StillNoAnswer) }));
+        foreach (var block in new[] { CoolerRestartBlock.NoCooler, CoolerRestartBlock.Answering, CoolerRestartBlock.Unsupported })
+        {
+            Assert.Equal("Show checks", Button(lost with { CoolerRestart = new(block) }));
+        }
+
+        // Another maker's cooler, read by the service itself.
+        var other = Input() with { Sensors = [.. LostCooler(At(22, 16)).Select(s => s with { HardwareId = "lhm:/aio/0" })] };
+        Assert.Equal(("No coolant reading since 10:16 PM.", "Show checks"), (StatusPicker.Pick(other).Line.Text, Button(other)));
+
+        // An older service sends no word of its own: its panel says "Update SpaceDeck's background service first."
+        SourceStatusEntry silent = new("lianli", SourceStatus.Error, "The cooler stopped answering 5 minutes ago. Its temperature is off.");
+        Assert.Equal("Fix…", Button(lost with { CoolerRestart = null, Sources = [silent] }));
+        Assert.Equal("Show checks", Button(lost with { CoolerRestart = null }));
+        Assert.Equal("Show checks", Button(Input() with { CoolerRestart = new(CoolerRestartBlock.NoCooler), Sources = [silent] }));
+    }
+
+    private static StatusAlert FullDrive(double value = 91) => new("drive", "Samsung 990 PRO used space", SensorKind.Load, value >= 90 ? AlertLevel.Critical : AlertLevel.Warning, value,
+        new AlertRule { WarningAbove = 80, CriticalAbove = 90 }, At(21, 0)) { IsOnlyShown = true, IsSectionLimit = true, Raised = AlertLevel.Normal };
+
+    /// <summary>A drive can be full for months: it is named only when there is nothing else to say.</summary>
+    [Fact]
+    public void AFullDrive_WaitsBehindEverythingElse()
+    {
+        var full = Input() with { Alerts = [FullDrive()] };
+        Check(full, StatusSeverity.Critical, "Samsung 990 PRO used space is 91 %, critical from 90.", "Show graph", "1 critical");
+        Check(full with { Sensors = [.. Many(3), .. LostCooler(At(22, 16)), Pump] }, StatusSeverity.Warning,
+            "No coolant reading since 10:16 PM. The pump is running at 2,910 RPM. Also 1 alert.", "Fix…", "1 critical, 1 missing");
+        Check(full with { Sources = [new("history", SourceStatus.Error, "disk full")] }, StatusSeverity.Critical,
+            "History isn’t being saved to disk. Also 1 alert.", "Show checks", "1 critical");
+        Check(full with { Alerts = [FullDrive(), HotSpot()] }, StatusSeverity.Warning,
+            "GPU hot spot is 96 °C, warns at 95. Since 9:10 PM. 1 more alert.", "Show all", "1 critical, 1 warning");
+        Check(full with { Alerts = [FullDrive(), HotSpot(94) with { IsHeld = true, Raised = AlertLevel.Warning }] }, StatusSeverity.Info,
+            "GPU hot spot is back at 94 °C, warns at 95. Its alert ends once it is clearly back. Also 1 alert.", "Show graph", "1 critical");
+
+        var warm = Input() with { Alerts = [FullDrive(81)] };
+        Check(warm with { Recording = ("Heaven", At(21, 40)) }, StatusSeverity.Info, "Recording “Heaven” since 9:40 PM. Also 1 alert.", "Stop recording", "1 warning");
+        Check(warm with { RulesPaused = true }, StatusSeverity.Info, "Automatic fan switching is paused. Also 1 alert.", "Resume", "1 warning");
+        Check(warm with { Missing = [new("RTX 3060 Ti", "main")] }, StatusSeverity.Info, "Not found: RTX 3060 Ti. Also 1 alert.", "Show dashboard", "1 warning, 1 missing");
+        Check(warm with { IsSettling = true, Missing = [new("RTX 3060 Ti", "main")] }, StatusSeverity.Waiting, "Waiting for RTX 3060 Ti. Also 1 alert.", null, "1 warning");
+        Check(warm with { ServiceAge = -1 }, StatusSeverity.Warning, "Samsung 990 PRO used space is 81 %, warns at 80.", "Show graph", "1 warning");
+        Assert.Equal("Sends no notifications.", Assert.Single(StatusPicker.Pick(warm).Alerts).Detail);
+        Check(Input() with { Alerts = [FullDrive(79) with { IsHeld = true }], RulesPaused = true }, StatusSeverity.Info,
+            "Automatic fan switching is paused.", "Resume", "Back within limits");
     }
 
     [Fact]

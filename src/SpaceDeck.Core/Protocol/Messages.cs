@@ -148,7 +148,8 @@ public sealed record RestartCoolerUsbRequest([property: Key(0)] long? SentUnixMs
 /// <param name="SilentSinceUnixMs">Since when the cooler hasn't answered; null while it does.</param>
 /// <param name="PumpRpm">The motherboard's pump header; null when there is no reading, or nothing to decide.</param>
 /// <param name="CpuCelsius">The hottest CPU reading; null as above.</param>
-/// <param name="AvailableAtUnixMs">When <see cref="CoolerRestartBlock.TooSoon"/> or <see cref="CoolerRestartBlock.TooManyToday"/> ends.</param>
+/// <param name="AvailableAtUnixMs">When a time limit ends (<see cref="CoolerRestartBlock.TooSoon"/>, <see cref="CoolerRestartBlock.TooManyToday"/>,
+/// <see cref="CoolerRestartBlock.PcJustStarted"/>, <see cref="CoolerRestartBlock.ClockUnsure"/>).</param>
 /// <param name="PumpAlarm">What the pump did since the last restart started.</param>
 /// <param name="CoolantCelsius">The coolant, once the cooler answers again.</param>
 [MessagePackObject]
@@ -201,6 +202,12 @@ public enum CoolerRestartBlock
 
     /// <summary>Only in <see cref="CoolerRestartRun.StoppedBy"/>: the client that asked may no longer change things, or is gone.</summary>
     NotAllowed,
+
+    /// <summary>The PC started less than 10 minutes ago and the last restart was before that: only the clock knows how long.</summary>
+    PcJustStarted,
+
+    /// <summary>As <see cref="TooManyToday"/>, but the PC's clock contradicts the times that were written down.</summary>
+    ClockUnsure,
 }
 
 /// <summary>How the last restart of the cooler's USB connection went. Wire format: append only.</summary>
