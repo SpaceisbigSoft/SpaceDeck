@@ -110,6 +110,13 @@ public sealed partial class DashboardViewModel : ObservableObject
             oldValue.IsEditing = false;
         }
 
+        if (newValue is null && oldValue is not null && Dashboards.Contains(oldValue))
+        {
+            // Nobody chose "none": the tabs were taken down when the look was changed.
+            Selected = oldValue;
+            return;
+        }
+
         if (newValue is not null)
         {
             newValue.IsEditing = IsEditing;
