@@ -49,12 +49,7 @@ public sealed class SensorCustomizationService
     {
         foreach (var device in sensors.Where(s => s.HardwareKind is HardwareKind.Cpu or HardwareKind.Gpu).GroupBy(s => s.HardwareId))
         {
-            if (!_data.FirstHardware.ContainsKey(device.Key)
-                && (TiedHardware.NameFromSensors(_data.Known, device.Key) ?? device.First().GroupName) is var name && TiedHardware.IsRealName(name))
-            {
-                _data.FirstHardware[device.Key] = name;
-                _hardwareAdded = true;
-            }
+            _hardwareAdded |= TiedHardware.Remember(_data, device.Key, device.First().GroupName, device.Select(s => s.Id));
         }
     }
 

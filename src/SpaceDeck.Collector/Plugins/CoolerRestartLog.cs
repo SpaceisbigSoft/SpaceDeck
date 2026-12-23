@@ -1,16 +1,21 @@
 using System.Globalization;
 using SpaceDeck.Core.Cooling;
 using SpaceDeck.Core.Stability;
+using SpaceDeck.Core.Storage;
 
 namespace SpaceDeck.Collector.Plugins;
 
 /// <summary>
 /// When the cooler's USB connection was restarted, in a file, so the limits (<see cref="CoolerRestartRules"/>) also hold after
-/// the service or the PC restarts. In the protected data folder: only administrators can change it.
+/// the service or the PC restarts. In the protected data folder: only administrators can change it. A file with anything else in it
+/// means the limits can't be checked, and then there is no restart until an administrator deletes it.
 /// </summary>
 internal sealed class CoolerRestartLog
 {
     internal const string FileName = "cooler-usb-restarts.txt";
+
+    /// <summary>2020: a smaller number is a time that was cut off.</summary>
+    private const long EarliestUnixMs = 1_577_836_800_000;
 
     private readonly string? _path;
     private List<long> _times = [];
@@ -24,17 +29,26 @@ internal sealed class CoolerRestartLog
         {
             if (File.Exists(_path))
             {
-                _times = [.. RestartLoop.Parse(File.ReadLines(_path))];
+                var lines = File.ReadAllLines(_path);
+                _times = [.. RestartLoop.Parse(lines).Where(t => t >= EarliestUnixMs)];
+
+                // Never written empty, and always whole: any other line was a restart that can't be counted any more.
+                IsDamaged = _times.Count == 0 || _times.Count != lines.Length;
+                CanRecord &= !IsDamaged;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            CanRecord = false; // how often it was restarted is unknown
+            IsDamaged = true; // how often it was restarted is unknown
+            CanRecord = false;
         }
     }
 
     /// <summary>False when restarts can't be written down: then none may happen.</summary>
     public bool CanRecord { get; private set; }
+
+    /// <summary>The file was there but couldn't be read or understood.</summary>
+    public bool IsDamaged { get; }
 
     public IReadOnlyList<long> Times => _times;
 
@@ -49,7 +63,8 @@ internal sealed class CoolerRestartLog
         List<long> times = [.. _times.Append(nowUnixMs).TakeLast(CoolerRestartRules.PerDay)];
         try
         {
-            File.WriteAllLines(_path!, times.Select(t => t.ToString(CultureInfo.InvariantCulture)));
+            // In one step: on a full disk the old times stay.
+            SafeJsonFile.WriteAtomic(_path!, string.Concat(times.Select(t => t.ToString(CultureInfo.InvariantCulture) + Environment.NewLine)));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

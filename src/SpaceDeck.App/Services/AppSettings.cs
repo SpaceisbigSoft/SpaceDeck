@@ -316,6 +316,15 @@ public sealed class AppSettings
         }
     }
 
+    /// <summary>The text <see cref="Save"/> writes.</summary>
+    internal string ToJson()
+    {
+        lock (SaveLock)
+        {
+            return JsonSerializer.Serialize(this, JsonOptions);
+        }
+    }
+
     private static readonly Lock SaveLock = new();
 
     /// <summary>The file these settings came from: it knows whether it may be written.</summary>

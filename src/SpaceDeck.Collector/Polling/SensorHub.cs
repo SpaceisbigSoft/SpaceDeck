@@ -124,7 +124,7 @@ public sealed class SensorHub
     public event Action<CoolerRestartMessage>? CoolerRestartChanged;
 
     /// <summary>A client that may change things pressed "Restart cooler USB". Handled at once or refused, never kept for later.</summary>
-    internal event Action? CoolerUsbRestartRequested;
+    internal event Action<CoolerRestartPress>? CoolerUsbRestartRequested;
 
     /// <summary>The latest state of the cooler's USB restart, or null when this collector offers none (a replay).</summary>
     public CoolerRestartMessage? CoolerRestart
@@ -138,7 +138,7 @@ public sealed class SensorHub
         }
     }
 
-    internal void RequestCoolerUsbRestart() => CoolerUsbRestartRequested?.Invoke();
+    internal void RequestCoolerUsbRestart(CoolerRestartPress press) => CoolerUsbRestartRequested?.Invoke(press);
 
     internal void PublishCoolerRestart(CoolerRestartMessage message)
     {
@@ -348,3 +348,9 @@ public sealed class SensorHub
         }
     }
 }
+
+/// <summary>One press of "Restart cooler USB".</summary>
+/// <param name="SentUnixMs">When it was pressed, by the client; null when the client didn't say.</param>
+/// <param name="Client">Who, for the log.</param>
+/// <param name="MayChange">Whether that client may change things at this moment (asked again before every further try).</param>
+internal sealed record CoolerRestartPress(long? SentUnixMs, string Client, Func<bool> MayChange);

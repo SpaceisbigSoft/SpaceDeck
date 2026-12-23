@@ -44,6 +44,9 @@ public static class CoolerRestartText
     public const string CopyButton = "Copy details";
     public const string OlderCollector = "Update SpaceDeck's background service first.";
 
+    /// <summary>The collector refused a press that reached it too late, and nothing else is in the way.</summary>
+    public const string NotStarted = "The restart didn't start. Press the button again.";
+
     /// <param name="time">Formats a time as the user wants it (with the date when it isn't today).</param>
     public static CoolerRestartContent Describe(CoolerRestartInput input, Func<DateTimeOffset, string> time,
         TemperatureUnit unit = TemperatureUnit.Celsius, IFormatProvider? culture = null)
@@ -87,7 +90,12 @@ public static class CoolerRestartText
 
         if (message.Stage is CoolerRestartStage.StillNoAnswer or CoolerRestartStage.WindowsRefused)
         {
-            var body = message.Stage == CoolerRestartStage.WindowsRefused
+            var body = message is { Stage: CoolerRestartStage.WindowsRefused, LastRun.StoppedBy: not CoolerRestartBlock.None and var stopped }
+                // Without the numbers: they are today's, not those of that moment.
+                ? "Windows refused, and SpaceDeck didn't try again. "
+                    + Reason(new CoolerRestartMessage(stopped), time, unit, culture)
+                    + " Shut the PC down fully, then start it again."
+                : message.Stage == CoolerRestartStage.WindowsRefused
                 ? "Windows couldn't restart its USB connection. Shut the PC down fully, then start it again."
                 : "Shut the PC down fully, then start it again.";
             return new(CoolerRestartView.NoAnswer, "Still no answer from the cooler.", input.SendProblem ?? body,
@@ -134,6 +142,7 @@ public static class CoolerRestartText
             CoolerRestartBlock.Running => "Windows is still working on the last restart.",
             CoolerRestartBlock.TooSoon => $"Just restarted.{available}",
             CoolerRestartBlock.TooManyToday => $"Restarted {CoolerRestartRules.PerDay} times in 24 hours.{available}",
+            CoolerRestartBlock.NotAllowed => "SpaceDeck was closed, or its user is no longer the one at this PC's screen.",
             CoolerRestartBlock.CannotRecord => "SpaceDeck can't write down its restarts, so it won't make one.",
             _ => "The cooler can't be restarted right now.", // a reason only a newer collector knows
         };
@@ -175,6 +184,11 @@ public static class CoolerRestartText
         {
             lines.Add($"Started: {Stamp(run.StartedUnixMs)}");
             lines.Add(string.Create(c, $"Tries: {run.Attempts}, Windows' answer: {(run.ExitCode is { } code ? code.ToString(c) : "none")}"));
+            if (run.StoppedBy != CoolerRestartBlock.None)
+            {
+                lines.Add($"Not tried again because: {run.StoppedBy}");
+            }
+
             lines.Add(string.Create(c, $"Pump: {Value(run.PumpBeforeRpm)} RPM before, lowest {Value(run.PumpLowestRpm)} RPM since"));
         }
 

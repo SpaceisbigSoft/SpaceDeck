@@ -288,6 +288,12 @@ public class CoolerRestartTests
         Assert.Equal(new CoolerRestartContent(CoolerRestartView.NoAnswer, "Still no answer from the cooler.",
             "Shut the PC down fully, then start it again.", SecondaryText: "Copy details"), Text(new(noAnswer)));
 
+        // Windows refused, and a check failed before the next try: which one, without a number that has changed since.
+        var stopped = noAnswer with { Stage = CoolerRestartStage.WindowsRefused, CpuCelsius = 41, LastRun = new CoolerRestartRun(1, 1, 3010, 2910, 2900, CoolerRestartBlock.CpuHot) };
+        Assert.Equal("Windows refused, and SpaceDeck didn't try again. Restarting needs the CPU below 70 °C. Shut the PC down fully, then start it again.",
+            Text(new(stopped)).Body);
+        Assert.StartsWith("Windows couldn't restart its USB connection.", Text(new(stopped with { LastRun = null })).Body, StringComparison.Ordinal);
+
         // Ten minutes later it may be tried again, after the same question.
         var again = noAnswer with { Block = CoolerRestartBlock.None };
         Assert.Equal(("Restart cooler USB…", true, "Copy details"), (Text(new(again)).PrimaryText, Text(new(again)).CanPressPrimary, Text(new(again)).SecondaryText));

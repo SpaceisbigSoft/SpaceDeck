@@ -224,12 +224,33 @@ surprise. If the pump stops at any step, shut the PC down.
 - [ ] **The button** can only be tried when the cooler hangs by itself; don't provoke it and don't loosen the checks. Check the
       text and pump speed, press, read the question, press Cancel; nothing happens. Then press and confirm. Expected:
       "Restarting…", then "The cooler is answering again." within about a minute, and the pump's lowest speed in the
-      log. A second press within 10 minutes isn't possible, also after `Restart-Service SpaceDeckCollector`.
+      log. A second press within 10 minutes isn't possible, also after `Restart-Service SpaceDeckCollector`. (Restarting the
+      service within 2 minutes of the press shows "Restarting…" again while it watches the pump; the log has no second request.)
+- [ ] **The limits' file:** with a cooler that answers, stop the service, put the word `x` into
+      `%ProgramData%\SpaceDeck\cooler-usb-restarts.txt` and start it: the log says that the file can't be read. Delete the file and restart the service.
 
 ## H7. States, classic look and phone page (0.3.0)
 - [ ] **Classic is as before:** start 0.3.0 over your 0.2.3 settings with the classic look: dashboards, sidebar, edit mode (no Undo row),
-      dashboard menu (only "Restore my old layout…" is new) and the phone page look the same. Stop the collector for a
-      moment: "No data since…", as before; the cooler screen goes on with dashes.
+      dashboard menu and the phone page look the same. Stop the collector for a moment: "No data since…", as before; the cooler
+      screen goes on with dashes. Only these differ, all on purpose:
+      1. Look list: every skin twice, "…, classic" under "As before 0.3"; Monochrome is "Monochrome light, classic".
+      2. Dashboard menu: "Restore my old layout…" when there is a copy.
+      3. Ctrl+Z and Ctrl+Y work while editing (nothing shows it).
+      4. A tile or section whose graphics card or processor is gone says "Not found" with "Choose another…", also on the phone
+         page, instead of showing another card's numbers.
+      5. Memory sticks have limits by default (the stick's own, else 55/85 °C): colored numbers, rows on the Alerts page, and
+         alerts if notifications are on.
+      6. Windows and the sidebar return to their monitor, also after a wake.
+      7. Cooler screen: no repair buttons in the picture.
+      8. A section bar without a reading is empty at once.
+      9. Editor and builder name a missing card ("RTX 3060 Ti (not found right now)") instead of "Saved hardware".
+      10. "Monitoring stopped" gives the date when it wasn't today.
+      11. Sidebar builder: "Fan numbers as" starts with the first section's choice, also without a GPU or motherboard section.
+      12. The cooler restart isn't there; the notice bar is.
+- [ ] **A card that works is found:** after the first start no tile of the graphics card or processor in the PC says "Not found".
+- [ ] **Restore my old layout…**, in both looks: the question names the folder for today's copy, and promises Undo only in the new
+      look. Afterwards `%AppData%\SpaceDeck\before-restore\<time>` has today's dashboards and a `settings.json` without paired
+      devices, PIN and ntfy token. With one dashboard file locked by another program: a message, and nothing changes.
 - [ ] **Show graph** (new look, six sensors charted): on an alert, "Show graph" shows its sensor in the sixth one's place. Leave
       History and come back, then restart: your six are there.
 - [ ] **Sleeping drive:** let a hard disk go to sleep, or unplug a USB drive with sensors. The status line says so with a ring, not

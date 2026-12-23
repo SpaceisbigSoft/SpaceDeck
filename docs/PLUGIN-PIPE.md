@@ -2,8 +2,10 @@
 
 The SpaceDeck collector takes sensor readings from SpaceDeck's own FanControl plugin (the Lian Li plugin,
 `SpaceisbigSoft/SpaceDeck.FanControl.LianLi`) over a second named pipe. Readings only: nothing on this pipe is ever a command,
-and the collector never acts on what it receives except to show it. SpaceDeck's app and collector stay read-only for
-fans and pumps; FanControl, through the plugin, does all fan control.
+and nothing received here makes the collector act by itself. It shows the readings, and uses one of them as a condition: when
+the user presses "Restart cooler USB", the plugin must have reported the cooler as `notAnswering` for at least 2 minutes
+([PROTOCOL.md](PROTOCOL.md#restarting-the-coolers-usb-connection)). SpaceDeck's app and collector never control fans or
+pumps; FanControl, through the plugin, does all fan control.
 
 ## Transport
 

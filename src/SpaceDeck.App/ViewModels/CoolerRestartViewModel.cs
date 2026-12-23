@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Cooling;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Protocol;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -34,6 +35,11 @@ public sealed partial class CoolerRestartViewModel : ObservableObject
         store.PropertyChanged += OnStorePropertyChanged;
         store.CoolerRestartReceived += () =>
         {
+            if (_isSending && store.CoolerRestart is { Block: CoolerRestartBlock.None, Stage: not (CoolerRestartStage.Working or CoolerRestartStage.AnsweringAgain) })
+            {
+                _sendProblem = CoolerRestartText.NotStarted; // it waited too long; a start that follows takes this away again
+            }
+
             _isSending = false; // the collector's answer, or news that counts more than waiting for it
             Refresh();
         };

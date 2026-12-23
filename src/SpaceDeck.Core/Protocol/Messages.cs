@@ -133,8 +133,10 @@ public sealed record RestartSensorsRequest : IProtocolMessage;
 /// sent a <see cref="CoolerRestartMessage"/>; taken only from a client that may change things (as
 /// <see cref="SetConfigRequest"/>). The answer is a fresh <see cref="CoolerRestartMessage"/>.
 /// </summary>
+/// <param name="SentUnixMs">When the user pressed. A press that is older than a few seconds when the collector gets to it, or that
+/// doesn't say, is refused: a restart must not come as a surprise.</param>
 [MessagePackObject]
-public sealed record RestartCoolerUsbRequest : IProtocolMessage;
+public sealed record RestartCoolerUsbRequest([property: Key(0)] long? SentUnixMs = null) : IProtocolMessage;
 
 /// <summary>
 /// Server → client (appended in 0.3.0 within v4): whether the cooler's USB connection may be restarted now, and how the last
@@ -163,13 +165,15 @@ public sealed record CoolerRestartMessage(
 
 /// <param name="Attempts">How often Windows was asked (again only when it refused).</param>
 /// <param name="ExitCode">Windows' last answer (0 = restarted); null while it hasn't given one.</param>
+/// <param name="StoppedBy">Windows refused, and this check no longer held before the next try; else <see cref="CoolerRestartBlock.None"/>.</param>
 [MessagePackObject]
 public sealed record CoolerRestartRun(
     [property: Key(0)] long StartedUnixMs,
     [property: Key(1)] int Attempts,
     [property: Key(2)] int? ExitCode,
     [property: Key(3)] int? PumpBeforeRpm,
-    [property: Key(4)] int? PumpLowestRpm);
+    [property: Key(4)] int? PumpLowestRpm,
+    [property: Key(5)] CoolerRestartBlock StoppedBy = CoolerRestartBlock.None);
 
 /// <summary>Why the cooler's USB connection may not be restarted. Wire format: append only.</summary>
 public enum CoolerRestartBlock
@@ -194,6 +198,9 @@ public enum CoolerRestartBlock
     TooSoon,
     TooManyToday,
     CannotRecord,
+
+    /// <summary>Only in <see cref="CoolerRestartRun.StoppedBy"/>: the client that asked may no longer change things, or is gone.</summary>
+    NotAllowed,
 }
 
 /// <summary>How the last restart of the cooler's USB connection went. Wire format: append only.</summary>

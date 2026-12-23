@@ -339,7 +339,7 @@ public sealed partial class BackupService
             return null;
         }
 
-        var keep = Path.Combine(dir, "before-restore", DateTime.Now.ToString("yyyy-MM-dd HHmmss", CultureInfo.InvariantCulture));
+        var keep = Path.Combine(dir, SpaceDeck.Core.Dashboards.LayoutCopy.BeforeRestoreFolder, DateTime.Now.ToString("yyyy-MM-dd HHmmss", CultureInfo.InvariantCulture));
         var moved = new List<(string From, string To)>();
         var written = new List<string>();
         try

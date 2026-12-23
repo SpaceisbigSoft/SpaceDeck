@@ -115,7 +115,7 @@
         <ServiceInstall Id="CollectorServiceInstall"
                         Name="SpaceDeckCollector"
                         DisplayName="SpaceDeck Collector"
-                        Description="Reads hardware sensors (LibreHardwareMonitor on PawnIO) for the SpaceDeck dashboard. Read-only: never controls fans."
+                        Description="Reads hardware sensors (LibreHardwareMonitor on PawnIO) for the SpaceDeck dashboard. Never controls fans."
                         Type="ownProcess" Start="auto" Account="LocalSystem" ErrorControl="normal" Vital="yes">
           <!-- Restart after a crash (5 s); the failure count resets daily. -->
           <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart"

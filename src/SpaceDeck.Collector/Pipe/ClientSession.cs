@@ -425,9 +425,9 @@ internal sealed partial class ClientSession
                     _hub.RequestRestartSensors();
                     break;
 
-                case RestartCoolerUsbRequest:
-                    LogRestartCoolerRequested(_logger, _id, _access.Client);
-                    _hub.RequestCoolerUsbRestart();
+                case RestartCoolerUsbRequest press:
+                    // Logged by the restarter, which knows what is only a repetition.
+                    _hub.RequestCoolerUsbRestart(new CoolerRestartPress(press.SentUnixMs, $"client {_id}, {_access.Client}", MayChange));
                     break;
 
                 case SetConfigRequest config:
@@ -528,9 +528,6 @@ internal sealed partial class ClientSession
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Client {Id} asked to restart the sensors.")]
     private static partial void LogRestartSensorsRequested(ILogger logger, int id);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Client {Id} ({Client}) asked to restart the cooler's USB connection.")]
-    private static partial void LogRestartCoolerRequested(ILogger logger, int id, string client);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Client {Id}: history query failed.")]
     private static partial void LogHistoryFailed(ILogger logger, Exception ex, int id);

@@ -245,7 +245,7 @@ if (-not $existing) {
     New-Service -Name $serviceName `
         -BinaryPathName $binaryPath `
         -DisplayName "SpaceDeck Collector" `
-        -Description "Reads hardware sensors (LibreHardwareMonitor on PawnIO) for the SpaceDeck dashboard. Read-only: never controls fans." `
+        -Description "Reads hardware sensors (LibreHardwareMonitor on PawnIO) for the SpaceDeck dashboard. Never controls fans." `
         -StartupType Automatic | Out-Null
 
     # Restart automatically if it crashes: after 5 s, 5 s, then 30 s; reset the failure count daily.

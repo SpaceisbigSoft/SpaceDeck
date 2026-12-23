@@ -13,7 +13,8 @@ namespace SpaceDeck.Collector.Plugins;
 /// </summary>
 /// <remarks>
 /// <para>Never by itself: only <see cref="Request"/> starts one, and only for a press that just came in. A press that can't be
-/// honoured now is refused, not kept. Nothing here opens the cooler or sends it anything.</para>
+/// honoured now is refused, not kept; when Windows refuses it, each further try passes every check again. Nothing here opens the
+/// cooler or sends it anything.</para>
 /// <para>Three kinds of threads: the poll thread adds readings, client sessions call <see cref="Request"/>, and
 /// <see cref="Tick"/> runs once a second. <see cref="_readingLock"/> guards the readings and is only ever held for a moment, so
 /// the poll thread never waits for Windows' device list. <see cref="_gate"/> (taken first) guards the rest; publishing happens
@@ -35,8 +36,20 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
     /// <summary>"The cooler is answering again" stays this long.</summary>
     internal static readonly TimeSpan ShowSuccessFor = TimeSpan.FromMinutes(10);
 
-    /// <summary>A press that couldn't be looked at for this long is dropped: a restart must not come as a surprise.</summary>
+    /// <summary>A press this old, counted from the click, is refused: a restart must not come as a surprise.</summary>
     internal static readonly TimeSpan PressLimit = TimeSpan.FromSeconds(3);
+
+    /// <summary>Presses closer together than this are one: no program can keep the service busy or fill its log.</summary>
+    internal static readonly TimeSpan PressesApart = TimeSpan.FromSeconds(1);
+
+    /// <summary>The same refusal is logged again only after this long.</summary>
+    internal static readonly TimeSpan LogSameAfter = TimeSpan.FromMinutes(10);
+
+    /// <summary>A restart this recent at the service's start was cut off by its end (Windows goes on by itself): the pump is watched again.</summary>
+    internal static readonly TimeSpan ResumeWithin = TimeSpan.FromMinutes(2);
+
+    /// <summary>The service needs this long at most to open the hardware: only then is a missing pump speed an alarm.</summary>
+    internal static readonly TimeSpan OpeningTakes = TimeSpan.FromSeconds(30);
 
     /// <summary>Changed numbers alone are sent at most this often.</summary>
     private static readonly TimeSpan NumbersEvery = TimeSpan.FromSeconds(5);
@@ -70,13 +83,23 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
     private bool _toldDevice;
     private string? _loggedError;
     private long? _silentSince;
+    private TimeSpan? _pressedAt; // the last press that was looked at
+    private string? _loggedRefusal;
+    private TimeSpan _loggedRefusalAt;
+    private volatile bool _pressDropped; // it couldn't even be looked at: the next tick logs that
     private volatile bool _answerDue; // a press was dropped: the next tick answers it, changed or not
     private CoolerRestartMessage? _sent;
     private TimeSpan _sentAt;
 
     /// <summary>One press, from the first request to Windows until its result is no longer shown.</summary>
-    private sealed class Run(string device, long startedUnixMs, float? pumpBefore)
+    private sealed class Run(string device, long startedUnixMs, float? pumpBefore, Func<bool> mayChange)
     {
+        /// <summary>Whether the client that asked may (still) change things.</summary>
+        public Func<bool> MayChange { get; } = mayChange;
+
+        /// <summary>The check that ended the tries.</summary>
+        public CoolerRestartBlock StoppedBy { get; set; }
+
         public string Device { get; } = device;
 
         public long StartedUnixMs { get; } = startedUnixMs;
@@ -126,9 +149,29 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
 
         // Before any client can connect, so each learns right away that this collector can do it.
         Publish(new CoolerRestartMessage(CoolerRestartBlock.NoCooler));
+        if (log.IsDamaged)
+        {
+            LogDamaged(_logger, CoolerRestartLog.FileName);
+        }
+
+        ResumeWatch();
         _hub.CatalogChanged += OnCatalog;
         _hub.ValuesPublished += OnValues;
         _hub.CoolerUsbRestartRequested += Request;
+    }
+
+    /// <summary>The service ended during a restart: watch the pump and wait for the cooler as if Windows had just finished. Asks for nothing.</summary>
+    private void ResumeWatch()
+    {
+        if (_log.Times is not [.., var last] || NowUnixMs - last is < 0 || NowUnixMs - last >= (long)ResumeWithin.TotalMilliseconds)
+        {
+            return;
+        }
+
+        var from = Now + OpeningTakes;
+        _watch = new PumpWatch(from);
+        _run = new Run("", last, pumpBefore: null, () => false) { Attempts = 1, DoneAt = from };
+        LogResumed(_logger);
     }
 
     private TimeSpan Now => _time.GetElapsedTime(_origin);
@@ -182,37 +225,55 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
     }
 
     /// <summary>The user pressed the button. Starts the restart if every check holds right now; the answer is a fresh message either way.</summary>
-    internal void Request()
+    internal void Request(CoolerRestartPress press)
     {
-        var pressedAt = Now;
+        ArgumentNullException.ThrowIfNull(press);
+        var arrived = Now;
+        var age = press.SentUnixMs is { } sent ? NowUnixMs - sent : (long?)null;
         if (!_gate.TryEnter(PressLimit))
         {
+            _pressDropped = true;
             _answerDue = true;
-            LogTooLate(_logger);
             return;
         }
 
         try
         {
+            if (Now - _pressedAt < PressesApart)
+            {
+                _answerDue = true;
+                return;
+            }
+
+            _pressedAt = Now;
             try
             {
+                if (IsTooLate())
+                {
+                    LogRefusal("TooLate", press.Client);
+                    Publish(Describe());
+                    return;
+                }
+
                 LookForCoolers(always: true);
                 var decision = Decide();
-                if (Now - pressedAt > PressLimit)
+                if (IsTooLate()) // Windows' device list took long
                 {
-                    LogTooLate(_logger);
+                    LogRefusal("TooLate", press.Client);
                 }
                 else if (decision.Block != CoolerRestartBlock.None)
                 {
-                    LogRefused(_logger, decision.Block);
+                    LogRefusal(decision.Block.ToString(), press.Client);
                 }
                 else if (_log.TryAdd(NowUnixMs))
                 {
-                    Start(_coolers[0]);
+                    LogPressed(_logger, press.Client);
+                    _loggedRefusal = null;
+                    Start(_coolers[0], press.MayChange);
                 }
                 else
                 {
-                    LogNotRecorded(_logger);
+                    LogRefusal("NotRecorded", press.Client);
                 }
             }
             catch (Exception ex)
@@ -226,11 +287,25 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
         {
             _gate.Exit();
         }
+
+        // By the PC's clock from the click (a clock that was set meanwhile, or no time at all: can't tell), then by ours.
+        bool IsTooLate() => age is not { } ms || Math.Abs(ms) > PressLimit.TotalMilliseconds
+            || TimeSpan.FromMilliseconds(Math.Max(0, ms)) + (Now - arrived) > PressLimit;
     }
 
-    private void Start(string device)
+    private void LogRefusal(string reason, string client)
     {
-        var run = new Run(device, NowUnixMs, Readings().Pump.NowRpm);
+        if (reason != _loggedRefusal || Now - _loggedRefusalAt >= LogSameAfter)
+        {
+            _loggedRefusal = reason;
+            _loggedRefusalAt = Now;
+            LogRefused(_logger, reason, client);
+        }
+    }
+
+    private void Start(string device, Func<bool> mayChange)
+    {
+        var run = new Run(device, NowUnixMs, Readings().Pump.NowRpm, mayChange);
         lock (_readingLock)
         {
             _watch = new PumpWatch(Now);
@@ -247,6 +322,12 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
         {
             try
             {
+                if (_pressDropped)
+                {
+                    _pressDropped = false;
+                    LogRefusal("TooLate", "unknown");
+                }
+
                 var cooler = _bridge.Cooler();
                 if (cooler.Coolers > 0 && (!_toldDevice || cooler.State == PluginDeviceState.NotAnswering))
                 {
@@ -289,14 +370,21 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
         else if (run.RetryAt is { } retry && now >= retry)
         {
             run.RetryAt = null;
-            LookForCoolers(always: true);
-            if (_coolers.Count == 1 && _coolers[0] == run.Device && PumpIsFine(run))
+            switch (BlockOfRetry(run))
             {
-                AskWindows(run);
-            }
-            else
-            {
-                Finish(run, CoolerRestartStage.WindowsRefused, now);
+                case CoolerRestartBlock.None:
+                    AskWindows(run);
+                    break;
+
+                case CoolerRestartBlock.Answering:
+                    run.DoneAt = now; // it came back by itself: only wait for its coolant reading
+                    break;
+
+                case var block:
+                    run.StoppedBy = block;
+                    LogNoRetry(_logger, block);
+                    Finish(run, CoolerRestartStage.WindowsRefused, now);
+                    break;
             }
         }
 
@@ -356,9 +444,9 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
         {
             run.DoneAt = now;
         }
-        else if (run.Attempts < MaxAttempts && PumpIsFine(run))
+        else if (run.Attempts < MaxAttempts)
         {
-            run.RetryAt = now + RetryAfter;
+            run.RetryAt = now + RetryAfter; // if every check still holds then
         }
         else
         {
@@ -374,8 +462,27 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
         LogFinished(_logger, stage, run.Attempts, run.PumpLowest);
     }
 
-    /// <summary>Another try only while the pump is as it must be before the first.</summary>
-    private bool PumpIsFine(Run run) => run.PumpAlarm == CoolerPumpAlarm.None && Readings().Pump.NowRpm >= CoolerRestartRules.MinPumpRpm;
+    /// <summary>Another try only if every check of the press holds again, right before it, and for the same device and client.</summary>
+    private CoolerRestartBlock BlockOfRetry(Run run)
+    {
+        try
+        {
+            LookForCoolers(always: true);
+        }
+        catch (Exception ex)
+        {
+            LogFailed(ex); // no device then, which is a check that fails
+        }
+
+        return Decide(run).Block switch
+        {
+            CoolerRestartBlock.None when run.PumpAlarm == CoolerPumpAlarm.Slow => CoolerRestartBlock.PumpSlow,
+            CoolerRestartBlock.None when run.PumpAlarm != CoolerPumpAlarm.None => CoolerRestartBlock.PumpNoReading,
+            CoolerRestartBlock.None when _coolers[0] != run.Device => CoolerRestartBlock.NotSeenByWindows,
+            CoolerRestartBlock.None when !run.MayChange() => CoolerRestartBlock.NotAllowed,
+            var block => block,
+        };
+    }
 
     /// <summary>What the poll thread saw of the pump since the restart started.</summary>
     private void TakePumpWatch(Run run, TimeSpan now)
@@ -428,13 +535,14 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
         }
     }
 
-    private CoolerRestartDecision Decide()
+    /// <param name="retry">The restart whose next try is decided: it doesn't stand in its own way, all others do.</param>
+    private CoolerRestartDecision Decide(Run? retry = null)
     {
         var cooler = _bridge.Cooler();
         var (pump, cpu) = Readings();
-        var running = _run is { Stage: CoolerRestartStage.Working } || _windows is { IsCompleted: false };
+        var running = (retry is null && _run is { Stage: CoolerRestartStage.Working }) || _windows is { IsCompleted: false };
         return CoolerRestartRules.Decide(new CoolerRestartFacts(cooler.Coolers, cooler.State, cooler.For, cooler.HasScreen, _coolers.Count,
-            pump, cpu, running, _log.Times, NowUnixMs, _log.CanRecord));
+            pump, cpu, running, retry is null ? _log.Times : [.. _log.Times.SkipLast(1)], NowUnixMs, _log.CanRecord));
     }
 
     private CoolerRestartMessage Describe()
@@ -461,7 +569,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
             _run?.PumpAlarm ?? CoolerPumpAlarm.None,
             _run?.Stage == CoolerRestartStage.AnsweringAgain ? cooler.CoolantCelsius : null,
             _run is { } run
-                ? new CoolerRestartRun(run.StartedUnixMs, run.Attempts, run.ExitCode, (int?)run.PumpBefore, (int?)run.PumpLowest)
+                ? new CoolerRestartRun(run.StartedUnixMs, run.Attempts, run.ExitCode, (int?)run.PumpBefore, (int?)run.PumpLowest, run.StoppedBy)
                 : null);
     }
 
@@ -511,14 +619,20 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
     [LoggerMessage(Level = LogLevel.Information, Message = "Cooler USB devices Windows lists: {Count} ({Products}).")]
     private static partial void LogDevices(ILogger logger, int count, string products);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The cooler's USB connection is not restarted: {Block}.")]
-    private static partial void LogRefused(ILogger logger, CoolerRestartBlock block);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The cooler's USB connection is not restarted: {Reason} (asked by {Client}; the same refusal is logged at most every 10 minutes).")]
+    private static partial void LogRefused(ILogger logger, string reason, string client);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The cooler's USB connection is not restarted: Windows' device list took too long.")]
-    private static partial void LogTooLate(ILogger logger);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Restart of the cooler's USB connection asked by {Client}.")]
+    private static partial void LogPressed(ILogger logger, string client);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The cooler's USB connection is not restarted: the restart couldn't be written down.")]
-    private static partial void LogNotRecorded(ILogger logger);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Windows refused the cooler restart, and it is not tried again: {Block}.")]
+    private static partial void LogNoRetry(ILogger logger, CoolerRestartBlock block);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The service ended during a cooler USB restart; watching the pump again.")]
+    private static partial void LogResumed(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{File} in the data folder can't be read, so it is unknown how often the cooler's USB connection was restarted, and it won't be. Delete the file and restart the service to allow it again.")]
+    private static partial void LogDamaged(ILogger logger, string file);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Asking Windows to restart {Product} (try {Attempt}). Pump {PumpRpm} RPM, CPU {Cpu} °C.")]
     private static partial void LogAsking(ILogger logger, string product, int attempt, float? pumpRpm, float? cpu);
