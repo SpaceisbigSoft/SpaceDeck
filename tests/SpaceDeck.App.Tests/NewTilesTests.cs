@@ -1,0 +1,277 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using SpaceDeck.App.Controls;
+using SpaceDeck.App.Services;
+using SpaceDeck.App.ViewModels;
+using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Readings;
+
+namespace SpaceDeck.App.Tests;
+
+/// <summary>The new look's tiles: what they say, and that their templates load, fit and bind.</summary>
+public sealed class NewTilesTests : IDisposable
+{
+    private const string Cpu = "lhm:/intelcpu/0";
+    private const string Board = "lhm:/lpc/nct6687d/0";
+    private const string Package = Cpu + "/temperature/0";
+    private const string Core = Cpu + "/temperature/1";
+    private const string Power = Cpu + "/power/0";
+    private const string Rail = Board + "/voltage/0";
+    private const string Battery = Board + "/voltage/1";
+    private const string Fan = Board + "/fan/0";
+    private const string Duty = Board + "/control/0";
+
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "SpaceDeck.App.Tests." + Guid.NewGuid().ToString("N"));
+    private readonly string _previous = AppSettings.Directory;
+    private readonly CollectorClient _client = new("SpaceDeck.App.Tests.None");
+    private readonly SensorStore _store;
+
+    public NewTilesTests()
+    {
+        AppSettings.UseDirectory(_folder); // nothing may touch the real settings
+        _store = new SensorStore(_client, new AppSettings(), new SensorCustomizationService());
+        _store.ApplyCatalog(new SensorCatalog(1,
+            [
+                new HardwareInfo(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm"),
+                new HardwareInfo(Board, "Nuvoton NCT6687D", HardwareKind.SuperIo, null, "lhm"),
+            ],
+            [
+                new SensorInfo(Package, Cpu, "CPU Package", SensorKind.Temperature, "°C", "lhm", null),
+                new SensorInfo(Core, Cpu, "P-Core #1", SensorKind.Temperature, "°C", "lhm", null),
+                new SensorInfo(Power, Cpu, "CPU Package", SensorKind.Power, "W", "lhm", null),
+                new SensorInfo(Rail, Board, "+12V", SensorKind.Voltage, "V", "lhm", 12),
+                new SensorInfo(Battery, Board, "CMOS Battery", SensorKind.Voltage, "V", "lhm", 3),
+                new SensorInfo(Fan, Board, "System Fan #1", SensorKind.Fan, "RPM", "lhm", null),
+                new SensorInfo(Duty, Board, "System Fan #1", SensorKind.Control, "%", "lhm", null),
+            ]));
+        _store.ShowSettling(false);
+        for (var second = 1; second <= 60; second++)
+        {
+            Read(Package, 69, second);
+            Read(Core, 72, second);
+            Read(Power, 95, second);
+            Read(Rail, 12.1f, second);
+            Read(Battery, 3.16f, second);
+            Read(Fan, 1120, second);
+            Read(Duty, 45, second);
+        }
+    }
+
+    public void Dispose()
+    {
+        _client.Dispose();
+        AppSettings.UseDirectory(_previous);
+        if (Directory.Exists(_folder))
+        {
+            Directory.Delete(_folder, recursive: true);
+        }
+    }
+
+    private void Read(string id, float? value, int second) => _store.SensorsById[id].Update(value, value, value, second * 1000);
+
+    private TileViewModel Tile(WidgetType type, int colSpan, int rowSpan, params string[] sensors) =>
+        new(new TileSpec { Type = type, ColSpan = colSpan, RowSpan = rowSpan, Sensors = [.. sensors], Metric = "temperature" }, _store, null!);
+
+    [Fact]
+    public void ANumber_ShowsItsStateLimitAndPlace()
+    {
+        var sensor = _store.SensorsById[Package];
+        sensor.Rule = new AlertRule { SensorId = Package, WarningAbove = 85, CriticalAbove = 95 };
+        using var tile = Tile(WidgetType.BigNumber, 3, 4, Package);
+        var bar = tile.Reading!.Bar;
+        Assert.Equal((BarState.Normal, "", "69", " °C"), (bar.State, bar.StateText, bar.Number, bar.Unit));
+        Assert.Equal((0.69, 0.85), (Math.Round(bar.Position, 4), Math.Round(bar.Mark, 4)));
+        Assert.Contains("85", bar.LimitText, StringComparison.Ordinal);
+
+        Read(Package, 97, 61);
+        Assert.Equal((BarState.Critical, "Critical", 0.85), (bar.State, bar.StateText, Math.Round(bar.Mark, 4)));
+        Assert.Contains("95", bar.LimitText, StringComparison.Ordinal);
+        Assert.DoesNotContain("95", bar.ShortLimitText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACore_TakesItsProcessorsLimits_AlsoWhenTheyChange()
+    {
+        _store.SensorsById[Package].Rule = new AlertRule { SensorId = Package, WarningAbove = 85, CriticalAbove = 95 };
+        using var tile = Tile(WidgetType.CoreMap, 6, 5);
+        var bar = Assert.Single(tile.CoreGroups.SelectMany(g => g.Cells)).Bar;
+        Read(Core, 96, 61);
+        Assert.Equal(BarState.Critical, bar.State);
+        _store.SensorsById[Package].Rule = new AlertRule { SensorId = Package, WarningAbove = 98 };
+        Assert.Equal(BarState.Normal, bar.State);
+    }
+
+    [Fact]
+    public void Voltages_AreSplit_AndTheBatteryHasNoScale()
+    {
+        using var tile = Tile(WidgetType.Rails, 4, 5, Rail, Battery);
+        Assert.Equal(Rail, Assert.Single(tile.RailRows).Sensor.Id);
+        var battery = Assert.Single(tile.OtherRailRows);
+        Assert.Equal(Battery, battery.Sensor.Id);
+        Assert.False(battery.Bar.HasRuler || battery.Bar.IsDeviation);
+        Assert.False(double.IsNaN(tile.RailScale!.Position));
+    }
+
+    [Fact]
+    public void AFanThatStandsStill_SaysWhetherThatIsMeant()
+    {
+        using var tile = Tile(WidgetType.Fans, 4, 4, Fan);
+        var bar = tile.Readings[0].Bar;
+        Read(Duty, 60, 61);
+        Read(Fan, 0, 61);
+        Assert.True(bar.HasNotice);
+        Read(Duty, 0, 62);
+        Read(Fan, 0, 62);
+        Assert.False(bar.HasNotice);
+        Assert.Equal("0 RPM, stopped", bar.RowText);
+    }
+
+    [Fact]
+    public void ALostReading_SaysSinceWhen()
+    {
+        using var tile = Tile(WidgetType.BigNumber, 3, 4, Package);
+        Assert.False(tile.HasNoValue);
+        _store.SensorsById[Package].Blank();
+        Assert.True(tile.HasNoValue);
+        Assert.Equal("–", tile.StateWord);
+        Assert.StartsWith("No reading since ", tile.StateLine, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(300, "5 min ago")]
+    [InlineData(3600, "1 h ago")]
+    [InlineData(5400, "90 min ago")]
+    [InlineData(45, "45 s ago")]
+    [InlineData(172_800, "2 d ago")]
+    public void TimesUnderAChart_AreWords(int seconds, string expected) => Assert.Equal(expected, TrendGraph.AgoText(seconds));
+
+    /// <summary>Each template with the owner's real tile sizes: it loads, binds without errors and isn't higher than its tile.</summary>
+    [Fact]
+    public void EveryTemplate_LoadsBindsAndFits()
+    {
+        var errors = new List<string>();
+        OnStaThread(() =>
+        {
+            using var listener = new Listener(errors);
+            PresentationTraceSources.Refresh();
+            PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Error;
+            PresentationTraceSources.DataBindingSource.Listeners.Add(listener);
+            try
+            {
+                foreach (var skin in new[] { "MonochromeDark", "Monochrome", "FluentDark", "FrostedGlass" })
+                {
+                    ShowAll(skin);
+                }
+            }
+            finally
+            {
+                PresentationTraceSources.DataBindingSource.Listeners.Remove(listener);
+            }
+        });
+
+        // The buttons ask the dashboard around them, which isn't there in this test.
+        Assert.DoesNotContain(errors, e => !e.Contains("DashboardCanvas", StringComparison.Ordinal));
+    }
+
+    private void ShowAll(string skin)
+    {
+        static ResourceDictionary Load(string file) =>
+            (ResourceDictionary)Application.LoadComponent(new Uri($"/SpaceDeck;component/{file}.xaml", UriKind.Relative));
+
+        var panel = new StackPanel();
+        foreach (var file in new[] { $"Themes/Skins/{skin}", $"Themes/NewLook/{skin}", "Themes/NewLookControls", "Views/NewTiles" })
+        {
+            panel.Resources.MergedDictionaries.Add(Load(file));
+        }
+
+        var tiles = new[]
+        {
+            Tile(WidgetType.BigNumber, 3, 4, Package),
+            Tile(WidgetType.BigNumber, 2, 4, Fan),
+            Tile(WidgetType.BigNumber, 2, 3, Package),
+            Tile(WidgetType.BigNumber, 3, 4, "lhm:/gpu-nvidia/0/temperature/0"),
+            Tile(WidgetType.BigNumber, 2, 4, "lhm:/gpu-nvidia/0/temperature/0"),
+            Tile(WidgetType.Sparkline, 2, 4, Power),
+            Tile(WidgetType.Bar, 3, 2, Power),
+            Tile(WidgetType.Gauge, 3, 5, Package),
+            Tile(WidgetType.Rails, 4, 5, Rail, Battery),
+            Tile(WidgetType.Fans, 4, 5, Fan),
+            Tile(WidgetType.List, 4, 5, Package, Power, Rail, Fan),
+            Tile(WidgetType.Chart, 4, 6, Package, Core),
+            Tile(WidgetType.CoreMap, 6, 5),
+            Tile(WidgetType.Text, 6, 1, Package, Fan),
+            Tile(WidgetType.Clock, 3, 3),
+            Tile(WidgetType.Uptime, 3, 2),
+            Tile(WidgetType.Throughput, 4, 5),
+        };
+        try
+        {
+            foreach (var tile in tiles)
+            {
+                var width = (tile.ColSpan * GridLayout.ColumnPitchPx) - GridLayout.GapPx;
+                var height = (tile.RowSpan * GridLayout.RowPitchPx) - GridLayout.GapPx;
+                var template = Assert.IsType<DataTemplate>(panel.TryFindResource("New." + Views.TileTemplateSelector.KeyOf(tile)));
+                var shown = new ContentPresenter { Content = tile, ContentTemplate = template, Width = width };
+                panel.Children.Add(shown);
+                shown.Measure(new Size(width, double.PositiveInfinity));
+                Assert.True(shown.DesiredSize.Height <= height + 0.5 || tile.Type == WidgetType.Uptime, // its number shrinks
+                    $"{tile.Type} {tile.ColSpan}x{tile.RowSpan} in {skin}: {shown.DesiredSize.Height} > {height}");
+                shown.Height = height;
+            }
+
+            panel.Measure(new Size(1032, double.PositiveInfinity));
+            panel.Arrange(new Rect(panel.DesiredSize));
+            panel.UpdateLayout();
+            panel.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        }
+        finally
+        {
+            foreach (var tile in tiles)
+            {
+                tile.Dispose();
+            }
+        }
+    }
+
+    private static void OnStaThread(Action action)
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+            finally
+            {
+                Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (error is not null)
+        {
+            throw new InvalidOperationException("Failed on the STA thread: " + error.Message, error);
+        }
+    }
+
+    private sealed class Listener(List<string> errors) : TraceListener
+    {
+        public override void Write(string? message)
+        {
+            // Only the start of a line ("System.Windows.Data Error: 40 : ").
+        }
+
+        public override void WriteLine(string? message) => errors.Add(message ?? "");
+    }
+}
