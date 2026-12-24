@@ -87,6 +87,9 @@ public sealed partial class SectionRowChoices : ObservableObject
     /// <summary>Row renames typed so far, kept while options change (automatic name → custom name).</summary>
     private readonly Dictionary<string, string> _labelEdits = new(StringComparer.Ordinal);
 
+    /// <summary>What the rows listed so far are called without a rename, by key: only a name that differs from it is a rename.</summary>
+    private readonly Dictionary<string, string> _automaticNames = new(StringComparer.Ordinal);
+
     /// <summary>Rows switched off (hidden), kept while options change.</summary>
     private readonly HashSet<string> _hiddenEdits = new(StringComparer.Ordinal);
 
@@ -151,7 +154,7 @@ public sealed partial class SectionRowChoices : ObservableObject
         ArgumentNullException.ThrowIfNull(spec);
         Remember();
         var labels = _labelEdits
-            .Where(kv => !string.IsNullOrWhiteSpace(kv.Value) && kv.Value.Trim() != kv.Key)
+            .Where(kv => !string.IsNullOrWhiteSpace(kv.Value) && kv.Value.Trim() != _automaticNames.GetValueOrDefault(kv.Key))
             .ToDictionary(kv => kv.Key, kv => kv.Value.Trim(), StringComparer.Ordinal);
         spec.Labels = labels.Count > 0 ? labels : null;
         spec.HiddenRows = _hiddenEdits.Count > 0 ? _hiddenEdits.Order(StringComparer.Ordinal).ToList() : null;
@@ -173,6 +176,8 @@ public sealed partial class SectionRowChoices : ObservableObject
 
     private RowNameChoice Choice(string key, string automaticName, string? barHint)
     {
+        _automaticNames[key] = automaticName;
+
         // A row listed for the first time in a new section.
         if (StartsWithBars && barHint is null && _seen.Add(key))
         {
