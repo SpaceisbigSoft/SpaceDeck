@@ -231,11 +231,15 @@ internal sealed class CoolerScreenRenderer : IDisposable
         return fitting;
     }
 
+    [ThreadStatic]
+    private static MemoryStream? _jpeg;
+
     private static byte[] Encode(BitmapSource frame, int quality)
     {
         var encoder = new JpegBitmapEncoder { QualityLevel = quality };
         encoder.Frames.Add(BitmapFrame.Create(frame));
-        using var stream = new MemoryStream();
+        var stream = _jpeg ??= new MemoryStream(); // kept: up to 30 frames a second, and a new one grows in large pieces
+        stream.SetLength(0);
         encoder.Save(stream);
         return stream.ToArray();
     }

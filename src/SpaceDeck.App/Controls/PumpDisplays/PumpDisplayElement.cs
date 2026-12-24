@@ -40,7 +40,7 @@ public sealed class PumpDisplayElement : FrameworkElement
     private ArtAnimator? _animator;
     private DispatcherTimer? _frames;
     private BitmapSource? _grown;
-    private Task? _growing;
+    private bool _isGrowing;
     private PixelBitmap? _pixels;
     private IPixelDesign? _pixelsOf;
     private bool _isAsked;
@@ -138,7 +138,7 @@ public sealed class PumpDisplayElement : FrameworkElement
             return;
         }
 
-        if (_growing is { IsCompleted: false })
+        if (_isGrowing)
         {
             return; // still at the last one: this frame falls out
         }
@@ -152,17 +152,26 @@ public sealed class PumpDisplayElement : FrameworkElement
         }
 
         var pixels = _pixels!;
-        _growing = Task.Run(() =>
+        _isGrowing = true; // until its picture is made: the pixels are written over by the next one
+        Task.Run(() =>
         {
-            var picture = pixels.Next(model, growth, palette, now);
-            Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+            byte[]? picture = null;
+            try
             {
-                if (_pixels == pixels)
+                picture = pixels.NextPixels(model, growth, palette, now);
+            }
+            finally
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
                 {
-                    _grown = picture;
-                    InvalidateVisual();
-                }
-            });
+                    _isGrowing = false;
+                    if (picture is not null && _pixels == pixels)
+                    {
+                        _grown = pixels.Picture(picture);
+                        InvalidateVisual();
+                    }
+                });
+            }
         });
     }
 
@@ -173,7 +182,7 @@ public sealed class PumpDisplayElement : FrameworkElement
             if (_frames is null)
             {
                 _animator = new ArtAnimator();
-                _frames = new DispatcherTimer(DispatcherPriority.Render) { Interval = FrameTime };
+                _frames = new DispatcherTimer(DispatcherPriority.Input) { Interval = FrameTime }; // not above the mouse and keyboard, should a frame take long
                 _frames.Tick += (_, _) => OnFrame();
             }
 

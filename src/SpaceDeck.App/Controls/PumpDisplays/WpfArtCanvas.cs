@@ -16,6 +16,9 @@ internal sealed class WpfArtCanvas(DrawingContext dc, double pixelsPerDip) : Art
     private static readonly ConditionalWeakTable<ArtPath, Shape> Shapes = [];
     private static readonly ConcurrentDictionary<ArtFont, GlyphTypeface> Faces = [];
 
+    /// <summary>The last text outlined: a glow strokes the same one up to 14 times.</summary>
+    private (ArtFont Font, double Size, double Y, IReadOnlyList<ArtGlyph> Glyphs, Geometry Outline)? _outline;
+
     /// <summary>The font's file in the program; Windows' own font if it can't be read, so the display never stays empty.</summary>
     internal static GlyphTypeface FaceOf(ArtFont font) => Faces.GetOrAdd(font, static f =>
     {
@@ -23,7 +26,8 @@ internal sealed class WpfArtCanvas(DrawingContext dc, double pixelsPerDip) : Art
         {
             return new GlyphTypeface(new Uri("pack://application:,,,/SpaceDeck;component/Assets/Fonts/" + ArtFonts.FileOf(f)));
         }
-        catch (Exception ex) when (ex is IOException or NotSupportedException or ArgumentException or UriFormatException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or NotSupportedException or ArgumentException or FormatException or UnauthorizedAccessException
+            or System.Runtime.InteropServices.COMException)
         {
             var weight = f.ToString().Contains("Bold", StringComparison.Ordinal) ? FontWeights.Bold : FontWeights.Normal;
             new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, weight, FontStretches.Normal).TryGetGlyphTypeface(out var usual);
@@ -87,9 +91,14 @@ internal sealed class WpfArtCanvas(DrawingContext dc, double pixelsPerDip) : Art
         var run = new GlyphRun(face, 0, false, size, (float)pixelsPerDip, indices, new Point(glyphs[0].X, y), new double[glyphs.Count], offsets, null, null, null, null, null);
         if (stroke is not null)
         {
-            var outline = run.BuildGeometry();
-            outline.Freeze();
-            dc.DrawGeometry(null, PenOf(stroke, ArtStroke.Round(strokeWidth)), outline);
+            if (_outline is not { } last || last.Font != font || last.Size != size || last.Y != y || !last.Glyphs.SequenceEqual(glyphs))
+            {
+                var outline = run.BuildGeometry();
+                outline.Freeze();
+                _outline = last = (font, size, y, glyphs, outline);
+            }
+
+            dc.DrawGeometry(null, PenOf(stroke, ArtStroke.Round(strokeWidth)), last.Outline);
         }
 
         if (fill is not ArtSolid { Colour.A: 0 })
