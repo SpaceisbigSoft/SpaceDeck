@@ -64,10 +64,12 @@ public static class ReadingStates
         }
 
         var limitsFrom = sensor.Rule is null ? LimitsFrom(sensor) ?? sensor : sensor;
+        var range = sensor.HasNominal ? null : BarPeakScale.RangeFor(sensor);
         return new ReadingFacts(sensor.Id, sensor.Kind, sensor.HardwareKind, sensor.OriginalName, sensor.GroupName)
         {
             Nominal = sensor.Nominal,
-            Maximum = MaximumOf(sensor, total),
+            Minimum = range?.Start,
+            Maximum = range?.End ?? MaximumOf(sensor, total),
             MaximumIsReal = sensor.Kind switch
             {
                 SensorKind.Fan => FanScale.MaxFor(sensor).Source is FanMaxSource.Calibration or FanMaxSource.FullDuty,

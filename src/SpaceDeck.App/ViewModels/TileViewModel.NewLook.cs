@@ -5,6 +5,7 @@ using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Readings;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -126,8 +127,8 @@ public sealed partial class TileViewModel
 
     public bool HasLegend => Readings.Count > 1 || !HasTitle;
 
-    /// <summary>The scale of a chart with several readings: the one that reaches highest.</summary>
-    public ReadingBar? ChartScale
+    /// <summary>The scale of a chart with several readings: the one that reaches highest (<see cref="ReadingScale.Together"/>); null while one has none.</summary>
+    public ReadingScale? ChartScale
     {
         get
         {
@@ -140,7 +141,7 @@ public sealed partial class TileViewModel
                 }
             }
 
-            return _chartScale ??= Readings.Select(r => r.Bar).MaxBy(b => double.IsFinite(b.Maximum) ? b.Maximum : double.MaxValue);
+            return _chartScale ??= ReadingScale.Together([.. Readings.Select(r => r.Bar.Scale)]);
         }
     }
 
@@ -149,14 +150,15 @@ public sealed partial class TileViewModel
     /// <summary>A clock's or transfer rate's 100 % was learned: another reading may reach highest now.</summary>
     private void OnScaleChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(ReadingBar.Maximum))
+        if (e.PropertyName is nameof(ReadingBar.Minimum) or nameof(ReadingBar.Maximum)
+            or nameof(ReadingBar.MinimumText) or nameof(ReadingBar.MaximumText)) // the texts also for a new unit
         {
             _chartScale = null;
             OnPropertyChanged(nameof(ChartScale));
         }
     }
 
-    private ReadingBar? _chartScale;
+    private ReadingScale? _chartScale;
 
     /// <summary>" °C" after a chart's title, when all its readings share it.</summary>
     public string ChartUnit

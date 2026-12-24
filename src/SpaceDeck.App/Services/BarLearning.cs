@@ -23,7 +23,7 @@ public static class BarLearning
         store.ValuesApplied += _ => Observe(store);
     }
 
-    /// <summary>A section or tile shows this sensor on a scale without a fixed top: learn its highest reading. UI thread.</summary>
+    /// <summary>A section or tile shows this sensor on a scale without a fixed top: learn its highest reading (a voltage's lowest too). UI thread.</summary>
     public static void Watch(string sensorId)
     {
         if (Watched.Add(sensorId))

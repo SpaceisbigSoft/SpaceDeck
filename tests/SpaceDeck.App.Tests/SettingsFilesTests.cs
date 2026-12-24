@@ -342,6 +342,20 @@ public sealed class SettingsFilesTests : IDisposable
     }
 
     [Fact]
+    public void TheLowestVoltages_AreSaved_AndOlderSettingsLoad()
+    {
+        File.WriteAllText(SettingsPath, """{ "BarPeaks": { "vcore": 1.316 } }""");
+        var settings = AppSettings.Load();
+        Assert.Empty(settings.BarLows);
+        settings.BarLows["vcore"] = 0.712f;
+        settings.Save();
+        Assert.Equal((0.712f, 1.316f), (AppSettings.Load().BarLows["vcore"], AppSettings.Load().BarPeaks["vcore"]));
+
+        File.WriteAllText(SettingsPath, """{ "BarLows": null }""");
+        Assert.Empty(AppSettings.Load().BarLows);
+    }
+
+    [Fact]
     public void RefusedShortcut_KeepsTheSavedOne()
     {
         var result = OnStaThread(() =>

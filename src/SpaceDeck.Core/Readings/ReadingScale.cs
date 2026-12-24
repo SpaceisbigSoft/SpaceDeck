@@ -18,7 +18,10 @@ public sealed record ReadingScale
 
     public double Maximum { get; private init; }
 
-    /// <summary>"0", "32" (°F), "−8 %".</summary>
+    /// <summary>The scale runs from the lowest to the highest reading seen, not from 0 (<see cref="ReadingFacts.Minimum"/>).</summary>
+    public bool IsSeenRange { get; private init; }
+
+    /// <summary>"0", "32" (°F), "−8 %", "0.712" (a Vcore).</summary>
     public string MinimumText { get; private init; } = "";
 
     /// <summary>"100", "212" (°F), "3,620", "+8 %".</summary>
@@ -83,7 +86,8 @@ public sealed record ReadingScale
             };
         }
 
-        var minimum = reading.TileMinimum ?? 0;
+        var isSeenRange = !ownScale && reading.Minimum is not null;
+        var minimum = reading.TileMinimum ?? (isSeenRange ? reading.Minimum!.Value : 0);
         var maximum = reading.TileMaximum is { } own && own > minimum ? own : ReadingRules.MaximumOf(reading);
         if (maximum is not { } max || max <= minimum)
         {
@@ -96,14 +100,42 @@ public sealed record ReadingScale
         {
             HasScale = true,
             CriticalMark = critical is >= 0 and <= 1 ? critical : null,
+            IsSeenRange = isSeenRange,
             Minimum = minimum,
             Maximum = max,
-            MinimumText = End(reading.Kind, minimum, unit, culture),
-            MaximumText = End(reading.Kind, max, unit, culture),
-            HalfText = End(reading.Kind, (minimum + max) / 2, unit, culture),
+            MinimumText = isSeenRange ? Volts(minimum, culture) : End(reading.Kind, minimum, unit, culture),
+            MaximumText = isSeenRange ? Volts(max, culture) : End(reading.Kind, max, unit, culture),
+            HalfText = isSeenRange ? Volts((minimum + max) / 2, culture) : End(reading.Kind, (minimum + max) / 2, unit, culture),
             Mark = mark is >= 0 and <= 1 ? mark : null,
         };
     }
+
+    /// <summary>
+    /// One scale for several readings in a graph: the one that reaches highest. When that one doesn't start at 0, it starts
+    /// at the lowest of them all, so no line is cut off. Null while one of them has no scale.
+    /// </summary>
+    public static ReadingScale? Together(IReadOnlyList<ReadingScale> scales, IFormatProvider? culture = null)
+    {
+        ArgumentNullException.ThrowIfNull(scales);
+        if (scales.Count == 0 || scales.Any(s => !s.HasScale))
+        {
+            return null;
+        }
+
+        culture ??= CultureInfo.CurrentCulture;
+        var top = scales.MaxBy(s => s.Maximum)!;
+        var lowest = scales.Min(s => s.Minimum);
+        return !top.IsSeenRange || lowest >= top.Minimum ? top : top with
+        {
+            Minimum = lowest,
+            MinimumText = Volts(lowest, culture),
+            HalfText = Volts((lowest + top.Maximum) / 2, culture),
+            Mark = null, // the marks stood on the shorter scale
+            CriticalMark = null,
+        };
+    }
+
+    private static string Volts(double value, IFormatProvider culture) => value.ToString("0.00#", culture);
 
     private static (string Short, string Full) Words(ReadingFacts reading, ReadingLimits? limits, TemperatureUnit unit, IFormatProvider culture)
     {
