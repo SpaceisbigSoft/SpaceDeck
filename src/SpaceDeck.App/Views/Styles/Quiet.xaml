@@ -1263,8 +1263,11 @@
     <DockPanel Height="34" Background="Transparent">
       <c:StateMark DockPanel.Dock="Left" Size="14" State="{Binding Mark}" VerticalAlignment="Center" Margin="0,0,9,0" />
       <TextBlock DockPanel.Dock="Right" Text="{Binding StateText}" Style="{StaticResource Quiet.Second}" VerticalAlignment="Center" Margin="10,0,0,0" />
+      <!-- In a narrow tile: one button, so that the sentence keeps its room. -->
+      <Button x:Name="One" DockPanel.Dock="Right" Style="{StaticResource Quiet.PushButton}" Content="{Binding MainAction.Text, FallbackValue=''}" Margin="9,0,3,0" VerticalAlignment="Center" Visibility="Collapsed"
+              Command="{Binding DataContext.Tile.Warnings.RunCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding MainAction}" />
       <!-- Level 2: this list's rows are the buttons, the list around it has the tile. -->
-      <ItemsControl DockPanel.Dock="Right" ItemsSource="{Binding Actions}" Focusable="False" VerticalAlignment="Center">
+      <ItemsControl x:Name="All" DockPanel.Dock="Right" ItemsSource="{Binding Actions}" Focusable="False" VerticalAlignment="Center">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
             <StackPanel Orientation="Horizontal" />
@@ -1285,16 +1288,25 @@
         <TextBlock Text="{Binding Detail}" Style="{StaticResource Quiet.Second}" TextTrimming="CharacterEllipsis" />
       </StackPanel>
     </DockPanel>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding Path=(c:FitPanel.IsTight), RelativeSource={RelativeSource AncestorType=c:FitPanel}}" Value="True">
+        <Setter TargetName="All" Property="Visibility" Value="Collapsed" />
+        <Setter TargetName="One" Property="Visibility" Value="Visible" />
+      </DataTrigger>
+      <DataTrigger Binding="{Binding MainAction}" Value="{x:Null}">
+        <Setter TargetName="One" Property="Visibility" Value="Collapsed" />
+      </DataTrigger>
+    </DataTemplate.Triggers>
   </DataTemplate>
   <DataTemplate x:Key="Quiet.Warnings">
     <Border x:Name="Frame" Style="{StaticResource Quiet.Card}" Padding="12,7">
       <DockPanel>
         <c:QuietHead DockPanel.Dock="Top" Margin="0,0,0,3">
           <TextBlock Text="{Binding Tile.Title}" Style="{StaticResource Quiet.Heading}" Visibility="{Binding Tile.HasTitle, Converter={StaticResource Quiet.VisibleWhen}}" />
-          <TextBlock />
+          <!-- Taller than the heading's line, but it takes no more of it. -->
+          <Button Style="{StaticResource Quiet.PushButton}" Content="{Binding Tile.Warnings.MoreText}" Margin="9,-5,3,-5" ToolTip="Show all on the Alerts page"
+                  Command="{Binding Tile.Warnings.ShowAllCommand}" Visibility="{Binding Tile.Warnings.HasMore, Converter={StaticResource Quiet.VisibleWhen}}" />
         </c:QuietHead>
-        <Button DockPanel.Dock="Right" Style="{StaticResource Quiet.PushButton}" Content="{Binding Tile.Warnings.MoreText}" VerticalAlignment="Center" Margin="9,0,3,0"
-                Command="{Binding Tile.Warnings.ShowAllCommand}" Visibility="{Binding Tile.Warnings.HasMore, Converter={StaticResource Quiet.VisibleWhen}}" />
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Visibility="{Binding Tile.Warnings.HasWarnings, Converter={StaticResource Quiet.VisibleWhen}, ConverterParameter=invert}">
           <c:StateMark Size="14" State="{Binding Tile.Warnings.CalmMark}" VerticalAlignment="Center" Margin="0,0,9,0" />
           <TextBlock Text="{Binding Tile.Warnings.CalmText}" Style="{StaticResource Quiet.Second}" />
@@ -1302,7 +1314,7 @@
         <ItemsControl ItemsSource="{Binding Tile.Warnings.Shown}" ItemTemplate="{StaticResource Quiet.WarningItem}" Focusable="False">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
-              <c:FitPanel MaxColumns="1" RowGap="6" Fits="{Binding Tile.Warnings.Fits, Mode=OneWayToSource}" />
+              <c:FitPanel MaxColumns="1" RowGap="6" RoomyWidth="620" Fits="{Binding Tile.Warnings.Fits, Mode=OneWayToSource}" />
             </ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
         </ItemsControl>
