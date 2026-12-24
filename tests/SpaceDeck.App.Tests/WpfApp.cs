@@ -40,6 +40,7 @@ internal static class WpfApp
             finally
             {
                 SkinManager.Apply(Skin, newLook: false);
+                Settle(); // what this test's views still had queued must not reach the next test's BindingErrors
             }
         });
         error?.Throw();
