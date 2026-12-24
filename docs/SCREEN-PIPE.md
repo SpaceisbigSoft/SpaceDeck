@@ -1,6 +1,6 @@
 # Screen pipe — cooler screen frames from the collector to the FanControl plugin
 
-SpaceDeck can show one of its dashboards on a cooler's own screen (first: the Lian Li GA II LCD, 480×480). The app
+SpaceDeck can show one of its dashboards, or a ready-made display, on a cooler's own screen (first: the Lian Li GA II LCD, 480×480). The app
 draws the frame, the collector passes it on, and SpaceDeck's FanControl plugin
 (`SpaceisbigSoft/SpaceDeck.FanControl.LianLi`, branch `spacedeck`) sends it to the cooler, because the plugin is the
 only program that opens the cooler (one owner, one lock for status, pump and screen).
@@ -23,7 +23,7 @@ JPEG's, as the payload of 0x0E SendJpeg (`docs/registers/lianli-galahad2-screen-
 **Failsafe:** the cooler drops a frame and shows its built-in screen about 20 s after the last one. Every stage only
 ever passes *new* frames on and never repeats an old one, so when the app stops drawing (closed, crashed, the screen
 turned off in Settings), the cooler shows its own screen again within ~25 s. Nothing has to be undone. When the readings
-stop while a dashboard is on, the app (new look only; the classic look goes on with dashes) sends one last new frame
+stop while a dashboard or a ready-made display is on, the app (for a dashboard in the new look only; the classic look goes on with dashes) sends one last new frame
 with dashes and "No readings since 9:14 PM", then nothing until they are back.
 
 ## 1. Which coolers have a screen — plugin pipe catalog
