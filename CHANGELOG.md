@@ -8,7 +8,7 @@ About → Updates.
 
 ## [0.3.0] - unreleased
 
-A new look, a much better History, and ready-made dashboards. **Updating doesn't change your look or your dashboards.**
+A new look, a much better History, and displays for the cooler screen. **Updating doesn't change your look or your dashboards.**
 To get the new look, choose any entry without "classic" under Settings → Display → Look. A new installation starts
 with it.
 
@@ -28,10 +28,8 @@ In the new look:
 - **History for any time from a minute to a year**, with a chart for each unit. Drag across a chart to zoom in, or choose
   last night or a time of your own. Alerts, crashes and recordings are marked, and a table gives each sensor's lowest,
   average and highest, and when it was highest.
-- **Ready-made dashboards.** "New dashboard" offers what fits the hardware in your PC: "By part", two with a style of
-  their own, and layouts for small screens (1920 × 480, 480 × 1920 and the cooler's 480 × 480).
-- **Two dashboard styles**, Headroom and Quiet Ruler. They show each reading on a bar with its low, peak and limit. Each
-  dashboard has its own setting, under "Style" while you edit it.
+- **Ready-made layouts for small screens.** "New dashboard" offers 1920 × 480, 480 × 1920 and the cooler's 480 × 480,
+  filled with what your PC has, or an empty dashboard.
 - **Groups for one part of the PC**: up to three big numbers, the cores, and rows with peak and limit. Cooling and
   Voltages can be groups too.
 - **Choose rows…** picks a section's rows, their order and names, and which have a bar, a number or a peak. The tile
@@ -47,6 +45,8 @@ In the new look:
 - "Limit…" on every sensor in the Sensors tables, and "Move groups to fill a wide window" for each dashboard.
 
 In both looks:
+- **Displays for the cooler screen.** "Colour ring" and "Grey ring" show CPU, GPU, coolant and pump with their limits, and
+  say when a limit is passed or the readings stop. Choose one where you choose what the cooler screen shows.
 - **Two new tiles.** "Closest to limit" shows which readings are nearest to their warning. "Warnings" shows what is
   wrong now, with buttons for the graph, the limit and silencing.
 - **Undo and redo** while you edit dashboards (Ctrl+Z, Ctrl+Y). The new look also has buttons for it.
@@ -71,6 +71,7 @@ In the new look only:
 - Temperature bars all run from 0 to 100 °C, or further if a limit is higher, so they can be compared.
 - Coolant is shown only from a sensor named for it, and "Load per core" shows each core's busiest thread.
 - When readings stop, their graphs turn faint and the cooler goes back to its own picture after about 20 seconds.
+- Dates read the same everywhere, in the order Windows uses: "Dec 17" in the US, "17 Dec" in Britain.
 - Quiet hours and time rules follow your 12- or 24-hour clock.
 - The phone page follows the look you chose on the PC.
 
