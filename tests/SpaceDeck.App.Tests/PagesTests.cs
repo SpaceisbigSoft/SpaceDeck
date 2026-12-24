@@ -34,6 +34,7 @@ public class PagesTests
         foreach (var newLook in new[] { false, true })
         {
             SkinManager.Apply("MonochromeDark", newLook);
+            app.FillStability();
             app.ShowEveryAlert();
             foreach (var width in new[] { 632, 1040 })
             {
@@ -620,6 +621,15 @@ public class PagesTests
             var summary = new RecordingSummary { Name = RecordingService.Unnamed, Start = DateTimeOffset.Now.AddMinutes(-25), End = DateTimeOffset.Now };
             Recordings.Items.Add(new RecordingRow(summary, summary.Name, "", "Peaks", "1 sensor past limits", HasAlerts: true));
 
+            FillStability();
+        }
+
+        /// <summary>Again after the look was changed: the page then asks the store, which has nothing here.</summary>
+        public void FillStability()
+        {
+            Stability.Days.Clear();
+            Stability.WheaEvents.Clear();
+            Stability.Crashes.Clear();
             Stability.HasData = true;
             Stability.Days.Add(new WheaDayRow("Tue, Dec 22", "1 corrected", HasFatal: false));
             Stability.WheaEvents.Add(new WheaRow("Tue, Dec 22, 9:14 PM", "Fatal", IsFatal: true, "Processor core", "Machine check", "Bank 0"));
