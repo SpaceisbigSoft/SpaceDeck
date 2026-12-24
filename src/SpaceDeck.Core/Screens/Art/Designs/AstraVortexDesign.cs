@@ -4,12 +4,12 @@ namespace SpaceDeck.Core.Screens.Art.Designs;
 
 /// <summary>
 /// A turbine of eighteen blades around a dark well with the coolant's temperature. The blades are as bright as the pump is fast;
-/// a pump that stands still leaves them dark, but whole.
+/// a pump that stands still leaves them dark, but whole. They turn with it, under a light that stands still.
 /// </summary>
 internal sealed class AstraVortexDesign : IArtDesign
 {
     /// <summary>The share of the pump's top speed at which the blades have the design's own colours.</summary>
-    private const double UsualSpeed = 0.8;
+    private const double UsualSpeed = 0.804;
 
     private static readonly ArtPath Crest = ArtPath.Parse("M0-144 A360 360 0 0 1 216-72");
     private static readonly ArtPath Crest2 = Crest.Moved(ArtMatrix.Rotate(2.7));
@@ -85,11 +85,11 @@ internal sealed class AstraVortexDesign : IArtDesign
 
         using (c.Translate(240, 240))
         {
-            DrawTurbine(c, p, Light(m.Pump, hero));
-            DrawWell(c, p, state);
+            DrawTurbine(c, p, m.Motion, Light(m.Pump, hero));
+            DrawWell(c, p, state, m.Motion.Pulse(state));
 
             // What stands under the number: why it is missing, the passed limit, or the pump's speed.
-            var words = !hero.HasValue && m.Notice.Length > 0 ? m.Notice : m.Alert?.Text ?? "";
+            var words = !hero.HasValue && m.Notice.Length > 0 ? m.Notice : WordsOf(m, hero);
             var isPumpAlone = pump is { IsTrouble: true } && pump.State == state && hero.State != state && m.Cpu?.State != state && m.Gpu?.State != state;
             using (c.Translate(0, words.Length > 0 || pump is not null || isPumpHero ? 0 : 17))
             {
@@ -103,7 +103,7 @@ internal sealed class AstraVortexDesign : IArtDesign
             }
             else if (pump is not null)
             {
-                DrawPump(c, p, pump, well);
+                DrawPump(c, p, pump, m.Motion.PumpTurns, well);
             }
             else if (isPumpHero)
             {
@@ -112,16 +112,29 @@ internal sealed class AstraVortexDesign : IArtDesign
         }
     }
 
+    /// <summary>The alert; it leaves out the main reading's name, which is not the one shown here.</summary>
+    private static string WordsOf(ArtModel m, PumpDisplayValue hero)
+    {
+        const string critical = "Critical: ";
+        return m.Alert switch
+        {
+            null => "",
+            { } a when hero.Part == m.Main.Part || m.Main.State != a.State => a.Text,
+            { } a when a.Text.StartsWith(critical, StringComparison.Ordinal) => $"{critical}{m.Main.Name} {a.Text[critical.Length..]}",
+            { } a => $"{m.Main.Name} {char.ToLowerInvariant(a.Text[0])}{a.Text[1..]}",
+        };
+    }
+
     /// <summary>How bright the blades are: 1 = as designed. Without a known speed they are just the frame.</summary>
     private static double Light(PumpDisplayValue? pump, PumpDisplayValue hero) => pump switch
     {
         null => hero.HasValue ? 1 : 0,
         { HasValue: false } => 0,
         { HasScale: false } => 1,
-        _ => Math.Abs(pump.Fraction - UsualSpeed) < 0.02 ? 1 : Math.Clamp(pump.Fraction, 0, 1) / UsualSpeed,
+        _ => Math.Clamp(pump.Fraction, 0, 1) / UsualSpeed,
     };
 
-    private static void DrawTurbine(IArtCanvas c, ArtPalette p, double light)
+    private static void DrawTurbine(IArtCanvas c, ArtPalette p, ArtMotion motion, double light)
     {
         var (depth, ocean, cyan, mint, ice) = (p["background"], p["shade"], p["blades"], p["shine"], p["numbers"]);
         var wellLight = depth.Mix(ocean, 0.35);
@@ -142,15 +155,17 @@ internal sealed class AstraVortexDesign : IArtDesign
             new(0, Lit(foam).Alpha(Edge(0.13))), new(0.12, Lit(foam).Alpha(Edge(0.63))), new(0.29, Lit(ice).Alpha(Edge(0.96))),
             new(0.67, Lit(foam).Alpha(Edge(0.84))), new(1, Lit(cyan).Alpha(0)));
 
-        c.Fill(BloomFar1, bloom.Fainter(0.44 * light));
-        c.Fill(BloomFar2, bloom.Fainter(0.36 * light));
+        var breath = 1 + (0.3 * motion.Wave(7));
+        c.Fill(BloomFar1, bloom.Fainter(0.44 * light * breath));
+        c.Fill(BloomFar2, bloom.Fainter(0.36 * light * breath));
         var white = Rgba.White;
         using (c.Fade(ArtPaint.Radial(0, 0, 229, new(0, white), new(0.79, white), new(0.87, white.Alpha(0.93)), new(0.935, white.Alpha(0.63)), new(0.98, white.Alpha(0.21)), new(1, white.Alpha(0)))))
         {
             c.Fill(Disc, wellLight);
+            var turned = motion.PumpTurns % 1 * 360;
             for (var i = 0; i < 18; i++)
             {
-                using (c.Rotate((i * 20) - 7))
+                using (c.Rotate((i * 20) - 7 + turned))
                 {
                     c.Fill(Vane, blade);
                     c.Stroke(Crest, cyan.Alpha(Edge(0.035)), 13);
@@ -165,13 +180,13 @@ internal sealed class AstraVortexDesign : IArtDesign
             c.Fill(Shade, ArtPaint.Linear(-151, 160, 151, -160,
                 new(0, ocean.Alpha(0.03)), new(0.16, ocean.Alpha(0.14)), new(0.32, ocean.Mix(depth, 0.3).Alpha(0.49)), new(0.49, ocean.Mix(depth, 0.64).Alpha(0.85)),
                 new(0.56, ocean.Mix(depth, 0.5).Alpha(0.77)), new(0.73, ocean.Alpha(0.38)), new(0.9, ocean.Alpha(0.04)), new(1, wellLight.Alpha(0.13))));
-            c.Fill(BloomNear1, bloom.Fainter(light));
-            c.Fill(BloomNear2, bloom.Fainter(0.78 * light));
+            c.Fill(BloomNear1, bloom.Fainter(light * breath));
+            c.Fill(BloomNear2, bloom.Fainter(0.78 * light * breath));
         }
     }
 
     /// <summary>The dark middle and its rim, which turns amber or red with any passed limit.</summary>
-    private static void DrawWell(IArtCanvas c, ArtPalette p, PumpDisplayState state)
+    private static void DrawWell(IArtCanvas c, ArtPalette p, PumpDisplayState state, double pulse)
     {
         var (depth, ocean, cyan, mint, ice) = (p["background"], p["shade"], p["blades"], p["shine"], p["numbers"]);
         var well = depth.Mix(ocean, 0.17);
@@ -182,7 +197,7 @@ internal sealed class AstraVortexDesign : IArtDesign
         var rim = isTrouble
             ? ArtPaint.LinearInBox(0, 1, 1, 0, new(0, alarm.Lighter(0.1)), new(0.5, alarm.Darker(isCritical ? 0 : 0.12)), new(1, alarm.Lighter(0.1)))
             : ArtPaint.LinearInBox(0, 1, 1, 0, new(0, mint.Mix(ice, 0.24)), new(0.21, cyan), new(0.42, ocean.Mix(cyan, 0.24)), new(0.56, ocean), new(0.78, cyan.Mix(ocean, 0.18)), new(1, foam));
-        var strength = isCritical ? 3 : isTrouble ? 2 : 1;
+        var strength = isCritical ? 3 + (3 * pulse) : isTrouble ? 2 + (1.6 * pulse) : 1;
 
         c.Fill(Collar, ArtPaint.Radial(0, 0, 160,
             new(0, well.Alpha(0.85)), new(0.895, well.Alpha(0.72)), new(0.92, well.Alpha(0.42)), new(0.955, well.Alpha(0.13)), new(1, well.Alpha(0))));
@@ -193,10 +208,10 @@ internal sealed class AstraVortexDesign : IArtDesign
         c.Fill(Core, ArtPaint.RadialInBox(0.46, 0.42, 0.6, new(0, depth.Mix(ocean, 0.28)), new(0.62, well), new(0.87, depth.Mix(ocean, 0.12)), new(1, depth.Mix(ocean, 0.35))));
         if (isTrouble)
         {
-            c.Fill(Core, ArtPaint.Radial(0, 0, 142.5, new(0, alarm.Alpha(0)), new(isCritical ? 0.7 : 0.82, alarm.Alpha(0)), new(1, alarm.Alpha(isCritical ? 0.42 : 0.22))));
+            c.Fill(Core, ArtPaint.Radial(0, 0, 142.5, new(0, alarm.Alpha(0)), new(isCritical ? 0.7 : 0.82, alarm.Alpha(0)), new(1, alarm.Alpha(isCritical ? 0.42 + (0.33 * pulse) : 0.22 + (0.18 * pulse)))));
         }
 
-        c.Stroke(Core, rim.Fainter(isTrouble ? 1 : 0.86), isCritical ? 5 : isTrouble ? 3.6 : 2.3);
+        c.Stroke(Core, rim.Fainter(isTrouble ? 1 : 0.86), isCritical ? 5 + pulse : isTrouble ? 3.6 : 2.3);
         c.Stroke(InnerLine, (isTrouble ? alarm : ocean.Mix(cyan, 0.5)).Alpha(0.27), 1);
         c.Stroke(WellShine, foam.Alpha(0.075), 3.5);
     }
@@ -232,7 +247,7 @@ internal sealed class AstraVortexDesign : IArtDesign
 
             var isWide = hero.Number.Count(char.IsAsciiDigit) > 2;
             var (number, right) = Numbers.GetOrAdd(hero.Number, NumberPath);
-            c.Stroke(number, fill, new(isWide ? 14.5 : 16, ArtCap.Butt, ArtJoin.Round));
+            c.Stroke(number, fill, new(isWide ? 13 : 16, ArtCap.Butt, ArtJoin.Round));
             c.Stroke(ArtPath.Circle(right + 23, 15, 11.75), colour, 6.5);
         }
     }
@@ -259,7 +274,7 @@ internal sealed class AstraVortexDesign : IArtDesign
     }
 
     /// <summary>The little rotor, the speed and its unit, centred as one line.</summary>
-    private static void DrawPump(IArtCanvas c, ArtPalette p, PumpDisplayValue pump, Rgba well)
+    private static void DrawPump(IArtCanvas c, ArtPalette p, PumpDisplayValue pump, double turns, Rgba well)
     {
         var (cyan, mint, ice) = (p["blades"], p["shine"], p["numbers"]);
         var colour = ArtPalette.ForState(pump.State, p.Readable(ice.Mix(cyan, 0.14), well), well);
@@ -267,7 +282,7 @@ internal sealed class AstraVortexDesign : IArtDesign
         var unit = new ArtText(ArtFont.InterSemiBold, 24, pump.IsTrouble ? colour : p.Readable(ice.Mix(cyan, 0.38), well)) { Spacing = 0.25 };
         var (numberWidth, unitWidth) = (ArtFonts.Measure(pump.Number, number), ArtFonts.Measure(pump.Unit, unit));
         const double icon = 31;
-        var left = 2 - ((icon + 8 + numberWidth + 6 + unitWidth) / 2);
+        var left = -1 - ((icon + 8 + numberWidth + 6 + unitWidth) / 2);
         if (pump.IsTrouble)
         {
             c.Mark(pump.State, left + 1, 71, 28, colour);
@@ -275,7 +290,7 @@ internal sealed class AstraVortexDesign : IArtDesign
         else
         {
             var isTurning = pump.HasValue && (pump.Fraction > 0 || !pump.HasScale);
-            using (c.Transform(new(1.2, 0, 0, 1.2, left + (icon / 2), 85.5)))
+            using (c.Transform(new ArtMatrix(1.2, 0, 0, 1.2, left + (icon / 2), 85.5).Around(ArtMatrix.Rotate(turns * 2 % 1 * 360))))
             {
                 c.Fill(Rotor, cyan.Mix(mint, 0.68).Alpha(isTurning ? 1 : 0.5));
             }

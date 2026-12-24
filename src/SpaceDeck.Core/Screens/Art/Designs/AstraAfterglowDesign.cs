@@ -2,11 +2,17 @@ using System.Collections.Concurrent;
 
 namespace SpaceDeck.Core.Screens.Art.Designs;
 
-/// <summary>An old amber glass display: seven-segment digits with their unlit segments, the last minutes in cells, and the load in slots.</summary>
+/// <summary>
+/// An old amber glass display: seven-segment digits with their unlit segments, the last minutes in cells, and the load in slots.
+/// Its light breathes a little, cells fade in and out as the history moves on, and a glint runs along the load.
+/// </summary>
 internal sealed class AstraAfterglowDesign : IArtDesign
 {
     private const int Columns = 18;
     private const int Rows = 20;
+
+    /// <summary>So many points of the history lie between two columns: 18 of them are its five minutes.</summary>
+    private const int Step = 5;
 
     // The segments of a digit of 130 × 214.
     private static readonly ArtPath SegTop = ArtPath.Parse("M8 5L13 0H117L122 5L98 29H32Z");
@@ -41,6 +47,8 @@ internal sealed class AstraAfterglowDesign : IArtDesign
     private static readonly ArtPath LetterC = ArtPath.Parse("M25 0H6L0 6V29L6 35H25V26.5H9.5V8.5H25Z");
     private static readonly ArtPath LetterG = ArtPath.Parse("M25 0H6L0 6V29L6 35H25V14.5H13V21H16.5V26.5H9.5V8.5H25Z");
     private static readonly ArtPath LettersPu = ArtPath.Parse("M31 0H51L57 6V18.5L51 24.5H40.5V35H31ZM40.5 8.5V16H47.5V8.5ZM63 0H72.5V26.5H80.5V0H90V29L84 35H69L63 29Z");
+    private static readonly ArtPath Screen = ArtPath.Rect(0, 0, 480, 480);
+    private static readonly ArtPath TipLine = ArtPath.Line(0, 2.1, 20, 2.1);
     private static readonly ArtPath WordsPanel = ArtPath.RoundRect(74, 415, 380, 43, 5);
 
     /// <summary>One column with its lowest 0 to 20 cells, and a single cell.</summary>
@@ -48,11 +56,13 @@ internal sealed class AstraAfterglowDesign : IArtDesign
     private static readonly ArtPath Cell = ArtPath.RoundRect(0, 0, 20, 4.2, 0.7);
     private static readonly ArtPath AllCells = Cells(0, Columns, 0, Rows);
     private static readonly ArtPath CellsAroundWords = Cells(0, Columns, 0, 6).Append(Cells(0, Columns, 14, Rows));
-    private static readonly ArtPath AllSlots = Slots(1);
+    private static readonly ArtPath AllSlots = ArtPath.Line(0, 13, 204, 13);
+    private static readonly ArtStroke CellStroke = new(20) { Dashes = [4.2, 1.8] };
+    private static readonly ArtStroke SlotStroke = new(26) { Dashes = [6, 3] };
     private static readonly ArtPath ScanLines = Scan();
 
     /// <summary>The numbers drawn so far, "—" too.</summary>
-    private static readonly ConcurrentDictionary<string, (ArtPath Lit, ArtPath Unlit)> Numbers = new();
+    private static readonly ConcurrentDictionary<string, (ArtPath Lit, ArtPath Digits, ArtPath Signs, ArtPath Unlit)> Numbers = new();
 
     public string Id => "astra-afterglow";
 
@@ -80,28 +90,33 @@ internal sealed class AstraAfterglowDesign : IArtDesign
     public void Draw(IArtCanvas c, ArtModel m, ArtPalette p)
     {
         var glass = p["background"];
-        c.Rect(0, 0, 480, 480, ArtPaint.LinearInBox(0, 0, 0.31, 1, new(0, p["shine"].Alpha(0.036)), new(0.43, p["shine"].Alpha(0)), new(1, glass.Alpha(0.2))));
+        c.Fill(Screen, ArtPaint.LinearInBox(0, 0, 0.31, 1, new(0, p["shine"].Alpha(0.036)), new(0.43, p["shine"].Alpha(0)), new(1, glass.Alpha(0.2))));
 
         var main = m.Main;
         var usual = new Lamp(p["shine"], p["light"], p["glow"]);
         var lamp = main.IsTrouble ? Lamp.Of(ArtPalette.ForState(main.State, p["light"], glass)) : usual;
-        DrawReading(c, p, main, lamp);
+        DrawReading(c, p, main, lamp, m.Motion);
         DrawHistory(c, m, p, usual, lamp);
         DrawFoot(c, m, p, usual);
         c.Stroke(ScanLines, glass.Alpha(0.115), 0.8);
+
+        // The slow bright band of a picture tube, wide and hardly there; it starts and ends outside the picture.
+        var band = (m.Motion.Seconds / 9 % 1 * 720) - 120;
+        c.Fill(Screen, ArtPaint.Linear(0, band - 110, 0, band + 110, new(0, p["shine"].Alpha(0)), new(0.5, p["shine"].Alpha(0.055 * Math.Min(1, m.Motion.Seconds))), new(1, p["shine"].Alpha(0))));
     }
 
-    private static void DrawReading(IArtCanvas c, ArtPalette p, PumpDisplayValue main, Lamp lamp)
+    private static void DrawReading(IArtCanvas c, ArtPalette p, PumpDisplayValue main, Lamp lamp, ArtMotion motion)
     {
         var (glass, shadow) = (p["background"], p["unlit"]);
         using (c.Transform(ArtMatrix.Translate(47, 28).Around(ArtMatrix.SkewX(-5))))
         {
-            var (lit, unlit) = Numbers.GetOrAdd(main.Number + main.Unit, _ => Lay(main));
+            var (lit, digits, signs, unlit) = Numbers.GetOrAdd(main.Number + main.Unit, _ => Lay(main));
             c.Fill(unlit, glass.Mix(shadow, 0.85));
             c.Stroke(unlit, shadow, 0.65);
 
             // Without a reading the glass is only faintly lit.
             var strength = main.HasValue ? 1 : 0.55;
+            var halo = strength * (1 + (0.16 * motion.Wave(5.3)) + (0.05 * motion.Sway(1.7)) + ((main.State == PumpDisplayState.Critical ? 1.5 : 0.9) * motion.Pulse(main.State)));
             (Rgba Colour, double Width, double Opacity)[] glow =
             [
                 (lamp.Glow, 42, 0.018), (lamp.Glow, 31, 0.027), (lamp.Burn, 22, 0.038), (lamp.Burn, 15, 0.055),
@@ -109,12 +124,14 @@ internal sealed class AstraAfterglowDesign : IArtDesign
             ];
             foreach (var (colour, width, opacity) in glow)
             {
-                c.Stroke(lit, colour.Alpha(opacity * strength), new(width, ArtCap.Butt, ArtJoin.Round));
+                c.Stroke(lit, colour.Alpha(opacity * halo), new(width, ArtCap.Butt, ArtJoin.Round));
             }
 
-            var amber = ArtPaint.Linear(0, 0, 0, 214,
-                new(0, lamp.Shine.Mix(lamp.Light, 0.26)), new(0.29, lamp.Shine.Mix(lamp.Light, 0.78)), new(0.68, lamp.Light), new(1, lamp.Light.Mix(lamp.Glow, 0.31)));
-            c.Fill(lit, amber.Fainter(strength), evenOdd: true);
+            // The lower half of a digit is the upper one upside down, with its light.
+            var (high, upper, low) = (lamp.Shine.Mix(lamp.Light, 0.26), lamp.Shine.Mix(lamp.Light, 0.78), lamp.Light.Mix(lamp.Glow, 0.31));
+            var middle = upper.Mix(lamp.Light, 0.54);
+            c.Fill(digits, ArtPaint.Linear(0, 0, 0, 214, new(0, high), new(0.29, upper), new(0.5, middle), new(0.71, upper), new(1, high)).Fainter(strength), evenOdd: true);
+            c.Fill(signs, ArtPaint.Linear(0, 0, 0, 214, new(0, high), new(0.29, upper), new(0.68, lamp.Light), new(1, low)).Fainter(strength), evenOdd: true);
             c.Stroke(lit, lamp.Bright.Alpha(0.65 * strength), new(0.8, ArtCap.Butt, ArtJoin.Round));
 
             if (main.Part == PumpDisplayPart.Pump)
@@ -149,8 +166,8 @@ internal sealed class AstraAfterglowDesign : IArtDesign
         }
     }
 
-    /// <summary>What is lit (with the unit and the badge) and the unlit segments, in the room of two digits.</summary>
-    private static (ArtPath Lit, ArtPath Unlit) Lay(PumpDisplayValue main)
+    /// <summary>What is lit, also apart: the digits in the room of two, and the unit with the badge; and the unlit segments.</summary>
+    private static (ArtPath Lit, ArtPath Digits, ArtPath Signs, ArtPath Unlit) Lay(PumpDisplayValue main)
     {
         var (lit, unlit) = (new ArtPath(), new ArtPath());
         var digits = main.Number.Where(char.IsAsciiDigit).Select(d => d - '0').ToArray();
@@ -188,12 +205,13 @@ internal sealed class AstraAfterglowDesign : IArtDesign
             }
         }
 
+        var signs = Join(Badge);
         if (main.Part != PumpDisplayPart.Pump)
         {
-            lit.Append(DegreeSign).Append(main.Unit == "°F" ? Fahrenheit : Celsius);
+            signs.Append(DegreeSign).Append(main.Unit == "°F" ? Fahrenheit : Celsius);
         }
 
-        return (lit.Append(Badge), unlit);
+        return (Join(lit, signs), lit, signs, unlit);
     }
 
     private static IReadOnlyList<ArtPast> PastOf(ArtModel m) => m.Main.Part switch
@@ -205,7 +223,7 @@ internal sealed class AstraAfterglowDesign : IArtDesign
 
     /// <summary>
     /// The last minutes, the newest at the right, one row per degree: from 20 °C below the highest one up, or from further down
-    /// when the lowest needs it. A faint cell keeps the highest.
+    /// when the lowest needs it. The cell above a column is lit as far as the next degree is reached. A faint cell keeps the highest.
     /// </summary>
     private static void DrawHistory(IArtCanvas c, ArtModel m, ArtPalette p, Lamp usual, Lamp now)
     {
@@ -215,26 +233,32 @@ internal sealed class AstraAfterglowDesign : IArtDesign
         {
             if (!main.HasValue)
             {
-                c.Fill(m.Notice.Length > 0 ? CellsAroundWords : AllCells, shadow);
+                c.Stroke(m.Notice.Length > 0 ? CellsAroundWords : AllCells, shadow, CellStroke);
                 c.Text(m.Notice, 214, 70.5, new(ArtFont.InterSemiBold, 31, usual.Bright) { Anchor = ArtAnchor.Middle, MaxWidth = 424 });
                 return;
             }
 
-            c.Fill(AllCells, shadow);
+            c.Stroke(AllCells, shadow, CellStroke);
             var past = PastOf(m) is { Count: > 0 } known ? known : [new(main.Fraction, 0)];
 
-            // Just after the start there are only a few columns.
-            var count = past.Count == 1 ? 1 : Math.Clamp((int)Math.Round(Columns * m.HistorySpan.TotalMinutes / 5), 2, Columns);
-            var shown = ArtModel.Resample(past, count);
-            var highest = past.Max(v => v.Share) * 100;
-            var top = Math.Max(Rows, Math.Ceiling(highest - 0.01));
-            var bottom = Math.Max(0, Math.Min(top - Rows, Math.Floor(shown.Min(v => v.Share) * 100) - 1));
-            int RowsOf(double share) => share <= 0 ? 0 : Math.Clamp((int)Math.Round(((share * 100) - bottom) / (top - bottom) * Rows), 1, Rows);
-            var heights = new int[Columns];
-            for (var i = 0; i < count; i++)
+            var last = past.Count - 1;
+            var shown = new double[Columns]; // 0 where the history doesn't reach yet
+            for (var i = 0; i < Columns; i++)
             {
-                heights[Columns - count + i] = RowsOf(shown[i].Share);
+                var at = Math.Min(last, last - ((Columns - 1 - i) * Step) + m.Motion.Slide);
+                if (at >= 0)
+                {
+                    var (from, to) = (past[(int)at].Share, past[Math.Min((int)at + 1, last)].Share);
+                    shown[i] = Math.Max(0.0001, from + ((to - from) * (at - (int)at))) * 100;
+                }
             }
+
+            shown[^1] = main.Fraction * 100;
+            var highest = shown.Max();
+            var top = Math.Max(Rows, highest);
+            var bottom = Math.Max(0, Math.Min(top - Rows, shown.Where(v => v > 0).DefaultIfEmpty(0).Min() - 1));
+            double RowsOf(double celsius) => celsius <= 0 ? 0 : Math.Clamp((celsius - bottom) / (top - bottom) * Rows, celsius < 1 ? 0 : 1, Rows);
+            var heights = Array.ConvertAll(shown, RowsOf);
 
             var white = Rgba.White;
             using (c.Fade(ArtPaint.Linear(0, 0, 428, 0, new(0, white.Alpha(0.43)), new(0.34, white.Alpha(0.53)), new(0.68, white.Alpha(0.67)), new(0.9, white.Alpha(0.8)), new(1, white))))
@@ -246,36 +270,46 @@ internal sealed class AstraAfterglowDesign : IArtDesign
                 c.Stroke(outline, usual.Burn.Alpha(0.052), new(4, ArtCap.Butt, ArtJoin.Round));
                 for (var i = 0; i < Columns; i++)
                 {
-                    if (heights[i] == 0)
-                    {
-                        continue;
-                    }
+                    var full = (int)(heights[i] + 0.02);
+                    var part = Math.Max(0, heights[i] - full);
 
                     // The newest column shows the state of the reading.
                     var lamp = i == Columns - 1 ? now : usual;
-                    var y = (Rows - heights[i]) * 6;
+                    var graph = ArtPaint.Linear(0, 0, 0, 120, new(0, lamp.Shine), new(0.22, lamp.Bright), new(0.62, lamp.Light.Mix(lamp.Glow, 0.45)), new(1, lamp.Glow));
                     using (c.Translate(i * 24, 0))
                     {
-                        c.Fill(Stacks[heights[i]], ArtPaint.Linear(0, 0, 0, 120, new(0, lamp.Shine), new(0.22, lamp.Bright), new(0.62, lamp.Light.Mix(lamp.Glow, 0.45)), new(1, lamp.Glow)));
-                        c.Line(0, y + 2.1, 20, y + 2.1, lamp.Light.Alpha(0.045), 11);
-                        c.Line(0, y + 2.1, 20, y + 2.1, lamp.Shine.Alpha(0.087), 6);
+                        c.Stroke(Stacks[full], graph, CellStroke);
                     }
 
-                    using (c.Translate(i * 24, y))
-                    {
-                        c.Fill(Cell, lamp.Shine.Alpha(0.79));
-                    }
+                    DrawTip(c, lamp, i, full, 1 - part);
+                    DrawTip(c, lamp, i, full + 1, part);
                 }
             }
 
-            var peak = RowsOf(highest / 100);
-            if (peak > heights[^1])
+            var peak = RowsOf(highest);
+            if (peak >= heights[^1] + 1)
             {
-                var y = (Rows - peak) * 6;
+                var y = (Rows - Math.Round(peak)) * 6;
                 c.Line(409, y + 2.1, 427, y + 2.1, usual.Shine.Alpha(0.065), ArtStroke.Round(7));
                 c.Rect(408, y, 20, 4.2, usual.Shine.Alpha(0.49), 0.7);
                 c.Line(409, y + 1.3, 427, y + 1.3, usual.Shine.Alpha(0.56), 1.25);
             }
+        }
+    }
+
+    /// <summary>The bright cell on top of a column, as far as it is lit.</summary>
+    private static void DrawTip(IArtCanvas c, Lamp lamp, int column, int height, double share)
+    {
+        if (height is < 1 or > Rows || share < 0.02)
+        {
+            return;
+        }
+
+        using (c.Translate(column * 24, (Rows - height) * 6))
+        {
+            c.Stroke(TipLine, lamp.Light.Alpha(0.045 * share), 11);
+            c.Stroke(TipLine, lamp.Shine.Alpha(0.087 * share), 6);
+            c.Fill(Cell, lamp.Shine.Alpha(0.79 * share));
         }
     }
 
@@ -288,7 +322,8 @@ internal sealed class AstraAfterglowDesign : IArtDesign
             var lamp = Lamp.Of(ArtPalette.ForState(alert.State, usual.Light, glass));
             var isCritical = alert.State == PumpDisplayState.Critical;
             c.Mark(alert.State, 27, 417.5, 38, lamp.Light);
-            c.Glow(WordsPanel, lamp.Light, 0, isCritical ? 20 : 11, isCritical ? 0.4 : 0.24);
+            var pulse = m.Motion.Pulse(alert.State);
+            c.Glow(WordsPanel, lamp.Light, 0, isCritical ? 20 : 11, isCritical ? 0.4 + (0.4 * pulse) : 0.24 + (0.3 * pulse));
             c.Fill(WordsPanel, ArtPaint.Linear(0, 415, 0, 458, new(0, lamp.Shine), new(0.4, lamp.Bright), new(1, lamp.Light)));
             c.Text(alert.Text, 264, 446.5, new(ArtFont.InterBold, 28, ArtPalette.InkOn(lamp.Light)) { Anchor = ArtAnchor.Middle, MaxWidth = 358 });
             return;
@@ -320,7 +355,7 @@ internal sealed class AstraAfterglowDesign : IArtDesign
         c.Text(load.Text, 454, 449.5, value with { MaxWidth = 110 });
         using (c.Transform(ArtMatrix.Translate(132, 423).Around(ArtMatrix.SkewX(-9))))
         {
-            c.Fill(AllSlots, shadow.Mix(usual.Glow, 0.06));
+            c.Stroke(AllSlots, shadow.Mix(usual.Glow, 0.06), SlotStroke);
             var share = Math.Clamp(load.Share ?? 0, 0, 1);
             if (share > 0)
             {
@@ -331,30 +366,33 @@ internal sealed class AstraAfterglowDesign : IArtDesign
                     c.Stroke(filled, colour.Alpha(opacity), new(width, ArtCap.Butt, ArtJoin.Round));
                 }
 
-                c.Fill(Slots(share), ArtPaint.Linear(0, 0, 0, 26, new(0, usual.Shine), new(0.4, usual.Bright), new(1, usual.Light)));
+                var slots = ArtPath.Line(0, 13, 204 * share, 13);
+                c.Stroke(slots, ArtPaint.Linear(0, 0, 0, 26, new(0, usual.Shine), new(0.4, usual.Bright), new(1, usual.Light)), SlotStroke);
+
+                var run = (m.Main.Part == PumpDisplayPart.Gpu ? m.Motion.GpuFlow : m.Motion.CpuFlow) % 1;
+                var glint = Rgba.White.Alpha(0.6 * Math.Sin(Math.PI * run));
+                var at = 204 * share * run;
+                c.Stroke(slots, ArtPaint.Linear(at - 26, 0, at + 26, 0, new(0, glint.Alpha(0)), new(0.5, glint), new(1, glint.Alpha(0))), SlotStroke);
             }
         }
     }
 
     private static ArtPath Join(params ArtPath[] parts) => parts.Aggregate(new ArtPath(), (all, part) => all.Append(part));
 
-    /// <summary>The cells of some columns and rows; row 0 is the top one.</summary>
+    /// <summary>Upright lines through some columns and rows (row 0 is the top one); drawn with <see cref="CellStroke"/> they are the cells.</summary>
     private static ArtPath Cells(int left, int right, int from, int to)
     {
         var path = new ArtPath();
-        for (var x = left; x < right; x++)
+        for (var x = left; x < right && from < to; x++)
         {
-            for (var y = from; y < to; y++)
-            {
-                path.Append(ArtPath.RoundRect(x * 24, y * 6, 20, 4.2, 0.7));
-            }
+            path.MoveTo((x * 24) + 10, from * 6).LineTo((x * 24) + 10, to * 6);
         }
 
         return path;
     }
 
     /// <summary>The columns as one stepped shape, for the light around them.</summary>
-    private static ArtPath Outline(int[] heights)
+    private static ArtPath Outline(double[] heights)
     {
         var path = new ArtPath().MoveTo(0, 120);
         for (var i = 0; i < Columns; i++)
@@ -364,17 +402,6 @@ internal sealed class AstraAfterglowDesign : IArtDesign
         }
 
         return path.LineTo(428, 120).Close();
-    }
-
-    private static ArtPath Slots(double share)
-    {
-        var path = new ArtPath();
-        for (var x = 0d; x < 204 * share; x += 9)
-        {
-            path.Append(ArtPath.RoundRect(x, 0, Math.Min(6, (204 * share) - x), 26, 0.8));
-        }
-
-        return path;
     }
 
     private static ArtPath Scan()
@@ -396,6 +423,6 @@ internal sealed class AstraAfterglowDesign : IArtDesign
         public Rgba Bright => Light.Mix(Shine, 0.35);
 
         /// <summary>The same from one colour, for amber and red.</summary>
-        public static Lamp Of(Rgba colour) => new(colour.Lighter(0.09), colour, colour.Darker(0.13));
+        public static Lamp Of(Rgba colour) => new(colour.TurnHue(9).Lighter(0.07), colour, colour.TurnHue(Oklch.Of(colour).H > 50 ? -12 : 0).Darker(0.09)); // amber would turn green
     }
 }

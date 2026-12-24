@@ -4,17 +4,20 @@ namespace SpaceDeck.Core.Screens.Art.Designs;
 
 /// <summary>
 /// Two broad tubes on paper that bend past each other, each with a temperature. A tube fills with its processor's load, or with
-/// the temperature where there is no load.
+/// the temperature where there is no load; now and then a sheen passes through what is filled, faster with more load.
 /// </summary>
 internal sealed class AstraDoubleBendDesign : IArtDesign
 {
+    private const int SheenLayers = 12;
+
     private static readonly ArtPath TopTrack = ArtPath.Parse("M343 0V111A98 98 0 0 1 245 209H235A160 160 0 0 0 75 369V425");
     private static readonly ArtPath BottomTrack = ArtPath.Parse("M137 480V369A98 98 0 0 1 235 271H245A160 160 0 0 0 405 111V55");
     private static readonly ArtPath TopShape = ArtPath.Parse("M370 0V111A125 125 0 0 1 245 236H235A133 133 0 0 0 102 369V425A27 27 0 0 1 48 425V369A187 187 0 0 1 235 182H245A71 71 0 0 0 316 111V0Z");
     private static readonly ArtPath BottomShape = ArtPath.Parse("M110 480V369A125 125 0 0 1 235 244H245A133 133 0 0 0 378 111V55A27 27 0 0 1 432 55V111A187 187 0 0 1 245 298H235A71 71 0 0 0 164 369V480Z");
     private static readonly ArtPath Hatching = ArtPath.Hatch(new(40, 0, 400, 480), 7, 122);
-    private static readonly ArtPath DarkFibres = Fibres((1.5, 2.5, 1), (8.5, 8.5, 0.9));
-    private static readonly ArtPath LightFibres = Fibres((4.5, 14.5, 0.9), (10.3, 2, 0.8), (11, 2, 0.8), (1.4, 10, 0.8), (2.1, 10, 0.8));
+    private static readonly ArtPath DarkFibres = Rows(1, 2.5).Append(Rows(8, 8.5));
+    private static readonly ArtPath LightFibres = Rows(4, 14.5).Append(Rows(1, 10));
+    private static readonly ArtStroke Specks = new(1) { Dashes = [1, 12] };
 
     /// <summary>The digits in a box of 88 × 102.</summary>
     private static readonly ArtPath[] Digits =
@@ -64,8 +67,8 @@ internal sealed class AstraDoubleBendDesign : IArtDesign
     public void Draw(IArtCanvas c, ArtModel m, ArtPalette p)
     {
         var (paper, ink) = (p["background"], p["numbers"]);
-        c.Fill(DarkFibres, ink.Alpha(0.08));
-        c.Fill(LightFibres, paper.Alpha(0.75));
+        c.Stroke(DarkFibres, ink.Alpha(0.08), Specks);
+        c.Stroke(LightFibres, paper.Alpha(0.75), Specks);
 
         var top = m.Main;
         var bottom = Second(m, top);
@@ -77,15 +80,15 @@ internal sealed class AstraDoubleBendDesign : IArtDesign
             DrawTrack(c, p, BottomShape);
         }
 
-        DrawTube(c, TopTrack, ShareOf(m, top), topColour, paper);
+        DrawTube(c, TopTrack, ShareOf(m, top), topColour, paper, m.Motion, FlowOf(m, top));
         if (bottom is not null)
         {
-            DrawTube(c, BottomTrack, ShareOf(m, bottom), bottomColour, paper);
+            DrawTube(c, BottomTrack, ShareOf(m, bottom), bottomColour, paper, m.Motion, FlowOf(m, bottom));
         }
 
         // Upper left: the main reading.
         DrawCaption(c, m, p, top, topColour, 28, 41, isMain: true);
-        DrawNumber(c, top, 28, 68, top.Part == PumpDisplayPart.Pump ? 262 : 181, ArtPalette.ForState(top.State, ink, paper));
+        DrawNumber(c, top, 28, 68, top.Part == PumpDisplayPart.Pump ? 262 : 181, InkOf(m, top, ink, paper));
         if (!top.HasValue && m.Notice.Length > 0)
         {
             var style = new ArtText(ArtFont.InterBold, 26, ink) { MaxWidth = 188 };
@@ -97,7 +100,7 @@ internal sealed class AstraDoubleBendDesign : IArtDesign
         // Lower right: the second one, or the clock on a PC without it.
         if (bottom is not null)
         {
-            DrawNumber(c, bottom, 238.7, 310, 181, ArtPalette.ForState(bottom.State, ink, paper));
+            DrawNumber(c, bottom, 238.7, 310, 181, InkOf(m, bottom, ink, paper));
             DrawCaption(c, m, p, bottom, bottomColour, 238.7, 439, isMain: false);
         }
         else
@@ -131,6 +134,21 @@ internal sealed class AstraDoubleBendDesign : IArtDesign
 
     private static double ShareOf(ArtModel m, PumpDisplayValue v) => LoadOf(m, v) is { } load ? load.Share ?? 0 : v is { HasValue: true, HasScale: true } ? v.Fraction : 0;
 
+    private static double FlowOf(ArtModel m, PumpDisplayValue v) => v.Part switch
+    {
+        PumpDisplayPart.Cpu => m.Motion.CpuFlow,
+        PumpDisplayPart.Gpu => m.Motion.GpuFlow,
+        PumpDisplayPart.Pump => m.Motion.PumpTurns,
+        _ => m.Motion.Seconds / 8,
+    };
+
+    /// <summary>A number's colour; past a limit it slowly deepens and comes back.</summary>
+    private static Rgba InkOf(ArtModel m, PumpDisplayValue v, Rgba ink, Rgba paper)
+    {
+        var colour = ArtPalette.ForState(v.State, ink, paper);
+        return v.IsTrouble ? colour.Mix(ink, (v.State == PumpDisplayState.Critical ? 0.42 : 0.26) * m.Motion.Pulse(v.State)) : colour;
+    }
+
     private static void DrawTrack(IArtCanvas c, ArtPalette p, ArtPath shape)
     {
         var (paper, sand) = (p["background"], p["track"]);
@@ -141,7 +159,7 @@ internal sealed class AstraDoubleBendDesign : IArtDesign
         }
     }
 
-    private static void DrawTube(IArtCanvas c, ArtPath track, double share, Rgba colour, Rgba paper)
+    private static void DrawTube(IArtCanvas c, ArtPath track, double share, Rgba colour, Rgba paper, ArtMotion motion, double flow)
     {
         share = Math.Clamp(share, 0, 1);
         if (share < 0.002)
@@ -150,8 +168,17 @@ internal sealed class AstraDoubleBendDesign : IArtDesign
         }
 
         c.Stroke(track.Part(0, share), colour, ArtStroke.Round(54));
+
+        // The sheen: a few layers fade towards its ends, and all of it at both ends of the tube.
+        var run = flow % 1;
+        for (var i = 1; i <= SheenLayers; i++)
+        {
+            var half = 0.13 * i / SheenLayers;
+            c.Stroke(track.Part((run - half) * share, (run + half) * share), paper.Alpha(0.024 * Math.Sin(Math.PI * run)), 54);
+        }
+
         var tip = track.At(track.Length * share).Point;
-        c.Circle(tip.X, tip.Y, 10.5, paper);
+        c.Circle(tip.X, tip.Y, 10.5 + (2 * motion.Wave(3.2)), paper);
     }
 
     /// <summary>"● CPU 46%"; past a limit the mark takes the dot's place and the words that of the load.</summary>
@@ -161,7 +188,11 @@ internal sealed class AstraDoubleBendDesign : IArtDesign
         var name = new ArtText(ArtFont.InterBold, 31, ink) { Spacing = 0.35, MaxWidth = 150 };
         if (v.IsTrouble)
         {
-            var words = m.Alert is { } alert && alert.State == v.State ? alert.Text : "";
+            var isMeant = m.Main.State == m.Alert?.State ? isMain : v == new[] { m.Gpu, m.Coolant, m.Pump }.FirstOrDefault(o => o?.State == m.Alert?.State);
+            var words = isMeant ? m.Alert?.Text ?? "" : "";
+            var pulse = m.Motion.Pulse(v.State);
+            var isCritical = v.State == PumpDisplayState.Critical;
+            c.Circle(x + 12.5, y - 0.5, isCritical ? 20 : 19, ArtPalette.ForState(v.State, ink, paper).Alpha((isCritical ? 0.45 : 0.3) * pulse));
             c.Mark(v.State, x - 4, y - 17, 33, ArtPalette.ForState(v.State, ink, paper));
             var left = x + 36;
             if (isMain || words.Length == 0)
@@ -173,8 +204,9 @@ internal sealed class AstraDoubleBendDesign : IArtDesign
             {
                 var style = new ArtText(ArtFont.InterBold, 21, ink) { MaxWidth = (isMain ? 306 : 456) - left };
                 var (first, second) = AstraWords.TwoLines(words, style);
-                c.Text(first, left, y - 1.5, style);
-                c.Text(second, left, y + 22, style);
+                var up = isMain ? 3 : 0; // clear of the number below
+                c.Text(first, left, y - 1.5 - up, style);
+                c.Text(second, left, y + 22 - up, style);
                 return;
             }
 
@@ -246,19 +278,13 @@ internal sealed class AstraDoubleBendDesign : IArtDesign
     private static ArtPath Six() =>
         ArtPath.Parse("M85 29H57C55 23 51 20 44 20C34 20 29 28 29 43C35 37 42 34 53 34C74 34 88 47 88 67C88 89 71 102 45 102C15 102 0 84 0 52C0 18 17 0 45 0C68 0 82 11 85 29ZM44 53C35 53 30 59 30 67C30 76 35 81 44 81C53 81 58 76 58 67C58 59 53 53 44 53Z");
 
-    /// <summary>The paper's specks: small squares in every cell of 13 × 17.</summary>
-    private static ArtPath Fibres(params (double X, double Y, double Size)[] specks)
+    /// <summary>The rows of the paper's specks, which are the dashes of these lines.</summary>
+    private static ArtPath Rows(double x, double y)
     {
         var path = new ArtPath();
-        for (var y = 0; y < 480; y += 17)
+        for (; y < 480; y += 17)
         {
-            for (var x = 0; x < 480; x += 13)
-            {
-                foreach (var s in specks)
-                {
-                    path.Append(ArtPath.Rect(x + s.X - (s.Size / 2), y + s.Y - (s.Size / 2), s.Size, s.Size));
-                }
-            }
+            path.MoveTo(x, y).LineTo(480, y);
         }
 
         return path;
