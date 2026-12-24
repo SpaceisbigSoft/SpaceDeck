@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Media;
 using SpaceDeck.Core.Screens;
 using SpaceDeck.Core.Screens.Art;
+using SpaceDeck.Core.Screens.Pixels;
 
 namespace SpaceDeck.App.Controls;
 
@@ -24,9 +25,14 @@ public sealed class PumpDisplayDesign
     /// <summary>The heading over SpaceDeck's own first two.</summary>
     public const string OwnGroup = "SpaceDeck";
 
+    /// <summary>The heading over the displays that are only a picture.</summary>
+    public const string GrowingGroup = "Growing (no text)";
+
     internal PumpDisplayDesign(string id, string name, IPumpDisplayDrawing drawing) => (Id, Name, Group, Colours, Drawing) = (id, name, OwnGroup, [], drawing);
 
     internal PumpDisplayDesign(IArtDesign art) => (Id, Name, Group, Colours, Art) = (art.Id, art.Name, art.Group, art.Colours, art);
+
+    internal PumpDisplayDesign(IPixelDesign pixel) => (Id, Name, Group, Colours, Pixel) = (pixel.Id, pixel.Name, GrowingGroup, pixel.Colours, pixel);
 
     /// <summary>Stored in settings.json: never renamed.</summary>
     public string Id { get; }
@@ -41,12 +47,18 @@ public sealed class PumpDisplayDesign
     public IReadOnlyList<ArtColour> Colours { get; }
 
     /// <summary>It moves between the readings.</summary>
-    public bool IsMoving => Art is not null;
+    public bool IsMoving => Drawing is null;
+
+    /// <summary>It grows with a reading the user chooses (<see cref="PixelGrowth"/>) and has no text.</summary>
+    public bool IsGrowing => Pixel is not null;
 
     /// <summary>One of the two.</summary>
     internal IPumpDisplayDrawing? Drawing { get; }
 
     internal IArtDesign? Art { get; }
+
+    /// <summary>Computed pixel by pixel; <see cref="PixelBitmap"/> moves it.</summary>
+    internal IPixelDesign? Pixel { get; }
 
     /// <summary>Draws it into the middle of an area of any shape; its background fills all of it. Any thread, one at a time.</summary>
     internal void Paint(DrawingContext dc, Size area, ArtModel model, ArtPalette palette, double pixelsPerDip)
@@ -54,6 +66,13 @@ public sealed class PumpDisplayDesign
         var scale = Math.Min(area.Width, area.Height) / PumpDisplayModel.Units;
         if (scale <= 0)
         {
+            return;
+        }
+
+        if (Pixel is not null)
+        {
+            // Half as fine again as asked: the settings show their small pictures a little larger where Windows does.
+            PixelBitmap.Paint(dc, Pixel, area, model, palette, pixelsPerDip * 1.5);
             return;
         }
 
@@ -94,7 +113,7 @@ public sealed class PumpDisplayDesign
 
 /// <summary>
 /// The ready-made displays there are: SpaceDeck's first two, then every <see cref="IArtDesign"/> by group. Another one is a
-/// class in SpaceDeck.Core's Screens/Art/Designs, nothing else.
+/// class in SpaceDeck.Core's Screens/Art/Designs (or an <see cref="IPixelDesign"/> in Screens/Pixels/Designs), nothing else.
 /// </summary>
 public static class PumpDisplays
 {
@@ -103,6 +122,7 @@ public static class PumpDisplays
         new("colour-ring", "Colour ring", new ColourRingDrawing()),
         new("grey-ring", "Grey ring", new GreyRingDrawing()),
         .. ArtDesigns.All.Select(a => new PumpDisplayDesign(a)),
+        .. PixelDesigns.All.Select(p => new PumpDisplayDesign(p)),
     ];
 
     /// <summary>The design with this id; the first one for none, or for one only a newer SpaceDeck knows.</summary>

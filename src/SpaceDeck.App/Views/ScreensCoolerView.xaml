@@ -67,6 +67,11 @@
                   <controls:SettingRow Title="Display" Help="CPU, GPU, coolant and pump, with their limits. The pictures are examples; your own readings are in the preview above."
                                        Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}" />
                   <views:PumpDisplayPicker Margin="0,0,0,16" IsEnabled="{Binding Enabled}" />
+                  <controls:SettingRow Title="Grows with" Help="There is no text on this display: load and warnings show only in the picture. The higher of CPU and GPU counts for “Load and temperature”."
+                                       Visibility="{Binding IsGrowingDisplay, Converter={StaticResource VisibleWhen}}"
+                                       Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                    <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Growths}" SelectedItem="{Binding GrowsWith}" DisplayMemberPath="Label" />
+                  </controls:SettingRow>
                   <controls:SettingRow Title="Motion" Help="How smoothly it moves. Fewer frames take less of the processor."
                                        Visibility="{Binding IsMovingDisplay, Converter={StaticResource VisibleWhen}}"
                                        Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">

@@ -200,6 +200,12 @@
                       <StackPanel Visibility="{Binding IsDisplayMode, Converter={StaticResource VisibleWhen}}">
                         <TextBlock Text="Display" Margin="0,8,0,4" Foreground="{DynamicResource Skin.Text}" />
                         <views:PumpDisplayPicker />
+                        <DockPanel Margin="0,8,0,0" Visibility="{Binding IsGrowingDisplay, Converter={StaticResource VisibleWhen}}">
+                          <ComboBox DockPanel.Dock="Right" Width="260" ItemsSource="{Binding Growths}" SelectedItem="{Binding GrowsWith}" DisplayMemberPath="Label"
+                                    AutomationProperties.Name="What the cooler screen display grows with" />
+                          <TextBlock Text="Grows with" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}"
+                                     ToolTip="There is no text on this display: load and warnings show only in the picture." />
+                        </DockPanel>
                         <DockPanel Margin="0,8,0,0" Visibility="{Binding IsMovingDisplay, Converter={StaticResource VisibleWhen}}">
                           <ComboBox DockPanel.Dock="Right" Width="260" ItemsSource="{Binding Motions}" SelectedItem="{Binding Motion}" DisplayMemberPath="Label"
                                     AutomationProperties.Name="Cooler screen motion" />

@@ -405,7 +405,20 @@ public sealed class PixelTests
         var design = Find(id);
         Assert.InRange(design.Colours.Count, 2, 4);
         Assert.Equal(design.Colours.Count, design.Colours.Select(c => c.Id).Distinct().Count());
-        Assert.True(Difference(Picture(design, .7f), Picture(design, .7f, colours: ArtPalette.Recoloured(design.Colours))) > 4, id);
+        var own = Picture(design, .7f);
+        var brightness = Difference(own, new byte[own.Length]) - (255 / 3d); // without the opacity
+        var changed = Difference(own, Picture(design, .7f, colours: ArtPalette.Recoloured(design.Colours)));
+        Assert.True(changed > brightness * 0.08, $"{id}: {changed:0.0} of {brightness:0.0}"); // a black liquid only shines here and there
+
+        // Each colour does something, be it only at rest or in the heat.
+        float[] loads = [.1f, 1];
+        var before = loads.Select(l => Picture(design, l)).ToArray();
+        foreach (var slot in design.Colours)
+        {
+            var one = new ArtPalette(design.Colours, new Dictionary<string, string> { [slot.Id] = ArtPalette.Recoloured(design.Colours)[slot.Id].Hex });
+            Assert.True(loads.Select((l, i) => Difference(before[i], Picture(design, l, colours: one))).Max() > 0.05, $"{id}: \"{slot.Name}\" changes nothing");
+        }
+
         Assert.Contains(design.Group, ArtDesigns.Groups);
         Assert.Equal(1, Designs.Count(d => d.Id == id));
         Assert.DoesNotContain(ArtDesigns.All, d => d.Id == id);

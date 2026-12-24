@@ -9,18 +9,19 @@ using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services.Media;
 using SpaceDeck.Core.Screens;
 using SpaceDeck.Core.Screens.Art;
+using SpaceDeck.Core.Screens.Pixels;
 
 namespace SpaceDeck.App.Services;
 
 /// <summary>Everything one run of a moving display needs; a different value means a new player. Readings and colours come with <see cref="PumpDisplayPlayer.Show"/>.</summary>
-internal sealed record PumpDisplayPlayback(string DesignId, ScreenMotion Motion, int Rotation, int Quality, int Width, int Height);
+internal sealed record PumpDisplayPlayback(string DesignId, ScreenMotion Motion, int Rotation, int Quality, int Width, int Height, PixelGrowth GrowsWith = PixelGrowth.LoadAndTemperature);
 
 /// <summary>What a frame said, for the status line.</summary>
 /// <param name="Picture">Upright and frozen; null when nobody looks at it.</param>
 internal sealed record PumpDisplayFrame(BitmapSource? Picture, int Bytes, double FramesPerSecond, bool IsStopped);
 
 /// <summary>
-/// Moves a ready-made display (<see cref="ArtAnimator"/>) on one cooler screen: draws, encodes and sends every frame on its own
+/// Moves a ready-made display (<see cref="ArtAnimator"/>, or <see cref="PixelBitmap"/> for a growing one) on one cooler screen: draws, encodes and sends every frame on its own
 /// thread, so neither it nor the app makes the other stutter. The UI thread only hands over the newest readings. Frames keep to
 /// the same pace and budget as a GIF (<see cref="FramePacer"/>, <see cref="ScreenFrameBudget"/>). When the readings stop, it
 /// comes to rest and sends nothing more, so the cooler goes back to its own picture.
@@ -119,6 +120,8 @@ internal sealed class PumpDisplayPlayer
             var animator = new ArtAnimator();
             var visual = new DrawingVisual();
             var bitmap = new RenderTargetBitmap(Playback.Width, Playback.Height, 96, 96, PixelFormats.Pbgra32);
+            var (upWidth, upHeight) = ScreenGeometry.DrawSize(Playback.Width, Playback.Height, Playback.Rotation);
+            using var growing = _design.Pixel is { } pixel ? new PixelBitmap(pixel, upWidth, upHeight) : null;
             var clock = Stopwatch.StartNew();
             var (lastReport, lastLog, lastPump) = (-ReportEvery, TimeSpan.Zero, TimeSpan.Zero);
             var (frame, isDone) = (0L, false);
@@ -133,10 +136,25 @@ internal sealed class PumpDisplayPlayer
                 {
                     frame++;
                     var started = clock.Elapsed;
-                    var model = isSmooth ? animator.Next(input.Model, started.TotalSeconds) : input.Model;
-                    Draw(visual, bitmap, model, input.Palette);
+                    BitmapSource shown = bitmap;
+                    if (growing is not null)
+                    {
+                        // It smooths the readings itself, and says how many frames a second this PC has room for.
+                        shown = isSmooth ? growing.Next(input.Model, Playback.GrowsWith, input.Palette, started.TotalSeconds, Playback.Rotation)
+                            : growing.Still(input.Model, Playback.GrowsWith, input.Palette, Playback.Rotation);
+                        if (Math.Min(framesPerSecond, growing.FramesPerSecond) is var most && isSmooth && most != pacer.MaxFramesPerSecond)
+                        {
+                            pacer = new FramePacer(most, KeepAlive);
+                            pacer.ShouldSend(started, version); // this one
+                        }
+                    }
+                    else
+                    {
+                        Draw(visual, bitmap, isSmooth ? animator.Next(input.Model, started.TotalSeconds) : input.Model, input.Palette);
+                    }
+
                     var drawn = clock.Elapsed;
-                    var jpeg = CoolerScreenRenderer.EncodeJpeg(bitmap, picker);
+                    var jpeg = CoolerScreenRenderer.EncodeJpeg(shown, picker);
                     cost.Add(drawn - started, clock.Elapsed - drawn, jpeg?.Length ?? 0);
                     if (jpeg is null)
                     {
@@ -144,13 +162,13 @@ internal sealed class PumpDisplayPlayer
                     }
                     else if (!token.IsCancellationRequested && TrySend(jpeg))
                     {
-                        isDone = isStopped && (!isSmooth || animator.IsAtRest);
+                        isDone = isStopped && (!isSmooth || (growing?.IsAtRest ?? animator.IsAtRest));
                         var now = clock.Elapsed;
                         meter.Add(now);
                         if (now - lastReport >= ReportEvery || isDone || (IsWatched && Volatile.Read(ref _waitingReports) == 0))
                         {
                             lastReport = now;
-                            var report = new PumpDisplayFrame(Upright(bitmap), jpeg.Length, meter.FramesPerSecond(now), isStopped);
+                            var report = new PumpDisplayFrame(Upright(shown), jpeg.Length, meter.FramesPerSecond(now), isStopped);
                             Interlocked.Increment(ref _waitingReports);
                             Post(() =>
                             {
@@ -165,7 +183,7 @@ internal sealed class PumpDisplayPlayer
                 if (time - lastLog >= LogEvery)
                 {
                     lastLog = time;
-                    cost.Log(_design.Id);
+                    cost.Log(growing is null ? _design.Id : $"{_design.Id} ({growing.Cost})");
                 }
 
                 if (time - lastPump >= TimeSpan.FromSeconds(1))
@@ -218,7 +236,7 @@ internal sealed class PumpDisplayPlayer
     }
 
     /// <summary>A copy for the app's window: the bitmap itself is drawn over for the next frame.</summary>
-    private BitmapSource Upright(RenderTargetBitmap bitmap)
+    private BitmapSource Upright(BitmapSource bitmap)
     {
         var stride = bitmap.PixelWidth * 4;
         var pixels = new byte[stride * bitmap.PixelHeight];

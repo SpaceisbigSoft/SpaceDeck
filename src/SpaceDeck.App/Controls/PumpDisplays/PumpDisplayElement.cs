@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using SpaceDeck.Core.Screens;
 using SpaceDeck.Core.Screens.Art;
+using SpaceDeck.Core.Screens.Pixels;
 
 namespace SpaceDeck.App.Controls;
 
@@ -37,6 +39,10 @@ public sealed class PumpDisplayElement : FrameworkElement
     private readonly Stopwatch _clock = new();
     private ArtAnimator? _animator;
     private DispatcherTimer? _frames;
+    private BitmapSource? _grown;
+    private Task? _growing;
+    private PixelBitmap? _pixels;
+    private IPixelDesign? _pixelsOf;
     private bool _isAsked;
     private bool _isDue;
 
@@ -60,6 +66,9 @@ public sealed class PumpDisplayElement : FrameworkElement
         get => (ArtModel?)GetValue(ModelProperty);
         set => SetValue(ModelProperty, value);
     }
+
+    /// <summary>What a growing display grows with.</summary>
+    public PixelGrowth GrowsWith { get; set; }
 
     public IReadOnlyDictionary<string, string>? Colours
     {
@@ -105,12 +114,56 @@ public sealed class PumpDisplayElement : FrameworkElement
 
         var design = PumpDisplays.Find(Design);
         var model = Model ?? ArtModel.Example;
-        if (_frames is { IsEnabled: true } && _animator is { } animator)
+        if (_frames is { IsEnabled: true } && design.Pixel is { } pixel)
+        {
+            if (_grown is not null && _pixelsOf == pixel)
+            {
+                drawingContext.DrawImage(_grown, new Rect(RenderSize));
+                return;
+            }
+        }
+        else if (_frames is { IsEnabled: true } && _animator is { } animator)
         {
             model = animator.Next(model, _clock.Elapsed.TotalSeconds);
         }
 
         design.Paint(drawingContext, RenderSize, model, new ArtPalette(design.Colours, Colours), VisualTreeHelper.GetDpi(this).PixelsPerDip);
+    }
+
+    private void OnFrame()
+    {
+        if (PumpDisplays.Find(Design).Pixel is not { } pixel)
+        {
+            InvalidateVisual();
+            return;
+        }
+
+        if (_growing is { IsCompleted: false })
+        {
+            return; // still at the last one: this frame falls out
+        }
+
+        // Computed beside the window's thread; only the finished picture comes here.
+        var (model, palette, growth, now) = (Model ?? ArtModel.Example, new ArtPalette(pixel.Colours, Colours), GrowsWith, _clock.Elapsed.TotalSeconds);
+        if (_pixelsOf != pixel)
+        {
+            _pixels?.Dispose();
+            (_pixels, _pixelsOf, _grown) = (new PixelBitmap(pixel, (int)Units, (int)Units), pixel, null);
+        }
+
+        var pixels = _pixels!;
+        _growing = Task.Run(() =>
+        {
+            var picture = pixels.Next(model, growth, palette, now);
+            Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+            {
+                if (_pixels == pixels)
+                {
+                    _grown = picture;
+                    InvalidateVisual();
+                }
+            });
+        });
     }
 
     private void UpdateMoving()
@@ -121,7 +174,7 @@ public sealed class PumpDisplayElement : FrameworkElement
             {
                 _animator = new ArtAnimator();
                 _frames = new DispatcherTimer(DispatcherPriority.Render) { Interval = FrameTime };
-                _frames.Tick += (_, _) => InvalidateVisual();
+                _frames.Tick += (_, _) => OnFrame();
             }
 
             _clock.Start();
