@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
+
 namespace SpaceDeck.Core.Screens.Art.Designs;
 
-/// <summary>The main temperature as a sports poster of the seventies: every digit is one band of four ribbons on cream.</summary>
+/// <summary>The main temperature as a sports poster of the seventies: every digit is one band of four ribbons on cream. A soft shine runs along them, more often with more load.</summary>
 internal sealed class OpusSeventiesDesign : IArtDesign
 {
     // The middles of the top and the bottom band; what stands on them is the same height for every digit.
@@ -48,11 +50,18 @@ internal sealed class OpusSeventiesDesign : IArtDesign
         if (!main.HasValue)
         {
             ribbons = [.. ribbons.Select(r => r.Mix(paper, 0.55))];
-            Bands(c, [new([new(-20, 185), new(222, 185)]), new([new(258, 185), new(500, 185)])], 20, ribbons, paper);
+            Ribbons(c, Dashes, 20, ribbons, paper, 0);
         }
         else if (main.Number.Length <= 3 && main.Number.All(char.IsAsciiDigit))
         {
-            Number(c, main.Number, ribbons, paper);
+            if (main.IsTrouble)
+            {
+                var pulse = m.Motion.Pulse(main.State) * (main.State == PumpDisplayState.Critical ? 0.12 : 0.06);
+                ribbons = [.. ribbons.Select(r => pulse > 0 ? r.Darker(pulse) : r)];
+            }
+
+            var shine = (0.05 * m.Motion.Seconds) + (0.5 * (main.Part == PumpDisplayPart.Gpu ? m.Motion.GpuFlow : m.Motion.CpuFlow));
+            Ribbons(c, ShapesOf(main.Number), PitchOf(main.Number), ribbons, paper, shine - Math.Floor(shine));
         }
         else
         {
@@ -92,10 +101,12 @@ internal sealed class OpusSeventiesDesign : IArtDesign
         if (second.IsTrouble)
         {
             // Past a limit it stands on a patch of its own, as red is this poster's everyday colour.
+            var pulse = m.Motion.Pulse(second.State) * (second.State == PumpDisplayState.Critical ? 1 : 0.5);
             var patch = ArtPalette.ForState(second.State, ink, Rgba.Black);
+            patch = pulse > 0 ? patch.Darker(0.1 * pulse) : patch;
             var sign = second.State == PumpDisplayState.Critical ? Rgba.White : ArtPalette.InkOn(patch);
             style = style with { Fill = sign, Size = 56, MaxWidth = 126 };
-            c.Rect(at - 4, 400, ArtFonts.Measure(number, style) + 58, 61, patch, 12);
+            c.Rect(at - 4 - (3 * pulse), 400 - (2 * pulse), ArtFonts.Measure(number, style) + 58 + (6 * pulse), 61 + (4 * pulse), patch, 12);
             at += 7 + c.Text(number, at + 7, 451, style);
             c.Mark(second.State, at + 5, 415, 32, sign);
             return;
@@ -107,10 +118,22 @@ internal sealed class OpusSeventiesDesign : IArtDesign
     /// <summary>One band: its middle line. Closed = it has no ends; clipped = its slanted ends are cut level.</summary>
     private sealed record Band(IReadOnlyList<ArtPoint> Middle, bool IsClosed = false, bool IsClipped = false);
 
-    private static void Number(IArtCanvas c, string number, Rgba[] colours, Rgba paper)
+    /// <summary>A line to stroke: a ribbon (0 is the outer one), or, with none, the paper around a band that lies over another.</summary>
+    private sealed record Shape(ArtPath Path, int? Colour, bool IsClipped);
+
+    /// <summary>The numbers drawn so far; there are about 200 temperatures at most.</summary>
+    private static readonly ConcurrentDictionary<string, IReadOnlyList<Shape>> Numbers = new();
+
+    private static readonly IReadOnlyList<Shape> Dashes = Shapes([new([new(-20, 185), new(222, 185)]), new([new(258, 185), new(500, 185)])], 20);
+
+    private static double PitchOf(string number) => number.Length > 2 ? 14 : 20;
+
+    private static IReadOnlyList<Shape> ShapesOf(string number) => Numbers.GetOrAdd(number, Lay);
+
+    private static List<Shape> Lay(string number)
     {
-        var isLong = number.Length > 2;
-        double pitch = isLong ? 14 : 20, gap = isLong ? 11 : 24;
+        var shapes = new List<Shape>();
+        double pitch = PitchOf(number), gap = number.Length > 2 ? 11 : 24;
         var widths = number.Select(d => (number.Length switch { 3 => 134, _ => 200 }) * d switch { '1' => 0.62, '7' => 0.97, '2' => 1.04, '4' => 1.08, _ => 1 }).ToArray();
         var total = widths.Sum() + (gap * (number.Length - 1));
         var x = (480 - total) / 2;
@@ -122,28 +145,50 @@ internal sealed class OpusSeventiesDesign : IArtDesign
 
         for (var i = 0; i < number.Length; i++)
         {
-            Bands(c, Digit(number[i], x, widths[i], pitch, i == 0, i == number.Length - 1), pitch, colours, paper);
+            shapes.AddRange(Shapes(Digit(number[i], x, widths[i], pitch, i == 0, i == number.Length - 1), pitch));
             x += widths[i] + gap;
         }
+
+        return shapes;
     }
 
-    private static void Bands(IArtCanvas c, IReadOnlyList<Band> bands, double pitch, Rgba[] colours, Rgba paper)
+    private static List<Shape> Shapes(IReadOnlyList<Band> bands, double pitch)
     {
-        var half = (1.5 + (Ribbon / 2)) * pitch;
+        var shapes = new List<Shape>();
         for (var i = 0; i < bands.Count; i++)
         {
             var band = bands[i];
-            using (band.IsClipped ? c.Clip(ArtPath.Rect(-1, Top - half, 482, Bottom - Top + (2 * half))) : null)
+            if (i > 0)
             {
-                if (i > 0)
-                {
-                    c.Stroke(ArtPath.Polyline(band.Middle, band.IsClosed), paper, new ArtStroke((4 * pitch) + 1)); // it lies over the one before
-                }
+                shapes.Add(new(ArtPath.Polyline(band.Middle, band.IsClosed), null, band.IsClipped));
+            }
 
-                for (var k = 0; k < colours.Length; k++)
-                {
-                    c.Stroke(ArtPath.Polyline(Beside(band, (k - 1.5) * pitch), band.IsClosed), colours[k], new ArtStroke(pitch * Ribbon));
-                }
+            for (var k = 0; k < 4; k++)
+            {
+                shapes.Add(new(ArtPath.Polyline(Beside(band, (k - 1.5) * pitch), band.IsClosed), k, band.IsClipped));
+            }
+        }
+
+        return shapes;
+    }
+
+    private static readonly ArtPath LevelEnds = ArtPath.Rect(-1, Top - (1.89 * 20), 482, Bottom - Top + (2 * 1.89 * 20));
+    private static readonly ArtPath SmallLevelEnds = ArtPath.Rect(-1, Top - (1.89 * 14), 482, Bottom - Top + (2 * 1.89 * 14));
+
+    /// <param name="shine">Where the light is on its way over the number, 0-1; at both ends it is outside the picture.</param>
+    private static void Ribbons(IArtCanvas c, IReadOnlyList<Shape> shapes, double pitch, Rgba[] colours, Rgba paper, double shine)
+    {
+        const double half = 105; // of the light's width
+        var paints = colours.Select((colour, k) =>
+        {
+            var x = -160 + (shine * 870) - (k * 24); // each ribbon catches it a little later
+            return x < -159 ? (ArtPaint)colour : ArtPaint.Linear(x - half, 130, x + half, 200, new(0, colour), new(0.5, colour.Lighter(0.13)), new(1, colour));
+        }).ToArray();
+        foreach (var shape in shapes)
+        {
+            using (shape.IsClipped ? c.Clip(pitch > 14 ? LevelEnds : SmallLevelEnds) : null)
+            {
+                c.Stroke(shape.Path, shape.Colour is { } k ? paints[k] : paper, new ArtStroke(shape.Colour is null ? (4 * pitch) + 1 : pitch * Ribbon));
             }
         }
     }

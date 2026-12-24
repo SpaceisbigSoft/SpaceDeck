@@ -2,13 +2,13 @@ namespace SpaceDeck.Core.Screens.Art.Designs;
 
 /// <summary>
 /// A glowing landscape of fine lines under a big, slim number. Its upper edge is the processor's temperature over the last
-/// minutes, its lower edge the graphics card's.
+/// minutes, its lower edge the graphics card's. The land scrolls with the time, and its folds roll on, faster with the load.
 /// </summary>
 internal sealed class OpusRidgesDesign : IArtDesign
 {
-    private const int Lines = 50;
-    private const int Step = 5;
-    private const int Points = 100; // from x = -8 to past the right edge
+    private const int Lines = 44;
+    private const int Step = 10;
+    private const int Points = 50; // from x = -8 to past the right edge
 
     private static readonly Rgba CaptionColour = Rgba.White.Mix("#FF4F8B", 0.22);
     private static readonly Rgba Haze = ((Rgba)"#160822").Mix("#FF4F8B", 0.24);
@@ -101,9 +101,12 @@ internal sealed class OpusRidgesDesign : IArtDesign
     private static void Landscape(IArtCanvas c, ArtModel m, ArtPalette p, PumpDisplayValue main, PumpDisplayValue? gpu)
     {
         var ground = p["background"];
-        var top = Heights(main, main.Part switch { PumpDisplayPart.Cpu => m.CpuHistory, PumpDisplayPart.Gpu => m.GpuHistory, _ => [] }, 0.62, 3.6);
-        var bottom = Heights(gpu, m.GpuHistory, 1, 3);
+        var top = Heights(m, main, main.Part switch { PumpDisplayPart.Cpu => m.CpuHistory, PumpDisplayPart.Gpu => m.GpuHistory, _ => [] }, 0.62, 3.6);
+        var bottom = Heights(m, gpu, m.GpuHistory, 1, 3);
         var gradient = new Rgba[] { p["dawn"], p["ridge"], p["crest"] };
+
+        var flow = main.Part == PumpDisplayPart.Gpu ? m.Motion.GpuFlow : m.Motion.CpuFlow;
+        var roll = (0.25 * m.Motion.Seconds) + (2.4 * flow);
 
         // An edge past its limit burns in amber or red; the lines beside it take less and less of that.
         ArtPaint Paint(double u, double opacity)
@@ -113,7 +116,7 @@ internal sealed class OpusRidgesDesign : IArtDesign
             {
                 if (state is PumpDisplayState.Warning or PumpDisplayState.Critical)
                 {
-                    var share = state == PumpDisplayState.Critical ? 1.25 - away : 0.95 - (1.7 * away);
+                    var share = state == PumpDisplayState.Critical ? 1.25 - away - (0.45 * m.Motion.Pulse(state)) : 0.95 - ((1.7 + (0.9 * m.Motion.Pulse(state))) * away);
                     colours = [.. colours.Select(k => k.Mix(ArtPalette.ForState(state, k, ground), share))];
                 }
             }
@@ -121,16 +124,21 @@ internal sealed class OpusRidgesDesign : IArtDesign
             return ArtPaint.Linear(0, 0, 480, 0, new(0, colours[0].Alpha(opacity)), new(0.5, colours[1].Alpha(opacity)), new(1, colours[2].Alpha(opacity)));
         }
 
+        // The folds are two waves over the width, each with its own shift per line; the sums of angles save most of the sines.
+        var along = Enumerable.Range(0, Points).Select(i => ((i * Step) - 8d) / 480)
+            .Select(q => (One: Math.SinCos((q * 8.5) - roll), Two: Math.SinCos((q * 19) - (1.4 * roll)))).ToArray();
+
         ArtPoint[] Line(double u)
         {
             var points = new ArtPoint[Points];
-            var side = Math.Sin(Math.PI * u);
+            var (side, middle) = Math.SinCos(Math.PI * u);
+            var (one, two) = (Math.SinCos(u * 5.5), Math.SinCos(u * 11));
             for (var i = 0; i < Points; i++)
             {
                 var x = (i * Step) - 8d;
-                var q = x / 480;
                 // The folds between the two edges; the shares keep their order, so the lines never cross.
-                var at = 0.5 - (0.5 * Math.Cos(Math.PI * u)) + (side * ((0.12 * Math.Sin((q * 8.5) + (u * 5.5))) + (0.05 * Math.Sin((q * 19) + (u * 11)))));
+                var at = 0.5 - (0.5 * middle) + (side * ((0.12 * ((along[i].One.Sin * one.Cos) + (along[i].One.Cos * one.Sin)))
+                    + (0.05 * ((along[i].Two.Sin * two.Cos) + (along[i].Two.Cos * two.Sin)))));
                 var b = 404 - (50 * bottom[i]);
                 var a = Math.Min(374 - (162 * top[i]), b - 14); // a cold processor beside a hot graphics card
                 points[i] = new(x, a + ((b - a) * at));
@@ -143,8 +151,8 @@ internal sealed class OpusRidgesDesign : IArtDesign
         {
             var (first, last) = (Line(0), Line(1));
             c.Fill(ArtPath.Polyline([.. first, .. last.Reverse()], isClosed: true), Paint(0.5, 0.2));
-            c.Glow(ArtPath.Polyline(first), Paint(0, 1), 2.8, 24, main.State == PumpDisplayState.Critical ? 0.5 : 0.25);
-            c.Glow(ArtPath.Polyline(last), Paint(1, 1), 2.8, 24, gpu?.State == PumpDisplayState.Critical ? 0.5 : 0.15);
+            c.Glow(ArtPath.Polyline(first), Paint(0, 1), 2.8, 24, (main.State == PumpDisplayState.Critical ? 0.5 : 0.25) + (0.08 * m.Motion.Wave(6)) + (0.3 * m.Motion.Pulse(main.State)));
+            c.Glow(ArtPath.Polyline(last), Paint(1, 1), 2.8, 24, gpu is null ? 0.15 : (gpu.State == PumpDisplayState.Critical ? 0.5 : 0.15) + (0.3 * m.Motion.Pulse(gpu.State)));
             for (var k = 0; k < Lines; k++)
             {
                 var u = k / (Lines - 1d);
@@ -156,7 +164,7 @@ internal sealed class OpusRidgesDesign : IArtDesign
     }
 
     /// <summary>How high the edge is at each point, 0-1: 30 to 95 °C on a soft scale, the ups and downs drawn larger.</summary>
-    private static double[] Heights(PumpDisplayValue? now, IReadOnlyList<ArtPast> history, double softness, double relief)
+    private static double[] Heights(ArtModel m, PumpDisplayValue? now, IReadOnlyList<ArtPast> history, double softness, double relief)
     {
         var heights = new double[Points];
         if (now is not { HasValue: true })
@@ -164,7 +172,7 @@ internal sealed class OpusRidgesDesign : IArtDesign
             return heights;
         }
 
-        var past = ArtModel.Resample(history, 18).Select(h => h.Share * 100).ToArray();
+        var past = m.Trace(history, 18).Select(h => h.Share * 100).ToArray();
         if (past.Length == 0)
         {
             past = [now.Fraction * 100];
@@ -175,9 +183,9 @@ internal sealed class OpusRidgesDesign : IArtDesign
         {
             var at = ((i * Step) - 8d) / 480 * (past.Length - 1);
             double weights = 0, sum = 0;
-            for (var k = -4; k < past.Length + 4; k++)
+            for (var k = (int)at - 4; k <= (int)at + 5; k++) // the ones farther away count for nothing
             {
-                var w = Math.Exp(-Math.Pow((k - at) / softness, 2) / 2);
+                var w = Math.Exp(-(k - at) * (k - at) / (2 * softness * softness));
                 weights += w;
                 sum += w * past[Math.Clamp(k, 0, past.Length - 1)];
             }

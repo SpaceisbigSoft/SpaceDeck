@@ -4,7 +4,7 @@ namespace SpaceDeck.Core.Screens.Art.Designs;
 
 /// <summary>
 /// Terraces cut into deep green, down to a floor of light with the main temperature. Each step is as wide as its reading is
-/// high: the graphics card outside, the coolant, and the processor's load around the floor.
+/// high: the graphics card outside, the coolant, and the processor's load around the floor. Rings of light rise over the steps as the pump turns.
 /// </summary>
 internal sealed class OpusDeepPoolDesign : IArtDesign
 {
@@ -48,16 +48,20 @@ internal sealed class OpusDeepPoolDesign : IArtDesign
         var coolant = m.Readings.Others.FirstOrDefault(o => o.Part == PumpDisplayPart.Coolant);
         var load = main.Part switch { PumpDisplayPart.Cpu => m.CpuLoad, PumpDisplayPart.Gpu => m.GpuLoad, _ => null };
 
-        var outer = Sunk(gpu, p["depths"]);
-        var middle = Sunk(coolant, p["water"]);
+        var outer = Sunk(gpu, p["depths"], m.Motion);
+        var middle = Sunk(coolant, p["water"], m.Motion);
         var floor = ArtPalette.ForState(main.State, p["light"], Rgba.Black);
+        var pulse = m.Motion.Pulse(main.State) * (main.State == PumpDisplayState.Critical ? 1 : 0.5);
+        floor = pulse > 0 ? floor.Darker(0.12 * pulse) : floor;
         var inner = main.IsTrouble ? floor.Mix(Rgba.Black, 0.3) : p["shallows"];
 
         // Every step: how far it reaches towards the upper left, and towards the lower right.
-        Step(c, p, Reach(322, 366, Celsius(gpu), 30, 90), 166, outer, 0.27);
-        Step(c, p, Reach(236, 264, Celsius(coolant), 20, 50), 150, middle, 0.27);
-        Step(c, p, Reach(143, 197, load?.Share, 0, 1), 136.5, inner, 0.2);
-        Bottom(c, p, main, floor, m.Alert?.Text);
+        var ring = 1.2 * m.Motion.PumpTurns;
+        ring = main.HasValue ? ring - Math.Floor(ring) : 0;
+        Step(c, p, ring, Reach(322, 366, Celsius(gpu), 30, 90), 166, outer, 0.27);
+        Step(c, p, ring, Reach(236, 264, Celsius(coolant), 20, 50), 150, middle, 0.27);
+        Step(c, p, ring, Reach(143, 197, load?.Share, 0, 1), 136.5, inner, 0.2);
+        Bottom(c, p, main, floor, m.Alert?.Text, main.HasValue ? m.Motion : default);
 
         // On the steps: the graphics card and the coolant; trouble, or the time and the date where there are none.
         var light = p.Readable(p["light"], outer, 3);
@@ -76,7 +80,7 @@ internal sealed class OpusDeepPoolDesign : IArtDesign
         c.TextOnPath(line, InnerLine, new(ArtFont.InterSemiBold, 30, p.Readable(p.Follow(Light.Mix(Rgba.White, 0.6), "light"), middle, 4.5)) { Anchor = ArtAnchor.Middle, MaxWidth = 296 });
     }
 
-    private static void Bottom(IArtCanvas c, ArtPalette p, PumpDisplayValue main, Rgba floor, string? alert)
+    private static void Bottom(IArtCanvas c, ArtPalette p, PumpDisplayValue main, Rgba floor, string? alert, ArtMotion motion)
     {
         var centre = p.Follow(Light.Mix(Rgba.White, 0.72), "light");
         var rim = p.Follow(Light.Mix(Shallows, 0.45), "light", "shallows", 0.45);
@@ -93,7 +97,7 @@ internal sealed class OpusDeepPoolDesign : IArtDesign
             (centre, rim) = (full.Lighter(0.04), full.Darker(0.04));
         }
 
-        c.Fill(ArtPath.Circle(X, Y, Floor), ArtPaint.RadialInBox(0.62, 0.7, 0.75, new(0, centre), new(0.55, full), new(1, rim)));
+        c.Fill(ArtPath.Circle(X, Y, Floor), ArtPaint.RadialInBox(0.62 - (0.22 * motion.Wave(11)), 0.7 + (0.06 * motion.Sway(7)), 0.75, new(0, centre), new(0.55, full), new(1, rim)));
         Shadow(c, p, X, Y, Floor, 0.72);
 
         var ink = main.State == PumpDisplayState.Critical ? Rgba.White : p.Readable(p.Follow(Depths.Mix(Rgba.Black, 0.55), "depths"), full, 4.5);
@@ -115,12 +119,22 @@ internal sealed class OpusDeepPoolDesign : IArtDesign
     }
 
     /// <summary>A step: a disc whose reach differs between the upper left and the lower right, lit from below, shaded by the edge above.</summary>
-    private static void Step(IArtCanvas c, ArtPalette p, double reach, double back, Rgba colour, double shade)
+    private static void Step(IArtCanvas c, ArtPalette p, double ring, double reach, double back, Rgba colour, double shade)
     {
         var away = (reach - back) / 2 * Math.Sqrt(0.5);
         var (x, y, radius) = (X - away, Y - away, (reach + back) / 2);
         var disc = ArtPath.Circle(x, y, radius);
         c.Fill(disc, ArtPaint.RadialInBox(0.62, 0.7, 0.75, new(0, colour.Mix(Rgba.White, 0.04)), new(1, colour.Mix(Rgba.Black, shade))));
+        if (ring > 0)
+        {
+            // A soft ring of light on its way from the floor to the edge; faint at both ends, so that none appears or goes suddenly.
+            var at = Floor + 10 + (230 * ring);
+            var light = p.Follow(Light.Mix(Shallows, 0.45), "light", "shallows", 0.45).Alpha(0.24 * Math.Sin(Math.PI * ring));
+            const double soft = 44;
+            var end = at + soft;
+            c.Fill(disc, ArtPaint.Radial(X, Y, end, new((at - soft) / end, light.Alpha(0)), new((at - (soft / 2)) / end, light.Alpha(light.A / 2)), new(at / end, light), new((at + (soft / 2)) / end, light.Alpha(light.A / 2)), new(1, light.Alpha(0))));
+        }
+
         Shadow(c, p, x, y, radius, 0.8);
         c.Stroke(disc, p.Follow(Shallows.Mix(Rgba.White, 0.7), "shallows").Alpha(0.24), 1.2);
     }
@@ -138,10 +152,10 @@ internal sealed class OpusDeepPoolDesign : IArtDesign
         c.Fill(ArtPath.Circle(x, y, radius), ArtPaint.Radial(x + 12, y + 15, reach, [.. stops]));
     }
 
-    private static Rgba Sunk(PumpDisplayValue? value, Rgba normal) => value?.State switch
+    private static Rgba Sunk(PumpDisplayValue? value, Rgba normal, ArtMotion motion) => value?.State switch
     {
-        PumpDisplayState.Warning => ArtPalette.Warning(Rgba.Black).Mix(Rgba.Black, 0.36),
-        PumpDisplayState.Critical => ArtPalette.Critical(Rgba.Black).Mix(Rgba.Black, 0.24),
+        PumpDisplayState.Warning => ArtPalette.Warning(Rgba.Black).Mix(Rgba.Black, 0.36 + (0.1 * motion.Pulse(value.State))),
+        PumpDisplayState.Critical => ArtPalette.Critical(Rgba.Black).Mix(Rgba.Black, 0.24 + (0.26 * motion.Pulse(value.State))),
         _ => normal,
     };
 
