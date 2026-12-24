@@ -325,8 +325,7 @@
               </StackPanel>
 
               <StackPanel Visibility="{Binding NeedsSensors, Converter={StaticResource VisibleWhen}}">
-                <TextBlock Style="{StaticResource Caption}" Margin="0,12,0,4"
-                           Text="{Binding ThresholdUnit, StringFormat='Warning / critical at or above ({0})'}" />
+                <TextBlock Text="{Binding AtOrAboveLabel}" Style="{StaticResource Caption}" Margin="0,12,0,4" />
                 <Grid>
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />

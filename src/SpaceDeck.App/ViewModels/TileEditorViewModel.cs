@@ -369,6 +369,9 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
     public string CriticalFromLabel => WithUnit("Critical from");
 
+    /// <summary>The classic look's one label for both.</summary>
+    public string AtOrAboveLabel => WithUnit("Warning / critical at or above");
+
     private string WithUnit(string name) => ThresholdUnit is { Length: > 0 } unit ? $"{name} ({unit})" : name;
 
     private void ThresholdUnitChanged()
@@ -376,6 +379,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(ThresholdUnit));
         OnPropertyChanged(nameof(WarnsAtLabel));
         OnPropertyChanged(nameof(CriticalFromLabel));
+        OnPropertyChanged(nameof(AtOrAboveLabel));
     }
 
     private bool ConvertsToFahrenheit =>

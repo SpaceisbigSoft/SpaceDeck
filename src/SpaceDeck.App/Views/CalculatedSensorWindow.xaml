@@ -88,10 +88,24 @@
                    Style="{StaticResource Caption}" Foreground="{DynamicResource Skin.TextFaint}"
                    Visibility="{Binding SearchText, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
       </Grid>
-      <ListBox Grid.Row="1" ItemsSource="{Binding Picker}" BorderThickness="0" Background="Transparent"
-               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True"
-               ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-        <ListBox.GroupStyle>
+      <!-- Not a ListBox: its selected row would look like a chosen input. Tab passes the list in one step, as it did there. -->
+      <ItemsControl Grid.Row="1" ItemsSource="{Binding Picker}" Focusable="False" KeyboardNavigation.TabNavigation="Once"
+                    VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+                    VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True">
+        <ItemsControl.Template>
+          <ControlTemplate TargetType="ItemsControl">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Focusable="False"
+                          CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}">
+              <ItemsPresenter Margin="0,0,14,0" />
+            </ScrollViewer>
+          </ControlTemplate>
+        </ItemsControl.Template>
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <VirtualizingStackPanel />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.GroupStyle>
           <GroupStyle>
             <GroupStyle.HeaderTemplate>
               <DataTemplate>
@@ -99,20 +113,24 @@
               </DataTemplate>
             </GroupStyle.HeaderTemplate>
           </GroupStyle>
-        </ListBox.GroupStyle>
-        <ListBox.ItemTemplate>
+        </ItemsControl.GroupStyle>
+        <ItemsControl.ItemTemplate>
           <DataTemplate>
-            <Button Command="{Binding DataContext.ToggleCommand, ElementName=Root}" CommandParameter="{Binding}"
-                    Style="{StaticResource RowButton}" HorizontalAlignment="Stretch">
-              <DockPanel>
-                <TextBlock DockPanel.Dock="Right" Text="{Binding DisplayValue}" Style="{StaticResource Numeric}" Margin="8,0,0,0"
-                           FontSize="{DynamicResource Skin.Size.Small}" Foreground="{DynamicResource Skin.TextMuted}" />
-                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-              </DockPanel>
+            <Button Command="{Binding DataContext.ToggleCommand, ElementName=Root}" CommandParameter="{Binding}" Style="{StaticResource RowButton}">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <!-- Without a style of its own a button's text is black, also on a dark skin. -->
+                <TextBlock Text="{Binding Name}" Style="{StaticResource Body}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding DisplayValue}" Style="{StaticResource Numeric}" Margin="10,0,0,0"
+                           FontSize="{DynamicResource Skin.Size.Small}" Foreground="{DynamicResource Skin.TextMuted}" VerticalAlignment="Center" />
+              </Grid>
             </Button>
           </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ListBox>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
     </Grid>
 
     <DockPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="0,16,0,0">

@@ -19,8 +19,12 @@ public sealed class SettingRow : ContentControl
 
     public static readonly DependencyProperty HelpProperty = Text(nameof(Help));
 
-    /// <summary>Why the setting can't be used now. While there is a reason, the control is unavailable and the reason stands in place of the explanation.</summary>
+    /// <summary>Why the setting can't be used now. While there is a reason, the control is unavailable and the reason stands in place of the explanation (see <see cref="KeepsHelp"/>).</summary>
     public static readonly DependencyProperty ReasonProperty = Text(nameof(Reason));
+
+    /// <summary>The explanation stays above the reason: for a title that doesn't say by itself what the setting is for.</summary>
+    public static readonly DependencyProperty KeepsHelpProperty =
+        DependencyProperty.Register(nameof(KeepsHelp), typeof(bool), typeof(SettingRow), new PropertyMetadata(false));
 
     /// <summary>What came of the last change, or how it is going.</summary>
     public static readonly DependencyProperty StatusProperty = Text(nameof(Status));
@@ -60,6 +64,12 @@ public sealed class SettingRow : ContentControl
     {
         get => (string?)GetValue(ReasonProperty);
         set => SetValue(ReasonProperty, value);
+    }
+
+    public bool KeepsHelp
+    {
+        get => (bool)GetValue(KeepsHelpProperty);
+        set => SetValue(KeepsHelpProperty, value);
     }
 
     public string? Status
@@ -102,6 +112,14 @@ public sealed class SettingRow : ContentControl
 public sealed class ReasonUnlessConverter : IValueConverter
 {
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value is true ? null : parameter;
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
+/// <summary>A status, except the bare "Off" that the switch beside it says already.</summary>
+public sealed class StatusBesideSwitchConverter : IValueConverter
+{
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value is "Off" ? null : value;
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }

@@ -6,6 +6,7 @@
   <UserControl.Resources>
     <themes:VisibleWhenConverter x:Key="VisibleWhen" />
     <controls:ReasonUnlessConverter x:Key="ReasonUnless" />
+    <controls:StatusBesideSwitchConverter x:Key="BesideSwitch" />
   </UserControl.Resources>
   <!-- Screens → Other programs: read-only sensor data for Home Assistant, Stream Deck, ESP32 displays, Prometheus and Grafana. -->
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -15,14 +16,14 @@
       </Grid.ColumnDefinitions>
       <StackPanel>
         <controls:SettingRow Title="Serve on the home network" Help="Needed for everything below. It is the same switch as on the Phone tab; nothing is reachable from the internet."
-                             Status="{Binding Remote.Server.Status}">
+                             Status="{Binding Remote.Server.Status, Converter={StaticResource BesideSwitch}}">
           <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Remote.Enabled}" />
         </controls:SettingRow>
-        <controls:SettingRow Title="/data.json" Help="For Home Assistant and everything else that reads LibreHardwareMonitor’s format."
+        <controls:SettingRow Title="/data.json" KeepsHelp="True" Help="For Home Assistant and everything else that reads LibreHardwareMonitor’s format."
                              Reason="{Binding Remote.Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Serve on the home network” first.'}">
           <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Remote.ServeLhmJson}" />
         </controls:SettingRow>
-        <controls:SettingRow Title="/metrics" Help="For Prometheus and Grafana."
+        <controls:SettingRow Title="/metrics" KeepsHelp="True" Help="For Prometheus and Grafana."
                              Reason="{Binding Remote.Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Serve on the home network” first.'}">
           <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Remote.ServePrometheus}" />
         </controls:SettingRow>
@@ -30,11 +31,13 @@
                              Reason="{Binding Remote.Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Serve on the home network” first.'}">
           <TextBox Style="{DynamicResource Ui.CopyText}" Text="{Binding Remote.DataAddressText, Mode=OneWay}" />
         </controls:SettingRow>
-        <controls:SettingRow Title="Allow without pairing" Help="Any device on your home network can then read every sensor. They can only read."
+        <controls:SettingRow Title="Allow without pairing" KeepsHelp="True" Help="Any device on your home network can then read every sensor. They can only read."
                              Reason="{Binding Remote.Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Serve on the home network” first.'}">
           <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Remote.DataWithoutPairing}" />
         </controls:SettingRow>
-        <controls:SettingRow Title="Extra port" Help="Empty: none. LibreHardwareMonitor uses 8085." Status="{Binding Remote.DataPortStatus}"
+        <controls:SettingRow Title="Extra port" KeepsHelp="True"
+                             Help="For programs that expect the sensor data on a port of its own; LibreHardwareMonitor uses 8085. Empty: none."
+                             Status="{Binding Remote.DataPortStatus}"
                              Reason="{Binding Remote.Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Serve on the home network” first.'}">
           <StackPanel Orientation="Horizontal">
             <TextBox Style="{DynamicResource Ui.TextBox}" Width="90" Text="{Binding Remote.DataPortText, UpdateSourceTrigger=PropertyChanged}"

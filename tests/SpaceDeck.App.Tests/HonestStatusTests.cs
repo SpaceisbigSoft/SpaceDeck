@@ -80,6 +80,7 @@ public sealed class HonestStatusTests : IDisposable
         Assert.False(model.HasSuggestions);
         Assert.Equal(Cpu, Assert.Single(model.Others).Id);
         Assert.True(model.ShowsOthers);
+        Assert.Equal("Search all sensors", model.SearchHeading);
 
         using var errors = new BindingErrors();
         var window = new RelinkWindow(model) { Left = -10000, Top = -10000, ShowActivated = false, WindowStartupLocation = System.Windows.WindowStartupLocation.Manual };

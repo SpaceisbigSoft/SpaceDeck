@@ -15,6 +15,13 @@ public partial class RecordingSummaryWindow : Window
         if (SpaceDeck.App.Themes.SkinManager.NewLook)
         {
             (MinColumn.Header, AvgColumn.Header, MaxColumn.Header) = ("Lowest", "Average", "Highest"); // as on its pages
+            SensorList.ItemContainerStyle = (Style)Resources["Row"];
+            (WarningColumn.DisplayMemberBinding, CriticalColumn.DisplayMemberBinding) = (null, null); // it would win over the template
+            (WarningColumn.CellTemplate, CriticalColumn.CellTemplate) = ((DataTemplate)Resources["WarningTime"], (DataTemplate)Resources["CriticalTime"]);
+
+            // Room for the symbols, and all columns side by side without a scroll bar.
+            (SensorColumn.Width, HardwareColumn.Width, WarningColumn.Width, CriticalColumn.Width) = (190, 186, 102, 102);
+            Width = 940;
         }
     }
 }

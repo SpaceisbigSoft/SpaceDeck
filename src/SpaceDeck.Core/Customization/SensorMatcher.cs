@@ -1,3 +1,4 @@
+using System.Globalization;
 using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.Core.Customization;
@@ -13,6 +14,9 @@ public sealed record SensorCandidate(string Id, string Name, SensorKind Kind, st
 /// </summary>
 public static class SensorMatcher
 {
+    /// <summary>"E-Core #2" before "E-Core #10".</summary>
+    private static readonly StringComparer ByName = StringComparer.Create(CultureInfo.InvariantCulture, CompareOptions.IgnoreCase | CompareOptions.NumericOrdering);
+
     public static IReadOnlyList<SensorCandidate> Suggest(string missingId, KnownSensor? known, IEnumerable<SensorCandidate> candidates, int max = 6) =>
         Rank(missingId, known, candidates, isSameHardware: true, max);
 
@@ -54,7 +58,7 @@ public static class SensorMatcher
                 .Where(c => c.Kind == kind && c.Id != missingId && IsSameHardware(missingId, c) == isSameHardware)
                 .Select(c => (Candidate: c, Score: Score(c, name, tail)))
                 .OrderByDescending(x => x.Score)
-                .ThenBy(x => x.Candidate.Name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x => x.Candidate.Name, ByName)
                 .Take(max)
                 .Select(x => x.Candidate),
         ];
