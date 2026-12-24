@@ -258,7 +258,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     /// </summary>
     private static string AutomaticName(SensorItem sensor) =>
         !SkinManager.NewLook || sensor.IsRenamed || sensor.HardwareId == "calc" ? sensor.Name
-            : Core.Status.StatusNames.For(sensor.OriginalName, sensor.Kind, sensor.HardwareKind, Core.Formatting.DisplayNames.Short(sensor.GroupName));
+            : Core.Status.StatusNames.For(sensor.AutomaticName, sensor.Kind, sensor.HardwareKind, Core.Formatting.DisplayNames.Short(sensor.GroupName));
 
     /// <summary>The same for a sensor that isn't there, so that its title doesn't change with it.</summary>
     private string? AutomaticMissingName =>

@@ -159,6 +159,7 @@ public sealed class HonestStatusTests : IDisposable
         var stick = store.SensorsById[first];
         Assert.Equal(("DIMM 2", "DIMM #1", false), (stick.Name, stick.OriginalName, stick.IsRenamed));
         Assert.Equal("DIMM 4", store.SensorsById[second].Name);
+        Assert.Equal("DIMM 2", ClosestToLimitTile.NameOf(stick, ReadingStates.FactsOf(stick)));
 
         customizations.Set(first, new SensorOverride { Name = "Top stick" });
         Assert.Equal(("Top stick", true), (stick.Name, stick.IsRenamed));

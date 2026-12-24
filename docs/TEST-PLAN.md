@@ -154,7 +154,7 @@ reads "On · N fps · X KB" while frames go out at a frame rate, else "On · …
       fan lights no segment, a slow one at least one. Fan numbers show as RPM and as percent.
 - [ ] **Near maximum:** set to the whole bar: load the CPU; the bar turns amber from 80 % and red from 90 %, and goes back.
       Set to the top end: only the part past those points is coloured. Off: no colour. Number colour: each choice applies.
-- [ ] **Learned maximums:** right-click the section → Reset learned maximums: bars without a FanControl calibration
+- [ ] **Learned maximums:** right-click the section → Reset learned maximums… (asks first): bars without a FanControl calibration
       learn again and settle after a level is held for about 5 s. Restart SpaceDeck: the maximums are kept.
 - [ ] **Window position:** the main window opens where it was, also maximized; after unplugging that monitor it opens on one
       that is there.

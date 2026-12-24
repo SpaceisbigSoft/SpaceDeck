@@ -103,10 +103,10 @@ public static class SectionRowMenu
         {
             var reset = new MenuItem
             {
-                Header = "Reset learned maximums",
+                Header = "Reset learned maximums…",
                 ToolTip = "Learn the bars' 100 % again: fans' full speed, power's and other bars' highest held level. FanControl calibrations stay.",
             };
-            reset.Click += (_, _) => section.ResetLearnedMaximums(learned);
+            reset.Click += (_, _) => dashboard.ResetLearnedMaximums(section, learned);
             items.Add(reset);
         }
 

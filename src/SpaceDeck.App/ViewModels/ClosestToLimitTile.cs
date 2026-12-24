@@ -186,7 +186,9 @@ public sealed partial class ClosestToLimitTile : ObservableObject, IDisposable
         }.Where(line => line.Length > 0));
     }
 
-    private static string NameOf(SensorItem sensor, ReadingFacts facts) => sensor.IsRenamed ? sensor.Name : ClosestToLimit.NameOf(facts);
+    /// <summary>The user's name; a memory stick by its slot, as everywhere else; else the list's own words.</summary>
+    internal static string NameOf(SensorItem sensor, ReadingFacts facts) =>
+        sensor.IsRenamed || sensor.AutomaticName != sensor.OriginalName ? sensor.Name : ClosestToLimit.NameOf(facts);
 
     /// <summary>One or two missed readings change nothing on screen: the last one stands in.</summary>
     private static double? ValueOf(SensorItem sensor) => sensor.Value ?? sensor.History.LastReading()?.Value;
