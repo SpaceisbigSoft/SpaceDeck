@@ -107,9 +107,9 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     private DrawnLines? _drawn;
     private double _drawnUnit;
 
-    /// <summary>Which place each text has, by sensor or limit, for the plot and length of time they were chosen in.</summary>
+    /// <summary>Which place each text has, by sensor or limit, for the plot and piece of time they were chosen in.</summary>
     private readonly Dictionary<object, int> _places = [];
-    private (RangeBox Plot, long Length) _placesFor;
+    private (RangeBox Plot, long From, long Length) _placesFor;
 
     private Point _pointer = new(double.NaN, double.NaN);
     private RangeSelection? _selection;
@@ -448,7 +448,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         }
 
         dc.Pop();
-        DrawTexts(dc, layout, limits, taken);
+        DrawTexts(dc, layout, drawn, limits, taken);
         dc.Pop();
     }
 
@@ -553,33 +553,53 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         }
     }
 
-    /// <summary>The words of the limits and the highest points, each where it covers no other and as few lines as it can.</summary>
-    private void DrawTexts(DrawingContext dc, Layout layout, List<(RangeChartLimit Limit, double Y)> limits, List<RangeBox> taken)
+    /// <summary>The words of the highest points and the limits, on free ground: a text must not hide readings.</summary>
+    private void DrawTexts(DrawingContext dc, Layout layout, DrawnLines drawn, List<(RangeChartLimit Limit, double Y)> limits, List<RangeBox> taken)
     {
-        const double Side = 3; // of the page's color beside the words
-        var bounds = layout.Plot;
+        const double Side = 3; // free beside the words
+        var plot = layout.Plot;
         var length = ToUnixMs - FromUnixMs;
-        if (_placesFor.Plot != bounds || Math.Abs(length - _placesFor.Length) > length / 100)
+        if (_placesFor.Plot != plot || Math.Abs(length - _placesFor.Length) > length / 100 || Math.Abs(FromUnixMs - _placesFor.From) > length / 10)
         {
-            _places.Clear(); // another size or range: chosen anew
-            _placesFor = (bounds, length);
+            _places.Clear(); // another size or time: chosen anew
         }
 
+        _placesFor = (plot, FromUnixMs, length);
         int Kept(object key) => _places.GetValueOrDefault(key, -1);
-        int Crossings(RangeBox box) => Data.Count(d => layout.Crosses(d, box)) + limits.Count(l => l.Y > box.Top && l.Y < box.Bottom);
-        var peaks = new List<(int Index, HistoryPoint Point, double X, double Y)>();
-        for (var i = 0; i < Data.Length; i++)
+
+        // The active line's words get the best place.
+        var peaks = Enumerable.Range(0, Data.Length).Where(i => layout.Extremes[i] is not null).OrderByDescending(i => i == ActiveIndex)
+            .Select(i => (Index: i, Point: layout.Extremes[i]!.Value.Highest))
+            .Select(p => (p.Index, p.Point, X: layout.X(p.Point.AtUnixMs), Y: layout.Y(RangeLineData.SpreadOf(p.Point).High))).ToList();
+        taken.AddRange(peaks.Select(p => new RangeBox(p.X - DotRadius, p.Y - DotRadius, 2 * DotRadius, 2 * DotRadius)));
+        var marks = _marks.Select(m => Snap(layout.X(Math.Max(FromUnixMs, m.Group.AtUnixMs)))).ToList();
+        taken.AddRange(marks.Select(x => new RangeBox(x - (RangeMarkButton.HitSize / 2), 0, RangeMarkButton.HitSize, RangeMarkButton.HitSize)));
+        var placer = new RangeTextPlacer(
+            plot, StripHeight > 0 ? new RangeBox(plot.Left, 0, plot.Width, StripHeight - 3) : null,
+            [.. Enumerable.Range(0, Data.Length).Select(drawn.Ink)], [.. limits.Select(l => l.Y)], marks, taken);
+
+        // The points first: a limit's words are as clear elsewhere at their line.
+        foreach (var (index, point, x, y) in peaks)
         {
-            if (layout.Extremes[i] is { } extremes)
+            var value = ValueText(RangeLineData.SpreadOf(point).High);
+            var text = Text($"{value}{Averages(index)} {PeakTime(Data[index], point, layout.Clock)}", LabelBrush);
+            text.SetForegroundBrush(TextBrush, 0, value.Length);
+            text.SetFontWeight(FontWeights.SemiBold, 0, value.Length);
+            var key = Data[index].Line.SensorId;
+            if (placer.PlacePeak(x, y, text.Width + (2 * Side), text.Height, Kept(key)) is { } place)
             {
-                var point = extremes.Highest;
-                var (x, y) = (layout.X(point.AtUnixMs), layout.Y(RangeLineData.SpreadOf(point).High));
-                peaks.Add((i, point, x, y));
-                taken.Add(new RangeBox(x - DotRadius, y - DotRadius, 2 * DotRadius, 2 * DotRadius));
+                _places[key] = place.Index;
+                DrawLeader(dc, place, BrushOf(index));
+                DrawOnPage(dc, text, new Point(place.Box.Left + Side, place.Box.Top), !place.CoversReadings);
             }
         }
 
-        foreach (var (limit, y) in limits)
+        foreach (var (index, _, x, y) in peaks)
+        {
+            dc.DrawEllipse(BrushOf(index), null, new Point(x, y), DotRadius, DotRadius); // over the thin lines to the texts
+        }
+
+        foreach (var (limit, y) in limits.OrderBy(l => l.Y))
         {
             const double Mark = 10;
             var words = limit.Text ?? RangeChartGeometry.LimitText(Kind, limit.Value, limit.IsCritical, TemperatureUnit);
@@ -587,49 +607,50 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
             if (limit.Names is not null)
             {
                 // Long names end with "…"; the limit itself never does.
-                text.MaxTextWidth = Math.Max(0.6 * bounds.Width, Text(words + " (…", LabelBrush).Width + 1);
+                text.MaxTextWidth = Math.Max(0.6 * plot.Width, Text(words + " (…", LabelBrush).Width + 1);
                 text.MaxLineCount = 1;
                 text.Trimming = TextTrimming.CharacterEllipsis;
             }
 
             var key = (limit.Value, limit.IsCritical, limit.Text);
-            if (RangeChartGeometry.PlaceLimitText(y, text.Width + Mark + 5 + (2 * Side), text.Height, bounds, taken, Crossings, Kept(key)) is { } place)
+            if (placer.PlaceLimit(y, text.Width + Mark + 5 + (2 * Side), text.Height, Kept(key)) is { } place)
             {
                 var box = place.Box;
-                taken.Add(box);
                 _places[key] = place.Index;
-                DrawGround(dc, box);
+                DrawLeader(dc, place, BrushOfLimit(limit));
                 StateMark.Draw(dc, limit.IsCritical ? AlertLevel.Critical : AlertLevel.Warning, BrushOfLimit(limit), new Point(box.Left + Side, box.Top + ((box.Height - Mark) / 2)), Mark);
-                dc.DrawText(text, new Point(box.Left + Side + Mark + 5, box.Top));
-            }
-        }
-
-        // The active line's words get the best place.
-        foreach (var (index, point, x, y) in peaks.OrderByDescending(p => p.Index == ActiveIndex))
-        {
-            dc.DrawEllipse(BrushOf(index), null, new Point(x, y), DotRadius, DotRadius);
-            var value = ValueText(RangeLineData.SpreadOf(point).High);
-            var text = Text($"{value}{Averages(index)} {RangeChartGeometry.TimeText(point.AtUnixMs, FromUnixMs, ToUnixMs, PointMs, layout.Clock)}", LabelBrush);
-            text.SetForegroundBrush(TextBrush, 0, value.Length);
-            text.SetFontWeight(FontWeights.SemiBold, 0, value.Length);
-            var key = Data[index].Line.SensorId;
-            if (RangeChartGeometry.PlaceLabel(x, y, text.Width + (2 * Side), text.Height, bounds, taken, Crossings, Kept(key)) is { } place)
-            {
-                taken.Add(place.Box);
-                _places[key] = place.Index;
-                DrawGround(dc, place.Box);
-                dc.DrawText(text, new Point(place.Box.Left + Side, place.Box.Top));
+                DrawOnPage(dc, text, new Point(box.Left + Side + Mark + 5, box.Top), !place.CoversReadings);
             }
         }
     }
 
-    /// <summary>The page's color behind a text, so that no line of the grid or a sensor shows through; on whole device pixels.</summary>
-    private void DrawGround(DrawingContext dc, RangeBox box)
+    /// <summary>From a point or a limit to its words, when they stand further away.</summary>
+    private void DrawLeader(DrawingContext dc, RangePlace place, Brush brush)
     {
-        double Down(double at) => Math.Floor(at * _drawnUnit) / _drawnUnit;
-        double Up(double at) => Math.Ceiling(at * _drawnUnit) / _drawnUnit;
-        dc.DrawRectangle((Brush)GetValue(GroundProperty), null, new Rect(new Point(Down(box.Left), Down(box.Top)), new Point(Up(box.Right), Up(box.Bottom))));
+        if (place.Leader is { } leader)
+        {
+            var isUpright = Math.Abs(leader.ToX - leader.FromX) < 0.5;
+            double X(double x) => isUpright ? Snap(x) : x;
+            dc.DrawLine(PenOf(brush, Hair), new Point(X(leader.FromX), leader.FromY), new Point(X(leader.ToX), leader.ToY));
+        }
     }
+
+    /// <summary>
+    /// A text with a thin edge in the page's color around its letters, so that lines of the grid don't run into them. Never a
+    /// filled box, and no edge where the text had to go on a sensor's line: a hidden reading is worse than a line behind letters.
+    /// </summary>
+    private void DrawOnPage(DrawingContext dc, FormattedText text, Point at, bool hasEdge)
+    {
+        if (hasEdge)
+        {
+            dc.DrawGeometry(null, PenOf((Brush)GetValue(GroundProperty), 3), text.BuildGeometry(at));
+        }
+
+        dc.DrawText(text, at);
+    }
+
+    private string PeakTime(RangeLineData data, HistoryPoint point, RangeClock clock) =>
+        RangeChartGeometry.PeakTimeText(point, point == data.Line.Highest, FromUnixMs, ToUnixMs, PointMs, clock);
 
     /// <summary>The picked piece of time, the shared line and its readout.</summary>
     private void DrawOverlay(DrawingContext dc)
@@ -747,7 +768,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         var clock = Clock;
         return string.Join(" ", Data.Select((data, i) => data.Extremes(FromUnixMs, ToUnixMs) is not { } e
             ? $"{Lines![i].Name}: no reading."
-            : $"{Lines![i].Name}: lowest{Averages(i)} {ValueText(RangeLineData.SpreadOf(e.Lowest).Low)}, highest{Averages(i)} {ValueText(RangeLineData.SpreadOf(e.Highest).High)} at {RangeChartGeometry.TimeText(e.Highest.AtUnixMs, FromUnixMs, ToUnixMs, PointMs, clock)}."));
+            : $"{Lines![i].Name}: lowest{Averages(i)} {ValueText(RangeLineData.SpreadOf(e.Lowest).Low)}, highest{Averages(i)} {ValueText(RangeLineData.SpreadOf(e.Highest).High)} at {PeakTime(data, e.Highest, clock)}."));
     }
 
     /// <summary>For screen readers: what the readout says.</summary>
@@ -1125,18 +1146,6 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
 
         public double Y(double value) => Plot.Bottom - (Scale.PositionOf(value) * Plot.Height);
 
-        /// <summary>Whether a line is drawn through a box, or right at its edge.</summary>
-        public bool Crosses(RangeLineData line, RangeBox box)
-        {
-            double ValueAt(double y) => Scale.Low + ((Plot.Bottom - y) / Plot.Height * (Scale.High - Scale.Low));
-
-            // What lies beyond the scale is drawn at its edge.
-            return line.Crosses(
-                TimeAt(box.Left), TimeAt(box.Right),
-                box.Bottom + 1 >= Plot.Bottom ? double.NegativeInfinity : ValueAt(box.Bottom + 1),
-                box.Top - 1 <= Plot.Top ? double.PositiveInfinity : ValueAt(box.Top - 1));
-        }
-
         public long TimeAt(double x) => Math.Clamp(From + (long)Math.Round((x - Plot.Left) * MsPerUnit), From, To);
     }
 
@@ -1145,9 +1154,13 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     {
         private readonly StreamGeometry?[] _lines = new StreamGeometry?[data.Length];
         private readonly StreamGeometry?[] _bands = new StreamGeometry?[data.Length];
+        private readonly RangeInk?[] _inks = new RangeInk?[data.Length];
 
         public bool IsFor(Layout other, RangeLineData[] otherData) => data == otherData && layout.Plot == other.Plot
             && (layout.From, layout.To, layout.Scale.Low, layout.Scale.High) == (other.From, other.To, other.Scale.Low, other.Scale.High);
+
+        /// <summary>Where a line is, for the places of the texts.</summary>
+        public RangeInk Ink(int index) => _inks[index] ??= RangeInk.Of(data[index], layout.Plot, layout.From, layout.To, layout.Scale);
 
         public StreamGeometry Line(int index) => _lines[index] ??= Draw(data[index], static (context, points, at) =>
         {

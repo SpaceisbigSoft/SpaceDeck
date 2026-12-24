@@ -30,9 +30,6 @@ public readonly record struct RangeBox(double Left, double Top, double Width, do
     public bool Contains(RangeBox other) => other.Left >= Left && other.Right <= Right && other.Top >= Top && other.Bottom <= Bottom;
 }
 
-/// <summary>Where a text goes. <paramref name="Index"/> says which of the possible places that is.</summary>
-public readonly record struct RangePlace(RangeBox Box, int Index);
-
 /// <summary>Marks that stand too close together for a symbol each. <paramref name="Kind"/> is the most serious one.</summary>
 public sealed record RangeMarkGroup(long AtUnixMs, HistoryMarkKind Kind, IReadOnlyList<HistoryMark> Marks);
 
@@ -272,6 +269,28 @@ public static class RangeChartGeometry
             : $"{clock.Date(local)}, {time}";
     }
 
+    /// <summary>
+    /// When the highest or lowest point was, in the words of the table below the charts: "Dec 23, 7:55 PM", and
+    /// "Dec 11, about 8:30 PM" where only the hour is stored.
+    /// </summary>
+    /// <param name="isExact">False = a point of the drawn line, no more exact than <paramref name="pointMs"/>.</param>
+    public static string PeakTimeText(HistoryPoint point, bool isExact, long fromUnixMs, long toUnixMs, long pointMs, RangeClock clock)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+        var isAbout = HourRollup.IsOfAnHour(point);
+        if (!isExact && !isAbout)
+        {
+            return TimeText(point.AtUnixMs, fromUnixMs, toUnixMs, pointMs, clock);
+        }
+
+        var local = clock.Local(point.AtUnixMs);
+        var time = $"{(isAbout ? "about " : "")}{clock.Time(local, isAlone: true)}";
+        var span = toUnixMs - fromUnixMs;
+        return !clock.ShowsDays(fromUnixMs, toUnixMs) ? time
+            : span <= RangeClock.NamedDaysMs ? $"{clock.Day(local, span)} {time}"
+            : $"{clock.Date(local)}, {time}";
+    }
+
     /// <summary>What stands in a gap: the whole sentence, and a short one for a narrower gap.</summary>
     public static (string Full, string Short) GapText(RangeGap gap, long fromUnixMs, long toUnixMs, long pointMs, RangeClock clock)
     {
@@ -323,78 +342,6 @@ public static class RangeChartGeometry
         }
 
         return common ?? [];
-    }
-
-    /// <summary>
-    /// A place for the text at a line's highest point: above it, else beside or below it, inside <paramref name="bounds"/> and
-    /// clear of everything in <paramref name="taken"/>. Null = no room; the dot alone then says where it was.
-    /// </summary>
-    /// <param name="crossings">How many lines run through a place: the one with the fewest is taken, of equal ones the first.</param>
-    /// <param name="kept">The place the text has now: it stays there while no other is better, so that it doesn't jump while readings come in.</param>
-    public static RangePlace? PlaceLabel(
-        double x, double y, double width, double height, RangeBox bounds, IReadOnlyList<RangeBox> taken, Func<RangeBox, int>? crossings = null, int kept = -1, double gap = 6)
-    {
-        ArgumentNullException.ThrowIfNull(taken);
-        if (width > bounds.Width || height > bounds.Height)
-        {
-            return null;
-        }
-
-        var centered = Math.Clamp(x - (width / 2), bounds.Left, bounds.Right - width);
-        var middle = Math.Clamp(y - (height / 2), bounds.Top, bounds.Bottom - height);
-        var (left, right) = (x - gap - 2 - width, x + gap + 2);
-        return Best(
-        [
-            (centered, y - gap - height),
-            (right, middle),
-            (left, middle),
-            (centered, y + gap),
-            (right, y - gap - height),
-            (left, y - gap - height),
-            (centered, y - gap - (2 * height)),
-            (centered, y + gap + height),
-        ], width, height, bounds, taken, crossings, kept);
-    }
-
-    /// <summary>A place for the words of a limit's line: at its right end, above or below it, else at its left end or in the middle. Null = no room.</summary>
-    public static RangePlace? PlaceLimitText(
-        double y, double width, double height, RangeBox bounds, IReadOnlyList<RangeBox> taken, Func<RangeBox, int>? crossings = null, int kept = -1)
-    {
-        ArgumentNullException.ThrowIfNull(taken);
-        var (above, below) = (y - height - 1, y + 2);
-        var middle = (bounds.Left + bounds.Right - width) / 2;
-        return Best(
-        [
-            (bounds.Right - width, above),
-            (bounds.Right - width, below),
-            (bounds.Left + 4, above),
-            (bounds.Left + 4, below),
-            (middle, above),
-            (middle, below),
-        ], width, height, bounds, taken, crossings, kept);
-    }
-
-    private static RangePlace? Best(
-        ReadOnlySpan<(double Left, double Top)> places, double width, double height, RangeBox bounds, IReadOnlyList<RangeBox> taken, Func<RangeBox, int>? crossings, int kept)
-    {
-        RangePlace? best = null;
-        var fewest = int.MaxValue;
-        for (var i = -1; i < places.Length && fewest > 0; i++)
-        {
-            var index = i < 0 ? kept : i; // the one it has now first
-            if (index < 0 || index >= places.Length || (i >= 0 && i == kept))
-            {
-                continue;
-            }
-
-            var box = new RangeBox(places[index].Left, places[index].Top, width, height);
-            if (bounds.Contains(box) && IsFree(box, taken) && (crossings?.Invoke(box) ?? 0) is var count && count < fewest)
-            {
-                (best, fewest) = (new RangePlace(box, index), count);
-            }
-        }
-
-        return best;
     }
 
     /// <summary>The marks of the range, oldest first; those nearer than <paramref name="leastMs"/> to the start of a group belong to it.</summary>
@@ -456,19 +403,6 @@ public static class RangeChartGeometry
         HistoryMarkKind.Warning => 1,
         _ => 0,
     };
-
-    private static bool IsFree(RangeBox box, IReadOnlyList<RangeBox> taken)
-    {
-        foreach (var other in taken)
-        {
-            if (box.Overlaps(other))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
 
     /// <param name="step">In base units.</param>
     private static RangeScale Ticks(double low, double high, double step, ShownUnit shown, IFormatProvider culture)

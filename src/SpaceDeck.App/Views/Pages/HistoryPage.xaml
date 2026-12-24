@@ -92,7 +92,8 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
       <StackPanel Margin="4,0,18,24">
-        <!-- Recordings: each where its time is on the charts below. The word stands where they have their numbers. -->
+        <!-- Recordings: each where its time is on the charts below, a short one as the dot of a record button.
+             The word stands where they have their numbers. -->
         <Grid Margin="0,4,0,4" Visibility="{Binding HasRecordings, Converter={StaticResource VisibleWhen}}">
           <ItemsControl ItemsSource="{Binding RecordingSpans}" Focusable="False" Height="22" AutomationProperties.Name="Recordings">
             <ItemsControl.ItemsPanel>
@@ -108,11 +109,24 @@
             </ItemsControl.ItemContainerStyle>
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Button Style="{DynamicResource Ui.Button.Small}" MinHeight="22" Padding="4,0" HorizontalContentAlignment="Left" ToolTip="{Binding Tip}"
+                <Button x:Name="Span" c:TimeLane.IsShort="{Binding (c:TimeLane.IsShort), RelativeSource={RelativeSource TemplatedParent}}"
+                        Style="{DynamicResource Ui.Button.Small}" MinHeight="22" Padding="4,0" HorizontalContentAlignment="Left" ToolTip="{Binding Tip}"
                         Command="{Binding DataContext.ShowRecordingCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
                         AutomationProperties.Name="{Binding Tip, StringFormat='Show {0}'}">
-                  <TextBlock Text="{Binding Name}" FontSize="{DynamicResource Skin.Size.Small}" TextTrimming="CharacterEllipsis" />
+                  <Grid>
+                    <TextBlock x:Name="Words" Text="{Binding Name}" FontSize="{DynamicResource Skin.Size.Small}" TextTrimming="CharacterEllipsis" />
+                    <c:HistoryMarkSign x:Name="Sign" Kind="Recording" Visibility="Collapsed" />
+                  </Grid>
                 </Button>
+                <DataTemplate.Triggers>
+                  <Trigger SourceName="Span" Property="c:TimeLane.IsShort" Value="True">
+                    <Setter TargetName="Words" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="Sign" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Span" Property="BorderBrush" Value="Transparent" />
+                    <Setter TargetName="Span" Property="Padding" Value="0" />
+                    <Setter TargetName="Span" Property="HorizontalContentAlignment" Value="Center" />
+                  </Trigger>
+                </DataTemplate.Triggers>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
@@ -161,7 +175,7 @@
                             Command="{Binding DataContext.ShowEntryCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
                             AutomationProperties.Name="{Binding SpokenName}">
                       <DockPanel>
-                        <c:StateMark State="{Binding Level}" Size="14" Margin="0,0,6,0" VerticalAlignment="Center" />
+                        <c:HistoryMarkSign Kind="{Binding Mark.Kind}" Size="14" Margin="0,0,6,0" VerticalAlignment="Center" />
                         <TextBlock Text="{Binding When}" Foreground="{DynamicResource Skin.TextMuted}" Margin="0,0,8,0" />
                         <TextBlock Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
                       </DockPanel>

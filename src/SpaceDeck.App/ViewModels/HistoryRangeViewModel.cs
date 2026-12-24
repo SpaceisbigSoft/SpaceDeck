@@ -85,7 +85,7 @@ public sealed partial class HistorySensorRow(SensorItem sensor) : ObservableObje
 public sealed record HistoryRecordingSpan(HistoryMark Mark, long Start, long End, string Name, string Tip);
 
 /// <summary>A crash or an alert in the line of text under the charts.</summary>
-public sealed record HistoryMarkEntry(HistoryMark Mark, string When, string Text, AlertLevel Level, string SpokenName);
+public sealed record HistoryMarkEntry(HistoryMark Mark, string When, string Text, string SpokenName);
 
 /// <summary>
 /// The new look's History page: which time is shown and what was read then, one chart per unit. The sensors are the ones of
@@ -98,6 +98,9 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
 
     /// <summary>So many crashes and alerts are listed; the button shows the rest, up to <see cref="MostEntries"/>.</summary>
     private const int FewEntries = 6;
+
+    /// <summary>One or two more are listed at once: the button would take as much room as they do.</summary>
+    private const int HardlyMore = 2;
     private const int MostEntries = 100;
 
     /// <summary>Quicker than this nobody has to be told that something is loading.</summary>
@@ -638,15 +641,12 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
             row.Lowest = Text(row.Sensor, line.Lowest?.Low);
             row.Average = Text(row.Sensor, line.Average);
             row.Highest = Text(row.Sensor, line.Highest?.High);
-            row.When = line.Highest is { } highest ? Moment(highest.AtUnixMs, IsOfAnHour(highest)) : "";
+            row.When = line.Highest is { } highest ? Moment(highest.AtUnixMs, HourRollup.IsOfAnHour(highest)) : "";
             row.WhenLine = row.When.Length > 0 ? $"Highest: {row.When}" : "";
             row.SpokenName = row.When.Length > 0 ? $"{row.Sensor.Name}, highest {row.Highest}, {row.When}" : $"{row.Sensor.Name}, nothing stored";
             row.Note = line.FromAverages ? "Lowest and highest average: single readings of a calculated sensor aren’t stored that long." : null;
         }
     }
-
-    /// <summary>Stored by the hour: its time is the middle of that hour. The middle of a minute is never there.</summary>
-    private static bool IsOfAnHour(HistoryPoint point) => point.AtUnixMs % HourRollup.HourMs == HourRollup.HourMs / 2;
 
     private HistoryLine LineOf(SensorItem sensor) => _lines.GetValueOrDefault(sensor.Id) ?? new HistoryLine(sensor.Id, []);
 
@@ -865,7 +865,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
         }
 
         HasMarks = events.Count > 0;
-        var most = _listsAllMarks ? MostEntries : FewEntries;
+        var most = _listsAllMarks ? MostEntries : events.Count <= FewEntries + HardlyMore ? events.Count : FewEntries;
         MarkEntries = !ShowsMarks ? [] : [.. events.AsEnumerable().Reverse().Take(most).Select(EntryOf)]; // the newest first
         MoreMarksText = ShowsMarks && !_listsAllMarks && events.Count > most
             ? events.Count > MostEntries ? $"Show the last {MostEntries} of {events.Count}" : $"Show all {events.Count}"
@@ -875,7 +875,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
     private static HistoryMarkEntry EntryOf(HistoryMark mark)
     {
         var when = Moment(mark.FromUnixMs);
-        return new(mark, when, mark.Text, mark.Kind == HistoryMarkKind.Warning ? AlertLevel.Warning : AlertLevel.Critical, $"{when}, {mark.Text}. Shows it on the charts");
+        return new(mark, when, mark.Text, $"{when}, {mark.Text}. Shows it on the charts");
     }
 
     /// <summary>Every text with a time in it.</summary>

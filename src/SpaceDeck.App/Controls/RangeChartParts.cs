@@ -46,6 +46,83 @@ internal sealed class RangeChartOverlay : FrameworkElement
     protected override void OnRender(DrawingContext drawingContext) => _draw(drawingContext);
 }
 
+/// <summary>The symbol of a crash, an alert or a recording: the same on a chart, in the lane of recordings and in the list below.</summary>
+public sealed class HistoryMarkSign : FrameworkElement
+{
+    /// <summary>The symbols are drawn for this size.</summary>
+    private const double Grid = 12;
+
+    public static readonly DependencyProperty KindProperty = DependencyProperty.Register(nameof(Kind), typeof(HistoryMarkKind), typeof(HistoryMarkSign),
+        new FrameworkPropertyMetadata(HistoryMarkKind.Recording, FrameworkPropertyMetadataOptions.AffectsRender, (d, _) => ((HistoryMarkSign)d).TakeBrush()));
+
+    public static readonly DependencyProperty SizeProperty = DependencyProperty.Register(nameof(Size), typeof(double), typeof(HistoryMarkSign),
+        new FrameworkPropertyMetadata(14d, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsRender));
+
+    private static readonly DependencyProperty BrushProperty = DependencyProperty.Register("Brush", typeof(Brush), typeof(HistoryMarkSign),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public HistoryMarkSign() => TakeBrush();
+
+    public HistoryMarkKind Kind
+    {
+        get => (HistoryMarkKind)GetValue(KindProperty);
+        set => SetValue(KindProperty, value);
+    }
+
+    /// <summary>Width and height.</summary>
+    public double Size
+    {
+        get => (double)GetValue(SizeProperty);
+        set => SetValue(SizeProperty, value);
+    }
+
+    /// <summary>Draws the symbol into a square. The shapes differ, not only the colors.</summary>
+    internal static void Draw(DrawingContext dc, HistoryMarkKind kind, Brush? brush, Point topLeft, double size)
+    {
+        if (kind is HistoryMarkKind.Critical or HistoryMarkKind.Warning)
+        {
+            StateMark.Draw(dc, kind == HistoryMarkKind.Critical ? AlertLevel.Critical : AlertLevel.Warning, brush, topLeft, size);
+            return;
+        }
+
+        dc.PushTransform(new MatrixTransform(size / Grid, 0, 0, size / Grid, topLeft.X, topLeft.Y));
+        var pen = new Pen(brush, kind == HistoryMarkKind.Crash ? 2.5 : 1.5);
+        pen.Freeze();
+        if (kind == HistoryMarkKind.Crash)
+        {
+            // A cross.
+            dc.DrawLine(pen, new Point(1.5, 1.5), new Point(10.5, 10.5));
+            dc.DrawLine(pen, new Point(10.5, 1.5), new Point(1.5, 10.5));
+        }
+        else
+        {
+            // The dot of a record button.
+            dc.DrawEllipse(null, pen, new Point(6, 6), 5, 5);
+            dc.DrawEllipse(brush, null, new Point(6, 6), 2.5, 2.5);
+        }
+
+        dc.Pop();
+    }
+
+    protected override Size MeasureOverride(Size availableSize) => new(Size, Size);
+
+    protected override Size ArrangeOverride(Size finalSize) => new(Size, Size);
+
+    protected override void OnRender(DrawingContext drawingContext)
+    {
+        PixelGrid.PushCorner(drawingContext);
+        Draw(drawingContext, Kind, (Brush?)GetValue(BrushProperty), default, Size);
+        drawingContext.Pop();
+    }
+
+    private void TakeBrush() => SetResourceReference(BrushProperty, Kind switch
+    {
+        HistoryMarkKind.Critical => "Skin.Critical",
+        HistoryMarkKind.Warning => "Skin.Warning",
+        _ => "Skin.Text",
+    });
+}
+
 /// <summary>
 /// The symbol of one or more marks above the plot: a button without a template, so that keyboard, tooltip and screen
 /// readers work as everywhere. The shapes differ, not only the colours.
@@ -84,33 +161,13 @@ internal sealed class RangeMarkButton : Button
         var edge = Math.Round((HitSize - SymbolSize) / 2 * unit) / unit;
         drawingContext.DrawRectangle(IsMouseOver ? (Brush?)GetValue(HoverProperty) : Brushes.Transparent, null, new Rect(RenderSize));
         PixelGrid.PushCorner(drawingContext);
-        var ink = (Brush?)GetValue(InkProperty);
-        switch (Group.Kind)
+        var brush = (Brush?)GetValue(Group.Kind switch
         {
-            case HistoryMarkKind.Critical:
-                StateMark.Draw(drawingContext, AlertLevel.Critical, (Brush?)GetValue(CriticalProperty), new Point(edge, edge), SymbolSize);
-                break;
-            case HistoryMarkKind.Warning:
-                StateMark.Draw(drawingContext, AlertLevel.Warning, (Brush?)GetValue(WarningProperty), new Point(edge, edge), SymbolSize);
-                break;
-            case HistoryMarkKind.Crash:
-                // A cross.
-                var pen = new Pen(ink, 2.5);
-                pen.Freeze();
-                const double In = 1.5;
-                drawingContext.DrawLine(pen, new Point(edge + In, edge + In), new Point(edge + SymbolSize - In, edge + SymbolSize - In));
-                drawingContext.DrawLine(pen, new Point(edge + SymbolSize - In, edge + In), new Point(edge + In, edge + SymbolSize - In));
-                break;
-            default:
-                // The dot of a record button.
-                var ring = new Pen(ink, 1.5);
-                ring.Freeze();
-                var middle = new Point(edge + (SymbolSize / 2), edge + (SymbolSize / 2));
-                drawingContext.DrawEllipse(null, ring, middle, 5, 5);
-                drawingContext.DrawEllipse(ink, null, middle, 2.5, 2.5);
-                break;
-        }
-
+            HistoryMarkKind.Critical => CriticalProperty,
+            HistoryMarkKind.Warning => WarningProperty,
+            _ => InkProperty,
+        });
+        HistoryMarkSign.Draw(drawingContext, Group.Kind, brush, new Point(edge, edge), SymbolSize);
         drawingContext.Pop();
     }
 
