@@ -32,9 +32,9 @@ public class PumpDisplayViewTests
         foreach (var design in PumpDisplays.All)
         {
             var pictures = new Dictionary<string, string>();
-            var isWordless = design.Art is { IsWordless: true }; // °F and what is missing can't be seen there
+            var isWordless = design.Art is { IsWordless: true }; // what is missing can't be seen there
             var states = design.Drawing is not null ? States().Select(s => (s.State, ArtModel.Of(s.Model)))
-                : ArtModel.Examples.Where(e => !isWordless || e.Name is not ("fahrenheit" or "bare"));
+                : ArtModel.Examples.Where(e => e.Name != "fahrenheit" && !(isWordless && e.Name == "bare")); // °F only shows with a temperature
             foreach (var (state, model) in states)
             {
                 var picture = CoolerScreenRenderer.RenderDisplay(design.Id, model, 480, 480);
