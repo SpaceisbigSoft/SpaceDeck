@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Model;
 
@@ -9,7 +10,7 @@ namespace SpaceDeck.Core.Formatting;
 public sealed record EmptyList(string Text, string? Button = null);
 
 /// <summary>Words of the sensor tables and pickers in the new look.</summary>
-public static class SensorWords
+public static partial class SensorWords
 {
     /// <summary>A sensor's type in plain words ("SmallData" is no word).</summary>
     public static string For(SensorKind kind) => kind switch
@@ -60,6 +61,39 @@ public static class SensorWords
         var space = text.IndexOf(' ', StringComparison.Ordinal);
         return kind == SensorKind.Throughput || space < 0 ? text : text[..space];
     }
+
+    /// <summary>
+    /// A limit for the line under a name, where the numbers must not be cut off: "warns outside 11.4–12.6" for "warns below
+    /// 11.4 or above 12.6". Of two such ranges the critical one: it is said only once it is passed.
+    /// </summary>
+    public static string ShortLimit(string limit)
+    {
+        ArgumentNullException.ThrowIfNull(limit);
+        var text = BelowOrAbove().Replace(limit, "outside $1–");
+        var critical = text.LastIndexOf("critical outside ", StringComparison.Ordinal);
+        return critical > 0 ? text[critical..]
+            : text.Replace("warns at ", "warns ", StringComparison.Ordinal).Replace("critical from ", "critical ", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The small line under a name. It is cut off at its end, so what no other column says comes first: what is wrong, the
+    /// type, since when there is no reading, the limit.
+    /// </summary>
+    /// <param name="problem">What is wrong, in full; null or empty = nothing.</param>
+    /// <param name="limit">The limit in full while it has no column; else null.</param>
+    /// <param name="rest">Whatever else there is to say.</param>
+    /// <param name="inFull">For the tooltip: nothing shortened.</param>
+    public static string Detail(string? problem, SensorKind kind, string? limit, IEnumerable<string?> rest, bool inFull = false)
+    {
+        const string NoReading = "No reading since "; // the column beside it says "No reading" already
+        var since = !inFull && problem?.StartsWith(NoReading, StringComparison.Ordinal) == true ? "since " + problem[NoReading.Length..] : null;
+        return string.Join(" · ", new[] { since is null ? problem : null, For(kind), since, limit is null || inFull ? limit : ShortLimit(limit) }
+            .Concat(rest).Where(p => !string.IsNullOrEmpty(p)));
+    }
+
+    /// <summary>"below 11.4 or above ", also with a unit after the number.</summary>
+    [GeneratedRegex(@"below (\S+(?: [^\s,]+)?) or above ", RegexOptions.CultureInvariant)]
+    private static partial Regex BelowOrAbove();
 
     /// <summary>
     /// A fan that is driven but doesn't turn, or null. In words, because the row looks calm otherwise.

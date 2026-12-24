@@ -15,6 +15,7 @@ using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.History;
+using SpaceDeck.Core.Layout;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Status;
 
@@ -194,9 +195,42 @@ public class PagesTests
         app.Fill();
         SkinManager.Apply("MonochromeDark", newLook: true);
         app.Show("fans", 632, content =>
-            Assert.Contains(Descendants(content).OfType<SensorCell>(), c => c.Part == SensorPart.Detail && c.Text == "Fan · duty 45.0 % · if it stops"));
+            Assert.Contains(Descendants(content).OfType<SensorCell>(), c => c.Part == SensorPart.Detail && c.Text == "Fan · if it stops · duty 45.0 %"));
         app.Show("fans", 1040, content =>
             Assert.Contains(Descendants(content).OfType<SensorCell>(), c => c.Part == SensorPart.Detail && c.Text == "Fan"));
+    });
+
+    /// <summary>The tables of windows 768, 960 and 1320 px wide, with the skins' own fonts (bold readings in High contrast and Amber CRT).</summary>
+    [Theory]
+    [InlineData("MonochromeDark")]
+    [InlineData("HighContrast")]
+    [InlineData("AmberCrt")]
+    public void AtEveryWidth_NamesReadingsAndLimitsCanBeRead(string skin) => WpfApp.Run(() =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        SkinManager.Apply(skin, newLook: true);
+        foreach (var width in new[] { 648, 840, 1039 })
+        {
+            app.Show("fans", width, content =>
+            {
+                var cells = Descendants(content).OfType<SensorCell>().Where(c => c.IsVisible).ToList();
+                Assert.Contains(cells, c => c is { Part: SensorPart.Now, Text: "0 RPM, stopped" });
+                Assert.All(cells.Where(c => c.Part == SensorPart.Now), c => Assert.False(c.IsCut, $"{width}: {c.Text}"));
+                Assert.All(cells.Where(c => c.Part == SensorPart.Name), c => Assert.True(c.ActualWidth >= SensorColumns.LeastName - 1, $"{width}: {c.ActualWidth}"));
+            });
+            app.Show("voltages", width, content =>
+            {
+                var table = Assert.Single(Descendants(content).OfType<SensorTable>());
+                if (width != 840) // there it depends on the font
+                {
+                    Assert.Equal(width == 648, table.ButtonsInMenu);
+                }
+
+                Assert.Equal(!table.ButtonsInMenu, Descendants(table).OfType<Button>().Any(b => b.IsVisible && b.Content is "Rename…"));
+                Assert.Equal(table.ShowsExtra, Descendants(content).OfType<TextBlock>().Any(t => t.IsVisible && t.Text.StartsWith("The scale", StringComparison.Ordinal)));
+            });
+        }
     });
 
     [Fact]
@@ -215,7 +249,8 @@ public class PagesTests
         }
 
         Assert.Equal("No reading", Say(SensorPart.Now));
-        Assert.StartsWith("No reading since ", Say(SensorPart.Detail), StringComparison.Ordinal);
+        Assert.StartsWith("Temperature · since ", Say(SensorPart.Detail), StringComparison.Ordinal);
+        Assert.StartsWith("No reading since ", SensorCell.FullDetail(sensor, MissingColumns.None), StringComparison.Ordinal); // the tooltip
         Assert.Equal("90.0", Say(SensorPart.Highest));
 
         sensor.Update(97, 40, 97, 9000);

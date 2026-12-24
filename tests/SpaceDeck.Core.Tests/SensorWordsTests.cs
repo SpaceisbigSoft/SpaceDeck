@@ -48,15 +48,58 @@ public class SensorWordsTests
             new DateTime(2026, 12, 23), t => t.ToString(clock, culture), culture));
     }
 
+    /// <summary>The widths of the tables in windows of 1320, 960 and 768, with what the pictures of the two skins measure.</summary>
     [Theory]
-    [InlineData(1014, 120, 170)] // the window as it opens
-    [InlineData(880, 0, 170)]
-    [InlineData(654, 0, 0)] // the narrowest window
-    public void ColumnsThatDontFit_LeaveTheNameItsRoom(double available, double extra, double limit)
+    [InlineData(1021, false, 120, 165, false)] // the window as it opens
+    [InlineData(822, false, 0, 0, false)]
+    [InlineData(630, false, 0, 0, true)] // the narrowest window
+    [InlineData(1021, true, 0, 170, false)]
+    [InlineData(822, true, 0, 0, false)]
+    [InlineData(630, true, 0, 0, true)]
+    public void ColumnsThatDontFit_LeaveTheNameItsRoom(double available, bool highContrast, double extra, double limit, bool inMenu)
     {
-        var columns = new SensorColumns(112, 120, 84, 170).Fit(available, buttons: 213);
+        var (all, buttons, menuButton, limitWords) = highContrast
+            ? (new SensorColumns(124, 120, 93, 170), 213, 38, 222) // 16 px and bold
+            : (new SensorColumns(112, 120, 81, 165), 196, 36, 194);
+        var columns = all.Fit(available, buttons, menuButton, limitWords);
 
-        Assert.Equal((extra, limit), (columns.Extra, columns.Limit));
-        Assert.True(available - 213 - SensorColumns.Gap - columns.Widths.Sum(w => w > 0 ? w + SensorColumns.Gap : 0) >= 100);
+        Assert.Equal((extra, limit, inMenu), (columns.Extra, columns.Limit, columns.ButtonsInMenu));
+        Assert.Equal((all.Now, all.Extreme), (columns.Now, columns.Extreme));
+        Assert.True(columns.NameIn(available, inMenu ? menuButton : buttons) >= (limit > 0 ? SensorColumns.LeastName : limitWords));
+    }
+
+    [Theory]
+    [InlineData(1021)]
+    [InlineData(822)]
+    [InlineData(630)]
+    [InlineData(480)] // text at 200 %
+    public void TheName_NeverGoesUnderItsLeast(double available)
+    {
+        var columns = new SensorColumns(124, 120, 93, 170).Fit(available, 213, 38, 222);
+        Assert.True(columns.NameIn(available, columns.ButtonsInMenu ? 38 : 213) >= SensorColumns.LeastName);
+        Assert.Equal(available < 600, columns.Extreme == 0);
+    }
+
+    [Theory]
+    [InlineData("warns below 11.4 or above 12.6", "warns outside 11.4–12.6")]
+    [InlineData("warns below 11.4 or above 12.6, critical below 11.04 or above 12.96", "critical outside 11.04–12.96")]
+    [InlineData("warns below 500, critical below 200 or above 3,000", "critical outside 200–3,000")]
+    [InlineData("critical below 200 or above 3,000", "critical outside 200–3,000")]
+    [InlineData("warns below 1.5 MB/s or above 20 MB/s", "warns outside 1.5 MB/s–20 MB/s")]
+    [InlineData("warns at 85, critical from 95", "warns 85, critical 95")]
+    [InlineData("warns below 2.8", "warns below 2.8")]
+    [InlineData("if it stops", "if it stops")]
+    public void AShortLimit_KeepsItsNumbers(string limit, string expected) => Assert.Equal(expected, SensorWords.ShortLimit(limit));
+
+    [Fact]
+    public void TheLineUnderAName_SaysFirstWhatNoColumnSays()
+    {
+        Assert.Equal("Voltage · since 11:14 PM", SensorWords.Detail("No reading since 11:14 PM", SensorKind.Voltage, null, [null, ""]));
+        Assert.Equal("No reading since 11:14 PM · Voltage", SensorWords.Detail("No reading since 11:14 PM", SensorKind.Voltage, null, [], inFull: true));
+        Assert.Equal("Voltage · warns outside 11.4–12.6 · +0.8 % off nominal",
+            SensorWords.Detail(null, SensorKind.Voltage, "warns below 11.4 or above 12.6", ["+0.8 % off nominal"]));
+        Assert.Equal("Voltage · warns below 11.4 or above 12.6 · Renamed",
+            SensorWords.Detail(null, SensorKind.Voltage, "warns below 11.4 or above 12.6", ["Renamed"], inFull: true));
+        Assert.Equal("Waiting for the graphics card · Fan", SensorWords.Detail("Waiting for the graphics card", SensorKind.Fan, null, []));
     }
 }

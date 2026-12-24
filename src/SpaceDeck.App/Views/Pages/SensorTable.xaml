@@ -9,6 +9,17 @@
     (SensorCell), so a new reading never lays anything out again. Right margin 18: scrollbars lie over the content.
   -->
   <DockPanel>
+    <!-- Never seen and takes no room: measures the buttons of a row in every skin, also while they are in the menu. -->
+    <Canvas DockPanel.Dock="Top" Visibility="Hidden">
+      <StackPanel x:Name="ButtonsRoom" Orientation="Horizontal">
+        <Button Style="{DynamicResource Ui.Button.Small}" Content="Rename…" />
+        <Button Style="{DynamicResource Ui.Button.Small}" Content="Limit…" Margin="8,0,0,0" />
+        <Button x:Name="MenuRoom" Style="{DynamicResource Ui.Button.Quiet.Small}" Margin="4,0,0,0">
+          <TextBlock Text="&#xE712;" FontFamily="{StaticResource IconFont}" />
+        </Button>
+      </StackPanel>
+    </Canvas>
+
     <Border DockPanel.Dock="Top" Margin="0,0,18,0" BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="0,0,0,1">
       <c:TableRow x:Name="Headings" Height="32">
         <StackPanel Orientation="Horizontal">
@@ -20,14 +31,8 @@
         <Button Style="{DynamicResource Ui.ColumnHead}" Content="Lowest" Tag="Min" Click="Sort_Click" />
         <Button Style="{DynamicResource Ui.ColumnHead}" Content="Highest" Tag="Max" Click="Sort_Click" />
         <TextBlock Style="{DynamicResource Ui.Caption}" Text="Limit" TextWrapping="NoWrap" VerticalAlignment="Center" />
-        <!-- Never seen: takes exactly the room of the buttons in a row, in every skin. -->
-        <StackPanel x:Name="ButtonsRoom" Orientation="Horizontal" Visibility="Hidden">
-          <Button Style="{DynamicResource Ui.Button.Small}" Content="Rename…" />
-          <Button Style="{DynamicResource Ui.Button.Small}" Content="Limit…" Margin="8,0,0,0" />
-          <Button Style="{DynamicResource Ui.Button.Quiet.Small}" Margin="4,0,0,0">
-            <TextBlock Text="&#xE712;" FontFamily="{StaticResource IconFont}" />
-          </Button>
-        </StackPanel>
+        <!-- Over the buttons of the rows, as wide as those that are shown. -->
+        <Border x:Name="ButtonsPlace" />
       </c:TableRow>
     </Border>
 
@@ -68,7 +73,7 @@
         </ItemsControl.GroupStyle>
         <ItemsControl.ItemTemplate>
           <DataTemplate>
-            <!-- Double-click and right-click are only shortcuts: every command has its button. -->
+            <!-- Double-click and right-click are only shortcuts: every command has its button, or stands in the menu of "…". -->
             <Border Height="53" Background="Transparent" BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="0,0,0,1"
                     MouseLeftButtonDown="Row_MouseLeftButtonDown" ContextMenuOpening="Row_ContextMenuOpening">
               <c:TableRow>
@@ -83,14 +88,21 @@
                 <c:SensorCell Sensor="{Binding}" Part="Limit" />
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                   <Button Style="{DynamicResource Ui.Button.Small}" Content="Rename…"
+                          Visibility="{Binding ButtonsInMenu, ElementName=Root, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}"
                           Command="{Binding Actions.CustomizeCommand, ElementName=Root}" CommandParameter="{Binding}"
                           AutomationProperties.Name="{Binding Name, StringFormat='Rename {0}'}" />
                   <Button Style="{DynamicResource Ui.Button.Small}" Content="Limit…" Margin="8,0,0,0"
+                          Visibility="{Binding ButtonsInMenu, ElementName=Root, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}"
                           Command="{Binding Actions.EditLimitCommand, ElementName=Root}" CommandParameter="{Binding}"
                           AutomationProperties.Name="{Binding Name, StringFormat='Limit for {0}'}" />
                   <Button Style="{DynamicResource Ui.Button.Quiet.Small}" Margin="4,0,0,0" Click="More_Click"
-                          ToolTip="Hide, reset lowest and highest, correct"
-                          AutomationProperties.Name="{Binding Name, StringFormat='More for {0}: hide, reset lowest and highest, correct'}">
+                          ToolTip="{Binding MenuWords, ElementName=Root}">
+                    <AutomationProperties.Name>
+                      <MultiBinding StringFormat="More for {0}: {1}">
+                        <Binding Path="Name" />
+                        <Binding Path="MenuWords" ElementName="Root" />
+                      </MultiBinding>
+                    </AutomationProperties.Name>
                     <TextBlock Text="&#xE712;" FontFamily="{StaticResource IconFont}" />
                   </Button>
                 </StackPanel>

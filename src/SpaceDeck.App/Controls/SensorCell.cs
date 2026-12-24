@@ -206,18 +206,8 @@ public sealed class SensorCell : FrameworkElement
             case SensorPart.Deviation:
                 return (sensor.DeviationText, false, AlertLevel.Normal);
             default:
-                var stalled = sensor.State.Kind == ReadingStateKind.Live ? SensorWords.Stalled(sensor.Value, sensor.Duty?.Value, sensor.Duty?.DisplayValue ?? "") : null;
-                var problem = sensor.State.HasValue ? stalled : sensor.State.Text;
-                var parts = new[]
-                {
-                    problem,
-                    SensorWords.For(sensor.Kind),
-                    missing.HasFlag(MissingColumns.Duty) && DutyOf(sensor) is { } driven ? $"duty {driven}" : null,
-                    missing.HasFlag(MissingColumns.Deviation) && sensor.DeviationText.Length > 0 ? $"{sensor.DeviationText} off nominal" : null,
-                    missing.HasFlag(MissingColumns.Limit) ? LimitOf(sensor) : null,
-                    sensor.CustomizationNote,
-                };
-                return (string.Join(" · ", parts.Where(p => !string.IsNullOrEmpty(p))), stalled is null, AlertLevel.Normal);
+                var stalled = StalledOf(sensor);
+                return (DetailOf(sensor, stalled, missing, inFull: false), stalled is null, AlertLevel.Normal);
         }
     }
 
@@ -251,12 +241,16 @@ public sealed class SensorCell : FrameworkElement
         return new PointHitTestResult(this, hitTestParameters.HitPoint); // also between the letters, for the tooltip
     }
 
-    /// <summary>The whole text, when it is cut off.</summary>
+    /// <summary>The text doesn't fit on one line.</summary>
+    internal bool IsCut => _shown.Text.Length > 0
+        && Format().WidthIncludingTrailingWhitespace > ActualWidth - (_shown.Level != AlertLevel.Normal ? SymbolSize + SymbolGap : 0);
+
+    /// <summary>The whole text, when it is cut off or shortened.</summary>
     protected override void OnMouseEnter(MouseEventArgs e)
     {
         base.OnMouseEnter(e);
-        var room = ActualWidth - (_shown.Level != AlertLevel.Normal ? SymbolSize + SymbolGap : 0);
-        ToolTip = _shown.Text.Length > 0 && Format().WidthIncludingTrailingWhitespace > room ? _shown.Text : null;
+        var full = Part == SensorPart.Detail && Sensor is { } sensor ? FullDetail(sensor, GetMissing(this)) : _shown.Text;
+        ToolTip = full != _shown.Text || IsCut ? full : null;
     }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
@@ -271,11 +265,35 @@ public sealed class SensorCell : FrameworkElement
         _ => AlertLevel.Normal,
     };
 
+    /// <summary>The line under the name with nothing shortened.</summary>
+    internal static string FullDetail(SensorItem sensor, MissingColumns missing) => DetailOf(sensor, StalledOf(sensor), missing, inFull: true);
+
+    private static string? StalledOf(SensorItem sensor) =>
+        sensor.State.Kind == ReadingStateKind.Live ? SensorWords.Stalled(sensor.Value, sensor.Duty?.Value, sensor.Duty?.DisplayValue ?? "") : null;
+
+    private static string DetailOf(SensorItem sensor, string? stalled, MissingColumns missing, bool inFull)
+    {
+        var limit = missing.HasFlag(MissingColumns.Limit) ? LimitOf(sensor) : null;
+        return SensorWords.Detail(
+            sensor.State.HasValue ? stalled : sensor.State.Text,
+            sensor.Kind,
+            limit == NoLimit ? null : limit,
+            [
+                missing.HasFlag(MissingColumns.Duty) && DutyOf(sensor) is { } driven ? $"duty {driven}" : null,
+                missing.HasFlag(MissingColumns.Deviation) && sensor.DeviationText.Length > 0 ? $"{sensor.DeviationText} off nominal" : null,
+                limit == NoLimit ? limit : null,
+                sensor.CustomizationNote,
+            ],
+            inFull);
+    }
+
+    private const string NoLimit = "no limit set";
+
     private static string LimitOf(SensorItem sensor)
     {
         var facts = ReadingStates.FactsOf(sensor);
         var text = ReadingStates.ScaleOf(facts, sensor.Display).LimitTextFor(ReadingRules.Decide(facts, sensor.Value, isFullLoad: false).State);
-        return text.Length > 0 ? text : "no limit set"; // under the heading "Limit" nothing at all would look like a fault
+        return text.Length > 0 ? text : NoLimit; // under the heading "Limit" nothing at all would look like a fault
     }
 
     private static string? DutyOf(SensorItem sensor) =>
