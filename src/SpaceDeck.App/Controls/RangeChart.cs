@@ -573,7 +573,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
             {
                 taken.Add(box);
                 StateMark.Draw(dc, limit.IsCritical ? AlertLevel.Critical : AlertLevel.Warning, BrushOfLimit(limit), new Point(box.Left, box.Top + ((box.Height - Mark) / 2)), Mark);
-                dc.DrawText(text, new Point(box.Left + Mark + 5, box.Top));
+                DrawOverLines(dc, text, new Point(box.Left + Mark + 5, box.Top));
             }
         }
 
@@ -588,9 +588,16 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
             if (RangeChartGeometry.PlaceLabel(x, y, text.Width, text.Height, bounds, taken) is { } box)
             {
                 taken.Add(box);
-                dc.DrawText(text, new Point(box.Left, box.Top));
+                DrawOverLines(dc, text, new Point(box.Left, box.Top));
             }
         }
+    }
+
+    /// <summary>Text with an edge in the page's colour, readable where a line runs behind it.</summary>
+    private void DrawOverLines(DrawingContext dc, FormattedText text, Point at)
+    {
+        dc.DrawGeometry(null, PenOf((Brush)GetValue(GroundProperty), 4), text.BuildGeometry(at));
+        dc.DrawText(text, at);
     }
 
     /// <summary>The picked piece of time, the shared line and its readout.</summary>

@@ -30,6 +30,8 @@ public sealed class QuietTile : ContentControl
         ("Skin.Accent", "Quiet.Text"), ("Skin.OnAccent", "Quiet.Background"), ("Skin.Font.Body", "Quiet.Font"), ("Skin.Font.Display", "Quiet.Font"),
     ];
 
+    private bool _isPlain;
+
     public QuietTile()
     {
         Focusable = false;
@@ -45,7 +47,15 @@ public sealed class QuietTile : ContentControl
     }
 
     /// <summary>The template is the new look's own, so it gets the tile itself.</summary>
-    public bool IsPlain { get; set; }
+    public bool IsPlain
+    {
+        get => _isPlain;
+        set
+        {
+            _isPlain = value;
+            Show(); // a template sets its dependency properties first, whatever the order in the XAML
+        }
+    }
 
     private void Show()
     {

@@ -20,7 +20,7 @@ if (-not [System.IO.Path]::IsPathRooted($ResultsDir)) { $ResultsDir = Join-Path 
 $minimum = @{
     "SpaceDeck.Core.Tests"      = 2290
     "SpaceDeck.Collector.Tests" = 295
-    "SpaceDeck.App.Tests"       = 340
+    "SpaceDeck.App.Tests"       = 360
 }
 
 if (Test-Path -LiteralPath $ResultsDir) { Remove-Item -LiteralPath $ResultsDir -Recurse -Force } # never count old results

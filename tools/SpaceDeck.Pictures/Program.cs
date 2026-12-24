@@ -246,6 +246,9 @@ internal sealed class Job
         using var pc = new FakeCollector(_situation);
         var parts = new Parts(work, IsNew, pc);
         parts.Resolve<MainWindow>(); // makes everything the app makes at its start
+#if NEW_LOOK
+        ActiveWarningsTile.Attach(parts.Resolve<StatusLineService>(), _ => { }, _ => { });
+#endif
         Stage.Pump(200);
         if (_situation != "starting")
         {
@@ -527,7 +530,15 @@ internal sealed class Job
     {
         var dashboards = parts.Resolve<DashboardViewModel>();
         var isCalm = _situation == "calm";
-        foreach (var document in MadeUpPc.StyledDashboards())
+
+        // Also what "New dashboard" makes of these sensors, once: its sizes must fit the rows, so nothing scrolls.
+        var starters = !isFirst || !isCalm ? [] : Enum.GetValues<DashboardStarter>().Select(starter =>
+        {
+            var document = DefaultDashboard.CreateStarter(starter, parts.Store.Sensors).Document;
+            document.Id = "starter-" + starter.ToString().ToLowerInvariant();
+            return document;
+        }).ToList();
+        foreach (var document in MadeUpPc.StyledDashboards().Concat(starters))
         {
             DashboardDocumentViewModel? made = null;
             Guard("adding " + document.Id, () => made = dashboards.AddDashboard(document));
@@ -542,7 +553,11 @@ internal sealed class Job
                 dashboards.Selected = made;
             }
 
-            if (document.Screen is not null)
+            if (document.Screen is { IsMonitor: true } monitor)
+            {
+                TakeOwn(document.Id, monitor.Width, monitor.Height, () => new DashboardWindow(new DashboardWindowState(), () => { }, made, () => dashboards.Dashboards, parts.Store));
+            }
+            else if (document.Screen is not null)
             {
                 if (_situation != "starting")
                 {
@@ -571,7 +586,7 @@ internal sealed class Job
                     TakeOwn(document.Id + "-own-window", 1344, 960, () => new DashboardWindow(new DashboardWindowState(), () => { }, made, () => dashboards.Dashboards, parts.Store));
                 }
 
-                if (isFirst && isCalm)
+                if (isFirst && isCalm && !document.Id.StartsWith("starter-", StringComparison.Ordinal))
                 {
                     Take(main, $"150-percent-{document.Id}", 1344, 960, Show, scale: 1.5);
                     Take(main, $"1344-{document.Id}-edit", 1344, 960, () =>
