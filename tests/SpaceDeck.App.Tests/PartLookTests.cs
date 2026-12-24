@@ -1,8 +1,12 @@
 using System.IO;
 using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.ViewModels;
+using SpaceDeck.App.Views;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
@@ -398,5 +402,107 @@ public sealed class PartLookTests
                 + Of(typeof(ReadingStates), nameof(ReadingStates.FullLoadChanged), null) + Of(typeof(HighestSeenScale), nameof(HighestSeenScale.Learned), null)
                 + Of(typeof(ActiveWarningsTile), "Attached", null);
         }
+    });
+
+    /// <summary>A cooler with a pump of its own beside the motherboard's header "Pump Fan", which the rows call "Motherboard pump".</summary>
+    private static Pc TwoPumps() => new((Cooler, "Coolant", SensorKind.Temperature, 26), (Cooler, "Pump", SensorKind.Fan, 2127), (Board, "Pump Fan", SensorKind.Fan, 2900));
+
+    private static TileSpec CoolingList() => new() { Type = WidgetType.Section, Section = "cooling" };
+
+    [Fact]
+    public void ARename_ToTheRowsKey_IsKept_AndToItsAutomaticNameIsNone() => WpfApp.Run(true, () =>
+    {
+        using var pc = TwoPumps();
+        var choices = new SectionRowChoices(pc.Store);
+        choices.Load(CoolingList());
+        choices.Show(CoolingList());
+        var header = choices.Rows.First(r => r.Automatic == "Pump Fan");
+        Assert.Equal("Motherboard pump", header.AutomaticName);
+        Assert.Equal(["Pump Fan"], Labels(" Pump Fan ")!.Values);
+
+        var spec = CoolingList();
+        spec.Labels = Labels("Pump Fan");
+        using var tile = new SectionTile(spec, pc.Store);
+        Assert.Equal(["Coolant", "Pump", "Pump Fan"], tile.Rows.Select(r => r.Label));
+
+        Assert.Null(Labels("Motherboard pump"));
+        Assert.Null(Labels(" "));
+
+        // The same once its option is switched off and the row isn't listed.
+        header.Custom = "Pump Fan";
+        choices.Show(null);
+        Assert.Equal(["Pump Fan"], Applied()!.Keys);
+
+        Dictionary<string, string>? Labels(string custom)
+        {
+            header.Custom = custom;
+            return Applied();
+        }
+
+        Dictionary<string, string>? Applied()
+        {
+            var saved = CoolingList();
+            choices.ApplyTo(saved);
+            return saved.Labels;
+        }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void HidingAndShowing_SayTheNameOnTheTile(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        using var pc = TwoPumps();
+        var folder = Path.Combine(Path.GetTempPath(), "SpaceDeck.App.Tests." + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var spec = CoolingList();
+            spec.Labels = new(StringComparer.Ordinal) { ["Coolant"] = "Water", ["Gone"] = "Old fan" };
+            var document = new DashboardDocument { Tiles = [spec] };
+            using var dashboard = new DashboardDocumentViewModel(document, new DashboardServices(pc.Store, null!, new DashboardRepository(folder), null!, null!));
+            var steps = new List<string?>();
+            dashboard.Saved += (step, _) => steps.Add(step);
+            dashboard.SetRowHidden(dashboard.Tiles[0], "Pump Fan", hidden: true);
+            dashboard.SetRowHidden(dashboard.Tiles[0], "Coolant", hidden: true);
+            dashboard.SetRowHidden(dashboard.Tiles[0], "Gone", hidden: true);
+
+            var menu = SectionRowMenu.Items(dashboard, dashboard.Tiles[0], null).OfType<MenuItem>().First(i => i.Header is "Show hidden row");
+            Assert.Equal(["Motherboard pump", "Water", "Old fan", "Show all"], menu.Items.OfType<MenuItem>().Select(i => (string)i.Header));
+
+            dashboard.SetRowHidden(dashboard.Tiles[0], "Pump Fan", hidden: false);
+            Assert.Equal(["hide Motherboard pump", "hide Water", "hide Old fan", "show Motherboard pump"], steps);
+            Assert.Equal(["Coolant", "Gone"], document.Tiles[0].HiddenRows!); // saved by the key as before
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+    });
+
+    [Fact]
+    public void TheClassicEditor_ListsTheNameOnTheTile() => WpfApp.Run(false, () =>
+    {
+        using var pc = TwoPumps();
+        var window = new TileEditorWindow(new TileEditorViewModel(pc.Store, CoolingList()));
+        var content = (FrameworkElement)window.Content!;
+        window.Content = null; // only what is in it: nothing appears on the screen
+        NameScope.SetNameScope(content, NameScope.GetNameScope(window)); // its buttons look for the window by name
+        var errors = WpfApp.Show(() =>
+        {
+            content.DataContext = window.DataContext;
+            return content;
+        }, 940, 1400, shown =>
+        {
+            Assert.Contains("Motherboard pump", Texts(shown));
+        });
+        BindingErrors.AssertNone(errors.Where(e => !BindingErrors.IsWpfsOwn(e)));
+        window.Close();
+
+        static IEnumerable<string> Texts(DependencyObject root) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root))
+            .Select(i => VisualTreeHelper.GetChild(root, i))
+            .SelectMany(child => child is TextBlock text ? [text.Text] : Texts(child));
     });
 }

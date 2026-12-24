@@ -262,17 +262,17 @@
                           <ColumnDefinition Width="50" />
                         </Grid.ColumnDefinitions>
                         <CheckBox IsChecked="{Binding IsShown}" VerticalAlignment="Center" Margin="0,0,4,0" MinWidth="0"
-                                  AutomationProperties.Name="{Binding Automatic, StringFormat='Show {0}'}" />
-                        <TextBlock Grid.Column="1" Text="{Binding Automatic}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                   Foreground="{DynamicResource Skin.TextMuted}" ToolTip="{Binding Automatic}" />
+                                  AutomationProperties.Name="{Binding AutomaticName, StringFormat='Show {0}'}" />
+                        <TextBlock Grid.Column="1" Text="{Binding AutomaticName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource Skin.TextMuted}" ToolTip="{Binding AutomaticName}" />
                         <TextBox Grid.Column="2" Text="{Binding Custom, UpdateSourceTrigger=PropertyChanged}" Padding="6,3"
-                                 AutomationProperties.Name="{Binding Automatic, StringFormat='New name for {0}'}" />
+                                 AutomationProperties.Name="{Binding AutomaticName, StringFormat='New name for {0}'}" />
                         <CheckBox Grid.Column="3" IsChecked="{Binding IsBar}" IsEnabled="{Binding CanBeBar}" HorizontalAlignment="Center"
                                   VerticalAlignment="Center" MinWidth="0" ToolTip="{Binding BarHint}" ToolTipService.ShowOnDisabled="True"
-                                  AutomationProperties.Name="{Binding Automatic, StringFormat='{}{0} as a bar'}" />
+                                  AutomationProperties.Name="{Binding AutomaticName, StringFormat='{}{0} as a bar'}" />
                         <CheckBox Grid.Column="4" IsChecked="{Binding ShowNumber}" IsEnabled="{Binding IsBar}" HorizontalAlignment="Center"
                                   VerticalAlignment="Center" MinWidth="0"
-                                  AutomationProperties.Name="{Binding Automatic, StringFormat='Number after the {0} bar'}" />
+                                  AutomationProperties.Name="{Binding AutomaticName, StringFormat='Number after the {0} bar'}" />
                       </Grid>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>

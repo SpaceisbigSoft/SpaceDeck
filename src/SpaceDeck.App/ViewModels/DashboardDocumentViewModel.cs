@@ -421,7 +421,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     public void SetRowHidden(TileViewModel tile, string key, bool hidden)
     {
         ArgumentNullException.ThrowIfNull(tile);
-        var label = tile.Spec.Labels?.GetValueOrDefault(key) is { Length: > 0 } custom ? custom : key;
+        var label = tile.Section?.NameOf(key) ?? key;
         var rows = tile.Spec.HiddenRows ?? new List<string>();
         rows.RemoveAll(k => k == key);
         if (hidden)

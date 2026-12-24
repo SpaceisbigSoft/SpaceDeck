@@ -78,8 +78,7 @@ public static class SectionRowMenu
             var show = new MenuItem { Header = "Show hidden row" };
             foreach (var key in hidden.ToList())
             {
-                var label = tile.Spec.Labels?.GetValueOrDefault(key) is { Length: > 0 } custom ? custom : key;
-                var item = new MenuItem { Header = MenuText(label) };
+                var item = new MenuItem { Header = MenuText(tile.Section?.NameOf(key) ?? key) };
                 item.Click += (_, _) => dashboard.SetRowHidden(tile, key, hidden: false);
                 show.Items.Add(item);
             }

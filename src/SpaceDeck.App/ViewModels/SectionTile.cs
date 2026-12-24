@@ -1293,6 +1293,11 @@ public sealed class SectionTile : ObservableObject, IDisposable
             : Part.Big.Concat(Part.Rows).FirstOrDefault(r => r.Key == key) is { } row ? new SectionRow(row.Label, false, [], key: key)
             : null);
 
+    /// <summary>What the row with this key is called, also while it is hidden; the key when the section doesn't have it now.</summary>
+    internal string NameOf(string key) =>
+        Sections.Plan(_spec, _store.Sensors, includeHidden: true, firstNames: _store.Customizations.FirstHardware).Rows.FirstOrDefault(r => r.Key == key)?.Label
+        ?? (_spec.Labels?.GetValueOrDefault(key) is { } custom && !string.IsNullOrWhiteSpace(custom) ? custom : key);
+
     /// <summary>The same section for the new look's view; made when that asks for it, so the classic look pays nothing.</summary>
     public SectionLook Look => _look ??= new SectionLook(this, _plan.Kind, _spec, _store);
 
