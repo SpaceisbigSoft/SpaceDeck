@@ -18,8 +18,8 @@ namespace SpaceDeck.App.ViewModels;
 /// <list type="bullet">
 /// <item>a dashboard: drawn on the UI thread every 1–5 s, or at up to the max frames a second while it has an animated
 /// GIF; encoded off the UI thread;</item>
-/// <item>a ready-made display (<see cref="PumpDisplays"/>): the first two the same way every 1–5 s; the moving ones by a
-/// <see cref="PumpDisplayPlayer"/> on its own thread, which gets the readings from here;</item>
+/// <item>a ready-made display (<see cref="PumpDisplays"/>): drawn and moved by a <see cref="PumpDisplayPlayer"/>
+/// on its own thread, which gets the readings from here;</item>
 /// <item>a picture, GIF, video or slideshow: a <see cref="ScreenMediaPlayer"/> on its own thread draws, encodes and
 /// sends at the content's own rate up to the max frames a second (a still picture every 5 s).</item>
 /// </list>

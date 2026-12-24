@@ -792,7 +792,7 @@ internal sealed class Job
             Guard("choosing a ready-made display", () => screen.ContentMode = screen.ContentModes.First(m => m.Value == ScreenContentMode.Display));
             Take(main, "1320-screens-cooler-display", 1320, 860, () => parts.Resolve<MainViewModel>().Open("screens/cooler"), isWhole: true);
             var shown = screen.Display;
-            Guard("choosing a display with colors", () => screen.Display = screen.Displays.FirstOrDefault(d => d.Design.IsMoving) ?? shown);
+            Guard("choosing another display and its colors", () => screen.Display = screen.Displays.FirstOrDefault(d => d.Group != shown?.Group) ?? shown);
             Take(main, "1320-screens-cooler-colors", 1320, 860, () => parts.Resolve<MainViewModel>().Open("screens/cooler"), isWhole: true);
             Guard("going back to the first display", () => screen.Display = shown);
             Guard("going back to the dashboard", () => screen.ContentMode = before);

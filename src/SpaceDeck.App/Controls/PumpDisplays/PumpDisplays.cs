@@ -5,27 +5,9 @@ using SpaceDeck.Core.Screens.Art;
 
 namespace SpaceDeck.App.Controls;
 
-/// <summary>
-/// How a ready-made cooler display looks. Everything it says is in the <see cref="PumpDisplayModel"/>: value, scale, limits,
-/// peak and state of each reading, and the words for trouble.
-/// </summary>
-internal interface IPumpDisplayDrawing
-{
-    /// <summary>Fills the whole screen, also around the drawing when the screen isn't square.</summary>
-    Brush Background { get; }
-
-    /// <summary>Draws on 480 × 480 units.</summary>
-    void Draw(PumpDisplayPen pen, PumpDisplayModel model);
-}
-
 /// <summary>A ready-made display for a cooler's screen (<see cref="ScreenContentMode.Display"/>).</summary>
 public sealed class PumpDisplayDesign
 {
-    /// <summary>The heading over SpaceDeck's own first two.</summary>
-    public const string OwnGroup = "SpaceDeck";
-
-    internal PumpDisplayDesign(string id, string name, IPumpDisplayDrawing drawing) => (Id, Name, Group, Colours, Drawing) = (id, name, OwnGroup, [], drawing);
-
     internal PumpDisplayDesign(IArtDesign art) => (Id, Name, Group, Colours, Art) = (art.Id, art.Name, art.Group, art.Colours, art);
 
     /// <summary>Stored in settings.json: never renamed.</summary>
@@ -37,14 +19,11 @@ public sealed class PumpDisplayDesign
     /// <summary>The heading it stands under.</summary>
     public string Group { get; }
 
-    /// <summary>The colours the user can change; none for the first two.</summary>
+    /// <summary>The colours the user can change.</summary>
     public IReadOnlyList<ArtColour> Colours { get; }
 
     /// <summary>It moves between the readings.</summary>
-    public bool IsMoving => Art is not null;
-
-    /// <summary>One of the two.</summary>
-    internal IPumpDisplayDrawing? Drawing { get; }
+    public bool IsMoving { get; } = true;
 
     internal IArtDesign? Art { get; }
 
@@ -58,19 +37,10 @@ public sealed class PumpDisplayDesign
         }
 
         var (left, top) = ((area.Width - (PumpDisplayModel.Units * scale)) / 2, (area.Height - (PumpDisplayModel.Units * scale)) / 2);
-        if (Drawing is { } drawing)
-        {
-            dc.DrawRectangle(drawing.Background, null, new Rect(area));
-        }
-
         var place = new MatrixTransform(scale, 0, 0, scale, left, top);
         place.Freeze();
         dc.PushTransform(place);
-        if (Drawing is not null)
-        {
-            Drawing.Draw(new PumpDisplayPen(dc, pixelsPerDip), model.Readings);
-        }
-        else if (Art is { } art)
+        if (Art is { } art)
         {
             var square = new ArtBox(0, 0, PumpDisplayModel.Units, PumpDisplayModel.Units);
             dc.DrawRectangle(WpfArtCanvas.BrushOf(art.Background(palette).For(square)), null, new Rect(-left / scale, -top / scale, area.Width / scale, area.Height / scale));
@@ -93,15 +63,13 @@ public sealed class PumpDisplayDesign
 }
 
 /// <summary>
-/// The ready-made displays there are: SpaceDeck's first two, then every <see cref="IArtDesign"/> by group. Another one is a
+/// The ready-made displays there are: every <see cref="IArtDesign"/> by group, SpaceDeck's own two first. Another one is a
 /// class in SpaceDeck.Core's Screens/Art/Designs, nothing else.
 /// </summary>
 public static class PumpDisplays
 {
     public static IReadOnlyList<PumpDisplayDesign> All { get; } =
     [
-        new("colour-ring", "Colour ring", new ColourRingDrawing()),
-        new("grey-ring", "Grey ring", new GreyRingDrawing()),
         .. ArtDesigns.All.Select(a => new PumpDisplayDesign(a)),
     ];
 
