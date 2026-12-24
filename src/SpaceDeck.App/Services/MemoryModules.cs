@@ -9,7 +9,7 @@ namespace SpaceDeck.App.Services;
 /// <param name="Locator">The firmware's slot name, e.g. "Controller0-DIMMA2".</param>
 public sealed record MemoryModule(int? Slot, string Locator, string PartNumber, string Manufacturer, long CapacityBytes)
 {
-    /// <summary>"Slot 2", or the firmware's slot name when it isn't numbered.</summary>
+    /// <summary>"Slot 2", or the firmware's slot name when it isn't numbered: a section's key for the stick, and its name in the classic look.</summary>
     public string SlotLabel => Slot is { } n ? $"Slot {n}" : Locator;
 }
 

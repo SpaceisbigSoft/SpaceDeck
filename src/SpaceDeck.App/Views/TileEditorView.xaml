@@ -216,7 +216,7 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
             <TextBlock Text="The tile’s height follows its rows when you save." Style="{DynamicResource Ui.Caption}" Margin="0,4,0,0" />
-            <v:BarChoicesView DataContext="{Binding Bars}" Margin="0,24,0,0" />
+            <v:BarChoicesView DataContext="{Binding Bars}" Margin="0,24,0,0" HasStyles="{Binding DataContext.HasBarStyles, ElementName=Root}" />
             <ContentControl Focusable="False" Visibility="{Binding IsPart, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
               <v:RowBarsView DataContext="{Binding RowChoices}" Margin="0,24,0,0" />
             </ContentControl>

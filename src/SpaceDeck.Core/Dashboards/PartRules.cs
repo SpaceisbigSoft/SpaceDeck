@@ -158,7 +158,7 @@ public static partial class PartRules
         var known = megahertz.OfType<float>().Where(float.IsFinite).ToList();
         if (known.Count == 0)
         {
-            return SectionText.Dash;
+            return UnitFormatter.Missing; // as in the rows around it
         }
 
         var highest = known.Max();

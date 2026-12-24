@@ -109,7 +109,7 @@ public class PartRulesTests
     {
         Assert.Equal("5,677 MHz", PartRules.ClockText([5677, 5676.6f, null], Us));
         Assert.Equal("up to 4,382 MHz", PartRules.ClockText([4382, 996], Us));
-        Assert.Equal("–", PartRules.ClockText([null, float.NaN], Us));
+        Assert.Equal("—", PartRules.ClockText([null, float.NaN], Us));
         Assert.Equal("", PartRules.ClockText([], Us));
     }
 

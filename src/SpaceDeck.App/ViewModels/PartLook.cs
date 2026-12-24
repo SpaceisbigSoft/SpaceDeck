@@ -143,6 +143,7 @@ public sealed partial class PartLook : ObservableObject, IDisposable
         return new PartRow(plan.Key, label, Follow(sensor), showsBar, isBig || PartRules.ShowsNumber(_spec, plan.Key, showsBar), PartRules.ShowsPeak(_spec, plan.Key, sensor.Nominal))
         {
             Sensor = sensor,
+            AutomaticName = plan.AutomaticName,
         };
     }
 
@@ -210,7 +211,7 @@ public sealed partial class PartLook : ObservableObject, IDisposable
             case nameof(ReadingBar.State):
                 State = WorstState();
                 break;
-            case nameof(ReadingBar.ShortLimitText) or nameof(ReadingBar.Maximum) or nameof(ReadingBar.IsDeviation): // also after a new unit
+            case nameof(ReadingBar.ShortLimitText) or nameof(ReadingBar.Maximum) or nameof(ReadingBar.IsDeviation) or nameof(ReadingBar.IsLive): // also after a new unit
                 ScaleNote = FindScaleNote();
                 break;
         }
@@ -251,8 +252,9 @@ public sealed partial class PartLook : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// "48 GB, warns at 80 % and 55 °C": what there is of it, and the limits all sticks share. Never empty, also before the
-    /// first readings: a group with a note is laid out in its narrow rows from the start.
+    /// "48 GB, warns at 80 % and 55 °C": what there is of it, and the limits all sticks share. Only "48 GB" while nothing has
+    /// been read yet: whether there is a limit isn't known then. Used memory brings its limit along, so with that row the note is
+    /// there from the start, and the group is laid out in its narrow rows.
     /// </summary>
     private string MemoryNote()
     {
@@ -268,7 +270,8 @@ public sealed partial class PartLook : ObservableObject, IDisposable
         var limits = _sticks.Select(s => ReadingRules.LimitsOf(ReadingStates.FactsOf(s, _spec))?.Rule.WarningAbove).Distinct().ToList();
         var heat = limits is [{ } limit] ? UnitFormatter.Format(SensorKind.Temperature, (float)limit, 0, _store.Display.TemperatureUnit) : null;
         var warns = string.Join(" and ", new[] { share, heat }.OfType<string>());
-        return string.Join(", ", new[] { size, warns.Length > 0 ? "warns at " + warns : "no limit set" }.OfType<string>());
+        var isWaiting = !Big.Concat(Rows).Any(r => r.Sensor is { HasDelivered: true });
+        return string.Join(", ", new[] { size, warns.Length > 0 ? "warns at " + warns : isWaiting ? null : "no limit set" }.OfType<string>());
     }
 
     /// <summary>Keeps the texts of a group of cores and its hottest ones up to date.</summary>
@@ -356,6 +359,9 @@ public sealed record PartRow(string Key, string Label, ReadingBar Bar, bool Show
 {
     /// <summary>The sensor itself, for what the bar doesn't say (a rail's <see cref="SensorItem.DeviationText"/>); null in a sample.</summary>
     public SensorItem? Sensor { get; init; }
+
+    /// <summary>What it is called without a rename (<see cref="SectionRowPlan.AutomaticName"/>).</summary>
+    public string AutomaticName { get; init; } = Key;
 }
 
 /// <summary>The cores of one kind.</summary>

@@ -162,9 +162,11 @@
       </DataTemplate.Triggers>
     </DataTemplate>
 
-    <!-- ── One core: its number, its temperature (its clock without one), and room for the symbol. DataContext: a PartCore. ── -->
+    <!-- ── One core: its number, its temperature (its clock without one). The symbol's room is before the number: after the temperature,
+         where three digits must fit too, it would stand beside the next core's number. DataContext: a PartCore. ── -->
     <DataTemplate x:Key="Core">
       <StackPanel Orientation="Horizontal" Height="{Binding Sizes.CoreHeight, RelativeSource={RelativeSource AncestorType=v:PartView}}" Background="Transparent">
+        <c:StateMark Size="10" Margin="0,0,2,0" VerticalAlignment="Center" State="{Binding Temperature.State}" />
         <TextBlock Width="{Binding CoreNumberWidth, RelativeSource={RelativeSource AncestorType=v:PartView}}" Text="{Binding Number, Mode=OneTime}" Style="{StaticResource PartFaint}" HorizontalAlignment="Left" />
         <Grid MinWidth="{Binding CoreTextWidth, RelativeSource={RelativeSource AncestorType=v:PartView}}" VerticalAlignment="Center">
           <Grid HorizontalAlignment="Left" DataContext="{Binding Temperature, Mode=OneTime}" ToolTip="{Binding ToolTip}"
@@ -175,7 +177,6 @@
           <TextBlock x:Name="Speed" Text="{Binding Clock.Number}" Style="{StaticResource PartLabel}" FontSize="{DynamicResource Skin.Size.Row}"
                      HorizontalAlignment="Left" Visibility="Collapsed" />
         </Grid>
-        <c:StateMark Size="10" Margin="2,0,0,0" VerticalAlignment="Center" State="{Binding Temperature.State}" />
       </StackPanel>
       <DataTemplate.Triggers>
         <DataTrigger Binding="{Binding Temperature, Mode=OneTime}" Value="{x:Null}">
@@ -268,7 +269,11 @@
               <TextBlock x:Name="Limit" MaxWidth="96" Text="{Binding Bar.ScaleText}" ToolTip="{Binding Bar.ScaleToolTip}" Style="{StaticResource PartFaint}" />
             </Grid>
           </Grid>
-          <TextBlock x:Name="Words" Text="{Binding Bar.WordsText}" Style="{StaticResource PartLabel}" HorizontalAlignment="Right" Visibility="Collapsed" />
+          <!-- Without room for the time just "No reading": half a time says nothing. -->
+          <c:FirstThatFits x:Name="Words" Visibility="Collapsed">
+            <TextBlock x:Name="LongWords" Text="{Binding Bar.WordsText}" Style="{StaticResource PartLabel}" HorizontalAlignment="Right" />
+            <TextBlock Text="{Binding Bar.RowText}" Style="{StaticResource PartLabel}" HorizontalAlignment="Right" />
+          </c:FirstThatFits>
         </Grid>
       </Grid>
       <DataTemplate.Triggers>
@@ -313,7 +318,7 @@
           <Setter TargetName="Ruler" Property="Peak" Value="NaN" />
         </DataTrigger>
         <DataTrigger Binding="{Binding Sizes.HasPeaks, RelativeSource={RelativeSource AncestorType=v:PartView}}" Value="False">
-          <Setter TargetName="Words" Property="Text" Value="{Binding Bar.RowText}" />
+          <Setter TargetName="LongWords" Property="Text" Value="{Binding Bar.RowText}" />
         </DataTrigger>
         <DataTrigger Binding="{Binding Bar.IsLost}" Value="True">
           <Setter TargetName="Mark" Property="State" Value="Warning" />

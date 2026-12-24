@@ -35,13 +35,24 @@ public sealed class PeakRuler : Ruler
     protected override RulerPiece MarkerAt(int width, RulerGeometry geometry, double unit)
     {
         ArgumentNullException.ThrowIfNull(geometry);
+        return DiamondAt(width, geometry.Bar, Peak, unit);
+    }
+
+    /// <summary>The room the diamond takes on a line; empty without one (<see cref="RulerPeak.MiddleOf"/>).</summary>
+    internal static RulerPiece DiamondAt(int width, IReadOnlyList<RulerPiece> bar, double peak, double unit)
+    {
         var reach = Math.Max(4, (int)Math.Round(Reach * unit));
-        return RulerPeak.MiddleOf(width, reach, geometry.Bar, Peak) is { } middle ? new(middle - reach, middle + reach) : default;
+        return RulerPeak.MiddleOf(width, reach, bar, peak) is { } middle ? new(middle - reach, middle + reach) : default;
     }
 
     protected override void DrawMarker(DrawingContext dc, RulerPiece at, int middle, double unit)
     {
         ArgumentNullException.ThrowIfNull(dc);
+        DrawDiamond(dc, (Brush)GetValue(PeakBrushProperty), at, middle, unit);
+    }
+
+    internal static void DrawDiamond(DrawingContext dc, Brush brush, RulerPiece at, int middle, double unit)
+    {
         var line = 1.5 * unit;
         var centre = (at.From + at.To) / 2.0;
         var reach = ((at.To - at.From) / 2.0) - (line * Math.Sqrt(2) / 2); // the line's outer edge ends at the corners
@@ -53,6 +64,6 @@ public sealed class PeakRuler : Ruler
         }
 
         diamond.Freeze();
-        dc.DrawGeometry(null, new Pen((Brush)GetValue(PeakBrushProperty), line), diamond);
+        dc.DrawGeometry(null, new Pen(brush, line), diamond);
     }
 }

@@ -29,7 +29,7 @@
     <TextBlock Text="{Binding Heading, ElementName=Root}" Style="{DynamicResource Ui.Heading}" Margin="0,0,0,8" />
 
     <!-- One group for the keyboard: the four are children of one panel. -->
-    <Grid Margin="0,0,0,12">
+    <Grid Margin="0,0,0,12" Visibility="{Binding HasStyles, ElementName=Root, Converter={StaticResource VisibleWhen}}">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="*" />
