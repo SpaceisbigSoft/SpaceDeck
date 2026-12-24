@@ -19,13 +19,13 @@ public class ArtTests
         var design = Designs.First(d => d.Id == id);
         foreach (var palette in new[] { new ArtPalette(design.Colours), ArtPalette.Recoloured(design.Colours) })
         {
-            var pictures = new HashSet<string>();
+            var pictures = new HashSet<string>(); // °F only shows on a design with a temperature
             foreach (var (state, model) in ArtModel.Examples)
             {
                 var canvas = SvgArtCanvas.DrawOn(new SvgArtCanvas(), design, model, palette);
                 var svg = canvas.ToSvg();
                 Assert.DoesNotContain("NaN", svg, StringComparison.Ordinal);
-                Assert.True(pictures.Add(svg) || (design.IsWordless && state is "fahrenheit" or "bare"), $"{state} looks like another state.");
+                Assert.True(pictures.Add(svg) || state == "fahrenheit" || (design.IsWordless && state == "bare"), $"{state} looks like another state.");
                 Assert.Equal(design.IsWordless, canvas.Texts.Count == 0);
                 Assert.All(canvas.Texts, t => Assert.True(t.Box is { X: >= -0.5, Y: >= -0.5, Right: <= 480.5, Bottom: <= 480.5 }, $"{state}: \"{t.Text}\" goes over the edge: {t.Box}"));
             }
