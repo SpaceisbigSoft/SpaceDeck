@@ -708,6 +708,9 @@ public sealed class SectionValue : ObservableObject, IDisposable
     /// <summary>A memory-used value's total (the bar's 100 %): the sum of these sensors; null for other values.</summary>
     private readonly IReadOnlyList<SensorItem>? _total;
 
+    /// <summary>A fan's duty: its bar is full earlier at 100 % (<see cref="FanScale.ShownShare"/>). Read after the speed, which may stay the same.</summary>
+    private readonly SensorItem? _duty;
+
     /// <param name="bars">The section's bar style and fan numbers.</param>
     /// <param name="bar">The value's bar (<see cref="SectionBars.RowBar"/>); null for a number.</param>
     /// <param name="colours">The section's near-maximum mode and number colour; null = <see cref="SectionColours.Default"/>.</param>
@@ -721,6 +724,12 @@ public sealed class SectionValue : ObservableObject, IDisposable
         _bar = bar;
         _total = total;
         reading.PropertyChanged += OnReadingChanged;
+        _duty = reading.Sensor.Duty;
+        if (_duty is not null)
+        {
+            _duty.PropertyChanged += OnDutyChanged;
+        }
+
         HighestSeenScale.Learned += OnLearned;
         if (_bar?.Kind == SectionBars.HighestKey)
         {
@@ -923,6 +932,11 @@ public sealed class SectionValue : ObservableObject, IDisposable
     public void Dispose()
     {
         Reading.PropertyChanged -= OnReadingChanged;
+        if (_duty is not null)
+        {
+            _duty.PropertyChanged -= OnDutyChanged;
+        }
+
         HighestSeenScale.Learned -= OnLearned;
     }
 
@@ -954,6 +968,14 @@ public sealed class SectionValue : ObservableObject, IDisposable
     private void OnLearned(string sensorId)
     {
         if (sensorId == Reading.Sensor.Id)
+        {
+            RefreshBar();
+        }
+    }
+
+    private void OnDutyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SensorItem.Value))
         {
             RefreshBar();
         }
