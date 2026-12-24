@@ -10,8 +10,8 @@
 // One file on purpose: the same one builds against 0.2.3 (Make-Pictures.ps1 -Tag v0.2.3), to compare the classic look. What
 // 0.2.3 doesn't have, and so stands under NEW_LOOK here: the look switch (SkinManager.Apply has one argument there), the new
 // menu's pages and tabs, StatusLineService, ReadingStates, SensorStore.IsSettling ("Waiting", "Not found"), the cooler
-// restart (message, view model and panel), SensorLimitWindow, TileSpec.HardwareName, the notice on the cooler screen, and the ready-made
-// cooler displays.
+// restart (message, view model and panel), SensorLimitWindow, TileSpec.HardwareName, the notice on the cooler screen, the learned lowest
+// of a bar, the ready-made cooler displays, and History over days with its marks. The situation "full" is for the new look alone.
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
@@ -49,6 +49,8 @@ using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Screens;
 #if NEW_LOOK
+using SpaceDeck.Core.History;
+using SpaceDeck.Core.Readings;
 using SpaceDeck.Core.Screens.Art;
 #endif
 
@@ -61,7 +63,7 @@ internal static class Program
 #else
     private static readonly string[] Looks = ["classic"];
 #endif
-    private static readonly string[] Situations = ["calm", "trouble", "stopped", "gone", "starting"];
+    private static readonly string[] Situations = ["calm", "trouble", "full", "stopped", "gone", "starting"];
 
     /// <summary>A job that takes longer hangs; its pictures so far and its report stay.</summary>
     private static readonly TimeSpan JobLimit = TimeSpan.FromMinutes(15);
@@ -98,7 +100,7 @@ internal static class Program
     private static int RunAll(string output, string[] wanted, string[] only, int parallel)
     {
         var watch = Stopwatch.StartNew();
-        var all = Looks.SelectMany(l => Situations.Select(s => $"{l}-{s}")).ToList();
+        var all = Looks.SelectMany(l => Situations.Where(s => l == "new" || s != "full").Select(s => $"{l}-{s}")).ToList();
         if (wanted.Except(all).ToList() is { Count: > 0 } unknown)
         {
             Console.WriteLine($"No such job: {string.Join(", ", unknown)}. There are: {string.Join(", ", all)}");
@@ -111,7 +113,8 @@ internal static class Program
         var failures = new ConcurrentBag<string>();
         try
         {
-            Parallel.ForEach(jobs, new ParallelOptions { MaxDegreeOfParallelism = parallel }, job =>
+            // One at a time, the longest first: handed out in chunks, a short job would wait behind a long one while a place is free.
+            Parallel.ForEach(Partitioner.Create(jobs, EnumerablePartitionerOptions.NoBuffering), new ParallelOptions { MaxDegreeOfParallelism = parallel }, job =>
             {
                 try
                 {
@@ -254,6 +257,11 @@ internal sealed class Job
         var parts = new Parts(work, IsNew, pc);
         parts.Resolve<MainWindow>(); // makes everything the app makes at its start
 #if NEW_LOOK
+        if (IsNew && _situation == "trouble")
+        {
+            MadeUpPc.RememberAlerts(parts.Resolve<AlertService>());
+        }
+
         ActiveWarningsTile.Attach(parts.Resolve<StatusLineService>(), _ => { }, _ => { });
 #endif
         Stage.Pump(200);
@@ -283,6 +291,12 @@ internal sealed class Job
             // For half a minute after a start what isn't there is waited for.
             Await(() => !parts.Store.IsSettling, 60, "the half minute after the start");
         }
+
+        if (_situation == "full")
+        {
+            bool IsFull(string id) => parts.Store.SensorsById[id] is var sensor && ReadingStates.StateOf(sensor, ReadingStates.FactsOf(sensor)).State == BarState.FullLoad;
+            Await(() => IsFull(MadeUpPc.CpuLoad) && IsFull(MadeUpPc.FullFan), 30, "full load to count"); // after 10 seconds
+        }
 #endif
         Stage.Pump(1500);
         _report.Startup();
@@ -295,8 +309,27 @@ internal sealed class Job
             main.TakeSkin();
             Stage.Pump(700);
             _report.Startup($"changing to {skins[i]}");
+#if NEW_LOOK
+            if (_situation == "full")
+            {
+                ShootFull(parts, main, isFirst: i == 0);
+                continue;
+            }
+#endif
             Shoot(parts, main, pc, isFirst: i == 0);
         }
+
+#if NEW_LOOK
+        if (IsNew && _situation == "trouble")
+        {
+            // The last of all: silenced it stays until it clears, and the other pictures show the button.
+            Wear(skins[0]);
+            main.TakeSkin();
+            Stage.Pump(700);
+            Guard("silencing an alert", () => parts.Resolve<AlertService>().Silence(parts.Resolve<AlertService>().Active.First(a => a.CanSilence).Sensor.Id));
+            Take(main, "1320-alerts-silenced", 1320, 860, () => Open(parts, "alerts"));
+        }
+#endif
     }
 
     private void Await(Func<bool> done, int seconds, string what)
@@ -336,7 +369,7 @@ internal sealed class Job
         var isCalm = _situation == "calm";
         double[] widths = IsNew ? [1320, 960, 768] : [1320, 960]; // the classic window can't be narrower
         var everyPage = isCalm || _situation == "trouble";
-        var few = new[] { "overview", "sensors-sensors", "sensors-voltages", "history-history", "alerts", "stability", "screens-cooler", "settings-diagnostics", "voltages", "fans", "diagnostics" };
+        var few = new[] { "overview", "sensors-sensors", "sensors-fans", "sensors-voltages", "history-history", "alerts", "stability", "screens-cooler", "settings-diagnostics", "voltages", "fans", "diagnostics" };
         foreach (var width in widths)
         {
             foreach (var (name, open) in Pages(parts))
@@ -394,19 +427,8 @@ internal sealed class Job
         Guard("going back to Main", () => Dashboard("main"));
 
         // The sidebar at the height a 1440-pixel monitor leaves it.
-        var settings = parts.Settings.Sidebar;
-        var sidebarWidth = (settings.Columns * GridLayout.ColumnPitchPx) - GridLayout.GapPx + 16 + 10 + 1; // SidebarWindow.Dock
-        FrameworkElement Sidebar()
-        {
-#if NEW_LOOK
-            var window = new SidebarWindow(settings, () => { }, () => dashboards.Dashboards, () => { }, parts.Store, parts.Resolve<StatusLineService>());
-#else
-            var window = new SidebarWindow(settings, () => { }, () => dashboards.Dashboards, () => { }, parts.Store);
-#endif
-            window.ShowDashboard(dashboards.Dashboards.First(d => d.Id == "sidebar"));
-            return window;
-        }
-
+        var sidebarWidth = SidebarWidth(parts);
+        FrameworkElement Sidebar() => MakeSidebar(parts);
         TakeOwn("sidebar", sidebarWidth, 1392, Sidebar);
         if (isFirst)
         {
@@ -423,6 +445,11 @@ internal sealed class Job
         if (isFirst && IsNew && _situation is ("calm" or "trouble" or "stopped")) // the same in every skin and look
         {
             CoolerDisplays(parts, main);
+        }
+
+        if (isFirst && IsNew && _situation == "trouble")
+        {
+            LongHistory(parts, main);
         }
 #endif
 
@@ -455,6 +482,137 @@ internal sealed class Job
         }
 #endif
     }
+
+    private static double SidebarWidth(Parts parts) => (parts.Settings.Sidebar.Columns * GridLayout.ColumnPitchPx) - GridLayout.GapPx + 16 + 10 + 1; // SidebarWindow.Dock
+
+    private static SidebarWindow MakeSidebar(Parts parts)
+    {
+        var dashboards = parts.Resolve<DashboardViewModel>();
+#if NEW_LOOK
+        var window = new SidebarWindow(parts.Settings.Sidebar, () => { }, () => dashboards.Dashboards, () => { }, parts.Store, parts.Resolve<StatusLineService>());
+#else
+        var window = new SidebarWindow(parts.Settings.Sidebar, () => { }, () => dashboards.Dashboards, () => { }, parts.Store);
+#endif
+        window.ShowDashboard(dashboards.Dashboards.First(d => d.Id == "sidebar"));
+        return window;
+    }
+
+#if NEW_LOOK
+    /// <summary>
+    /// The PC at full load, and what the other situations have no room for: long lists scrolled to where their first picture
+    /// ends, and the choice of cooler displays. A job of its own, so that the longest one doesn't get longer.
+    /// </summary>
+    private void ShootFull(Parts parts, Stage main, bool isFirst)
+    {
+        Take(main, "1320-overview", 1320, 860, () => Open(parts, "overview"), isWhole: isFirst);
+        TakeOwn("sidebar", SidebarWidth(parts), 1392, () => MakeSidebar(parts));
+        if (isFirst)
+        {
+            Take(main, "1320-sensors-fans", 1320, 860, () => Open(parts, "fans"));
+            var memory = parts.Store.SensorsById["lhm:/ram/load/0"].GroupName;
+            Take(main, "1320-sensors-memory", 1320, 860, () =>
+            {
+                Open(parts, "sensors");
+                Stage.Pump(200);
+                Tree.ShowGroup(main.Root, memory);
+            });
+            TakeOwn("dialog-tile-add-memory", null, null, () => new TileEditorWindow(new TileEditorViewModel(parts.Store, null)), then: stage => Tree.ShowGroup(stage.Root, memory));
+        }
+
+        CoolerPicker(parts, main, isFirst);
+    }
+
+    /// <summary>Screens, Cooler screen with the ready-made displays: every group of the list, one that grows, and the chooser of a color.</summary>
+    private void CoolerPicker(Parts parts, Stage main, bool isFirst)
+    {
+        if (parts.Resolve<CoolerScreenService>().Screens.FirstOrDefault() is not { } screen)
+        {
+            Guard("the cooler displays", () => throw new InvalidOperationException("The made-up cooler's screen isn't there."));
+            return;
+        }
+
+        // How much of the group is still below the list's edge.
+        double Show(string group, bool isEnd = false)
+        {
+            parts.Resolve<MainViewModel>().Open("screens/cooler");
+            Stage.Pump(200);
+            var picker = Tree.Of<PumpDisplayPicker>(main.Root).First(p => p.IsVisible);
+            Tree.ScrollTo(picker, above: 64); // the page, with the row's title over the list
+            var item = Tree.Of<GroupItem>(picker).First(g => g.DataContext is CollectionViewGroup { Name: string name } && name == group);
+            var list = Tree.ScrollTo(item);
+            var rest = item.ActualHeight - list.ViewportHeight;
+            if (isEnd)
+            {
+                Tree.ScrollTo(item, above: -rest);
+            }
+
+            return rest;
+        }
+
+        var (content, shown) = (screen.ContentMode, screen.Display);
+        Guard("choosing a ready-made display", () => screen.ContentMode = screen.ContentModes.First(m => m.Value == ScreenContentMode.Display));
+        var groups = screen.Displays.Select(d => d.Group).Distinct().ToList();
+        double[] widths = isFirst || _skin == "HighContrast" ? [1320, 960, 768] : [1320];
+        foreach (var width in widths)
+        {
+            foreach (var group in isFirst && width == widths[0] ? groups : groups.Take(1))
+            {
+                var name = $"{width}-picker-{group.Split(' ')[0].ToLowerInvariant()}";
+                double rest = 0;
+                Take(main, name, width, 860, () => rest = Show(group));
+                if (rest > 12 && width == widths[0]) // more than the last row's margin: so every display is in a picture
+                {
+                    Take(main, name + "-end", width, 860, () => Show(group, isEnd: true));
+                }
+            }
+        }
+
+        // "Grows with" is there only for these.
+        Guard("choosing a growing display", () => screen.Display = screen.Displays.First(d => d.Design.IsGrowing));
+        foreach (var width in widths)
+        {
+            Take(main, $"{width}-picker-growing-chosen", width, 860, () => Show(PumpDisplayDesign.GrowingGroup));
+        }
+
+        if (isFirst)
+        {
+            Take(main, "1320-picker-growing-chosen-page", 1320, 1700, () => Show(PumpDisplayDesign.GrowingGroup));
+        }
+
+        Guard("going back to the first display", () => screen.Display = shown);
+
+        // What opens under a color: a popup would come up as a window on the owner's screen, so only what is in it.
+        TakeOwn("cooler-color-chooser", 344, null, () =>
+        {
+            var view = new PumpColoursView();
+            var popup = (System.Windows.Controls.Primitives.Popup)view.FindName("Chooser");
+            var inside = (FrameworkElement)popup.Child;
+            popup.Child = null;
+            inside.DataContext = screen.Colours.Slots[0]; // as PumpColoursView.OnSwatch
+            return new Border { Padding = new Thickness(24), Resources = view.Resources, Child = inside };
+        });
+        Guard("going back to the dashboard", () => screen.ContentMode = content);
+    }
+
+    /// <summary>History over a day and over a month, with alerts and the crash on them (<see cref="MadeUpPc.EarlierAlerts"/>, FakeCollector.Stability).</summary>
+    private void LongHistory(Parts parts, Stage main)
+    {
+        var range = parts.Resolve<HistoryViewModel>().Range;
+        var before = range.ChosenSeconds;
+        foreach (var (name, days) in new[] { ("1-day", 1), ("30-days", 30) })
+        {
+            Take(main, $"1320-history-{name}", 1320, 860, () =>
+            {
+                parts.Resolve<MainViewModel>().Open("history/history");
+                Stage.Pump(100);
+                range.ChosenSeconds = days * 86_400;
+                Stage.Wait(() => !range.IsLoading && range.ToUnixMs - range.FromUnixMs == days * 86_400_000L && range.MarkEntries.Count > 0, TimeSpan.FromSeconds(10));
+            }, isWhole: true);
+        }
+
+        Guard("going back to the range before", () => range.ChosenSeconds = before);
+    }
+#endif
 
     /// <summary>Every page and tab of the look that is on: picture name and how to get there.</summary>
     private IEnumerable<(string Name, Action Open)> Pages(Parts parts)
@@ -715,7 +873,8 @@ internal sealed class Job
     }
 
     /// <summary>A picture of a window or view of its own, made for this and dropped. No size: as the window is.</summary>
-    private void TakeOwn(string name, double? width, double? height, Func<FrameworkElement> make, double scale = 1, int settle = 250)
+    /// <param name="then">What to do with it once it is laid out (scroll a list).</param>
+    private void TakeOwn(string name, double? width, double? height, Func<FrameworkElement> make, double scale = 1, int settle = 250, Action<Stage>? then = null)
     {
         var path = PathOf(name);
         if (!IsWanted(path))
@@ -729,6 +888,12 @@ internal sealed class Job
             stage = new Stage(make());
             stage.Resize(width ?? stage.OwnWidth, height ?? stage.OwnHeight, scale);
             Stage.Pump(settle);
+            if (then is not null)
+            {
+                then(stage);
+                Stage.Pump(200);
+            }
+
             return stage;
         }, false);
         Guard("closing " + name, () => stage?.Dispose());
@@ -897,7 +1062,7 @@ internal sealed class Stage : IDisposable
 
     /// <summary>
     /// After a change of the skin: WPF tells only an application's windows about new application resources, and this isn't
-    /// one. Parts of the view kept the colours of the skin before. A dictionary that comes and goes here says the same.
+    /// one. Parts of the view kept the colors of the skin before. A dictionary that comes and goes here says the same.
     /// </summary>
     public void TakeSkin()
     {
@@ -906,6 +1071,18 @@ internal sealed class Stage : IDisposable
             Root.Resources.MergedDictionaries.Add(layer);
             Root.Resources.MergedDictionaries.Remove(layer);
         }
+
+        // What the skin sets beside its dictionaries: the accent of WPF's own controls (check boxes kept the skin before's),
+        // an own accent, and what "Ui.*" means in the classic look.
+        var application = Application.Current.Resources;
+        var own = new ResourceDictionary();
+        foreach (var key in application.Keys.Cast<object>().ToList())
+        {
+            own[key] = application[key];
+        }
+
+        Root.Resources.MergedDictionaries.Add(own);
+        Root.Resources.MergedDictionaries.Remove(own);
     }
 
     public void Resize(double width, double height, double scale)
@@ -985,10 +1162,91 @@ internal sealed class Stage : IDisposable
     }
 }
 
+#if NEW_LOOK
+/// <summary>Finds and scrolls to parts of a view. All of it works without a window on the screen: only layout.</summary>
+internal static class Tree
+{
+    public static IEnumerable<T> Of<T>(DependencyObject root)
+        where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T wanted)
+            {
+                yield return wanted;
+            }
+
+            foreach (var below in Of<T>(child))
+            {
+                yield return below;
+            }
+        }
+    }
+
+    /// <summary>Puts <paramref name="part"/> at the top of the list it is in, <paramref name="above"/> pixels below its edge, as far as the list scrolls.</summary>
+    public static ScrollViewer ScrollTo(FrameworkElement part, double above = 0)
+    {
+        DependencyObject? at = part;
+        do
+        {
+            at = VisualTreeHelper.GetParent(at) ?? throw new InvalidOperationException($"{part.GetType().Name} isn't in a list that scrolls.");
+        }
+        while (at is not ScrollViewer);
+
+        var viewer = (ScrollViewer)at;
+        viewer.ScrollToVerticalOffset(viewer.VerticalOffset + part.TranslatePoint(default, viewer).Y - above);
+        viewer.UpdateLayout();
+        return viewer;
+    }
+
+    /// <summary>
+    /// Scrolls the grouped sensor list in <paramref name="root"/> to a group. Only the rows near the visible ones exist, and the
+    /// list guesses the height of the others: so page by page until the group is there, and then once more until it stays.
+    /// </summary>
+    public static void ShowGroup(DependencyObject root, string name)
+    {
+        var viewer = Of<ScrollViewer>(root).First(v => v is { IsVisible: true, ScrollableHeight: > 0 } && Of<GroupItem>(v).Any());
+        viewer.ScrollToTop();
+        viewer.UpdateLayout();
+        for (var i = 0; i < 100; i++)
+        {
+            var from = viewer.VerticalOffset;
+            var group = Of<GroupItem>(viewer).FirstOrDefault(g => g.IsVisible && g.DataContext is CollectionViewGroup { Name: string its } && its == name);
+            if (group is not null)
+            {
+                ScrollTo(group);
+            }
+            else
+            {
+                viewer.ScrollToVerticalOffset(from + viewer.ViewportHeight);
+                viewer.UpdateLayout();
+            }
+
+            Stage.Pump(20);
+            if (Math.Abs(viewer.VerticalOffset - from) < 1)
+            {
+                if (group is null)
+                {
+                    break; // the end of the list
+                }
+
+                return;
+            }
+        }
+
+        throw new InvalidOperationException($"The list has no group \"{name}\", or it doesn't stay in place.");
+    }
+}
+#endif
+
 /// <summary>Reads the drawn texts back out of a view and says which are cut off, shortened, outside their box or on top of each other.</summary>
 internal static class Inspector
 {
     private static readonly Rect Everywhere = new(-1e6, -1e6, 2e6, 2e6);
+
+    /// <summary>Further left than this is where RulerLabels and RangeChart put what has no room, on purpose.</summary>
+    private const double PutAside = -5000;
 
     /// <param name="Seen">What a scrolled list shows: a text outside it is merely scrolled away.</param>
     /// <param name="Hard">What cuts for good.</param>
@@ -1042,7 +1300,9 @@ internal static class Inspector
         var toRoot = ReferenceEquals(visual, root) ? Matrix.Identity : visual.TransformToAncestor(root) is Transform t ? t.Value : Matrix.Identity;
         Rect OnRoot(Rect r) => r.IsEmpty ? r : new MatrixTransform(toRoot).TransformBounds(r);
 
-        if (visual is ScrollContentPresenter { ScrollOwner: { } scroller } presenter)
+        // Not its ScrollOwner: that is null where the panel does the scrolling (tables and long lists), and their rows waiting
+        // outside the view would count as cut off.
+        if (visual is ScrollContentPresenter { TemplatedParent: ScrollViewer scroller } presenter)
         {
             var box = OnRoot(new Rect(presenter.RenderSize));
             var across = scroller.ScrollableWidth > 0;
@@ -1114,6 +1374,11 @@ internal static class Inspector
         if (text.EndsWith('…') && owner is TextBlock { TextTrimming: not TextTrimming.None } block && !block.Text.TrimEnd().EndsWith('…'))
         {
             report.Add($"SHORTENED \"{block.Text}\" {where}");
+        }
+
+        if (box.Right < PutAside)
+        {
+            return;
         }
 
         var visible = Rect.Intersect(box, limits.Hard);
@@ -1553,7 +1818,9 @@ internal sealed class Parts
 
         settings.FanFullRpm["lhm:/gpu-nvidia/0/fan/1"] = settings.FanFullRpm["lhm:/gpu-nvidia/0/fan/2"] = 2700;
         settings.BarPeaks["lhm:/lpc/nct6687d/0/voltage/6"] = 1.36f;
+#if NEW_LOOK
         settings.BarLows["lhm:/lpc/nct6687d/0/voltage/6"] = 0.72f;
+#endif
         settings.BarPeaks["lhm:/gpu-nvidia/0/clock/0"] = 2055;
         settings.BarPeaks["lhm:/gpu-nvidia/0/clock/4"] = 7000;
         settings.Remote.Pin = "123456";
@@ -1616,6 +1883,10 @@ internal static class MadeUpPc
     public const string HotSpot = Gpu + "/temperature/2";
     public const string Pump = Chip + "/fan/1";
     public const string Coolant = Cooler + "/coolant/temp";
+    public const string CpuLoad = Cpu + "/load/0";
+
+    /// <summary>System Fan #2, driven at 100 % at full load.</summary>
+    public const string FullFan = Chip + "/fan/3";
 
     /// <param name="Wobble">How far it moves in the history; the value now is always <paramref name="Value"/>.</param>
     /// <param name="Trouble">The value when something is wrong; NaN = no reading.</param>
@@ -1637,6 +1908,37 @@ internal static class MadeUpPc
     ];
 
     public static IReadOnlyList<Sensor> Sensors { get; } = [.. All()];
+
+    /// <summary>The value when processor and graphics card do all they can and a fan is driven at 100 %. Nothing is wrong then.</summary>
+    public static float Full(Sensor sensor) => sensor.Info.Id switch
+    {
+        FullFan => 1690, // of 1,700
+        Chip + "/control/3" => 100,
+        Cpu + "/power/0" or Cpu + "/power/1" => sensor.Peak,
+        var id when id.StartsWith(Cpu + "/load/", StringComparison.Ordinal) => 100,
+        _ => sensor.Value,
+    };
+
+#if NEW_LOOK
+    /// <summary>Alerts of earlier days in "trouble", for the marks on History: the readings then were as high (FakeCollector.Past).</summary>
+    public static IReadOnlyList<(string Id, double HoursAgo, double Hours, float Value, float Limit, AlertLevel Level)> EarlierAlerts { get; } =
+    [
+        (CpuPackage, 12.2 * 24, 1.6, 98, 95, AlertLevel.Critical),
+        (HotSpot, 4.2, 0.2, 97, 95, AlertLevel.Warning),
+    ];
+
+    public static void RememberAlerts(AlertService alerts)
+    {
+        var now = DateTimeOffset.UtcNow;
+        foreach (var (id, hoursAgo, hours, value, limit, level) in EarlierAlerts)
+        {
+            var info = Sensors.First(s => s.Info.Id == id).Info;
+            var group = Hardware.First(h => h.Id == info.HardwareId).Name;
+            alerts.Past.Append(new PastAlertEvent(now.AddHours(-hoursAgo).ToUnixTimeMilliseconds(), id, info.Name, group, AlertLevel.Normal, level, "", info.Kind, value, limit));
+            alerts.Past.Append(new PastAlertEvent(now.AddHours(hours - hoursAgo).ToUnixTimeMilliseconds(), id, info.Name, group, level, AlertLevel.Normal, ""));
+        }
+    }
+#endif
 
     private static IEnumerable<Sensor> All()
     {
@@ -1898,6 +2200,7 @@ internal static class MadeUpPc
 internal sealed class FakeCollector(string situation) : IDisposable
 {
     private readonly bool _trouble = situation == "trouble";
+    private readonly bool _full = situation == "full";
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _writing = new(1, 1);
     private volatile NamedPipeServerStream? _pipe;
@@ -1950,7 +2253,11 @@ internal sealed class FakeCollector(string situation) : IDisposable
             var version = typeof(AppSettings).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
             await WriteAsync(new HelloMessage(ProtocolInfo.Version, version, 1000));
             await WriteAsync(new CollectorStatusMessage(1000, true, true, true, 3600, IsService: true, IsElevated: true, @"C:\ProgramData\SpaceDeck\collector.json", null,
-                now.AddHours(-9).ToUnixTimeMilliseconds(), null, DiskHistory: true, null, CanRestartSensors: true, HourlyHistory: true));
+                now.AddHours(-9).ToUnixTimeMilliseconds(), null, DiskHistory: true, null, CanRestartSensors: true
+#if NEW_LOOK
+                , HourlyHistory: true
+#endif
+                ));
             await WriteAsync(new SourceStatusMessage([new("lhm", SourceStatus.Ok, null), new("gpu", SourceStatus.Ok, null), new("lianli", SourceStatus.Ok, null)]));
             await WriteAsync(Stability(now));
 #if NEW_LOOK
@@ -2020,9 +2327,17 @@ internal sealed class FakeCollector(string situation) : IDisposable
         var points = request.MaxPoints > 0 ? Math.Min(request.MaxPoints, 600) : 1800;
         var step = Math.Max(1000, (to - from) / points);
         long[] times = [.. Enumerable.Range(0, (int)((to - from) / step)).Select(i => from + ((i + 1) * step))];
+#if NEW_LOOK
+        // A day or more: the History page asks for whole stored minutes or hours, and takes them for that only at their full times.
+        if (request.MaxPoints > 0 && (to - from) / request.MaxPoints is var stored && stored is HistoryPlan.MinuteMs or HourRollup.HourMs && (from + 1) % stored == 0)
+        {
+            times = [.. Enumerable.Range(0, request.MaxPoints).Select(i => from + 1 + (i * stored))];
+        }
+#endif
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); // not "to": a long time is asked for piece by piece
         var known = _sensors.ToDictionary(s => s.Info.Id, StringComparer.Ordinal);
         float?[][] Rows(float shift) =>
-            [.. request.SensorIds.Select(id => times.Select(t => known.TryGetValue(id, out var s) && Past(s, (to - t) / 1000.0) is { } v ? v + (shift * s.Wobble) : (float?)null).ToArray())];
+            [.. request.SensorIds.Select(id => times.Select(t => known.TryGetValue(id, out var s) && Past(s, Math.Max(0, now - t) / 1000.0) is { } v ? v + (shift * s.Wobble) : (float?)null).ToArray())];
         return request.MaxPoints > 0
             ? new HistoryResponse(request.RequestId, times, request.SensorIds, Rows(0), Rows(-1), Rows(1))
             : new HistoryResponse(request.RequestId, times, request.SensorIds, Rows(0));
@@ -2030,7 +2345,7 @@ internal sealed class FakeCollector(string situation) : IDisposable
 
     private float? Now(MadeUpPc.Sensor sensor)
     {
-        var value = _trouble ? sensor.Trouble : sensor.Value;
+        var value = _trouble ? sensor.Trouble : _full ? MadeUpPc.Full(sensor) : sensor.Value;
         return float.IsNaN(value) ? null : value;
     }
 
@@ -2042,7 +2357,20 @@ internal sealed class FakeCollector(string situation) : IDisposable
             return null;
         }
 
-        var now = _trouble && !float.IsNaN(sensor.Trouble) && age < 300 ? sensor.Trouble : sensor.Value;
+#if NEW_LOOK
+        if (age is > 170 * 3600 and < 171.05 * 3600)
+        {
+            return null; // off between the crash (Stability) and the next start
+        }
+
+        if (_trouble && MadeUpPc.EarlierAlerts.FirstOrDefault(a => a.Id == sensor.Info.Id) is { Id: not null } then
+            && age / 3600 <= then.HoursAgo && age / 3600 >= then.HoursAgo - then.Hours)
+        {
+            return then.Value;
+        }
+#endif
+
+        var now = age < 300 ? Now(sensor) ?? sensor.Value : sensor.Value;
         if (sensor.Wobble == 0)
         {
             return now;
