@@ -22,11 +22,11 @@ while (root is not null && !File.Exists(Path.Combine(root.FullName, "SpaceDeck.s
 
 var fonts = Path.Combine(root!.FullName, "src", "SpaceDeck.App", "Assets", "Fonts");
 var wanted = args[1..];
-IArtDesign[] all = [new SampleDesign(), .. ArtDesigns.All];
-var designs = wanted.Length == 0 ? [.. ArtDesigns.All] : all.Where(d => wanted.Contains(d.Id)).ToArray();
+IArtDesign[] known = [new SampleDesign(), .. ArtDesigns.All];
+var designs = wanted.Length == 0 ? [.. ArtDesigns.All] : known.Where(d => wanted.Contains(d.Id)).ToArray();
 foreach (var missing in wanted.Except(designs.Select(d => d.Id)))
 {
-    Console.Error.WriteLine($"No design '{missing}'. There are: {string.Join(", ", all.Select(d => d.Id))}");
+    Console.Error.WriteLine($"No design '{missing}'. There are: {string.Join(", ", known.Select(d => d.Id))}");
 }
 
 Directory.CreateDirectory(args[0]);
