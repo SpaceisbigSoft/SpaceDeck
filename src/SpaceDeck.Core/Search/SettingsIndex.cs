@@ -98,7 +98,7 @@ public static class SettingsIndex
         Setting(About, "components", "Third-party components", "libraries open source credits librehardwaremonitor licenses"),
 
         Elsewhere(ScreensPage, SidebarTab, "Sidebar", "Screens, Sidebar", "dock edge left right width reserve space monitor opacity build fullscreen game status line clock settings"),
-        Elsewhere(ScreensPage, CoolerTab, "Cooler screen", "Screens, Cooler screen", "lcd lian li gif video picture slideshow rotation jpeg quality display aio pump settings"),
+        Elsewhere(ScreensPage, CoolerTab, "Cooler screen", "Screens, Cooler screen", "lcd lian li gif video picture slideshow rotation jpeg quality ready-made display ring aio pump settings"),
         Elsewhere(ScreensPage, CoolerTab, "Restart cooler USB", "Screens, Cooler screen", "stopped answering coolant connection hang"),
         Elsewhere(ScreensPage, PhoneTab, "Phone", "Screens, Phone", "network dashboard tablet steam deck browser pin pair paired devices port address android iphone server remote settings"),
         Elsewhere(ScreensPage, PhoneTab, "Alerts on your phone", "Screens, Phone", "ntfy notifications topic token push"),

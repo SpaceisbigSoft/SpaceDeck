@@ -19,6 +19,12 @@ public enum ScreenContentMode
 
     /// <summary>The pictures and GIFs of a folder, one after another.</summary>
     Slideshow,
+
+    /// <summary>
+    /// A ready-made display (<see cref="PumpDisplayModel"/>). Never written to settings.json by this name: an older SpaceDeck
+    /// couldn't read the file (<see cref="CoolerScreenSettings.StoredContent"/>).
+    /// </summary>
+    Display,
 }
 
 /// <summary>How a picture fills a box of another shape. Stored by name, so members can be reordered but not renamed.</summary>

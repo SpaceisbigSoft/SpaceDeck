@@ -56,8 +56,33 @@ public sealed class CoolerScreenSettings
     /// <summary>JPEG quality 30–100.</summary>
     public int JpegQuality { get; set; } = DefaultQuality;
 
-    /// <summary>What the screen shows: a dashboard (the default, as before this setting existed), a picture, an animation or a slideshow.</summary>
-    public ScreenContentMode Content { get; set; } = ScreenContentMode.Dashboard;
+    /// <summary>
+    /// What the screen shows: a dashboard (the default, as before this setting existed), a ready-made display, a picture, an
+    /// animation or a slideshow.
+    /// </summary>
+    [JsonIgnore]
+    public ScreenContentMode Content
+    {
+        get => ShowsDisplay && StoredContent == ScreenContentMode.Dashboard ? ScreenContentMode.Display : StoredContent;
+        set
+        {
+            ShowsDisplay = value == ScreenContentMode.Display;
+            StoredContent = ShowsDisplay ? ScreenContentMode.Dashboard : value;
+        }
+    }
+
+    /// <summary>
+    /// <see cref="Content"/> as settings.json has it. An older SpaceDeck can't read a file with a word it doesn't know here,
+    /// so a ready-made display is stored as a dashboard, which is what the older one then shows, and <see cref="ShowsDisplay"/>.
+    /// </summary>
+    [JsonPropertyName("Content")]
+    public ScreenContentMode StoredContent { get; set; } = ScreenContentMode.Dashboard;
+
+    /// <summary>A ready-made display instead of the dashboard. Set through <see cref="Content"/>.</summary>
+    public bool ShowsDisplay { get; set; }
+
+    /// <summary>The id of the ready-made display chosen. The app shows the first one for null or an id it doesn't know.</summary>
+    public string? DisplayId { get; set; }
 
     /// <summary>
     /// The picture (<see cref="ScreenContentMode.Picture"/>) or the GIF / video (<see cref="ScreenContentMode.Animation"/>):
@@ -95,6 +120,7 @@ public sealed class CoolerScreenSettings
         JpegQuality = Math.Clamp(JpegQuality, MinQuality, MaxQuality);
         Rotation = NormalizeRotation(Rotation);
         Content = Enum.IsDefined(Content) ? Content : ScreenContentMode.Dashboard;
+        DisplayId = string.IsNullOrWhiteSpace(DisplayId) ? null : DisplayId.Trim();
         MediaPath = string.IsNullOrWhiteSpace(MediaPath) ? null : MediaPath.Trim();
         MediaName = string.IsNullOrWhiteSpace(MediaName) ? null : MediaName.Trim();
         SlideshowFolder = string.IsNullOrWhiteSpace(SlideshowFolder) ? null : SlideshowFolder.Trim();
