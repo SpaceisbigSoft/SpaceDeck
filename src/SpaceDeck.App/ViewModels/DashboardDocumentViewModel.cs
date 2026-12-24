@@ -561,6 +561,9 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Save(step);
     }
 
+    /// <summary>The dashboard the sidebar shows.</summary>
+    public bool IsSidebar => _services.Settings?.Sidebar.DashboardId is { } id && id == Id;
+
     /// <summary>Re-resolves every tile against the current sensors (new catalog, or after settings changed).</summary>
     public void Rebuild()
     {

@@ -145,6 +145,15 @@ public static class ReadingStates
         return ReadingRules.Decide(facts, sensor.Value, isFull);
     }
 
+    /// <summary>Whether the reading itself is still high enough for full load; the state follows only after a few seconds.</summary>
+    public static bool IsStillFull(SensorItem sensor, ReadingFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(sensor);
+        return ReadingRules.FullLoadPercentOf(facts) is { } percent
+            && ReadingRules.FullLoadShareOf(facts, sensor.Value, sensor.Kind == SensorKind.Power ? LoadOf(sensor)?.Value : null) is { } share
+            && share >= FullLoadTracker.EndsBelow(percent, sensor.Kind == SensorKind.Fan);
+    }
+
     /// <summary>The scale and the limit in words, in the unit the app shows.</summary>
     public static ReadingScale ScaleOf(ReadingFacts facts, DisplayOptions display)
     {

@@ -32,7 +32,7 @@ public sealed class ScreenBar : FrameworkElement
     {
         SetResourceReference(TrackProperty, "Skin.Track");
         SetResourceReference(InkProperty, "Skin.Text");
-        SetResourceReference(FullLoadProperty, "Skin.FullLoad");
+        SetResourceReference(FullLoadProperty, "Skin.FullLoad.Quiet");
         SetResourceReference(WarningProperty, "Skin.Warning");
         SetResourceReference(CriticalProperty, "Skin.Critical");
     }

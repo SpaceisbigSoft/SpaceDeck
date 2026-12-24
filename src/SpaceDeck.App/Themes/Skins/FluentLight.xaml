@@ -34,6 +34,8 @@
   <SolidColorBrush x:Key="Skin.Warning" Color="#A44E00" />
   <SolidColorBrush x:Key="Skin.Critical" Color="#C3291B" />
   <SolidColorBrush x:Key="Skin.FullLoad" Color="#03409C" />
+  <!-- On dashboards; the sidebar has the one above. -->
+  <SolidColorBrush x:Key="Skin.FullLoad.Quiet" Color="#03409C" />
   <SolidColorBrush x:Key="Skin.Unknown" Color="#8A8A8A" />
   <SolidColorBrush x:Key="Skin.Connected" Color="#107C10" />
   <SolidColorBrush x:Key="Skin.Connecting" Color="#868686" />

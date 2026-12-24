@@ -352,7 +352,7 @@
                 <Setter Property="Fill" Value="{Binding Reading.Bar.Fill, Mode=OneTime}" />
                 <Style.Triggers>
                   <DataTrigger Binding="{Binding Reading.Bar.State}" Value="FullLoad">
-                    <Setter Property="Fill" Value="{DynamicResource Skin.FullLoad}" />
+                    <Setter Property="Fill" Value="{DynamicResource Skin.FullLoad.Quiet}" />
                   </DataTrigger>
                   <DataTrigger Binding="{Binding Reading.Bar.State}" Value="Warning">
                     <Setter Property="Fill" Value="{DynamicResource Skin.Warning}" />

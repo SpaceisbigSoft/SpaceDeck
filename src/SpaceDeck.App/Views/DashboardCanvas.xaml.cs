@@ -93,7 +93,11 @@ public partial class DashboardCanvas : UserControl
 
     /// <summary>Stack tiles in one column, each as tall as needed (the sidebar). Ignored while editing.</summary>
     public static readonly DependencyProperty StackedProperty = DependencyProperty.Register(
-        nameof(Stacked), typeof(bool), typeof(DashboardCanvas), new PropertyMetadata(false, (d, _) => ((DashboardCanvas)d).ApplyEditMode()));
+        nameof(Stacked), typeof(bool), typeof(DashboardCanvas), new PropertyMetadata(false, (d, _) =>
+        {
+            ((DashboardCanvas)d).ApplyFullLoadTone();
+            ((DashboardCanvas)d).ApplyEditMode();
+        }));
 
     /// <summary>
     /// Shows the dashboard's background picture (on by default). Off in the cooler screen renderer, which draws the
@@ -535,8 +539,12 @@ public partial class DashboardCanvas : UserControl
             }
         }
 
+        ApplyFullLoadTone();
         UpdateScreenLayer();
     }
+
+    /// <summary>The sidebar keeps the deep blue, also while it is edited on the Dashboard page.</summary>
+    private void ApplyFullLoadTone() => FullLoadTone.SetIsStrong(this, Stacked || Document?.IsSidebar == true);
 
     private void OnDashboardPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
