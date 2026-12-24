@@ -35,10 +35,10 @@ internal sealed class HeliumOrbitsDesign : IArtDesign
         var moon = m.Coolant is { } coolant && first.Part != PumpDisplayPart.Coolant ? coolant : null;
 
         c.Fill(Grid, p.Follow("#475C75", "background").Alpha(0.22));
-        Ambient(c, 163, 168, 211, p[SlotOf(first)].Alpha(0.14));
+        Ambient(c, 163, 168, 211, p[SlotOf(first)].Alpha(0.14 + (0.05 * m.Motion.Wave(6.1))));
         if (second is not null)
         {
-            Ambient(c, 346, 278, 182, p["gpu"].Alpha(0.11));
+            Ambient(c, 346, 278, 182, p["gpu"].Alpha(0.11 + (0.05 * m.Motion.Wave(7.3))));
         }
 
         DrawCorner(c, m, p);
@@ -52,7 +52,7 @@ internal sealed class HeliumOrbitsDesign : IArtDesign
         var (load, power) = ExtrasOf(m, first);
         using (c.Transform(new(scale, 0, 0, scale, x, y)))
         {
-            DrawGlass(c, p, big, "#1A2632", "#0D141B", "#080C10");
+            DrawGlass(c, m.Motion, p, big, "#1A2632", "#0D141B", "#080C10");
         }
 
         if (moon is not null)
@@ -60,7 +60,7 @@ internal sealed class HeliumOrbitsDesign : IArtDesign
             // Before the big ring, so that its shadow never lies on the ring's start.
             using (c.Translate(moonX, moonY))
             {
-                DrawMoon(c, p, moon);
+                DrawMoon(c, m.Motion, p, moon);
             }
         }
 
@@ -68,7 +68,7 @@ internal sealed class HeliumOrbitsDesign : IArtDesign
         {
             var share = load is null ? first.Fraction : load.Share ?? 0;
             DrawTicks(c, p, big, ring, share);
-            DrawRing(c, big, 135, ring, share, isTemperature: load is null);
+            DrawRing(c, m.Motion, big, 135, ring, share, isTemperature: load is null);
             DrawReadout(c, p, big, load, power, 76, -66);
         }
 
@@ -78,8 +78,8 @@ internal sealed class HeliumOrbitsDesign : IArtDesign
             (load, power) = ExtrasOf(m, second);
             using (c.Translate(346, 280))
             {
-                DrawGlass(c, p, small, "#1F252E", "#10141A", "#080A0E");
-                DrawRing(c, small, 120, 300, load is null ? second.Fraction : load.Share ?? 0, isTemperature: load is null);
+                DrawGlass(c, m.Motion, p, small, "#1F252E", "#10141A", "#080A0E");
+                DrawRing(c, m.Motion, small, 120, 300, load is null ? second.Fraction : load.Share ?? 0, isTemperature: load is null);
                 DrawReadout(c, p, small, load, power, 60, -52);
             }
         }
@@ -105,7 +105,7 @@ internal sealed class HeliumOrbitsDesign : IArtDesign
         c.Fill(ArtPath.Circle(x, y, radius), ArtPaint.Radial(x, y, radius, new(0, colour), new(1, colour.Alpha(0))));
 
     /// <summary>The dial's glass with its shadow, about 0, 0; past a limit its rim lights up.</summary>
-    private static void DrawGlass(IArtCanvas c, ArtPalette p, Dial dial, string light, string middle, string dark)
+    private static void DrawGlass(IArtCanvas c, ArtMotion motion, ArtPalette p, Dial dial, string light, string middle, string dark)
     {
         var r = dial.Radius;
         c.Circle(0, 8, r + 14, Rgba.Black.Alpha(0.16));
@@ -119,9 +119,34 @@ internal sealed class HeliumOrbitsDesign : IArtDesign
         c.Stroke(ArtPath.Circle(0, 0, r - (r > 120 ? 9 : 7)), p.Follow("#334155", "background").Alpha(0.45), 0.75);
         if (dial.Value.IsTrouble)
         {
-            c.Glow(body, dial.Colour, 3, dial.IsCritical ? 18 : 10, dial.IsCritical ? 0.6 : 0.35);
-            c.Stroke(body, dial.Colour, dial.IsCritical ? 4.5 : 2.5);
+            c.Glow(body, dial.Colour, 3, (dial.IsCritical ? 18 : 10) * (1 + (0.5 * motion.Pulse(dial.Value.State))), (dial.IsCritical ? 0.6 : 0.35) * (1 + (0.6 * motion.Pulse(dial.Value.State))));
+            c.Stroke(body, dial.Colour, (dial.IsCritical ? 4.5 : 2.5) * (1 + (0.35 * motion.Pulse(dial.Value.State))));
         }
+
+        DrawSatellite(c, motion, dial);
+    }
+
+    /// <summary>A point of light that circles in the rim: the fans drive the big dials', the pump the coolant's.</summary>
+    private static void DrawSatellite(IArtCanvas c, ArtMotion motion, Dial dial)
+    {
+        var presence = HeliumTrio.Presence(motion);
+        if (presence <= 0 || !dial.Value.HasValue)
+        {
+            return;
+        }
+
+        // Neighbours turn against each other, like gears.
+        var (turns, start) = dial.Slot switch { "cpu" => (motion.FanTurns * 0.5, 250d), "gpu" => (motion.FanTurns * -0.66, 20d), _ => (motion.PumpTurns, 200d) };
+        var at = start + (360 * (turns % 1));
+        var radius = dial.Radius - 1;
+        for (var i = 1; i <= 4; i++)
+        {
+            c.Arc(0, 0, radius, at - (Math.Sign(turns) * 13 * i), at, dial.OwnLight.Alpha(0.17 * presence), ArtStroke.Round(2));
+        }
+
+        var point = ArtPath.On(0, 0, radius, at);
+        HeliumTrio.Patch(c, point.X, point.Y, 9, 9, dial.OwnLight.Alpha(0.7 * presence));
+        c.Circle(point.X, point.Y, 2.2, dial.Spark.Alpha(presence));
     }
 
     private static void DrawTicks(IArtCanvas c, ArtPalette p, Dial dial, int sweep, double share)
@@ -138,7 +163,7 @@ internal sealed class HeliumOrbitsDesign : IArtDesign
         }
     }
 
-    private static void DrawRing(IArtCanvas c, Dial dial, double from, double sweep, double share, bool isTemperature)
+    private static void DrawRing(IArtCanvas c, ArtMotion motion, Dial dial, double from, double sweep, double share, bool isTemperature)
     {
         var (r, width) = (dial.Ring, dial.Width);
         c.Arc(0, 0, r, from, from + sweep, dial.Track, ArtStroke.Round(width));
@@ -155,7 +180,10 @@ internal sealed class HeliumOrbitsDesign : IArtDesign
         c.Stroke(arc, colour.Alpha(0.12), ArtStroke.Round(width * 2));
         c.Stroke(arc, colour.Alpha(0.23), ArtStroke.Round(width * 1.42));
         c.Stroke(arc, isTrouble ? (ArtPaint)colour : dial.Sweep(), ArtStroke.Round(width));
+        var flow = dial.Slot switch { "cpu" => motion.CpuFlow, "gpu" => motion.GpuFlow, _ => motion.PumpTurns * 0.6 };
+        HeliumTrio.RunAlong(c, 0, 0, r, from, end, flow, dial.Spark, width);
         var tip = ArtPath.On(0, 0, r, end);
+        HeliumTrio.Patch(c, tip.X, tip.Y, width * 1.9, width * 1.9, (isTrouble ? colour : dial.OwnLight).Alpha(0.5 * motion.Wave(3.3)));
         c.Circle(tip.X, tip.Y, width * 0.27, dial.Spark);
     }
 
@@ -188,6 +216,11 @@ internal sealed class HeliumOrbitsDesign : IArtDesign
                 new(isDegrees && value.HasValue ? "°" : "", new(ArtFont.InterMedium, size * 0.355, dial.Light), Dx: isDegrees && value.HasValue ? size * 0.05 : 0, Dy: size * -0.45));
 
             var y = baseline + (size > 70 ? 36 : 31);
+            if (!isDegrees)
+            {
+                c.Text(value.Unit, 0, y, new(ArtFont.Mono, 18, Muted(p)) { Anchor = ArtAnchor.Middle });
+            }
+
             if (load is not null)
             {
                 c.Text(load.Text, 0, y, new(ArtFont.MonoBold, 24, load.HasValue ? dial.OwnLight : Muted(p)) { Anchor = ArtAnchor.Middle });
@@ -201,11 +234,11 @@ internal sealed class HeliumOrbitsDesign : IArtDesign
         }
     }
 
-    private static void DrawMoon(IArtCanvas c, ArtPalette p, PumpDisplayValue value)
+    private static void DrawMoon(IArtCanvas c, ArtMotion motion, ArtPalette p, PumpDisplayValue value)
     {
         var dial = new Dial(p, value, "liquid", 60, 51, 6);
-        DrawGlass(c, p, dial, "#142330", "#0A1219", "#060B10");
-        DrawRing(c, dial, 135, 270, value.Fraction, isTemperature: true);
+        DrawGlass(c, motion, p, dial, "#142330", "#0A1219", "#060B10");
+        DrawRing(c, motion, dial, 135, 270, value.Fraction, isTemperature: true);
         if (value.IsTrouble)
         {
             c.Mark(value.State, -12, -40, 24, dial.Colour);
@@ -289,7 +322,7 @@ internal sealed class HeliumOrbitsDesign : IArtDesign
             var box = ArtPath.RoundRect(452 - room, 412, room, 42, 10);
             c.Fill(box, isCritical ? colour : colour.Alpha(0.12));
             c.Stroke(box, colour, 1.5);
-            c.Text(HeliumTrio.AlertText(m), 452 - (room / 2d), 440, style);
+            c.Text(HeliumTrio.AlertText(m, style), 452 - (room / 2d), 440, style);
             parts = hasPump ? [parts[0]] : [];
         }
 

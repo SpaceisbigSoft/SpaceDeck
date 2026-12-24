@@ -9,6 +9,7 @@ internal sealed class HeliumFurnaceDesign : IArtDesign
     private const double X = 240;
     private const double Y = 200;
     private const double Radius = 160;
+    private const int Embers = 12;
 
     private static readonly ArtPath Track = ArtPath.Arc(X, Y, Radius, 120, 420);
     private static readonly ArtPath Inner = ArtPath.Circle(X, Y, 140);
@@ -61,11 +62,12 @@ internal sealed class HeliumFurnaceDesign : IArtDesign
                 new(0, shade.Alpha(isCritical ? 0.80 : 0.62)), new(0.5, shade.Alpha(isCritical ? 0.86 : 0.70)), new(0.72, shade.Alpha(0.35)), new(1, shade.Alpha(0))));
         }
 
+        DrawFire(c, m, p, hero);
         var helpers = Helpers(m, hero);
         if (helpers.Count > 0)
         {
             DrawDial(c, m, p, hero);
-            DrawHelpers(c, p, helpers);
+            DrawHelpers(c, m.Motion, p, helpers);
         }
         else
         {
@@ -78,6 +80,43 @@ internal sealed class HeliumFurnaceDesign : IArtDesign
 
     private static void Blob(IArtCanvas c, double x, double y, double radius, Rgba colour) =>
         c.Fill(ArtPath.Circle(x, y, radius), ArtPaint.Radial(x, y, radius, new(0, colour), new(0.5, colour.Alpha(colour.A * 0.45)), new(1, colour.Alpha(0))));
+
+    /// <summary>The fire breathes, and embers rise from it, faster with the load.</summary>
+    private static void DrawFire(IArtCanvas c, ArtModel m, ArtPalette p, PumpDisplayValue hero)
+    {
+        if (!hero.HasValue)
+        {
+            return;
+        }
+
+        var motion = m.Motion;
+        var pulse = motion.Pulse(hero.State);
+        var core = hero.State == PumpDisplayState.Critical ? ArtPalette.Critical(Rgba.Black) : p["core"];
+        var breath = (0.6 * motion.Wave(5.3)) + (0.4 * motion.Wave(3.1));
+        HeliumTrio.Patch(c, X, 212 - (10 * motion.Wave(7.1)), 215, 205, core.Alpha((0.20 * breath) + (0.42 * pulse)));
+
+        var presence = HeliumTrio.Presence(motion);
+        if (presence <= 0)
+        {
+            return;
+        }
+
+        var flow = hero.Part == PumpDisplayPart.Gpu ? motion.GpuFlow : motion.CpuFlow;
+        var spark = p.Follow("#FFD6A5", "core");
+        for (var i = 0; i < Embers; i++)
+        {
+            // Each with a place, pace and size of its own; whole laps, so that none jumps.
+            var own = (i * 0.618) % 1;
+            var rise = ((flow * (0.22 + (0.12 * own))) + own) % 1;
+            var side = i % 2 == 0 ? -1 : 1;
+            var x = X + (side * (140 + (84 * ((i * 0.37) % 1)))) + (9 * Math.Sin((rise * 7) + i));
+            var y = 400 - (385 * rise);
+            // Only around the dial: nothing flies through its numbers.
+            var outside = Math.Clamp((Math.Sqrt(((x - X) * (x - X)) + ((y - Y) * (y - Y))) - 176) / 14, 0, 1);
+            var size = 3.5 + (3.5 * ((i * 0.53) % 1));
+            HeliumTrio.Patch(c, x, y, size, size, spark.Alpha(0.85 * presence * outside * Math.Pow(Math.Sin(Math.PI * rise), 1.3)));
+        }
+    }
 
     /// <summary>What the numbers stand on, for their contrast.</summary>
     private static Rgba Ground(ArtPalette p) => p.Follow("#C8401F", "ember");
@@ -120,7 +159,10 @@ internal sealed class HeliumFurnaceDesign : IArtDesign
                 ? (ArtPaint)colour
                 : ArtPaint.Linear(80, 340, 400, 40, new(0, p.Follow("#FFD6A5", "core")), new(0.45, p.Follow("#FFF3E0", "numbers")), new(1, p.Follow("#FFFFFF", "numbers"))),
                 ArtStroke.Round(12));
+            HeliumTrio.RunAlong(c, X, Y, Radius, 120, 120 + reach, hero.Part == PumpDisplayPart.Gpu ? m.Motion.GpuFlow : m.Motion.CpuFlow,
+                hero.IsTrouble ? p["numbers"] : p["core"], 12);
             var end = ArtPath.On(X, Y, Radius, 120 + reach);
+            HeliumTrio.Patch(c, end.X, end.Y, 26, 26, glow.Alpha((0.42 * m.Motion.Wave(2.9)) + (0.4 * m.Motion.Pulse(hero.State))));
             c.Circle(end.X, end.Y, 4, p["numbers"]);
         }
 
@@ -135,7 +177,7 @@ internal sealed class HeliumFurnaceDesign : IArtDesign
 
         // Name, number, and what goes with it.
         var name = new ArtText(ArtFont.InterSemiBold, 18, soft.Alpha(0.90)) { Spacing = 3.2, MaxWidth = 200 };
-        var title = hero.Name.ToUpperInvariant() + (isTemperature ? " TEMP" : "");
+        var title = hero.Name.ToUpperInvariant() + (isTemperature ? " TEMP" : " " + hero.Unit);
         var width = ArtFonts.Measure(title, name) - 3.2;
         var mark = hero.IsTrouble ? 24 : 0;
         var start = X - ((width + (mark > 0 ? mark + 8 : 0)) / 2);
@@ -161,7 +203,7 @@ internal sealed class HeliumFurnaceDesign : IArtDesign
         if (m.Notice.Length > 0 || m.Alert is not null)
         {
             var state = m.Notice.Length > 0 ? PumpDisplayState.NoReading : m.Alert!.State;
-            var text = m.Notice.Length > 0 ? m.Notice : HeliumTrio.AlertText(m);
+            var text = m.Notice.Length > 0 ? m.Notice : HeliumTrio.AlertText(m, style);
             var fill = ArtPalette.ForState(state, dark.Alpha(0.72), Rgba.Black);
             var size = ArtFonts.Measure(text, style);
             var box = ArtPath.RoundRect(X - (size / 2) - 17, 262, size + 34, 38, 19);
@@ -226,7 +268,7 @@ internal sealed class HeliumFurnaceDesign : IArtDesign
         return all;
     }
 
-    private static void DrawHelpers(IArtCanvas c, ArtPalette p, List<(string Name, string Number, string Extra, PumpDisplayState State)> helpers)
+    private static void DrawHelpers(IArtCanvas c, ArtMotion motion, ArtPalette p, List<(string Name, string Number, string Extra, PumpDisplayState State)> helpers)
     {
         var ground = p["background"];
         var soft = p.Readable(p.Follow("#FFF7ED", "numbers"), ground);
@@ -243,6 +285,7 @@ internal sealed class HeliumFurnaceDesign : IArtDesign
             var colour = ArtPalette.ForState(state, soft.Alpha(0.88), ground);
             var label = new ArtText(ArtFont.InterSemiBold, 18, colour) { Spacing = 2.4 };
             var width = ArtFonts.Measure(name, label) - 2.4 + (isTrouble ? 28 : 0);
+            HeliumTrio.Patch(c, x, 428, 105, 44, ArtPalette.ForState(state, ground, ground).Alpha((state == PumpDisplayState.Critical ? 0.5 : 0.34) * motion.Pulse(state)));
             c.Mark(state, x - (width / 2), 398, 21, colour);
             c.Text(name, x - (width / 2) + (isTrouble ? 28 : 0), 416, label);
             c.Runs(x, 452, ArtAnchor.Middle, 188,

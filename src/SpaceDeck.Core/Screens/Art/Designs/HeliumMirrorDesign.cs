@@ -49,8 +49,8 @@ internal sealed class HeliumMirrorDesign : IArtDesign
 
     private static void DrawBoth(IArtCanvas c, ArtModel m, ArtPalette p, Side cpu, Side gpu)
     {
-        Wash(c, cpu, 211, 168, 240, 0.18);
-        Wash(c, gpu, 269, 259, 240, 0.19);
+        Wash(c, m.Motion, cpu, 211, 168, 240, 0.18);
+        Wash(c, m.Motion, gpu, 269, 259, 240, 0.19);
 
         // Without coolant, pump and fans the rest moves to the middle.
         var hasFooter = DrawFooter(c, m, p, null);
@@ -58,24 +58,24 @@ internal sealed class HeliumMirrorDesign : IArtDesign
         {
             DrawLabel(c, cpu, Left, 41, isRight: false);
             DrawCorner(c, m, p, 41);
-            DrawHero(c, p, cpu, Left, 121, 84, ArtAnchor.Start, 230);
-            DrawLoad(c, p, cpu, m.CpuLoad, m.CpuPower, m.CpuClock, Right, 81, ArtAnchor.End);
+            DrawHero(c, m.Motion, p, cpu, Left, 121, 84, ArtAnchor.Start, 230);
+            DrawLoad(c, m.Motion, p, cpu, m.CpuLoad, m.CpuPower, m.CpuClock, Right, 81, ArtAnchor.End);
 
             DrawHistory(c, m, p, cpu, m.CpuHistory, 203, 72, isUp: true);
             DrawHistory(c, m, p, gpu, m.GpuHistory, 213, 72, isUp: false);
-            DrawHorizon(c, p, cpu, gpu, 208);
+            DrawHorizon(c, m.Motion, p, cpu, gpu, 208);
             DrawNotice(c, m, p, 208);
 
             DrawLabel(c, gpu, Right, 304, isRight: true);
-            DrawLoad(c, p, gpu, m.GpuLoad, m.GpuPower, m.GpuClock, Left, 346, ArtAnchor.Start);
-            DrawHero(c, p, gpu, Right, 386, 84, ArtAnchor.End, 230);
+            DrawLoad(c, m.Motion, p, gpu, m.GpuLoad, m.GpuPower, m.GpuClock, Left, 346, ArtAnchor.Start);
+            DrawHero(c, m.Motion, p, gpu, Right, 386, 84, ArtAnchor.End, 230);
         }
     }
 
     private static void DrawOne(IArtCanvas c, ArtModel m, ArtPalette p, Side side)
     {
-        Wash(c, side, 211, 168, 240, 0.18);
-        Wash(c, side, 300, 330, 240, 0.12);
+        Wash(c, m.Motion, side, 211, 168, 240, 0.18);
+        Wash(c, m.Motion, side, 300, 330, 240, 0.12);
         var hasFooter = DrawFooter(c, m, p, side.Value.Part);
         var (load, power, clock) = side.Value.Part switch
         {
@@ -86,8 +86,8 @@ internal sealed class HeliumMirrorDesign : IArtDesign
 
         DrawLabel(c, side, Left, 41, isRight: false);
         DrawCorner(c, m, p, 41);
-        DrawHero(c, p, side, Left, 146, 116, ArtAnchor.Start, 250);
-        DrawLoad(c, p, side, load, power, clock, Right, 106, ArtAnchor.End);
+        DrawHero(c, m.Motion, p, side, Left, 146, 116, ArtAnchor.Start, 250);
+        DrawLoad(c, m.Motion, p, side, load, power, clock, Right, 106, ArtAnchor.End);
         if (load is null && power is null && clock is null && side.Value.PeakText.Length > 0)
         {
             c.Runs(Right, 146, ArtAnchor.End, 170,
@@ -121,15 +121,15 @@ internal sealed class HeliumMirrorDesign : IArtDesign
             DrawLevel(c, side, Left, floor - 40, Right - Left, 16, side.Value.Fraction);
         }
 
-        DrawHorizon(c, p, side, side, floor);
+        DrawHorizon(c, m.Motion, p, side, side, floor);
         DrawNotice(c, m, p, floor);
     }
 
     private static Rgba Muted(ArtPalette p) => p.Readable(p.Follow("#9AA9BC", "numbers"), p["background"]);
 
-    private static void Wash(IArtCanvas c, Side side, double x, double y, double radius, double strength)
+    private static void Wash(IArtCanvas c, ArtMotion motion, Side side, double x, double y, double radius, double strength)
     {
-        var light = side.IsCritical ? strength * 1.7 : strength;
+        var light = (side.IsCritical ? strength * 1.7 : strength) * (1 + (0.22 * motion.Wave(6.5)) + (0.55 * motion.Pulse(side.Value.State)));
         c.Fill(ArtPath.Circle(x, y, radius), ArtPaint.Radial(x, y, radius,
             new(0, side.Colour.Alpha(light)), new(0.65, side.Colour.Alpha(light * 0.24)), new(1, side.Colour.Alpha(0))));
     }
@@ -164,8 +164,8 @@ internal sealed class HeliumMirrorDesign : IArtDesign
 
         var ground = p["background"];
         var colour = ArtPalette.ForState(alert.State, Muted(p), ground);
-        var words = HeliumTrio.AlertText(m);
         var style = new ArtText(ArtFont.InterSemiBold, 18, colour) { Anchor = ArtAnchor.End, MaxWidth = 290 };
+        var words = HeliumTrio.AlertText(m, style);
         if (alert.State == PumpDisplayState.Critical)
         {
             var width = ArtFonts.Measure(words, style);
@@ -177,16 +177,18 @@ internal sealed class HeliumMirrorDesign : IArtDesign
         c.Text(words, Right, y, style);
     }
 
-    private static void DrawHero(IArtCanvas c, ArtPalette p, Side side, double x, double y, double size, ArtAnchor anchor, double room)
+    private static void DrawHero(IArtCanvas c, ArtMotion motion, ArtPalette p, Side side, double x, double y, double size, ArtAnchor anchor, double room)
     {
         var value = side.Value;
+        var middle = x + ((anchor == ArtAnchor.End ? -1 : 1) * size * 1.05);
+        HeliumTrio.Patch(c, middle, y - (size * 0.36), size * 1.55, size * 0.85, side.Colour.Alpha((side.IsCritical ? 0.50 : 0.32) * motion.Pulse(value.State)));
         var number = side.IsCritical ? side.Light : value.HasValue ? p["numbers"] : Muted(p);
         c.Runs(x, y, anchor, room,
             new(value.Number, new(ArtFont.InterSemiBold, size, number) { EqualDigits = true }),
             new(value.HasValue ? value.Unit : "", new(ArtFont.InterMedium, size * 0.345, side.Light), Dx: size * 0.048, Dy: size * -0.452));
     }
 
-    private static void DrawLoad(IArtCanvas c, ArtPalette p, Side side, ArtReading? load, ArtReading? power, ArtReading? clock, double x, double y, ArtAnchor anchor)
+    private static void DrawLoad(IArtCanvas c, ArtMotion motion, ArtPalette p, Side side, ArtReading? load, ArtReading? power, ArtReading? clock, double x, double y, ArtAnchor anchor)
     {
         var muted = Muted(p);
         if (load is not null)
@@ -198,6 +200,7 @@ internal sealed class HeliumMirrorDesign : IArtDesign
             var start = anchor == ArtAnchor.End ? x - 160 : x;
             c.Rect(start, y + 11, 160, 6, side.Track, 3);
             DrawLevel(c, side, start, y + 11, 160, 6, load.Share ?? 0);
+            DrawSheen(c, side, start, y + 11, 160 * Math.Clamp(load.Share ?? 0, 0, 1), 6, side.FlowOf(motion));
         }
 
         // Without readings one dash is enough.
@@ -228,6 +231,21 @@ internal sealed class HeliumMirrorDesign : IArtDesign
         }
     }
 
+    /// <summary>A light runs along the filled part of a load bar.</summary>
+    private static void DrawSheen(IArtCanvas c, Side side, double x, double y, double length, double height, double flow)
+    {
+        var (at, strength) = HeliumTrio.Run(flow);
+        if (strength < 0.02 || length < 12)
+        {
+            return;
+        }
+
+        var middle = x + (length * at);
+        var light = side.CapFor(PumpDisplayState.Normal);
+        c.Rect(x, y, length, height, ArtPaint.Linear(middle - 34, 0, middle + 34, 0,
+            new(0, light.Alpha(0)), new(0.5, light.Alpha(0.75 * strength)), new(1, light.Alpha(0))), height / 2);
+    }
+
     private static void DrawHistory(IArtCanvas c, ArtModel m, ArtPalette p, Side side, IReadOnlyList<ArtPast> history, double floor, double height, bool isUp, bool isReflection = false)
     {
         var isFahrenheit = side.Value.Unit == "°F";
@@ -243,7 +261,8 @@ internal sealed class HeliumMirrorDesign : IArtDesign
 
         // Just after the start there are fewer bars, at the right end where now is.
         var there = history.Count == 0 ? 0 : Math.Min(history.Count, 1 + (int)Math.Ceiling((Bars - 1) * Math.Min(1, m.HistorySpan.TotalSeconds / 300)));
-        var past = ArtModel.Resample(history, there);
+        var past = m.Trace(history, there);
+        var (light, strength) = HeliumTrio.Run(side.FlowOf(m.Motion));
         for (var i = 0; i < Bars; i++)
         {
             var x = FirstBar + (i * BarStep);
@@ -266,6 +285,18 @@ internal sealed class HeliumMirrorDesign : IArtDesign
             }
 
             c.Rect(x, top, BarWidth, length, side.Bar(state, isUp, age), Math.Min(3, length / 2));
+            // The load drives a light through the bars, from the past to now.
+            var near = Math.Exp(-Math.Pow((i - (light * (Bars - 1))) / 1.9, 2)) * strength;
+            if (near > 0.03 && !isReflection)
+            {
+                c.Rect(x, top, BarWidth, length, side.CapFor(state).Alpha(0.34 * near), Math.Min(3, length / 2));
+            }
+
+            if (isNewest)
+            {
+                HeliumTrio.Patch(c, x + (BarWidth / 2), top + (length / 2), 26, (length / 2) + 18, side.Colour.Alpha(0.5 * m.Motion.Pulse(side.Value.State)));
+            }
+
             if (isNewest && length >= 6)
             {
                 c.Rect(x, isUp ? top : top + length - 3, BarWidth, 3, side.CapFor(state), 1.5);
@@ -275,7 +306,7 @@ internal sealed class HeliumMirrorDesign : IArtDesign
 
     private static double HeightOf(double celsius) => Math.Clamp((celsius - Coolest) / (Hottest - Coolest), 0, 1);
 
-    private static void DrawHorizon(IArtCanvas c, ArtPalette p, Side from, Side to, double y)
+    private static void DrawHorizon(IArtCanvas c, ArtMotion motion, ArtPalette p, Side from, Side to, double y)
     {
         var white = p["numbers"];
         var glow = ArtPaint.Linear(74, 0, Right, 0, new(0, from.Colour.Alpha(0)), new(0.5, white), new(1, to.Colour.Alpha(0)));
@@ -284,6 +315,11 @@ internal sealed class HeliumMirrorDesign : IArtDesign
         c.Rect(74, y - 0.9, Right - 74, 1.8, ArtPaint.Linear(74, 0, Right, 0,
             new(0, from.Colour.Alpha(0.15)), new(0.18, from.Light.Alpha(0.75)), new(0.5, white.Alpha(0.95)),
             new(0.82, to.Light.Alpha(0.82)), new(1, to.Colour.Alpha(0.15))));
+        foreach (var side in from == to ? [from] : new[] { from, to })
+        {
+            var (at, strength) = HeliumTrio.Run(side.FlowOf(motion));
+            HeliumTrio.Patch(c, FirstBar + ((Right - FirstBar) * at), y, 70, 7, side.Light.Alpha(0.75 * strength));
+        }
     }
 
     private static void DrawNotice(IArtCanvas c, ArtModel m, ArtPalette p, double y)
@@ -374,6 +410,9 @@ internal sealed class HeliumMirrorDesign : IArtDesign
             value.Critical is { } critical && share >= critical ? PumpDisplayState.Critical
             : value.Warning is { } warning && share >= warning ? PumpDisplayState.Warning
             : PumpDisplayState.Normal;
+
+        /// <summary>What its lights run with.</summary>
+        public double FlowOf(ArtMotion motion) => isGpu ? motion.GpuFlow : motion.CpuFlow;
 
         public ArtPaint Level(double from, double to) => isGpu
             ? ArtPaint.Linear(from, 0, to, 0, new(0, p.Follow("#E11D48", _slot)), new(0.55, p[_slot]), new(1, p.Follow("#FDBA74", _slot)))
