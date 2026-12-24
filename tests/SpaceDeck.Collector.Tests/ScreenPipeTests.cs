@@ -221,6 +221,7 @@ public sealed class ScreenPipeTests : IAsyncLifetime
 
         Assert.Equal(ScreenPipeProtocol.Encode("LianLi/0", jpeg), message);
         Assert.Equal("SDSF"u8.ToArray(), message[..4]);
+        await WaitUntilAsync(() => _relay.Sent > 0, timeout.Token); // counted just after the write: a busy PC reads it first
         Assert.Equal(1, _relay.Sent);
         Assert.Equal(Environment.ProcessId, _verifier.LastProcessId);
         Assert.Equal(SourceStatus.Ok, Assert.Single(_relay.StatusEntries()).Status);
