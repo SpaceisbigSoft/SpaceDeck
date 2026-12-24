@@ -9,8 +9,6 @@ public readonly record struct ArtDrawnText(string Text, ArtBox Box, double Size)
 /// </summary>
 public abstract class ArtCanvas : IArtCanvas
 {
-    private const int GlowLayers = 9;
-
     private readonly Stack<ArtMatrix> _matrices = new([ArtMatrix.Identity]);
 
     /// <summary>Every text drawn so far, for the tests of the layouts.</summary>
@@ -190,11 +188,12 @@ public abstract class ArtCanvas : IArtCanvas
     /// <summary>From the outermost layer inwards: together they fall off like a blurred line.</summary>
     private static IEnumerable<(double Far, double Opacity)> Layers(double reach, double strength)
     {
+        var layers = (int)Math.Clamp(Math.Ceiling(reach / 2.4), 4, 14); // no rings to be seen, and no more than that
         var sum = 0d;
-        for (var i = 0; i < GlowLayers; i++)
+        for (var i = 0; i < layers; i++)
         {
-            var share = (GlowLayers - i) / (double)GlowLayers; // of the reach
-            var middle = share - (0.5 / GlowLayers);
+            var share = (layers - i) / (double)layers; // of the reach
+            var middle = share - (0.5 / layers);
             var wanted = Math.Clamp(strength, 0, 0.98) * (1 - middle) * (1 - middle);
             yield return (reach * share, 1 - ((1 - wanted) / (1 - sum)));
             sum = wanted;

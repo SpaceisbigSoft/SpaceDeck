@@ -43,8 +43,14 @@ public sealed class SampleDesign : IArtDesign
         {
             var filled = ArtPath.Arc(240, 240, 180, 150, 150 + (240 * main.Fraction));
             var paint = ArtPaint.Linear(60, 0, 420, 0, new(0, colour), new(1, tip));
-            c.Glow(filled, colour, 22, 26, 0.45);
+            var breath = m.Motion.Wave(5) + (1.5 * m.Motion.Pulse(main.State)); // 0 in a still picture
+            c.Glow(filled, colour, 22, 26 + (6 * breath), Math.Min(0.8, 0.45 + (0.12 * breath)));
             c.Stroke(filled, paint, ArtStroke.Round(22));
+
+            // A light that runs along the filled part, faster with the load, and fades at both ends.
+            var run = m.Motion.CpuFlow % 1;
+            var light = filled.Part(run - 0.05, run + 0.05);
+            c.Stroke(light, Rgba.White.Alpha(0.5 * Math.Sin(Math.PI * run)), ArtStroke.Round(8));
         }
 
         c.Text(main.Name, 240, 160, new(ArtFont.InterSemiBold, 24, muted) { Anchor = ArtAnchor.Middle, Spacing = 3 });
@@ -65,7 +71,7 @@ public sealed class SampleDesign : IArtDesign
             c.Runs(28, 440, ArtAnchor.Start, 190,
                 new("GPU", new(ArtFont.FiraExtraBoldItalic, 26, own)),
                 new(gpu.Number + (gpu.HasValue ? "°" : ""), new(ArtFont.InterLight, 60, p["numbers"]), Dx: 10));
-            var past = ArtModel.Resample(m.GpuHistory, 18);
+            var past = m.Trace(m.GpuHistory, 18);
             for (var i = 0; i < past.Count; i++)
             {
                 c.Rect(300 + (i * 9), 446 - (60 * past[i].Share), 6, 60 * past[i].Share,
