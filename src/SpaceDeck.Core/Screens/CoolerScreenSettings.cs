@@ -85,6 +85,29 @@ public sealed class CoolerScreenSettings
     public string? DisplayId { get; set; }
 
     /// <summary>
+    /// The colours the user changed, per ready-made display: its id → the colour's id → "#RRGGBB". What this version doesn't
+    /// know stays as it is; the default of an unchanged colour isn't stored, so it can still improve.
+    /// </summary>
+    public Dictionary<string, Dictionary<string, string>>? DisplayColours { get; set; }
+
+    /// <summary>The changed colours of one display; null = none.</summary>
+    public IReadOnlyDictionary<string, string>? ColoursOf(string displayId) => DisplayColours?.GetValueOrDefault(displayId);
+
+    /// <param name="hex">Null = the display's own again.</param>
+    public void SetColour(string displayId, string colourId, string? hex)
+    {
+        if (hex is not null)
+        {
+            var colours = (DisplayColours ??= []).TryGetValue(displayId, out var there) ? there : DisplayColours[displayId] = [];
+            colours[colourId] = hex;
+        }
+        else if (DisplayColours?.GetValueOrDefault(displayId) is { } changed && changed.Remove(colourId) && changed.Count == 0)
+        {
+            DisplayColours.Remove(displayId);
+        }
+    }
+
+    /// <summary>
     /// The picture (<see cref="ScreenContentMode.Picture"/>) or the GIF / video (<see cref="ScreenContentMode.Animation"/>):
     /// SpaceDeck's own copy in <c>%AppData%\SpaceDeck\screens</c> (or the original, for a file too big to copy).
     /// </summary>
@@ -121,6 +144,7 @@ public sealed class CoolerScreenSettings
         Rotation = NormalizeRotation(Rotation);
         Content = Enum.IsDefined(Content) ? Content : ScreenContentMode.Dashboard;
         DisplayId = string.IsNullOrWhiteSpace(DisplayId) ? null : DisplayId.Trim();
+        DisplayColours = CleanColours(DisplayColours);
         MediaPath = string.IsNullOrWhiteSpace(MediaPath) ? null : MediaPath.Trim();
         MediaName = string.IsNullOrWhiteSpace(MediaName) ? null : MediaName.Trim();
         SlideshowFolder = string.IsNullOrWhiteSpace(SlideshowFolder) ? null : SlideshowFolder.Trim();
@@ -128,6 +152,15 @@ public sealed class CoolerScreenSettings
         Fit = Enum.IsDefined(Fit) ? Fit : ImageFit.Fill;
         Background = MediaFiles.TryParseColor(Background, out var rgb) ? MediaFiles.FormatColor(rgb) : DefaultBackground;
         MaxFramesPerSecond = Math.Clamp(MaxFramesPerSecond, MinFps, MaxFps);
+    }
+
+    /// <summary>Without what isn't a colour; null when nothing is left.</summary>
+    private static Dictionary<string, Dictionary<string, string>>? CleanColours(Dictionary<string, Dictionary<string, string>>? displays)
+    {
+        var clean = (displays ?? []).Where(d => d.Value is not null)
+            .Select(d => (d.Key, Colours: d.Value.Where(c => Art.Rgba.TryParse(c.Value, out _)).ToDictionary(c => c.Key, c => Art.Rgba.Parse(c.Value).Hex)))
+            .Where(d => d.Colours.Count > 0).ToDictionary(d => d.Key, d => d.Colours);
+        return clean.Count > 0 ? clean : null;
     }
 
     /// <summary><see cref="Background"/> as 0xRRGGBB (black if it isn't a colour).</summary>
