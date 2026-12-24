@@ -240,7 +240,7 @@ longer sections below are for what this list only touches.
 - [ ] **Choose rows… (5 min):** on the CPU group and on a sidebar section: move a row up (also with the keyboard: the
       focus stays on the row), rename, hide, pick three big numbers, switch a peak on. The tile follows at once. Cancel
       puts it back; Done is one step for Undo. Restart SpaceDeck: it is as you left it.
-- [ ] **Load (5 min):** a stress test for a minute: bars turn deep blue after 10 seconds and nothing moves. A core past
+- [ ] **Load (5 min):** a stress test for a minute: bars change color after 10 seconds (slate on Monochrome dashboards, blue in the sidebar) and nothing moves. A core past
       its limit has a symbol. "Closest to limit" and "Warnings" (Add tile…) agree with the status line.
 - [ ] **Stopped (3 min):** stop the service: dashes everywhere, graphs turn faint and a chart says a clock time instead of
       "now", the phone's curves turn faint too. Start it: all come back.
@@ -323,12 +323,12 @@ files are).
 - [ ] **Cooler screen:** normal, hot and a stopped pump tile readable from your chair. Stop the collector: one picture
       with dashes and "No readings since…", then the cooler's own screen after about 20 s; start it: the dashboard is
       back.
-- [ ] **Phone page:** status sentence at the top; numbers white; bars with the limit mark, deep blue at full load,
+- [ ] **Phone page:** status sentence at the top; numbers white; bars with the limit mark, slate at full load in Monochrome (else blue),
       triangle and octagon; the P-core and E-core temperatures warn like the CPU package. Close SpaceDeck: within 10 s
       "No readings since… SpaceDeck can’t be reached." and dashes.
 
 ### 5. Warnings and missing readings
-- [ ] **Full load:** load CPU and GPU: after 10 s at 90 % or more the bars turn deep blue and stay so until 10 s below
+- [ ] **Full load:** load CPU and GPU: after 10 s at 90 % or more the bars turn slate (Monochrome dashboards) or blue (sidebar) and stay so until 10 s below
       85 %. In the sidebar the steps close to one solid bar. No alert, and the status line stays calm. Clocks stay
       plain.
 - [ ] **Sidebar status line:** off at first: nothing above the first section. Screens, Sidebar turns it on and off at once.

@@ -71,7 +71,7 @@
         </Border>
         <StackPanel VerticalAlignment="Center">
           <TextBlock Text="Color near the maximum" Style="{DynamicResource Ui.Label}" />
-          <TextBlock Text="Load, power and fans turn deep blue. Memory warns." Style="{DynamicResource Ui.Caption}" />
+          <TextBlock Text="Load, power and fans change color at full load. Memory warns." Style="{DynamicResource Ui.Caption}" />
         </StackPanel>
       </DockPanel>
     </Border>

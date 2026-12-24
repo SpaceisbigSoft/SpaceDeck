@@ -23,8 +23,8 @@ Good to know before you update:
 ### Added
 In the new look:
 - **The look itself, in all skins.** Numbers keep one color; the bar and a symbol say the state: amber with a triangle
-  is a warning, red with an octagon is critical, and deep blue is full load, which is no problem. The skins as they were
-  stay in the list under "As before 0.3".
+  is a warning, red with an octagon is critical, and blue or slate is full load, which is no problem. The skins as they
+  were stay in the list under "As before 0.3".
 - **History for any time from a minute to a year**, with a chart for each unit. Drag across a chart to zoom in, or choose
   last night or a time of your own. Alerts, crashes and recordings are marked, and a table gives each sensor's lowest,
   average and highest, and when it was highest.
@@ -47,8 +47,8 @@ In the new look:
 In both looks:
 - **44 displays for the cooler screen, all in motion.** Pick one under Cooler screen and adjust its colors there; each display
   keeps its own.
-  - 32 show CPU, GPU, coolant and pump, from racing gauges to seventies ribbons, and say when a limit is passed or the
-    readings stop.
+  - 32 show readings, most of them CPU and GPU, many also coolant and pump, from racing gauges to seventies ribbons.
+    They say when a limit is passed or the readings stop.
   - 12 have no text at all: stars, a jellyfish, a volcano, northern lights and others that grow and get wilder with load.
     "Grows with" picks what drives them. Warnings show only in the picture.
   - "Motion" is Smooth (up to 30 frames a second), Light or Off. They get a little less sharp by themselves when the
@@ -69,16 +69,21 @@ In both looks:
   different card's readings under its name.
 - **Backups leave out the topic of your phone alerts.** On a new PC, subscribe to the new topic.
 - Replacing a missing sensor suggests only the same kind of reading on the same kind of hardware. Alert limits move only
-  between those.
+  between those. The list to choose from has core 2 before core 10.
+- The setup checklist (Diagnostics, or Settings → Troubleshooting in the new look) says that readings have
+  stopped, since when, and what to do.
+- The fan profile choice "Keep the previous profile" is now "Go back to the previous profile", which is what it does.
+- Texts are in American spelling throughout ("color", "license").
 - Past alerts are kept for a year. The CSV export says on every row whether it is a reading or an average.
 
 In the new look only:
-- **Full load is blue, not amber or red**: CPU and GPU load, power and fans after 10 seconds at 90 % or more. Used memory
-  and drive space still warn at 80 % and are critical at 90 %.
+- **Full load is no longer amber or red**: CPU and GPU load, power and fans change color after 10 seconds at 90 % or more.
+  The sidebar shows it in blue. Dashboards do too, but in muted slate in Monochrome light and dark. Used memory and drive
+  space still warn at 80 % and are critical at 90 %.
 - Section bars move calmly instead of following every wobble, and keep their steps at full load. The numbers are still the
   readings themselves.
 - A fan or pump driven at 100 % shows a full bar even if it runs a little slower than its fastest, and one that slows
-  down is no longer blue after a few seconds.
+  down loses its full-load color after a few seconds.
 - Temperature bars all run from 0 to 100 °C, or further if a limit is higher, so they can be compared.
 - Coolant is shown only from a sensor named for it, and "Load per core" shows each core's busiest thread.
 - When readings stop, their graphs turn faint and the cooler goes back to its own picture after about 20 seconds.
@@ -98,6 +103,8 @@ In the new look only:
 - Two recordings started in the same second no longer overwrite each other.
 - The phone page shows changed dashboards after a lost connection.
 - A recording's details are a table again.
+- The sensor list for a calculated sensor is readable in dark looks, and its first row no longer looks chosen.
+- A dashboard on the cooler screen takes on a new skin at once, background included.
 
 ## [0.2.3] - 2026-12-23
 
