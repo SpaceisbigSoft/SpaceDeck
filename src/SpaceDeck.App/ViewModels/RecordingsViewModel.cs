@@ -187,7 +187,7 @@ public sealed partial class RecordingsViewModel : ObservableObject
               + (crossed.Any(s => s.CriticalSeconds > 0) ? $" (critical for {RecordingService.Format(TimeSpan.FromSeconds(crossed.Max(s => s.CriticalSeconds)))})" : "");
 
         var notes = $"{(summary.Automatic ? " · automatic" : "")}{Ending(summary, crashes)}";
-        var when = $"{summary.Start.LocalDateTime:g} · {RecordingService.Format(summary.Duration)}{notes}";
+        var when = $"{Appearance.When(summary.Start.LocalDateTime, isKept: true)} · {RecordingService.Format(summary.Duration)}{notes}";
         return new RecordingRow(summary, summary.Name, when, peaks, alerts, crossed.Count > 0) { Notes = notes };
     }
 
@@ -211,7 +211,7 @@ public sealed partial class RecordingSummaryViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(summary);
         Summary = summary;
         Title = summary.Name;
-        var period = Themes.SkinManager.NewLook ? RecordingRow.PeriodOf(summary) : $"{summary.Start.LocalDateTime:g} – {summary.End.LocalDateTime:t}";
+        var period = Themes.SkinManager.NewLook ? RecordingRow.PeriodOf(summary) : $"{Appearance.When(summary.Start.LocalDateTime, isKept: true)} – {summary.End.LocalDateTime:t}";
         Subtitle = $"{period} · {RecordingService.Format(summary.Duration)} · {summary.Samples:N0} samples";
         Rows =
         [

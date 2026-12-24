@@ -73,6 +73,7 @@ In both looks:
 - The setup checklist (Diagnostics, or Settings → Troubleshooting in the new look) says that readings have
   stopped, since when, and what to do.
 - The fan profile choice "Keep the previous profile" is now "Go back to the previous profile", which is what it does.
+- Dates read the same everywhere, in the order Windows uses: "Dec 17" in the US, "17 Dec" in Britain.
 - Texts are in American spelling throughout ("color", "license").
 - Past alerts are kept for a year. The CSV export says on every row whether it is a reading or an average.
 
@@ -87,7 +88,6 @@ In the new look only:
 - Temperature bars all run from 0 to 100 °C, or further if a limit is higher, so they can be compared.
 - Coolant is shown only from a sensor named for it, and "Load per core" shows each core's busiest thread.
 - When readings stop, their graphs turn faint and the cooler goes back to its own picture after about 20 seconds.
-- Dates read the same everywhere, in the order Windows uses: "Dec 17" in the US, "17 Dec" in Britain.
 - Quiet hours and time rules follow your 12- or 24-hour clock.
 - The phone page follows the look you chose on the PC.
 

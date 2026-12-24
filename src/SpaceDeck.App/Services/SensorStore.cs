@@ -535,10 +535,10 @@ public sealed partial class SensorStore : ObservableObject
         IsStale = _freshness.IsStale;
     }
 
-    /// <summary>The classic look keeps its words from 0.2.3.</summary>
-    private static string StaleWords(DateTime since) =>
+    /// <summary>The classic look keeps its words from 0.2.3; the date reads the same in both.</summary>
+    internal static string StaleWords(DateTime since) =>
         Themes.SkinManager.NewLook ? ReadingState.NoReadingsSince(since, DateTime.Now, t => Appearance.Time(t))
-        : $"No data since {(since.Date == DateTime.Today ? Appearance.Time(since) : $"{since:d} {Appearance.Time(since)}")}";
+        : $"No data since {Core.Status.StatusNames.When(since, DateTime.Now, t => Appearance.Time(t))}";
 
     private void StartSettling()
     {

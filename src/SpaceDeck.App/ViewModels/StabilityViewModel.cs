@@ -6,7 +6,6 @@ using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
-using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Stability;
@@ -68,7 +67,6 @@ public sealed partial class StabilityViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(store);
         _store = store;
         store.PropertyChanged += OnStoreChanged;
-        SkinManager.NewLookChanged += (_, _) => Rebuild(); // the dates differ
 
         // "N hours clean" moves on by itself.
         _clock = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
@@ -155,7 +153,7 @@ public sealed partial class StabilityViewModel : ObservableObject
         }
 
         var unit = _store.TemperatureUnit;
-        var signature = string.Join("|", stability.CrashReports.Select(r => $"{r.Id}:{r.CreatedUnixMs}")) + $"|{unit}|{SkinManager.NewLook}";
+        var signature = string.Join("|", stability.CrashReports.Select(r => $"{r.Id}:{r.CreatedUnixMs}")) + $"|{unit}";
         if (signature != _crashSignature)
         {
             _crashSignature = signature;
@@ -247,14 +245,12 @@ public sealed partial class StabilityViewModel : ObservableObject
         return new CrashRow(report.Cause, when, CrashReports.Highlights(report, unit), report.BugCheckMeaning, facts, sensors, sensors.Count == 0 ? report.SensorNote : null, caption);
     }
 
-    /// <summary>"Sat, Dec 5, 9:14 PM"; the classic look keeps its "Sat 5 Dec 9:14 PM".</summary>
-    private static string When(long unixMs)
+    /// <summary>"Sat, Dec 5, 9:14 PM".</summary>
+    internal static string When(long unixMs)
     {
         var local = DateTimeOffset.FromUnixTimeMilliseconds(unixMs).LocalDateTime;
-        return $"{DayOf(local)}{(SkinManager.NewLook ? "," : "")} {Appearance.Time(local)}";
+        return $"{DayOf(local)}, {Appearance.Time(local)}";
     }
 
-    private static string DayOf(DateTime day) => SkinManager.NewLook
-        ? DateWords.Short(day, DateTime.Now, CultureInfo.CurrentCulture, weekday: true)
-        : day.ToString("ddd d MMM", CultureInfo.CurrentCulture);
+    private static string DayOf(DateTime day) => DateWords.Short(day, DateTime.Now, CultureInfo.CurrentCulture, weekday: true);
 }

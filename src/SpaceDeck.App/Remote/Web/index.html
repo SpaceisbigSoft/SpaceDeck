@@ -277,7 +277,7 @@ function showNoData(since, status) {
     if (!status) showStatus("Critical", `No readings since ${when(at)}. SpaceDeck can’t be reached.`);
     $("#note").hidden = true;
   } else {
-    $("#note").textContent = "No data since " + (isToday(at) ? clock(at) : at.toLocaleDateString() + " " + clock(at));
+    $("#note").textContent = "No data since " + when(at);
     $("#note").hidden = false;
   }
   dot(false, state.newLook ? "No readings" : "No data");
@@ -732,7 +732,7 @@ function tile(t, extra) {
       const tick = () => { const ms = Date.now() + clockOffset - state.bootMs, d = Math.floor(ms / 864e5), hr = Math.floor(ms / 36e5) % 24, mi = Math.floor(ms / 6e4) % 60;
                            h.textContent = (d ? `${d} d ` : "") + `${hr} h ${String(mi).padStart(2, "0")} min`;
                            const at = new Date(state.bootMs);
-                           since.textContent = "since " + (state.newLook ? when(at) : at.toLocaleString([], { dateStyle: "short", timeStyle: "short", hour12: hour12() })); };
+                           since.textContent = "since " + when(at); };
       tick(); updaters.push(tick);
       break;
     }

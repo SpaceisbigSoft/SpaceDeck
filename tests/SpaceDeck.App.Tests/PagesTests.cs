@@ -626,6 +626,40 @@ public class PagesTests
         }
     });
 
+    [Theory]
+    [InlineData("en-US", "Dec 22, 2025, ", "Mon, Dec 22, 2025, ")]
+    [InlineData("en-GB", "22 Dec 2025, ", null)] // where the weekday's comma goes differs between Windows versions
+    public void Dates_ReadTheSame_InBothLooks(string culture, string date, string? withWeekday) => WpfApp.Run(() =>
+    {
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo(culture);
+            var start = new DateTimeOffset(new DateTime(2025, 12, 22, 21, 40, 0));
+            foreach (var newLook in new[] { false, true })
+            {
+                SkinManager.Apply("MonochromeDark", newLook);
+                Assert.StartsWith(date, Appearance.When(start.DateTime), StringComparison.Ordinal);
+                Assert.StartsWith(date, Appearance.When(start.DateTime, isKept: true), StringComparison.Ordinal);
+                Assert.Contains($" since {date}", SensorStore.StaleWords(start.DateTime), StringComparison.Ordinal);
+                var summary = new RecordingSummary { Name = "Heaven", Start = start, End = start.AddMinutes(25) };
+                Assert.StartsWith(date, new RecordingSummaryViewModel(summary, TemperatureUnit.Celsius).Subtitle, StringComparison.Ordinal);
+                if (withWeekday is not null)
+                {
+                    Assert.StartsWith(withWeekday, StabilityViewModel.When(start.ToUnixTimeMilliseconds()), StringComparison.Ordinal);
+                }
+
+                var now = DateTime.Now;
+                Assert.DoesNotContain(DateWords.Short(now, System.Globalization.CultureInfo.CurrentCulture), Appearance.When(now), StringComparison.Ordinal);
+                Assert.StartsWith(DateWords.Short(now, System.Globalization.CultureInfo.CurrentCulture) + ", ", Appearance.When(now, isKept: true), StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = before;
+        }
+    });
+
     [Fact]
     public void AtAStart_ThePagesWait_AndClaimNothing() => WpfApp.Run(true, () =>
     {
@@ -847,7 +881,7 @@ public class PagesTests
             FillStability();
         }
 
-        /// <summary>Again after the look was changed: the page then asks the store, which has nothing here.</summary>
+        /// <summary>As if the store had a logbook.</summary>
         public void FillStability()
         {
             Stability.Days.Clear();
