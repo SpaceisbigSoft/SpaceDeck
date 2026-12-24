@@ -55,7 +55,7 @@ public static class SettingsIndex
     public static IReadOnlyList<SettingEntry> All { get; } =
     [
         Setting(Look, "look", "Look", "theme skin design style colours colors dark light mode classic new old monochrome fluent nord dracula contrast"),
-        Setting(Look, "accent", "Accent colour", "color highlight buttons"),
+        Setting(Look, "accent", "Accent color", "colour highlight buttons"),
         Setting(Look, "size", "Text and layout size", "zoom scale scaling font bigger smaller larger percent"),
         Setting(Look, "clock", "Clock", "time 12 24 hour format am pm"),
         Setting(Look, "units", "Temperature unit", "celsius fahrenheit degrees units"),
@@ -77,7 +77,7 @@ public static class SettingsIndex
         Setting(Troubleshooting, "group-usb", "USB fan and cooler controllers", "aio lian li corsair nzxt hub controller sensor groups"),
         Setting(Troubleshooting, "fancontrol", "FanControl location", "browse path exe program find fan profile"),
         Setting(Troubleshooting, "board-profile", "Board profile", "motherboard export import share names corrections renames"),
-        Setting(Troubleshooting, "reset-names", "Reset all names and corrections", "sensor rename hidden customize original"),
+        Setting(Troubleshooting, "reset-names", "Reset all names and corrections", "sensor rename hidden customize customise original"),
         Setting(Troubleshooting, "copy-diagnostics", "Copy diagnostics", "report clipboard support bug"),
         Setting(Troubleshooting, "hardware-report", "Save a hardware report", "sensors list support export json"),
         Setting(Troubleshooting, "logs", "Background service logs", "collector log files folder errors"),
@@ -94,11 +94,11 @@ public static class SettingsIndex
         Setting(About, "data-folder", "Your data", "folder settings dashboards recordings appdata open"),
         Setting(About, "updates-daily", "Check for a new version once a day", "update automatic"),
         Setting(About, "updates-now", "Updates", "update check now download install new version release"),
-        Setting(About, "licence", "Licence, privacy and safety", "license legal notices mit telemetry terms"),
-        Setting(About, "components", "Third-party components", "libraries open source credits librehardwaremonitor licenses"),
+        Setting(About, "licence", "License, privacy and safety", "licence legal notices mit telemetry terms"),
+        Setting(About, "components", "Third-party components", "libraries open source credits librehardwaremonitor licenses licences"),
 
         Elsewhere(ScreensPage, SidebarTab, "Sidebar", "Screens, Sidebar", "dock edge left right width reserve space monitor opacity build fullscreen game status line clock settings"),
-        Elsewhere(ScreensPage, CoolerTab, "Cooler screen", "Screens, Cooler screen", "lcd lian li gif video picture slideshow rotation jpeg quality ready-made display ring aio pump settings motion animation smooth colors hue"),
+        Elsewhere(ScreensPage, CoolerTab, "Cooler screen", "Screens, Cooler screen", "lcd lian li gif video picture slideshow rotation jpeg quality ready-made display ring aio pump settings motion animation smooth colors colours hue"),
         Elsewhere(ScreensPage, CoolerTab, "Restart cooler USB", "Screens, Cooler screen", "stopped answering coolant connection hang"),
         Elsewhere(ScreensPage, PhoneTab, "Phone", "Screens, Phone", "network dashboard tablet steam deck browser pin pair paired devices port address android iphone server remote settings"),
         Elsewhere(ScreensPage, PhoneTab, "Alerts on your phone", "Screens, Phone", "ntfy notifications topic token push"),

@@ -141,7 +141,7 @@
             <Button Content="Build or update sidebar…" Margin="0,0,8,8" Command="{Binding BuildCommand}" Style="{DynamicResource AccentButtonStyle}" />
           </WrapPanel>
           <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None"
-                     Text="Build sidebar lets you tick sections (CPU with every core's clock and temperature, GPU, RAM, drives, network…) and stacks them into a narrow dashboard. Any other dashboard works too: wider ones are rearranged to fit." />
+                     Text="Build sidebar lets you select sections (CPU with every core's clock and temperature, GPU, RAM, drives, network…) and stacks them into a narrow dashboard. Any other dashboard works too: wider ones are rearranged to fit." />
           <TextBlock Text="{Binding Status}" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Visibility="{Binding Status, Converter={StaticResource VisibleWhen}}" />
         </StackPanel>
@@ -257,8 +257,8 @@
                         </DockPanel>
                         <DockPanel Margin="0,8,0,0">
                           <ComboBox DockPanel.Dock="Right" Width="260" ItemsSource="{Binding Backgrounds}" SelectedItem="{Binding Background}" DisplayMemberPath="Label"
-                                    AutomationProperties.Name="Cooler screen background colour" />
-                          <TextBlock Text="Background colour" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
+                                    AutomationProperties.Name="Cooler screen background color" />
+                          <TextBlock Text="Background color" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
                         </DockPanel>
                       </StackPanel>
 

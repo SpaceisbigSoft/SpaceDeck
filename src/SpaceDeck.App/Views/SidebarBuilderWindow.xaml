@@ -17,7 +17,7 @@
     <StackPanel>
       <TextBlock Text="{Binding Heading, Mode=OneTime}" Style="{StaticResource SectionTitle}" />
       <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" TextTrimming="None"
-                 Text="Tick what to show; each section stacks under the last. Only hardware this PC reports is listed. You can rearrange or edit sections later on the Dashboard page." />
+                 Text="Select what to show; each section stacks under the last. Only hardware this PC reports is listed. You can rearrange or edit sections later on the Dashboard page." />
       <TextBlock Foreground="{DynamicResource Skin.Warning}"
                  Margin="0,8,0,0" TextWrapping="Wrap" Visibility="{Binding HasNoSensors, Converter={StaticResource VisibleWhen}}">
         <TextBlock.Style>
@@ -88,7 +88,7 @@
       <DockPanel Margin="0,8,0,0" Visibility="{Binding Path=(t:SkinManager.NewLook), Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
         <ComboBox DockPanel.Dock="Right" Width="200" ItemsSource="{Binding Bars.FanNumberChoices}" SelectedItem="{Binding Bars.FanNumbers}" DisplayMemberPath="Label"
                   AutomationProperties.Name="Fan numbers as"
-                  ToolTip="100 % = the fan's maximum from FanControl's calibration, or else the highest speed seen. Bars: edit a section and tick Bar beside its rows." />
+                  ToolTip="100 % = the fan's maximum from FanControl's calibration, or else the highest speed seen. Bars: edit a section and check Bar beside its rows." />
         <TextBlock Text="Fan numbers as" VerticalAlignment="Center" />
       </DockPanel>
       <DockPanel Margin="0,8,0,0">

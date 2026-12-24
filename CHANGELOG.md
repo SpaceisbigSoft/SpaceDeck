@@ -13,7 +13,7 @@ To get the new look, choose any entry without "classic" under Settings → Displ
 with it.
 
 Good to know before you update:
-- **Memory sticks now have temperature limits, in every look.** A hot stick gets a colour, can notify you, and can switch
+- **Memory sticks now have temperature limits, in every look.** A hot stick gets a color, can notify you, and can switch
   to your alert fan profile, if you use those. If you don't want that, turn its limits off on the Alerts page.
 - Update the app and the background service together; the installer does both. With an older service, History goes back
   only 7 days and the cooler's USB connection can't be restarted.
@@ -22,7 +22,7 @@ Good to know before you update:
 
 ### Added
 In the new look:
-- **The look itself, in all skins.** Numbers keep one colour; the bar and a symbol say the state: amber with a triangle
+- **The look itself, in all skins.** Numbers keep one color; the bar and a symbol say the state: amber with a triangle
   is a warning, red with an octagon is critical, and deep blue is full load, which is no problem. The skins as they were
   stay in the list under "As before 0.3".
 - **History for any time from a minute to a year**, with a chart for each unit. Drag across a chart to zoom in, or choose

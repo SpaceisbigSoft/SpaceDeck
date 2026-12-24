@@ -84,7 +84,7 @@ Copy-Item -LiteralPath (Join-Path $built "FanControl.LianLi-SpaceDeck.dll") -Des
     "FanControl loads it at once. If you had the upstream Lian Li plugin, this one takes over its devices;"
     "check that your fan curves still point at the Lian Li fans and pump afterwards."
     ""
-    "Screen ring in OpenRGB: Settings -> SDK Client, add 127.0.0.1 port 6743, tick Save Connection."
+    "Screen ring in OpenRGB: Settings -> SDK Client, add 127.0.0.1 port 6743, check Save Connection."
 ) | Set-Content -LiteralPath (Join-Path $staging "READ ME.txt") -Encoding utf8
 
 $zipName = "FanControl.LianLi-SpaceDeck-$pluginVersion.zip"

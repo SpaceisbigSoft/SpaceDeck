@@ -13,9 +13,9 @@ public static class ColorNames
             return light switch
             {
                 > 0.88 => "White",
-                > 0.65 => "Light grey",
-                > 0.35 => "Grey",
-                > 0.14 => "Dark grey",
+                > 0.65 => "Light gray",
+                > 0.35 => "Gray",
+                > 0.14 => "Dark gray",
                 _ => "Black",
             };
         }

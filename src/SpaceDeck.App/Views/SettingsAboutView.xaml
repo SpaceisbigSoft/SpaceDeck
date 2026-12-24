@@ -35,15 +35,15 @@
     <controls:SettingRow Key="data-folder" Title="Your data" Help="{Binding About.DataFolder, Mode=OneTime, StringFormat='Settings, dashboards and recordings: {0}'}">
       <Button Style="{DynamicResource Ui.Button}" Content="Open folder" Command="{Binding About.OpenDataFolderCommand}" />
     </controls:SettingRow>
-    <controls:SettingRow Key="licence" Title="Licence, privacy and safety" Help="{Binding About.LicenseText, Mode=OneTime}" Status="{Binding About.DocumentMessage}">
+    <controls:SettingRow Key="licence" Title="License, privacy and safety" Help="{Binding About.LicenseText, Mode=OneTime}" Status="{Binding About.DocumentMessage}">
       <WrapPanel HorizontalAlignment="Right">
-        <Button Style="{DynamicResource Ui.Button}" Margin="8,4,0,4" Content="Licence" Command="{Binding About.OpenDocumentCommand}" CommandParameter="LICENSE.txt" />
+        <Button Style="{DynamicResource Ui.Button}" Margin="8,4,0,4" Content="License" Command="{Binding About.OpenDocumentCommand}" CommandParameter="LICENSE.txt" />
         <Button Style="{DynamicResource Ui.Button}" Margin="8,4,0,4" Content="Third-party notices" Command="{Binding About.OpenDocumentCommand}" CommandParameter="THIRD-PARTY-NOTICES.txt" />
         <Button Style="{DynamicResource Ui.Button}" Margin="8,4,0,4" Content="Privacy note" Command="{Binding About.OpenDocumentCommand}" CommandParameter="PRIVACY.txt" />
       </WrapPanel>
     </controls:SettingRow>
 
-    <controls:SettingRow Key="components" Title="Third-party components" Help="Full licence texts and source links are in the third-party notices." />
+    <controls:SettingRow Key="components" Title="Third-party components" Help="Full license texts and source links are in the third-party notices." />
     <ItemsControl x:Name="ComponentList" ItemsSource="{Binding About.Components}" Focusable="False">
       <ItemsControl.ItemTemplate>
         <DataTemplate>

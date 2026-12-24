@@ -95,7 +95,7 @@ public static class FanControlSwitcher
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorCancelled)
         {
-            return new SwitchResult(SwitchOutcome.ElevationCancelled, "The administrator prompt was cancelled, so the config wasn't changed.");
+            return new SwitchResult(SwitchOutcome.ElevationCancelled, "The administrator prompt was canceled, so the config wasn't changed.");
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         {

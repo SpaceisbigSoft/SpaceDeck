@@ -602,7 +602,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         }
         catch (Win32Exception ex)
         {
-            Message = ex.NativeErrorCode == ErrorCancelled ? "The administrator prompt was cancelled." : ex.Message;
+            Message = ex.NativeErrorCode == ErrorCancelled ? "The administrator prompt was canceled." : ex.Message;
         }
     }
 

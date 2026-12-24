@@ -22,6 +22,28 @@ public partial class SettingsSearchTests
         Assert.Equal(title, SettingsSearch.Find(typed, SettingsIndex.All).First(e => !e.IsElsewhere).Title);
 
     [Theory]
+    [InlineData("accent color", "accent colour", "accent")]
+    [InlineData("license", "licence", "licence")]
+    [InlineData("minimize", "minimise", "minimize-to-tray")]
+    [InlineData("customize", "customise", "reset-names")]
+    public void BothSpellings_FindTheSame(string american, string british, string key) =>
+        Assert.All([american, british], typed => Assert.Equal(key, SettingsSearch.Find(typed, SettingsIndex.All)[0].Key));
+
+    /// <summary>Texts are American. A binding's path ("{Binding Colours}") is code, and "tick" is also a mark on a scale.</summary>
+    [Fact]
+    public void NoTextInTheViewsIsBritish()
+    {
+        var files = Directory.GetFiles(Path.GetDirectoryName(Views)!, "*.xaml", SearchOption.AllDirectories)
+            .Where(f => !f.Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj")).ToList();
+        Assert.NotEmpty(files);
+        var british = from file in files
+                      from text in TextPattern().Matches(CommentPattern().Replace(File.ReadAllText(file), ""))
+                      where BritishPattern().IsMatch(text.Value)
+                      select $"{Path.GetFileName(file)}: {text.Value}";
+        Assert.Empty(british);
+    }
+
+    [Theory]
     [InlineData("sidebar", "screens", "sidebar")]
     [InlineData("voltages", "sensors", "voltages")]
     [InlineData("phone", "screens", "phone")]
@@ -167,6 +189,12 @@ public partial class SettingsSearchTests
 
     [GeneratedRegex("""(?:Title|Help|Content|Text|ToolTip|Problem|AutomationProperties\.Name)="([^"]*)"|ConverterParameter='([^']*)'""")]
     private static partial Regex ShownPattern();
+
+    [GeneratedRegex("""(?<=\s)(?:Title|Help|Content|Text|ToolTip|Problem|Reason|Status|Header|Tag|Value|AutomationProperties\.\w+)="[^"]*"|ConverterParameter='[^']*'|(?<=>)[^<]+""")]
+    private static partial Regex TextPattern();
+
+    [GeneratedRegex(@"(?<!Binding |[\w.])(?:\w*colour\w*|\w*grey\w*|licence\w*|un-?tick\w*|ticked|tick (?!=)|\w*centre\w*|cancell(?:ed|ing)|behaviour\w*|favour\w*|programmes?|catalogue\w*|\w+(?:nal|mal|cog|gan|tom|mim|nim|xim|tim|chron)is(?:e|ed|es|ing|ation))\b", RegexOptions.IgnoreCase)]
+    private static partial Regex BritishPattern();
 
     [GeneratedRegex("<!--.*?-->", RegexOptions.Singleline)]
     private static partial Regex CommentPattern();

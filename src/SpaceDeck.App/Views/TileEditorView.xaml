@@ -244,9 +244,9 @@
           </StackPanel>
 
           <StackPanel Visibility="{Binding HasMetric, Converter={StaticResource VisibleWhen}}">
-            <TextBlock Text="Colour the cores by" Style="{DynamicResource Ui.Label}" Margin="0,16,0,4" />
+            <TextBlock Text="Color the cores by" Style="{DynamicResource Ui.Label}" Margin="0,16,0,4" />
             <ComboBox ItemsSource="{Binding Metrics}" SelectedItem="{Binding Metric}" DisplayMemberPath="Label" Style="{DynamicResource Ui.ComboBox}"
-                      AutomationProperties.Name="Colour the cores by" />
+                      AutomationProperties.Name="Color the cores by" />
           </StackPanel>
 
           <StackPanel Visibility="{Binding HasTimeWindow, Converter={StaticResource VisibleWhen}}">
@@ -299,9 +299,9 @@
 
           <!-- A section's bar colour stands with its other bar choices. -->
           <StackPanel Margin="0,16,0,0" Visibility="{Binding HasSection, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
-            <TextBlock Text="Colour" Style="{DynamicResource Ui.Label}" Margin="0,0,0,4" />
+            <TextBlock Text="Color" Style="{DynamicResource Ui.Label}" Margin="0,0,0,4" />
             <ComboBox ItemsSource="{Binding Bars.Colours}" SelectedItem="{Binding Bars.BarColour}" ItemTemplate="{StaticResource NamedColour}"
-                      Style="{DynamicResource Ui.ComboBox}" AutomationProperties.Name="Colour" />
+                      Style="{DynamicResource Ui.ComboBox}" AutomationProperties.Name="Color" />
           </StackPanel>
         </StackPanel>
       </ScrollViewer>

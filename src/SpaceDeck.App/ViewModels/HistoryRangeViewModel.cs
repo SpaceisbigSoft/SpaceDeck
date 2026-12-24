@@ -932,7 +932,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
-            result = "Export cancelled.";
+            result = "Export canceled.";
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or TimeoutException or ObjectDisposedException)
         {

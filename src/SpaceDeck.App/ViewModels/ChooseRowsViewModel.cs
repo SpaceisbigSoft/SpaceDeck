@@ -159,7 +159,7 @@ public sealed partial class ChooseRowsViewModel : ObservableObject
 {
     private const string CoresFixed = "The cores stay together: move the other rows around them.";
     private const string HeadingFixed = "The name stays above its rows.";
-    private const string HiddenHint = "Tick “Show” first. The choices are kept.";
+    private const string HiddenHint = "Check “Show” first. The choices are kept.";
 
     private readonly SensorStore _store;
     private readonly TileSpec _original;
@@ -401,14 +401,14 @@ public sealed partial class ChooseRowsViewModel : ObservableObject
             (row.CanMoveUp, row.CanMoveDown) = (SectionRowOrder.CanMove(places, i, up: true), SectionRowOrder.CanMove(places, i, up: false));
 
             row.BigHint = row.Facts.NoBig ?? (!row.IsShown ? HiddenHint
-                : isFull && !row.IsBig ? $"{SectionLayouts.MaxBigRows} big numbers are chosen: untick one to pick another." : null);
+                : isFull && !row.IsBig ? $"{SectionLayouts.MaxBigRows} big numbers are chosen: uncheck one to pick another." : null);
             row.CanBeBig = row.BigHint is null;
             row.BarHint = row.Facts.NoBar ?? (!row.IsShown ? HiddenHint : null);
             row.CanBeBar = row.BarHint is null;
             row.NumberHint = row.Facts.IsHeading ? "A name has no number." : !row.IsShown ? HiddenHint
                 : row.IsBig ? "A big number always shows." : !row.IsBar ? "A row without a bar always shows its number." : null;
             row.CanChangeNumber = row.NumberHint is null;
-            row.PeakHint = row.Facts.NoPeak ?? (!row.IsShown ? HiddenHint : !HasBig && !row.IsBar ? "The peak is a mark on the bar: tick “Bar” first." : null);
+            row.PeakHint = row.Facts.NoPeak ?? (!row.IsShown ? HiddenHint : !HasBig && !row.IsBar ? "The peak is a mark on the bar: check “Bar” first." : null);
             row.CanShowPeak = row.PeakHint is null;
 
             // The dashes and the boxes that are off can't be reached with Tab: the name box, which can, says why.
@@ -427,7 +427,7 @@ public sealed partial class ChooseRowsViewModel : ObservableObject
         Summary = string.Join(' ', new[]
         {
             !HasBig ? "The tile changes as you choose."
-                : $"{big} of {SectionLayouts.MaxBigRows} big numbers chosen{(isFull ? ": untick one to pick another." : ".")}",
+                : $"{big} of {SectionLayouts.MaxBigRows} big numbers chosen{(isFull ? ": uncheck one to pick another." : ".")}",
             Rows.Any(r => r.Facts is { IsClock: true, NoBar: not null }) && HasBig ? "Clocks have no bar." : null,
         }.OfType<string>());
     }

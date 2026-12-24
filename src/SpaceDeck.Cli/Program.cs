@@ -199,7 +199,7 @@ static void PrintUsage()
                                      carry (fan, pump, coolant). Read-only by default; --query also asks the cooler
                                      itself (status and firmware queries only, after 3 s of silence, never while
                                      L-Connect runs). --seconds <n> (default 30), --out <file>. No admin needed.
-          screen-test --hardware <id>  Send a test picture (colour bars, the time, a frame number, a sweeping bar
+          screen-test --hardware <id>  Send a test picture (color bars, the time, a frame number, a sweeping bar
                                      and the measured rate) to a cooler screen through the collector, e.g.
                                      --hardware lianli:/LianLi/0 (--hardware ? lists the screens). --seconds <n>
                                      (5–600, default 30), --fps <n> (1–30 frames a second, default 1), --quality <q>

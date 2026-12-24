@@ -201,7 +201,7 @@ public sealed partial class AutomationService : ObservableObject
             {
                 // Don't ask again every cool-down: pause until the user picks a profile or resumes.
                 _engine.Pause(now, Settings);
-                _lastFailure = $"Paused: the administrator prompt for switching to {target} was cancelled. {Themes.LookWords.Pick("Click Resume rules to try again.", "Press Resume to try again.")}";
+                _lastFailure = $"Paused: the administrator prompt for switching to {target} was canceled. {Themes.LookWords.Pick("Click Resume rules to try again.", "Press Resume to try again.")}";
                 Log(_lastFailure);
             }
             else

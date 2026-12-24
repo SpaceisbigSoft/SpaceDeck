@@ -129,8 +129,8 @@ public sealed partial class TileEditorViewModel : ObservableObject
     /// <summary>A chosen picture is being copied (off the UI thread): the tile can't be saved until it is.</summary>
     private bool _importing;
 
-    /// <summary>A section's Color colours only its bars, so it is called "Bar colour" there.</summary>
-    public string ColorCaption => HasSection ? "Bar colour" : "Color";
+    /// <summary>A section's Color colours only its bars, so it is called "Bar color" there.</summary>
+    public string ColorCaption => HasSection ? "Bar color" : "Color";
 
     /// <param name="pickPicture">Asks for a picture or GIF file (an open-file dialog); null offers none.</param>
     public TileEditorViewModel(SensorStore store, TileSpec? existing, Func<string?>? pickPicture = null)
@@ -208,7 +208,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
         new(WidgetType.Fans, "Fans and pump", "Speeds, and the duty FanControl applies."),
         new(WidgetType.Label, "Heading or note", "Text to name a group of tiles."),
         new(WidgetType.FanProfiles, "Fan profiles", "Buttons that switch the fan profile."),
-        new(WidgetType.CoreMap, "Core map", "Every core as a coloured cell: load, temperature or clock."),
+        new(WidgetType.CoreMap, "Core map", "Every core as a colored cell: load, temperature or clock."),
         new(WidgetType.Text, "Text line", "Several readings in one line, like “CPU 54 °C · GPU 61 °C”."),
         new(WidgetType.Throughput, "Network and drives", "How fast network adapters and drives transfer."),
         new(WidgetType.Clock, "Clock", "Time and date."),
@@ -358,8 +358,8 @@ public sealed partial class TileEditorViewModel : ObservableObject
     public bool HasNumberSettings => Widget.Type is WidgetType.BigNumber or WidgetType.Gauge or WidgetType.Bar or WidgetType.Sparkline or WidgetType.List;
 
     public string SensorHint => IsMultiSensor
-        ? LookWords.Pick("Click sensors to add or remove them.", "Tick the ones to show. They appear in the order you tick them.")
-        : LookWords.Pick("Click a sensor to choose it.", "Tick the one to show.");
+        ? LookWords.Pick("Click sensors to add or remove them.", "Check the ones to show. They appear in the order you check them.")
+        : LookWords.Pick("Click a sensor to choose it.", "Select the one to show.");
 
     /// <summary>Thresholds and scale limits are typed in the unit shown (°F when the app shows °F).</summary>
     public string ThresholdUnit => Chosen.FirstOrDefault() is { } s ? UnitOf(s) : "";

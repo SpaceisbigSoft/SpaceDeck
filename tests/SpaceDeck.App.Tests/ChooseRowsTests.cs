@@ -104,10 +104,10 @@ public sealed class ChooseRowsTests
         Row(model, "Fan").IsBig = true;
 
         Assert.Equal(["Temperature", "Load", "Fan", "VRAM used"], Keys(model));
-        Assert.StartsWith("3 of 3 big numbers chosen: untick one", model.Summary, StringComparison.Ordinal);
+        Assert.StartsWith("3 of 3 big numbers chosen: uncheck one", model.Summary, StringComparison.Ordinal);
         var other = Row(model, "VRAM used");
         Assert.Equal((true, false), (other.HasBigBox, other.CanBeBig));
-        Assert.Contains("untick one", other.Help, StringComparison.Ordinal);
+        Assert.Contains("uncheck one", other.Help, StringComparison.Ordinal);
         Assert.False(Row(model, "Fan").CanMoveDown); // only among the big ones
         Assert.Equal(["Temperature", "Load", "Fan"], model.Result().BigRows!);
 
