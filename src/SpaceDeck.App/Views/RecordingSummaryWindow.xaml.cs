@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using SpaceDeck.App.ViewModels;
 
 namespace SpaceDeck.App.Views;
@@ -22,6 +23,16 @@ public partial class RecordingSummaryWindow : Window
             // Room for the symbols, and all columns side by side without a scroll bar.
             (SensorColumn.Width, HardwareColumn.Width, WarningColumn.Width, CriticalColumn.Width) = (190, 186, 102, 102);
             Width = 940;
+
+            // The skin's text size, not the window's fixed 12 px: a skin with larger text gets wider columns and a wider window.
+            var size = SpaceDeck.App.Themes.SkinManager.Double("Skin.Size.Small", 12);
+            SensorList.FontSize = size;
+            foreach (var column in ((GridView)SensorList.View).Columns)
+            {
+                var more = Math.Max(0, Math.Ceiling(column.Width * (size / 12 - 1)));
+                column.Width += more;
+                Width += more;
+            }
         }
     }
 }

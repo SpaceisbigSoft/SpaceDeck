@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
+using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.App.Views;
 using SpaceDeck.Core.Automation;
@@ -44,6 +45,27 @@ public sealed class DialogTests : IDisposable
     });
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheCalculatedSensorAndReplaceDialogs_HaveTheLooksControls(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        var store = Store();
+        using var model = new CalculatedSensorViewModel(store, null);
+        Show(new CalculatedSensorWindow(model), window =>
+        {
+            Assert.All(All<TextBox>(window).Where(t => t.TemplatedParent is null), t => Assert.Same(window.FindResource("Ui.TextBox"), t.Style));
+            Assert.Same(window.FindResource("Ui.ComboBox"), All<ComboBox>(window).First().Style);
+            Assert.Same(window.FindResource("Ui.Button"), Button(window, "Cancel").Style);
+            Assert.Same(window.FindResource("Ui.Button.Filled"), Button(window, "Save").Style);
+        });
+        Show(new RelinkWindow(new RelinkViewModel(store, "lhm:/gone/temperature/0")), window =>
+        {
+            Assert.Same(window.FindResource("Ui.TextBox"), All<TextBox>(window).First(t => t.TemplatedParent is null).Style);
+            Assert.Same(window.FindResource("Ui.Button"), Button(window, "Cancel").Style);
+        });
+    });
+
+    [Theory]
     [InlineData(false, "(Recordings page)")]
     [InlineData(true, "(History → Recordings)")]
     public void TheRuleDialog_NamesThePlaceOfRecordings_AndHasTheLooksControls(bool newLook, string place) => WpfApp.Run(newLook, () =>
@@ -80,6 +102,37 @@ public sealed class DialogTests : IDisposable
         });
     });
 
+    /// <summary>High contrast has larger text: the table too, still without a horizontal scroll bar. The classic look keeps its sizes.</summary>
+    [Theory]
+    [InlineData("MonochromeDark", true)]
+    [InlineData("HighContrast", true)]
+    [InlineData("HighContrast", false)]
+    public void ARecordingsTable_HasTheSkinsTextSize_InTheNewLook(string skin, bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        SkinManager.Apply(skin, newLook);
+        var summary = new RecordingSummary
+        {
+            Name = "Game",
+            Sensors = [new RecordingSensorStats("lhm:/a", "Hot Spot", "Card", SensorKind.Temperature, "°C", 40, 80, 96, WarningSeconds: 74, CriticalSeconds: 0)],
+        };
+        Show(new RecordingSummaryWindow(new RecordingSummaryViewModel(summary, TemperatureUnit.Celsius)), window =>
+        {
+            var list = Assert.Single(All<ListView>(window));
+            var columns = ((GridView)list.View).Columns;
+            if (!newLook)
+            {
+                Assert.Equal(900, window.Width);
+                Assert.Equal([220, 190, 90, 90, 90, 80, 80], columns.Select(c => c.Width));
+                return;
+            }
+
+            var size = (double)window.FindResource("Skin.Size.Small");
+            Assert.Equal(size, Assert.Single(All<TextBlock>(list), t => t.Text == "Hot Spot").FontSize);
+            Assert.Equal(size, Assert.Single(All<TextBlock>(list), t => t.Text == "Hardware").FontSize);
+            Assert.All(All<ScrollViewer>(list), s => Assert.NotEqual(Visibility.Visible, s.ComputedHorizontalScrollBarVisibility));
+        });
+    });
+
     [Fact]
     public void ATilesLimits_HaveNoEmptyBrackets_BeforeASensorIsChosen() => WpfApp.Run(() =>
     {
@@ -108,6 +161,8 @@ public sealed class DialogTests : IDisposable
         window.Close();
         BindingErrors.AssertNone(errors.Found.Where(e => !BindingErrors.IsWpfsOwn(e)));
     }
+
+    private static Button Button(DependencyObject root, string text) => Assert.Single(All<Button>(root), b => Equals(b.Content, text));
 
     private static IEnumerable<T> All<T>(DependencyObject root)
         where T : DependencyObject

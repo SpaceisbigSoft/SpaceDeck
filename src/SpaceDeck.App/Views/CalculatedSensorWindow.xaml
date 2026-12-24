@@ -30,7 +30,7 @@
                    Text="Combines other sensors into a new one that works in tiles, alerts, recordings and the History chart (from when the app started)." />
 
         <TextBlock Text="Operation" Style="{StaticResource Label}" />
-        <ComboBox ItemsSource="{Binding Operations}" SelectedItem="{Binding SelectedOperation}" DisplayMemberPath="Label"
+        <ComboBox Style="{DynamicResource Ui.ComboBox}" ItemsSource="{Binding Operations}" SelectedItem="{Binding SelectedOperation}" DisplayMemberPath="Label"
                   AutomationProperties.Name="Operation" />
 
         <TextBlock Text="Inputs (click sensors on the right; the first one is A)" Style="{StaticResource Label}" />
@@ -38,9 +38,9 @@
           <ItemsControl.ItemTemplate>
             <DataTemplate>
               <DockPanel Margin="0,2">
-                <Button DockPanel.Dock="Right" Content="Remove" Padding="8,2" Margin="6,0,0,0"
+                <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Remove" Padding="8,2" Margin="6,0,0,0"
                         Command="{Binding DataContext.ToggleCommand, ElementName=Root}" CommandParameter="{Binding}" />
-                <Button DockPanel.Dock="Right" Content="Make A" Padding="8,2"
+                <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Make A" Padding="8,2"
                         Command="{Binding DataContext.MakeFirstCommand, ElementName=Root}" CommandParameter="{Binding}" />
                 <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
                   <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding DisplayValue, Mode=OneWay}" Foreground="{DynamicResource Skin.TextMuted}" />
@@ -60,16 +60,16 @@
             <ColumnDefinition Width="100" />
           </Grid.ColumnDefinitions>
           <TextBlock Text="× factor" VerticalAlignment="Center" Margin="0,0,8,0" />
-          <TextBox Grid.Column="1" Text="{Binding FactorText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" AutomationProperties.Name="Factor" />
+          <TextBox Style="{DynamicResource Ui.TextBox}" Grid.Column="1" Text="{Binding FactorText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" AutomationProperties.Name="Factor" />
           <TextBlock Grid.Column="2" Text="+ offset" VerticalAlignment="Center" Margin="16,0,8,0" />
-          <TextBox Grid.Column="3" Text="{Binding OffsetText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" AutomationProperties.Name="Offset" />
+          <TextBox Style="{DynamicResource Ui.TextBox}" Grid.Column="3" Text="{Binding OffsetText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" AutomationProperties.Name="Offset" />
         </Grid>
         <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" Text="Offsets are in the inputs' base unit (°C for temperatures)." />
 
         <TextBlock Text="{Binding Preview}" Style="{StaticResource Numeric}" Margin="0,16,0,0" FontSize="16" />
 
         <TextBlock Text="Name (optional)" Style="{StaticResource Label}" />
-        <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" AutomationProperties.Name="Name" />
+        <TextBox Style="{DynamicResource Ui.TextBox}" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" AutomationProperties.Name="Name" />
 
         <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Skin.Critical}" Margin="0,12,0,0" TextWrapping="Wrap"
                    Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}" />
@@ -83,7 +83,7 @@
         <RowDefinition Height="*" />
       </Grid.RowDefinitions>
       <Grid Margin="0,0,0,8">
-        <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" AutomationProperties.Name="Search sensors" />
+        <TextBox Style="{DynamicResource Ui.TextBox}" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" AutomationProperties.Name="Search sensors" />
         <TextBlock Text="Search" Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                    Style="{StaticResource Caption}" Foreground="{DynamicResource Skin.TextFaint}"
                    Visibility="{Binding SearchText, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
@@ -134,11 +134,11 @@
     </Grid>
 
     <DockPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="0,16,0,0">
-      <Button DockPanel.Dock="Left" Content="Delete" Command="{Binding DeleteCommand}" Padding="14,6"
+      <Button DockPanel.Dock="Left" Style="{DynamicResource Ui.Button}" Content="Delete" Command="{Binding DeleteCommand}" Padding="14,6"
               Visibility="{Binding IsNew, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-        <Button Content="Save" IsDefault="True" Padding="18,6" Command="{Binding SaveCommand}" Style="{DynamicResource AccentButtonStyle}" />
-        <Button Content="Cancel" IsCancel="True" Padding="18,6" Margin="10,0,0,0" />
+        <Button Content="Save" IsDefault="True" Padding="18,6" Command="{Binding SaveCommand}" Style="{DynamicResource Ui.Button.Filled}" />
+        <Button Content="Cancel" IsCancel="True" Style="{DynamicResource Ui.Button}" Padding="18,6" Margin="10,0,0,0" />
       </StackPanel>
     </DockPanel>
   </Grid>
