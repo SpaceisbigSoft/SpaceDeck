@@ -37,7 +37,7 @@
         <DataTemplate>
           <Grid>
             <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="50" />
+              <ColumnDefinition Width="56" />
               <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <c:SensorCell Sensor="{Binding}" Part="Deviation" />

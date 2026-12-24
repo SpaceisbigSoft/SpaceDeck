@@ -172,7 +172,7 @@
   <DataTemplate x:Key="New.WaitingLine">
     <StackPanel>
       <TextBlock Style="{StaticResource New.Title}" />
-      <TextBlock Text="{Binding StateLine}" ToolTip="{Binding StateLine}" Style="{StaticResource New.Label}" />
+      <TextBlock Text="{Binding StateLine}" ToolTip="{Binding StateLine}" Style="{StaticResource New.Label}" TextWrapping="Wrap" TextTrimming="None" />
     </StackPanel>
   </DataTemplate>
 
