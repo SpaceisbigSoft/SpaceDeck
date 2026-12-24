@@ -522,7 +522,7 @@ internal sealed class Job
         CoolerPicker(parts, main, isFirst);
     }
 
-    /// <summary>Screens, Cooler screen with the ready-made displays: every group of the list, one that grows, and the chooser of a color.</summary>
+    /// <summary>Screens, Cooler screen with the ready-made displays: every display of the list, one that grows, and the chooser of a color.</summary>
     private void CoolerPicker(Parts parts, Stage main, bool isFirst)
     {
         if (parts.Resolve<CoolerScreenService>().Screens.FirstOrDefault() is not { } screen)
@@ -531,39 +531,43 @@ internal sealed class Job
             return;
         }
 
-        // How much of the group is still below the list's edge.
-        double Show(string group, bool isEnd = false)
+        // The displays wholly in view with this one's row at the top, under its group's heading.
+        List<object> Show(PumpDisplayChoice display)
         {
             parts.Resolve<MainViewModel>().Open("screens/cooler");
             Stage.Pump(200);
             var picker = Tree.Of<PumpDisplayPicker>(main.Root).First(p => p.IsVisible);
             Tree.ScrollTo(picker, above: 64); // the page, with the row's title over the list
-            var item = Tree.Of<GroupItem>(picker).First(g => g.DataContext is CollectionViewGroup { Name: string name } && name == group);
-            var list = Tree.ScrollTo(item);
-            var rest = item.ActualHeight - list.ViewportHeight;
-            if (isEnd)
-            {
-                Tree.ScrollTo(item, above: -rest);
-            }
-
-            return rest;
+            var items = Tree.Of<ListBoxItem>(picker).ToList();
+            var list = Tree.ScrollTo(items.First(i => i.DataContext == display), above: 72);
+            return [.. items.Where(i => i.TranslatePoint(default, list).Y >= 0 && i.TranslatePoint(new Point(0, i.ActualHeight), list).Y <= list.ActualHeight - list.Padding.Bottom).Select(i => i.DataContext)];
         }
 
         var (content, shown) = (screen.ContentMode, screen.Display);
         Guard("choosing a ready-made display", () => screen.ContentMode = screen.ContentModes.First(m => m.Value == ScreenContentMode.Display));
-        var groups = screen.Displays.Select(d => d.Group).Distinct().ToList();
         double[] widths = isFirst || _skin == "HighContrast" ? [1320, 960, 768] : [1320];
         foreach (var width in widths)
         {
-            foreach (var group in isFirst && width == widths[0] ? groups : groups.Take(1))
+            // As many pictures as it takes until each display was wholly in one.
+            var seen = new HashSet<object>();
+            var count = 0;
+            foreach (var display in isFirst ? screen.Displays : screen.Displays.Take(1))
             {
-                var name = $"{width}-picker-{group.Split(' ')[0].ToLowerInvariant()}";
-                double rest = 0;
-                Take(main, name, width, 860, () => rest = Show(group));
-                if (rest > 12 && width == widths[0]) // more than the last row's margin: so every display is in a picture
+                if (!seen.Contains(display))
                 {
-                    Take(main, name + "-end", width, 860, () => Show(group, isEnd: true));
+                    Take(main, $"{width}-picker-{++count}", width, 860, () => seen.UnionWith(Show(display)));
                 }
+            }
+
+            if (isFirst)
+            {
+                Guard($"every display in a picture at {width}", () =>
+                {
+                    if (screen.Displays.Where(d => !seen.Contains(d)).Select(d => d.Name).ToList() is { Count: > 0 } missing)
+                    {
+                        throw new InvalidOperationException("Not in any picture: " + string.Join(", ", missing));
+                    }
+                });
             }
         }
 
@@ -571,12 +575,12 @@ internal sealed class Job
         Guard("choosing a growing display", () => screen.Display = screen.Displays.First(d => d.Design.IsGrowing));
         foreach (var width in widths)
         {
-            Take(main, $"{width}-picker-growing-chosen", width, 860, () => Show(PumpDisplayDesign.GrowingGroup));
+            Take(main, $"{width}-picker-growing-chosen", width, 860, () => Show(screen.Display!));
         }
 
         if (isFirst)
         {
-            Take(main, "1320-picker-growing-chosen-page", 1320, 1700, () => Show(PumpDisplayDesign.GrowingGroup));
+            Take(main, "1320-picker-growing-chosen-page", 1320, 1700, () => Show(screen.Display!));
         }
 
         Guard("going back to the first display", () => screen.Display = shown);
