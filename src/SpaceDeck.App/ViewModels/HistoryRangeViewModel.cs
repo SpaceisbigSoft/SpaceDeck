@@ -15,6 +15,7 @@ using SpaceDeck.Core.History;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Readings;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -769,7 +770,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
 
     private static string Since(HistoryRangeData data, long now, long? first) => first is not { } at
         ? "Nothing is stored for these sensors yet. SpaceDeck keeps their readings from now on."
-        : $"Nothing was stored for this time. There are readings since {(now - at > 2 * 24 * 3600 * 1000L ? Local(at).ToString("d MMM yyyy", CultureInfo.CurrentCulture) : Moment(Math.Max(data.FromUnixMs, at)))}.";
+        : $"Nothing was stored for this time. There are readings since {(now - at > 2 * 24 * 3600 * 1000L ? DateWords.Short(Local(at), CultureInfo.CurrentCulture, year: true) : Moment(Math.Max(data.FromUnixMs, at)))}.";
 
     private async Task SayLoadingAsync(int version)
     {
@@ -872,15 +873,10 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
 
     private static DateTime Local(long unixMs) => DateTimeOffset.FromUnixTimeMilliseconds(unixMs).LocalDateTime;
 
-    /// <summary>"9:14 PM", with the date when it wasn't today: "12 Dec, 9:14 PM".</summary>
-    /// <param name="isAbout">"12 Dec, about 9:30 PM".</param>
-    private static string Moment(long unixMs, bool isAbout = false)
-    {
-        var (time, now) = (Local(unixMs), DateTime.Now);
-        var clock = isAbout ? $"about {Appearance.Time(time)}" : Appearance.Time(time);
-        return time.Date == now.Date ? clock
-            : $"{time.ToString(time.Year == now.Year ? "d MMM" : "d MMM yyyy", CultureInfo.CurrentCulture)}, {clock}";
-    }
+    /// <summary>"9:14 PM", with the date when it wasn't today: "Dec 12, 9:14 PM".</summary>
+    /// <param name="isAbout">"Dec 12, about 9:30 PM".</param>
+    private static string Moment(long unixMs, bool isAbout = false) =>
+        StatusNames.When(Local(unixMs), DateTime.Now, t => isAbout ? $"about {Appearance.Time(t)}" : Appearance.Time(t));
 
     private static string Period(long from, long to)
     {

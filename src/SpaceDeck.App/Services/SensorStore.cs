@@ -161,6 +161,7 @@ public sealed partial class SensorStore : ObservableObject
         Appearance.Changed += RefreshStates; // 12- or 24-hour clock
         Themes.SkinManager.NewLookChanged += (_, _) => _ = NameSticksAsync();
         Appearance.Changed += () => OnPropertyChanged(nameof(MinMaxSinceText));
+        Themes.SkinManager.NewLookChanged += (_, _) => OnPropertyChanged(nameof(MinMaxSinceText));
         Themes.SkinManager.SkinChanged += () =>
         {
             foreach (var item in AllItems)
@@ -190,8 +191,8 @@ public sealed partial class SensorStore : ObservableObject
     /// <summary>"Min/max since 10:42 PM (reset)" / "… since the collector started".</summary>
     public string MinMaxSinceText => CollectorStatus switch
     {
-        { MinMaxResetUnixMs: { } reset } => $"Min/max since {Local(reset):g} (reset)",
-        { StartedUnixMs: > 0 } s => $"Min/max since the collector started, {Local(s.StartedUnixMs):g}",
+        { MinMaxResetUnixMs: { } reset } => $"Min/max since {Appearance.When(Local(reset))} (reset)",
+        { StartedUnixMs: > 0 } s => $"Min/max since the collector started, {Appearance.When(Local(s.StartedUnixMs))}",
         _ => "",
     };
 

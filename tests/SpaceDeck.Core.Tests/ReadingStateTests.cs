@@ -28,7 +28,7 @@ public class ReadingStateTests
         var tomorrow = Evening.AddHours(3);
         Assert.Equal("No reading since " + StatusNames.When(Evening, tomorrow, Time), Sensor(last: Evening, now: tomorrow).Text);
         Assert.Equal("No readings since " + StatusNames.When(Evening, tomorrow, Time), ReadingState.NoReadingsSince(Evening, tomorrow, Time));
-        Assert.Contains($"{Evening:d MMM}, 9:14 PM", Sensor(last: Evening, now: tomorrow).Text, StringComparison.Ordinal);
+        Assert.Contains(DateWords.Short(Evening, CultureInfo.CurrentCulture) + ", 9:14 PM", Sensor(last: Evening, now: tomorrow).Text, StringComparison.Ordinal);
         Assert.Equal("No reading", Sensor(last: Evening).ShortText);
     }
 

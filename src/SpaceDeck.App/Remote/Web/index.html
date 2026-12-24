@@ -252,6 +252,16 @@ function dot(on, title) { const d = $("#dot"); d.classList.toggle("live", on); d
 
 const hour12 = () => state.clock === "12" ? true : state.clock === "24" ? false : undefined;
 
+const clock = (at) => at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: hour12() });
+const isToday = (at) => at.toDateString() === new Date().toDateString();
+
+// "Dec 17, 9:14 PM", or just the time when it was today: as SpaceDeck writes it, in this device's language.
+function when(at) {
+  if (isToday(at)) return clock(at);
+  const year = at.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return `${at.toLocaleDateString([], { month: "short", day: "numeric", year })}, ${clock(at)}`;
+}
+
 // The readings stopped (SpaceDeck says so, or nothing reaches this device): no value may look current.
 // status: SpaceDeck's own sentence about it (new look); without one nothing reaches this device any more.
 function showNoData(since, status) {
@@ -262,14 +272,12 @@ function showNoData(since, status) {
   }
   for (const id in values) values[id] = [null, "–", 0, values[id][3], values[id][4]];
   for (const id in history) { const h = history[id]; if (h.v.length && h.v.at(-1) != null) { h.t.push(h.t.at(-1) + 1); h.v.push(null); } }
-  const at = new Date(since), time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: hour12() });
-  const today = at.toDateString() === new Date().toDateString();
+  const at = new Date(since);
   if (state.newLook) {
-    const day = today ? "" : `${at.getDate()} ${at.toLocaleDateString([], { month: "short" })}, `; // as SpaceDeck writes it
-    if (!status) showStatus("Critical", `No readings since ${day}${time}. SpaceDeck can’t be reached.`);
+    if (!status) showStatus("Critical", `No readings since ${when(at)}. SpaceDeck can’t be reached.`);
     $("#note").hidden = true;
   } else {
-    $("#note").textContent = "No data since " + (today ? time : at.toLocaleDateString() + " " + time);
+    $("#note").textContent = "No data since " + (isToday(at) ? clock(at) : at.toLocaleDateString() + " " + clock(at));
     $("#note").hidden = false;
   }
   dot(false, state.newLook ? "No readings" : "No data");
@@ -723,7 +731,8 @@ function tile(t, extra) {
       const h = el("div", "hero"); h.style.fontSize = "28px"; const since = el("div", "caption"); node.append(h, since);
       const tick = () => { const ms = Date.now() + clockOffset - state.bootMs, d = Math.floor(ms / 864e5), hr = Math.floor(ms / 36e5) % 24, mi = Math.floor(ms / 6e4) % 60;
                            h.textContent = (d ? `${d} d ` : "") + `${hr} h ${String(mi).padStart(2, "0")} min`;
-                           since.textContent = "since " + new Date(state.bootMs).toLocaleString([], { dateStyle: "short", timeStyle: "short", hour12: hour12() }); };
+                           const at = new Date(state.bootMs);
+                           since.textContent = "since " + (state.newLook ? when(at) : at.toLocaleString([], { dateStyle: "short", timeStyle: "short", hour12: hour12() })); };
       tick(); updaters.push(tick);
       break;
     }

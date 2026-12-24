@@ -621,9 +621,9 @@ public class PagesTests
             Recordings.Items.Add(new RecordingRow(summary, summary.Name, "", "Peaks", "1 sensor past limits", HasAlerts: true));
 
             Stability.HasData = true;
-            Stability.Days.Add(new WheaDayRow("Tue 22 Dec", "1 corrected", HasFatal: false));
-            Stability.WheaEvents.Add(new WheaRow("Tue 22 Dec 21:14", "Fatal", IsFatal: true, "Processor core", "Machine check", "Bank 0"));
-            Stability.Crashes.Add(new CrashRow("Blue screen", "Tue 22 Dec", "CPU 97 °C", "A driver.", ["Stop code"], [new CrashSensorRow("CPU Package", "CPU", "97", "98", "40", "70")], null, "The last 5 minutes"));
+            Stability.Days.Add(new WheaDayRow("Tue, Dec 22", "1 corrected", HasFatal: false));
+            Stability.WheaEvents.Add(new WheaRow("Tue, Dec 22, 9:14 PM", "Fatal", IsFatal: true, "Processor core", "Machine check", "Bank 0"));
+            Stability.Crashes.Add(new CrashRow("Blue screen", "Tue, Dec 22", "CPU 97 °C", "A driver.", ["Stop code"], [new CrashSensorRow("CPU Package", "CPU", "97", "98", "40", "70")], null, "The last 5 minutes"));
         }
 
         /// <summary>One "Active now" row of each kind, until the status line's next second. After the look was chosen: that fills the list too.</summary>

@@ -1,5 +1,6 @@
 using System.Globalization;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Formatting;
 
 namespace SpaceDeck.Core.Tests;
 
@@ -18,8 +19,7 @@ public class DashboardFrameTests
     public void LowsAndPeaks_FromAnEarlierDay_HaveTheDate()
     {
         var text = PeaksSince.Text(new DateTime(2026, 12, 20, 23, 26, 0), new DateTime(2026, 12, 23, 2, 2, 0), Time);
-        Assert.StartsWith("Lows and peaks since 20 ", text, StringComparison.Ordinal);
-        Assert.EndsWith(", 11:26 PM", text, StringComparison.Ordinal);
+        Assert.Equal($"Lows and peaks since {DateWords.Short(new DateTime(2026, 12, 20), CultureInfo.CurrentCulture)}, 11:26 PM", text);
     }
 
     [Theory]

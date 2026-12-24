@@ -1,4 +1,5 @@
 using System.Globalization;
+using SpaceDeck.Core.Formatting;
 
 namespace SpaceDeck.Core.History;
 
@@ -12,7 +13,6 @@ public sealed class RangeClock
     private readonly string _short;
     private readonly string _hour;
     private readonly string _seconds;
-    private readonly string _date;
 
     /// <param name="twelveHours">Null = as the culture has it.</param>
     public RangeClock(TimeZoneInfo zone, CultureInfo culture, bool? twelveHours = null)
@@ -33,7 +33,6 @@ public sealed class RangeClock
         // 11:32:10 without "PM": the whole minutes beside it have it.
         var minutes = _short.IndexOf("mm", StringComparison.Ordinal);
         _seconds = minutes < 1 ? "HH:mm:ss" : _short.Insert(minutes + 2, _short[minutes - 1] + "ss");
-        _date = culture.DateTimeFormat.MonthDayPattern.Replace("MMMM", "MMM", StringComparison.Ordinal);
     }
 
     public CultureInfo Culture { get; }
@@ -82,7 +81,7 @@ public sealed class RangeClock
     public string Day(DateTime local, long spanMs) => spanMs <= NamedDaysMs ? Text(local, "ddd") : Date(local);
 
     /// <summary>"Dec 24".</summary>
-    public string Date(DateTime local) => Text(local, _date);
+    public string Date(DateTime local) => DateWords.Short(local, Culture);
 
     /// <summary>"Nov", "Dec", "Jan 2027"; alone (one per year) "2027".</summary>
     public string Month(DateTime local, bool isAlone = false) => Text(local, isAlone ? "yyyy" : local.Month == 1 ? "MMM yyyy" : "MMM");

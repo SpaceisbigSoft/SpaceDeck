@@ -224,7 +224,7 @@ public sealed partial class UpdateService : ObservableObject
             else
             {
                 Available = null;
-                Status = $"You're up to date ({CurrentVersion}). Checked {DateTime.Now.ToString("g", CultureInfo.CurrentCulture)}.{FeedNote}";
+                Status = $"You're up to date ({CurrentVersion}). Checked {Appearance.When(DateTime.Now, isKept: true)}.{FeedNote}";
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or IOException or InvalidOperationException)
