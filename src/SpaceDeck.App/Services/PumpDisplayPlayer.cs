@@ -43,6 +43,7 @@ internal sealed class PumpDisplayPlayer
     private Input _input;
     private int _stopped;
     private int _waitingReports;
+    private byte[]? _copy;
 
     /// <param name="onFrame">On the UI thread; for every frame while <see cref="IsWatched"/>, else once a second.</param>
     /// <param name="onProblem">On the UI thread; with an exception the player has ended.</param>
@@ -117,6 +118,7 @@ internal sealed class PumpDisplayPlayer
             var picker = new JpegQualityPicker(Playback.Quality, ScreenFrameBudget.ForAnimation(framesPerSecond));
             var meter = new FrameRateMeter();
             var cost = new FrameCost();
+            var room = new FrameRoom(framesPerSecond);
             var animator = new ArtAnimator();
             var visual = new DrawingVisual();
             var bitmap = new RenderTargetBitmap(Playback.Width, Playback.Height, 96, 96, PixelFormats.Pbgra32);
@@ -142,11 +144,6 @@ internal sealed class PumpDisplayPlayer
                         // It smooths the readings itself, and says how many frames a second this PC has room for.
                         shown = isSmooth ? growing.Next(input.Model, Playback.GrowsWith, input.Palette, started.TotalSeconds, Playback.Rotation)
                             : growing.Still(input.Model, Playback.GrowsWith, input.Palette, Playback.Rotation);
-                        if (Math.Min(framesPerSecond, growing.FramesPerSecond) is var most && isSmooth && most != pacer.MaxFramesPerSecond)
-                        {
-                            pacer = new FramePacer(most, KeepAlive);
-                            pacer.ShouldSend(started, version); // this one
-                        }
                     }
                     else
                     {
@@ -156,6 +153,12 @@ internal sealed class PumpDisplayPlayer
                     var drawn = clock.Elapsed;
                     var jpeg = CoolerScreenRenderer.EncodeJpeg(shown, picker);
                     cost.Add(drawn - started, clock.Elapsed - drawn, jpeg?.Length ?? 0);
+                    if (isSmooth && Math.Min(room.After(clock.Elapsed - started), growing?.FramesPerSecond ?? framesPerSecond) is var most && most != pacer.MaxFramesPerSecond)
+                    {
+                        pacer = new FramePacer(most, KeepAlive);
+                        pacer.ShouldSend(started, version); // this one
+                    }
+
                     if (jpeg is null)
                     {
                         Post(() => _onProblem("This display doesn't fit in a 256 KiB picture: choose a lower quality.", null));
@@ -238,8 +241,13 @@ internal sealed class PumpDisplayPlayer
     /// <summary>A copy for the app's window: the bitmap itself is drawn over for the next frame.</summary>
     private BitmapSource Upright(BitmapSource bitmap)
     {
+        if (bitmap.IsFrozen)
+        {
+            return CoolerScreenRenderer.Rotate(bitmap, 360 - Playback.Rotation); // a growing display's: its own for every frame
+        }
+
         var stride = bitmap.PixelWidth * 4;
-        var pixels = new byte[stride * bitmap.PixelHeight];
+        var pixels = _copy ??= new byte[stride * bitmap.PixelHeight]; // kept: almost a megabyte, 30 times a second
         bitmap.CopyPixels(pixels, stride, 0);
         var copy = BitmapSource.Create(bitmap.PixelWidth, bitmap.PixelHeight, 96, 96, PixelFormats.Bgr32, null, pixels, stride);
         copy.Freeze();
@@ -269,6 +277,42 @@ internal sealed class PumpDisplayPlayer
     });
 
     private sealed record Input(ArtModel Model, ArtPalette Palette, bool IsStopped, long Version);
+
+    /// <summary>
+    /// Fewer frames a second where drawing and encoding would keep a whole core busy: at most three quarters of its time.
+    /// </summary>
+    private sealed class FrameRoom(int most)
+    {
+        private const int Window = 30;
+
+        private readonly int[] _rates = [.. new[] { 30, 24, 20, 15, 12, 10, 8, 5 }.Where(r => r <= most)];
+
+        private double _sum;
+        private int _count;
+        private int _rate = most;
+        private bool _isWarm;
+
+        /// <summary>The frames a second there is room for, looked at every 30 frames; the first ones include the compiler's work.</summary>
+        public int After(TimeSpan frame)
+        {
+            _sum += frame.TotalSeconds;
+            if (++_count < Window)
+            {
+                return _rate;
+            }
+
+            var each = _sum / Window;
+            (_sum, _count) = (0, 0);
+            if (_isWarm)
+            {
+                // Back up only with room to spare, so that it doesn't go to and fro.
+                _rate = _rates.FirstOrDefault(r => r * each <= (r > _rate ? 0.6 : 0.75), _rates[^1]);
+            }
+
+            _isWarm = true;
+            return _rate;
+        }
+    }
 
     /// <summary>What a minute of frames cost, for the log.</summary>
     private sealed class FrameCost
