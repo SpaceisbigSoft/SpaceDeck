@@ -12,7 +12,7 @@
   </UserControl.Resources>
   <!-- The ready-made cooler displays with a small example of each, for both looks (a CoolerScreenViewModel). Arrow keys choose. -->
   <ListBox x:Name="List" ItemsSource="{Binding Source={StaticResource ByGroup}}" SelectedItem="{Binding Display}" IsSynchronizedWithCurrentItem="False"
-           MaxHeight="430" PreviewMouseWheel="OnWheel" Loaded="OnLoaded" AutomationProperties.Name="Cooler screen display">
+           MaxHeight="430" PreviewMouseWheel="OnWheel" IsVisibleChanged="OnVisible" AutomationProperties.Name="Cooler screen display">
     <ListBox.Template>
       <ControlTemplate TargetType="ListBox">
         <Border BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="1" CornerRadius="4">

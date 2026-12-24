@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace SpaceDeck.App.Views;
 
@@ -13,7 +14,16 @@ public partial class PumpDisplayPicker : UserControl
         InitializeComponent();
     }
 
-    private void OnLoaded(object sender, RoutedEventArgs e)
+    /// <summary>Also when it only appears later, with "A ready-made display" chosen: its items are there after the next layout.</summary>
+    private void OnVisible(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, ShowChosen);
+        }
+    }
+
+    private void ShowChosen()
     {
         if (List.SelectedItem is { } chosen && List.Template.FindName("Scroll", List) is ScrollViewer scroll
             && List.ItemContainerGenerator.ContainerFromItem(chosen) is ListBoxItem item && item.IsDescendantOf(scroll))
