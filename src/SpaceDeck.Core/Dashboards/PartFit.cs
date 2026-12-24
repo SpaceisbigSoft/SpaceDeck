@@ -24,6 +24,9 @@ public sealed record PartFit
     /// <summary>The same without a column of peaks: "System Fan #3" tells the fans apart only when it is whole.</summary>
     private const double LeastNarrowBar = 32;
 
+    /// <summary>A bar this long is worth more than the long form of a name.</summary>
+    private const double GoodBar = 64;
+
     /// <summary>"100 °C" with its smaller unit, in widths of the digits' size; also in a fixed-width font.</summary>
     private const double NumberEms = 2.3;
 
@@ -53,6 +56,9 @@ public sealed record PartFit
 
     /// <summary>The most a row's name may take; a longer one ends in "…" and is in the tooltip.</summary>
     public double LabelMax { get; private init; }
+
+    /// <summary>What a name that also has a short form may take: it makes the names' column no wider, unless the bars stay good.</summary>
+    public double LabelRoom { get; private init; }
 
     public double ValueMin { get; private init; }
 
@@ -85,9 +91,11 @@ public sealed record PartFit
         var value = (wide ? 88 : 78) * text;
         var peak = !peaks ? 0 : (!wide ? 40 : limits ? 72 : 86) * text;
         var limit = limits ? 72 * text : 0;
-        var taken = (Symbol * text) + value + peak + limit + (!bars ? 0 : peaks ? LeastBar : LeastNarrowBar)
+        var bar = !bars ? 0 : peaks ? LeastBar : LeastNarrowBar;
+        var taken = (Symbol * text) + value + peak + limit + bar
             + (ColumnGap * (2 + (peaks ? 1 : 0) + (limits ? 1 : 0)));
         var labelMax = Math.Max(48, width - taken);
+        var labelMin = Math.Min(labelMax, (wide ? 88 : 98) * text);
 
         var columns = Math.Clamp(content.BigCount, 2, peaks ? 3 : 2);
         var gap = width >= 440 * text ? 24 : 12;
@@ -105,8 +113,9 @@ public sealed record PartFit
             CoresPerLine = width / 8 >= coreWidth ? 8 : width / 4 >= coreWidth ? 4 : 2,
             RowHeight = Math.Round((content.HasCores ? 22 : 26) * text),
             CoreHeight = Math.Round(20 * text),
-            LabelMin = Math.Min(labelMax, (wide ? 88 : 98) * text),
+            LabelMin = labelMin,
             LabelMax = labelMax,
+            LabelRoom = bars ? Math.Max(labelMin, labelMax - (GoodBar - bar)) : labelMax,
             ValueMin = value,
             PeakMin = peak,
             LimitMin = limit,

@@ -19,6 +19,10 @@ public sealed partial class ActiveWarning(string key) : ObservableObject
     [ObservableProperty]
     private string _detail = "";
 
+    /// <summary>Beside its buttons in a narrow tile: just since when.</summary>
+    [ObservableProperty]
+    private string _shortDetail = "";
+
     [ObservableProperty]
     private string _hardware = "";
 
@@ -185,6 +189,7 @@ public sealed partial class ActiveWarningsTile : ObservableObject, IDisposable
         var limits = sensor is null ? null : sensor.Rule is null ? ReadingStates.LimitsFrom(sensor) : sensor;
         warning.Text = row.Text;
         warning.Detail = row.Detail;
+        warning.ShortDetail = row.Since.Length > 0 ? row.Since : row.Detail;
         warning.Hardware = item.Hardware is { Length: > 0 } hardware ? DisplayNames.Short(hardware) : "";
         warning.Mark = row.Mark;
         warning.StateText = row.State ?? "";

@@ -234,8 +234,20 @@
           <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
         <Grid Margin="0,0,6,0" MinWidth="{Binding Sizes.LabelMin, RelativeSource={RelativeSource AncestorType=v:PartView}}">
-          <TextBlock Text="{Binding Label, Mode=OneTime}" Style="{StaticResource PartLabel}" HorizontalAlignment="Left"
+          <TextBlock x:Name="Name" Text="{Binding Label, Mode=OneTime}" Style="{StaticResource PartLabel}" HorizontalAlignment="Left"
                      MaxWidth="{Binding Sizes.LabelMax, RelativeSource={RelativeSource AncestorType=v:PartView}}" />
+          <!-- A long name with a short form gives way to the bars; the tooltip and the screen reader have it whole. -->
+          <c:FirstThatFits x:Name="Names" HorizontalAlignment="Left" Visibility="Collapsed"
+                           MaxWidth="{Binding Sizes.LabelRoom, RelativeSource={RelativeSource AncestorType=v:PartView}}">
+            <c:FirstThatFits.ToolTip>
+              <StackPanel>
+                <TextBlock Text="{Binding Label, Mode=OneTime}" />
+                <TextBlock Text="{Binding Bar.ToolTip}" Visibility="{Binding Bar.ToolTip, Converter={StaticResource VisibleWhen}}" />
+              </StackPanel>
+            </c:FirstThatFits.ToolTip>
+            <TextBlock Text="{Binding Label, Mode=OneTime}" Style="{StaticResource PartLabel}" />
+            <TextBlock Text="{Binding ShortLabel, Mode=OneTime}" Style="{StaticResource PartLabel}" AutomationProperties.Name="{Binding Label, Mode=OneTime}" />
+          </c:FirstThatFits>
         </Grid>
         <c:StateMark x:Name="Mark" Grid.Column="1" Size="14" Margin="0,0,6,0" VerticalAlignment="Center" State="{Binding Bar.State}" HasNotice="{Binding Bar.HasNotice}" />
         <Grid Grid.Column="2">
@@ -277,6 +289,10 @@
         </Grid>
       </Grid>
       <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding HasShortLabel, Mode=OneTime}" Value="True">
+          <Setter TargetName="Name" Property="Visibility" Value="Collapsed" />
+          <Setter TargetName="Names" Property="Visibility" Value="Visible" />
+        </DataTrigger>
         <!-- Alone under the heading "Peak"; a voltage has its deviation there unless its peak is ticked. -->
         <DataTrigger Binding="{Binding Sizes.IsWide, RelativeSource={RelativeSource AncestorType=v:PartView}}" Value="False">
           <Setter TargetName="Peak" Property="Text" Value="{Binding Bar.PeakText, Converter={StaticResource PeakWords}, ConverterParameter=bare}" />

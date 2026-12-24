@@ -396,10 +396,10 @@ public class StatusPickerTests
         Assert.Equal(
             [
                 new("pkg", AlertLevel.Critical, "CPU package is 97 °C, critical from 95.", "Since 9:12 PM. Silencing stops reminders. The mark stays.",
-                    new(StatusActionKind.Silence, "Silence until it clears", "pkg"), null),
-                new("p5", AlertLevel.Critical, "P-Core 5 is 97 °C, critical from 95.", "Since 9:13 PM.", null, "Silenced until it clears"),
+                    new(StatusActionKind.Silence, "Silence until it clears", "pkg"), null) { Since = "Since 9:12 PM." },
+                new("p5", AlertLevel.Critical, "P-Core 5 is 97 °C, critical from 95.", "Since 9:13 PM.", null, "Silenced until it clears") { Since = "Since 9:13 PM." },
                 new("hot", AlertLevel.Warning, "GPU hot spot is 96 °C, warns at 95.", "Since 9:10 PM. Warnings send no reminders.",
-                    new(StatusActionKind.ShowGraph, "Show graph", "hot"), null),
+                    new(StatusActionKind.ShowGraph, "Show graph", "hot"), null) { Since = "Since 9:10 PM." },
             ],
             alerts);
     }

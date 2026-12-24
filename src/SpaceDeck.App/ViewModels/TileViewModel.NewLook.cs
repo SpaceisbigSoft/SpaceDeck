@@ -35,6 +35,9 @@ public sealed partial class TileViewModel
     /// <summary>Words stand in place of the number (<see cref="StateWord"/>, <see cref="StateLine"/>).</summary>
     public bool HasNoValue => IsMissing || !State.HasValue;
 
+    /// <summary>A graph or a list that waits says so in one line, as the groups do; a single reading keeps the place of its number and ruler.</summary>
+    public bool WaitsInOneLine => State.Kind == ReadingStateKind.Waiting && Type is not (WidgetType.BigNumber or WidgetType.Gauge or WidgetType.Bar);
+
     /// <summary>All readings stopped: the status line says so once, and the tile only shows dashes.</summary>
     public bool HasStopped => _store.IsStale;
 
@@ -199,6 +202,7 @@ public sealed partial class TileViewModel
                 break;
             case nameof(State):
                 OnPropertyChanged(nameof(HasNoValue));
+                OnPropertyChanged(nameof(WaitsInOneLine));
                 OnPropertyChanged(nameof(StateWord));
                 OnPropertyChanged(nameof(StateLine));
                 OnPropertyChanged(nameof(SinceLine));

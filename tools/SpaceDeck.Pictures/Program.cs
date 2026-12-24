@@ -1817,6 +1817,7 @@ internal sealed class Parts
         }
 
         settings.FanFullRpm["lhm:/gpu-nvidia/0/fan/1"] = settings.FanFullRpm["lhm:/gpu-nvidia/0/fan/2"] = 2700;
+        settings.FanMaxRpm[MadeUpPc.Cooler + "/pump/fan"] = 2935; // learned long ago, not in the few seconds before "stopped"
         settings.BarPeaks["lhm:/lpc/nct6687d/0/voltage/6"] = 1.36f;
 #if NEW_LOOK
         settings.BarLows["lhm:/lpc/nct6687d/0/voltage/6"] = 0.72f;

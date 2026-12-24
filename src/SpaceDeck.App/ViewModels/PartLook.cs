@@ -6,6 +6,7 @@ using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Readings;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -144,7 +145,12 @@ public sealed partial class PartLook : ObservableObject, IDisposable
         {
             Sensor = sensor,
             AutomaticName = plan.AutomaticName,
+            ShortLabel = IsOwnName() ? null : StatusNames.ShortBoardPump,
         };
+
+        // Only our own long name for the board's header has a short form, not one the user gave.
+        bool IsOwnName() => !StatusNames.IsPumpHeader(sensor.Kind, sensor.HardwareKind, sensor.OriginalName) || label != StatusNames.Pump(sensor.HardwareKind)
+            || _spec.Labels?.ContainsKey(plan.Key) == true || (sensor.IsRenamed && sensor.Name == label);
     }
 
     private PartCoreGroup? Group(string key, IReadOnlyList<SectionRowPlan> rows)
@@ -362,6 +368,11 @@ public sealed record PartRow(string Key, string Label, ReadingBar Bar, bool Show
 
     /// <summary>What it is called without a rename (<see cref="SectionRowPlan.AutomaticName"/>).</summary>
     public string AutomaticName { get; init; } = Key;
+
+    /// <summary>"Board pump" for "Motherboard pump", where that would shrink the bars; null for names without a short form.</summary>
+    public string? ShortLabel { get; init; }
+
+    public bool HasShortLabel => ShortLabel is not null;
 }
 
 /// <summary>The cores of one kind.</summary>

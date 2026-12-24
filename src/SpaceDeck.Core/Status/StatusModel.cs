@@ -79,6 +79,9 @@ public sealed record StatusBadge(AlertLevel Level, string Text);
 /// <param name="State">Shown instead of a button ("Silenced until it clears"), or null.</param>
 public sealed record StatusAlertRow(string SensorId, AlertLevel Level, string Text, string Detail, StatusAction? Action, string? State)
 {
+    /// <summary>Only the first sentence of <see cref="Detail"/>, "Since 9:12 PM.", where the whole doesn't fit; empty when it says none.</summary>
+    public string Since { get; init; } = "";
+
     /// <summary>For the symbol: what is neither a warning nor critical has the ring of information.</summary>
     public StatusSeverity Mark => Level switch
     {

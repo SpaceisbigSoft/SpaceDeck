@@ -369,7 +369,7 @@ public static class StatusPicker
         var level = alert.IsHeld ? AlertLevel.Normal : alert.Level; // no mark here either
         if (alert.IsSilenced)
         {
-            return new(alert.SensorId, level, text, (since + (alert.IsHeld ? WhyListed(alert) : "")).TrimEnd(), null, "Silenced until it clears");
+            return new(alert.SensorId, level, text, (since + (alert.IsHeld ? WhyListed(alert) : "")).TrimEnd(), null, "Silenced until it clears") { Since = since.TrimEnd() };
         }
 
         // Only critical alerts are repeated, so only those can be silenced.
@@ -382,7 +382,7 @@ public static class StatusPicker
             : alert.CanSilence ? "Silencing stops reminders. The mark stays."
             : alert.Level == AlertLevel.Warning ? "Warnings send no reminders."
             : ""; // critical for a moment only: no alert yet
-        return new(alert.SensorId, level, text, (since + detail).TrimEnd(), action, null);
+        return new(alert.SensorId, level, text, (since + detail).TrimEnd(), action, null) { Since = since.TrimEnd() };
     }
 
     /// <summary>Why a reading within its limit is still in the list.</summary>

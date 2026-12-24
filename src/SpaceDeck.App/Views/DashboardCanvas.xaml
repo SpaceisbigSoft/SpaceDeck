@@ -539,12 +539,15 @@
     <!-- Uptime -->
     <DataTemplate x:Key="Tile.Uptime">
       <Border Style="{StaticResource TileFrame}">
-        <StackPanel>
-          <TextBlock Text="{Binding Title}" Style="{StaticResource TileTitle}" />
-          <TextBlock Text="{Binding Clock.Uptime}" FontFamily="{DynamicResource Skin.Font.Display}" FontSize="{Binding CompactNumberSize}"
-                     FontWeight="{DynamicResource Skin.Weight.Hero}" Foreground="{DynamicResource Skin.Text}" TextTrimming="CharacterEllipsis" />
-          <TextBlock Text="{Binding Clock.Since}" Style="{StaticResource TileCaption}" Margin="0,4,0,0" />
-        </StackPanel>
+        <!-- In the usual two rows the number gets smaller, or the line below it is cut in half. -->
+        <DockPanel VerticalAlignment="Top">
+          <TextBlock DockPanel.Dock="Top" Text="{Binding Title}" Style="{StaticResource TileTitle}" />
+          <TextBlock DockPanel.Dock="Bottom" Text="{Binding Clock.Since}" Style="{StaticResource TileCaption}" Margin="0,4,0,0" />
+          <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+            <TextBlock Text="{Binding Clock.Uptime}" FontFamily="{DynamicResource Skin.Font.Display}" FontSize="{Binding CompactNumberSize}"
+                       FontWeight="{DynamicResource Skin.Weight.Hero}" Foreground="{DynamicResource Skin.Text}" />
+          </Viewbox>
+        </DockPanel>
       </Border>
     </DataTemplate>
 

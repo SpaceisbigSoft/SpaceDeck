@@ -128,7 +128,8 @@ public sealed class ClosestToLimit
     public static string ShortNameOf(ReadingFacts reading)
     {
         ArgumentNullException.ThrowIfNull(reading);
-        return reading.Hardware != HardwareKind.Storage ? NameOf(reading)
+        return reading is { Hardware: HardwareKind.Cpu, Name: "CPU Package", Kind: SensorKind.Temperature } ? "CPU" // "CPU pac…" beside "past it"
+            : reading.Hardware != HardwareKind.Storage ? NameOf(reading)
             : ReadingRules.NearMaximumOf(reading) == NearMaximum.FillingUp ? "Drive space"
             : reading.Kind == SensorKind.Temperature ? "Drive temp"
             : NameOf(reading);

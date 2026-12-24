@@ -38,6 +38,9 @@ public static class StatusNames
         _ => originalName,
     };
 
+    /// <summary>"Motherboard pump" where that would shrink the bars beside it.</summary>
+    public const string ShortBoardPump = "Board pump";
+
     /// <summary>
     /// Whose reading of the pump it is, or null when neither: the cooler's own stops when the cooler stops answering, the
     /// motherboard's doesn't.

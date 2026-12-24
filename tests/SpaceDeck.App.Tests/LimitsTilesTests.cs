@@ -146,6 +146,7 @@ public sealed class LimitsTilesTests
         Assert.Equal((2, true, StatusSeverity.Critical, ""), (warnings.Count, warnings.HasWarnings, warnings.Mark, warnings.MoreText));
         Assert.Equal(["Show graph", "Edit limit", "Silence"], warnings.Shown[0].Actions.Select(a => a.Text));
         Assert.Equal(["Show graph"], warnings.Shown[1].Actions.Select(a => a.Text)); // its limit is the section's
+        Assert.Equal("Since 9:12 PM.", warnings.Shown[0].ShortDetail);
 
         foreach (var action in warnings.Shown[0].Actions)
         {
@@ -166,7 +167,7 @@ public sealed class LimitsTilesTests
     });
 
     private static StatusAlertItem Row(string id, AlertLevel level, StatusAction action) =>
-        new(new StatusAlertRow(id, level, $"{id} is past its limit.", "Since 9:12 PM. Silencing stops reminders. The mark stays.", action, null)) { Hardware = "NVIDIA GeForce RTX 3060 Ti" };
+        new(new StatusAlertRow(id, level, $"{id} is past its limit.", "Since 9:12 PM. Silencing stops reminders. The mark stays.", action, null) { Since = "Since 9:12 PM." }) { Hardware = "NVIDIA GeForce RTX 3060 Ti" };
 
     /// <summary>Both looks, from the smallest size to a tall one, with and without something to show.</summary>
     [Theory]
