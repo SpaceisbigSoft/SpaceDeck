@@ -48,7 +48,7 @@ public sealed partial class ReadingBar
         WidestNumber = Split(Format(widest)).Number;
         WordsText = IsLive ? "" : state.Text;
         IsLost = state.Kind == ReadingStateKind.NoReading;
-        DeviationText = IsDeviation ? _sensor.DeviationText.Replace("%", " %", StringComparison.Ordinal) : "";
+        DeviationText = IsDeviation ? _sensor.SpacedDeviationText : "";
 
         var isPlainScale = _sensor.Kind is SensorKind.Temperature or SensorKind.Load or SensorKind.Control or SensorKind.Level or SensorKind.Humidity;
         ScaleText = IsDeviation ? DeviationText

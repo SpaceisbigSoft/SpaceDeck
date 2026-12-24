@@ -22,10 +22,10 @@ public sealed partial class MainViewModel
     [ObservableProperty]
     private bool _isLive;
 
-    /// <summary>"Live" or "No readings", under the new look's menu.</summary>
+    /// <summary>"Live", "Waiting" or "No readings", under the new look's menu.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LiveTip))]
-    private string _liveText = "No readings";
+    private string _liveText = "Waiting";
 
     /// <summary>Why the fan profile couldn't be switched, or can't be at all; null = nothing to say.</summary>
     [ObservableProperty]
@@ -59,9 +59,12 @@ public sealed partial class MainViewModel
     /// <summary>The dashboards, for the new look's header.</summary>
     public DashboardViewModel Dashboards { get; private set; } = null!; // set by CreatePages
 
-    /// <summary>The status line's button; none where "Show dashboard" would lead to what is already on screen.</summary>
+    /// <summary>The status line's button; none where "Show dashboard" or "Show all" would lead to what is already on screen.</summary>
     public StatusAction? StatusLineAction =>
-        Status.Line.Action is { } action && !(SelectedPage.Key == PageMap.Dashboard && Dashboards.IsShowing(action)) ? action : null;
+        Status.Line.Action is { } action && !LeadsHere(action, SelectedPage.Key, Dashboards.IsShowing) ? action : null;
+
+    internal static bool LeadsHere(StatusAction action, string page, Func<StatusAction, bool> isShowing) =>
+        (page == PageMap.Dashboard && isShowing(action)) || (page == PageMap.Alerts && action.Kind == StatusActionKind.ShowAll);
 
     /// <summary>What the window shows, in either look.</summary>
     private object? CurrentPage => SkinManager.NewLook ? ShownPage : SelectedNav?.Page;
@@ -126,8 +129,10 @@ public sealed partial class MainViewModel
             else if (e.PropertyName == nameof(Services.StatusLineService.Line))
             {
                 OnPropertyChanged(nameof(StatusLineAction));
+                UpdateLive(); // "Waiting" ends with the line's
             }
         };
+        UpdateLive();
         dashboard.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(DashboardViewModel.Selected))
@@ -238,6 +243,9 @@ public sealed partial class MainViewModel
     private void UpdateLive()
     {
         IsLive = _store.ConnectionState == ConnectionState.Connected && !_store.IsStale && _store.LastUpdate is not null;
-        LiveText = !IsLive ? "No readings" : AppMode.IsReplay ? "Replay" : "Live";
+        LiveText = IsLive ? AppMode.IsReplay ? "Replay" : "Live" : NotLiveText(_store.LastUpdate is not null, Status.Line.Severity);
     }
+
+    /// <summary>A start isn't called "No readings" while the status line still waits for the first ones.</summary>
+    internal static string NotLiveText(bool hadReadings, StatusSeverity line) => !hadReadings && line == StatusSeverity.Waiting ? "Waiting" : "No readings";
 }

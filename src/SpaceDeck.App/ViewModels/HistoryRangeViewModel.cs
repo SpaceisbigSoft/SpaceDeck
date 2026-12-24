@@ -255,6 +255,13 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
                     break;
             }
         };
+        store.CatalogApplied += () =>
+        {
+            if (_sensors.Count == 0)
+            {
+                EmptyText = NoSensorText; // now there is one to add
+            }
+        };
         Appearance.Changed += () => // 12- or 24-hour clock
         {
             ShowTimes();
@@ -605,9 +612,12 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
         ShowMarks();
         if (_sensors.Count == 0)
         {
-            EmptyText = "Add a sensor to see its history.";
+            EmptyText = NoSensorText;
         }
     }
+
+    /// <summary>At a start there is no sensor to add yet.</summary>
+    private string NoSensorText => _store.Sensors.Count == 0 ? "No sensor yet." : "Add a sensor to see its history.";
 
     /// <summary>It moves a few degrees in a whole evening: from 0 to 100 it would be a straight line.</summary>
     private static bool IsCoolant(SensorItem sensor) => sensor.Kind == SensorKind.Temperature

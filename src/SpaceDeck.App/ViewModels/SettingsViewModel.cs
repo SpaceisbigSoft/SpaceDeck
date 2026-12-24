@@ -418,6 +418,9 @@ public sealed partial class SettingsViewModel : ObservableObject
             ? "This collector is an older version: rebuild and restart it to change sensor groups here."
             : "Not connected to the collector.";
 
+    /// <summary>The collector said which sensor groups it reads. Until then "off" would be a guess, so the new look shows no switch.</summary>
+    public bool KnowsSensorGroups => _store.CollectorStatus is not null;
+
     /// <summary>Drives (SMART). Can wake sleeping hard drives.</summary>
     public bool StorageEnabled
     {
@@ -495,6 +498,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             PollStatus = error;
         }
 
+        OnPropertyChanged(nameof(KnowsSensorGroups));
         OnPropertyChanged(nameof(CollectorSupportsSettings));
         OnPropertyChanged(nameof(CollectorModeText));
     }

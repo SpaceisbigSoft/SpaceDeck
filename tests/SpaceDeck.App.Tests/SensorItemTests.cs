@@ -16,6 +16,16 @@ public class SensorItemTests
         return pump;
     }
 
+    [Theory]
+    [InlineData(true, "+0.8 %")]
+    [InlineData(false, "+0.8%")] // the classic look stays as it was
+    public void ADeviation_IsWrittenAsOtherPercentages(bool newLook, string expected) => WpfApp.Run(newLook, () =>
+    {
+        var rail = new SensorItem(new SensorInfo("rail", "board", "+12V", SensorKind.Voltage, "V", "lhm", 12), "Board", HardwareKind.SuperIo, new DisplayOptions());
+        rail.Update(12.096f, 12, 12.2f, 1_000);
+        Assert.Equal(expected, rail.DeviationText);
+    });
+
     [Fact]
     public void AnEmptyHeader_IsNotArmed()
     {

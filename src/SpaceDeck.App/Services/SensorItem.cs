@@ -307,9 +307,13 @@ public sealed class SensorItem : ObservableObject
 
     public RailStatus RailStatus => VoltageRails.Evaluate(Value, Nominal);
 
-    public string DeviationText =>
+    /// <summary>"+0.8 %" from nominal; the classic look keeps its narrow "+0.8%".</summary>
+    public string DeviationText => Themes.SkinManager.NewLook ? SpacedDeviationText : SpacedDeviationText.Replace(" ", "", StringComparison.Ordinal);
+
+    /// <summary>"+0.8 %" in both looks, as every other percentage is written.</summary>
+    internal string SpacedDeviationText =>
         HasTolerance && Nominal is { } n && Value is { } v
-            ? string.Create(CultureInfo.CurrentCulture, $"{VoltageRails.Deviation(v, n) * 100:+0.0;-0.0;0.0}%")
+            ? string.Create(CultureInfo.CurrentCulture, $"{VoltageRails.Deviation(v, n) * 100:+0.0;-0.0;0.0} %")
             : "";
 
     /// <summary>Signed fractional deviation from nominal (0.026 = +2.6 %), or null.</summary>

@@ -26,9 +26,10 @@
       <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Summary}" />
     </DockPanel>
     <TextBlock DockPanel.Dock="Top" Style="{DynamicResource Ui.Caption}" Margin="0,0,18,8"
+               Visibility="{Binding Empty, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}"
                Text="The scale reaches from 8 % below to 8 % above the nominal voltage. The wide part is the allowed 5 %, the thin mark the nominal voltage." />
 
-    <p:SensorTable ItemsSource="{Binding View}" Actions="{Binding Sensors}" ExtraHeading="Off nominal" ExtraInWords="Deviation">
+    <p:SensorTable ItemsSource="{Binding View}" Actions="{Binding Sensors}" Empty="{Binding Empty}" ExtraHeading="Off nominal" ExtraInWords="Deviation">
       <p:SensorTable.ExtraTemplate>
         <DataTemplate>
           <Grid>

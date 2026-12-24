@@ -127,6 +127,25 @@ public static partial class VoltageRails
         };
     }
 
+    /// <summary>The verdict without the CMOS battery among the rails: it has a lowest voltage and no tolerance, so it is named only when low.</summary>
+    /// <param name="batteries">Each battery's status and reading.</param>
+    public static (RailStatus Status, string Text) Summarize(
+        IReadOnlyList<(RailStatus Status, string Text)> rails, IReadOnlyList<(RailStatus Status, string Text)> batteries)
+    {
+        ArgumentNullException.ThrowIfNull(rails);
+        ArgumentNullException.ThrowIfNull(batteries);
+        var (status, text) = rails.Count == 0 && batteries.Count > 0
+            ? (RailStatus.Unknown, "No standard rails (+12V, +5V, +3.3V, standby) were recognized on this board.")
+            : Summarize(rails);
+        foreach (var low in batteries.Where(b => b.Status is RailStatus.Warning or RailStatus.Critical))
+        {
+            status = status == RailStatus.Critical ? status : low.Status;
+            text = $"{text.TrimEnd()} The CMOS battery is low: {low.Text}.";
+        }
+
+        return (status, text);
+    }
+
     /// <summary>
     /// The Voltages page's one-line verdict. "Within tolerance" needs a reading from every rail: one without counts as
     /// unknown, never as good.
