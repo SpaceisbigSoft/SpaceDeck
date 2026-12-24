@@ -106,9 +106,10 @@ internal sealed class AstraVolcanoDesign : IPixelDesign
             _zoom = 1 / scale;
             _px = u.PixelSize / (scale * PixelInputs.Res);
             _light = (.62f + (.70f * load) + (.2f * heat)) * (.88f + (.09f * MathF.Sin(2.1f * t)) + (.05f * MathF.Sin((3.7f * t) + 1.3f)));
+            // The lightning always stands there; the flashes only add to it: a glance between two must be enough.
             var flash = MathF.Pow(.5f + (.5f * MathF.Sin((83 * turn) + (.81f * MathF.Sin(31 * turn)))), 12);
             var flash2 = MathF.Pow(.5f + (.5f * MathF.Cos((109 * turn) + .26f)), 18);
-            _electric = alarm * (.15f + (.85f * flash) + (.4f * flash2));
+            _electric = alarm * (.6f + (.6f * flash) + (.3f * flash2));
             _wind = .10f + (.05f * MathF.Sin(.31f * t));
             _peak = .36f + (.24f * load) + (.05f * heat) + (.04f * alarm);
             _fireTop = 1.6f * _peak;
@@ -119,8 +120,8 @@ internal sealed class AstraVolcanoDesign : IPixelDesign
             _move = (.02f * t, .21f * t, .5f * t, 1.6f * t, .34f * t, .1f * t, .10f * t, .35f * t, .65f * t, .8f * t, 2.3f * fly, 3.1f * fly);
             _stream = (.022f + (.060f * heat) + (.035f * load), .10f + (.22f * load) + (.28f * heat), .60f + (.12f * heat),
                 .40f + (.6f * heat) + (.3f * load), .35f + (.6f * heat));
-            _bolt = (MathF.Min(1, 2 * alarm) * (.35f + (1.5f * flash) + (.5f * flash2)),
-                Math.Clamp((alarm - .53f) / .47f, 0, 1) * (.42f + (1.6f * flash2) + (.5f * flash)),
+            _bolt = (MathF.Min(1, 2 * alarm) * (1.1f + (.9f * flash) + (.4f * flash2)),
+                Math.Clamp((alarm - .53f) / .47f, 0, 1) * (1.1f + flash2 + (.4f * flash)),
                 (.42f * MathF.Sin(13 * turn)) + (.17f * MathF.Cos(29 * turn)));
             _shells =
             [
@@ -535,9 +536,9 @@ internal sealed class AstraVolcanoDesign : IPixelDesign
                 return 0f;
             }
 
-            var w = .0016f + (.6f * _px);
+            var w = .0026f + (.7f * _px);
             var core = d * (1 / w);
-            var o = (2.6f * exp(-(core * core))) + (.30f * exp(d * (-1 / .012f))) + (.10f * exp(d * (-1 / .06f)));
+            var o = (2.6f * exp(-(core * core))) + (.40f * exp(d * (-1 / .013f))) + (.07f * exp(d * (-1 / .06f)));
             o += Fork(x - path[i + 1], w) * (.8f * Ease(.30f, .32f, z) * (1 - Ease(.40f, .72f, z)));
             o += Fork(x - path[i + 2], w) * (.6f * Ease(.52f, .54f, z) * (1 - Ease(.6f, .85f, z)));
             return o * (Ease(0, .10f, z) * (1 - Ease(.93f, 1, z))) * (1f - smoothstep(.27f, .34f, d));

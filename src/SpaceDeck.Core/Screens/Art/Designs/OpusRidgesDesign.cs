@@ -46,12 +46,13 @@ internal sealed class OpusRidgesDesign : IArtDesign
         Landscape(c, m, p, main, gpu);
 
         var number = new ArtText(ArtFont.InterLight, 172, main.HasValue ? ArtPalette.ForState(main.State, p["numbers"], ground) : caption) { Spacing = -9, MaxWidth = 352 };
-        c.Text(WithDegree(main), main.HasValue ? 20 : 30, main.Unit == "RPM" ? 140 : 152, number with { Size = !main.HasValue || main.Unit == "RPM" ? 128 : 172 });
+        var left = main.HasValue ? 20 : 30;
+        var numberEnd = left + c.Text(WithDegree(main), left, main.Unit == "RPM" ? 140 : 152, number with { Size = !main.HasValue || main.Unit == "RPM" ? 128 : 172 });
         var small = new ArtText(ArtFont.InterSemiBold, 26, caption);
         var isBare = gpu is null && coolant is null;
         if (!isBare)
         {
-            c.Text(m.Time, 452, 47, new ArtText(ArtFont.InterMedium, 26, caption) { MaxWidth = 84 }.End);
+            c.Text(m.FullTime, 452, 47, new ArtText(ArtFont.InterMedium, 26, caption) { MaxWidth = m.AmPm.Length > 0 ? 438 - numberEnd : 84 }.End);
         }
 
         var labelEnd = 30 + c.Text(main.Unit == "RPM" ? "Pump RPM" : main.Name, 30, 194, small);
@@ -72,8 +73,8 @@ internal sealed class OpusRidgesDesign : IArtDesign
         // One line at the bottom: the coolant on the left, the graphics card on the right, or the date and the time.
         if (isBare)
         {
-            c.Text(m.Date, 28, 452, new ArtText(ArtFont.InterRegular, 38, p["numbers"]) { Spacing = -1, MaxWidth = 260 });
-            c.Text(m.Time, 452, 452, new ArtText(ArtFont.InterRegular, 52, p["numbers"]) { Spacing = -2, MaxWidth = 150 }.End);
+            var dateEnd = 28 + c.Text(m.Date, 28, 452, new ArtText(ArtFont.InterRegular, 38, p["numbers"]) { Spacing = -1, MaxWidth = m.AmPm.Length > 0 ? 220 : 260 });
+            c.Text(m.FullTime, 452, 452, new ArtText(ArtFont.InterRegular, 52, p["numbers"]) { Spacing = -2, MaxWidth = m.AmPm.Length > 0 ? 432 - dateEnd : 150 }.End);
             return;
         }
 

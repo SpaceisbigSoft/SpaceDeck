@@ -68,8 +68,10 @@ internal sealed class HeliumStarDesign : IPixelDesign
             _crit = Smooth(.55f, 1, alarm);
             _hot = Math.Clamp((_load * .88f) + (.12f * u.Heat), 0, 1);
             _wild = Smooth(.55f, 1, _load);
-            var bp = Fract(u.Time % 20 * float.Lerp(.75f, 1.15f, _crit));
-            _beat = (Bell((bp - .14f) / .07f) + (.6f * Bell((bp - .36f) / .09f))) * _warn;
+
+            // Half way to critical the pulse is gone and comes back at the other rate: a rate that glides would race through beats.
+            var bp = Fract(u.Time % 20 * (_crit > .5f ? 1.15f : .75f));
+            _beat = (Bell((bp - .14f) / .07f) + (.6f * Bell((bp - .36f) / .09f))) * _warn * MathF.Abs((2 * _crit) - 1);
             _radius = (.195f + (.615f * _load)) * (1 + (.03f * _beat)) * (1 - (.1f * _crit));
             _perRadius = 1 / _radius;
             _pixel = u.PixelSize * 2 / PixelInputs.Res;

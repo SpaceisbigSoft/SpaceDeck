@@ -47,9 +47,9 @@ internal sealed class SilkDesign : IArtDesign
         var own = ArtPalette.ForState(first.Value.State, numbers, ground);
         var tint = ArtPalette.ForState(first.Value.State, p.Readable(p.Follow("#C3C8FF", "start", "middle", 0.5), ground), ground);
         var big = new ArtText(ArtFont.InterRegular, 136, own) { Spacing = -10, EqualDigits = true, MaxWidth = 330 };
-        own = m.Motion.Beat(first.Value.State, own);
+        own = m.Motion.Beat(first.Value.State, own, ground);
         big = big with { Fill = own };
-        var width = c.Text(first.Value.Number, 20, 127, big);
+        var width = c.Text(first.Value.Number, first.Value.HasValue ? 20 : 28, 127, big);
         if (first.IsTemperature && first.Value.HasValue)
         {
             Degree(c, 20 + width + 21, 43, tint);
@@ -70,7 +70,7 @@ internal sealed class SilkDesign : IArtDesign
         if (second is not null)
         {
             var other = ArtPalette.ForState(second.Value.State, numbers, ground);
-            other = m.Motion.Beat(second.Value.State, other);
+            other = m.Motion.Beat(second.Value.State, other, ground);
             var isDegrees = second.IsTemperature && second.Value.HasValue;
             c.Text(second.Value.Number, isDegrees ? 414 : 442, 410, (big with { Fill = other }).End);
             if (isDegrees)

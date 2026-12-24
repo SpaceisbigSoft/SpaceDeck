@@ -41,7 +41,7 @@ internal sealed class SplitDesign : IArtDesign
         var isRed = second?.Value.State == PumpDisplayState.Critical;
         var bottom = isRed ? Ground(m, second!, dark, bright) : dark;
         var bottomInk = isRed ? ArtPalette.InkOn(bottom) : p.Readable(bright, dark, 4.5);
-        var bottomNumber = second?.Value.State == PumpDisplayState.Warning ? m.Motion.Beat(PumpDisplayState.Warning, ArtPalette.Warning(dark)) : bottomInk;
+        var bottomNumber = second?.Value.State == PumpDisplayState.Warning ? m.Motion.Beat(PumpDisplayState.Warning, ArtPalette.Warning(dark), dark) : bottomInk;
         c.Fill(Upper, top);
         var pass = m.Motion.Seconds / 12 % 1 * 4;
         if (pass is > 0 and < 1)
@@ -70,7 +70,7 @@ internal sealed class SplitDesign : IArtDesign
             c.Text(load.Text, 452, 92, share.End);
         }
 
-        c.Mark(first.Value.State, 414, 108, 38, m.Motion.Beat(first.Value.State, topInk));
+        c.Mark(first.Value.State, 414, 108, 38, m.Motion.Beat(first.Value.State, topInk, top));
 
         // The second; the clock on a PC with a single reading.
         if (second is not null)
@@ -78,7 +78,7 @@ internal sealed class SplitDesign : IArtDesign
             Number(c, second.Value.Number, 426, 449, 288, ArtAnchor.End, bottomNumber);
             var baseline = second.Load is { HasValue: true } ? 413 : 449;
             c.Text(second.Value.Name, 28, baseline, name with { Fill = bottomNumber });
-            c.Mark(second.Value.State, 28, baseline - 72, 38, isRed ? m.Motion.Beat(second.Value.State, bottomInk) : bottomNumber);
+            c.Mark(second.Value.State, 28, baseline - 72, 38, isRed ? m.Motion.Beat(second.Value.State, bottomInk, bottom) : bottomNumber);
             if (second.Load is { HasValue: true } its)
             {
                 c.Text(its.Text, 28, 449, share with { Fill = bottomInk });

@@ -242,7 +242,7 @@ internal sealed class HeliumLabDesign : IArtDesign
         c.Rect(PlotLeft, PlotTop, PlotRight - PlotLeft, bottom - PlotTop, p.Follow("#FDFCF9", "background").Alpha(0.65));
         c.Line(PlotLeft, PlotTop, PlotRight, PlotTop, p.Follow("#D9D2C4", "background"), 1.1);
 
-        // The green band: below every chip's warning limit.
+        // The green band: below every chip's warning limit. Where they differ it says whose limit that is.
         var axis = new ArtText(ArtFont.InterSemiBold, 18, ink.Grey) { Anchor = ArtAnchor.End };
         var labels = new List<double>();
         if (limit is { } top)
@@ -252,7 +252,8 @@ internal sealed class HeliumLabDesign : IArtDesign
             c.Line(PlotLeft, Y(top), PlotRight, Y(top), dark.Alpha(0.72), new ArtStroke(1.2) { Dashes = [5, 4] });
             c.Text(Degrees(top), 64, Y(top) + 6, axis with { Font = ArtFont.InterBold, Fill = dark });
             labels.Add(Y(top));
-            var width = c.Text($"NORMAL BELOW {Degrees(top)}{(isFahrenheit ? "F" : "C")}", 452, 232, new(ArtFont.InterBold, 18, dark) { Anchor = ArtAnchor.End, MaxWidth = 250 });
+            var whose = traces.TrueForAll(t => t.Limit == limit) ? "" : traces.Find(t => t.Limit == limit)!.Value.Name.ToUpperInvariant() + " ";
+            var width = c.Text($"{whose}NORMAL BELOW {Degrees(top)}{(isFahrenheit ? "F" : "C")}", 452, 232, new(ArtFont.InterBold, 18, dark) { Anchor = ArtAnchor.End, MaxWidth = 270 });
             var x = 452 - width - 22;
             c.Rect(x, 219, 13, 13, green.Alpha(0.22), 2);
             c.Stroke(ArtPath.RoundRect(x, 219, 13, 13, 2), dark, 1.4);

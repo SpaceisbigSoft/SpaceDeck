@@ -70,7 +70,9 @@ internal sealed class HaloDesign : IArtDesign
         }
         else
         {
-            c.Text(m.Time, X, 368, new ArtText(ArtFont.InterRegular, 32, grey) { MaxWidth = 120 }.Middle);
+            // With AM or PM it is longer: higher up the circle is wide enough.
+            var isLong = m.AmPm.Length > 0;
+            c.Text(m.FullTime, X, isLong ? 354 : 368, new ArtText(ArtFont.InterRegular, isLong ? 30 : 32, grey) { MaxWidth = isLong ? 144 : 120 }.Middle);
         }
 
         if (words.Length > 0)

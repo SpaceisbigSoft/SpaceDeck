@@ -284,7 +284,7 @@ internal sealed class HeliumRailsDesign : IArtDesign
 
         if (m.Pump is { } pump && m.Main != pump)
         {
-            Column("PUMP", pump.Number, pump.State, pump.HasValue ? p["numbers"] : muted, 86);
+            Column("PUMP", pump.Number, pump.State, pump.HasValue ? p["numbers"] : muted, 94);
         }
 
         if (m.Fans is { } fans)
