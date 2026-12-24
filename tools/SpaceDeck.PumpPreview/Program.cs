@@ -2,6 +2,12 @@ using SpaceDeck.Core.Screens.Art;
 using SpaceDeck.PumpPreview;
 
 // SpaceDeck.PumpPreview <outdir> [design ids; "sample" too]: <id>.html per design with every example state as #<state>.
+// SpaceDeck.PumpPreview --pixels <outdir> <id> [video] [size=240]: a display computed per pixel (Screens/Pixels), as raw pictures.
+if (args is ["--pixels", .. var rest])
+{
+    return PixelPreview.Run(rest);
+}
+
 if (args.Length == 0)
 {
     Console.Error.WriteLine("SpaceDeck.PumpPreview <outdir> [design ids]");
