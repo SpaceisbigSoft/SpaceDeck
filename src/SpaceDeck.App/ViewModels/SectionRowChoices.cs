@@ -35,10 +35,14 @@ public sealed partial class RowNameChoice : ObservableObject
         ShowNumber = showNumber; // after IsBar, whose tick also ticks the number
     }
 
+    /// <summary>The key its choices are saved by.</summary>
     public string Automatic { get; }
 
+    /// <summary>What it is called without a rename; not always the key.</summary>
+    public string AutomaticName { get => field ?? Automatic; init; }
+
     /// <summary>The user's name for it, else the automatic one (where names can't be changed).</summary>
-    public string Name => string.IsNullOrWhiteSpace(Custom) ? Automatic : Custom.Trim();
+    public string Name => string.IsNullOrWhiteSpace(Custom) ? AutomaticName : Custom.Trim();
 
     /// <summary>Why the row can't be a bar (more than one value, or a heading); null when it can.</summary>
     public string? BarHint { get; }
@@ -120,7 +124,7 @@ public sealed partial class SectionRowChoices : ObservableObject
         // Rows that share an automatic name (each drive's "Temperature") share their choices.
         Rows = [.. Sections.Plan(preview, _store.Sensors, includeHidden: true).Rows
             .GroupBy(r => r.Key, StringComparer.Ordinal)
-            .Select(rows => Choice(rows.Key, BarHint(rows)))];
+            .Select(rows => Choice(rows.Key, rows.First().AutomaticName, BarHint(rows)))];
     }
 
     /// <summary>
@@ -167,7 +171,7 @@ public sealed partial class SectionRowChoices : ObservableObject
         (SectionBars.Default with { Style = now.Style, FanNumbers = now.FanNumbers }).ApplyTo(spec);
     }
 
-    private RowNameChoice Choice(string key, string? barHint)
+    private RowNameChoice Choice(string key, string automaticName, string? barHint)
     {
         // A row listed for the first time in a new section.
         if (StartsWithBars && barHint is null && _seen.Add(key))
@@ -177,7 +181,7 @@ public sealed partial class SectionRowChoices : ObservableObject
         }
 
         var choice = new RowNameChoice(key, _labelEdits.GetValueOrDefault(key, ""), !_hiddenEdits.Contains(key),
-            barHint, _barEdits.Contains(key), _barNumberEdits.Contains(key));
+            barHint, _barEdits.Contains(key), _barNumberEdits.Contains(key)) { AutomaticName = automaticName };
         choice.PropertyChanged += (_, _) => IsChanged = true;
         return choice;
     }

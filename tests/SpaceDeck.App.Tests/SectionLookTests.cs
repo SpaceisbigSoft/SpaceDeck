@@ -286,6 +286,27 @@ public sealed class SectionLookTests
         }
     });
 
+    /// <summary>A group's bars are always solid, so it isn't asked for their style; the style it was saved with stays.</summary>
+    [Fact]
+    public void AGroup_HasNoBarStyles_InTheEditor() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var spec = new TileSpec { Type = WidgetType.Section, Section = "gpu", Layout = SectionLayouts.Part, BarStyle = SectionBars.Steps10 };
+        var model = new TileEditorViewModel(pc.Store, spec);
+        BindingErrors.AssertNone(WpfApp.Show(() => new TileEditorView { DataContext = model }, 980, 680, shown =>
+        {
+            bool HasStyles() => Descendants<RadioButton>(shown).Any(r => r.Content is "Large steps" && r.ActualWidth > 0);
+            Assert.False(HasStyles());
+            model.SectionLayout = model.Layouts[0];
+            WpfApp.Settle();
+            shown.UpdateLayout();
+            Assert.True(HasStyles());
+            model.SectionLayout = model.Layouts[1];
+        }));
+        model.SaveCommand.Execute(null);
+        Assert.Equal(SectionBars.Steps10, model.Result!.BarStyle);
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

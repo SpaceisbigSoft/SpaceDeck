@@ -209,6 +209,48 @@ public sealed class PartLookTests
         Assert.Equal("0 RPM, stopped", part.Rows[2].Bar.RowText);
     });
 
+    /// <summary>The board's header isn't the cooler's own pump; its choices stay with the name they were saved by.</summary>
+    [Fact]
+    public void TheMotherboardsPumpHeader_IsNamedAsWhatItIs() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc((Cooler, "Pump", SensorKind.Fan, 2127), (Board, "Pump Fan", SensorKind.Fan, 2100), (Board, "Pump Fan", SensorKind.Control, 100));
+        var header = pc[Board, "Pump Fan", SensorKind.Fan].Id;
+        Assert.Equal([("Pump", "Pump"), ("Pump Fan", "Motherboard pump")], Rows(Part("cooling")));
+        var choices = new ChooseRowsViewModel(pc.Store, Part("cooling"), "Cooling");
+        Assert.Equal(["Pump", "Motherboard pump"], choices.Rows.Select(r => r.Name));
+        choices.Rows[0].HasPeak = false;
+        Assert.Null(choices.Result().Labels);
+
+        // The user's names win: the tile's and the sensor's, but not a second "Pump".
+        var own = Part("cooling");
+        (own.Labels, own.HiddenRows) = (new() { ["Pump Fan"] = "Radiator" }, ["Pump"]);
+        Assert.Equal([("Pump Fan", "Radiator")], Rows(own));
+        pc.Store.Customizations.Set(header, new() { Name = "Loop" });
+        Assert.Equal([("Pump", "Pump"), ("Loop", "Loop")], Rows(Part("cooling")));
+        pc.Store.Customizations.Set(header, new() { Name = "Pump" });
+        Assert.Equal([("Pump", "Pump"), ("Pump", "Motherboard pump")], Rows(Part("cooling")));
+
+        (string, string)[] Rows(TileSpec spec)
+        {
+            using var tile = new SectionTile(spec, pc.Store);
+            return [.. tile.Part.Rows.Select(r => (r.Key, r.Label))];
+        }
+    });
+
+    [Fact]
+    public void AMemoryStick_HasOneName_InTheNewLook() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc((Ram, "DIMM #1", SensorKind.Temperature, 40), (Ram, "DIMM #3", SensorKind.Temperature, 41));
+        SensorItem[] sticks = [pc[Ram, "DIMM #1", SensorKind.Temperature], pc[Ram, "DIMM #3", SensorKind.Temperature]];
+        MemoryModule[] slots = [new(2, "", "", "", 0), new(4, "", "", "", 0)];
+        Assert.Equal(["DIMM 2", "DIMM 4"], Sections.StickLabels(sticks, slots));
+        Assert.Equal([null, null], Sections.StickLabels(sticks, [])); // not known which is where
+        pc.Store.Customizations.Set(sticks[0].Id, new() { Name = "Top stick" });
+        Assert.Equal(["Top stick", "DIMM 4"], Sections.StickLabels(sticks, slots));
+        SpaceDeck.App.Themes.SkinManager.Apply("MonochromeDark", newLook: false);
+        Assert.Equal([null, null], Sections.StickLabels(sticks, slots));
+    });
+
     [Fact]
     public void ACoolersOtherTemperature_IsNotTheCoolant() => WpfApp.Run(true, () =>
     {
@@ -246,6 +288,16 @@ public sealed class PartLookTests
         using var early = new Pc((Ram, "Memory Used", SensorKind.Data, null), (Ram, "Memory Available", SensorKind.Data, null));
         using var waiting = new SectionTile(Part("memory"), early.Store);
         Assert.EndsWith("warns at 80 %", waiting.Part.ScaleNote, StringComparison.Ordinal);
+
+        // Nothing there yet: that isn't "no limit set", which is said once a stick without one has been read.
+        using var empty = new Pc();
+        using var starting = new SectionTile(Part("memory"), empty.Store);
+        Assert.DoesNotContain("limit", starting.Part.ScaleNote, StringComparison.Ordinal);
+        using var bare = new Pc((Ram, "DIMM #1", SensorKind.Temperature, null));
+        using var stick = new SectionTile(Part("memory"), bare.Store);
+        Assert.DoesNotContain("limit", stick.Part.ScaleNote, StringComparison.Ordinal);
+        bare.Set(Ram, "DIMM #1", SensorKind.Temperature, 40);
+        Assert.EndsWith("no limit set", stick.Part.ScaleNote, StringComparison.Ordinal);
     });
 
     /// <summary>Updating changes nobody's sections: the new kinds and choices are only for those who set them.</summary>

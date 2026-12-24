@@ -16,6 +16,9 @@ namespace SpaceDeck.App.ViewModels;
 /// <param name="NoPeak">Why it can never show its peak; null when it can.</param>
 internal sealed record RowFacts(string Key, bool IsShared, string? Fixed, string? NoBig, string? NoBar, string? NoPeak)
 {
+    /// <summary>What it is called without a rename; not always the key it is saved by.</summary>
+    public string AutomaticName { get; init; } = Key;
+
     /// <summary>A drive's name above its rows: only shown, hidden and renamed.</summary>
     public bool IsHeading { get; init; }
 
@@ -106,9 +109,12 @@ public sealed partial class ChooseRow : ObservableObject
 
     internal RowFacts Facts { get; }
 
+    /// <summary>The key its choices are saved by.</summary>
     public string Automatic => Facts.Key;
 
-    public string Name => string.IsNullOrWhiteSpace(Custom) ? Automatic : Custom.Trim();
+    public string AutomaticName => Facts.AutomaticName;
+
+    public string Name => string.IsNullOrWhiteSpace(Custom) ? AutomaticName : Custom.Trim();
 
     public bool HasPlace => Facts.Fixed is null;
 
@@ -213,7 +219,7 @@ public sealed partial class ChooseRowsViewModel : ObservableObject
 
     /// <summary>Says that rows of one name go together; empty when no two rows share a name.</summary>
     public string SharedNote => Rows.FirstOrDefault(r => r.Facts.IsShared) is { } shared
-        ? $"Rows with the same name share their choices, like “{shared.Automatic}” here."
+        ? $"Rows with the same name share their choices, like “{shared.AutomaticName}” here."
         : "";
 
     /// <summary>The user changed something: the tile shows <see cref="Result"/> meanwhile.</summary>
@@ -301,7 +307,7 @@ public sealed partial class ChooseRowsViewModel : ObservableObject
         }
 
         var labels = Kept(saved?.Keys.ToList()).ToDictionary(k => k, k => saved![k], StringComparer.Ordinal);
-        foreach (var row in Rows.Where(r => r.Name != r.Automatic))
+        foreach (var row in Rows.Where(r => r.Name != r.AutomaticName))
         {
             labels[row.Automatic] = row.Name;
         }
@@ -492,6 +498,7 @@ public sealed partial class ChooseRowsViewModel : ObservableObject
                 return new RowFacts(rows.Key, rows.Count() > 1, first.IsHeading ? HeadingFixed : isCore ? CoresFixed : null,
                     NoBig: "Only a group has big numbers.", noBar, NoPeak: noBar is null ? null : "The peak is a mark on the bar, and this row can’t have one.")
                 {
+                    AutomaticName = first.AutomaticName,
                     IsHeading = first.IsHeading,
                     IsClock = value?.Kind == SensorKind.Clock,
                     Bar = bar is not null,
@@ -518,6 +525,7 @@ public sealed partial class ChooseRowsViewModel : ObservableObject
             var isClock = kind == SensorKind.Clock;
             return new RowFacts(row.Key, count > 1, null, null, !barred.Contains(row.Key) ? null : isClock ? "Clocks have no bar." : "This reading has no bar.", null)
             {
+                AutomaticName = row.AutomaticName,
                 IsClock = isClock,
                 Big = big.Contains(row.Key),
                 Bar = row.ShowsBar,

@@ -10,10 +10,10 @@
     <DataTemplate x:Key="BarTicks">
       <StackPanel Orientation="Horizontal">
         <CheckBox Content="Bar" IsChecked="{Binding IsBar}" Style="{DynamicResource Ui.CheckBox}" Width="106"
-                  AutomationProperties.Name="{Binding Automatic, StringFormat='{}{0} as a bar'}" />
+                  AutomationProperties.Name="{Binding AutomaticName, StringFormat='{}{0} as a bar'}" />
         <!-- Without a bar a row always has its number. -->
         <CheckBox Content="Number" IsChecked="{Binding HasNumber}" IsEnabled="{Binding IsBar}" Style="{DynamicResource Ui.CheckBox}" Width="86"
-                  AutomationProperties.Name="{Binding Automatic, StringFormat='Number after the {0} bar'}" />
+                  AutomationProperties.Name="{Binding AutomaticName, StringFormat='Number after the {0} bar'}" />
       </StackPanel>
     </DataTemplate>
 
@@ -39,11 +39,11 @@
             <ColumnDefinition Width="208" />
           </Grid.ColumnDefinitions>
           <CheckBox IsChecked="{Binding IsShown}" Style="{DynamicResource Ui.CheckBox}" VerticalAlignment="Center" Margin="0,0,16,0"
-                    AutomationProperties.Name="{Binding Automatic, StringFormat='Show {0}'}">
-            <TextBlock Text="{Binding Automatic}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Automatic}" />
+                    AutomationProperties.Name="{Binding AutomaticName, StringFormat='Show {0}'}">
+            <TextBlock Text="{Binding AutomaticName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding AutomaticName}" />
           </CheckBox>
           <TextBox Grid.Column="1" Text="{Binding Custom, UpdateSourceTrigger=PropertyChanged}" Style="{DynamicResource Ui.TextBox}" Tag="Automatic" VerticalAlignment="Center" MaxWidth="280"
-                   HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding Automatic, StringFormat='New name for {0}'}" />
+                   HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding AutomaticName, StringFormat='New name for {0}'}" />
           <ContentControl Grid.Column="2" Content="{Binding}" ContentTemplate="{StaticResource BarTicks}" Focusable="False" Margin="16,0,0,0" VerticalAlignment="Center"
                           Visibility="{Binding CanBeBar, Converter={StaticResource VisibleWhen}}" />
           <TextBlock Grid.Column="2" Text="{Binding BarHint}" Style="{DynamicResource Ui.Caption}" Margin="16,0,0,0" VerticalAlignment="Center"

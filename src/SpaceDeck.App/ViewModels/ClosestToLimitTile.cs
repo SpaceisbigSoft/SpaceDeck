@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Formatting;
@@ -44,7 +45,7 @@ public sealed partial class ClosestReading(string key) : ObservableObject
     [ObservableProperty]
     private string _limitText = "";
 
-    /// <summary>"70 % · warns at 80".</summary>
+    /// <summary>"70 % · warns at 80", "11.28 V · min 11.4".</summary>
     [ObservableProperty]
     private string _detailText = "";
 
@@ -164,7 +165,7 @@ public sealed partial class ClosestToLimitTile : ObservableObject, IDisposable
 
         var facts = entry.Facts;
         var limits = ReadingStates.ScaleOf(facts, _store.Display);
-        row.Name = NameOf(sensor, facts);
+        row.Name = NameOf(sensor, facts, isShort: true);
         row.Hardware = DisplayNames.Short(sensor.GroupName);
         row.Position = Math.Clamp(entry.Share, 0, 1);
         row.PeakPosition = entry.PeakShare is { } peak ? Math.Clamp(peak, 0, 1) : double.NaN;
@@ -175,7 +176,7 @@ public sealed partial class ClosestToLimitTile : ObservableObject, IDisposable
             ? ReadingText.Memory(facts.Kind, entry.Value, facts.Maximum)
             : ReadingText.Tile(facts.Kind, (float)entry.Value, null, sensor.HasNominal, _store.TemperatureUnit);
         row.LimitText = limits.LimitTextFor(entry.State);
-        row.DetailText = $"{row.ValueText} · {limits.LimitText}";
+        row.DetailText = $"{row.ValueText} · {ShortLimitOf(facts, entry.Value) ?? limits.LimitText}";
         row.PeakText = entry.PeakText() is { Length: > 0 } reached ? $"Peak {reached}" : "";
         row.ToolTip = string.Join(Environment.NewLine, new[]
         {
@@ -187,8 +188,25 @@ public sealed partial class ClosestToLimitTile : ObservableObject, IDisposable
     }
 
     /// <summary>The user's name; a memory stick by its slot, as everywhere else; else the list's own words.</summary>
-    internal static string NameOf(SensorItem sensor, ReadingFacts facts) =>
-        sensor.IsRenamed || sensor.AutomaticName != sensor.OriginalName ? sensor.Name : ClosestToLimit.NameOf(facts);
+    /// <param name="isShort">For the narrow list (<see cref="ClosestToLimit.ShortNameOf"/>).</param>
+    internal static string NameOf(SensorItem sensor, ReadingFacts facts, bool isShort = false) =>
+        sensor.IsRenamed || sensor.AutomaticName != sensor.OriginalName ? sensor.Name
+        : isShort ? ClosestToLimit.ShortNameOf(facts) : ClosestToLimit.NameOf(facts);
+
+    /// <summary>
+    /// "min 11.4" for a rail: of "warns below 11.4 or above 12.6" a narrow entry has no room for even the first number. The side
+    /// it is on now; null for other readings, whose limits are short.
+    /// </summary>
+    private static string? ShortLimitOf(ReadingFacts facts, double value)
+    {
+        if (facts.Nominal is not { } nominal || ReadingRules.LimitsOf(facts)?.Rule is not { } rule)
+        {
+            return null;
+        }
+
+        var (word, limit) = value < nominal ? ("min", rule.WarningBelow ?? rule.CriticalBelow) : ("max", rule.WarningAbove ?? rule.CriticalAbove);
+        return limit is { } at ? string.Create(CultureInfo.CurrentCulture, $"{word} {at:0.###}") : null;
+    }
 
     /// <summary>One or two missed readings change nothing on screen: the last one stands in.</summary>
     private static double? ValueOf(SensorItem sensor) => sensor.Value ?? sensor.History.LastReading()?.Value;

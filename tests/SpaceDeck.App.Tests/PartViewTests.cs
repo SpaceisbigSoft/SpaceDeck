@@ -110,6 +110,10 @@ public sealed class PartViewTests : IDisposable
             Assert.Contains("0 RPM, stopped", texts);
             Assert.Contains(texts, t => t.StartsWith("No reading", StringComparison.Ordinal));
 
+            // A core's symbol stands beside its own number, not the next core's.
+            var core = Descendants<StateMark>(view).First(m => m.Size == 10);
+            Assert.Equal("1", Assert.IsType<TextBlock>(((StackPanel)VisualTreeHelper.GetParent(core)).Children[1]).Text);
+
             // The cores past their limit have the symbol too, not only the bold number.
             Assert.True(Descendants<StateMark>(view).Count(m => m.Size == 10 && m.State is BarState.Critical) >= 16);
 
@@ -164,6 +168,25 @@ public sealed class PartViewTests : IDisposable
     [InlineData("", "bare", "")]
     public void APeak_IsWrittenForItsPlace(string text, string? parameter, string shown) =>
         Assert.Equal(shown, new PeakWordsConverter().Convert(text, typeof(string), parameter, System.Globalization.CultureInfo.InvariantCulture));
+
+    [Theory]
+    [InlineData(1000, 0)]
+    [InlineData(60, 1)]
+    public void WordsThatDontFit_GiveWayToShorterOnes(double width, int shown) => WpfApp.Run(true, () =>
+        BindingErrors.AssertNone(WpfApp.Show(() =>
+        {
+            var panel = new FirstThatFits();
+            panel.Children.Add(new Border { Width = 200, Height = 10 });
+            panel.Children.Add(new Border { Width = 50, Height = 10 });
+            return panel;
+        }, width, 40, view =>
+        {
+            var panel = (FirstThatFits)view;
+            for (var i = 0; i < 2; i++)
+            {
+                Assert.Equal(i == shown, panel.Children[i].TranslatePoint(default, panel).Y < panel.ActualHeight);
+            }
+        })));
 
     private static IEnumerable<T> Descendants<T>(DependencyObject root)
         where T : DependencyObject

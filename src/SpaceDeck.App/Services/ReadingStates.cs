@@ -193,10 +193,13 @@ public static class ReadingStates
         return (Sibling("Total"), Sibling(isUsed ? "Available" : "Used"));
     }
 
+    /// <summary>From the last readings once they stopped: how much memory there is stays known, and with it the empty ruler and its limit.</summary>
     private static double? TotalOf(SensorItem sensor)
     {
         var (total, other) = MemoryPartsOf(sensor);
-        return total?.Value ?? sensor.Value + other?.Value;
+        return Last(total) ?? Last(sensor) + Last(other);
+
+        static float? Last(SensorItem? part) => part?.Value ?? part?.History.LastReading()?.Value;
     }
 
     private static FullLoadTracker TrackerFor(SensorItem sensor, int percent)

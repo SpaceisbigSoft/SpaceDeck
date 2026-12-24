@@ -9,6 +9,7 @@ using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Readings;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -33,12 +34,15 @@ public sealed record SectionKind(string Key, string Title, string Glyph, IReadOn
 /// <summary>One planned row: a label and up to three sensors (shown right-aligned), or a sub-heading.</summary>
 /// <remarks>Values fill the rightmost columns; a null keeps its column empty so the others stay aligned.</remarks>
 /// <param name="GapBefore">A little space above the row (where the E-cores start after the P-cores).</param>
-/// <param name="DefaultLabel">The automatic name (what <see cref="TileSpec.Labels"/> renames are keyed on).</param>
+/// <param name="DefaultLabel">The row's key (what <see cref="TileSpec.Labels"/> renames are keyed on): the automatic name it was first saved by.</param>
 /// <param name="Total">For a memory-used row: the sensors whose sum is the memory's total (the bar's 100 %); else null.</param>
 public sealed record SectionRowPlan(string Label, IReadOnlyList<SensorItem?> Values, bool IsHeading = false, bool GapBefore = false,
     string? DefaultLabel = null, IReadOnlyList<SensorItem>? Total = null)
 {
     public string Key => DefaultLabel ?? Label;
+
+    /// <summary>What it is called without a rename; the same as <see cref="Key"/> but for a few whose name changed since.</summary>
+    public string AutomaticName { get; init; } = Label;
 }
 
 /// <summary>What a section tile will show, worked out from the current sensors.</summary>
@@ -353,10 +357,11 @@ public static class Sections
                         .ToList();
                     // Modules are read in slot order, as Windows lists them; with the same count, pair them up by order.
                     IReadOnlyList<MemoryModule> slots = installed.Count == modules.Count ? installed : Array.Empty<MemoryModule>();
+                    var names = StickLabels(modules, slots);
                     for (var i = 0; i < modules.Count; i++)
                     {
                         var label = slots.Count > 0 ? slots[i].SlotLabel : modules.Count == 1 ? "Temperature" : $"Module {i + 1}";
-                        rows.Add(new SectionRowPlan(label, [modules[i]]));
+                        rows.Add(new SectionRowPlan(names[i] ?? label, [modules[i]], DefaultLabel: label));
                     }
                 }
 
@@ -433,7 +438,7 @@ public static class Sections
                 Row("pump", "Pump", pump);
                 if (on.Contains("fans"))
                 {
-                    rows.AddRange(chosen.Fans.Select(i => new SectionRowPlan(fans[i].Name, [fans[i]])));
+                    rows.AddRange(chosen.Fans.Select(i => new SectionRowPlan(FanLabel(fans[i], on.Contains("pump") ? pump : null), [fans[i]], DefaultLabel: fans[i].Name)));
                 }
 
                 unusedFans = [.. chosen.Unused.Select(i => fans[i])];
@@ -473,12 +478,38 @@ public static class Sections
         // The user's names for rows ("Slot 2" → "Top stick"), keyed on the automatic name.
         var hidden = includeHidden || spec.HiddenRows is not { Count: > 0 } ? null : spec.HiddenRows.ToHashSet(StringComparer.Ordinal);
         bool IsHidden(string key) => hidden is not null && (hidden.Contains(key) || (PartRules.CoreGroupOf(key) is { } group && hidden.Contains(group)));
-        var renamed = rows.Where(r => !IsHidden(r.Label)).Select(r => r with
+        var renamed = rows.Where(r => !IsHidden(r.Key)).Select(r => r with
         {
-            DefaultLabel = r.Label,
-            Label = spec.Labels is { } labels && labels.TryGetValue(r.Label, out var custom) && !string.IsNullOrWhiteSpace(custom) ? custom : r.Label,
+            DefaultLabel = r.Key,
+            Label = spec.Labels is { } labels && labels.TryGetValue(r.Key, out var custom) && !string.IsNullOrWhiteSpace(custom) ? custom : r.Label,
         }).ToList();
         return new SectionPlan(kind, on.Contains("name") ? name : null, PartRules.Sort(renamed, r => r.Key, r => r.IsHeading, spec)) { UnusedFans = unusedFans };
+    }
+
+    /// <summary>
+    /// A cooling row's name. The motherboard's pump header is "Motherboard pump", as on the main dashboard: beside the cooler's
+    /// own "Pump" another "Pump" says nothing. A name the user gave wins, unless it is that very word.
+    /// </summary>
+    /// <param name="pump">The pump shown in the row "Pump"; null without one.</param>
+    private static string FanLabel(SensorItem fan, SensorItem? pump) =>
+        !StatusNames.IsPumpHeader(fan.Kind, fan.HardwareKind, fan.OriginalName) ? fan.Name
+        : !fan.IsRenamed ? StatusNames.For(fan.OriginalName, fan.Kind, fan.HardwareKind, fan.GroupName)
+        : pump is not null && fan.Name.Trim().Equals("Pump", StringComparison.OrdinalIgnoreCase) ? StatusNames.Pump(fan.HardwareKind)!
+        : fan.Name;
+
+    /// <summary>
+    /// The sticks' names in the new look, as every other place there has them (<see cref="SensorStore.NameSticks"/>): the
+    /// user's, else "DIMM 2" by the slot. Null = the section's own name for it; the classic look has only that.
+    /// </summary>
+    internal static IReadOnlyList<string?> StickLabels(IReadOnlyList<SensorItem> sticks, IReadOnlyList<MemoryModule> slots)
+    {
+        if (!Themes.SkinManager.NewLook)
+        {
+            return new string?[sticks.Count];
+        }
+
+        var bySlot = MemorySlots.StickNames([.. sticks.Select(s => s.OriginalName)], [.. slots.Select(m => m.Slot)]);
+        return [.. sticks.Select((s, i) => s.IsRenamed ? s.Name : bySlot[i])];
     }
 
     /// <summary>

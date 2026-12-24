@@ -174,6 +174,17 @@ public sealed class ClosestToLimitTests
         Assert.Equal("P-Core 5", ClosestToLimit.NameOf(Temperature("x", 1, 2, HardwareKind.Cpu, "P-Core #5").Facts));
     }
 
+    /// <summary>Both began with "Samsung SSD 990 PRO", which is where a narrow entry is cut off.</summary>
+    [Fact]
+    public void ADrivesTwoEntries_DifferFromTheFirstLetters()
+    {
+        ReadingFacts Drive(SensorKind kind, string name) => new(name, kind, HardwareKind.Storage, name, "Samsung SSD 990 PRO");
+        Assert.Equal(["Drive space", "Drive temp"],
+            new[] { Drive(SensorKind.Load, "Used Space"), Drive(SensorKind.Temperature, "Temperature") }.Select(ClosestToLimit.ShortNameOf));
+        Assert.Equal("Samsung SSD 990 PRO temperature", ClosestToLimit.NameOf(Drive(SensorKind.Temperature, "Temperature")));
+        Assert.Equal("RAM", ClosestToLimit.ShortNameOf(Ram(1).Facts));
+    }
+
     [Fact]
     public void AWarningsButtons_AreThoseThatExist()
     {

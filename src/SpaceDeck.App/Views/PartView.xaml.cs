@@ -96,7 +96,7 @@ public partial class PartView : UserControl
 
     public double CoreNumberWidth => (double)GetValue(CoreNumberWidthProperty);
 
-    /// <summary>Holds a core's symbol in its place: the room of three digits, or of a clock where there are no temperatures.</summary>
+    /// <summary>The room for a core's reading: that of three digits, or of a clock where there are no temperatures.</summary>
     public double CoreTextWidth => (double)GetValue(CoreTextWidthProperty);
 
     /// <summary>The device and what the bars have in common, after the heading.</summary>

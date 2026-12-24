@@ -95,7 +95,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
     /// <summary>Rows, or a group with big numbers (<see cref="SectionLayouts"/>). Only the new look offers it; the classic one keeps it.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsPart))]
+    [NotifyPropertyChangedFor(nameof(IsPart), nameof(HasBarStyles))]
     private Option<string?> _sectionLayout = null!;
 
     [ObservableProperty]
@@ -279,6 +279,9 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
     /// <summary>A group with big numbers: its rows are chosen on the tile ("Choose rows…").</summary>
     public bool IsPart => SectionLayouts.IsPart(SectionLayout?.Value);
+
+    /// <summary>A group draws every bar solid, so its style would be a choice without effect; what was saved stays.</summary>
+    public bool HasBarStyles => !IsPart;
 
     /// <summary>What a section starts with. A group shows more than the sidebar (hot spot, Vcore), and its cores in a grid.</summary>
     private IReadOnlyList<string> DefaultOptions(SectionKind kind) => kind.DefaultsFor(SectionLayout?.Value);

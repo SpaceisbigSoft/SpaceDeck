@@ -147,5 +147,10 @@ public class ReadingStatesTests
         used.Update(16, 8, 16, 2000); // its own reading comes first
         store.SensorsById["ram/free"].Update(16, 16, 24, 2000);
         Assert.Equal((32, 0.5), (bar.Maximum, bar.Position));
+
+        // Stopped: the bar is empty, but its scale and limit stay.
+        used.Blank();
+        store.SensorsById["ram/free"].Blank();
+        Assert.Equal((true, 32, double.NaN, 0.8), (bar.HasRuler, bar.Maximum, bar.Position, Math.Round(bar.Mark, 6)));
     }
 }

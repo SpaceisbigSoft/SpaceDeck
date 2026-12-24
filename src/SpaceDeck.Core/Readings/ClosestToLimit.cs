@@ -121,6 +121,19 @@ public sealed class ClosestToLimit
         };
     }
 
+    /// <summary>
+    /// The same for the narrow list: a drive's two entries would both begin with its model, and that is where they are cut off.
+    /// Which drive it is stands in the tooltip.
+    /// </summary>
+    public static string ShortNameOf(ReadingFacts reading)
+    {
+        ArgumentNullException.ThrowIfNull(reading);
+        return reading.Hardware != HardwareKind.Storage ? NameOf(reading)
+            : ReadingRules.NearMaximumOf(reading) == NearMaximum.FillingUp ? "Drive space"
+            : reading.Kind == SensorKind.Temperature ? "Drive temp"
+            : NameOf(reading);
+    }
+
     /// <summary>A limit the hardware reports as a temperature is nothing that could come closer to one.</summary>
     private static bool IsReading(ReadingFacts facts) => facts.Kind != SensorKind.Temperature || TemperatureNames.IsRealTemperature(facts.Name);
 
