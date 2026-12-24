@@ -11,6 +11,7 @@ using SpaceDeck.App.ViewModels;
 using SpaceDeck.App.Views;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Screens;
+using SpaceDeck.Core.Screens.Art;
 
 namespace SpaceDeck.App.Services;
 
@@ -177,10 +178,10 @@ internal sealed class CoolerScreenRenderer : IDisposable
     /// The same for a ready-made display (<see cref="PumpDisplays"/>). It takes nothing from the skin and has no parts that
     /// load, so it needs no offscreen window.
     /// </summary>
-    public static BitmapSource RenderDisplay(string? design, PumpDisplayModel model, int drawWidth, int drawHeight)
+    public static BitmapSource RenderDisplay(string? design, ArtModel model, int drawWidth, int drawHeight, IReadOnlyDictionary<string, string>? colours = null)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var element = new PumpDisplayElement { Design = design, Model = model, Width = drawWidth, Height = drawHeight };
+        var element = new PumpDisplayElement { Design = design, Model = model, Colours = colours, Width = drawWidth, Height = drawHeight };
         element.Measure(new Size(drawWidth, drawHeight));
         element.Arrange(new Rect(0, 0, drawWidth, drawHeight));
         var bitmap = new RenderTargetBitmap(drawWidth, drawHeight, 96, 96, PixelFormats.Pbgra32);
