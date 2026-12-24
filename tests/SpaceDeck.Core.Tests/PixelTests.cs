@@ -42,7 +42,9 @@ public sealed class PixelTests
 
         Assert.Equal(0, pow(0f, 0.5f)[0]);
         Assert.Equal(0, pow(-1f, 2f)[0]);
-        Assert.Equal(0, exp(-1000f)[0], 1e-30f);
+        Assert.All([-42f, -80f, -90f, -1000f, float.NegativeInfinity], x => Assert.Equal(0, exp(x)[0])); // no denormal numbers: they are slow
+        Assert.True(float.IsNormal((exp(-41f) * exp(-41f))[0]));
+        Assert.Equal(0, pow(0.001f, 7f)[0]);
         Assert.True(float.IsFinite(exp(1000f)[0]));
         Assert.Equal(MathF.Sin(1e5f), sin(1e5f)[0], 1e-3f);
         Assert.Equal(1.75f, mod(-2.25f, 4f)[0]);

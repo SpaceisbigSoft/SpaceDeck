@@ -244,6 +244,10 @@ public static partial class Glsl
     [MethodImpl(Inline)]
     public static V3 exp(V3 v) => new(exp(v.x), exp(v.y), exp(v.z));
 
+    /// <summary>
+    /// Exactly 0 under 2^-60 (exp under -41), which no picture shows: what is smaller soon becomes a denormal number, and those
+    /// take the processor ten times as long. The product of two such numbers still isn't one.
+    /// </summary>
     [MethodImpl(Inline)]
     public static F exp2(F x)
     {
@@ -256,7 +260,7 @@ public static partial class Glsl
         p = Vector256.MultiplyAddEstimate(p, f, Vector256.Create(2.4022651e-1f));
         p = Vector256.MultiplyAddEstimate(p, f, Vector256.Create(6.9314718e-1f));
         p = Vector256.MultiplyAddEstimate(p, f, Vector256<float>.One);
-        return new((p.AsInt32() + Vector256.ShiftLeft(Vector256.ConvertToInt32Native(whole), 23)).AsSingle());
+        return new((p.AsInt32() + Vector256.ShiftLeft(Vector256.ConvertToInt32Native(whole), 23)).AsSingle() & Vector256.GreaterThan(v, Vector256.Create(-60f)));
     }
 
     /// <summary>The logarithm to base 2; -126 or so for 0 and less, where GLSL says nothing.</summary>
