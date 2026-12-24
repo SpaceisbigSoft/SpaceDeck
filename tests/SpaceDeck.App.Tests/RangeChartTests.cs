@@ -81,6 +81,18 @@ public sealed class RangeChartTests
         1600, 260,
         view => ((RangeChart)view).ActiveSensorId = "s4"));
 
+    /// <summary>A long name is cut, in a narrow chart too; a year of points and texts on lines are no trouble.</summary>
+    [Theory]
+    [InlineData(200)]
+    [InlineData(900)]
+    public void Draws_LimitsWithNames(double width) => WpfApp.Run(true, () => WpfApp.Show(
+        () => new RangeChart
+        {
+            FromUnixMs = From, ToUnixMs = To, Kind = SensorKind.Temperature, Lines = [.. Enumerable.Range(0, 6).Select(i => Line($"s{i}", i, 9000))],
+            Limits = [new RangeChartLimit(85, Names: string.Join(", ", Enumerable.Repeat("A sensor with a long name", 6))), new RangeChartLimit(85, SensorId: "s0"), new RangeChartLimit(95, IsCritical: true, Names: "S0")],
+        },
+        width, 220));
+
     [Fact]
     public void Keys_ReadSelectAndZoom() => WpfApp.Run(() => WpfApp.Show(Make, 900, 220, view =>
     {

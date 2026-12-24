@@ -25,7 +25,7 @@ public sealed record RecordingRow(RecordingSummary Summary, string Title, string
     public string Period => PeriodOf(Summary);
 
     internal static string PeriodOf(RecordingSummary summary) =>
-        SensorWords.Period(summary.Start.LocalDateTime, summary.End.LocalDateTime, DateTime.Now, t => Appearance.Time(t));
+        SensorWords.Period(summary.Start.LocalDateTime, summary.End.LocalDateTime, DateTime.Now, t => Appearance.TimeInText(t));
 
     /// <summary>"25 min 3 s", and how it was started or ended if not by hand.</summary>
     public string Length => RecordingService.Format(Summary.Duration) + Notes;

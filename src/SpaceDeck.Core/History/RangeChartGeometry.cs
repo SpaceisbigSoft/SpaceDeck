@@ -30,6 +30,9 @@ public readonly record struct RangeBox(double Left, double Top, double Width, do
     public bool Contains(RangeBox other) => other.Left >= Left && other.Right <= Right && other.Top >= Top && other.Bottom <= Bottom;
 }
 
+/// <summary>Where a text goes. <paramref name="Index"/> says which of the possible places that is.</summary>
+public readonly record struct RangePlace(RangeBox Box, int Index);
+
 /// <summary>Marks that stand too close together for a symbol each. <paramref name="Kind"/> is the most serious one.</summary>
 public sealed record RangeMarkGroup(long AtUnixMs, HistoryMarkKind Kind, IReadOnlyList<HistoryMark> Marks);
 
@@ -326,7 +329,10 @@ public static class RangeChartGeometry
     /// A place for the text at a line's highest point: above it, else beside or below it, inside <paramref name="bounds"/> and
     /// clear of everything in <paramref name="taken"/>. Null = no room; the dot alone then says where it was.
     /// </summary>
-    public static RangeBox? PlaceLabel(double x, double y, double width, double height, RangeBox bounds, IReadOnlyList<RangeBox> taken, double gap = 6)
+    /// <param name="crossings">How many lines run through a place: the one with the fewest is taken, of equal ones the first.</param>
+    /// <param name="kept">The place the text has now: it stays there while no other is better, so that it doesn't jump while readings come in.</param>
+    public static RangePlace? PlaceLabel(
+        double x, double y, double width, double height, RangeBox bounds, IReadOnlyList<RangeBox> taken, Func<RangeBox, int>? crossings = null, int kept = -1, double gap = 6)
     {
         ArgumentNullException.ThrowIfNull(taken);
         if (width > bounds.Width || height > bounds.Height)
@@ -334,50 +340,61 @@ public static class RangeChartGeometry
             return null;
         }
 
-        var centred = Math.Clamp(x - (width / 2), bounds.Left, bounds.Right - width);
+        var centered = Math.Clamp(x - (width / 2), bounds.Left, bounds.Right - width);
         var middle = Math.Clamp(y - (height / 2), bounds.Top, bounds.Bottom - height);
-        ReadOnlySpan<(double Left, double Top)> places =
+        var (left, right) = (x - gap - 2 - width, x + gap + 2);
+        return Best(
         [
-            (centred, y - gap - height),
-            (x + gap + 2, middle),
-            (x - gap - 2 - width, middle),
-            (centred, y + gap),
-            (centred, y - gap - (2 * height)),
-            (centred, y + gap + height),
-        ];
-        foreach (var (left, top) in places)
-        {
-            var box = new RangeBox(left, top, width, height);
-            if (bounds.Contains(box) && IsFree(box, taken))
-            {
-                return box;
-            }
-        }
-
-        return null;
+            (centered, y - gap - height),
+            (right, middle),
+            (left, middle),
+            (centered, y + gap),
+            (right, y - gap - height),
+            (left, y - gap - height),
+            (centered, y - gap - (2 * height)),
+            (centered, y + gap + height),
+        ], width, height, bounds, taken, crossings, kept);
     }
 
-    /// <summary>A place for the words of a limit's line: at its right end, above or below it, else at its left end. Null = no room.</summary>
-    public static RangeBox? PlaceLimitText(double y, double width, double height, RangeBox bounds, IReadOnlyList<RangeBox> taken)
+    /// <summary>A place for the words of a limit's line: at its right end, above or below it, else at its left end or in the middle. Null = no room.</summary>
+    public static RangePlace? PlaceLimitText(
+        double y, double width, double height, RangeBox bounds, IReadOnlyList<RangeBox> taken, Func<RangeBox, int>? crossings = null, int kept = -1)
     {
         ArgumentNullException.ThrowIfNull(taken);
-        ReadOnlySpan<(double Left, double Top)> places =
+        var (above, below) = (y - height - 1, y + 2);
+        var middle = (bounds.Left + bounds.Right - width) / 2;
+        return Best(
         [
-            (bounds.Right - width, y - height - 1),
-            (bounds.Right - width, y + 2),
-            (bounds.Left + 4, y - height - 1),
-            (bounds.Left + 4, y + 2),
-        ];
-        foreach (var (left, top) in places)
+            (bounds.Right - width, above),
+            (bounds.Right - width, below),
+            (bounds.Left + 4, above),
+            (bounds.Left + 4, below),
+            (middle, above),
+            (middle, below),
+        ], width, height, bounds, taken, crossings, kept);
+    }
+
+    private static RangePlace? Best(
+        ReadOnlySpan<(double Left, double Top)> places, double width, double height, RangeBox bounds, IReadOnlyList<RangeBox> taken, Func<RangeBox, int>? crossings, int kept)
+    {
+        RangePlace? best = null;
+        var fewest = int.MaxValue;
+        for (var i = -1; i < places.Length && fewest > 0; i++)
         {
-            var box = new RangeBox(left, top, width, height);
-            if (bounds.Contains(box) && IsFree(box, taken))
+            var index = i < 0 ? kept : i; // the one it has now first
+            if (index < 0 || index >= places.Length || (i >= 0 && i == kept))
             {
-                return box;
+                continue;
+            }
+
+            var box = new RangeBox(places[index].Left, places[index].Top, width, height);
+            if (bounds.Contains(box) && IsFree(box, taken) && (crossings?.Invoke(box) ?? 0) is var count && count < fewest)
+            {
+                (best, fewest) = (new RangePlace(box, index), count);
             }
         }
 
-        return null;
+        return best;
     }
 
     /// <summary>The marks of the range, oldest first; those nearer than <paramref name="leastMs"/> to the start of a group belong to it.</summary>

@@ -63,7 +63,7 @@ public sealed partial class AutomationRuleRow : ObservableObject
             case TriggerKind.Process:
                 return rule.Processes.Count == 0 ? "No programs chosen" : $"While {string.Join(" or ", rule.Processes)} is running";
             case TriggerKind.TimeOfDay:
-                return $"Every day {Appearance.TimeOfDay(rule.From ?? "")}–{Appearance.TimeOfDay(rule.To ?? "")}";
+                return $"Every day {Appearance.Unbroken(Appearance.TimeOfDay(rule.From ?? ""))}–{Appearance.Unbroken(Appearance.TimeOfDay(rule.To ?? ""))}";
             default:
                 var sign = rule.Trigger == TriggerKind.SensorAbove ? "≥" : "≤";
                 if (rule.SensorId is null || !store.SensorsById.TryGetValue(rule.SensorId, out var sensor))
@@ -80,7 +80,7 @@ public sealed partial class AutomationRuleRow : ObservableObject
 /// <summary>The Automation page: automatic fan profiles, alert actions, and the current state.</summary>
 public sealed partial class AutomationViewModel : ObservableObject
 {
-    public const string KeepPrevious = "Keep the previous profile";
+    public const string KeepPrevious = "Go back to the previous profile";
     public const string DontSwitch = "Don't switch";
     public const string SameAsWarning = "Same as warning";
 
@@ -133,7 +133,7 @@ public sealed partial class AutomationViewModel : ObservableObject
 
     public bool HasNoRules => Rules.Count == 0;
 
-    /// <summary>"Keep the previous profile" + FanControl configs.</summary>
+    /// <summary>"Go back to the previous profile" + FanControl configs.</summary>
     public ObservableCollection<string> DefaultChoices { get; } = [];
 
     /// <summary>"Don't switch" + FanControl configs.</summary>

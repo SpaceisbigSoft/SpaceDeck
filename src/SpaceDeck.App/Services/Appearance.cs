@@ -96,4 +96,10 @@ public static class Appearance
         "12" => time.ToString(seconds ? "h:mm:ss tt" : "h:mm tt", CultureInfo.CurrentCulture),
         _ => time.ToString(seconds ? "T" : "t", CultureInfo.CurrentCulture),
     };
+
+    /// <summary>The same for a text that may wrap: AM and PM stay with their time. Not for boxes to type in, or files.</summary>
+    public static string TimeInText(DateTime time, bool seconds = false) => Unbroken(Time(time, seconds));
+
+    /// <summary>With no-break spaces.</summary>
+    public static string Unbroken(string time) => time.Replace(' ', '\u00A0');
 }

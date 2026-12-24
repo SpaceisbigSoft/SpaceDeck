@@ -326,7 +326,7 @@ public class PagesTests
             Assert.NotNull(app.Alerts.QuietError);
 
             var rule = new AutomationRule { Name = "Night", Trigger = TriggerKind.TimeOfDay, From = "23:00", To = "07:00", Profile = "Quiet" };
-            Assert.Equal("Every day 11:00 PM–7:00 AM", AutomationRuleRow.Describe(rule, app.Store));
+            Assert.Equal("Every day 11:00\u00A0PM–7:00\u00A0AM", AutomationRuleRow.Describe(rule, app.Store));
             using (var editor = new RuleEditorViewModel(app.Store, ["Quiet"], [], rule))
             {
                 Assert.Equal(("11:00 PM", "7:00 AM"), (editor.FromText, editor.ToText));
@@ -506,6 +506,39 @@ public class PagesTests
 
         app.History.ClearCommand.Execute(null);
         Assert.Equal((0, 0, "Add a sensor to see its history."), (range.Charts.Count, range.Rows.Count, range.EmptyText));
+    });
+
+    [Fact]
+    public void History_SaysWhoseLimitItIs_UnlessEveryLineHasIt() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        var range = app.History.Range;
+        app.Store.SensorsById["lhm:/cpu/0"].Rule = new AlertRule { SensorId = "lhm:/cpu/0", WarningAbove = 85, CriticalAbove = 95 };
+        app.Store.SensorsById["lhm:/cpu/2"].Rule = new AlertRule { SensorId = "lhm:/cpu/2", WarningAbove = 85, CriticalAbove = 100 };
+        app.History.Show(app.Store.SensorsById["lhm:/cpu/2"]);
+        var limits = range.Charts[0].Limits;
+        Assert.Equal(2, range.Charts[0].Lines.Count);
+        Assert.All(limits.Where(l => l.Value == 85), l => Assert.Null(l.Names));
+        Assert.Equal("CPU Package", Assert.Single(limits, l => l.Value == 95).Names);
+        Assert.Equal(app.Store.SensorsById["lhm:/cpu/2"].Name, Assert.Single(limits, l => l.Value == 100).Names);
+    });
+
+    [Fact]
+    public void Times_KeepAmAndPm_OnOneLine() => WpfApp.Run(true, () =>
+    {
+        try
+        {
+            Appearance.Set(1, "12");
+            var start = new DateTimeOffset(new DateTime(2025, 12, 22, 21, 40, 0));
+            var summary = new RecordingSummary { Name = "Heaven", Start = start, End = start.AddMinutes(25) };
+            Assert.EndsWith(", 9:40 to 10:05\u00A0PM", RecordingRow.PeriodOf(summary), StringComparison.Ordinal);
+            Assert.Equal("9:40 PM", Appearance.Time(start.DateTime)); // what is typed in or saved keeps its own space
+        }
+        finally
+        {
+            Appearance.Set(1, "system");
+        }
     });
 
     private static HistoryLine Line(string id, long from, float low, float average, float high) =>

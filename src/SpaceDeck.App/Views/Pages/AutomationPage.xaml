@@ -114,6 +114,11 @@
                               <Setter Property="Text" Value="Applies now" />
                               <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
                             </DataTrigger>
+                            <!-- Last, so that it wins until the rules are looked at again. -->
+                            <DataTrigger Binding="{Binding Enabled}" Value="False">
+                              <Setter Property="Text" Value="Turned off" />
+                              <Setter Property="Foreground" Value="{DynamicResource Skin.TextMuted}" />
+                            </DataTrigger>
                           </Style.Triggers>
                         </Style>
                       </TextBlock.Style>
