@@ -117,11 +117,11 @@ public sealed partial class ScreenLook : ObservableObject, IDisposable
         HasScale = scale.HasScale;
         Position = scale.PositionOf(_sensor.Value) ?? double.NaN;
         Mark = Sizes.Layout == CoolerTileLayout.Main ? scale.Mark ?? double.NaN : double.NaN;
-        BarBrush = StyleSkin.Brush(_tile.Spec.ShownStyle, _tile.Spec.Accent is { } a ? $"Skin.Series.{SectionColours.NormalizeAccent(a)}" : "Skin.Fill");
+        BarBrush = SkinManager.Brush(_tile.Spec.Accent is { } a ? $"Skin.Series.{SectionColours.NormalizeAccent(a)}" : "Skin.Fill");
         Line = !IsLine ? null : State switch
         {
-            BarState.Critical => StyleSkin.Brush(_tile.Spec.ShownStyle, "Skin.Critical"),
-            BarState.Warning => StyleSkin.Brush(_tile.Spec.ShownStyle, "Skin.Warning"),
+            BarState.Critical => SkinManager.Brush("Skin.Critical"),
+            BarState.Warning => SkinManager.Brush("Skin.Warning"),
             _ => null,
         };
     }

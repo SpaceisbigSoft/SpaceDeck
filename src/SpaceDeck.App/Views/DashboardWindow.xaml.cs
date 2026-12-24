@@ -39,7 +39,6 @@ public partial class DashboardWindow : Window
         InitializeComponent();
         NoData.SetBinding(TextBlock.TextProperty, new Binding(nameof(SensorStore.StaleText)) { Source = store });
         NoData.SetBinding(VisibilityProperty, new Binding(nameof(SensorStore.StaleText)) { Source = store, Converter = (IValueConverter)FindResource("VisibleWhen") });
-        StyleSkin.Follow(this);
         Appearance.Attach(this);
         GlassEffect.Attach(this);
         _return = new WindowReturn(this, state.CurrentPlace());
@@ -257,41 +256,11 @@ public partial class DashboardWindow : Window
             Height = saved.Height;
         }
 
-        if (!_state.HasPosition && Home.HasShownStyle)
-        {
-            FitTiles();
-        }
-
         if (_state.Maximized)
         {
             // Maximize on the monitor the window was on, once it exists there.
             SourceInitialized += (_, _) => WindowState = WindowState.Maximized;
         }
-    }
-
-    /// <summary>The height of the bar above the tiles.</summary>
-    private const double BarHeight = 41;
-
-    /// <summary>The first time: large enough for every tile, and the tiles smaller where the monitor hasn't the room.</summary>
-    private void FitTiles()
-    {
-        // It opens in the middle of the monitor with the mouse (CenterScreen).
-        var mouse = System.Windows.Forms.Cursor.Position;
-        var monitors = Monitors.All();
-        var monitor = monitors.FirstOrDefault(m => mouse.X >= m.Bounds.Left && mouse.X < m.Bounds.Right && mouse.Y >= m.Bounds.Top && mouse.Y < m.Bounds.Bottom)
-            ?? monitors.FirstOrDefault(m => m.IsPrimary);
-        if (monitor is null)
-        {
-            return;
-        }
-
-        var scale = Monitors.ScaleOf(monitor);
-        var fit = DashboardWindowFit.For(
-            Home.Document.Tiles, DashboardCanvas.StyleMargin, BarHeight, Appearance.Scale,
-            monitor.WorkArea.Width / scale, monitor.WorkArea.Height / scale, ContentSize.Minimum, ContentSize.Step);
-        (Width, Height) = (fit.Width, fit.Height);
-        _state.ContentScale = ContentSize.Clamp(fit.ContentScale);
-        DashCanvas.SetContentSize(_state.FitToHeight, _state.ContentScale);
     }
 
     /// <summary>Saves placement now and marks the window to reopen next time (Windows is signing out).</summary>
@@ -370,15 +339,6 @@ public partial class DashboardWindow : Window
         menu.PlacementTarget = (UIElement)sender;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         menu.IsOpen = true;
-    }
-
-    private void EditLayout_Click(object sender, RoutedEventArgs e)
-    {
-        if (DataContext is DashboardDocumentViewModel shown)
-        {
-            shown.EditLayoutCommand.Execute(null);
-            (Application.Current?.MainWindow as MainWindow)?.RestoreFromTray();
-        }
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();

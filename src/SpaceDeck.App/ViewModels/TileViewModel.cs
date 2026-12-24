@@ -228,9 +228,6 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
 
     public WidgetType Type => Spec.Type;
 
-    /// <summary>The style of the dashboard it is on (<see cref="DashboardStyles"/>); null = the chosen look.</summary>
-    public string? DashboardStyle { get; internal init; }
-
     /// <summary>The tile's heading: the override if set (empty hides it), else the first sensor's name.</summary>
     public string Title => Spec.Title ?? Spec.Type switch
     {

@@ -246,7 +246,6 @@ public sealed class SettingsFilesTests : IDisposable
         var doc = new DashboardDocument
         {
             Id = "part",
-            Style = DashboardStyles.Headroom,
             Tiles =
             [
                 new TileSpec { Type = WidgetType.Section, Section = "cpu", Layout = SectionLayouts.Part, BigRows = ["a"], PeakRows = ["b"], RowOrder = ["b", "a"] },

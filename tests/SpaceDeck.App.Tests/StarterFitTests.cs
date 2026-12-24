@@ -12,7 +12,7 @@ using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.Tests;
 
-/// <summary>The ready-made dashboards with the views that draw them, over a whole PC: nothing scrolls, and every row can be hidden and chosen.</summary>
+/// <summary>The ready-made dashboards and the groups by part with the views that draw them, over a whole PC: nothing scrolls, and every row can be hidden and chosen.</summary>
 public sealed class StarterFitTests
 {
     private const string Cpu = "lhm:/intelcpu/0";
@@ -87,43 +87,48 @@ public sealed class StarterFitTests
 
     /// <summary>PartHeight's numbers against the real views.</summary>
     [Theory]
-    [InlineData(DashboardStarter.ByPart, null, "MonochromeDark")]
-    [InlineData(DashboardStarter.ByPart, null, "Nord")] // cards
-    [InlineData(DashboardStarter.Headroom, null, "MonochromeDark")]
-    [InlineData(DashboardStarter.QuietRuler, null, "MonochromeDark")]
-    [InlineData(DashboardStarter.WideScreen, null, "MonochromeDark")]
-    [InlineData(DashboardStarter.WideScreen, null, "Nord")]
-    [InlineData(DashboardStarter.WideScreen, DashboardStyles.Headroom, "MonochromeDark")]
-    [InlineData(DashboardStarter.WideScreen, DashboardStyles.QuietRuler, "MonochromeDark")]
-    [InlineData(DashboardStarter.TallScreen, null, "MonochromeDark")]
-    [InlineData(DashboardStarter.TallScreen, DashboardStyles.Headroom, "MonochromeDark")]
-    [InlineData(DashboardStarter.TallScreen, DashboardStyles.QuietRuler, "MonochromeDark")]
-    public void NothingScrolls_InAFreshDashboard(DashboardStarter starter, string? style, string skin) => WpfApp.Run(true, () =>
+    [InlineData(DashboardStarter.WideScreen, "MonochromeDark")]
+    [InlineData(DashboardStarter.WideScreen, "Nord")] // cards
+    [InlineData(DashboardStarter.TallScreen, "MonochromeDark")]
+    [InlineData(DashboardStarter.TallScreen, "Nord")]
+    public void NothingScrolls_InAFreshDashboard(DashboardStarter starter, string skin) => WpfApp.Run(true, () =>
     {
         SkinManager.Apply(skin, newLook: true);
         using var pc = new Pc();
-        var document = DefaultDashboard.CreateStarter(starter, pc.Store.Sensors, style).Document;
-        var tiles = document.Tiles.Where(t => t.Type == WidgetType.Section).Select(t => Tile(pc, t, document.Style)).ToList();
-        Show(tiles, shown =>
-        {
-            var scrolling = Descendants<ScrollViewer>(shown).Where(s => s.ScrollableHeight > 0)
-                .Select(s => $"{((s.DataContext as TileViewModel) ?? TileOf(s))?.Spec.Section}: {s.ScrollableHeight:0.#} px").ToList();
-            Assert.Empty(scrolling);
-        });
+        var document = DefaultDashboard.CreateStarter(starter, pc.Store.Sensors).Document;
+        var tiles = document.Tiles.Where(t => t.Type == WidgetType.Section).Select(t => Tile(pc, t)).ToList();
+        Show(tiles, AssertNothingScrolls);
     });
 
+    /// <summary>The same with every row, and as high as "Choose rows…" makes a tile.</summary>
     [Theory]
-    [InlineData(null)]
-    [InlineData(DashboardStyles.Headroom)]
-    [InlineData(DashboardStyles.QuietRuler)]
-    public void ARightClick_FindsTheRow_InEveryStyle(string? style) => WpfApp.Run(true, () =>
+    [InlineData("MonochromeDark")]
+    [InlineData("Nord")]
+    public void NothingScrolls_InAFittedGroup(string skin) => WpfApp.Run(true, () =>
+    {
+        SkinManager.Apply(skin, newLook: true);
+        using var pc = new Pc();
+        Show([.. new[] { ("cpu", 6), ("gpu", 6), ("cooling", 4), ("memory", 4), ("voltages", 4) }.Select(part =>
+        {
+            var spec = new TileSpec { Type = WidgetType.Section, Section = part.Item1, Layout = SectionLayouts.Part, ColSpan = part.Item2 };
+            spec.RowSpan = Sections.FitRowSpan(Sections.Plan(spec, pc.Store.Sensors), spec);
+            return Tile(pc, spec);
+        })], AssertNothingScrolls);
+    });
+
+    private static void AssertNothingScrolls(FrameworkElement shown) =>
+        Assert.Empty(Descendants<ScrollViewer>(shown).Where(s => s.ScrollableHeight > 0)
+            .Select(s => $"{((s.DataContext as TileViewModel) ?? TileOf(s))?.Spec.Section}: {s.ScrollableHeight:0.#} px"));
+
+    [Fact]
+    public void ARightClick_FindsTheRow() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc();
         TileSpec Section(string section, params string[] rows) => new()
         {
             Type = WidgetType.Section, Section = section, Layout = SectionLayouts.Part, ColSpan = 6, RowSpan = 12, Rows = rows.Length == 0 ? null : [.. rows],
         };
-        List<TileViewModel> tiles = [Tile(pc, Section("cooling"), style), Tile(pc, Section("cpu", "core_clock", "core_temp"), style)];
+        List<TileViewModel> tiles = [Tile(pc, Section("cooling")), Tile(pc, Section("cpu", "core_clock", "core_temp"))];
         Show(tiles, shown =>
         {
             pc.Set(Board, "System Fan #1", SensorKind.Fan, 700); // it wasn't there when the tile was made
@@ -132,7 +137,7 @@ public sealed class StarterFitTests
             shown.UpdateLayout();
             Assert.Equal(("cooling", "System Fan #1"), Found("System Fan #1"));
             Assert.Equal(("cooling", "Pump"), Found("Pump"));
-            Assert.Equal(("cpu", "E-cores"), Found(style is null ? "E-cores" : "E16"));
+            Assert.Equal(("cpu", "E-cores"), Found("E-cores"));
 
             (string?, string?) Found(string text)
             {
@@ -143,14 +148,14 @@ public sealed class StarterFitTests
     });
 
     [Fact]
-    public void TheHeight_FollowsTheStyle() => WpfApp.Run(true, () =>
+    public void TheHeight_FollowsTheRows() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc();
         var spec = new TileSpec { Type = WidgetType.Section, Section = "cpu", Layout = SectionLayouts.Part, ColSpan = 6 };
         var plan = Sections.Plan(spec, pc.Store.Sensors);
-        Assert.Equal((7, 10), (Sections.FitRowSpan(plan, spec), Sections.FitRowSpan(plan, spec, DashboardStyles.QuietRuler)));
+        Assert.Equal(7, Sections.FitRowSpan(plan, spec));
         spec.HiddenRows = ["E-cores"];
-        Assert.True(Sections.FitRowSpan(Sections.Plan(spec, pc.Store.Sensors), spec, DashboardStyles.QuietRuler) < 10);
+        Assert.True(Sections.FitRowSpan(Sections.Plan(spec, pc.Store.Sensors), spec) < 7);
     });
 
     [Fact]
@@ -185,11 +190,7 @@ public sealed class StarterFitTests
         Assert.False(fans.IsChanged);
     });
 
-    private static TileViewModel Tile(Pc pc, TileSpec spec, string? style)
-    {
-        spec.ShownStyle = style;
-        return new(spec, pc.Store, null!) { DashboardStyle = style };
-    }
+    private static TileViewModel Tile(Pc pc, TileSpec spec) => new(spec, pc.Store, null!);
 
     private static void Show(List<TileViewModel> tiles, Action<FrameworkElement> look)
     {

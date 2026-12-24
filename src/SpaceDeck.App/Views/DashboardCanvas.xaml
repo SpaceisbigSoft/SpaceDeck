@@ -17,8 +17,6 @@
       <ResourceDictionary Source="NewTiles.xaml" />
       <ResourceDictionary Source="Styles/Part.xaml" />
       <ResourceDictionary Source="Styles/Limits.xaml" />
-      <ResourceDictionary Source="Styles/Headroom.xaml" />
-      <ResourceDictionary Source="Styles/Quiet.xaml" />
     </ResourceDictionary.MergedDictionaries>
     <v:TileTemplateSelector x:Key="TileSelector" />
     <v:PartialMissingConverter x:Key="PartialMissing" />
@@ -750,9 +748,6 @@
       <RowDefinition Height="*" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
-
-    <!-- The background of a dashboard with a style of its own (UpdateStyle). -->
-    <Border x:Name="StyleGround" Grid.RowSpan="2" Visibility="Collapsed" IsHitTestVisible="False" Background="{DynamicResource Skin.Background}" />
 
     <!-- An ordinary dashboard's background picture, behind everything (a screen layout's is inside its frame, below). -->
     <c:AnimatedImage x:Name="PageBackground" Grid.RowSpan="2" IsHitTestVisible="False" Visibility="Collapsed"

@@ -23,9 +23,9 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
   fans, core maps, network and disk throughput, clocks, pictures and animated GIFs, the readings closest to their
   limits, what is wrong now), with an optional picture or GIF behind all tiles. Several dashboards as tabs, or each in
   its own window or overlay. Undo and redo while you edit.
-- **Ready-made dashboards** (new look): one group for each part of the PC, two styles of their own (Headroom and Quiet
-  Ruler), and layouts for small screens (1920 × 480, 480 × 1920, 480 × 480), made from the readings your PC has. For each
-  section you choose the rows, their order, and which have a bar, a peak or a big number.
+- **Ready-made layouts for small screens** (new look): 1920 × 480, 480 × 1920 and 480 × 480, made from the readings your
+  PC has, with one group for each part of the PC. For each section you choose the rows, their order, and which have a
+  bar, a peak or a big number.
 - **Screen-edge sidebar:** dock a compact dashboard to the edge of any monitor, [Sidebar Diagnostics](https://github.com/ArcadeRenegade/SidebarDiagnostics) style. It fits
   itself to the screen height and hides during fullscreen games.
 - **All sensors in one place:** search, rename, hide or correct any sensor, and add calculated sensors (e.g. CPU + GPU power).

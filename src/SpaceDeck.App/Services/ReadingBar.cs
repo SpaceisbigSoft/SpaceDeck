@@ -40,14 +40,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
     [ObservableProperty]
     private double _mark = double.NaN;
 
-    /// <summary>The second (critical) limit's share of the scale; NaN without one.</summary>
-    [ObservableProperty]
-    private double _criticalMark = double.NaN;
-
-    /// <summary>The lowest and highest reading's share of the scale since they were last reset; NaN without one.</summary>
-    [ObservableProperty]
-    private double _lowPosition = double.NaN;
-
+    /// <summary>The highest reading's share of the scale since it was last reset; NaN without one.</summary>
     [ObservableProperty]
     private double _peakPosition = double.NaN;
 
@@ -163,7 +156,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
     internal SensorItem Sensor => _sensor;
 
     /// <summary>The bar's normal colour: the tile's own, or the skin's ink.</summary>
-    public Brush Fill => StyleSkin.Brush(_tile?.ShownStyle, _tile?.Accent is { } accent ? $"Skin.Series.{SectionColours.NormalizeAccent(accent)}" : "Skin.Fill");
+    public Brush Fill => SkinManager.Brush(_tile?.Accent is { } accent ? $"Skin.Series.{SectionColours.NormalizeAccent(accent)}" : "Skin.Fill");
 
     /// <summary>A value of this sensor written as the tile writes it.</summary>
     public string Format(float? value) =>
@@ -256,7 +249,6 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
             Minimum = scale.HasScale ? scale.Minimum : double.NaN;
             Maximum = scale.HasScale ? scale.Maximum : double.NaN;
             Mark = scale.Mark ?? double.NaN;
-            CriticalMark = scale.CriticalMark ?? double.NaN;
             MinimumText = scale.MinimumText;
             HalfText = scale.HalfText;
             MiddleText = scale.MiddleText ?? "";
@@ -264,7 +256,6 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
             ShortLimitText = scale.LimitText;
         }
 
-        LowPosition = scale.PositionOf(_sensor.Min) ?? double.NaN;
         PeakPosition = scale.PositionOf(_sensor.Max) ?? double.NaN;
 
         IsLive = state.Kind == ReadingStateKind.Live;

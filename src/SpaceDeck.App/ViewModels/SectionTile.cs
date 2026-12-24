@@ -194,7 +194,7 @@ public static class Sections
     }
 
     /// <summary>
-    /// The groups a dashboard "By part" can have on this PC: each processor and graphics card, cooling, memory and voltages. The
+    /// The groups a dashboard can have for the parts of the PC on this PC: each processor and graphics card, cooling, memory and voltages. The
     /// sidebar builder (<see cref="Available"/>) doesn't offer the last kinds: there they are rows of the CPU and the motherboard.
     /// </summary>
     public static IReadOnlyList<SectionCandidate> AvailableParts(IReadOnlyList<SensorItem> sensors)
@@ -497,8 +497,8 @@ public static class Sections
         return number >= 0 && int.TryParse(key.AsSpan(number + 5), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _);
     }
 
-    /// <summary>The same for a dashboard group, in the style its dashboard is drawn in (<see cref="PartHeight"/>).</summary>
-    public static int FitRowSpan(SectionPlan plan, TileSpec spec, string? style = null)
+    /// <summary>The same for a dashboard group (<see cref="PartHeight"/>).</summary>
+    public static int FitRowSpan(SectionPlan plan, TileSpec spec)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(spec);
@@ -510,15 +510,14 @@ public static class Sections
         // As PartLook sorts them: a core without a clock or a temperature isn't shown.
         var cores = plan.Kind != Sections.Cpu ? [] : plan.Rows.Where(r => PartRules.CoreGroupOf(r.Key) is not null)
             .Where(r => r.Values.Any(v => v?.Kind is SensorKind.Clock or SensorKind.Temperature)).ToList();
-        var counts = new PartCoreCounts([.. cores.GroupBy(r => PartRules.CoreGroupOf(r.Key)).Select(g => g.Count())],
-            cores.Any(r => r.Values.Any(v => v?.Kind == SensorKind.Temperature)));
+        var counts = new PartCoreCounts([.. cores.GroupBy(r => PartRules.CoreGroupOf(r.Key)).Select(g => g.Count())]);
         List<PartReading> rows =
         [
             .. plan.Rows.Where(r => !r.IsHeading && (plan.Kind != Sections.Cpu || PartRules.CoreGroupOf(r.Key) is null))
                 .Select(r => (r.Key, Sensor: r.Values.OfType<SensorItem>().FirstOrDefault(), HasTotal: r.Total is not null)).Where(r => r.Sensor is not null)
-                .Select(r => new PartReading(r.Key, r.Sensor!.Kind, r.Sensor.HardwareKind, r.Sensor.Nominal, r.HasTotal)),
+                .Select(r => new PartReading(r.Key, r.Sensor!.Kind, r.Sensor.Nominal, r.HasTotal)),
         ];
-        return Math.Clamp(PartHeight.RowsFor(PartHeight.Of(style, spec, rows, counts)), TileSpec.MinimumSize(WidgetType.Section).RowSpan, 40);
+        return Math.Clamp(PartHeight.RowsFor(PartHeight.Of(spec, rows, counts)), TileSpec.MinimumSize(WidgetType.Section).RowSpan, 40);
     }
 
     /// <summary>Grid rows a section needs to show every line (estimated from the skin's normal text size).</summary>

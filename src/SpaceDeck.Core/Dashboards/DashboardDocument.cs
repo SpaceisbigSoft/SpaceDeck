@@ -103,9 +103,6 @@ public sealed class DashboardDocument
     /// </summary>
     public bool? MoveGroups { get; set; }
 
-    /// <summary>One of <see cref="DashboardStyles"/>: drawn in that style's own tiles and colours; null = the chosen look.</summary>
-    public string? Style { get; set; }
-
     /// <summary>Replaces a sensor id in every tile. Returns true if anything changed.</summary>
     public bool ReplaceSensor(string oldId, string newId)
     {
@@ -144,7 +141,6 @@ public sealed class DashboardDocument
         Background = Background?.Clone(),
         Screen = Screen?.Clone(),
         MoveGroups = MoveGroups,
-        Style = Style,
         UnreadTiles = UnreadTiles?.ToList(),
         OtherKeys = OtherKeys,
     };
@@ -365,13 +361,6 @@ public sealed class TileSpec
 
     /// <summary>An <see cref="WidgetType.Image"/> tile's opacity, 0.05–1; null = 1.</summary>
     public double? Opacity { get; set; }
-
-    /// <summary>
-    /// The style (<see cref="DashboardStyles"/>) this tile is shown in now, set by the dashboard that shows it, for the colours of
-    /// its readings; never saved or copied: a copy may be shown elsewhere.
-    /// </summary>
-    [JsonIgnore]
-    public string? ShownStyle { get; set; }
 
     public TileSpec Clone() => new()
     {

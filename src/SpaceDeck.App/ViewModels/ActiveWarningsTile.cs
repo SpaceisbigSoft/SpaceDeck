@@ -88,10 +88,6 @@ public sealed partial class ActiveWarningsTile : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(HasMore))]
     private string _moreText = "";
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasMoreThanFirst))]
-    private string _moreThanFirstText = "";
-
     public ActiveWarningsTile(SensorStore store)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -117,8 +113,6 @@ public sealed partial class ActiveWarningsTile : ObservableObject, IDisposable
     public ReadOnlyObservableCollection<ActiveWarning> Shown { get; }
 
     public bool HasMore => MoreText.Length > 0;
-
-    public bool HasMoreThanFirst => MoreThanFirstText.Length > 0;
 
     /// <summary>How many the view has room for; it says so itself (<see cref="Controls.FitPanel.Fits"/>).</summary>
     public int Fits
@@ -176,7 +170,6 @@ public sealed partial class ActiveWarningsTile : ObservableObject, IDisposable
         HasWarnings = rows.Count > 0;
         Mark = First?.Mark ?? StatusSeverity.Calm;
         MoreText = WarningTexts.More(rows.Count, _shown.Count);
-        MoreThanFirstText = WarningTexts.More(rows.Count, 1);
 
         var calm = _status is null ? new StatusLine(StatusSeverity.Waiting, "Waiting for sensors.") : WarningTexts.Calm(_status.Line);
         CalmText = calm.Text;

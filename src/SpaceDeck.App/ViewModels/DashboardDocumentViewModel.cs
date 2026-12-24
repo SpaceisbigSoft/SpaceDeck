@@ -165,36 +165,6 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     /// <summary><see cref="MoveGroups"/>, except on a screen layout: its tiles belong to the frame.</summary>
     public bool MovesGroups => MoveGroups && !IsScreenLayout;
 
-    /// <summary>"Style" while editing: the ones a dashboard can have of its own.</summary>
-    public static IReadOnlyList<Option<string?>> Styles { get; } =
-        [new("As the app", null), new("Headroom", DashboardStyles.Headroom), new("Quiet Ruler", DashboardStyles.QuietRuler)];
-
-    /// <summary><see cref="Styles"/>, for a binding.</summary>
-    public IReadOnlyList<Option<string?>> StyleChoices => Styles;
-
-    /// <summary>The dashboard's style. A newer version's, unknown here, shows as "As the app" and stays in the file until another is chosen.</summary>
-    public Option<string?>? Style
-    {
-        get => Styles.First(s => s.Value == DashboardStyles.Normalize(Document.Style));
-        set
-        {
-            if (value is null || value == Style) // null: the list is being taken down
-            {
-                return;
-            }
-
-            SaveNudges();
-            Document.Style = value.Value;
-            Rebuild();
-            Save(value.Value is null ? "remove style" : $"style {value.Label}", $"style {Id}");
-        }
-    }
-
-    /// <summary>The style it is drawn in now: only the new look has them. Null = the chosen look.</summary>
-    public string? ShownStyle => SkinManager.NewLook ? DashboardStyles.Normalize(Document.Style) : null;
-
-    public bool HasShownStyle => ShownStyle is not null;
-
     /// <summary>False with a background service too old to start lows and peaks again; one not heard of yet may well.</summary>
     public bool CanEverResetPeaks => _services.Store.CollectorProtocolVersion is 0 or >= ProtocolInfo.LongHistoryVersion;
 
@@ -611,11 +581,6 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         }
 
         OnPropertyChanged(nameof(IsEmpty));
-
-        // After an undo, or another look.
-        OnPropertyChanged(nameof(Style));
-        OnPropertyChanged(nameof(ShownStyle));
-        OnPropertyChanged(nameof(HasShownStyle));
     }
 
     /// <summary>
@@ -767,11 +732,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Save(step);
     }
 
-    private TileViewModel NewTile(TileSpec spec)
-    {
-        spec.ShownStyle = ShownStyle; // first: the tile takes its colours as it is made
-        return new(spec, _services.Store, _services.FanProfiles, fillNumbers: IsScreenLayout) { DashboardStyle = Document.Style };
-    }
+    private TileViewModel NewTile(TileSpec spec) => new(spec, _services.Store, _services.FanProfiles, fillNumbers: IsScreenLayout);
 
     /// <summary>A section's height follows its rows (24 cores need more room than 3 RAM lines).</summary>
     private int FitSection(TileSpec spec)
@@ -780,7 +741,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         var plan = Sections.Plan(spec, store.Sensors, boardName: store.MotherboardName, firstNames: store.Customizations.FirstHardware);
         return store.Sensors.Count == 0 || plan.IsMissing
             ? Math.Max(spec.RowSpan, TileSpec.DefaultSize(WidgetType.Section, 0).RowSpan) // no sensors yet, or its device is gone: don't shrink it to nothing
-            : Sections.FitRowSpan(plan, spec, ShownStyle);
+            : Sections.FitRowSpan(plan, spec);
     }
 
     /// <summary>

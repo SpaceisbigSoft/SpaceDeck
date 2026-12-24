@@ -7,7 +7,7 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource Skin.Background}" Foreground="{DynamicResource Skin.Text}"
         FontFamily="{DynamicResource Skin.Font.Body}">
-  <!-- Seven choices are higher than many screens: they scroll, the name and the buttons stay in view (MaxHeight is set in code). -->
+  <!-- The choices scroll where a small screen or large text leaves too little room; the name and the buttons stay in view (MaxHeight is set in code). -->
   <Window.Resources>
     <t:VisibleWhenConverter x:Key="VisibleWhen" />
     <!-- A choice: the ring of a radio button, a picture and words. The frame keeps its place when it gets thicker. -->
@@ -95,24 +95,7 @@
     </ListBox>
 
     <StackPanel Grid.Row="2" Margin="5,8,5,0">
-      <!-- Only for a small screen's choices; its place is always kept, so nothing moves. -->
-      <StackPanel Orientation="Horizontal" MinHeight="32">
-        <StackPanel.Style>
-          <Style TargetType="StackPanel">
-            <Setter Property="Visibility" Value="Hidden" />
-            <Style.Triggers>
-              <DataTrigger Binding="{Binding ShowsStyles}" Value="True">
-                <Setter Property="Visibility" Value="Visible" />
-              </DataTrigger>
-            </Style.Triggers>
-          </Style>
-        </StackPanel.Style>
-        <TextBlock Text="Style of the screen" Style="{DynamicResource Ui.Label}" VerticalAlignment="Center" />
-        <RadioButton Content="As the app" GroupName="ScreenStyle" IsChecked="{Binding IsPlain}" Style="{DynamicResource Ui.Radio}" Margin="16,0,0,0" />
-        <RadioButton Content="Headroom" GroupName="ScreenStyle" IsChecked="{Binding IsHeadroom}" Style="{DynamicResource Ui.Radio}" Margin="16,0,0,0" />
-        <RadioButton Content="Quiet Ruler" GroupName="ScreenStyle" IsChecked="{Binding IsQuiet}" Style="{DynamicResource Ui.Radio}" Margin="16,0,0,0" />
-      </StackPanel>
-      <DockPanel Margin="0,12,0,0">
+      <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0,0,0">
           <Button Content="Cancel" IsCancel="True" Style="{DynamicResource Ui.Button}" />
           <Button Content="Create" IsDefault="True" Click="Create_Click" Style="{DynamicResource Ui.Button.Filled}" Margin="8,0,0,0" />

@@ -1,7 +1,6 @@
 <Window x:Class="SpaceDeck.App.Views.DashboardWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:c="clr-namespace:SpaceDeck.App.Controls"
         xmlns:t="clr-namespace:SpaceDeck.App.Themes"
         xmlns:v="clr-namespace:SpaceDeck.App.Views"
         Title="{Binding Name, StringFormat='{}{0} · SpaceDeck'}"
@@ -44,63 +43,16 @@
   <Grid MouseLeftButtonDown="Background_MouseLeftButtonDown" Background="Transparent">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
-      <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
-    <!-- A dashboard with a style of its own has a slim bar; its height is BarHeight in the code. -->
-    <Border BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="0,0,0,1" Background="{DynamicResource Skin.Surface}" Padding="16,6,8,6">
-      <Border.Style>
-        <Style TargetType="Border">
-          <Setter Property="Visibility" Value="Collapsed" />
-          <Style.Triggers>
-            <DataTrigger Binding="{Binding HasShownStyle}" Value="True">
-              <Setter Property="Visibility" Value="Visible" />
-            </DataTrigger>
-            <!-- A small monitor's layout fills it to the edges. -->
-            <DataTrigger Binding="{Binding EffectiveScreen.IsMonitor}" Value="True">
-              <Setter Property="Visibility" Value="Collapsed" />
-            </DataTrigger>
-          </Style.Triggers>
-        </Style>
-      </Border.Style>
-      <c:SideBySidePanel RowGap="4">
-        <TextBlock Text="{Binding Name}" Style="{DynamicResource Ui.Label}" FontWeight="{DynamicResource Skin.Weight.Strong}"
-                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left" VerticalAlignment="Center" />
-        <WrapPanel>
-          <v:PeaksLine Margin="0,0,8,0" />
-          <Button Content="Edit layout" Click="EditLayout_Click" Style="{DynamicResource Ui.Button.Small}" Margin="0,0,8,0"
-                  ToolTip="Opens this dashboard for editing in the main window" />
-          <Button Content="Options" Click="Options_Click" Style="{DynamicResource Ui.Button.Small}" Margin="0,0,8,0"
-                  ToolTip="Always on top, size, full screen and more" />
-          <Button Click="Close_Click" Style="{DynamicResource Ui.Button.Quiet.Small}" ToolTip="Close (Esc)" AutomationProperties.Name="Close">
-            <TextBlock Text="&#xE8BB;" FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Tiny}" />
-          </Button>
-        </WrapPanel>
-      </c:SideBySidePanel>
-    </Border>
-
     <!-- Text and visibility are the sensor store's, not the dashboard's: bound in the code. -->
-    <TextBlock x:Name="NoData" Grid.Row="1" AutomationProperties.LiveSetting="Polite">
-      <TextBlock.Style>
-        <Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
-          <Setter Property="Margin" Value="32,30,32,-16" />
-          <Style.Triggers>
-            <DataTrigger Binding="{Binding DataContext.HasShownStyle, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
-              <Setter Property="Margin" Value="16,12,16,0" />
-            </DataTrigger>
-          </Style.Triggers>
-        </Style>
-      </TextBlock.Style>
-    </TextBlock>
-    <v:DashboardCanvas x:Name="DashCanvas" Grid.Row="2" IsEditable="False" FillsMonitor="True">
+    <TextBlock x:Name="NoData" Style="{StaticResource Caption}" Margin="32,30,32,-16" AutomationProperties.LiveSetting="Polite" />
+    <v:DashboardCanvas x:Name="DashCanvas" Grid.Row="1" IsEditable="False" FillsMonitor="True">
       <v:DashboardCanvas.Style>
         <Style TargetType="v:DashboardCanvas">
           <Setter Property="Margin" Value="32,26,32,20" />
           <Style.Triggers>
-            <DataTrigger Binding="{Binding HasShownStyle}" Value="True">
-              <Setter Property="Margin" Value="0" />
-            </DataTrigger>
             <!-- Made for a small monitor, which needs its edges (ScreenLayoutGrid.MonitorMarginPx). -->
             <DataTrigger Binding="{Binding EffectiveScreen.IsMonitor}" Value="True">
               <Setter Property="Margin" Value="12" />
@@ -110,7 +62,7 @@
       </v:DashboardCanvas.Style>
     </v:DashboardCanvas>
 
-    <Grid x:Name="Chrome" Grid.RowSpan="3" HorizontalAlignment="Right" VerticalAlignment="Top">
+    <Grid x:Name="Chrome" Grid.RowSpan="2" HorizontalAlignment="Right" VerticalAlignment="Top">
     <!-- The new look: buttons that are always there, quiet on a second screen. -->
     <StackPanel Orientation="Horizontal" Margin="0,2,6,0">
       <StackPanel.Style>
@@ -121,18 +73,10 @@
             <DataTrigger Binding="{Binding Path=(t:SkinManager.NewLook)}" Value="True">
               <Setter Property="Visibility" Value="Visible" />
             </DataTrigger>
-            <DataTrigger Binding="{Binding HasShownStyle}" Value="True">
-              <Setter Property="Visibility" Value="Collapsed" />
-            </DataTrigger>
-            <!-- On a small monitor there is no bar, and the buttons lie over the first line: faint until needed. -->
-            <MultiDataTrigger>
-              <MultiDataTrigger.Conditions>
-                <Condition Binding="{Binding Path=(t:SkinManager.NewLook)}" Value="True" />
-                <Condition Binding="{Binding EffectiveScreen.IsMonitor}" Value="True" />
-              </MultiDataTrigger.Conditions>
-              <Setter Property="Visibility" Value="Visible" />
+            <!-- On a small monitor the buttons lie over the first line: faint until needed. -->
+            <DataTrigger Binding="{Binding EffectiveScreen.IsMonitor}" Value="True">
               <Setter Property="Opacity" Value="0.25" />
-            </MultiDataTrigger>
+            </DataTrigger>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter Property="Opacity" Value="1" />
             </Trigger>

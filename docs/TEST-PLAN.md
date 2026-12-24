@@ -231,10 +231,11 @@ longer sections below are for what this list only touches.
       goes there. Move over one chart: the readout is at the same time in all. Six sensors, a calculated one among them.
       "Export…" for a year: the "Row" column says "1 h average" for the oldest rows.
 - [ ] **New dashboard (10 min):** the dialog fits the screen at your scaling; the name follows the choice until you type
-      one. Make "By part", "Headroom", "Quiet Ruler" and "Square cooler screen". No box is empty, no text is cut off,
-      what this PC lacks is named in the dialog. Your other dashboards are untouched. Undo takes a new one back.
-- [ ] **Styles (5 min):** on a copy of a dashboard, Edit layout → Style: Headroom, Quiet Ruler, As the app. Tiles keep
-      their places. Open one in its own window: name, "Lows and peaks since…", Reset, Options and Close are there.
+      one. "Empty" is chosen at first and opens for editing. Make a "Wide small screen" and a "Square cooler screen". No
+      box is empty, no text is cut off, what this PC lacks is named in the dialog. Your other dashboards are untouched.
+      Undo takes a new one back.
+- [ ] **A dashboard from a test build (2 min):** one made as "Headroom" or "Quiet Ruler" opens with all its tiles, in the
+      look of the rest of SpaceDeck.
 - [ ] **Choose rows… (5 min):** on the CPU group and on a sidebar section: move a row up (also with the keyboard: the
       focus stays on the row), rename, hide, pick three big numbers, switch a peak on. The tile follows at once. Cancel
       puts it back; Done is one step for Undo. Restart SpaceDeck: it is as you left it.
@@ -244,7 +245,7 @@ longer sections below are for what this list only touches.
       "now", the phone's curves turn faint too. Start it: all come back.
 - [ ] **Small screens (5 min):** the square one on the cooler, readable from your chair. If there is a 1920 × 480 or
       480 × 1920 monitor: "Open in own window" fills it. Without one, the layout sits in the middle of the window.
-- [ ] **Backup (3 min):** save one and restore it: SpaceDeck restarts, the new dashboards with their styles and rows are
+- [ ] **Backup (3 min):** save one and restore it: SpaceDeck restarts, the new dashboards with their rows are
       there, and the phone is still paired. In the zip, `settings.json` has no ntfy topic or token.
 - [ ] **Sleep and wake (5 min), if this PC may sleep:** two minutes of sleep. No old number looks live after waking, no
       alert comes, windows are on their monitors, History has a gap.

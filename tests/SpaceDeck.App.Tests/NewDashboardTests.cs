@@ -56,40 +56,28 @@ public sealed class NewDashboardTests
         }
     }
 
-    private static string Unique(string name) => name == "By part" ? "By part 2" : name;
+    private static string Unique(string name) => name == "Dashboard" ? "Dashboard 2" : name;
 
     [Fact]
     public void TheName_FollowsTheChoice_UntilOneIsTyped() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc();
         var model = new NewDashboardViewModel(pc.Store.Sensors, Unique);
-        Assert.Equal((DashboardStarter.ByPart, "By part 2", ""), (model.Selected.Starter, model.Name, model.NameHint));
+        Assert.Equal([DashboardStarter.WideScreen, DashboardStarter.TallScreen, DashboardStarter.SquareScreen, DashboardStarter.Empty], model.Choices.Select(c => c.Starter));
+        Assert.All(model.Choices, c => Assert.True(c.IsAvailable));
+        Assert.Equal((DashboardStarter.Empty, "Dashboard 2", ""), (model.Selected.Starter, model.Name, model.NameHint));
 
         model.Selected = model.Choices[1];
-        Assert.Equal("Headroom", model.Name);
+        Assert.Equal("Tall small screen", model.Name);
 
-        model.Name = "By part";
+        model.Name = "Dashboard";
         model.Selected = model.Choices[2];
-        Assert.Equal("By part", model.Name);
-        Assert.Contains("By part 2", model.NameHint, StringComparison.Ordinal);
-        Assert.Equal(("By part 2", DashboardStyles.QuietRuler), (model.Create().Name, model.Create().Style));
+        Assert.Equal("Dashboard", model.Name);
+        Assert.Contains("Dashboard 2", model.NameHint, StringComparison.Ordinal);
+        Assert.Equal("Dashboard 2", model.Create().Name);
 
         model.Name = " ";
-        Assert.Equal("Quiet Ruler", model.Create().Name);
-    });
-
-    [Fact]
-    public void AStyleIsAsked_OnlyForAScreen() => WpfApp.Run(true, () =>
-    {
-        using var pc = new Pc();
-        var model = new NewDashboardViewModel(pc.Store.Sensors, Unique);
-        Assert.False(model.ShowsStyles);
-        model.Selected = model.Choices.Single(c => c.Starter == DashboardStarter.WideScreen);
-        Assert.True(model.ShowsStyles);
-        model.IsHeadroom = true;
-        Assert.Equal((false, DashboardStyles.Headroom), (model.IsPlain, model.Create().Style));
-        model.Selected = model.Choices[0];
-        Assert.Null(model.Create().Style); // By part has none, whatever was chosen for the screen
+        Assert.Equal("Square cooler screen", model.Create().Name);
     });
 
     [Fact]
@@ -107,11 +95,11 @@ public sealed class NewDashboardTests
         var first = Assert.Single(pc.Dashboards.Dashboards);
         var before = DashboardRepository.Serialize(first.Document);
 
-        pc.Dashboards.AddStarter(DefaultDashboard.CreateStarter(DashboardStarter.ByPart, pc.Store.Sensors).Document);
-        Assert.Equal((2, "By part", false), (pc.Dashboards.Dashboards.Count, pc.Dashboards.Selected!.Name, pc.Dashboards.IsEditing));
-        Assert.True(pc.Dashboards.Selected.MoveGroups);
+        pc.Dashboards.AddStarter(DefaultDashboard.CreateStarter(DashboardStarter.WideScreen, pc.Store.Sensors).Document);
+        Assert.Equal((2, "Wide small screen", false), (pc.Dashboards.Dashboards.Count, pc.Dashboards.Selected!.Name, pc.Dashboards.IsEditing));
+        Assert.False(pc.Dashboards.Selected.MoveGroups);
         Assert.Equal(before, DashboardRepository.Serialize(first.Document));
-        Assert.Equal(["Intel Core i9-14900K", "NVIDIA GeForce RTX 3060 Ti"], pc.Dashboards.Selected.Document.Tiles.Single(t => t.Type == WidgetType.Chart).SensorDevices!.Values.Order());
+        Assert.Equal(["cpu", "gpu"], pc.Dashboards.Selected.Document.Tiles.Select(t => t.Section));
 
         pc.Dashboards.UndoCommand.Execute(null);
         Assert.Same(first, Assert.Single(pc.Dashboards.Dashboards));
@@ -119,6 +107,7 @@ public sealed class NewDashboardTests
 
         pc.Dashboards.AddStarter(new DashboardDocument { Name = first.Name });
         Assert.Equal(($"{first.Name} 2", true), (pc.Dashboards.Selected!.Name, pc.Dashboards.IsEditing)); // empty: opened for editing
+        Assert.True(pc.Dashboards.Selected.MoveGroups);
     });
 
     [Theory]
@@ -131,14 +120,14 @@ public sealed class NewDashboardTests
         var model = new NewDashboardViewModel(pc.Store.Sensors, Unique);
         var window = new NewDashboardWindow(model) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -10000, Top = -10000, ShowActivated = false };
         window.Show();
-        window.MaxHeight = 600;
+        window.MaxHeight = 420;
         WpfApp.Settle();
-        Assert.True(window.ActualHeight <= 600);
-        Assert.Equal(7, window.ChoiceList.Items.Count);
-        Assert.True(window.ChoiceList.ActualHeight < 560); // it scrolls, and the buttons below it are inside the window
-        window.ChoiceList.SelectedIndex = 6;
+        Assert.True(window.ActualHeight <= 420);
+        Assert.Equal(4, window.ChoiceList.Items.Count);
+        Assert.True(window.ChoiceList.ActualHeight < 380); // it scrolls, and the buttons below it are inside the window
+        window.ChoiceList.SelectedIndex = 0;
         WpfApp.Settle();
-        Assert.Equal((DashboardStarter.Empty, "Dashboard"), (model.Selected.Starter, window.NameBox.Text));
+        Assert.Equal((DashboardStarter.WideScreen, "Wide small screen"), (model.Selected.Starter, window.NameBox.Text));
         window.Close();
         if (newLook)
         {
@@ -150,7 +139,7 @@ public sealed class NewDashboardTests
     [InlineData(DashboardStarter.WideScreen, 1920, 480, 1.88)]
     [InlineData(DashboardStarter.TallScreen, 480, 1920, 1.925)]
     [InlineData(DashboardStarter.SquareScreen, 480, 480, 1)] // a cooler's layout keeps its size in a window
-    [InlineData(DashboardStarter.ByPart, 1920, 480, 1)]
+    [InlineData(DashboardStarter.Empty, 1920, 480, 1)]
     public void AMonitorsLayout_FillsItsWindow(DashboardStarter starter, double width, double height, double scale) => WpfApp.Run(true, () =>
     {
         using var pc = new Pc();

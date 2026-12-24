@@ -95,7 +95,7 @@ public sealed class PartLookTests
         Assert.Equal(["P-cores", "E-cores"], part.CoreGroups.Select(g => g.Title));
         var (p, e) = (part.CoreGroups[0], part.CoreGroups[1]);
         Assert.Equal(("5,677 MHz", "up to 4,382 MHz"), (p.ClockText, e.ClockText));
-        Assert.Equal(["P1", "P2"], p.Cores.Select(c => c.ShortName));
+        Assert.Equal(["1", "2"], p.Cores.Select(c => c.Number));
         Assert.Equal([false, true], p.Cores.Select(c => c.IsHottest));
         Assert.All(e.Cores, c => Assert.False(c.IsHottest)); // both the same
 
@@ -133,7 +133,7 @@ public sealed class PartLookTests
         using var tile = new SectionTile(Part("cpu"), pc.Store);
         var cores = Assert.Single(tile.Part.CoreGroups);
         Assert.Equal(("Cores", 32, "4,500 MHz", ""), (cores.Title, cores.Cores.Count, cores.ClockText, cores.PeakText));
-        Assert.Equal(("32", "32"), (cores.Cores[31].Number, cores.Cores[31].ShortName));
+        Assert.Equal("32", cores.Cores[31].Number);
         Assert.Null(cores.Cores[0].Temperature);
         Assert.Equal(["Temperature"], tile.Part.Big.Select(r => r.Key));
     });
@@ -286,7 +286,7 @@ public sealed class PartLookTests
 
     /// <summary>
     /// The sensors, the store and the static events live as long as the app: what a tile leaves behind there stays for good
-    /// and works on with every reading. Tiles are made again after every edit, new sensor list, skin and style.
+    /// and works on with every reading. Tiles are made again after every edit, new sensor list and skin.
     /// </summary>
     [Fact]
     public void TilesMadeAgain_LeaveNoListenersBehind() => WpfApp.Run(true, () =>
@@ -321,7 +321,7 @@ public sealed class PartLookTests
         dashboard.Dispose();
         Assert.Equal(before, Listeners());
 
-        // What the views of all styles ask for.
+        // What the views ask for.
         void Look()
         {
             foreach (var tile in dashboard.Tiles)
@@ -330,8 +330,6 @@ public sealed class PartLookTests
                 {
                     Assert.NotEmpty(section.Look.Rows);
                     Assert.NotNull(section.Part);
-                    Assert.NotNull(QuietLook.Of(tile).Part);
-                    Assert.False(new HeadroomSection(tile).IsEmpty);
                 }
 
                 Assert.All(tile.Readings, r => Assert.NotNull(r.Bar));

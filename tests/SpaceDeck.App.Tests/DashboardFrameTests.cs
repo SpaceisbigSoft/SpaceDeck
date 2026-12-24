@@ -14,7 +14,7 @@ using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.Tests;
 
-/// <summary>What is around a dashboard's tiles: its style's colours, the lows and peaks line, the status line's button.</summary>
+/// <summary>What is around a dashboard's tiles: the lows and peaks line, the status line's button.</summary>
 public sealed class DashboardFrameTests
 {
     private const string Cpu = "lhm:/intelcpu/0";
@@ -66,106 +66,23 @@ public sealed class DashboardFrameTests
         }
     }
 
-    private static DashboardDocument Document(string? style, params TileSpec[] tiles) => new() { Name = "Test", Style = style, Tiles = [.. tiles] };
+    private static DashboardDocument Document(params TileSpec[] tiles) => new() { Name = "Test", Tiles = [.. tiles] };
 
     private static TileSpec Tile(WidgetType type, int row, params string[] sensors) => new() { Type = type, Row = row, ColSpan = 6, RowSpan = 4, Sensors = [.. sensors] };
-
-    /// <summary>A brush the style forgot would come from a light skin, dark on dark.</summary>
-    [Theory]
-    [InlineData(DashboardStyles.Headroom)]
-    [InlineData(DashboardStyles.QuietRuler)]
-    public void AStyle_HasAColourForEveryBrushOfTheSkins(string style) => WpfApp.Run(true, () =>
-    {
-        var overlay = StyleSkin.Overlay(style)!;
-        var brushes = Application.Current.Resources.MergedDictionaries.SelectMany(d => d.Keys.OfType<string>().Where(k => k.StartsWith("Skin.", StringComparison.Ordinal) && d[k] is Brush));
-        Assert.Empty(brushes.Except(overlay.Keys.OfType<string>()));
-
-        Color Of(string key) => ((SolidColorBrush)overlay["Skin." + key]).Color;
-        var ground = Of("Background");
-        double Contrast(string key) => ColorContrast.Ratio(Of(key).R, Of(key).G, Of(key).B, ground.R, ground.G, ground.B);
-        Assert.All(["Text", "TextMuted", "TextFaint", "Warning", "Critical"], key => Assert.True(Contrast(key) >= 4.5, key));
-        Assert.All(["Series.1", "Series.2", "Series.3", "Series.4", "Series.5", "Control.Edge"], key => Assert.True(Contrast(key) >= 3, key));
-    });
-
-    [Fact]
-    public void AStyle_ColoursItsOwnDashboardOnly() => WpfApp.Run(true, () =>
-    {
-        SkinManager.Apply("Monochrome", newLook: true); // light
-        using var pc = new Pc(Document(DashboardStyles.Headroom, Tile(WidgetType.Bar, 0, Package), Tile(WidgetType.Chart, 4, Package, Load), Tile(WidgetType.List, 8, Package)));
-        var dashboard = pc.Dashboards.Dashboards[0];
-        var ink = StyleSkin.Brush(DashboardStyles.Headroom, "Skin.Fill");
-        Assert.NotSame(ink, SkinManager.Brush("Skin.Fill"));
-        Assert.Same(ink, dashboard.Tiles[0].Reading!.Bar.Fill);
-        Assert.Same(StyleSkin.Brush(DashboardStyles.Headroom, "Skin.Line"), dashboard.Tiles[1].TrendLines[0].Brush);
-
-        var errors = WpfApp.Show(() => new DashboardCanvas { DataContext = dashboard }, 1100, 700, canvas =>
-        {
-            Assert.Same(ink, canvas.FindResource("Skin.Fill"));
-            Assert.Equal(DashboardStyles.Headroom, StyleSkin.GetKey(canvas));
-            Assert.Same(StyleSkin.Brush(DashboardStyles.Headroom, "Skin.Text"), ((DashboardCanvas)canvas).Foreground);
-
-            dashboard.Style = DashboardDocumentViewModel.Styles[0];
-            WpfApp.Settle();
-            Assert.Same(SkinManager.Brush("Skin.Fill"), canvas.FindResource("Skin.Fill"));
-        });
-        BindingErrors.AssertNone(errors);
-        Assert.Same(SkinManager.Brush("Skin.Fill"), dashboard.Tiles[0].Reading!.Bar.Fill);
-    });
-
-    [Fact]
-    public void ChangingTheStyle_RebuildsTheTiles_AndCanBeUndone() => WpfApp.Run(true, () =>
-    {
-        using var pc = new Pc(Document(null, Tile(WidgetType.BigNumber, 0, Package)));
-        var dashboard = pc.Dashboards.Dashboards[0];
-        var before = dashboard.Tiles[0];
-        Assert.DoesNotContain("Quiet.Tile.BigNumber", TileTemplateSelector.KeysOf(before, newLook: true));
-
-        dashboard.Style = DashboardDocumentViewModel.Styles.First(s => s.Value == DashboardStyles.QuietRuler);
-        Assert.NotSame(before, dashboard.Tiles[0]);
-        Assert.Equal("Quiet.Tile.BigNumber", TileTemplateSelector.KeysOf(dashboard.Tiles[0], newLook: true).First());
-        Assert.Equal((DashboardStyles.QuietRuler, true), (dashboard.ShownStyle, dashboard.HasShownStyle));
-        Assert.Equal("Undo: style Quiet Ruler", pc.Dashboards.UndoText);
-
-        pc.Dashboards.UndoCommand.Execute(null);
-        Assert.Equal((null, "As the app"), (dashboard.Document.Style, dashboard.Style!.Label));
-        Assert.DoesNotContain("Quiet.Tile.BigNumber", TileTemplateSelector.KeysOf(dashboard.Tiles[0], newLook: true));
-    });
-
-    [Fact]
-    public void TheClassicLook_AndAnUnknownStyle_ShowNoStyle()
-    {
-        WpfApp.Run(false, () =>
-        {
-            using var pc = new Pc(Document(DashboardStyles.Headroom, Tile(WidgetType.BigNumber, 0, Package)));
-            var dashboard = pc.Dashboards.Dashboards[0];
-            Assert.Null(dashboard.ShownStyle);
-            Assert.Null(dashboard.Tiles[0].Spec.ShownStyle);
-            SkinManager.Apply("MonochromeDark", newLook: true);
-            Assert.Equal(DashboardStyles.Headroom, dashboard.ShownStyle);
-        });
-        WpfApp.Run(true, () =>
-        {
-            using var pc = new Pc(Document("from-a-newer-version", Tile(WidgetType.BigNumber, 0, Package)));
-            var dashboard = pc.Dashboards.Dashboards[0];
-            Assert.Null(dashboard.ShownStyle);
-            dashboard.Style = DashboardDocumentViewModel.Styles[0];
-            Assert.Equal("from-a-newer-version", dashboard.Document.Style); // "As the app" was shown already
-        });
-    }
 
     [Fact]
     public void Reset_IsForEverySensorOfTheDashboard_AlsoASectionsOwn() => WpfApp.Run(true, () =>
     {
         var section = Tile(WidgetType.Section, 0);
         section.Section = "cpu";
-        using var pc = new Pc(Document(null, section));
+        using var pc = new Pc(Document(section));
         Assert.Equal([Load, Package], pc.Dashboards.Dashboards[0].SensorIds().Order(StringComparer.Ordinal));
     });
 
     [Fact]
     public void TheLowsAndPeaksLine_FollowsTheService() => WpfApp.Run(true, () =>
     {
-        using var pc = new Pc(Document(null, Tile(WidgetType.BigNumber, 0, Package)));
+        using var pc = new Pc(Document(Tile(WidgetType.BigNumber, 0, Package)));
         var dashboard = pc.Dashboards.Dashboards[0];
         Assert.Equal(("", true), (dashboard.PeaksSinceText, dashboard.CanEverResetPeaks)); // not connected yet: keeps its room
         var errors = WpfApp.Show(() => new PeaksLine { DataContext = dashboard }, 400, 40, view =>
@@ -192,7 +109,7 @@ public sealed class DashboardFrameTests
     [Fact]
     public void ShowDashboard_IsNotOfferedOnIt() => WpfApp.Run(true, () =>
     {
-        using var pc = new Pc(Document(null, Tile(WidgetType.BigNumber, 0, Package)), Document(null, Tile(WidgetType.BigNumber, 0, "lhm:/gpu-nvidia/0/temperature/0")));
+        using var pc = new Pc(Document(Tile(WidgetType.BigNumber, 0, Package)), Document(Tile(WidgetType.BigNumber, 0, "lhm:/gpu-nvidia/0/temperature/0")));
         var (whole, broken) = (pc.Dashboards.Dashboards.First(d => d.Tiles[0].MissingCount == 0), pc.Dashboards.Dashboards.First(d => d.Tiles[0].MissingCount == 1));
         var action = new StatusAction(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: broken.Id);
         pc.Dashboards.Selected = broken;
@@ -203,15 +120,13 @@ public sealed class DashboardFrameTests
         Assert.False(pc.Dashboards.IsShowing(new StatusAction(StatusActionKind.ShowGraph, "Show graph", Package)));
     });
 
-    /// <summary>Every binding of the page and of the own window, plain and with a style.</summary>
+    /// <summary>Every binding of the page and of the own window.</summary>
     [Theory]
-    [InlineData(null, true)]
-    [InlineData(null, false)]
-    [InlineData(DashboardStyles.Headroom, true)]
-    [InlineData(DashboardStyles.QuietRuler, true)]
-    public void ThePageAndTheWindow_LoadWithoutBindingErrors(string? style, bool newLook) => WpfApp.Run(newLook, () =>
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ThePageAndTheWindow_LoadWithoutBindingErrors(bool newLook) => WpfApp.Run(newLook, () =>
     {
-        using var pc = new Pc(Document(style, Tile(WidgetType.Clock, 0)));
+        using var pc = new Pc(Document(Tile(WidgetType.Clock, 0)));
         pc.Dashboards.Selected = pc.Dashboards.Dashboards[0];
         if (newLook)
         {
@@ -224,7 +139,6 @@ public sealed class DashboardFrameTests
         var window = new DashboardWindow(state, () => { }, pc.Dashboards.Dashboards[0], () => pc.Dashboards.Dashboards, pc.Store);
         window.Measure(new Size(1200, 800));
         WpfApp.Settle();
-        Assert.Equal(style is not null, window.Height != 800 || window.Width != 1280); // the first time, a style's window fits its tiles
         window.Close();
         errors.AssertNone();
     });

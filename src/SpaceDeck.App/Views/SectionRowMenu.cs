@@ -26,13 +26,9 @@ public static class SectionRowMenu
                 partRow ??= fe.DataContext switch
                 {
                     PartRow part => part.Key,
-                    HeadroomRow { Key.Length: > 0 } headroom => headroom.Key,
-                    QuietReading quiet => quiet.Key,
 
                     // Cores are hidden by their kind: one of them alone would leave a gap in the numbers.
                     PartCoreGroup cores => cores.Key,
-                    HeadroomCores cores => cores.Group.Key,
-                    QuietCore core => core.GroupKey,
                     _ => null,
                 };
                 if (fe.DataContext is TileViewModel t)

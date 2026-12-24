@@ -91,7 +91,7 @@ public sealed class PartViewTests : IDisposable
                 Title = "P-cores",
                 ClockText = "up to 4,382 MHz",
                 PeakText = "Peak 100 °C",
-                Cores = [.. Enumerable.Range(1, 16).Select(i => new PartCore { Number = $"{i}", ShortName = $"P{i}", Temperature = sensors[0], IsHottest = i == 3 }), new PartCore { Number = "17", Clock = sensors[3] }],
+                Cores = [.. Enumerable.Range(1, 16).Select(i => new PartCore { Number = $"{i}", Temperature = sensors[0], IsHottest = i == 3 }), new PartCore { Number = "17", Clock = sensors[3] }],
             };
             list.Children.Add(new ContentPresenter { Content = group, ContentTemplate = (DataTemplate)view.Resources["CoreGroup"] });
             return view;

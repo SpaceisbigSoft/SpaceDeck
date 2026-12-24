@@ -38,7 +38,7 @@ public sealed class OlderVersionTests : IDisposable
             Assert.Null(repo.LoadProblem);
             Assert.Equal(tiles, doc.Tiles.Count);
             Assert.All(doc.Tiles, t => Assert.True(t is { Layout: null, BigRows: null, PeakRows: null, RowOrder: null })); // new abilities are off
-            Assert.True(doc is { Style: null, MoveGroups: null });
+            Assert.Null(doc.MoveGroups);
             repo.Save(doc);
             Assert.Equal(old, Read(PathOf(id)));
         }
@@ -128,7 +128,6 @@ public sealed class OlderVersionTests : IDisposable
         {
             Id = "newer",
             Name = "Wide",
-            Style = DashboardStyles.Headroom,
             MoveGroups = true,
             Screen = new DashboardScreen { Width = 1920, Height = 480 },
             Tiles = [.. Enum.GetValues<WidgetType>().OrderBy(t => KindsOf023.Contains(t.ToString()) ? 0 : 1).Select((type, i) => new TileSpec { Type = type, Row = i * 10, ColSpan = 6, RowSpan = 6 })],

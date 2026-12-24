@@ -36,7 +36,6 @@ public sealed class DashboardFileTests : IDisposable
         var doc = Assert.Single(repo.LoadAll());
 
         Assert.Equal([WidgetType.Clock, WidgetType.ClosestToLimit], doc.Tiles.Select(t => t.Type).ToArray());
-        Assert.Equal(DashboardStyles.Headroom, doc.Style);
         Assert.Contains("4 tiles", repo.LoadProblem, StringComparison.Ordinal);
         Assert.Equal(WithBadTiles, File.ReadAllText(Path.Combine(_dir, "main.json"))); // loading writes nothing
 
@@ -62,6 +61,30 @@ public sealed class DashboardFileTests : IDisposable
         Assert.Equal(3, doc.Tiles.Single(t => t.Type == WidgetType.Uptime).Row); // its place was taken: below
         Assert.Equal((6, 0), (doc.Tiles[2].Col, doc.Tiles[2].Row));
         Assert.DoesNotContain("unreadTiles", DashboardRepository.Serialize(doc), StringComparison.Ordinal);
+    }
+
+    /// <summary>Test builds of 0.3.0 had styles for a dashboard: such a file is an ordinary one now, and keeps the key.</summary>
+    [Theory]
+    [InlineData("\"headroom\"")]
+    [InlineData("\"quiet\"")]
+    [InlineData("5")]
+    public void ADashboardWithAStyle_IsAnOrdinaryOne(string style)
+    {
+        File.WriteAllText(Path.Combine(_dir, "main.json"), $$"""
+            { "id": "main", "name": "Main", "style": {{style}}, "tiles": [
+              { "type": "ActiveWarnings", "colSpan": 5, "rowSpan": 3 }, { "type": "ClosestToLimit", "col": 5, "colSpan": 7, "rowSpan": 3 },
+              { "type": "Section", "section": "cpu", "layout": "part", "bigRows": ["Temperature"], "row": 3, "colSpan": 4, "rowSpan": 11 } ] }
+            """);
+        var repo = new DashboardRepository(_dir);
+        var doc = Assert.Single(repo.LoadAll());
+        Assert.Null(repo.LoadProblem);
+        Assert.Equal((3, null), (doc.Tiles.Count, doc.UnreadTiles));
+        Assert.Equal(["Temperature"], doc.Tiles[2].BigRows);
+
+        repo.Save(doc);
+        doc = Assert.Single(repo.LoadAll());
+        Assert.Equal(3, doc.Tiles.Count);
+        Assert.Equal(style, doc.OtherKeys!["style"].GetRawText());
     }
 
     [Theory]
@@ -96,10 +119,10 @@ public sealed class DashboardFileTests : IDisposable
     public void EverySetting_SurvivesTheFile_ACopy_ExportAndImport()
     {
         var tile = Filled(new TileSpec { Type = WidgetType.Section, Section = "cpu", Layout = SectionLayouts.Part });
-        var doc = Filled(new DashboardDocument { Name = "Mine", Style = DashboardStyles.Headroom });
+        var doc = Filled(new DashboardDocument { Name = "Mine" });
         doc.Tiles = [tile, .. Enum.GetValues<WidgetType>().Select((type, i) => new TileSpec { Type = type, Row = 100 + (i * 20) })];
         var saved = WithoutIds(DashboardRepository.Deserialize(DashboardRepository.Serialize(doc))!);
-        foreach (var name in new[] { "style", "layout", "bigRows", "peakRows", "rowOrder", "unreadTiles", "moveGroups", "background", "screen" })
+        foreach (var name in new[] { "layout", "bigRows", "peakRows", "rowOrder", "unreadTiles", "moveGroups", "background", "screen" })
         {
             Assert.Contains($"\"{name}\"", saved, StringComparison.Ordinal);
         }

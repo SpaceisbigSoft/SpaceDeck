@@ -156,7 +156,7 @@ public sealed class LimitsTilesTests
         Assert.Equal(Core, Assert.Single(pc.Edited).Id);
 
         warnings.Fits = 1;
-        Assert.Equal(("and 1 more", true, "and 1 more"), (warnings.MoreText, warnings.HasMore, warnings.MoreThanFirstText));
+        Assert.Equal(("and 1 more", true), (warnings.MoreText, warnings.HasMore));
 
         pc.Status.Alerts.Clear();
         warnings.Refresh();

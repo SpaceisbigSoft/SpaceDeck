@@ -242,7 +242,7 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
     public int CriticalPercent => _colours.NearMaxCritical;
 
     /// <summary>The bar's own colour: the section's, or ink.</summary>
-    public Brush BarBrush => StyleSkin.Brush(_spec.ShownStyle, _spec.Accent is { } a ? $"Skin.Series.{SectionColours.NormalizeAccent(a)}" : "Skin.Fill");
+    public Brush BarBrush => SkinManager.Brush(_spec.Accent is { } a ? $"Skin.Series.{SectionColours.NormalizeAccent(a)}" : "Skin.Fill");
 
     /// <summary>The row's Number tick (a row without a bar always has its number).</summary>
     public bool ShowsNumber => _value.ShowNumber;
@@ -279,8 +279,8 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
         Text = IsInWords ? Sensor.State.ShortText : !hasValue ? SectionText.Dash : NumberText();
         ShortText = !IsInWords && Sensor.Kind == SensorKind.Clock ? SectionText.ShortClock(Sensor.Value) : Text;
         IsStrong = hasValue && !IsInWords && (isMarked || !_isCore);
-        TextBrush = StyleSkin.Brush(_spec.ShownStyle, !hasValue ? "Skin.TextFaint" : InkKey(isMarked));
-        Line = isMarked && !_value.IsBar ? StyleSkin.Brush(_spec.ShownStyle, State.State == BarState.Critical ? "Skin.Critical" : "Skin.Warning") : null;
+        TextBrush = SkinManager.Brush(!hasValue ? "Skin.TextFaint" : InkKey(isMarked));
+        Line = isMarked && !_value.IsBar ? SkinManager.Brush(State.State == BarState.Critical ? "Skin.Critical" : "Skin.Warning") : null;
         OnPropertyChanged(nameof(Fraction));
         OnPropertyChanged(nameof(PeakFraction));
         OnPropertyChanged(nameof(ToolTip));

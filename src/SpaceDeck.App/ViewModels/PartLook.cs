@@ -11,8 +11,7 @@ namespace SpaceDeck.App.ViewModels;
 
 /// <summary>
 /// A section as a dashboard group for one part of the PC (<see cref="SectionLayouts.Part"/>): up to three big numbers, then
-/// rows, and for a processor its cores. The By part, Headroom and Quiet Ruler dashboards draw the same one. Which row goes
-/// where is <see cref="PartRules"/>' business.
+/// rows, and for a processor its cores. Which row goes where is <see cref="PartRules"/>' business.
 /// </summary>
 public sealed partial class PartLook : ObservableObject, IDisposable
 {
@@ -158,7 +157,6 @@ public sealed partial class PartLook : ObservableObject, IDisposable
             return null; // only the load per core is switched on
         }
 
-        var letter = key switch { PartRules.PCores => "P", PartRules.ECores => "E", _ => "" };
         var group = new PartCoreGroup
         {
             Key = key,
@@ -168,7 +166,6 @@ public sealed partial class PartLook : ObservableObject, IDisposable
                 .. cores.Select(c => new PartCore
                 {
                     Number = c.Number,
-                    ShortName = letter + c.Number,
                     Temperature = c.Temperature is { } t ? Follow(t) : null,
                     Clock = c.Clock is { } m ? Follow(m) : null,
                 }),
@@ -201,7 +198,6 @@ public sealed partial class PartLook : ObservableObject, IDisposable
         {
             _withDecimals[decimals] = spec = _spec.Clone();
             spec.Decimals = decimals;
-            spec.ShownStyle = _spec.ShownStyle; // not copied: it belongs to the dashboard
         }
 
         return spec;
@@ -387,9 +383,6 @@ public sealed partial class PartCore : ObservableObject
 {
     /// <summary>"1" to "16" within its kind.</summary>
     public string Number { get; init; } = "";
-
-    /// <summary>"P1", "E16", or the number alone.</summary>
-    public string ShortName { get; init; } = "";
 
     /// <summary>Its temperature; null when the processor reports none per core.</summary>
     public ReadingBar? Temperature { get; init; }

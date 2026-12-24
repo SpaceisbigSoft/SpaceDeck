@@ -51,7 +51,6 @@ public partial class SidebarWindow : Window
         var header = new SidebarHeader(store, status);
         Header.Content = header;
         ChooseHeader();
-        StyleSkin.Follow(this);
         Appearance.Attach(this);
         GlassEffect.Attach(this);
         Opacity = ClampOpacity(settings.Opacity);

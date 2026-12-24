@@ -427,7 +427,7 @@ internal sealed class Job
 #if NEW_LOOK
         if (IsNew)
         {
-            StyledDashboards(parts, main, sidebarWidth, isFirst);
+            PartDashboards(parts, main, isFirst);
         }
 
         if (IsNew && _situation == "trouble")
@@ -523,22 +523,22 @@ internal sealed class Job
 
 #if NEW_LOOK
     /// <summary>
-    /// The dashboards by part, and those with a style of their own: as a page, in a window, as a sidebar and on the cooler.
-    /// There only while their pictures are taken, so the tabs in the other pictures stay the owner's.
+    /// A dashboard with a group for each part of the PC, and what "New dashboard" makes: as a page, in a window and on the
+    /// cooler. There only while their pictures are taken, so the tabs in the other pictures stay the owner's.
     /// </summary>
-    private void StyledDashboards(Parts parts, Stage main, double sidebarWidth, bool isFirst)
+    private void PartDashboards(Parts parts, Stage main, bool isFirst)
     {
         var dashboards = parts.Resolve<DashboardViewModel>();
         var isCalm = _situation == "calm";
 
-        // Also what "New dashboard" makes of these sensors, once: its sizes must fit the rows, so nothing scrolls.
+        // Also what "New dashboard" makes of these sensors, once: its rows must fit the screen, so nothing scrolls.
         var starters = !isFirst || !isCalm ? [] : Enum.GetValues<DashboardStarter>().Select(starter =>
         {
             var document = DefaultDashboard.CreateStarter(starter, parts.Store.Sensors).Document;
             document.Id = "starter-" + starter.ToString().ToLowerInvariant();
             return document;
         }).ToList();
-        foreach (var document in MadeUpPc.StyledDashboards().Concat(starters))
+        foreach (var document in starters.Prepend(MadeUpPc.PartDashboard()))
         {
             DashboardDocumentViewModel? made = null;
             Guard("adding " + document.Id, () => made = dashboards.AddDashboard(document));
@@ -563,15 +563,6 @@ internal sealed class Job
                 {
                     TakeCooler(parts, made, document.Id);
                 }
-            }
-            else if (document.Id.EndsWith("sidebar", StringComparison.Ordinal))
-            {
-                TakeOwn(document.Id, sidebarWidth, 1392, () =>
-                {
-                    var window = new SidebarWindow(parts.Settings.Sidebar, () => { }, () => dashboards.Dashboards, () => { }, parts.Store, parts.Resolve<StatusLineService>());
-                    window.ShowDashboard(made);
-                    return window;
-                });
             }
             else
             {
@@ -1819,10 +1810,10 @@ internal static class MadeUpPc
 
 #if NEW_LOOK
     /// <summary>
-    /// "By part", Headroom and Quiet Ruler, with every tile spelled out here: what SpaceDeck itself makes may change, and
-    /// these pictures are for the tiles. Null in a group's choices = its defaults.
+    /// A group for each part of the PC, with every tile spelled out here: what SpaceDeck itself makes may change, and these
+    /// pictures are for the tiles. Null in a group's choices = its defaults.
     /// </summary>
-    public static IEnumerable<DashboardDocument> StyledDashboards()
+    public static DashboardDocument PartDashboard()
     {
         static TileSpec Tile(WidgetType type, int col, int row, int width, int height, string? title = null, params string[] sensors) => new()
         {
@@ -1842,57 +1833,21 @@ internal static class MadeUpPc
             return tile;
         }
 
-        static DashboardDocument Page(string id, string name, string? style, params TileSpec[] tiles) => new() { Id = id, Name = name, Style = style, Order = 9, Tiles = [.. tiles] };
-
-        static TileSpec Temperatures(int row)
+        var chart = Tile(WidgetType.Chart, 0, 12, 12, 4, "Temperatures, last hour", CpuPackage, HotSpot);
+        chart.WindowSeconds = 3600;
+        return new DashboardDocument
         {
-            var chart = Tile(WidgetType.Chart, 0, row, 12, 4, "Temperatures, last hour", CpuPackage, HotSpot);
-            chart.WindowSeconds = 3600;
-            return chart;
-        }
-
-        // Everything as it comes, then a group with choices of the user's own.
-        yield return Page("by-part", "By part", null,
-            Part("cpu", 0, 0, 6, 7), Part("gpu", 6, 0, 6, 7),
-            Part("cooling", 0, 7, 4, 5), Part("memory", 4, 7, 4, 5), Part("voltages", 8, 7, 4, 5),
-            Temperatures(12));
-        var gpu = Part("gpu", 0, 0, 6, 7);
-        gpu.Title = "My card";
-        gpu.BigRows = ["Hot spot", "Power"];
-        gpu.RowOrder = ["VRAM used", "Load", "Temperature"];
-        gpu.HiddenRows = ["Memory clock"];
-        gpu.PeakRows = ["Hot spot", "Load"];
-        gpu.Labels = new Dictionary<string, string> { ["VRAM used"] = "Memory on the card" };
-        var cpu = Part("cpu", 6, 0, 6, 7);
-        cpu.BigRows = [];
-        yield return Page("by-part-changed", "By part, changed", null,
-            gpu, cpu, Part("storage", 0, 7, 4, 5), Part("network", 4, 7, 4, 5), Part("motherboard", 8, 7, 4, 5),
-            Tile(WidgetType.ActiveWarnings, 0, 12, 5, 2), Tile(WidgetType.ClosestToLimit, 5, 12, 7, 2));
-
-        var cores = Tile(WidgetType.CoreMap, 0, 12, 6, 6);
-        cores.Metric = "temperature";
-        yield return Page("headroom", "Headroom", DashboardStyles.Headroom,
-            Tile(WidgetType.ActiveWarnings, 0, 0, 5, 2), Tile(WidgetType.ClosestToLimit, 5, 0, 7, 2),
-            Part("cpu", 0, 2, 4, 10), Part("gpu", 4, 2, 4, 10), Part("cooling", 8, 2, 4, 10),
-            cores, Part("memory", 6, 12, 3, 6), Part("voltages", 9, 12, 3, 6),
-            // A style draws only some kinds itself; the others stand beside them in the chosen look.
-            Temperatures(18));
-        yield return Page("quiet", "Quiet Ruler", DashboardStyles.QuietRuler,
-            Tile(WidgetType.ActiveWarnings, 0, 0, 5, 2), Tile(WidgetType.ClosestToLimit, 5, 0, 7, 2),
-            Part("cpu", 0, 2, 6, 9), Part("gpu", 6, 2, 6, 9),
-            Part("cooling", 0, 11, 6, 6), Part("memory", 6, 11, 6, 6),
-            Part("voltages", 0, 17, 12, 3),
-            Temperatures(20));
-
-        var items = Sensors.Select(s => new SensorItem(s.Info, Hardware.First(h => h.Id == s.Info.HardwareId).Name, Hardware.First(h => h.Id == s.Info.HardwareId).Kind, new DisplayOptions())).ToList();
-        foreach (var style in new[] { DashboardStyles.Headroom, DashboardStyles.QuietRuler })
-        {
-            yield return Page(style + "-sidebar", "Sidebar, " + style, style,
-                Part("cpu", 0, 0, 3, 12), Part("gpu", 0, 12, 3, 10), Part("memory", 0, 22, 3, 5), Part("cooling", 0, 27, 3, 6));
-            var cooler = DefaultDashboard.CreateCoolerScreen(items, Cooler, 480, 480);
-            (cooler.Id, cooler.Name, cooler.Style, cooler.Order) = (style + "-cooler-screen", "Cooler screen, " + style, style, 9);
-            yield return cooler;
-        }
+            Id = "by-part",
+            Name = "Parts",
+            Order = 9,
+            Tiles =
+            [
+                Part("cpu", 0, 0, 6, 7), Part("gpu", 6, 0, 6, 7),
+                Part("cooling", 0, 7, 4, 5), Part("memory", 4, 7, 4, 5), Part("voltages", 8, 7, 4, 5),
+                chart,
+                Tile(WidgetType.ActiveWarnings, 0, 16, 5, 2), Tile(WidgetType.ClosestToLimit, 5, 16, 7, 2),
+            ],
+        };
     }
 #endif
 }
