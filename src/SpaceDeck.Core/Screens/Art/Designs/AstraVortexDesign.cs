@@ -162,7 +162,8 @@ internal sealed class AstraVortexDesign : IArtDesign
         using (c.Fade(ArtPaint.Radial(0, 0, 229, new(0, white), new(0.79, white), new(0.87, white.Alpha(0.93)), new(0.935, white.Alpha(0.63)), new(0.98, white.Alpha(0.21)), new(1, white.Alpha(0)))))
         {
             c.Fill(Disc, wellLight);
-            var turned = motion.PumpTurns % 1 * 360;
+            // Three blades on with every turn of the pump: a whole turn would send almost five past each place a second, which flickers.
+            var turned = motion.PumpTurns % 1 * 60;
             for (var i = 0; i < 18; i++)
             {
                 using (c.Rotate((i * 20) - 7 + turned))
