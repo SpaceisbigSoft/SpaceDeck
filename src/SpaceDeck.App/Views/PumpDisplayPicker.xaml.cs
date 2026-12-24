@@ -28,8 +28,8 @@ public partial class PumpDisplayPicker : UserControl
         if (List.SelectedItem is { } chosen && List.Template.FindName("Scroll", List) is ScrollViewer scroll
             && List.ItemContainerGenerator.ContainerFromItem(chosen) is ListBoxItem item && item.IsDescendantOf(scroll))
         {
-            // Not ScrollIntoView: that scrolls the page as well.
-            scroll.ScrollToVerticalOffset(scroll.VerticalOffset + item.TranslatePoint(default, scroll).Y - 40);
+            // Not ScrollIntoView: that scrolls the page as well. 72: room for a group's heading and note above its first row.
+            scroll.ScrollToVerticalOffset(scroll.VerticalOffset + item.TranslatePoint(default, scroll).Y - 72);
         }
     }
 

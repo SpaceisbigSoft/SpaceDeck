@@ -1,5 +1,7 @@
+using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using SpaceDeck.App.Controls;
@@ -115,6 +117,93 @@ public class PumpDisplayViewTests
         });
         BindingErrors.AssertNone(errors);
     });
+
+    /// <summary>It scrolls by pixels, so also the last row of a group higher than the list can be seen. The widths are the list's in windows of 768, 960 and 1320.</summary>
+    [Theory]
+    [InlineData(true, 630)]
+    [InlineData(true, 822)]
+    [InlineData(true, 960)]
+    [InlineData(false, 630)]
+    public void ThePicker_ShowsEveryDisplayInFull(bool newLook, double width) => WpfApp.Run(newLook, () =>
+    {
+        WpfApp.Show(() => new PumpDisplayPicker { DataContext = new Choice() }, width, 460, view =>
+        {
+            var list = (ListBox)((PumpDisplayPicker)view).Content;
+            var scroll = Under<ScrollViewer>(list)[0];
+            var items = Under<ListBoxItem>(list);
+            Assert.True(scroll.ScrollableHeight > view.Height); // pixels, not groups
+
+            scroll.ScrollToEnd();
+            WpfApp.Settle();
+            AssertInView(items[^1], scroll);
+
+            scroll.ScrollToTop();
+            WpfApp.Settle();
+            foreach (var item in Under<GroupItem>(list).Select(g => Under<ListBoxItem>(g)[^1]).Concat(items))
+            {
+                item.BringIntoView(); // as the arrow keys do
+                WpfApp.Settle();
+                AssertInView(item, scroll);
+            }
+        });
+    });
+
+    /// <summary>Opened with a display further down chosen, the list shows it.</summary>
+    [Theory]
+    [InlineData(630)]
+    [InlineData(822)]
+    [InlineData(960)]
+    public void ThePicker_OpensAtTheChosenDisplay(double width) => WpfApp.Run(true, () =>
+    {
+        foreach (var chosen in PumpDisplays.All.GroupBy(d => d.Group).SelectMany(g => new[] { g.First(), g.Last() }))
+        {
+            var choice = new Choice();
+            choice.Display = choice.Displays.First(d => d.Id == chosen.Id);
+            WpfApp.Show(() => new PumpDisplayPicker { DataContext = choice }, width, 460, view =>
+            {
+                var item = Under<ListBoxItem>(view).Single(i => i.IsSelected);
+                Assert.Equal(chosen.Name, AutomationProperties.GetName(item));
+                AssertInView(item, Under<ScrollViewer>(view)[0]);
+            });
+        }
+    });
+
+    /// <summary>In between the wheel is the list's; at its top and bottom it goes on with the page.</summary>
+    [Fact]
+    public void ThePicker_HandsTheWheelToThePage_AtBothEnds() => WpfApp.Run(true, () =>
+    {
+        var picker = new PumpDisplayPicker { DataContext = new Choice() };
+        var page = new Grid { Children = { picker } };
+        var forThePage = 0;
+        page.MouseWheel += (_, _) => forThePage++;
+        WpfApp.Show(() => page, 630, 460, _ =>
+        {
+            var scroll = Under<ScrollViewer>(picker)[0];
+            bool GoesToThePage(int delta)
+            {
+                var before = forThePage;
+                var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, delta) { RoutedEvent = UIElement.PreviewMouseWheelEvent };
+                scroll.RaiseEvent(wheel);
+                Assert.Equal(wheel.Handled, forThePage > before);
+                return wheel.Handled;
+            }
+
+            Assert.Equal((true, false), (GoesToThePage(120), GoesToThePage(-120)));
+            scroll.ScrollToVerticalOffset(scroll.ScrollableHeight / 2);
+            WpfApp.Settle();
+            Assert.Equal((false, false), (GoesToThePage(120), GoesToThePage(-120)));
+            scroll.ScrollToEnd();
+            WpfApp.Settle();
+            Assert.Equal((false, true), (GoesToThePage(120), GoesToThePage(-120)));
+        });
+    });
+
+    private static void AssertInView(ListBoxItem item, ScrollViewer scroll)
+    {
+        var view = Under<ScrollContentPresenter>(scroll)[0];
+        var box = item.TransformToAncestor(view).TransformBounds(new Rect(item.RenderSize));
+        Assert.True(box.Top >= -0.5 && box.Bottom <= view.ActualHeight + 0.5, $"{AutomationProperties.GetName(item)}: {box.Top:0.#} to {box.Bottom:0.#} of {view.ActualHeight:0.#}");
+    }
 
     /// <summary>Every font comes from the program itself: none fell back to Windows' own.</summary>
     [Fact]
