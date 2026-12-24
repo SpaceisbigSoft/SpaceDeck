@@ -1,6 +1,9 @@
 namespace SpaceDeck.Core.Screens.Art.Designs;
 
-/// <summary>A ring of fifty blades that light up clockwise with the main temperature, from ember red to white heat.</summary>
+/// <summary>
+/// A ring of fifty blades that light up clockwise with the main temperature, from ember red to white heat. Two soft lights turn
+/// over the blades with the pump.
+/// </summary>
 internal sealed class AstraTurbineDesign : IArtDesign
 {
     private const int Vanes = 50;
@@ -35,7 +38,18 @@ internal sealed class AstraTurbineDesign : IArtDesign
         ArtPath.Parse("M-19.1-158.86Q-20.45-158.7-20.14-160.12Q-16.4-188.6-5.23-213.94A214 214 0 0 1 7.6-213.86Q9.13-213.8 8.54-212.3Q-1.8-186.1-7.28-161.12Q-7.58-159.78-8.9-159.75A160 160 0 0 0-19.1-158.86Z"),
     ];
 
-    private static readonly ArtPath BladeEdge = ArtPath.Parse("M-19.35-159.86Q-10.25-188 10.35-212.87");
+    /// <summary>Every blade in its place about 0, 0.</summary>
+    private static readonly ArtPath[] Placed = [.. Enumerable.Range(0, Vanes).Select(i => Shape(i).Moved(ArtMatrix.Rotate(Turn(i))))];
+
+    /// <summary>The first so many blades as one shape, the others as one, and the bright edges of the first.</summary>
+    private static readonly ArtPath[] Lit = [.. Enumerable.Range(0, Vanes + 1).Select(n => Joined(Placed.Take(n)))];
+    private static readonly ArtPath[] Unlit = [.. Enumerable.Range(0, Vanes + 1).Select(n => Joined(Placed.Skip(n)))];
+    private static readonly ArtPath[] LitEdges =
+    [
+        .. Enumerable.Range(0, Vanes + 1).Select(n => Joined(Enumerable.Range(5, Vanes - 10).Where(i => i < n)
+            .Select(i => ArtPath.Parse("M-19.35-159.86Q-10.25-188 10.35-212.87").Moved(ArtMatrix.Rotate(Turn(i)))))),
+    ];
+
     private static readonly ArtPath LeadingEdge = ArtPath.Parse("M-19.4-160Q-10.7-187.7 10.25-212.8");
     private static readonly ArtPath ChipBody = ArtPath.RoundRect(-10, -10, 20, 20, 3);
     private static readonly ArtPath ChipLegs = ArtPath.Parse("M-5-14V-10M5-14V-10M-5 10V14M5 10V14M-14-5H-10M-14 5H-10M10-5H14M10 5H14");
@@ -84,7 +98,7 @@ internal sealed class AstraTurbineDesign : IArtDesign
         var (ground, ivory) = (p["background"], p["numbers"]);
         var main = m.Main;
         var isCritical = main.State == PumpDisplayState.Critical;
-        var alarm = ArtPalette.ForState(main.State, ivory, ground);
+        var alarm = AstraFigures.Pulsing(ArtPalette.ForState(main.State, ivory, ground), main.State, m.Motion);
         Rgba[] heat = isCritical
             ? [alarm.Darker(0.26), alarm.Darker(0.1), alarm, alarm.Lighter(0.24)]
             : [p["ember"], p["flame"], p["gold"], ivory];
@@ -97,7 +111,7 @@ internal sealed class AstraTurbineDesign : IArtDesign
 
         using (c.Translate(240, 242))
         {
-            Rotor(c, share, heat, ground, ivory);
+            Rotor(c, share, heat, ground, ivory, main.HasValue ? m.Motion : default);
         }
 
         Label(c, main, p, alarm);
@@ -105,14 +119,14 @@ internal sealed class AstraTurbineDesign : IArtDesign
         Recess(c, m, p);
     }
 
-    private static void Rotor(IArtCanvas c, double share, Rgba[] heat, Rgba ground, Rgba ivory)
+    private static void Rotor(IArtCanvas c, double share, Rgba[] heat, Rgba ground, Rgba ivory, ArtMotion motion)
     {
         var lit = Math.Round(share * Vanes, 3);
         var full = (int)lit;
         var part = lit - full;
         Rgba HeatAt(double vane)
         {
-            var at = full <= 1 ? Heat.Length - 1 : Math.Clamp(vane / (full - 1), 0, 1) * (Heat.Length - 1);
+            var at = lit <= 1 ? Heat.Length - 1 : Math.Clamp(vane / (lit - 1), 0, 1) * (Heat.Length - 1);
             var low = (int)at;
             var value = Heat[low] + ((Heat[Math.Min(low + 1, Heat.Length - 1)] - Heat[low]) * (at - low));
             var step = Math.Min((int)value, heat.Length - 2);
@@ -121,7 +135,7 @@ internal sealed class AstraTurbineDesign : IArtDesign
 
         // The light around the lit blades: in pieces, so that its colour can follow the ring.
         const double start = 123;
-        var sweep = Math.Max(0, full - 1) * 6d;
+        var sweep = Math.Max(0, lit - 1) * 6;
         var pieces = (int)Math.Ceiling(sweep / 70);
         for (var i = 0; i < pieces; i++)
         {
@@ -135,60 +149,80 @@ internal sealed class AstraTurbineDesign : IArtDesign
             }
         }
 
-        ArtPaint carbon = ArtPaint.Linear(0, -214, 0, -158, new(0, ivory.Alpha(0.245)), new(0.05, ivory.Alpha(0.17)), new(0.55, ivory.Alpha(0.13)), new(0.94, ivory.Alpha(0.079)), new(1, ivory.Alpha(0.045)));
-        for (var i = full; i < Vanes; i++)
+        ArtPaint carbon = ArtPaint.Radial(0, 0, 214, new(0.7383, ivory.Alpha(0.045)), new(0.7540, ivory.Alpha(0.079)), new(0.8561, ivory.Alpha(0.13)), new(0.9869, ivory.Alpha(0.17)), new(1.0000, ivory.Alpha(0.245)));
+
+        // The rotor seems to turn: the light goes round, the lit part stays where the reading is.
+        var presence = AstraFigures.Presence(motion);
+        void Sheen(int vane, double strength)
         {
-            using (c.Rotate(Turn(i)))
+            var behind = ((((motion.PumpTurns * 360) - (6 * vane)) % 180) + 180) % 180; // two lights, half a turn apart
+            var light = behind < 12 ? 1 - (behind / 12) is var rise ? 1 - (rise * rise) : 0
+                : 1 - ((behind - 12) / 62) is > 0 and var fall ? fall * fall : 0;
+            if (light * presence > 0.02)
             {
-                c.Fill(Shape(i), ground);
-                c.Fill(Shape(i), carbon);
+                c.Fill(Placed[vane], ivory.Alpha(strength * light * presence));
             }
         }
 
+        c.Fill(Unlit[full], ground);
+        c.Fill(Unlit[full], carbon);
+        for (var i = full; i < Vanes; i++)
+        {
+            Sheen(i, 0.13);
+        }
+
+        // The white light about the foremost blade; between two blades it passes from one to the next.
+        void Halo(int vane, double strength)
+        {
+            if (vane is < 0 or >= Vanes || strength < 0.02)
+            {
+                return;
+            }
+
+            strength *= 1 + (0.7 * motion.Wave(4));
+            foreach (var (width, opacity) in new[] { (29d, 0.025), (18, 0.055), (10, 0.105), (5, 0.17) })
+            {
+                c.Stroke(Placed[vane], heat[3].Alpha(opacity * strength), ArtStroke.Round(width));
+            }
+        }
+
+        Halo(full - 1, 1 - part);
+        Halo(full, part);
+
+        ArtPaint metal = ArtPaint.Radial(0, 0, 214, new(0.7383, ground.Alpha(0.28)), new(0.7619, ground.Alpha(0.105)), new(0.8325, ground.Alpha(0)), new(0.9267, ivory.Alpha(0)), new(0.9856, ivory.Alpha(0.15)), new(1.0000, ivory.Alpha(0.42)));
+        for (var i = 0; i < full; i++)
+        {
+            c.Fill(Placed[i], HeatAt(i));
+        }
+
+        c.Fill(Lit[full], metal);
+        for (var i = 0; i < full; i++)
+        {
+            Sheen(i, 0.4);
+        }
+
+        c.Stroke(LitEdges[full], ivory.Alpha(0.29), 1.05);
         if (full > 0)
         {
             using (c.Rotate(Turn(full - 1)))
             {
-                foreach (var (width, opacity) in new[] { (29d, 0.025), (18, 0.055), (10, 0.105), (5, 0.17) })
-                {
-                    c.Stroke(Shape(full - 1), heat[3].Alpha(opacity), ArtStroke.Round(width));
-                }
+                c.Stroke(LeadingEdge, heat[3].Alpha(0.95 * (1 - part)), 2.2);
             }
         }
 
-        ArtPaint metal = ArtPaint.Linear(0, -214, 0, -158, new(0, ivory.Alpha(0.42)), new(0.055, ivory.Alpha(0.15)), new(0.28, ivory.Alpha(0)), new(0.64, ground.Alpha(0)), new(0.91, ground.Alpha(0.105)), new(1, ground.Alpha(0.28)));
-        for (var i = 0; i < full; i++)
-        {
-            using (c.Rotate(Turn(i)))
-            {
-                c.Fill(Shape(i), HeatAt(i));
-                c.Fill(Shape(i), metal);
-                if (i is >= 5 and < Vanes - 5)
-                {
-                    c.Stroke(BladeEdge, ivory.Alpha(0.29), 1.05);
-                }
-
-                if (i == full - 1)
-                {
-                    c.Stroke(LeadingEdge, heat[3].Alpha(0.95), 2.2);
-                }
-            }
-        }
-
-        // The blade that is on its way: half as bright halfway.
+        // The blade that is on its way: half as bright halfway, so that it comes and goes softly.
         if (part > 0.02 && full < Vanes)
         {
-            using (c.Rotate(Turn(full)))
-            {
-                c.Fill(Shape(full), heat[2].Alpha(part));
-                c.Fill(Shape(full), metal.Fainter(part));
-            }
+            c.Fill(Placed[full], heat[3].Alpha(part * 0.97));
+            c.Fill(Placed[full], metal.Fainter(part));
         }
     }
 
     private static double Turn(int vane) => -147 + (6 * vane);
 
     private static ArtPath Shape(int vane) => vane < 5 ? FirstBlades[vane] : vane >= Vanes - 5 ? LastBlades[vane - (Vanes - 5)] : Blade;
+
+    private static ArtPath Joined(IEnumerable<ArtPath> paths) => paths.Aggregate(new ArtPath(), (all, path) => all.Append(path));
 
     private static void Label(IArtCanvas c, PumpDisplayValue main, ArtPalette p, Rgba alarm)
     {
@@ -254,7 +288,7 @@ internal sealed class AstraTurbineDesign : IArtDesign
             var style = new ArtText(ArtFont.InterSemiBold, 25, colour) { Anchor = ArtAnchor.Middle, MaxWidth = 166 };
             if (!m.Main.IsTrouble)
             {
-                c.Mark(state, 224, 341, 34, colour);
+                c.Mark(state, 224, 341, 34, AstraFigures.Pulsing(colour, state, m.Motion));
             }
 
             c.Text(first, 246, 408, style);

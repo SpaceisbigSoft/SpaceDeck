@@ -1,6 +1,9 @@
 namespace SpaceDeck.Core.Screens.Art.Designs;
 
-/// <summary>Racing numbers at a slant, and between them the last minutes of both chips as two banks of bars, back to back.</summary>
+/// <summary>
+/// Racing numbers at a slant, and between them the last minutes of both chips as two banks of bars, back to back. A light runs
+/// along each bank, faster with the chip's load.
+/// </summary>
 internal sealed class AstraOverdriveDesign : IArtDesign
 {
     private const double Cell = 80;
@@ -53,10 +56,10 @@ internal sealed class AstraOverdriveDesign : IArtDesign
         {
             // Without readings the two baselines move apart and frame the message.
             var apart = hasMessage ? 42 : 0;
-            Bank(c, cpu, m.CpuHistory, top, p, 235 - apart, -84);
-            Bank(c, gpu, m.GpuHistory, bottom, p, 245 + apart, 84);
-            Number(c, cpu, p, 40, 28);
-            Number(c, gpu, p, 230.8, 340);
+            Bank(c, m, cpu, m.CpuHistory, top, p, 235 - apart, -84);
+            Bank(c, m, gpu, m.GpuHistory, bottom, p, 245 + apart, 84);
+            Number(c, m, cpu, p, 40, 28);
+            Number(c, m, gpu, p, 230.8, 340);
             Label(c, m, cpu, m.CpuLoad, top.Name, p, 438, 127, isRight: true);
             Label(c, m, gpu, m.GpuLoad, bottom.Name, p, 28, 439, isRight: false);
             Message(c, m, p, 240);
@@ -67,8 +70,8 @@ internal sealed class AstraOverdriveDesign : IArtDesign
         var only = m.Cpu ?? m.Gpu ?? m.Main;
         var isGpu = only.Part == PumpDisplayPart.Gpu;
         var look = isGpu ? bottom : top;
-        Bank(c, only, isGpu ? m.GpuHistory : only.Part == PumpDisplayPart.Cpu ? m.CpuHistory : [], look, p, 424, -210);
-        Number(c, only, p, 46, 72);
+        Bank(c, m, only, isGpu ? m.GpuHistory : only.Part == PumpDisplayPart.Cpu ? m.CpuHistory : [], look, p, 424, -210);
+        Number(c, m, only, p, 46, 72);
         Label(c, m, only, isGpu ? m.GpuLoad : only.Part == PumpDisplayPart.Cpu ? m.CpuLoad : null, look.Name, p, 438, 171, isRight: true);
         Message(c, m, p, 300);
     }
@@ -82,7 +85,7 @@ internal sealed class AstraOverdriveDesign : IArtDesign
     /// </summary>
     private static double Height(double share) => AstraFigures.Along(share, (0, 0), (0.45, 0.06), (0.9, 0.96), (1, 1));
 
-    private static void Bank(IArtCanvas c, PumpDisplayValue now, IReadOnlyList<ArtPast> history, Look look, ArtPalette p, double baseline, double reach)
+    private static void Bank(IArtCanvas c, ArtModel m, PumpDisplayValue now, IReadOnlyList<ArtPast> history, Look look, ArtPalette p, double baseline, double reach)
     {
         var (ground, white) = (p["background"], p["numbers"]);
         using (c.Translate(42, baseline))
@@ -96,7 +99,7 @@ internal sealed class AstraOverdriveDesign : IArtDesign
 
             // Just after the start there are fewer samples than bars: they come in from the right.
             var count = Math.Min(Bars, history.Count);
-            var past = ArtModel.Resample(history, count);
+            var past = m.Trace(history, count);
             var (bars, tips) = (new ArtPath(), new ArtPath());
             for (var i = 0; i < count - 1; i++)
             {
@@ -111,7 +114,8 @@ internal sealed class AstraOverdriveDesign : IArtDesign
 
             var last = Height(now.Fraction) * reach;
             var newest = ArtPath.Rect(374, Math.Min(0, last), 22, Math.Abs(last));
-            var alarm = ArtPalette.ForState(now.State, look.Light, ground);
+            var alarm = AstraFigures.Pulsing(ArtPalette.ForState(now.State, look.Light, ground), now.State, m.Motion);
+            var breath = (now.IsTrouble ? 1.8 : 1) * (1 + (0.8 * m.Motion.Wave(3.6)));
             foreach (var (width, opacity) in new[] { (24d, 0.03), (15, 0.05), (8, 0.075) })
             {
                 c.Stroke(tips, look.Light.Alpha(opacity), new ArtStroke(width, ArtCap.Butt, ArtJoin.Round));
@@ -119,20 +123,28 @@ internal sealed class AstraOverdriveDesign : IArtDesign
 
             foreach (var (width, opacity) in new[] { (19d, 0.042), (11, 0.076), (5.5, 0.13) })
             {
-                c.Stroke(newest, alarm.Alpha(now.IsTrouble ? opacity * 1.8 : opacity), ArtStroke.Round(width));
+                c.Stroke(newest, alarm.Alpha(opacity * breath), ArtStroke.Round(width));
             }
 
             c.Fill(bars, ArtPaint.Linear(0, 0, 0, reach * 0.72, new(0, look.Foot), new(0.32, look.Low), new(0.85, look.High), new(1, look.High)));
             c.Fill(bars, ArtPaint.Linear(0, 0, 370, 0, new(0, ground.Alpha(0.43)), new(0.3, ground.Alpha(0.23)), new(0.65, ground.Alpha(0.115)), new(1, ground.Alpha(0.045))));
+
+            // From off the left end to off the right one, so that it never appears or ends within the bars.
+            var flow = now.Part switch { PumpDisplayPart.Gpu => m.Motion.GpuFlow, PumpDisplayPart.Cpu => m.Motion.CpuFlow, _ => m.Motion.PumpTurns };
+            var at = -110 + (616 * (flow - Math.Floor(flow)));
+            ArtPaint light = ArtPaint.Linear(at - 110, 0, at + 60, 0,
+                new(0, white.Alpha(0)), new(0.4, white.Alpha(0.12)), new(0.68, white.Alpha(0.5)), new(0.82, white.Alpha(0.3)), new(1, white.Alpha(0)));
+            c.Fill(bars, light);
             var tip = now.IsTrouble ? alarm.Lighter(0.22) : white;
             c.Fill(newest, ArtPaint.Linear(0, 0, 0, last, new(0, alarm), new(0.5, now.IsTrouble ? alarm : look.High), new(0.92, tip), new(1, tip)));
+            c.Fill(newest, light);
             c.Rect(374, last < 0 ? last : last - Math.Min(5, last), 22, Math.Min(5, Math.Abs(last)), tip.Alpha(0.91));
         }
     }
 
-    private static void Number(IArtCanvas c, PumpDisplayValue value, ArtPalette p, double x, double y)
+    private static void Number(IArtCanvas c, ArtModel m, PumpDisplayValue value, ArtPalette p, double x, double y)
     {
-        var white = ArtPalette.ForState(value.State, p["numbers"], p["background"]);
+        var white = AstraFigures.Pulsing(ArtPalette.ForState(value.State, p["numbers"], p["background"]), value.State, m.Motion);
         var isWide = value.Number.Length == 3 && value.Number[0] != '1';
         using (c.Translate(x, y))
         using (c.SkewX(Lean))

@@ -126,6 +126,13 @@ internal static class AstraFigures
         return best < 0 ? (text, "") : (text[..best], text[(best + 1)..]);
     }
 
+    /// <summary>The colour of a reading past a limit, which slowly gets lighter and darker again; stronger when it is critical.</summary>
+    public static Rgba Pulsing(Rgba colour, PumpDisplayState state, ArtMotion motion) => motion.Pulse(state) is > 0 and var pulse
+        ? colour.Mix(Rgba.White, pulse * (state == PumpDisplayState.Critical ? 0.38 : 0.24)) : colour;
+
+    /// <summary>0 in a still picture, and 1 after a moment: brings a movement in softly.</summary>
+    public static double Presence(ArtMotion motion) => 1 - Math.Exp(-motion.Seconds);
+
     /// <summary>A value on a line through the given points, level beyond its ends.</summary>
     public static double Along(double x, params (double X, double Y)[] line)
     {
