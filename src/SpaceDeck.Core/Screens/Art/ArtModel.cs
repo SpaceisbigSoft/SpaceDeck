@@ -91,6 +91,12 @@ public sealed record ArtModel
 
     public IReadOnlyList<ArtPast> GpuHistory { get; init; } = [];
 
+    /// <summary>The time from the first point of the histories to now; shorter just after the start.</summary>
+    public TimeSpan HistorySpan { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>The same in words: "5 min", "40 s".</summary>
+    public string HistoryText => HistorySpan.TotalMinutes >= 1 ? $"{Math.Round(HistorySpan.TotalMinutes):0} min" : $"{Math.Round(HistorySpan.TotalSeconds):0} s";
+
     /// <summary>The worst passed limit in words; null when none is.</summary>
     public PumpDisplayAlert? Alert => Readings.Alert;
 
