@@ -3,6 +3,12 @@ using SpaceDeck.Core.Screens.Art;
 using SpaceDeck.PumpPreview;
 
 // SpaceDeck.PumpPreview <outdir> [design ids; "sample" too]: <id>.html per design with every example state as #<state>.
+// SpaceDeck.PumpPreview --pixels <outdir> <id> [video] [size=240]: a display computed per pixel (Screens/Pixels), as raw pictures.
+if (args is ["--pixels", .. var rest])
+{
+    return PixelPreview.Run(rest);
+}
+
 if (args.Length == 0)
 {
     Console.Error.WriteLine("SpaceDeck.PumpPreview <outdir> [design ids]");
@@ -17,11 +23,11 @@ while (root is not null && !File.Exists(Path.Combine(root.FullName, "SpaceDeck.s
 
 var fonts = Path.Combine(root!.FullName, "src", "SpaceDeck.App", "Assets", "Fonts");
 var wanted = args[1..];
-IArtDesign[] all = [new SampleDesign(), .. ArtDesigns.All];
-var designs = wanted.Length == 0 ? [.. ArtDesigns.All] : all.Where(d => wanted.Contains(d.Id)).ToArray();
+IArtDesign[] known = [new SampleDesign(), .. ArtDesigns.All];
+var designs = wanted.Length == 0 ? [.. ArtDesigns.All] : known.Where(d => wanted.Contains(d.Id)).ToArray();
 foreach (var missing in wanted.Except(designs.Select(d => d.Id)))
 {
-    Console.Error.WriteLine($"No design '{missing}'. There are: {string.Join(", ", all.Select(d => d.Id))}");
+    Console.Error.WriteLine($"No design '{missing}'. There are: {string.Join(", ", known.Select(d => d.Id))}");
 }
 
 Directory.CreateDirectory(args[0]);
