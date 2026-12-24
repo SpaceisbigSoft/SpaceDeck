@@ -9,8 +9,11 @@ internal sealed class HeliumLabDesign : IArtDesign
     private const double PlotRight = 396;
     private const double PlotTop = 248;
 
+    /// <summary>The line's points from one dot to the next.</summary>
+    private const int Fine = 4;
+
     private static readonly ArtPath Whole = ArtPath.Rect(0, 0, 480, 480);
-    private static readonly ArtPath Grid = ArtPath.Dots(new(0, 0, 480, 480), 24, 0.7);
+    private static readonly ArtPath Grid = ArtPath.Hatch(new(11.4, 12, 480, 456), 24, 0); // dashed: far cheaper than 400 circles
     private static readonly ArtPath Arrow = ArtPath.Parse("M-8 0H7M1.5 -5.5 7 0 1.5 5.5");
 
     public string Id => "helium-lab";
@@ -37,7 +40,7 @@ internal sealed class HeliumLabDesign : IArtDesign
     {
         var ink = new Inks(p);
         c.Fill(Whole, Background(p));
-        c.Fill(Grid, p["numbers"].Alpha(0.065));
+        c.Stroke(Grid, p["numbers"].Alpha(0.065), new ArtStroke(1.25) { Dashes = [1.25, 22.75] });
 
         var hero = m.Coolant ?? m.Main;
         var hasFooter = m.Pump is not null || m.Fans is not null || m.VideoMemory is not null || m.Memory is not null;
@@ -69,6 +72,8 @@ internal sealed class HeliumLabDesign : IArtDesign
             return;
         }
 
+        var beat = m.Motion.Wave(3.2);
+        c.Circle(33, 38, 4.5 + (4 * beat), p[SlotOf(hero)].Alpha(0.25 * beat));
         c.Circle(33, 38, 4.5, p[SlotOf(hero)]);
         var title = c.Text(m.Coolant is null ? "SYSTEM STATUS" : "LOOP STATUS", 46, 44, new(ArtFont.InterBold, 18, ink.Slate) { Spacing = 0.6 });
         c.Text($"{m.FullTime} · {m.Date.ToUpperInvariant()}", 452, 44, clock with { MaxWidth = 388 - title });
@@ -113,6 +118,8 @@ internal sealed class HeliumLabDesign : IArtDesign
             c.Circle(45, 180, 12, ink.Paper);
         }
 
+        var pulse = m.Motion.Pulse(worst.State);
+        c.Stroke(ArtPath.RoundRect(28 - (2 * pulse), 166 - (2 * pulse), width + (4 * pulse), 28 + (4 * pulse), 14 + (2 * pulse)), signal.Alpha(0.5 * pulse), 3);
         c.Mark(worst.State, isCritical ? 36 : 35, isCritical ? 171 : 170, isCritical ? 18 : 19, signal);
         c.Text(words, 61, 186.4, style);
     }
@@ -135,6 +142,7 @@ internal sealed class HeliumLabDesign : IArtDesign
             var own = ArtPalette.ForState(value.State, colour, ink.Paper);
             if (value.IsTrouble)
             {
+                c.Circle(242, y, 15, own.Alpha(0.3 * m.Motion.Pulse(value.State)));
                 c.Mark(value.State, 231, y - 12, 22, own);
             }
             else
@@ -189,10 +197,9 @@ internal sealed class HeliumLabDesign : IArtDesign
             return null;
         }
 
-        var scale = new TemperatureScale(value);
         var back = Math.Min(1, 60 / m.HistorySpan.TotalSeconds) * (history.Count - 1);
-        var before = scale.Celsius(history[history.Count - 1 - (int)Math.Round(back)].Share);
-        var change = scale.Celsius(value.Fraction) - before;
+        var before = history[history.Count - 1 - (int)Math.Round(back)].Share * 100;
+        var change = new TemperatureScale(value).Celsius(value.Fraction) - before;
         return change >= 1.4 ? 1 : change <= -1.4 ? -1 : 0;
     }
 
@@ -204,8 +211,8 @@ internal sealed class HeliumLabDesign : IArtDesign
             if (value is { HasScale: true })
             {
                 var scale = new TemperatureScale(value);
-                var count = Math.Min(18, history.Count);
-                double[] points = value.HasValue ? [.. ArtModel.Resample(history, count).Select(h => scale.Shown(h.Share))] : [];
+                var count = history.Count < 2 ? 0 : ((Math.Min(18, history.Count) - 1) * Fine) + 1;
+                double[] points = value.HasValue ? [.. m.Trace(history, count).Select(h => scale.IsFahrenheit ? 32 + (180 * h.Share) : 100 * h.Share)] : [];
                 traces.Add(new(value, scale, points, scale.Shown(value.Fraction), value.Warning is { } w ? scale.Shown(w) : null));
             }
         }
@@ -221,9 +228,9 @@ internal sealed class HeliumLabDesign : IArtDesign
         var limit = traces.Min(t => t.Limit);
         var all = traces.Where(t => t.Value.HasValue).SelectMany(t => t.Points.Append(t.Now)).ToArray();
         var fallback = isFahrenheit ? 100d : 40d;
-        var low = Math.Floor(((all.Length > 0 ? all.Min() : fallback) - (step * 0.4)) / step) * step;
+        var low = Floor((all.Length > 0 ? all.Min() : fallback) - (step * 0.4), step);
         var highest = Math.Max(all.Length > 0 ? all.Max() : fallback + (6 * step), limit ?? 0);
-        var high = Math.Ceiling((highest + (step * 0.4)) / step) * step;
+        var high = -Floor(-highest - (step * 0.4), step);
         if (high - low < 5 * step)
         {
             low = high - (5 * step);
@@ -253,7 +260,7 @@ internal sealed class HeliumLabDesign : IArtDesign
 
         c.Line(PlotLeft, bottom, PlotRight, bottom, p.Follow("#BAB19F", "background"), 1.4);
         var between = Math.Round((low + ((limit ?? high) - low) / 2) / step) * step;
-        foreach (var at in new[] { low, high, between })
+        foreach (var at in new[] { Math.Ceiling((low / step) - 0.01) * step, Math.Floor((high / step) + 0.01) * step, between })
         {
             if (labels.TrueForAll(l => Math.Abs(l - Y(at)) >= 19))
             {
@@ -268,14 +275,14 @@ internal sealed class HeliumLabDesign : IArtDesign
 
         foreach (var trace in traces)
         {
-            DrawTrace(c, p, ink, trace, Y);
+            DrawTrace(c, m, p, ink, trace, Y);
         }
 
-        DrawEnds(c, p, ink, traces, Y, bottom);
+        DrawEnds(c, m, p, ink, traces, Y, bottom);
         DrawTime(c, m, ink, bottom, traces.Exists(t => t.Points.Length > 1));
     }
 
-    private static void DrawTrace(IArtCanvas c, ArtPalette p, Inks ink, Trace trace, Func<double, double> y)
+    private static void DrawTrace(IArtCanvas c, ArtModel m, ArtPalette p, Inks ink, Trace trace, Func<double, double> y)
     {
         if (trace.Points.Length < 2)
         {
@@ -285,9 +292,20 @@ internal sealed class HeliumLabDesign : IArtDesign
         var colour = p[SlotOf(trace.Value)];
         var gap = (PlotRight - PlotLeft) / (trace.Points.Length - 1);
         ArtPoint[] points = [.. trace.Points.Select((v, i) => new ArtPoint(PlotLeft + (gap * i), y(i == trace.Points.Length - 1 ? trace.Now : v)))];
-        c.Stroke(ArtPath.Polyline(points), colour, ArtStroke.Round(2.4));
+        var line = ArtPath.Polyline(points);
+
+        // A soft light runs along the line towards now, faster with the chip's load.
+        var run = (trace.Value.Part == PumpDisplayPart.Gpu ? m.Motion.GpuFlow : m.Motion.CpuFlow) * 0.6 % 1;
+        if (run > 0)
+        {
+            var glint = line.Part(run - 0.07, run);
+            c.Stroke(glint, colour.Alpha(0.16 * Math.Sin(Math.PI * run)), ArtStroke.Round(13));
+            c.Stroke(glint, colour.Alpha(0.22 * Math.Sin(Math.PI * run)), ArtStroke.Round(8));
+        }
+
+        c.Stroke(line, colour, ArtStroke.Round(2.4));
         var (inside, outside, rims) = (new ArtPath(), new ArtPath(), new ArtPath());
-        for (var i = 0; i < points.Length - 1; i++)
+        for (var i = 0; i < points.Length - 1; i += Fine)
         {
             // Past its own limit a point is larger and in the warning's colour.
             var isOver = trace.Points[i] >= trace.Limit;
@@ -301,11 +319,11 @@ internal sealed class HeliumLabDesign : IArtDesign
     }
 
     /// <summary>The points of now, each with its number beside it; two close numbers make room for each other.</summary>
-    private static void DrawEnds(IArtCanvas c, ArtPalette p, Inks ink, List<Trace> traces, Func<double, double> y, double bottom)
+    private static void DrawEnds(IArtCanvas c, ArtModel m, ArtPalette p, Inks ink, List<Trace> traces, Func<double, double> y, double bottom)
     {
-        Trace[] now = [.. traces.Where(t => t.Value.HasValue).OrderByDescending(t => t.Now)];
+        Trace[] now = [.. traces.Where(t => t.Value.HasValue).OrderByDescending(t => t.Value.Number.Length).ThenByDescending(t => t.Value.Number, StringComparer.Ordinal).ThenBy(t => t.Value.Part == PumpDisplayPart.Cpu)];
         double[] places = [.. now.Select(t => y(t.Now))];
-        if (places.Length == 2 && places[1] - places[0] < 22)
+        if (places.Length == 2 && places[1] - places[0] < 22) // the higher number above, equal ones always in the same order
         {
             var middle = Math.Clamp((places[0] + places[1]) / 2, PlotTop + 11, bottom - 11);
             (places[0], places[1]) = (middle - 11, middle + 11);
@@ -315,7 +333,8 @@ internal sealed class HeliumLabDesign : IArtDesign
         {
             var (trace, at) = (now[i], y(now[i].Now));
             var colour = ArtPalette.ForState(trace.Value.State, p[SlotOf(trace.Value)], ink.Paper);
-            c.Circle(PlotRight, at, trace.Value.IsTrouble ? 12 : 9, colour.Alpha(trace.Value.IsTrouble ? 0.3 : 0.2));
+            var beat = m.Motion.Wave(2.4) + (1.5 * m.Motion.Pulse(trace.Value.State));
+            c.Circle(PlotRight, at, (trace.Value.IsTrouble ? 12 : 9) + (3 * beat), colour.Alpha(trace.Value.IsTrouble ? 0.3 : 0.2));
             c.Circle(PlotRight, at, 5.9, p.Follow("#FAF8F3", "background"));
             c.Circle(PlotRight, at, 4.1, colour);
             c.Line(401, at + (Math.Sign(places[i] - at) * 3), 407, places[i], colour, 1.4);
@@ -371,7 +390,7 @@ internal sealed class HeliumLabDesign : IArtDesign
             return;
         }
 
-        double[] starts = cells.Count == 4 ? [28, 142, 256, 356, 460] : [.. Enumerable.Range(0, cells.Count + 1).Select(i => 28 + (i * 432d / cells.Count))];
+        double[] starts = cells.Count == 4 ? [28, 146, 264, 362, 466] : [.. Enumerable.Range(0, cells.Count + 1).Select(i => 28 + (i * 437d / cells.Count))];
         c.Line(28, 408, 452, 408, ink.Rule, 1.2);
         for (var i = 0; i < cells.Count; i++)
         {
@@ -379,12 +398,12 @@ internal sealed class HeliumLabDesign : IArtDesign
             var (x, own) = (starts[i], ArtPalette.ForState(state, ink.Black, ink.Paper));
             if (i > 0)
             {
-                c.Line(x - 8, 416, x - 8, 450, ink.Rule, 1.2);
+                c.Line(x - 7, 416, x - 7, 450, ink.Rule, 1.2);
             }
 
             var width = c.Text(name, x, 429, new(ArtFont.InterSemiBold, 18, ink.Grey));
             c.Mark(state, x + width + 5, 413, 18, own);
-            c.Runs(x, 451, ArtAnchor.Start, starts[i + 1] - x - 11,
+            c.Runs(x, 451, ArtAnchor.Start, starts[i + 1] - x - 13,
                 new(number, new(ArtFont.InterBold, 20, own) { EqualDigits = true }), new(" " + unit, new(ArtFont.InterMedium, 18, ink.Grey)));
         }
     }
@@ -395,6 +414,17 @@ internal sealed class HeliumLabDesign : IArtDesign
         PumpDisplayPart.Gpu => "gpu",
         _ => "coolant",
     };
+
+    /// <summary>
+    /// The round number below; just before the next one it slides over instead of hopping, so the scale of a moving picture
+    /// never jumps.
+    /// </summary>
+    private static double Floor(double value, double step)
+    {
+        var whole = Math.Floor(value / step);
+        var over = Math.Max(0, (value / step) - whole - 0.8) / 0.2;
+        return (whole + (over * over * (3 - (2 * over)))) * step;
+    }
 
     private static string Degrees(double shown) => Math.Round(shown).ToString("0", CultureInfo.InvariantCulture) + "°";
 

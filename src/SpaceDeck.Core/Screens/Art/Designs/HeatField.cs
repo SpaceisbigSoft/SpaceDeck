@@ -14,20 +14,22 @@ internal sealed class HeatField
     private const double Origin = -32;
 
     private readonly double _ambient;
-    private readonly double _seconds;
+    private readonly (double X, double Y) _drift;
     private readonly HeatPeak[] _peaks;
-    private readonly double[] _grid;
+    private double[]? _made;
 
     /// <param name="ambient">The temperature far away.</param>
     /// <param name="seconds">Lets the outer lines wander a little; the peaks stay.</param>
     public HeatField(double ambient, double seconds, params HeatPeak[] peaks)
     {
-        (_ambient, _seconds) = (ambient, seconds);
+        _ambient = ambient;
+        _drift = (6 * Math.Sin(seconds * 0.62), 6 * Math.Sin(seconds * 0.47));
 
         // The peaks where the wave below has carried them, so that they show at their own places.
         _peaks = [.. peaks.Select(q => Waved(q.X, q.Y) is var w ? q with { X = w.X, Y = w.Y } : q)];
-        _grid = [.. Enumerable.Range(0, Side * Side).Select(i => At(Origin + (i % Side * Step), Origin + (i / Side * Step)))];
     }
+
+    private double[] Grid => _made ??= [.. Enumerable.Range(0, Side * Side).Select(i => At(Origin + (i % Side * Step), Origin + (i / Side * Step)))];
 
     public double At(double x, double y)
     {
@@ -38,15 +40,18 @@ internal sealed class HeatField
             var (dx, dy) = ((u - peak.X) / 1.12, v - peak.Y);
             var q = ((dx * dx) + (dy * dy)) / (peak.Reach * peak.Reach);
             var part = Math.Max(0, peak.Heat - _ambient) / (1 + (q * Math.Sqrt(q)));
-            sum += part * part * part * part;
+            var square = part * part;
+            sum += square * square * square * square;
         }
 
-        return _ambient + Math.Sqrt(Math.Sqrt(sum));
+        return _ambient + Math.Sqrt(Math.Sqrt(Math.Sqrt(sum))); // nearly the warmer one, with a soft saddle between them
     }
 
     /// <summary>The lines at this temperature, those that leave the map first.</summary>
     public IReadOnlyList<HeatLine> Lines(double level)
     {
+        var grid = Grid;
+
         // Each cell joins the two sides the line crosses (a saddle all four); side 2n goes right from point n, 2n + 1 down.
         var joins = new Dictionary<int, (int A, int B)>();
         void Join(int a, int b)
@@ -60,7 +65,7 @@ internal sealed class HeatField
             for (var column = 0; column < Side - 1; column++)
             {
                 var n = (row * Side) + column;
-                var (a, b, c, d) = (_grid[n] > level, _grid[n + 1] > level, _grid[n + Side] > level, _grid[n + Side + 1] > level);
+                var (a, b, c, d) = (grid[n] > level, grid[n + 1] > level, grid[n + Side] > level, grid[n + Side + 1] > level);
                 if (a == b && b == c && c == d)
                 {
                     continue;
@@ -117,34 +122,29 @@ internal sealed class HeatField
 
     /// <summary>A slow wave in the map, so that the rings aren't exact ellipses.</summary>
     private (double X, double Y) Waved(double x, double y) =>
-        (x + (9 * Math.Sin((y + 60) / 62)) + (5 * Math.Sin(_seconds * 0.42) * Math.Sin((y + 20) / 71)),
-            y + (7 * Math.Sin((x - 30) / 55)) + (5 * Math.Sin(_seconds * 0.31) * Math.Cos(x / 83)));
+        (x + (9 * Math.Sin((y + 60) / 62)) + (_drift.X * Math.Sin((y + 20) / 71)),
+            y + (7 * Math.Sin((x - 30) / 55)) + (_drift.Y * Math.Cos(x / 83)));
 
     /// <summary>The place on the line nearest to where it crosses this side of a cell.</summary>
     private ArtPoint Exact(int side, double level)
     {
         var n = side / 2;
         var other = side % 2 == 0 ? n + 1 : n + Side;
-        var share = (level - _grid[n]) / (_grid[other] - _grid[n]);
+        var share = (level - Grid[n]) / (Grid[other] - Grid[n]);
         var x = Origin + (((n % Side) + (side % 2 == 0 ? share : 0)) * Step);
         var y = Origin + ((Math.Floor(n / (double)Side) + (side % 2 == 0 ? 0 : share)) * Step);
-        for (var i = 0; i < 2; i++)
+        var here = At(x, y);
+        var (gx, gy) = ((At(x + 0.5, y) - here) * 2, (At(x, y + 0.5) - here) * 2);
+        var steep = (gx * gx) + (gy * gy);
+        if (steep < 1e-6)
         {
-            var here = At(x, y);
-            var (gx, gy) = ((At(x + 0.5, y) - here) * 2, (At(x, y + 0.5) - here) * 2);
-            var steep = (gx * gx) + (gy * gy);
-            if (steep < 1e-6)
-            {
-                break;
-            }
-
-            var far = (level - here) / steep;
-            var length = Math.Abs(far) * Math.Sqrt(steep);
-            far *= length > 6 ? 6 / length : 1;
-            (x, y) = (x + (far * gx), y + (far * gy));
+            return new(x, y);
         }
 
-        return new(x, y);
+        var far = (level - here) / steep;
+        var length = Math.Abs(far) * Math.Sqrt(steep);
+        far *= length > 6 ? 6 / length : 1;
+        return new(x + (far * gx), y + (far * gy));
     }
 
     /// <summary>A curve through all points, its direction at each the one between its neighbours.</summary>

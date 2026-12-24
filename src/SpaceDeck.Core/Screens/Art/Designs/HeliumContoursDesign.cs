@@ -56,7 +56,8 @@ internal sealed class HeliumContoursDesign : IArtDesign
         foreach (var peak in peaks)
         {
             var hot = ArtPalette.ForState(peak.Value.State, p[peak.Look.Slot], ground);
-            var strength = peak.Look.Glow * Warmth(peak) * (peak.Value.State == PumpDisplayState.Critical ? 1.6 : 1);
+            var strength = peak.Look.Glow * Warmth(peak) * (peak.Value.State == PumpDisplayState.Critical ? 1.6 : 1)
+                * (1 + (0.18 * m.Motion.Wave(5)) + (0.55 * m.Motion.Pulse(peak.Value.State)));
             var reach = 172 * peak.Scale;
             c.Fill(Whole, ArtPaint.Radial(peak.X, peak.Y, reach, new(0, hot.Alpha(strength)), new(0.44, hot.Alpha(strength * 0.38)), new(1, hot.Alpha(0))));
         }
@@ -83,12 +84,12 @@ internal sealed class HeliumContoursDesign : IArtDesign
         var hottest = isAtRest ? 58 : peaks.Max(k => k.Celsius);
         var coolant = m.Coolant is { HasValue: true, HasScale: true } own ? new TemperatureScale(own).Celsius(own.Fraction) : 30;
         var ambient = Math.Min(Math.Clamp(coolant, 10, 40), hottest - 12);
-        var field = new HeatField(ambient, 0,
-            [.. peaks.Select(k => new HeatPeak(k.X, k.Y, isAtRest ? hottest : k.Celsius, (k.Look == GpuLook ? 204 : 186) * k.Scale))]);
+        HeatPeak[] places = [.. peaks.Select(k => new HeatPeak(k.X, k.Y, isAtRest ? hottest : k.Celsius, (k.Look == GpuLook ? 176 : 162) * k.Scale))];
+        var field = new HeatField(ambient, m.Motion.Seconds, places);
 
-        // Every 5 °C (10 °F), and twice as close from 60 °C (140 °F) up.
+        // Every 5 °C (10 °F), and twice as close from 65 °C (150 °F) up.
         var levels = new List<double>();
-        var (step, dense, first) = isFahrenheit ? (10d, 140d, 60d) : (5d, 60d, 15d);
+        var (step, dense, first) = isFahrenheit ? (10d, 150d, 60d) : (5d, 65d, 15d);
         for (var level = first; levels.Count < 40; level += level < dense || isAtRest ? step : step / 2)
         {
             var celsius = TemperatureScale.ToCelsius(level, isFahrenheit);
@@ -104,6 +105,7 @@ internal sealed class HeliumContoursDesign : IArtDesign
         }
 
         var (from, to) = (peaks[^1], peaks[0]);
+        var allInTrouble = peaks.TrueForAll(k => k.Value.IsTrouble) ? peaks.MaxBy(k => k.Value.State) : null;
         foreach (var level in levels)
         {
             var celsius = TemperatureScale.ToCelsius(level, isFahrenheit);
@@ -114,30 +116,37 @@ internal sealed class HeliumContoursDesign : IArtDesign
             {
                 // A ring around one peak alone takes that one's colour, amber or red past its limit.
                 var owner = line.IsClosed ? peaks.Find(k => Math.Abs(k.X - line.Centre.X) + Math.Abs(k.Y - line.Centre.Y) < 60) : null;
+                owner ??= celsius > 65 ? allInTrouble : null;
                 var isTrouble = owner is { Value.IsTrouble: true };
+
+                // Light travels outwards from ring to ring, faster with the load.
+                var flow = (owner ?? to).Look == GpuLook ? m.Motion.GpuFlow : m.Motion.CpuFlow;
+                var phase = (hottest - celsius) / 26;
+                var light = 1 + (0.24 * (Math.Sin(2 * Math.PI * (flow - phase)) + Math.Sin(2 * Math.PI * phase)));
+                var strength = Math.Min(1, opacity * light * (isTrouble ? 1.25 + (0.5 * m.Motion.Pulse(owner!.Value.State)) : 1));
                 ArtPaint paint;
                 Rgba glow;
                 if (isTrouble)
                 {
                     glow = ArtPalette.ForState(owner!.Value.State, ground, ground);
-                    paint = glow.Alpha(Math.Min(1, opacity * 1.25));
+                    paint = glow.Alpha(strength);
                 }
                 else if (owner is not null || peaks.Count == 1)
                 {
                     var slot = (owner ?? peaks[0]).Look.Slot;
                     glow = LineColour(p, celsius, slot);
-                    paint = glow.Alpha(opacity);
+                    paint = glow.Alpha(strength);
                 }
                 else
                 {
                     glow = LineColour(p, celsius, to.Look.Slot);
-                    paint = ArtPaint.Linear(from.X, from.Y, to.X, to.Y, new(0, LineColour(p, celsius, from.Look.Slot).Alpha(opacity)), new(1, glow.Alpha(opacity)));
+                    paint = ArtPaint.Linear(from.X, from.Y, to.X, to.Y, new(0, LineColour(p, celsius, from.Look.Slot).Alpha(strength)), new(1, glow.Alpha(strength)));
                 }
 
                 if (isMain && celsius >= 59 && !isAtRest)
                 {
-                    c.Stroke(line.Path, glow.Alpha(isTrouble ? 0.14 : 0.08), ArtStroke.Round(isTrouble ? 9 : 7.5));
-                    c.Stroke(line.Path, glow.Alpha(isTrouble ? 0.26 : 0.16), ArtStroke.Round(3.8));
+                    c.Stroke(line.Path, glow.Alpha((isTrouble ? 0.14 : 0.08) * light), ArtStroke.Round(isTrouble ? 9 : 7.5));
+                    c.Stroke(line.Path, glow.Alpha((isTrouble ? 0.26 : 0.16) * light), ArtStroke.Round(3.8));
                 }
 
                 c.Stroke(line.Path, paint, ArtStroke.Round((isMain ? 1.4 : 1.1) + (isTrouble ? 0.5 : 0)));
@@ -160,7 +169,8 @@ internal sealed class HeliumContoursDesign : IArtDesign
 
         if (!isAtRest)
         {
-            DrawLabels(c, p, field, levels, peaks, isFahrenheit);
+            // On the map at rest: the numbers stand still while the lines wander by a hair.
+            DrawLabels(c, p, new HeatField(ambient, 0, places), levels, peaks, isFahrenheit);
         }
     }
 
@@ -213,7 +223,7 @@ internal sealed class HeliumContoursDesign : IArtDesign
     {
         var (value, look, ground) = (peak.Value, peak.Look, p["background"]);
         Rgba Tint(string colour) => p.Readable(p.Follow(colour, look.Slot), ground, 4.5);
-        var own = ArtPalette.ForState(value.State, p[look.Slot], ground);
+        var own = ArtPalette.ForState(value.State, p[look.Slot], ground).Mix(p["numbers"], 0.28 * m.Motion.Pulse(value.State));
         using (c.Transform(new(peak.Scale, 0, 0, peak.Scale, peak.X, peak.Y)))
         {
             var label = value.Name.ToUpperInvariant() + (peak.Load is { } load ? " · " + load.Text : "");

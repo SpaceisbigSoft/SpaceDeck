@@ -11,7 +11,7 @@ internal sealed class HeliumDiagonalDesign : IArtDesign
     private static readonly ArtPath Sash = ArtPath.Polygon(new(448, 0), new(480, 0), new(480, 32), new(32, 480), new(0, 480), new(0, 448));
     private static readonly ArtPath TopEdge = ArtPath.Line(448, 0, 0, 448);
     private static readonly ArtPath BottomEdge = ArtPath.Line(480, 32, 32, 480);
-    private static readonly ArtPath Dots = ArtPath.Dots(new(-6, -6, 480, 480), 16, 0.9);
+    private static readonly ArtPath Dots = ArtPath.Hatch(new(1.2, 2, 480, 448), 16, 0); // dashed: far cheaper than 900 circles
     private static readonly ArtPath Threads = ArtPath.Hatch(new(0, 0, 480, 480), 14, 45);
     private static readonly ArtPath TopBar = ArtPath.Polygon(new(28, 28), new(378, 28), new(360, 46), new(28, 46));
     private static readonly ArtPath BottomBar = ArtPath.Polygon(new(120, 434), new(452, 434), new(452, 452), new(102, 452));
@@ -48,14 +48,14 @@ internal sealed class HeliumDiagonalDesign : IArtDesign
         var other = m.Cpu is not null ? m.Gpu : null;
         var (above, below) = main.Part == PumpDisplayPart.Gpu ? (GpuLook, CpuLook) : (CpuLook, GpuLook);
 
-        DrawGround(c, p, above, main.State, isTop: true);
-        DrawGround(c, p, below, other?.State ?? PumpDisplayState.Normal, isTop: false);
+        DrawGround(c, m, p, above, main.State, isTop: true);
+        DrawGround(c, m, p, below, other?.State ?? PumpDisplayState.Normal, isTop: false);
         DrawSash(c, m, p, hasClockBelow: other is null);
 
         var size = Math.Max(main.Number.Length, other?.Number.Length ?? 0) > 2 ? 88 : 96;
         var isGpu = main.Part == PumpDisplayPart.Gpu;
         var isCpu = main.Part == PumpDisplayPart.Cpu;
-        DrawTop(c, p, above, main, size,
+        DrawTop(c, m, p, above, main, size,
             isCpu ? m.CpuLoad : isGpu ? m.GpuLoad : null, isCpu ? m.CpuClock : isGpu ? m.GpuClock : null,
             isCpu ? m.CpuPower : isGpu ? m.GpuPower : null, isGpu ? "VRAM" : "RAM", isGpu ? m.VideoMemory : m.Memory);
         if (other is not null)
@@ -70,11 +70,12 @@ internal sealed class HeliumDiagonalDesign : IArtDesign
         c.Stroke(ArtPath.Rect(0.5, 0.5, 479, 479), p["numbers"].Alpha(0.06), 1);
     }
 
-    private static void DrawGround(IArtCanvas c, ArtPalette p, Look look, PumpDisplayState state, bool isTop)
+    private static void DrawGround(IArtCanvas c, ArtModel m, ArtPalette p, Look look, PumpDisplayState state, bool isTop)
     {
         Rgba Dark(string colour) => p.Follow(colour, "background", look.Slot, 0.6);
         var light = ArtPalette.ForState(state, p[look.Slot], p["background"]);
-        var strength = state switch { PumpDisplayState.Critical => 1.9, PumpDisplayState.NoReading => 0.35, _ => 1 };
+        var strength = state switch { PumpDisplayState.Critical => 1.6, PumpDisplayState.NoReading => 0.35, _ => 1 }
+            * (1 + (0.2 * m.Motion.Wave(isTop ? 5 : 6)) + (0.3 * m.Motion.Pulse(state)));
         using (c.Clip(isTop ? TopHalf : BottomHalf))
         {
             c.Fill(Whole, ArtPaint.Linear(0, 0, 480, 480, new(0, Dark(look.DarkA)), new(isTop ? 0.55 : 0.45, Dark(look.DarkB)), new(1, Dark(look.DarkC))));
@@ -83,7 +84,7 @@ internal sealed class HeliumDiagonalDesign : IArtDesign
                 : ArtPaint.Radial(374.4, 345.6, 278.4, new(0, light.Alpha(0.26 * strength)), new(0.55, light.Alpha(0.07 * strength)), new(1, light.Alpha(0))));
             if (isTop)
             {
-                c.Fill(Dots, light.Alpha(0.16));
+                c.Stroke(Dots, light.Alpha(0.16), new ArtStroke(1.6) { Dashes = [1.6, 14.4] });
             }
             else
             {
@@ -97,13 +98,20 @@ internal sealed class HeliumDiagonalDesign : IArtDesign
         var teal = p["coolant"];
         Rgba Tint(string colour) => p.Follow(colour, "coolant");
         c.Fill(Sash, ArtPaint.LinearInBox(0, 1, 1, 0, new(0, Tint("#042B2A")), new(0.35, Tint("#0F766E")), new(0.55, teal), new(1, Tint("#073140"))));
+
+        // A soft light drifts along with the coolant, and the arrows with it.
+        var run = m.Motion.PumpTurns * 0.6 % 1;
+        var (middle, shine) = (-60 + (600 * run), Tint("#99F6E4").Alpha(0.24 * Math.Sin(Math.PI * run)));
+        c.Fill(Sash, ArtPaint.Linear(middle - 90, 480 - middle + 90, middle + 90, 480 - middle - 90, new(0, shine.Alpha(0)), new(0.5, shine), new(1, shine.Alpha(0))));
+        var step = m.Motion.PumpTurns * 6 % 1;
         var isTopCritical = m.Main.State == PumpDisplayState.Critical;
         var isBottomCritical = !hasClockBelow && m.Gpu?.State == PumpDisplayState.Critical;
         foreach (var (edge, isCritical) in new[] { (TopEdge, isTopCritical), (BottomEdge, isBottomCritical) })
         {
             var glow = isCritical ? ArtPalette.Critical(p["background"]) : teal;
-            c.Stroke(edge, glow.Alpha(isCritical ? 0.3 : 0.16), isCritical ? 10 : 7);
-            c.Stroke(edge, glow.Alpha(isCritical ? 0.6 : 0.32), isCritical ? 5 : 3.5);
+            var pulse = isCritical ? 1 + (0.6 * m.Motion.Pulse(PumpDisplayState.Critical)) : 1;
+            c.Stroke(edge, glow.Alpha((isCritical ? 0.3 : 0.16) * pulse), isCritical ? 10 : 7);
+            c.Stroke(edge, glow.Alpha((isCritical ? 0.6 : 0.32) * pulse), isCritical ? 5 : 3.5);
             c.Stroke(edge, isCritical ? glow : ArtPaint.LinearInBox(0, 1, 1, 0, new(0, teal.Alpha(0.45)), new(0.5, Tint("#99F6E4").Alpha(0.95)), new(1, p.Follow("#38BDF8", "cpu").Alpha(0.58))), isCritical ? 2.6 : 1.6);
         }
 
@@ -124,7 +132,7 @@ internal sealed class HeliumDiagonalDesign : IArtDesign
                 half = 130;
                 var state = m.Alert?.State ?? PumpDisplayState.Normal;
                 var isCritical = state == PumpDisplayState.Critical;
-                var rim = ArtPalette.ForState(state, Tint("#5EEAD4"), ground);
+                var rim = ArtPalette.ForState(state, Tint("#5EEAD4"), ground).Lighter(0.09 * m.Motion.Pulse(state));
                 var fill = isCritical ? rim : ground;
                 c.Rect(-half, -20, 2 * half, 40, fill, 20);
                 c.Stroke(ArtPath.RoundRect(-half, -20, 2 * half, 40, 20), isCritical ? rim.Lighter(0.18) : rim, state == PumpDisplayState.Normal ? 1.8 : 2.6);
@@ -194,18 +202,24 @@ internal sealed class HeliumDiagonalDesign : IArtDesign
 
             void Arrows(double from, double to)
             {
-                for (var x = from; x <= to; x += 14)
+                for (var x = from - 14; x <= to; x += 14)
                 {
-                    Arrow(x, "#CCFBF1", Math.Clamp(1.2 - (Math.Abs(x) / 330), 0.3, 0.92));
+                    // One fades in at the start while the last one fades out.
+                    var edge = x < from ? step : x > to - 14 ? 1 - step : 1;
+                    Arrow(x + (14 * step), "#CCFBF1", edge * Math.Clamp(1.2 - (Math.Abs(x + (14 * step)) / 330), 0.3, 0.92));
                 }
             }
 
             if (half is > 0 and < 110)
             {
-                Arrow(-127, "#99F6E4", 0.48);
-                Arrow(-113, "#CCFBF1", 0.92);
-                Arrow(113, "#CCFBF1", 0.92);
-                Arrow(127, "#99F6E4", 0.48);
+                double Between(double a, double b) => a + ((b - a) * step);
+                var shift = 14 * step;
+                Arrow(-141 + shift, "#99F6E4", Between(0, 0.48));
+                Arrow(-127 + shift, step > 0 ? "#CCFBF1" : "#99F6E4", Between(0.48, 0.92));
+                Arrow(-113 + shift, "#CCFBF1", Between(0.92, 0));
+                Arrow(99 + shift, "#CCFBF1", Between(0, 0.92));
+                Arrow(113 + shift, "#CCFBF1", Between(0.92, 0.48));
+                Arrow(127 + shift, "#99F6E4", Between(0.48, 0));
             }
 
             if (half == 0)
@@ -227,14 +241,14 @@ internal sealed class HeliumDiagonalDesign : IArtDesign
         }
     }
 
-    private static void DrawTop(IArtCanvas c, ArtPalette p, Look look, PumpDisplayValue value, double size,
+    private static void DrawTop(IArtCanvas c, ArtModel m, ArtPalette p, Look look, PumpDisplayValue value, double size,
         ArtReading? load, ArtReading? clock, ArtReading? power, string memoryName, ArtReading? memory)
     {
-        var tint = new Tints(p, look, value.State);
+        var tint = new Tints(p, look, value.State, m.Motion.Pulse(value.State));
         if (load is not null || value.HasScale)
         {
             // Without a load the bar is the reading's own, and so are its colours.
-            DrawBar(c, p, look, load is null ? value.Fraction : load.Share ?? 0, load is null ? tint.Own : p[look.Slot], isTop: true);
+            DrawBar(c, m.Motion, p, look, load is null ? value.Fraction : load.Share ?? 0, load is null ? tint.Own : p[look.Slot], isTop: true);
         }
 
         c.Rect(28, 66, 10, 10, tint.Own.Alpha(0.28), 2);
@@ -259,8 +273,8 @@ internal sealed class HeliumDiagonalDesign : IArtDesign
 
     private static void DrawBottom(IArtCanvas c, ArtPalette p, Look look, PumpDisplayValue value, double size, ArtModel m)
     {
-        var tint = new Tints(p, look, value.State);
-        DrawBar(c, p, look, m.GpuLoad is null ? value.Fraction : m.GpuLoad.Share ?? 0, m.GpuLoad is null ? tint.Own : p[look.Slot], isTop: false);
+        var tint = new Tints(p, look, value.State, m.Motion.Pulse(value.State));
+        DrawBar(c, m.Motion, p, look, m.GpuLoad is null ? value.Fraction : m.GpuLoad.Share ?? 0, m.GpuLoad is null ? tint.Own : p[look.Slot], isTop: false);
         c.Rect(442, 406, 10, 10, tint.Own.Alpha(0.28), 2);
         c.Rect(444, 408, 6, 6, tint.Own, 1);
         var width = c.Text(value.Name.ToUpperInvariant(), 435.6, 420, new(ArtFont.InterExtraBold, 24, tint.Label) { Spacing = 1.6, Anchor = ArtAnchor.End });
@@ -284,7 +298,7 @@ internal sealed class HeliumDiagonalDesign : IArtDesign
     /// <summary>In the lower half of a PC with one temperature only.</summary>
     private static void DrawClock(IArtCanvas c, ArtPalette p, Look look, ArtModel m)
     {
-        var tint = new Tints(p, look, PumpDisplayState.Normal);
+        var tint = new Tints(p, look, PumpDisplayState.Normal, 0);
         DrawHero(c, m.Time, m.AmPm, 452, 392, 88, ArtAnchor.End, 236, tint, hasValue: true);
         c.Line(232, 414, 452, 414, tint.Own.Alpha(0.48), 1.4);
         c.Text(m.Date.ToUpperInvariant(), 452, 446, new(ArtFont.InterBold, 24, tint.Label) { Anchor = ArtAnchor.End, Spacing = 0.6, MaxWidth = 300 });
@@ -344,7 +358,7 @@ internal sealed class HeliumDiagonalDesign : IArtDesign
         }
     }
 
-    private static void DrawBar(IArtCanvas c, ArtPalette p, Look look, double share, Rgba colour, bool isTop)
+    private static void DrawBar(IArtCanvas c, ArtMotion motion, ArtPalette p, Look look, double share, Rgba colour, bool isTop)
     {
         var bar = isTop ? TopBar : BottomBar;
         var hatch = isTop ? TopHatch : BottomHatch;
@@ -360,13 +374,16 @@ internal sealed class HeliumDiagonalDesign : IArtDesign
                 var (high, low) = isTop ? (x, Math.Min(x, 360)) : (Math.Max(x, 120), x);
                 var filled = ArtPath.Polygon(new(left, top), new(high, top), new(low, top + 18), new(left, top + 18));
                 c.Fill(filled, colour.Alpha(0.2));
+                var flow = look.Slot == "gpu" ? motion.GpuFlow : motion.CpuFlow;
                 using (c.Clip(filled))
+                using (c.Translate(flow * 20 % 10, 0)) // the stripes run on, faster with the load
                 {
                     c.Stroke(hatch, colour, 3.2);
                 }
 
                 var needle = ArtPath.Line(high, top, low, top + 18);
-                c.Stroke(needle, colour.Alpha(0.22), 7);
+                var breath = motion.Wave(2.6);
+                c.Stroke(needle, colour.Alpha(0.22 + (0.14 * breath)), 7 + (7 * breath));
                 c.Stroke(needle, colour.Lighter(0.14).Alpha(0.85), 3);
                 c.Stroke(needle, p["numbers"], 1.4);
             }
@@ -379,13 +396,13 @@ internal sealed class HeliumDiagonalDesign : IArtDesign
     private sealed record Look(string Slot, string DarkA, string DarkB, string DarkC, string Track, string Label, string Word, string Unit);
 
     /// <summary>The same as they are now.</summary>
-    private sealed class Tints(ArtPalette p, Look look, PumpDisplayState state)
+    private sealed class Tints(ArtPalette p, Look look, PumpDisplayState state, double pulse)
     {
         private readonly Rgba _ground = p.Follow(look.DarkB, "background", look.Slot, 0.6);
 
-        public Rgba Own => ArtPalette.ForState(state, p[look.Slot], _ground);
+        public Rgba Own => ArtPalette.ForState(state, p[look.Slot], _ground).Mix(White, 0.28 * pulse);
 
-        public Rgba Number => ArtPalette.ForState(state, White, _ground);
+        public Rgba Number => ArtPalette.ForState(state, White, _ground).Mix(White, 0.28 * pulse);
 
         public Rgba Label => p.Readable(p.Follow(look.Label, look.Slot), _ground, 4.5);
 
