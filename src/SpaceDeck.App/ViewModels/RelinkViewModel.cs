@@ -78,6 +78,8 @@ public sealed partial class RelinkViewModel : ObservableObject
 
     public bool HasSuggestions => Suggestions.Count > 0;
 
+    public string SearchHeading => HasSuggestions ? "Or search all sensors" : "Search all sensors";
+
     public string? Result { get; private set; }
 
     public event Action? RequestClose;

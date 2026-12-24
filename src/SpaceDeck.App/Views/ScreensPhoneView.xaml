@@ -6,6 +6,7 @@
              xmlns:views="clr-namespace:SpaceDeck.App.Views">
   <UserControl.Resources>
     <themes:VisibleWhenConverter x:Key="VisibleWhen" />
+    <controls:StatusBesideSwitchConverter x:Key="BesideSwitch" />
   </UserControl.Resources>
   <!-- Screens → Phone: the classic Settings → Network dashboard and Phone notifications. The data for programs has its own tab. -->
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -14,7 +15,7 @@
         <ColumnDefinition Width="*" MaxWidth="960" />
       </Grid.ColumnDefinitions>
       <StackPanel>
-        <controls:SettingRow Title="Serve on the home network" Status="{Binding Remote.Server.Status}"
+        <controls:SettingRow Title="Serve on the home network" Status="{Binding Remote.Server.Status, Converter={StaticResource BesideSwitch}}"
                              Help="Your dashboards, live, in the browser of a phone, tablet, Steam Deck or other PC. Only devices paired with the PIN can connect; nothing is reachable from the internet.">
           <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Remote.Enabled}" />
         </controls:SettingRow>

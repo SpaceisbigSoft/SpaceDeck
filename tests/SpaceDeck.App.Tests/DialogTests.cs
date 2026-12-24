@@ -1,0 +1,129 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using SpaceDeck.App.Controls;
+using SpaceDeck.App.Services;
+using SpaceDeck.App.ViewModels;
+using SpaceDeck.App.Views;
+using SpaceDeck.Core.Automation;
+using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Model;
+
+namespace SpaceDeck.App.Tests;
+
+/// <summary>The dialogs both looks share: legible, and in the new look with its controls.</summary>
+public sealed class DialogTests : IDisposable
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "SpaceDeck.App.Tests." + Guid.NewGuid().ToString("N"));
+    private readonly string _previous = AppSettings.Directory;
+
+    public DialogTests() => AppSettings.UseDirectory(_folder); // nothing may touch the real settings
+
+    public void Dispose()
+    {
+        AppSettings.UseDirectory(_previous);
+        if (Directory.Exists(_folder))
+        {
+            Directory.Delete(_folder, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheCalculatedSensorsPicker_HasItsNamesInInk(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        using var model = new CalculatedSensorViewModel(Store(), null);
+        Show(new CalculatedSensorWindow(model), window =>
+        {
+            var name = Assert.Single(All<TextBlock>(window), t => t.Text == "CPU Package");
+            Assert.Same(window.FindResource("Skin.Text"), name.Foreground);
+        });
+    });
+
+    [Theory]
+    [InlineData(false, "(Recordings page)")]
+    [InlineData(true, "(History → Recordings)")]
+    public void TheRuleDialog_NamesThePlaceOfRecordings_AndHasTheLooksControls(bool newLook, string place) => WpfApp.Run(newLook, () =>
+    {
+        using var model = new RuleEditorViewModel(Store(), ["Quiet"], [], new AutomationRule { Trigger = TriggerKind.SensorAbove });
+        Show(new RuleEditorWindow(model), window =>
+        {
+            Assert.Contains(All<TextBlock>(window), t => t.Text.EndsWith(place, StringComparison.Ordinal));
+            Assert.Same(window.FindResource("Ui.TextBox"), All<TextBox>(window).First(t => t.TemplatedParent is null).Style);
+            Assert.Same(window.FindResource("Ui.ComboBox"), All<ComboBox>(window).First().Style);
+        });
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARecordingsNumbers_StayInInkInTheNewLook_WithTheSymbolAtTheTime(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        var summary = new RecordingSummary
+        {
+            Name = "Game",
+            Sensors =
+            [
+                new RecordingSensorStats("lhm:/a", "Hot Spot", "Card", SensorKind.Temperature, "°C", 40, 80, 96, WarningSeconds: 74, CriticalSeconds: 0),
+                new RecordingSensorStats("lhm:/b", "Package", "Chip", SensorKind.Temperature, "°C", 40, 60, 70, WarningSeconds: 0, CriticalSeconds: 0),
+            ],
+        };
+        Show(new RecordingSummaryWindow(new RecordingSummaryViewModel(summary, TemperatureUnit.Celsius)), window =>
+        {
+            var name = Assert.Single(All<TextBlock>(window), t => t.Text == "Hot Spot");
+            Assert.Equal(!newLook, ReferenceEquals(window.FindResource("Skin.Warning"), name.Foreground));
+            Assert.Equal(newLook ? ["Warning"] : [], All<StateMark>(window).Where(m => m.IsVisible).Select(m => m.State));
+            Assert.Contains(All<TextBlock>(window), t => t.IsVisible && t.Text == RecordingService.Format(TimeSpan.FromSeconds(74)));
+        });
+    });
+
+    [Fact]
+    public void ATilesLimits_HaveNoEmptyBrackets_BeforeASensorIsChosen() => WpfApp.Run(() =>
+    {
+        var store = Store();
+        var tile = new TileSpec { Type = WidgetType.BigNumber };
+        Assert.Equal("Warning / critical at or above", new TileEditorViewModel(store, tile).AtOrAboveLabel);
+        tile.Sensors.Add("lhm:/cpu/temperature/0");
+        Assert.Equal("Warning / critical at or above (°C)", new TileEditorViewModel(store, tile).AtOrAboveLabel);
+    });
+
+    private static SensorStore Store()
+    {
+        var store = new SensorStore(new CollectorClient("SpaceDeck.App.Tests.None"), new AppSettings(), new SensorCustomizationService());
+        store.ApplyCatalog(new SensorCatalog(1, [new HardwareInfo("lhm:/cpu", "Core i9", HardwareKind.Cpu, null, "lhm")],
+            [new SensorInfo("lhm:/cpu/temperature/0", "lhm:/cpu", "CPU Package", SensorKind.Temperature, "°C", "lhm", null)]));
+        return store;
+    }
+
+    private static void Show(Window window, Action<Window> look)
+    {
+        (window.Left, window.Top, window.ShowActivated, window.WindowStartupLocation) = (-10000, -10000, false, WindowStartupLocation.Manual);
+        using var errors = new BindingErrors();
+        window.Show();
+        WpfApp.Settle();
+        look(window);
+        window.Close();
+        BindingErrors.AssertNone(errors.Found.Where(e => !BindingErrors.IsWpfsOwn(e)));
+    }
+
+    private static IEnumerable<T> All<T>(DependencyObject root)
+        where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T found)
+            {
+                yield return found;
+            }
+
+            foreach (var inner in All<T>(child))
+            {
+                yield return inner;
+            }
+        }
+    }
+}

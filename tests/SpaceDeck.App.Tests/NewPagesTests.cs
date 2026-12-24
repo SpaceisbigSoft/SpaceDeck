@@ -134,6 +134,26 @@ public sealed class NewPagesTests : IDisposable
     });
 
     [Fact]
+    public void OtherPrograms_SayWhatTheyAreFor_AndNoSecondOff_WhileServingIsOff() => WpfApp.Run(() =>
+    {
+        var pages = new Pages();
+        Assert.True(pages.Screens.Show(SettingsIndex.ProgramsTab));
+        var host = new ContentControl { Content = pages.Screens.SelectedTab.Page };
+        var window = Show(host, "MonochromeDark", 900);
+        var rows = All<SettingRow>(host).ToList();
+        Assert.Null(rows[0].Status);
+        foreach (var title in new[] { "/data.json", "/metrics", "Allow without pairing", "Extra port" })
+        {
+            var row = Assert.Single(rows, r => r.Title == title);
+            Assert.False(string.IsNullOrEmpty(row.Reason));
+            Assert.Contains(All<TextBlock>(row), t => t.IsVisible && t.Text == row.Help);
+            Assert.Contains(All<TextBlock>(row), t => t.IsVisible && t.Text == row.Reason);
+        }
+
+        window.Close();
+    });
+
+    [Fact]
     public void FixOpensTheCoolerPanel_WithTheKeyboardOnThePanel_AndAsksBeforeItRestarts() => WpfApp.Run(() =>
     {
         var pages = new Pages();

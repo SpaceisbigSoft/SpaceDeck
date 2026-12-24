@@ -123,6 +123,14 @@ public sealed class CustomizationTests : IDisposable
         Assert.Empty(SensorMatcher.Suggest("garbage", null, candidates));
     }
 
+    [Fact]
+    public void Matcher_CoresAreInTheOrderOfTheirNumbers()
+    {
+        var candidates = new[] { 11, 2, 10, 1 }.Select(i => new SensorCandidate($"/intelcpu/0/temperature/{i}", $"E-Core #{i}", SensorKind.Temperature, "i9-14900K"));
+        var others = SensorMatcher.OnOtherHardware("/gpu-nvidia/0/temperature/0", null, candidates, max: 3);
+        Assert.Equal(["E-Core #1", "E-Core #2", "E-Core #10"], others.Select(s => s.Name));
+    }
+
     [Theory]
     [InlineData("lhm:/gpu-nvidia/0/temperature/0", "gpu")]
     [InlineData("/intelcpu/0/load/0", "cpu")]
