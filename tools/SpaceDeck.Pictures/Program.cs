@@ -10,8 +10,8 @@
 // One file on purpose: the same one builds against 0.2.3 (Make-Pictures.ps1 -Tag v0.2.3), to compare the classic look. What
 // 0.2.3 doesn't have, and so stands under NEW_LOOK here: the look switch (SkinManager.Apply has one argument there), the new
 // menu's pages and tabs, StatusLineService, ReadingStates, SensorStore.IsSettling ("Waiting", "Not found"), the cooler
-// restart (message, view model and panel), SensorLimitWindow, TileSpec.HardwareName, the notice on the cooler screen, the ready-made
-// cooler displays, and History over days with its marks. The situation "full" is for the new look alone.
+// restart (message, view model and panel), SensorLimitWindow, TileSpec.HardwareName, the notice on the cooler screen, the learned lowest
+// of a bar, the ready-made cooler displays, and History over days with its marks. The situation "full" is for the new look alone.
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
@@ -1818,7 +1818,9 @@ internal sealed class Parts
 
         settings.FanFullRpm["lhm:/gpu-nvidia/0/fan/1"] = settings.FanFullRpm["lhm:/gpu-nvidia/0/fan/2"] = 2700;
         settings.BarPeaks["lhm:/lpc/nct6687d/0/voltage/6"] = 1.36f;
+#if NEW_LOOK
         settings.BarLows["lhm:/lpc/nct6687d/0/voltage/6"] = 0.72f;
+#endif
         settings.BarPeaks["lhm:/gpu-nvidia/0/clock/0"] = 2055;
         settings.BarPeaks["lhm:/gpu-nvidia/0/clock/4"] = 7000;
         settings.Remote.Pin = "123456";
@@ -2251,7 +2253,11 @@ internal sealed class FakeCollector(string situation) : IDisposable
             var version = typeof(AppSettings).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
             await WriteAsync(new HelloMessage(ProtocolInfo.Version, version, 1000));
             await WriteAsync(new CollectorStatusMessage(1000, true, true, true, 3600, IsService: true, IsElevated: true, @"C:\ProgramData\SpaceDeck\collector.json", null,
-                now.AddHours(-9).ToUnixTimeMilliseconds(), null, DiskHistory: true, null, CanRestartSensors: true, HourlyHistory: true));
+                now.AddHours(-9).ToUnixTimeMilliseconds(), null, DiskHistory: true, null, CanRestartSensors: true
+#if NEW_LOOK
+                , HourlyHistory: true
+#endif
+                ));
             await WriteAsync(new SourceStatusMessage([new("lhm", SourceStatus.Ok, null), new("gpu", SourceStatus.Ok, null), new("lianli", SourceStatus.Ok, null)]));
             await WriteAsync(Stability(now));
 #if NEW_LOOK
