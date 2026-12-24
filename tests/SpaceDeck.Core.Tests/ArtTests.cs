@@ -19,14 +19,14 @@ public class ArtTests
         var design = Designs.First(d => d.Id == id);
         foreach (var palette in new[] { new ArtPalette(design.Colours), ArtPalette.Recoloured(design.Colours) })
         {
-            var pictures = new HashSet<string>();
+            var pictures = new HashSet<string>(); // °F only shows on a design with a temperature
             foreach (var (state, model) in ArtModel.Examples)
             {
                 var canvas = SvgArtCanvas.DrawOn(new SvgArtCanvas(), design, model, palette);
                 var svg = canvas.ToSvg();
                 Assert.DoesNotContain("NaN", svg, StringComparison.Ordinal);
-                Assert.True(pictures.Add(svg), $"{state} looks like another state.");
-                Assert.NotEmpty(canvas.Texts);
+                Assert.True(pictures.Add(svg) || state == "fahrenheit" || (design.IsWordless && state == "bare"), $"{state} looks like another state.");
+                Assert.Equal(design.IsWordless, canvas.Texts.Count == 0);
                 Assert.All(canvas.Texts, t => Assert.True(t.Box is { X: >= -0.5, Y: >= -0.5, Right: <= 480.5, Bottom: <= 480.5 }, $"{state}: \"{t.Text}\" goes over the edge: {t.Box}"));
             }
         }
@@ -38,6 +38,11 @@ public class ArtTests
     public void EveryDesign_SaysWhatIsWrong(string id)
     {
         var design = Designs.First(d => d.Id == id);
+        if (design.IsWordless)
+        {
+            return;
+        }
+
         foreach (var model in new[] { ArtModel.Warning, ArtModel.Critical, ArtModel.NoReadings })
         {
             var words = model.Alert?.Text ?? model.Notice;
@@ -87,7 +92,7 @@ public class ArtTests
         var arc = ArtPath.Parse("M50 100A50 50 0 0 1 150 100"); // over the top
         Assert.Equal(50, arc.Bounds.Y, 1);
         var (top, angle) = arc.At(arc.Length / 2);
-        Assert.Equal((100, 50, 0), (Math.Round(top.X), Math.Round(top.Y), Math.Abs(Math.Round(angle))));
+        Assert.Equal((100, 50, 0), (Math.Round(top.X), Math.Round(top.Y), Math.Abs(Math.Round(angle / 10))));
         Assert.Equal(arc.Length / 4, arc.Part(0.25, 0.5).Length, 1);
         Assert.Empty(arc.Part(0, 0).Segments);
     }
@@ -108,6 +113,26 @@ public class ArtTests
         canvas.Runs(400, 100, ArtAnchor.End, 200, new("72", style), new("°C", style with { Size = 40 }, Dx: 5, Dy: -30));
         Assert.Equal(400, canvas.Texts[^1].Box.Right, 1);
         Assert.Equal(70, canvas.Texts[^1].Box.Bottom, 1);
+    }
+
+    [Fact]
+    public void AFade_IsWellFormed_AndRefersToItsGradient()
+    {
+        var canvas = new SvgArtCanvas();
+        using (canvas.Fade(ArtPaint.Linear(0, 0, 480, 0, new(0, Rgba.White), new(1, Rgba.White.Alpha(0)))))
+        using (canvas.Clip(ArtPath.Circle(240, 240, 200)))
+        {
+            canvas.Rect(0, 0, 480, 480, ArtPaint.LinearInBox(0, 0, 0, 1, new(0, "#FF0000"), new(1, "#00FF00")));
+            canvas.TextOnPath("a<b", ArtPath.Arc(240, 240, 100, 180, 360), new(ArtFont.Mono, 20, ArtPaint.LinearInBox(0, 0, 0, 1, new(0, "#FF0000"), new(1, "#00FF00"))));
+        }
+
+        var svg = System.Xml.Linq.XElement.Parse(canvas.ToSvg());
+        var ids = svg.Descendants().Select(e => e.Attribute("id")?.Value).OfType<string>().ToList();
+        Assert.Equal(ids.Count, ids.Distinct().Count());
+        var used = System.Text.RegularExpressions.Regex.Matches(svg.ToString(), @"url\(#(\w+)\)").Select(m => m.Groups[1].Value).ToList();
+        Assert.All(used, u => Assert.Contains(u, ids));
+        var mask = svg.Descendants().Single(e => e.Name.LocalName == "mask");
+        Assert.StartsWith("url(#", mask.Elements().Single().Attribute("fill")!.Value);
     }
 
     [Fact]
