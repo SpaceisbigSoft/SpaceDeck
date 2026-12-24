@@ -79,4 +79,14 @@ public class VoltageRailsTests
         Assert.Equal(RailStatus.Critical, status);
         Assert.StartsWith("1 of 4 rails out of tolerance: +3.3V 3.000 V (-9.1%). 2 have no reading.", text, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Summarize_CountsNoBatteryAmongTheRails_AndNamesALowOne()
+    {
+        (RailStatus, string) ok = (RailStatus.Ok, "+12V"), good = (RailStatus.Ok, "3.100 V"), low = (RailStatus.Warning, "2.700 V");
+
+        Assert.Equal((RailStatus.Ok, "All 2 standard rails are within tolerance."), VoltageRails.Summarize([ok, ok], [good]));
+        Assert.Equal((RailStatus.Warning, "All 2 standard rails are within tolerance. The CMOS battery is low: 2.700 V."), VoltageRails.Summarize([ok, ok], [low]));
+        Assert.Equal((RailStatus.Unknown, "No standard rails (+12V, +5V, +3.3V, standby) were recognized on this board."), VoltageRails.Summarize([], [good]));
+    }
 }

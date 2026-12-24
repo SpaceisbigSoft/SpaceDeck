@@ -576,6 +576,35 @@ public class PagesTests
         }
     });
 
+    [Fact]
+    public void AtAStart_ThePagesWait_AndClaimNothing() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Store.ConnectionState = ConnectionState.Connected; // or a PC without the service, like the build's, says that instead
+        WpfApp.Settle();
+        Assert.Equal("Waiting for readings.", app.Alerts.NothingActiveText);
+        Assert.Equal(("Waiting for the first readings.", "No voltage yet."), (app.Voltages.Summary, app.Voltages.Empty?.Text));
+        Assert.Equal("No sensor yet.", app.History.Range.EmptyText);
+
+        app.Fill();
+        app.Store.LastUpdate = DateTime.Now;
+        Assert.Null(app.Voltages.Empty);
+        Assert.StartsWith("1 of 1 rails out of tolerance: +12V", app.Voltages.Summary, StringComparison.Ordinal); // the battery is no rail
+    });
+
+    [Fact]
+    public void TheMenuFootAndTheLinesButton_FollowTheStatusLine()
+    {
+        Assert.Equal("Waiting", MainViewModel.NotLiveText(hadReadings: false, StatusSeverity.Waiting));
+        Assert.Equal("No readings", MainViewModel.NotLiveText(hadReadings: false, StatusSeverity.Critical));
+        Assert.Equal("No readings", MainViewModel.NotLiveText(hadReadings: true, StatusSeverity.Waiting));
+
+        var all = new StatusAction(StatusActionKind.ShowAll, "Show all");
+        Assert.True(MainViewModel.LeadsHere(all, "alerts", _ => false));
+        Assert.False(MainViewModel.LeadsHere(all, "sensors", _ => false));
+        Assert.False(MainViewModel.LeadsHere(new StatusAction(StatusActionKind.ShowGraph, "Show graph", "x"), "alerts", _ => false));
+    }
+
     private static HistoryLine Line(string id, long from, float low, float average, float high) =>
         new(id, [new HistoryPoint(from + 1000, average, low, high), new HistoryPoint(from + 3000, average, low, high)])
         {

@@ -15,6 +15,7 @@ using SpaceDeck.App.Services;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Screens;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -77,6 +78,10 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     private readonly ReplayRecorder _recorder;
     private readonly StatusLineService? _status;
     private readonly DispatcherTimer _recordTimer;
+    private readonly DispatcherTimer _startTimer;
+
+    /// <summary>The rows were made without current readings: the next reading changes them.</summary>
+    private bool _lacksReadings;
 
     [ObservableProperty]
     private string? _message;
@@ -118,11 +123,23 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             _refreshTimer.Stop();
             Refresh();
         };
+        _startTimer = new DispatcherTimer();
+        _startTimer.Tick += (_, _) =>
+        {
+            _startTimer.Stop();
+            ScheduleRefresh();
+        };
         store.PropertyChanged += (_, e) =>
         {
+            if (e.PropertyName == nameof(SensorStore.LastUpdate) && _lacksReadings)
+            {
+                _lacksReadings = false; // once: every reading would put the refresh off again
+                ScheduleRefresh();
+            }
+
             if (e.PropertyName is nameof(SensorStore.ConnectionState) or nameof(SensorStore.SourceStatuses)
                 or nameof(SensorStore.CollectorStatus) or nameof(SensorStore.ServerVersion) or nameof(SensorStore.HardwareCount)
-                or nameof(SensorStore.ConnectionProblem))
+                or nameof(SensorStore.ConnectionProblem) or nameof(SensorStore.IsStale))
             {
                 ScheduleRefresh();
             }
@@ -180,9 +197,22 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     /// <summary>Instance wrapper so XAML can bind it.</summary>
     public string AppVersionText => AppVersion;
 
+    /// <summary>When the wait for the first reading began (<see cref="Environment.TickCount64"/>).</summary>
+    internal long StartedMs { get; set; } = Environment.TickCount64;
+
+    private TimeSpan StartLeft => StatusPicker.StartTakes - TimeSpan.FromMilliseconds(Environment.TickCount64 - StartedMs);
+
+    /// <summary>The readings stopped, or none came in the time a start takes: a problem, as in the status line.</summary>
+    private bool HasNoReadings => _store.IsStale || (_store.LastUpdate is null && StartLeft <= TimeSpan.Zero);
+
+    /// <summary>"No readings since 9:14 PM" (classic: "No data since…"), as every other place says it.</summary>
+    private string NoReadingsText => (_store.IsStale ? _store.StaleText : null) ?? Themes.LookWords.Pick("No data", "No readings");
+
     /// <summary>"All set" when nothing is a warning or problem.</summary>
     public string Summary => Checks.Any(c => c.State == DiagnosticState.Error)
-        ? "Something needs fixing before SpaceDeck can show everything."
+        ? (_store.IsStale ? $"{NoReadingsText}. " : "") + "Something needs fixing before SpaceDeck can show everything."
+        : _store.LastUpdate is null
+        ? "Starting: waiting for the first readings."
         : Checks.Any(c => c.State == DiagnosticState.Warning)
             ? "SpaceDeck works; a few things could be better."
             : "Everything is set up.";
@@ -217,6 +247,13 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(Summary));
+        _lacksReadings = _store.LastUpdate is null || _store.IsStale;
+        _startTimer.Stop();
+        if (_store.LastUpdate is null && StartLeft is { Ticks: > 0 } left)
+        {
+            _startTimer.Interval = left + TimeSpan.FromMilliseconds(100); // from then on it is a problem
+            _startTimer.Start();
+        }
     }
 
     /// <summary>
@@ -456,6 +493,11 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     {
         if (_store.ConnectionState != ConnectionState.Connected)
         {
+            if (_store.ConnectionProblem is null && !HasNoReadings)
+            {
+                return new DiagnosticCheck("Connection", DiagnosticState.Info, "Connecting to the collector…"); // part of every start
+            }
+
             return new DiagnosticCheck("Connection", DiagnosticState.Error,
                 _store.ConnectionProblem
                 ?? (_store.ConnectionState == ConnectionState.Connecting ? "Connecting to the collector…" : "Not connected to the collector."));
@@ -505,6 +547,9 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
                     yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Info, note,
                         restart is null ? null : "Restart sensors", restart);
                     break;
+                case SourceStatus.Ok when HasNoReadings:
+                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Info, "Reports no problem, but no readings arrive.");
+                    break;
                 case SourceStatus.Ok:
                     yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Ok, "Reading hardware normally.");
                     break;
@@ -524,10 +569,22 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
 
     private DiagnosticCheck CheckSensors()
     {
+        var connected = _store.ConnectionState == ConnectionState.Connected;
+        if (HasNoReadings && (connected || _store.IsStale))
+        {
+            var canRestart = connected && CanRestartSensors && !AppMode.IsReplay;
+            var why = AppMode.IsReplay ? "The replay has stopped."
+                : !connected ? "There is no connection to the collector."
+                : "The collector is running but sends none. "
+                    + (canRestart ? "Restart the sensors; if that doesn't help, restart the PC." : "If this stays, restart the PC.");
+            return new DiagnosticCheck("Sensors", DiagnosticState.Error, $"{NoReadingsText}. {why}",
+                canRestart ? "Restart sensors" : null, canRestart ? RestartSensorsCommand : null);
+        }
+
         var count = _store.Sensors.Count;
         if (count == 0)
         {
-            return new DiagnosticCheck("Sensors", _store.ConnectionState == ConnectionState.Connected ? DiagnosticState.Error : DiagnosticState.Info,
+            return new DiagnosticCheck("Sensors", connected && _store.LastUpdate is not null ? DiagnosticState.Error : DiagnosticState.Info,
                 "No sensors yet.");
         }
 

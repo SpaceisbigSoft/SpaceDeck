@@ -198,6 +198,13 @@ public sealed partial class AlertsViewModel : ObservableObject
     public AlertsViewModel(AlertService alerts, SensorStore store, AppSettings settings, NtfyService phone, StatusLineService status)
     {
         Status = status;
+        status.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(StatusLineService.Line))
+            {
+                OnPropertyChanged(nameof(NothingActiveText));
+            }
+        };
         ArgumentNullException.ThrowIfNull(phone);
         Phone = phone;
         phone.PropertyChanged += (_, e) =>
@@ -241,6 +248,9 @@ public sealed partial class AlertsViewModel : ObservableObject
 
     /// <summary>"Active now" of the new look, worded and ordered (<see cref="StatusLineService.Alerts"/>).</summary>
     public StatusLineService Status { get; }
+
+    /// <summary>"Active now" without a row. While readings are waited for nothing was checked, so nothing is said to be fine.</summary>
+    public string NothingActiveText => Status.Line.Severity == StatusSeverity.Waiting ? "Waiting for readings." : "Nothing needs attention.";
 
     /// <summary>A row's button that leads to another page ("Show graph"); the main window's view model does it.</summary>
     public event Action<StatusAction>? ActionRequested;

@@ -65,14 +65,17 @@
       <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Intervals}" SelectedItem="{Binding Interval}" DisplayMemberPath="Label" />
     </controls:SettingRow>
     <controls:SettingRow Key="group-drives" Title="Drives" Reason="{Binding ServiceReason}" Help="Temperature, wear and activity. Reading them can wake sleeping hard drives.">
-      <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Settings.StorageEnabled}" />
+      <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Settings.StorageEnabled}"
+                Visibility="{Binding Settings.KnowsSensorGroups, Converter={StaticResource VisibleWhen}}" />
     </controls:SettingRow>
     <controls:SettingRow Key="group-network" Title="Network adapters" Reason="{Binding ServiceReason}" Help="Download and upload speed.">
-      <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Settings.NetworkEnabled}" />
+      <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Settings.NetworkEnabled}"
+                Visibility="{Binding Settings.KnowsSensorGroups, Converter={StaticResource VisibleWhen}}" />
     </controls:SettingRow>
     <controls:SettingRow Key="group-usb" Title="USB fan and cooler controllers" Reason="{Binding ServiceReason}"
                          Problem="Leave this off while FanControl or its plugins (such as FanControl.LianLi) control a USB device: two programs talking to one controller can disturb each other.">
-      <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Settings.ControllersEnabled}" />
+      <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Settings.ControllersEnabled}"
+                Visibility="{Binding Settings.KnowsSensorGroups, Converter={StaticResource VisibleWhen}}" />
     </controls:SettingRow>
     <controls:SettingRow Key="logs" Title="Background service logs">
       <Button Style="{DynamicResource Ui.Button}" Content="Open logs" Command="{Binding Diagnostics.OpenCollectorLogsCommand}" />
