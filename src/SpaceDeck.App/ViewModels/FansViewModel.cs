@@ -84,6 +84,7 @@ public sealed partial class FansViewModel : ObservableObject
         store.ValuesApplied += _ => FollowFilter();
         store.CatalogApplied += Rebuild;
         store.CustomizationApplied += _ => Rebuild(); // renamed / hidden fans
+        RefreshTable(); // says "No fan yet." until the first sensors come
     }
 
     public ObservableCollection<FanRow> Rows { get; } = [];

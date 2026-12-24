@@ -740,7 +740,7 @@ public sealed partial class SensorStore : ObservableObject
         }
     }
 
-    /// <summary>True when a shown name changed.</summary>
+    /// <summary>True when a shown name or heading changed.</summary>
     internal bool NameSticks(IReadOnlyList<MemoryModule> installed)
     {
         var sticks = _ordered.Where(s => s is { HardwareKind: HardwareKind.Memory, Kind: SensorKind.Temperature } && MemorySlots.IsStickName(s.OriginalName)).ToList();
@@ -749,6 +749,11 @@ public sealed partial class SensorStore : ObservableObject
         for (var i = 0; i < sticks.Count; i++)
         {
             changed |= sticks[i].SetSlotName(names[i]);
+            var heading = names[i] is { } slot ? MemorySlots.GroupHeading(sticks[i].GroupName, slot) : null;
+            foreach (var sensor in _ordered.Where(s => s.HardwareId == sticks[i].HardwareId))
+            {
+                changed |= sensor.SetSlotHeading(heading);
+            }
         }
 
         return changed;

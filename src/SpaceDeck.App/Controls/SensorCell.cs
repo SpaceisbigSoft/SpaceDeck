@@ -202,7 +202,7 @@ public sealed class SensorCell : FrameworkElement
             case SensorPart.Limit:
                 return (LimitOf(sensor), true, AlertLevel.Normal);
             case SensorPart.Duty:
-                return DutyOf(sensor) is { } duty ? (duty, sensor.Duty!.State.Kind != ReadingStateKind.Live, AlertLevel.Normal) : ("", true, AlertLevel.Normal);
+                return (DutyOf(sensor) ?? "", false, AlertLevel.Normal);
             case SensorPart.Deviation:
                 return (sensor.DeviationText, false, AlertLevel.Normal);
             default:
@@ -274,13 +274,16 @@ public sealed class SensorCell : FrameworkElement
     private static string DetailOf(SensorItem sensor, string? stalled, MissingColumns missing, bool inFull)
     {
         var limit = missing.HasFlag(MissingColumns.Limit) ? LimitOf(sensor) : null;
+
+        // Voltages: both numbers must be readable in a narrow row, and the page holds nothing but voltages.
+        var saysType = inFull || !missing.HasFlag(MissingColumns.Limit | MissingColumns.Deviation);
         return SensorWords.Detail(
             sensor.State.HasValue ? stalled : sensor.State.Text,
-            sensor.Kind,
+            saysType ? sensor.Kind : null,
             limit == NoLimit ? null : limit,
             [
                 missing.HasFlag(MissingColumns.Duty) && DutyOf(sensor) is { } driven ? $"duty {driven}" : null,
-                missing.HasFlag(MissingColumns.Deviation) && sensor.DeviationText.Length > 0 ? $"{sensor.DeviationText} off nominal" : null,
+                missing.HasFlag(MissingColumns.Deviation) && sensor.DeviationText.Length > 0 ? sensor.DeviationText + (inFull ? " off nominal" : " off") : null,
                 limit == NoLimit ? limit : null,
                 sensor.CustomizationNote,
             ],
@@ -296,8 +299,8 @@ public sealed class SensorCell : FrameworkElement
         return text.Length > 0 ? text : NoLimit; // under the heading "Limit" nothing at all would look like a fault
     }
 
-    private static string? DutyOf(SensorItem sensor) =>
-        sensor.Duty is not { } duty ? null : duty.State.HasValue ? duty.DisplayValue : duty.State.ShortText;
+    /// <summary>Null without a reading: "Now" beside it says so already, and the narrow column has no room for words.</summary>
+    private static string? DutyOf(SensorItem sensor) => sensor.Duty is { State.HasValue: true } duty ? duty.DisplayValue : null;
 
     private static void OnSensorChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {

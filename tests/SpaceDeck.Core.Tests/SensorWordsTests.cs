@@ -53,7 +53,7 @@ public class SensorWordsTests
     [InlineData(1021, false, 120, 165, false)] // the window as it opens
     [InlineData(822, false, 0, 0, false)]
     [InlineData(630, false, 0, 0, true)] // the narrowest window
-    [InlineData(1021, true, 0, 170, false)]
+    [InlineData(1021, true, 101, 170, false)] // narrower, not gone
     [InlineData(822, true, 0, 0, false)]
     [InlineData(630, true, 0, 0, true)]
     public void ColumnsThatDontFit_LeaveTheNameItsRoom(double available, bool highContrast, double extra, double limit, bool inMenu)
@@ -66,6 +66,19 @@ public class SensorWordsTests
         Assert.Equal((extra, limit, inMenu), (columns.Extra, columns.Limit, columns.ButtonsInMenu));
         Assert.Equal((all.Now, all.Extreme), (columns.Now, columns.Extreme));
         Assert.True(columns.NameIn(available, inMenu ? menuButton : buttons) >= (limit > 0 ? SensorColumns.LeastName : limitWords));
+    }
+
+    [Theory]
+    [InlineData(1100, 120)]
+    [InlineData(1040, 120)]
+    [InlineData(1039, 119)]
+    [InlineData(1010, 90)]
+    [InlineData(1009, 0)]
+    public void TheGraph_GetsNarrowerBeforeItGoes(double available, double extra)
+    {
+        var columns = new SensorColumns(124, 120, 93, 170).Fit(available, 213, 38, 222);
+        Assert.Equal((extra, 170), (columns.Extra, columns.Limit));
+        Assert.True(columns.NameIn(available, 213) >= SensorColumns.LeastName);
     }
 
     [Theory]
@@ -88,7 +101,7 @@ public class SensorWordsTests
     [InlineData("warns below 1.5 MB/s or above 20 MB/s", "warns outside 1.5 MB/s–20 MB/s")]
     [InlineData("warns at 85, critical from 95", "warns 85, critical 95")]
     [InlineData("warns below 2.8", "warns below 2.8")]
-    [InlineData("if it stops", "if it stops")]
+    [InlineData("if it stops", "warns if it stops")]
     public void AShortLimit_KeepsItsNumbers(string limit, string expected) => Assert.Equal(expected, SensorWords.ShortLimit(limit));
 
     [Fact]
@@ -96,8 +109,12 @@ public class SensorWordsTests
     {
         Assert.Equal("Voltage · since 11:14 PM", SensorWords.Detail("No reading since 11:14 PM", SensorKind.Voltage, null, [null, ""]));
         Assert.Equal("No reading since 11:14 PM · Voltage", SensorWords.Detail("No reading since 11:14 PM", SensorKind.Voltage, null, [], inFull: true));
-        Assert.Equal("Voltage · warns outside 11.4–12.6 · +0.8 % off nominal",
-            SensorWords.Detail(null, SensorKind.Voltage, "warns below 11.4 or above 12.6", ["+0.8 % off nominal"]));
+        Assert.Equal("Voltage · warns outside 3.135–3.465 · since 12:05 AM · Renamed",
+            SensorWords.Detail("No reading since 12:05 AM", SensorKind.Voltage, "warns below 3.135 or above 3.465", ["Renamed"]));
+        Assert.Equal("warns outside 11.4–12.6 · +0.8 % off",
+            SensorWords.Detail(null, null, "warns below 11.4 or above 12.6", ["+0.8 % off"]));
+        Assert.Equal("Fan · warns if it stops · duty 60.0 %", SensorWords.Detail(null, SensorKind.Fan, "if it stops", ["duty 60.0 %"]));
+        Assert.Equal("Fan · warns if it stops", SensorWords.Detail(null, SensorKind.Fan, "if it stops", [], inFull: true));
         Assert.Equal("Voltage · warns below 11.4 or above 12.6 · Renamed",
             SensorWords.Detail(null, SensorKind.Voltage, "warns below 11.4 or above 12.6", ["Renamed"], inFull: true));
         Assert.Equal("Waiting for the graphics card · Fan", SensorWords.Detail("Waiting for the graphics card", SensorKind.Fan, null, []));

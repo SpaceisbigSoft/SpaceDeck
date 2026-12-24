@@ -131,6 +131,19 @@ public sealed class SensorItem : ObservableObject
     /// <summary>Group header, e.g. "MSI PRO Z790-A WIFI · Nuvoton NCT6687D".</summary>
     public string GroupName { get; }
 
+    private string? _slotHeading;
+
+    /// <summary>The heading over the sensor in the table: <see cref="GroupName"/>, with a memory stick's slot in the new look.</summary>
+    public string GroupHeading => _slotHeading ?? GroupName;
+
+    /// <summary>True when the heading changed. Lists that group by it must refresh.</summary>
+    internal bool SetSlotHeading(string? heading)
+    {
+        var before = GroupHeading;
+        _slotHeading = heading;
+        return GroupHeading != before;
+    }
+
     public HardwareKind HardwareKind { get; }
 
     /// <summary>The collector's base unit ("°C", "V", "RPM", "B/s"…), used for exports.</summary>

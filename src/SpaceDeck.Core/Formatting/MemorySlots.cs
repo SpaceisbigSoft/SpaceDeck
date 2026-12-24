@@ -55,6 +55,16 @@ public static partial class MemorySlots
         return [.. sticks.Select((_, i) => isCertain ? string.Create(CultureInfo.InvariantCulture, $"DIMM {slots[i]}") : null)];
     }
 
+    /// <summary>
+    /// The heading over a stick with its slot in place of the number counted from 0: "G.Skill DDR5 - #1" → "G.Skill DDR5 - DIMM 2",
+    /// "F5-8000J4048F24G (#1)" → "F5-8000J4048F24G (DIMM 2)". A name without such a number stays.
+    /// </summary>
+    /// <param name="slotName">From <see cref="StickNames"/>.</param>
+    public static string GroupHeading(string groupName, string slotName) => TrailingNumber().Replace(groupName, slotName);
+
+    [GeneratedRegex(@"#\d{1,2}(?=\)?$)", RegexOptions.CultureInvariant)]
+    private static partial Regex TrailingNumber();
+
     [GeneratedRegex(@"^DIMM #\d{1,2}$", RegexOptions.CultureInvariant)]
     private static partial Regex StickNumber();
 

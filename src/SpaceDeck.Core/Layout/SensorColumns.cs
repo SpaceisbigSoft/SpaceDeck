@@ -15,6 +15,9 @@ public sealed record SensorColumns(double Now, double Extra, double Extreme, dou
     /// <summary>The name keeps at least this.</summary>
     public const double LeastName = 150;
 
+    /// <summary>The graph, duty or deviation column gets narrower down to this before it is left out: its number and a short bar.</summary>
+    public const double LeastExtra = 90;
+
     /// <summary>WPF insets the rows of a group by this, so their name has less room than the heading over it.</summary>
     public const double GroupInset = 5;
 
@@ -30,8 +33,11 @@ public sealed record SensorColumns(double Now, double Extra, double Extreme, dou
     /// <param name="limitWords">What the line under the name needs to say the type and a usual limit.</param>
     public SensorColumns Fit(double available, double buttons, double menuButton, double limitWords)
     {
-        SensorColumns[] steps = [this, this with { Extra = 0 }, this with { Extra = 0, Limit = 0 }];
-        return steps.FirstOrDefault(s => s.NameIn(available, buttons) >= (s.Limit > 0 ? LeastName : Math.Max(LeastName, limitWords)))
+        // A bold skin lacks only a few pixels at the usual window width: the column gives them instead of going.
+        var missing = Math.Max(0, LeastName - NameIn(available, buttons));
+        var shrunk = missing == 0 ? Extra : Math.Clamp(Math.Floor(Extra - missing), Math.Min(Extra, LeastExtra), Extra);
+        SensorColumns[] steps = [this with { Extra = shrunk }, this with { Extra = 0 }, this with { Extra = 0, Limit = 0 }];
+        return steps.FirstOrDefault(s => s.NameIn(available, buttons) + 0.01 >= (s.Limit > 0 ? LeastName : Math.Max(LeastName, limitWords)))
             ?? (steps[^1] with { ButtonsInMenu = true } is var narrow && narrow.NameIn(available, menuButton) >= LeastName
                 ? narrow : narrow with { Extreme = 0 });
     }
