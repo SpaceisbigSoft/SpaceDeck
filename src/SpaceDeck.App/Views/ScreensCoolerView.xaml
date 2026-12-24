@@ -117,7 +117,7 @@
                   <controls:SettingRow Title="Fit" Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
                     <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Fits}" SelectedItem="{Binding Fit}" DisplayMemberPath="Label" />
                   </controls:SettingRow>
-                  <controls:SettingRow Title="Background colour" Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                  <controls:SettingRow Title="Background color" Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
                     <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Backgrounds}" SelectedItem="{Binding Background}" DisplayMemberPath="Label" />
                   </controls:SettingRow>
                 </StackPanel>

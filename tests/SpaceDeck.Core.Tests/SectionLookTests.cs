@@ -187,12 +187,12 @@ public class SectionLookTests
     [InlineData(0x60, 0xA5, 0xFA, "Light blue")]
     [InlineData(0xED, 0xED, 0xEC, "White")]
     [InlineData(0x15, 0x15, 0x15, "Black")]
-    [InlineData(0xA8, 0xA2, 0x9E, "Grey")]
+    [InlineData(0xA8, 0xA2, 0x9E, "Gray")]
     [InlineData(0xFB, 0x92, 0x3C, "Orange")]
     [InlineData(0x1D, 0x4E, 0xD8, "Blue")]
     public void Colours_HavePlainNames(byte r, byte g, byte b, string expected) => Assert.StartsWith(expected, ColorNames.For(r, g, b).Replace("Light orange", "Orange"), StringComparison.Ordinal);
 
     [Fact]
     public void ColoursOfOneName_AreNumbered() =>
-        Assert.Equal(["Grey", "Grey 2", "Black"], ColorNames.Distinct([(0x84, 0x7E, 0x78), (0x80, 0x80, 0x80), (0, 0, 0)]));
+        Assert.Equal(["Gray", "Gray 2", "Black"], ColorNames.Distinct([(0x84, 0x7E, 0x78), (0x80, 0x80, 0x80), (0, 0, 0)]));
 }

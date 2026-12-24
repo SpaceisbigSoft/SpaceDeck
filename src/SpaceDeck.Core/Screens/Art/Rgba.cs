@@ -12,7 +12,7 @@ public readonly record struct Rgba(double R, double G, double B, double A = 1)
     public static implicit operator Rgba(string hex) => Parse(hex);
 
     /// <summary>"#RGB" or "#RRGGBB".</summary>
-    public static Rgba Parse(string hex) => TryParse(hex, out var colour) ? colour : throw new FormatException($"'{hex}' isn't a colour.");
+    public static Rgba Parse(string hex) => TryParse(hex, out var colour) ? colour : throw new FormatException($"'{hex}' isn't a color.");
 
     public static bool TryParse(string? hex, out Rgba colour)
     {

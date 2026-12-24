@@ -651,7 +651,7 @@ public static class SectionBarChoices
         new("Segments, 5 % (20 steps)", SectionBars.Steps5),
         new("Segments, 2 % (50 steps)", SectionBars.Steps2),
         new("Solid (moves in 2 % steps)", SectionBars.Solid),
-        new("Accent colour with an end mark", SectionBars.Accent),
+        new("Accent color with an end mark", SectionBars.Accent),
         new("Marker with low–high band", SectionBars.Marker),
     ];
 
@@ -672,7 +672,7 @@ public static class SectionBarChoices
     [
         new("Ink (default)", SectionColours.Ink),
         new("Same as the bar", SectionColours.SameAsBar),
-        new("A colour of its own", SectionColours.Own),
+        new("A color of its own", SectionColours.Own),
     ];
 
     /// <summary>The near-maximum choice for a key (unknown keys get the default, the whole bar).</summary>

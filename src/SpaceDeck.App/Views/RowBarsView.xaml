@@ -55,7 +55,7 @@
 
   <StackPanel>
     <TextBlock x:Name="Heading" Text="Which rows show a bar" Style="{DynamicResource Ui.Heading}" Margin="0,0,0,8" />
-    <TextBlock x:Name="Hint" Text="Untick a row to hide it. An empty name is the automatic one." Style="{DynamicResource Ui.Caption}" Margin="0,-4,0,8" />
+    <TextBlock x:Name="Hint" Text="Uncheck a row to hide it. An empty name is the automatic one." Style="{DynamicResource Ui.Caption}" Margin="0,-4,0,8" />
     <ItemsControl x:Name="List" Focusable="False" />
   </StackPanel>
 </UserControl>

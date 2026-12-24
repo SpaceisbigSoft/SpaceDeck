@@ -51,11 +51,11 @@ public static class SkinManager
     private static readonly (string Id, string Name, string Description)[] Skins =
     [
         (DefaultSkin, "Monochrome light", "Ink on paper, one accent (default)"),
-        ("MonochromeDark", "Monochrome dark", "The same, on a dark ground"),
+        ("MonochromeDark", "Monochrome dark", "Light ink on a dark background"),
         (FluentSkin, "Fluent", "Windows 11 cards, follows light/dark"),
         ("DarkHud", "Dark HUD", "Gaming HUD in cyan and lime"),
-        ("Nord", "Nord", "Arctic blue-grey with frost accents"),
-        ("Dracula", "Dracula", "Purple, pink and green on violet-grey"),
+        ("Nord", "Nord", "Arctic blue-gray with frost accents"),
+        ("Dracula", "Dracula", "Purple, pink and green on violet-gray"),
         ("Gruvbox", "Gruvbox", "Warm retro browns, orange and aqua"),
         ("Cyberpunk", "Cyberpunk", "Neon yellow, pink and cyan; hard edges"),
         ("Synthwave", "Synthwave", "80s sunset pink and cyan on purple"),
@@ -70,7 +70,7 @@ public static class SkinManager
     /// <summary>Every skin in the new look, then the same ones as they were before 0.3.</summary>
     public static IReadOnlyList<SkinChoice> Available { get; } =
     [
-        .. Skins.Select(s => new SkinChoice(s.Id, s.Name, s.Id == DefaultSkin ? "Ink on a light ground (default)" : s.Description, NewLook: true)),
+        .. Skins.Select(s => new SkinChoice(s.Id, s.Name, s.Id == DefaultSkin ? "Dark ink on a light background (default)" : s.Description, NewLook: true)),
         .. Skins.Select(s => new SkinChoice(s.Id, s.Name + ", classic", s.Id == DefaultSkin ? "Ink on paper, one accent" : s.Description, NewLook: false)),
     ];
 

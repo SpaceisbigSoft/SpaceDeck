@@ -403,7 +403,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     }
 
     public IReadOnlyList<Option<ImageFit>> Fits { get; } =
-        [new("Fill the screen (crop the edges)", ImageFit.Fill), new("Fit inside (bars in the background colour)", ImageFit.Fit)];
+        [new("Fill the screen (crop the edges)", ImageFit.Fill), new("Fit inside (bars in the background color)", ImageFit.Fit)];
 
     public Option<ImageFit>? Fit
     {
@@ -423,7 +423,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     }
 
     public IReadOnlyList<Option<string>> Backgrounds { get; } =
-        [new("Black", "#000000"), new("Dark grey", "#202020"), new("Dark blue", "#0B1730"), new("White", "#FFFFFF")];
+        [new("Black", "#000000"), new("Dark gray", "#202020"), new("Dark blue", "#0B1730"), new("White", "#FFFFFF")];
 
     public Option<string>? Background
     {

@@ -58,7 +58,7 @@ public static class CollectorServiceStatus
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorCancelled)
         {
-            error = "The administrator prompt was cancelled.";
+            error = "The administrator prompt was canceled.";
             return false;
         }
         catch (Win32Exception ex)

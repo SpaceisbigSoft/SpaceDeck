@@ -95,7 +95,7 @@ public sealed partial class BarChoicesViewModel : ObservableObject
 
     public string NumberHint => $"With a warning, the number is always {Ink.ToLower(CultureInfo.CurrentCulture)}.";
 
-    public string BarColourHint => $"{Ink}, or one of this look’s colours.";
+    public string BarColourHint => $"{Ink}, or one of this look’s colors.";
 
     /// <summary>The skin's colours by name; one that looks like the ink is left out.</summary>
     public IReadOnlyList<Option<int?>> Colours { get; }

@@ -68,7 +68,7 @@
           </StackPanel>
         </Border>
         <StackPanel VerticalAlignment="Center">
-          <TextBlock Text="Colour near the maximum" Style="{DynamicResource Ui.Label}" />
+          <TextBlock Text="Color near the maximum" Style="{DynamicResource Ui.Label}" />
           <TextBlock Text="Load, power and fans turn deep blue. Memory warns." Style="{DynamicResource Ui.Caption}" />
         </StackPanel>
       </DockPanel>
@@ -103,9 +103,9 @@
         </Border>
         <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding NumberColours}" SelectedItem="{Binding NumberColour}" ItemTemplate="{StaticResource NamedColour}"
                   Style="{DynamicResource Ui.ComboBox}" Width="150" Margin="16,0,0,0" VerticalAlignment="Center"
-                  AutomationProperties.Name="The numbers’ own colour" Visibility="{Binding HasOwnTextColor, Converter={StaticResource VisibleWhen}}" />
+                  AutomationProperties.Name="The numbers’ own color" Visibility="{Binding HasOwnTextColor, Converter={StaticResource VisibleWhen}}" />
         <StackPanel VerticalAlignment="Center">
-          <TextBlock Text="Number colour" Style="{DynamicResource Ui.Label}" />
+          <TextBlock Text="Number color" Style="{DynamicResource Ui.Label}" />
           <TextBlock Text="{Binding NumberHint}" Style="{DynamicResource Ui.Caption}" />
         </StackPanel>
       </DockPanel>
@@ -114,9 +114,9 @@
     <Border Style="{DynamicResource Ui.SettingRow}">
       <DockPanel>
         <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding Colours}" SelectedItem="{Binding BarColour}" ItemTemplate="{StaticResource NamedColour}"
-                  Style="{DynamicResource Ui.ComboBox}" Width="150" Margin="16,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Bar colour" />
+                  Style="{DynamicResource Ui.ComboBox}" Width="150" Margin="16,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Bar color" />
         <StackPanel VerticalAlignment="Center">
-          <TextBlock Text="Bar colour" Style="{DynamicResource Ui.Label}" />
+          <TextBlock Text="Bar color" Style="{DynamicResource Ui.Label}" />
           <TextBlock Text="{Binding BarColourHint}" Style="{DynamicResource Ui.Caption}" />
         </StackPanel>
       </DockPanel>

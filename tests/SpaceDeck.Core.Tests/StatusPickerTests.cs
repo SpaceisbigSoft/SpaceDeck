@@ -240,8 +240,8 @@ public class StatusPickerTests
             "No readings. SpaceDeck’s background service isn’t answering.", "Show checks", "No readings");
         Check(starting with { Service = StatusService.Stopped }, StatusSeverity.Critical,
             "No readings. SpaceDeck’s background service isn’t running.", "Start service", "No readings");
-        Check(starting with { Service = StatusService.Stopped, StartProblem = "The administrator prompt was cancelled." }, StatusSeverity.Critical,
-            "No readings. SpaceDeck’s background service didn’t start: The administrator prompt was cancelled.", "Start service", "No readings");
+        Check(starting with { Service = StatusService.Stopped, StartProblem = "The administrator prompt was canceled." }, StatusSeverity.Critical,
+            "No readings. SpaceDeck’s background service didn’t start: The administrator prompt was canceled.", "Start service", "No readings");
     }
 
     [Fact]

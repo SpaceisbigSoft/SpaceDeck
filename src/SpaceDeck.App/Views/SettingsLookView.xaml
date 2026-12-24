@@ -22,7 +22,7 @@
         </ComboBox.GroupStyle>
       </ComboBox>
     </controls:SettingRow>
-    <controls:SettingRow Key="accent" Title="Accent colour" Help="For buttons, switches and marks.">
+    <controls:SettingRow Key="accent" Title="Accent color" Help="For buttons, switches and marks.">
       <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Settings.Accents}" SelectedItem="{Binding Settings.Accent}" TextSearch.TextPath="Name">
         <ComboBox.ItemTemplate>
           <DataTemplate>

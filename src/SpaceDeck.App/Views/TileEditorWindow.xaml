@@ -208,11 +208,11 @@
                   <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding Bars.NearMaxCriticalText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5"
                            AutomationProperties.Name="Red from percent" ToolTip="Percent of the bar from which it turns red (blank = 90)" />
                 </Grid>
-                <TextBlock Text="Number colour" Style="{StaticResource Caption}" Margin="0,12,0,4" />
+                <TextBlock Text="Number color" Style="{StaticResource Caption}" Margin="0,12,0,4" />
                 <ComboBox ItemsSource="{Binding Bars.TextColorChoices}" SelectedItem="{Binding Bars.TextColor}" DisplayMemberPath="Label"
-                          AutomationProperties.Name="Number colour" />
+                          AutomationProperties.Name="Number color" />
                 <ComboBox ItemsSource="{Binding Bars.TextAccentOptions}" SelectedItem="{Binding Bars.TextAccent}" Margin="0,6,0,0"
-                          AutomationProperties.Name="Number colour of its own"
+                          AutomationProperties.Name="Number color of its own"
                           Visibility="{Binding Bars.HasOwnTextColor, Converter={StaticResource VisibleWhen}}">
                   <ComboBox.ItemTemplate>
                     <DataTemplate>
@@ -225,7 +225,7 @@
                   </ComboBox.ItemTemplate>
                 </ComboBox>
                 <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.TextFaint}"
-                           Text="Choose bars per row under Rows. 100 %: load and fan duty 100 %; temperature 100 °C; a fan its maximum from FanControl's calibration, or else the highest speed seen; memory used its total; power, clocks and the rest the highest seen. A voltage's bar runs from the lowest to the highest seen. Near maximum colours only bars with a real 100 % (not power, clocks, voltages or fans without a FanControl calibration); alert limits colour every row." />
+                           Text="Choose bars per row under Rows. 100 %: load and fan duty 100 %; temperature 100 °C; a fan its maximum from FanControl's calibration, or else the highest speed seen; memory used its total; power, clocks and the rest the highest seen. A voltage's bar runs from the lowest to the highest seen. Near maximum colors only bars with a real 100 % (not power, clocks, voltages or fans without a FanControl calibration); alert limits color every row." />
                 <TextBlock Text="Show" Style="{StaticResource Caption}" Margin="0,12,0,4" />
                 <ItemsControl ItemsSource="{Binding SectionOptions}" Focusable="False">
                   <ItemsControl.ItemTemplate>
@@ -236,7 +236,7 @@
                 </ItemsControl>
                 <TextBlock Text="The tile's height adjusts to its rows when you save." Style="{StaticResource Caption}" Margin="0,6,0,0"
                            TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.TextFaint}" />
-                <TextBlock Text="Rows (untick to hide; blank name = automatic)" Style="{StaticResource Caption}" Margin="0,14,0,4" />
+                <TextBlock Text="Rows (uncheck to hide; blank name = automatic)" Style="{StaticResource Caption}" Margin="0,14,0,4" />
                 <!-- Same columns as the rows below: show, automatic name, new name, Bar, Number (after the bar). -->
                 <Grid Margin="0,0,0,2">
                   <Grid.ColumnDefinitions>
