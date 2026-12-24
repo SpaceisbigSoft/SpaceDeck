@@ -54,6 +54,10 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     private TimeSpan _lastModeCheck;
     private long _frameNumber;
     private bool _busy;
+    private bool _isRedrawAsked;
+
+    /// <summary>Cancelled when drawing stops: a frame still waiting for its turn to be sent then never is.</summary>
+    private CancellationTokenSource _drawing = new();
     private bool _disposed;
     private bool _creatingDashboard;
     private bool _importing;
@@ -554,6 +558,38 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         UpdateRunning();
     }
 
+    /// <summary>
+    /// WPF tells windows about a changed skin, but not the renderer's offscreen <see cref="System.Windows.Interop.HwndSource"/>:
+    /// it would keep the old background under the new text. So a new one is made. Also after the last frame without readings.
+    /// </summary>
+    internal void OnSkinChanged()
+    {
+        if (_renderer is not null)
+        {
+            _renderer.Dispose();
+            _renderer = null;
+            _stopped.Sent(false);
+            Redraw();
+        }
+    }
+
+    /// <summary>Draws the dashboard or still display soon, once every tile has heard of what changed.</summary>
+    private void Redraw()
+    {
+        if (!_isRedrawAsked)
+        {
+            _isRedrawAsked = true;
+            _timer.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            {
+                _isRedrawAsked = false;
+                if (_timer.IsEnabled && _displayPlayer is null)
+                {
+                    _ = SendFrameAsync();
+                }
+            });
+        }
+    }
+
     /// <summary>The readings stopped or are back: draw that now, not one interval later (a frame on its way draws it next).</summary>
     internal void OnReadingsStoppedOrBack()
     {
@@ -563,7 +599,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         }
         else if (_timer.IsEnabled)
         {
-            _ = SendFrameAsync();
+            Redraw(); // not at once: the tiles hear of it after this, and would still say "Waiting" or "No reading"
         }
     }
 
@@ -599,6 +635,8 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     {
         _stopped.Sent(false); // turned on again without readings, it says so once more
         _timer.Stop();
+        _drawing.Cancel();
+        _drawing = new();
         _displayPlayer?.Stop(wait: false);
         _displayPlayer = null;
         _pacer = null;
@@ -691,7 +729,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         StopDrawing();
         Status = "Starting…";
         var hardwareId = _target.HardwareId;
-        _displayPlayer = new PumpDisplayPlayer(playback, model, Notice() is not null, _settings.ColoursOf(design.Id), jpeg => _service.SendAsync(hardwareId, jpeg), _timer.Dispatcher,
+        _displayPlayer = new PumpDisplayPlayer(playback, model, Notice() is not null, _settings.ColoursOf(design.Id), (jpeg, stop) => _service.SendAsync(hardwareId, jpeg, stop), _timer.Dispatcher,
             OnDisplayFrame, OnDisplayProblem) { IsWatched = IsPreviewWatched };
         _displayPlayer.Start();
         _timer.Interval = TimeSpan.FromSeconds(1);
@@ -714,7 +752,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             Preview = picture;
         }
 
-        var status = frame.IsStopped && Notice() is { } notice ? StoppedText(notice) : StatusText(frame.Bytes, frame.FramesPerSecond);
+        var status = frame.IsStopped && Notice() is { } notice ? StoppedText(notice) : DisplayStatus(frame);
         if (_clock.Elapsed - _lastStatus >= TimeSpan.FromSeconds(1) || frame.IsStopped)
         {
             _lastStatus = _clock.Elapsed; // the picture moves, the words need not flicker
@@ -723,6 +761,12 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     }
 
     private TimeSpan _lastStatus;
+
+    /// <summary>Of a display that moves: its rate isn't known after the first frame, and one that stands still has none.</summary>
+    private string DisplayStatus(PumpDisplayFrame frame) =>
+        frame.IsAtRest ? StatusText(frame.Bytes, StillPicture)
+        : _settings.Motion != ScreenMotion.Off && frame.FramesPerSecond < 1 ? "Starting…"
+        : StatusText(frame.Bytes, frame.FramesPerSecond);
 
     private void OnDisplayProblem(string status, Exception? error)
     {
@@ -863,6 +907,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         }
 
         _busy = true;
+        var stopped = _drawing.Token;
         try
         {
             var rotation = _settings.Rotation;
@@ -892,7 +937,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             }
 
             // Turned off, switched to something else, or the collector went away while encoding: that frame is never sent.
-            if (!CanRun || _settings.Content != content || (display is not null && _settings.DisplayId != design))
+            if (stopped.IsCancellationRequested || !CanRun || _settings.Content != content || (display is not null && _settings.DisplayId != design))
             {
                 return;
             }
@@ -902,7 +947,12 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
                 return; // the readings stopped (or came back) meanwhile: the next frame says so
             }
 
-            await _service.SendAsync(_target.HardwareId, jpeg);
+            await _service.SendAsync(_target.HardwareId, jpeg, stopped);
+            if (stopped.IsCancellationRequested)
+            {
+                return; // the status says "Off" or what runs now
+            }
+
             _stopped.Sent(notice is not null);
             if (notice is not null)
             {
@@ -916,7 +966,10 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException or OperationCanceledException)
         {
             // Disconnected mid-send, or the connection closed (app exit, reconnect); the store's state change stops the loop.
-            Status = "Waiting for the collector…";
+            if (!stopped.IsCancellationRequested)
+            {
+                Status = "Waiting for the collector…";
+            }
         }
         catch (Exception ex)
         {
@@ -975,7 +1028,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         StopPlayer();
         Status = "Starting…";
         var hardwareId = _target.HardwareId;
-        _player = new ScreenMediaPlayer(playback, jpeg => _service.SendAsync(hardwareId, jpeg), _timer.Dispatcher, this);
+        _player = new ScreenMediaPlayer(playback, (jpeg, stop) => _service.SendAsync(hardwareId, jpeg, stop), _timer.Dispatcher, this);
         _player.Start();
     }
 
@@ -1108,20 +1161,25 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     /// <summary>"On · 24.0 fps · 38 KB", or for a slow pace "On · a frame every 2 s · 31 KB, sent 12:34:56".</summary>
     private string StatusText(int bytes, double framesPerSecond)
     {
-        var kilobytes = Math.Max(1, (bytes + 512) / 1024);
         if (framesPerSecond >= 1)
         {
-            return string.Create(CultureInfo.CurrentCulture, $"On · {framesPerSecond:0.0} fps · {kilobytes} KB");
+            return string.Create(CultureInfo.CurrentCulture, $"On · {framesPerSecond:0.0} fps · {Kilobytes(bytes)} KB");
         }
 
-        var pace = IsMovingDisplay ? "a frame when a reading changes"
+        return StatusText(bytes, IsMovingDisplay ? "a frame when a reading changes"
             : IsDrawnLive
             ? string.Create(CultureInfo.CurrentCulture, $"a frame every {_settings.IntervalSeconds} s")
             : _settings.Content == ScreenContentMode.Slideshow
                 ? string.Create(CultureInfo.CurrentCulture, $"a picture every {_settings.SlideSeconds} s")
-                : "a still picture, sent again every 5 s";
-        return string.Create(CultureInfo.CurrentCulture, $"On · {pace} · {kilobytes} KB, sent {DateTime.Now:T}");
+                : StillPicture);
     }
+
+    private const string StillPicture = "a still picture, sent again every 5 s";
+
+    private static string StatusText(int bytes, string pace) =>
+        string.Create(CultureInfo.CurrentCulture, $"On · {pace} · {Kilobytes(bytes)} KB, sent {DateTime.Now:T}");
+
+    private static int Kilobytes(int bytes) => Math.Max(1, (bytes + 512) / 1024);
 
     private void LogOnce(Exception ex)
     {

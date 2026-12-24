@@ -47,6 +47,7 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
         store.PropertyChanged += OnStoreChanged;
         store.CatalogApplied += Refresh;
         dashboards.Dashboards.CollectionChanged += OnDashboardsChanged;
+        Themes.SkinManager.SkinChanged += OnSkinChanged;
         Refresh();
     }
 
@@ -56,6 +57,10 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
     public ObservableCollection<CoolerScreenViewModel> Screens { get; } = [];
 
     public bool IsEmpty => Screens.Count == 0;
+
+    /// <summary>For the page while <see cref="IsEmpty"/>: just after a start it isn't known yet whether there is a screen.</summary>
+    public string EmptyText => (_store.IsSettling && !AppMode.IsReplay ? "Waiting for the cooler’s screen." : "No cooler with a screen is connected.")
+        + " It appears here once FanControl runs with SpaceDeck’s Lian Li plugin and the plugin reports the screen.";
 
     public ObservableCollection<DashboardDocumentViewModel> Dashboards => _dashboards.Dashboards;
 
@@ -152,7 +157,7 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
         }
     }
 
-    internal Task SendAsync(string hardwareId, byte[] jpeg) => _store.Client.SendScreenFrameAsync(hardwareId, jpeg);
+    internal Task SendAsync(string hardwareId, byte[] jpeg, CancellationToken cancellationToken) => _store.Client.SendScreenFrameAsync(hardwareId, jpeg, cancellationToken);
 
     public void Dispose()
     {
@@ -165,6 +170,7 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
         _store.PropertyChanged -= OnStoreChanged;
         _store.CatalogApplied -= Refresh;
         _dashboards.Dashboards.CollectionChanged -= OnDashboardsChanged;
+        Themes.SkinManager.SkinChanged -= OnSkinChanged;
         foreach (var screen in Screens)
         {
             screen.Dispose();
@@ -180,6 +186,11 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
             {
                 screen.OnReadingsStoppedOrBack();
             }
+        }
+
+        if (e.PropertyName == nameof(SensorStore.IsSettling))
+        {
+            OnPropertyChanged(nameof(EmptyText));
         }
 
         if (e.PropertyName is nameof(SensorStore.Screens) or nameof(SensorStore.ConnectionState)
@@ -198,6 +209,15 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
         }
 
         UpdateScreenUse();
+    }
+
+    /// <summary>Raised for a new look and a new accent too.</summary>
+    private void OnSkinChanged()
+    {
+        foreach (var screen in Screens)
+        {
+            screen.OnSkinChanged();
+        }
     }
 
     /// <summary>One row per reported screen (settings are kept for screens that are away), then each starts or stops.</summary>

@@ -4,10 +4,12 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using SpaceDeck.App.Controls;
 using SpaceDeck.App.Remote;
 using SpaceDeck.App.Services;
+using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.App.Views;
 using SpaceDeck.Core.Cooling;
@@ -159,6 +161,107 @@ public sealed class NewPagesTests : IDisposable
 
         static object? FocusManager(Window w) => System.Windows.Input.FocusManager.GetFocusedElement(w);
     });
+
+    [Fact]
+    public void ThePageWithoutAScreen_WaitsForItAtFirst() => WpfApp.Run(() =>
+    {
+        var pages = new Pages();
+        var screens = pages.CoolerScreens;
+        var changed = new List<string?>();
+        screens.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        Assert.StartsWith("Waiting for the cooler’s screen.", screens.EmptyText, StringComparison.Ordinal);
+
+        pages.Store.ShowSettling(false);
+
+        Assert.Contains(nameof(CoolerScreenService.EmptyText), changed);
+        Assert.StartsWith("No cooler with a screen is connected.", screens.EmptyText, StringComparison.Ordinal);
+        screens.Dispose();
+    });
+
+    [Fact]
+    public void TheCoolersPicture_TakesTheNewSkinsBackground() => WpfApp.Run(true, () =>
+    {
+        var pages = new Pages();
+        var screen = DrawnScreen(pages);
+        Assert.Equal(SkinBackground(), Corner(screen.Preview!));
+
+        foreach (var (skin, isNew) in new[] { ("Monochrome", true), ("Nord", true), ("Monochrome", false) })
+        {
+            SkinManager.Apply(skin, isNew);
+            WaitFor(() => Corner(screen.Preview!) == SkinBackground());
+        }
+
+        pages.CoolerScreens.Dispose();
+
+        static Color SkinBackground() => ((SolidColorBrush)SkinManager.Brush("Skin.Background")).Color;
+
+        static Color Corner(BitmapSource picture)
+        {
+            var pixel = new byte[4];
+            picture.CopyPixels(new Int32Rect(1, 1, 1, 1), pixel, 4, 0);
+            return Color.FromRgb(pixel[2], pixel[1], pixel[0]);
+        }
+    });
+
+    [Fact]
+    public void TheCoolersLastPicture_ShowsDashes_NotWaiting() => WpfApp.Run(true, () =>
+    {
+        var pages = new Pages();
+        var screen = DrawnScreen(pages);
+        var tiles = screen.Dashboard!.Tiles;
+        List<string>? drawn = null;
+        screen.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(CoolerScreenViewModel.Preview) && pages.Store.IsStale)
+            {
+                drawn ??= [.. tiles.Select(t => t.Screen.Message)];
+            }
+        };
+
+        foreach (var sensor in pages.Store.Sensors)
+        {
+            sensor.Blank(); // as SensorStore does it, still in the first half minute
+        }
+
+        pages.Store.StaleText = "No readings since 9:14 PM";
+        pages.Store.IsStale = true;
+        WpfApp.Settle();
+
+        Assert.NotNull(drawn);
+        Assert.NotEmpty(drawn);
+        Assert.All(drawn, message => Assert.Equal("", message));
+        pages.CoolerScreens.Dispose();
+    });
+
+    /// <summary>A cooler's screen that is on, after its first picture; there is no collector to send it to.</summary>
+    private static CoolerScreenViewModel DrawnScreen(Pages pages)
+    {
+        pages.Store.ApplyCatalog(new SensorCatalog(1,
+            [new HardwareInfo("cpu", "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm"), new HardwareInfo("lcd", "Lian Li GA II LCD", HardwareKind.Cooler, null, "lianli", new ScreenInfo(480, 480))],
+            [new SensorInfo("cpu/t", "cpu", "CPU Package", SensorKind.Temperature, "°C", "lhm", null), new SensorInfo("lcd/t", "lcd", "Coolant", SensorKind.Temperature, "°C", "lianli", null)]));
+        foreach (var sensor in pages.Store.Sensors)
+        {
+            sensor.Update(40, 30, 50, DateTimeOffset.Now.ToUnixTimeMilliseconds());
+        }
+
+        pages.Store.CollectorProtocolVersion = ProtocolInfo.Version;
+        pages.Store.ConnectionState = ConnectionState.Connected;
+        var screen = Assert.Single(pages.CoolerScreens.Screens);
+        screen.Enabled = true;
+        WaitFor(() => screen.Preview is not null && screen.Status == "Waiting for the collector…");
+        return screen;
+    }
+
+    private static void WaitFor(Func<bool> isDone)
+    {
+        for (var i = 0; i < 200 && !isDone(); i++)
+        {
+            Thread.Sleep(50);
+            WpfApp.Settle();
+        }
+
+        Assert.True(isDone(), "It took too long.");
+    }
 
     /// <summary>The view models as the app makes them, without a tray icon.</summary>
     private sealed class Pages
