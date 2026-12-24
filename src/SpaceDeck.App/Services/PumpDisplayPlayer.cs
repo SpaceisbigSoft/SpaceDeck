@@ -145,7 +145,7 @@ internal sealed class PumpDisplayPlayer
                         if (Math.Min(framesPerSecond, growing.FramesPerSecond) is var most && isSmooth && most != pacer.MaxFramesPerSecond)
                         {
                             pacer = new FramePacer(most, KeepAlive);
-                            pacer.ShouldSend(started, frame); // this one
+                            pacer.ShouldSend(started, version); // this one
                         }
                     }
                     else
