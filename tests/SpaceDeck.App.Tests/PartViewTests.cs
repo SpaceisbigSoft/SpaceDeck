@@ -80,7 +80,7 @@ public sealed class PartViewTests : IDisposable
             foreach (var bar in sensors)
             {
                 var row = new PartRow("Row", "A name that is much too long for its column", bar, ShowsBar: true, ShowsNumber: true, ShowsPeak: true);
-                foreach (var (key, item) in new[] { ("Big", row), ("Row", row), ("Row", row with { ShowsBar = false, ShowsPeak = false }) })
+                foreach (var (key, item) in new[] { ("Big", row), ("Row", row), ("Row", row with { ShowsBar = false, ShowsPeak = false }), ("Row", row with { ShortLabel = "A shorter name" }) })
                 {
                     list.Children.Add(new ContentPresenter { Content = item, ContentTemplate = (DataTemplate)view.Resources[key] });
                 }

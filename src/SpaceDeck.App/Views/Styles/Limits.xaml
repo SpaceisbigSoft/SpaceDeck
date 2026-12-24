@@ -118,7 +118,10 @@
           </ItemsControl>
           <TextBlock DockPanel.Dock="Right" Text="{Binding StateText}" Style="{StaticResource Limits.Small}" VerticalAlignment="Center" Margin="8,0,0,0"
                      Visibility="{Binding StateText, Converter={StaticResource Limits.VisibleWhen}}" />
-          <TextBlock Text="{Binding Detail}" ToolTip="{Binding Detail}" Style="{StaticResource Limits.Small}" VerticalAlignment="Center" />
+          <c:FirstThatFits ToolTip="{Binding Detail}" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Detail}" Style="{StaticResource Limits.Small}" />
+            <TextBlock Text="{Binding ShortDetail}" Style="{StaticResource Limits.Small}" AutomationProperties.Name="{Binding Detail}" />
+          </c:FirstThatFits>
         </DockPanel>
       </StackPanel>
     </DockPanel>

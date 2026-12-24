@@ -166,9 +166,27 @@
     </DataTemplate.Triggers>
   </DataTemplate>
 
+  <DataTemplate x:Key="New.WaitingLine">
+    <StackPanel>
+      <TextBlock Style="{StaticResource New.Title}" />
+      <TextBlock Text="{Binding StateLine}" ToolTip="{Binding StateLine}" Style="{StaticResource New.Label}" />
+    </StackPanel>
+  </DataTemplate>
+
   <DataTemplate x:Key="New.Tile.Missing">
     <Border Style="{StaticResource New.Frame}">
-      <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource New.NoValue}" />
+      <ContentControl Content="{Binding}" Focusable="False">
+        <ContentControl.Style>
+          <Style TargetType="ContentControl">
+            <Setter Property="ContentTemplate" Value="{StaticResource New.NoValue}" />
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding WaitsInOneLine}" Value="True">
+                <Setter Property="ContentTemplate" Value="{StaticResource New.WaitingLine}" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </ContentControl.Style>
+      </ContentControl>
     </Border>
   </DataTemplate>
 

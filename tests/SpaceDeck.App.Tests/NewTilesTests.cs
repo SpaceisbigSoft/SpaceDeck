@@ -280,6 +280,25 @@ public sealed class NewTilesTests : IDisposable
         Assert.Contains("Not found", text.TextValue, StringComparison.Ordinal);
     });
 
+    /// <summary>"Waiting", a ruler and "Waiting for sensors…" said it three times over a graph.</summary>
+    [Fact]
+    public void BeforeTheFirstReadings_AGraphHasOneLine_AndANumberKeepsItsPlace() => WpfApp.Run(true, () =>
+    {
+        var empty = new SensorStore(_client, new AppSettings(), new SensorCustomizationService());
+        using var chart = new TileViewModel(new TileSpec { Type = WidgetType.Chart, Sensors = [Package] }, empty, null!);
+        using var number = new TileViewModel(new TileSpec { Type = WidgetType.BigNumber, Sensors = [Package] }, empty, null!);
+        Assert.Equal((true, "Waiting for sensors…"), (chart.WaitsInOneLine, chart.StateLine));
+        Assert.False(number.WaitsInOneLine);
+    });
+
+    [Fact]
+    public void TheUptimeTile_WritesDatesAsEverywhere()
+    {
+        var text = ClockTile.SinceText(new DateTime(2026, 12, 23, 13, 51, 0), new DateTime(2026, 12, 24, 0, 7, 0));
+        Assert.DoesNotContain("2026", text, StringComparison.Ordinal);
+        Assert.StartsWith("since " + SpaceDeck.Core.Formatting.DateWords.Short(new DateTime(2026, 12, 23), System.Globalization.CultureInfo.CurrentCulture) + ", ", text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ALostReading_SaysSinceWhen()
     {

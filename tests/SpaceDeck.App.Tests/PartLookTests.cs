@@ -233,6 +233,18 @@ public sealed class PartLookTests
         Assert.Equal([("Pump", "Pump"), ("Loop", "Loop")], Rows(Part("cooling")));
         pc.Store.Customizations.Set(header, new() { Name = "Pump" });
         Assert.Equal([("Pump", "Pump"), ("Pump", "Motherboard pump")], Rows(Part("cooling")));
+        Assert.Equal([null, "Board pump"], ShortNames(Part("cooling")));
+
+        // A name the user gave has no short form, even this one.
+        Assert.Equal([null], ShortNames(own));
+        pc.Store.Customizations.Set(header, new() { Name = "Motherboard pump" });
+        Assert.Equal([null, null], ShortNames(Part("cooling")));
+
+        IReadOnlyList<string?> ShortNames(TileSpec spec)
+        {
+            using var tile = new SectionTile(spec, pc.Store);
+            return [.. tile.Part.Rows.Select(r => r.ShortLabel)];
+        }
 
         (string, string)[] Rows(TileSpec spec)
         {

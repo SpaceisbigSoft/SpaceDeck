@@ -61,6 +61,17 @@ public class PartFitTests
         }
     }
 
+    /// <summary>"Motherboard pump" (about 122 px) made the bars of a Cooling group half as long as those beside it.</summary>
+    [Fact]
+    public void ALongName_IsWritten_OnlyWhereTheBarsStayGood()
+    {
+        Assert.Equal((124, 100), (PartFit.For(320, Fans).LabelMax, PartFit.For(320, Fans).LabelRoom));
+        Assert.Equal(98, PartFit.For(246, Fans).LabelRoom); // never less than the column takes anyway
+        Assert.True(PartFit.For(492, Fans).LabelRoom > 150);
+        var noBars = PartFit.For(216, Fans);
+        Assert.Equal(noBars.LabelMax, noBars.LabelRoom);
+    }
+
     [Fact]
     public void CoresWithoutRoom_TakeFourPerLine_AndLargeTextNeedsMoreWidth()
     {

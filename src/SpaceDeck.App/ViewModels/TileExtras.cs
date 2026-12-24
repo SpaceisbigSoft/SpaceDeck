@@ -99,10 +99,11 @@ public sealed partial class ClockTile : ObservableObject, IDisposable
             ? $"{(int)up.TotalDays} d {up.Hours} h {up.Minutes:00} min"
             : $"{up.Hours} h {up.Minutes:00} min";
         var started = (DateTime.UtcNow - up).ToLocalTime(); // via UTC: the clocks may have changed since
-        Since = SkinManager.NewLook
-            ? $"since {Appearance.When(started)}"
-            : $"since {started.ToString("d", CultureInfo.CurrentCulture)} {Appearance.Time(started)}";
+        Since = SinceText(started, DateTime.Now);
     }
+
+    /// <summary>"since Dec 23, 1:51 PM", in both looks: 0.2.3's "12/23/2026" isn't how dates are written here any more.</summary>
+    internal static string SinceText(DateTime started, DateTime now) => $"since {Core.Status.StatusNames.When(started, now, t => Appearance.Time(t))}";
 }
 
 /// <summary>One cell of the core map: a core (or thread) colored by its reading.</summary>

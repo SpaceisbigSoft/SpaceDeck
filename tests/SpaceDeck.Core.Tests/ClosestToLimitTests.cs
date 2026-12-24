@@ -183,6 +183,8 @@ public sealed class ClosestToLimitTests
             new[] { Drive(SensorKind.Load, "Used Space"), Drive(SensorKind.Temperature, "Temperature") }.Select(ClosestToLimit.ShortNameOf));
         Assert.Equal("Samsung SSD 990 PRO temperature", ClosestToLimit.NameOf(Drive(SensorKind.Temperature, "Temperature")));
         Assert.Equal("RAM", ClosestToLimit.ShortNameOf(Ram(1).Facts));
+        Assert.Equal("CPU", ClosestToLimit.ShortNameOf(Temperature("x", 1, 2, HardwareKind.Cpu, "CPU Package").Facts));
+        Assert.Equal("P-Core 5", ClosestToLimit.ShortNameOf(Temperature("x", 1, 2, HardwareKind.Cpu, "P-Core #5").Facts));
     }
 
     [Fact]
