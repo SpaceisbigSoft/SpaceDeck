@@ -34,8 +34,7 @@ public class PumpDisplayViewTests
         {
             var pictures = new Dictionary<string, string>();
             var isWordless = design.Art is { IsWordless: true } || design.IsGrowing; // what is missing can't be seen there
-            var states = design.Drawing is not null ? States().Select(s => (s.State, ArtModel.Of(s.Model)))
-                : ArtModel.Examples.Where(e => e.Name != "fahrenheit" && !(isWordless && e.Name == "bare")); // °F only shows with a temperature
+            var states = ArtModel.Examples.Where(e => e.Name != "fahrenheit" && !(isWordless && e.Name == "bare")); // °F only shows with a temperature
             foreach (var (state, model) in states)
             {
                 var picture = CoolerScreenRenderer.RenderDisplay(design.Id, model, 480, 480);
@@ -48,52 +47,10 @@ public class PumpDisplayViewTests
         }
     });
 
-    /// <summary>Measured with the real font: nothing touches, nothing leaves the margin, nothing gets too small to read.</summary>
-    [Fact]
-    public void EveryText_HasItsOwnPlace() => WpfApp.Run(() =>
-    {
-        foreach (var design in PumpDisplays.All.Where(d => d.Drawing is not null)) // the others: ArtTests in the Core tests
-        {
-            foreach (var (state, model) in States())
-            {
-                var visual = new DrawingVisual();
-                using var context = visual.RenderOpen();
-                var pen = new PumpDisplayPen(context, 1);
-                design.Drawing!.Draw(pen, model);
-                var texts = pen.Texts.ConvertAll(t => t.Text != "—" ? t // a dash is only a line, a third of the way up
-                    : t with { Box = new(t.Box.X, t.Box.Bottom - (t.Size * 0.4), t.Box.Width, t.Size * 0.2) });
-                Assert.NotEmpty(texts);
-                foreach (var (text, box, size) in texts)
-                {
-                    var where = $"{design.Name}, {state}: \"{text}\"";
-                    Assert.True(size > 23.5, $"{where} is {size:0.0} high.");
-                    Assert.True(box is { Left: > 15.5, Right: < 464.5, Top: > 15.5, Bottom: < 464.5 }, $"{where} is outside the margin: {box}.");
-                }
-
-                for (var i = 0; i < texts.Count; i++)
-                {
-                    foreach (var other in texts.Skip(i + 1))
-                    {
-                        if (texts[i].Text == "Peak ")
-                        {
-                            break; // its number belongs to it
-                        }
-
-                        var around = texts[i].Box;
-                        around.Inflate(5, 2.5); // half the gap: 10 beside, 5 above and below
-                        var its = other.Box;
-                        its.Inflate(4.9, 2.4);
-                        Assert.False(around.IntersectsWith(its), $"{design.Name}, {state}: \"{texts[i].Text}\" {texts[i].Box} touches \"{other.Text}\" {other.Box}.");
-                    }
-                }
-            }
-        }
-    });
-
     [Fact]
     public void TheDesigns_AreDifferent_AndAnUnknownOneIsTheFirst() => WpfApp.Run(() =>
     {
-        Assert.Equal([("colour-ring", "Colour ring"), ("grey-ring", "Grey ring")], PumpDisplays.All.Take(2).Select(d => (d.Id, d.Name)));
+        Assert.Equal([("colour-ring", "Color ring"), ("grey-ring", "Gray ring")], PumpDisplays.All.Take(2).Select(d => (d.Id, d.Name)));
         Assert.Equal(PumpDisplays.All.Count, PumpDisplays.All.Select(d => d.Id).Distinct().Count());
         Assert.All(PumpDisplays.All, d => Assert.Same(d, PumpDisplays.Find(d.Id)));
         Assert.Same(PumpDisplays.All[0], PumpDisplays.Find(null));
@@ -215,10 +172,7 @@ public class PumpDisplayViewTests
     [InlineData(false)]
     public void TheColors_ChangeOneByOneAndTogether_AndGoBack(bool newLook) => WpfApp.Run(newLook, () =>
     {
-        if (PumpDisplays.All.FirstOrDefault(d => d.Colours.Count > 0) is not { } design)
-        {
-            return;
-        }
+        var design = PumpDisplays.All[0];
 
         var stored = new CoolerScreenSettings { HardwareId = Cooler };
         var choice = new PumpDisplayChoice(design, null);
@@ -366,36 +320,6 @@ public class PumpDisplayViewTests
         public IReadOnlyList<PumpDisplayChoice> Displays { get; } = [.. PumpDisplays.All.Select(d => new PumpDisplayChoice(d, null))];
 
         public PumpDisplayChoice? Display { get; set; }
-    }
-
-    private static IEnumerable<(string State, PumpDisplayModel Model)> States()
-    {
-        var calm = PumpDisplayModel.Example;
-        var warning = calm with { Main = calm.Main with { Number = "88", Fraction = 0.88, State = PumpDisplayState.Warning }, Alert = new("Above 85 °C limit", PumpDisplayState.Warning) };
-        PumpDisplayValue Full(PumpDisplayValue value, string number) => value with { Number = number, Fraction = 1, Peak = 1, State = PumpDisplayState.Critical };
-        PumpDisplayValue Lost(PumpDisplayValue value) => value with { Number = "—", Fraction = 0, Peak = null, PeakText = "", State = PumpDisplayState.NoReading };
-        var stopped = calm with { Main = Lost(calm.Main), Others = [.. calm.Others.Select(Lost)], Notice = "No readings since 7:30 PM" };
-        yield return ("normal", calm);
-        yield return ("warning", warning);
-        yield return ("widest", new()
-        {
-            Main = Full(calm.Main, "100"),
-            Others = [Full(calm.Others[0], "100"), Full(calm.Others[1], "100"), Full(calm.Others[2], "3,620")],
-            Alert = new("Critical: above 95 °C", PumpDisplayState.Critical),
-        });
-        yield return ("widest in °F", new()
-        {
-            Main = Full(calm.Main, "212") with { Unit = "°F", MinimumText = "32", MaximumText = "212", PeakText = "212°" },
-            Others = [.. calm.Others.Take(2).Select(o => Full(o, "212") with { Unit = "°F", MinimumText = "32", MaximumText = "212" }), Full(calm.Others[2], "3,620")],
-            Alert = new("Critical: GPU above 190.4 °F", PumpDisplayState.Critical),
-        });
-        yield return ("without limits", calm with { Main = calm.Main with { Warning = null, Critical = null, Peak = null, PeakText = "" } });
-        yield return ("without a maximum", calm with { Others = [calm.Others[0], calm.Others[1], calm.Others[2] with { HasScale = false, MinimumText = "", MaximumText = "" }] });
-        yield return ("one sensor", calm with { Others = [] });
-        yield return ("two sensors", calm with { Others = [calm.Others[2]] });
-        yield return ("one lost", calm with { Main = Lost(calm.Main), Notice = "No reading since 7:12 PM" });
-        yield return ("stopped", stopped);
-        yield return ("stopped another day", stopped with { Notice = "No readings since Dec 17, 7:30 PM" });
     }
 
     private static byte[] Pixels(BitmapSource picture)

@@ -68,6 +68,40 @@ public class ArtTests
             c.Default.Hex + (c.Default.Hex is "#FFFFFF" or "#000000" ? "\"(?! (fill|stroke|stop)-opacity=\"0)" : ""), svg));
     }
 
+    /// <summary>SpaceDeck's own two: nothing touches, nothing leaves the margin, nothing gets too small to read.</summary>
+    [Theory]
+    [InlineData("colour-ring")]
+    [InlineData("grey-ring")]
+    public void OnARing_EveryText_HasItsOwnPlace(string id)
+    {
+        var design = Designs.First(d => d.Id == id);
+        var pictures = new HashSet<string>();
+        foreach (var (state, model) in RingStates())
+        {
+            var canvas = SvgArtCanvas.DrawOn(new SvgArtCanvas(), design, ArtModel.Of(model));
+            Assert.True(pictures.Add(canvas.ToSvg()), $"{state} looks like another state.");
+            var texts = canvas.Texts.Select(t => t.Text != "—" ? t // a dash is only a line, a third of the way up
+                : t with { Box = new(t.Box.X, t.Box.Bottom - (t.Size * 0.4), t.Box.Width, t.Size * 0.2) }).ToList();
+            Assert.NotEmpty(texts);
+            Assert.All(canvas.Texts, t => Assert.True(t.Box.Height > 15.5, $"{state}: \"{t.Text}\" has capitals only {t.Box.Height:0.0} high."));
+            foreach (var (text, box, _) in texts)
+            {
+                var where = $"{state}: \"{text}\"";
+                Assert.True(box is { X: > 15.5, Right: < 464.5, Y: > 15.5, Bottom: < 464.5 }, $"{where} is outside the margin: {box}.");
+            }
+
+            for (var i = 0; i < texts.Count; i++)
+            {
+                foreach (var other in texts.Skip(i + 1).Where(_ => texts[i].Text != "Peak ")) // its number belongs to it
+                {
+                    var (a, b) = (texts[i].Box, other.Box);
+                    var isClear = a.Right + 9.5 < b.X || b.Right + 9.5 < a.X || a.Bottom + 4.5 < b.Y || b.Bottom + 4.5 < a.Y;
+                    Assert.True(isClear, $"{state}: \"{texts[i].Text}\" {a} touches \"{other.Text}\" {b}.");
+                }
+            }
+        }
+    }
+
     [Fact]
     public void TheDesigns_HaveTheirOwnIds_AndAKnownGroup()
     {
@@ -75,7 +109,7 @@ public class ArtTests
         Assert.Equal(ArtDesigns.All.Count, ArtDesigns.All.Select(d => d.Name).Distinct().Count());
         Assert.All(ArtDesigns.All, d => Assert.Contains(d.Group, ArtDesigns.Groups));
         Assert.All(ArtDesigns.All, d => Assert.Matches("^[a-z0-9]+(-[a-z0-9]+)+$", d.Id));
-        Assert.DoesNotContain(ArtDesigns.All, d => d.Id is "colour-ring" or "grey-ring");
+        Assert.Equal(["colour-ring", "grey-ring"], ArtDesigns.All.Take(2).Select(d => d.Id)); // stored since 0.3; the first is the default
     }
 
     [Fact]
@@ -316,5 +350,35 @@ public class ArtTests
         var facts = new Readings.ReadingFacts("pump", Model.SensorKind.Fan, Model.HardwareKind.Cooler, "Pump") { Maximum = 3676 };
         Assert.Equal(1, PumpDisplayModel.Of(null, null, null, new(facts, 3529) { IsFull = true })!.Main.Fraction);
         Assert.Equal(0.96, PumpDisplayModel.Of(null, null, null, new(facts, 3529))!.Main.Fraction, 2);
+    }
+
+    private static IEnumerable<(string State, PumpDisplayModel Model)> RingStates()
+    {
+        var calm = PumpDisplayModel.Example;
+        var warning = calm with { Main = calm.Main with { Number = "88", Fraction = 0.88, State = PumpDisplayState.Warning }, Alert = new("Above 85 °C limit", PumpDisplayState.Warning) };
+        PumpDisplayValue Full(PumpDisplayValue value, string number) => value with { Number = number, Fraction = 1, Peak = 1, State = PumpDisplayState.Critical };
+        PumpDisplayValue Lost(PumpDisplayValue value) => value with { Number = "—", Fraction = 0, Peak = null, PeakText = "", State = PumpDisplayState.NoReading };
+        var stopped = calm with { Main = Lost(calm.Main), Others = [.. calm.Others.Select(Lost)], Notice = "No readings since 7:30 PM" };
+        yield return ("normal", calm);
+        yield return ("warning", warning);
+        yield return ("widest", new()
+        {
+            Main = Full(calm.Main, "100"),
+            Others = [Full(calm.Others[0], "100"), Full(calm.Others[1], "100"), Full(calm.Others[2], "3,620")],
+            Alert = new("Critical: above 95 °C", PumpDisplayState.Critical),
+        });
+        yield return ("widest in °F", new()
+        {
+            Main = Full(calm.Main, "212") with { Unit = "°F", MinimumText = "32", MaximumText = "212", PeakText = "212°" },
+            Others = [.. calm.Others.Take(2).Select(o => Full(o, "212") with { Unit = "°F", MinimumText = "32", MaximumText = "212" }), Full(calm.Others[2], "3,620")],
+            Alert = new("Critical: GPU above 190.4 °F", PumpDisplayState.Critical),
+        });
+        yield return ("without limits", calm with { Main = calm.Main with { Warning = null, Critical = null, Peak = null, PeakText = "" } });
+        yield return ("without a maximum", calm with { Others = [calm.Others[0], calm.Others[1], calm.Others[2] with { HasScale = false, MinimumText = "", MaximumText = "" }] });
+        yield return ("one sensor", calm with { Others = [] });
+        yield return ("two sensors", calm with { Others = [calm.Others[2]] });
+        yield return ("one lost", calm with { Main = Lost(calm.Main), Notice = "No reading since 7:12 PM" });
+        yield return ("stopped", stopped);
+        yield return ("stopped another day", stopped with { Notice = "No readings since Dec 17, 7:30 PM" });
     }
 }

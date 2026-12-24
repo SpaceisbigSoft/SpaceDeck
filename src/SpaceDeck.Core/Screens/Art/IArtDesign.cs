@@ -12,7 +12,7 @@ public interface IArtDesign
     /// <summary>As the settings show it.</summary>
     string Name { get; }
 
-    /// <summary>The heading it stands under: "Opus", "Astra" or "Helium".</summary>
+    /// <summary>The heading it stands under: "SpaceDeck" (the first two), "Opus", "Astra" or "Helium".</summary>
     string Group { get; }
 
     /// <summary>Its place in the group.</summary>
@@ -34,7 +34,7 @@ public interface IArtDesign
 /// <summary>Every design there is in this program, by group and place.</summary>
 public static class ArtDesigns
 {
-    public static IReadOnlyList<string> Groups { get; } = ["Opus", "Astra", "Helium"];
+    public static IReadOnlyList<string> Groups { get; } = ["SpaceDeck", "Opus", "Astra", "Helium"];
 
     public static IReadOnlyList<IArtDesign> All { get; } =
     [
