@@ -148,6 +148,19 @@ public class ArtTests
         Assert.All(["No readings", "since 7:30 PM"], line => Assert.True(texts.Single(t => t.Text == line).Size >= 24));
     }
 
+    /// <summary>Without readings each name on the bottom line still stands beside its own dash.</summary>
+    [Fact]
+    public void TheRidges_KeepTheNamesBesideTheirDashes()
+    {
+        var texts = SvgArtCanvas.DrawOn(new SvgArtCanvas(), Designs.First(d => d.Id == "opus-ridges"), ArtModel.NoReadings).Texts;
+        foreach (var name in new[] { "GPU", "Coolant" })
+        {
+            var box = texts.Single(t => t.Text == name).Box;
+            var gap = texts.Where(t => t.Text == "—" && t.Box.X > box.Right).Min(t => t.Box.X) - box.Right;
+            Assert.True(gap is > 4 and < 16, $"{name}: {gap}");
+        }
+    }
+
     [Theory]
     [MemberData(nameof(Ids))]
     public void EveryColour_FollowsTheUser(string id)

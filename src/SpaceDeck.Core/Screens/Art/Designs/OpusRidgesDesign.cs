@@ -90,7 +90,7 @@ internal sealed class OpusRidgesDesign : IArtDesign
         {
             var colour = gpu.HasValue ? ArtPalette.ForState(gpu.State, p["numbers"], ground) : caption;
             var width = c.Text(WithDegree(gpu), 452, 452, new ArtText(ArtFont.InterRegular, 52, colour) { Spacing = -2, MaxWidth = 116 }.End);
-            var x = 452 - Math.Max(width, 76) - 11;
+            var x = 452 - (gpu.HasValue ? Math.Max(width, 76) : width) - 11; // the name stays put with a reading, and beside the dash without one
             x -= c.Text(gpu.Name, x, 452, small.End);
             c.Mark(gpu.State, x - 32, 431, 25, colour);
         }
