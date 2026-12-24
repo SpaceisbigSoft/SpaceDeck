@@ -87,11 +87,17 @@ internal sealed class OpusSeventiesDesign : IArtDesign
             c.Text(load.Text, labelEnd + 16, 388, bold with { MaxWidth = 100 });
         }
 
-        c.Text(m.Time, 452, 452, (bold with { MaxWidth = 100 }).End);
+        // The time beside what stands left of it; "PM" only where there is room.
+        void Clock(double end)
+        {
+            var isFull = m.AmPm.Length > 0 && ArtFonts.Measure(m.FullTime, bold) <= 452 - end - 14;
+            c.Text(isFull ? m.FullTime : m.Time, 452, 452, (isFull ? bold : bold with { MaxWidth = 100 }).End);
+        }
+
         var second = m.Readings.Others.FirstOrDefault(o => o.Part == PumpDisplayPart.Gpu) ?? m.Readings.Others.FirstOrDefault(o => o.Part == PumpDisplayPart.Coolant);
         if (second is null)
         {
-            c.Text(m.Date, 28, 452, bold with { MaxWidth = 300 });
+            Clock(28 + c.Text(m.Date, 28, 452, bold with { MaxWidth = 300 }));
             return;
         }
 
@@ -106,13 +112,15 @@ internal sealed class OpusSeventiesDesign : IArtDesign
             patch = pulse > 0 ? patch.Darker(0.1 * pulse) : patch;
             var sign = second.State == PumpDisplayState.Critical ? Rgba.White : ArtPalette.InkOn(patch);
             style = style with { Fill = sign, Size = 56, MaxWidth = 126 };
-            c.Rect(at - 4 - (3 * pulse), 400 - (2 * pulse), ArtFonts.Measure(number, style) + 58 + (6 * pulse), 61 + (4 * pulse), patch, 12);
+            var width = ArtFonts.Measure(number, style) + 58;
+            Clock(at - 1 + width);
+            c.Rect(at - 4 - (3 * pulse), 400 - (2 * pulse), width + (6 * pulse), 61 + (4 * pulse), patch, 12);
             at += 7 + c.Text(number, at + 7, 451, style);
             c.Mark(second.State, at + 5, 415, 32, sign);
             return;
         }
 
-        c.Text(number, at, 452, style);
+        Clock(at + c.Text(number, at, 452, style));
     }
 
     /// <summary>One band: its middle line. Closed = it has no ends; clipped = its slanted ends are cut level.</summary>

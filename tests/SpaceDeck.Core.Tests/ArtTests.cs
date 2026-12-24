@@ -2,6 +2,7 @@ using System.Globalization;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Screens;
 using SpaceDeck.Core.Screens.Art;
+using SpaceDeck.Core.Screens.Art.Designs;
 
 namespace SpaceDeck.Core.Tests;
 
@@ -50,6 +51,63 @@ public class ArtTests
             var all = string.Join(' ', texts.Select(t => t.Text)).Replace("  ", " ", StringComparison.Ordinal);
             Assert.Contains(words, all, StringComparison.OrdinalIgnoreCase);
         }
+    }
+
+    /// <summary>The pulse of a number past a limit never takes it towards the ground.</summary>
+    [Theory]
+    [InlineData("#0B0A26")] // Silk
+    [InlineData("#140705")] // Embers
+    [InlineData("#FFFFFF")]
+    public void APulsingNumber_StaysReadable(string background)
+    {
+        Rgba ground = background;
+        foreach (var state in new[] { PumpDisplayState.Warning, PumpDisplayState.Critical })
+        {
+            var still = ArtPalette.ForState(state, Rgba.White, ground);
+            Assert.True(ground.Luminance > 0.5 || still.ContrastTo(ground) >= 4.5);
+            for (var t = 0d; t < 2; t += 0.05)
+            {
+                var now = new ArtMotion(Seconds: t).Beat(state, still, ground);
+                Assert.Equal(1, now.A);
+                Assert.True(now.ContrastTo(ground) >= still.ContrastTo(ground) - 0.001, $"{state} at {t:0.00} s: {now.ContrastTo(ground):0.0}");
+            }
+        }
+    }
+
+    /// <summary>With a 12-hour clock morning and evening must not look the same.</summary>
+    [Theory]
+    [InlineData("opus-embers")]
+    [InlineData("opus-halo")]
+    [InlineData("opus-ridges")]
+    [InlineData("opus-seventies")]
+    public void TheClock_HasItsHalfOfTheDay(string id)
+    {
+        var design = Designs.First(d => d.Id == id);
+        IEnumerable<string> Texts(ArtModel m) => SvgArtCanvas.DrawOn(new SvgArtCanvas(), design, m).Texts.Select(t => t.Text);
+        foreach (var model in new[] { ArtModel.Example, ArtModel.Fahrenheit, ArtModel.Bare })
+        {
+            Assert.Contains("8:41 PM", Texts(model));
+            Assert.Contains("20:41", Texts(model with { Time = "20:41", AmPm = "" }));
+        }
+    }
+
+    [Fact]
+    public void TheLabsChart_SaysWhoseLimitItShows()
+    {
+        var design = Designs.First(d => d.Id == "helium-lab");
+        IEnumerable<string> Texts(ArtModel m) => SvgArtCanvas.DrawOn(new SvgArtCanvas(), design, m).Texts.Select(t => t.Text);
+        Assert.Contains("GPU NORMAL BELOW 80°C", Texts(ArtModel.Warning)); // the processor's is 85
+        Assert.Contains("NORMAL BELOW 85°C", Texts(ArtModel.Bare));
+    }
+
+    /// <summary>It is read from a chair: not shrunk to a corner that is too small for it.</summary>
+    [Theory]
+    [InlineData("astra-return-loop")]
+    [InlineData("opus-slipstream")]
+    public void NoReadings_IsWrittenLarge(string id)
+    {
+        var texts = SvgArtCanvas.DrawOn(new SvgArtCanvas(), Designs.First(d => d.Id == id), ArtModel.NoReadings).Texts;
+        Assert.All(["No readings", "since 7:30 PM"], line => Assert.True(texts.Single(t => t.Text == line).Size >= 24));
     }
 
     [Theory]

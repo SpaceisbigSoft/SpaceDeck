@@ -139,7 +139,9 @@ internal sealed class OpusStarDesign : IPixelDesign
             var l = _load;
             _hot = float.Lerp(Math.Clamp((l * .86f) + (.14f * u.Heat), 0, 1), .12f, (.55f * _warn) + (.4f * _crit));
             _blaze = Smooth(.70f, 1, _hot);
-            _beat = MathF.Pow(.5f + (.5f * MathF.Sin(u.Time % 100 * Tau * float.Lerp(.6f, 1.1f, _crit))), 3) * _warn;
+
+            // Half way to critical the pulse is gone and comes back at the other rate: a rate that glides would race through beats.
+            _beat = MathF.Pow(.5f + (.5f * MathF.Sin(u.Time % 100 * Tau * (_crit > .5f ? 1.1f : .6f))), 3) * _warn * MathF.Abs((2 * _crit) - 1);
             _radius = (.19f + (.61f * l) + (.04f * l * l * l)) * (1 + (.035f * _beat)) * (1 - (.16f * _crit));
             _perRadius = 1 / _radius;
             (_edge, _perEdge) = (_pixel * _perRadius, .5f / (_pixel * _perRadius));

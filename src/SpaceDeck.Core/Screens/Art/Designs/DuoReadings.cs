@@ -22,9 +22,12 @@ internal static class DuoReadings
     /// <summary>A value on a scale from 0 to 1, kept inside it.</summary>
     public static double On(double value, double from, double to) => Math.Clamp((value - from) / (to - from), 0, 1);
 
-    /// <summary>The colour of a reading, dimming in a slow pulse past a limit; deeper past a critical one.</summary>
-    public static Rgba Beat(this ArtMotion motion, PumpDisplayState state, Rgba colour) =>
-        colour.Alpha(colour.A * (1 - ((state == PumpDisplayState.Critical ? 0.55 : 0.35) * motion.Pulse(state))));
+    /// <summary>
+    /// The colour of a reading in a slow pulse past a limit, stronger past a critical one. It moves away from the ground: a
+    /// number that dims towards it can't be read just when it matters.
+    /// </summary>
+    public static Rgba Beat(this ArtMotion motion, PumpDisplayState state, Rgba colour, Rgba ground) =>
+        colour.Mix(colour.Luminance >= ground.Luminance ? Rgba.White : Rgba.Black, (state == PumpDisplayState.Critical ? 0.45 : 0.35) * motion.Pulse(state));
 
     /// <summary>A soft light that passes along a line: how strong it is at a place. Nothing at phase 0 and between two passes.</summary>
     /// <param name="phase">One pass for every whole number.</param>

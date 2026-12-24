@@ -398,6 +398,24 @@ public sealed class PixelTests
         Assert.InRange(Lit(late) / Lit(normal), 0.6, 1.7);
     }
 
+    /// <summary>The pulse of a star changes its rate at once: while it glided, a dozen beats raced by in a second.</summary>
+    [Theory]
+    [InlineData("opus-star")]
+    [InlineData("helium-star")]
+    public void The_pulse_doesnt_race_on_the_way_to_critical(string id)
+    {
+        var design = Find(id);
+        foreach (var (from, to) in new[] { (.5f, 1f), (1f, .5f) })
+        {
+            // One glide late in both cycles, where a gliding rate was off by most.
+            var light = Enumerable.Range(0, 36).Select(i =>
+                (double)Picture(design, .6f, from + ((to - from) * i / 35), time: 98 + (i / 30d)).Sum(b => (long)b)).ToArray();
+            var steps = light.Zip(light.Skip(1), (a, b) => b - a).ToArray();
+            var turns = steps.Zip(steps.Skip(1), (a, b) => a * b < 0).Count(t => t);
+            Assert.True(turns <= 7, $"{id}: {turns} turns between brighter and darker in 1.2 s");
+        }
+    }
+
     [Theory]
     [MemberData(nameof(Ids))]
     public void Its_colours_can_be_changed(string id)

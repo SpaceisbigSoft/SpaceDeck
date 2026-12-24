@@ -65,7 +65,11 @@ internal sealed class ReturnLoopDesign : IArtDesign
         // "No readings since …" is written on the empty band.
         if (m.Notice.Length > 0)
         {
-            c.Text(m.Notice, 58, bands.Count > 1 ? 351 : 427, new(ArtFont.InterBold, 20, p.Readable(ink, sand)) { MaxWidth = 240 });
+            var style = new ArtText(ArtFont.InterBold, 25, p.Readable(ink, sand)) { MaxWidth = 210 };
+            var (upper, lower) = AstraWords.TwoLines(m.Notice, style);
+            var bottom = bands.Count > 1 ? 344 : 420; // the middle of the band
+            c.Text(upper, 58, bottom - 5, style);
+            c.Text(lower, 58, bottom + 23, style);
         }
 
         var isWide = bands.Count == 1;

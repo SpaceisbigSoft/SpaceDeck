@@ -73,7 +73,12 @@ internal sealed class OpusSlipstreamDesign : IArtDesign
 
         if (m.Notice.Length > 0)
         {
-            c.Text(m.Notice, 32, 290, new(ArtFont.FiraSemiBoldItalic, 24, numbers) { MaxWidth = 214 });
+            // Below the dash of the large number, or above its label when it stands alone.
+            var (upper, lower) = AlertWords.TwoLines(m.Notice);
+            var (x, y) = second is null ? (32, 290) : (262, 418);
+            var style = new ArtText(ArtFont.FiraSemiBoldItalic, 27, numbers) { MaxWidth = 184 };
+            c.Text(upper, x, y, style);
+            c.Text(lower, x, y + 30, style);
         }
         else if (m.Alert is { } alert)
         {

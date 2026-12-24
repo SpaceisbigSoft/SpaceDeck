@@ -75,7 +75,7 @@ internal sealed class EmbersDesign : IArtDesign
         }
         else
         {
-            c.Text(m.Time, 240, 342, new(ArtFont.InterMedium, 26, labels) { Anchor = ArtAnchor.Middle, MaxWidth = 130 });
+            c.Text(m.FullTime, 240, 342, new(ArtFont.InterMedium, 26, labels) { Anchor = ArtAnchor.Middle, MaxWidth = 130 });
         }
     }
 
@@ -83,11 +83,16 @@ internal sealed class EmbersDesign : IArtDesign
     private static void Side(IArtCanvas c, ArtModel m, DuoSide side, double x, int inner, Rgba numbers, Rgba labels, Rgba ground, double size = 82, double width = 98, double down = 0)
     {
         var value = side.Value;
-        var own = m.Motion.Beat(value.State, ArtPalette.ForState(value.State, numbers, ground));
-        var label = new ArtText(ArtFont.InterSemiBold, 26, value.IsTrouble ? own : labels) { Anchor = ArtAnchor.Middle, Spacing = 1, MaxWidth = value.IsTrouble ? 78 : width };
+        var own = m.Motion.Beat(value.State, ArtPalette.ForState(value.State, numbers, ground), ground);
+
+        // A little smaller, lower and further in than the load: up here the ring comes close.
+        x += 3 * inner;
+        var label = new ArtText(ArtFont.InterSemiBold, 24, value.IsTrouble ? own : labels) { Anchor = ArtAnchor.Middle, Spacing = 1, MaxWidth = value.IsTrouble ? 78 : width };
         var half = ArtFonts.Measure(value.Name, label) / 2;
-        c.Text(value.Name, x, 182 - down, label);
-        c.Mark(value.State, inner < 0 ? x - half - 29 : x + half + 5, 161 - down, 24, own);
+        c.Text(value.Name, x, 186 - down, label);
+        c.Mark(value.State, inner < 0 ? x - half - 29 : x + half + 5, 165 - down, 24, own);
+
+        x -= 3 * inner;
 
         // Three digits are smaller, about the same middle.
         var number = new ArtText(ArtFont.InterMedium, size, own) { Anchor = ArtAnchor.Middle, Spacing = -size / 20, MaxWidth = width, EqualDigits = true };
