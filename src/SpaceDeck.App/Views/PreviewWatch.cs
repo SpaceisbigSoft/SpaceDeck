@@ -31,9 +31,18 @@ public static class PreviewWatch
         }
 
         Window? window = null;
+        CoolerScreenViewModel? told = null;
         void Update(bool isThere)
         {
-            if (preview.DataContext is CoolerScreenViewModel screen)
+            // A page that goes away takes its data context first: the screen would never hear that nobody looks any more.
+            var screen = preview.DataContext as CoolerScreenViewModel;
+            if (told is not null && told != screen)
+            {
+                told.IsPreviewWatched = false;
+            }
+
+            told = screen;
+            if (screen is not null)
             {
                 screen.IsPreviewWatched = isThere && preview.IsVisible && window?.WindowState != WindowState.Minimized && SystemParameters.ClientAreaAnimation;
             }
@@ -49,6 +58,7 @@ public static class PreviewWatch
         }
 
         preview.IsVisibleChanged += (_, _) => Update(preview.IsLoaded);
+        preview.DataContextChanged += (_, _) => Update(preview.IsLoaded);
         preview.Loaded += (_, _) =>
         {
             Leave();
