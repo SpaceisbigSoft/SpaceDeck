@@ -252,7 +252,7 @@ public class PagesTests
                 Assert.Equal(width == 1039, table.ShowsExtra);
                 if (table.ShowsExtra)
                 {
-                    Assert.InRange(TableRow.GetWidths(table)[1], SensorColumns.LeastExtra, 120);
+                    Assert.InRange(Controls.TableRow.GetWidths(table)[1], SensorColumns.LeastExtra, 120);
                     Assert.All(cells.Where(c => c.Part == part), c => Assert.False(c.IsCut, $"{width}: {c.Text}"));
                 }
                 else if (words is not null)
