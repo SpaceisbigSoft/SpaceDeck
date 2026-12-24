@@ -28,6 +28,16 @@ public partial class SensorTable : UserControl
     public static readonly DependencyProperty EmptyProperty = Property<EmptyList>(nameof(Empty));
     public static readonly DependencyProperty ClearCommandProperty = Property<ICommand>(nameof(ClearCommand));
 
+    public static readonly DependencyProperty ShowsExtraProperty = DependencyProperty.Register(
+        nameof(ShowsExtra), typeof(bool), typeof(SensorTable), new PropertyMetadata(true));
+
+    public static readonly DependencyProperty ButtonsInMenuProperty = DependencyProperty.Register(
+        nameof(ButtonsInMenu), typeof(bool), typeof(SensorTable), new PropertyMetadata(false));
+
+    public static readonly DependencyProperty MenuWordsProperty = DependencyProperty.Register(
+        nameof(MenuWords), typeof(string), typeof(SensorTable), new PropertyMetadata(RareCommands));
+
+    private const string RareCommands = "Hide, reset lowest and highest, correct";
     private const double ExtraWidth = 120;
 
     public SensorTable()
@@ -73,6 +83,27 @@ public partial class SensorTable : UserControl
     /// <summary>What the line under the name says while that column doesn't fit (a graph has no words).</summary>
     public MissingColumns ExtraInWords { get; set; }
 
+    /// <summary>The column between "Now" and "Lowest" fits, so a page can explain what is drawn there.</summary>
+    public bool ShowsExtra
+    {
+        get => (bool)GetValue(ShowsExtraProperty);
+        private set => SetValue(ShowsExtraProperty, value);
+    }
+
+    /// <summary>Rename and Limit have no room in the rows and stand in the menu of "…".</summary>
+    public bool ButtonsInMenu
+    {
+        get => (bool)GetValue(ButtonsInMenuProperty);
+        private set => SetValue(ButtonsInMenuProperty, value);
+    }
+
+    /// <summary>What the menu of "…" holds.</summary>
+    public string MenuWords
+    {
+        get => (string)GetValue(MenuWordsProperty);
+        private set => SetValue(MenuWordsProperty, value);
+    }
+
     /// <summary>Shown while there are no rows.</summary>
     public EmptyList? Empty
     {
@@ -110,12 +141,19 @@ public partial class SensorTable : UserControl
             return;
         }
 
+        var strong = TryFindResource("Skin.Weight.Strong") as FontWeight? ?? FontWeights.SemiBold; // as "Now" is drawn
         var columns = new SensorColumns(
-            Now: Math.Max(112, Math.Max(WidthOf("0 RPM, stopped", FontWeights.Normal), WidthOf("1,023.9 MB/s", FontWeights.SemiBold))),
+            Now: Math.Max(112, Math.Max(WidthOf("0 RPM, stopped", strong), WidthOf("1,023.9 MB/s", strong))),
             Extra: ExtraWidth,
             Extreme: Math.Max(72, WidthOf("1,023.9 MB/s", FontWeights.Normal)),
             Limit: Math.Max(165, WidthOf("critical from 1,000", FontWeights.Normal)))
-            .Fit(Headings.ActualWidth > 0 ? Headings.ActualWidth : ActualWidth - 18, ButtonsRoom.DesiredSize.Width);
+            .Fit(Headings.ActualWidth > 0 ? Headings.ActualWidth : ActualWidth - 18, ButtonsRoom.DesiredSize.Width, MenuRoom.DesiredSize.Width,
+                limitWords: Math.Max(WidthOf("Voltage · warns outside 3.135–3.465", FontWeights.Normal, "Skin.Size.Small"),
+                    WidthOf("Temperature · warns 100, critical 105", FontWeights.Normal, "Skin.Size.Small")));
+        ButtonsInMenu = columns.ButtonsInMenu;
+        MenuWords = ButtonsInMenu ? "Rename, limit, hide, reset lowest and highest, correct" : RareCommands;
+        ShowsExtra = columns.Extra > 0;
+        ButtonsPlace.Width = (ButtonsInMenu ? MenuRoom : (FrameworkElement)ButtonsRoom).DesiredSize.Width;
         if (!TableRow.GetWidths(this).SequenceEqual(columns.Widths))
         {
             TableRow.SetWidths(this, columns.Widths);
@@ -124,11 +162,11 @@ public partial class SensorTable : UserControl
         SensorCell.SetMissing(this, (columns.Limit > 0 ? MissingColumns.None : MissingColumns.Limit) | (columns.Extra > 0 ? MissingColumns.None : ExtraInWords));
     }
 
-    private double WidthOf(string text, FontWeight weight)
+    private double WidthOf(string text, FontWeight weight, string size = "Skin.Size.Body")
     {
         var family = TryFindResource("Skin.Font.Body") as FontFamily ?? FontFamily;
         return Math.Ceiling(new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection, new Typeface(family, FontStyles.Normal, weight, FontStretches.Normal),
-            TryFindResource("Skin.Size.Body") as double? ?? FontSize, Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip).WidthIncludingTrailingWhitespace) + 1;
+            TryFindResource(size) as double? ?? FontSize, Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip).WidthIncludingTrailingWhitespace) + 1;
     }
 
     /// <summary>First click: smallest first; second: largest first; third: the hardware's own order again.</summary>
@@ -182,7 +220,7 @@ public partial class SensorTable : UserControl
     {
         if (sender is Button { DataContext: SensorItem sensor } button && Actions is { } actions)
         {
-            Open(new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom }, sensor, actions);
+            Open(new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom }, sensor, actions, withButtons: ButtonsInMenu);
         }
     }
 
@@ -211,13 +249,17 @@ public partial class SensorTable : UserControl
             PlacementTarget = byKeyboard ? e.OriginalSource as UIElement ?? row : row,
             Placement = byKeyboard ? PlacementMode.Bottom : PlacementMode.MousePoint,
         };
-        menu.Items.Add(new MenuItem { Header = "Rename…", Command = actions.CustomizeCommand, CommandParameter = sensor });
-        menu.Items.Add(new MenuItem { Header = "Limit…", Command = actions.EditLimitCommand, CommandParameter = sensor });
-        Open(menu, sensor, actions);
+        Open(menu, sensor, actions, withButtons: true);
     }
 
-    private static void Open(ContextMenu menu, SensorItem sensor, SensorsViewModel actions)
+    private static void Open(ContextMenu menu, SensorItem sensor, SensorsViewModel actions, bool withButtons)
     {
+        if (withButtons)
+        {
+            Add("Rename…", actions.CustomizeCommand);
+            Add("Limit…", actions.EditLimitCommand);
+        }
+
         Add(sensor.IsHidden ? "Show again" : "Hide", actions.ToggleHiddenCommand);
         Add("Reset lowest and highest", actions.ResetMinMaxCommand);
         Add("Correct the reading…", actions.CustomizeCommand);
