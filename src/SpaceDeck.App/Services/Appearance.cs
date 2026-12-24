@@ -82,6 +82,13 @@ public static class Appearance
     /// <summary>A saved time of day ("22:30") as the new look shows it; the classic look shows it as saved.</summary>
     public static string TimeOfDay(string saved) => Themes.SkinManager.NewLook ? Core.Automation.TimeWindow.Shown(saved, t => Time(t))! : saved;
 
+    /// <summary>"Dec 17, 9:14 PM", or just the time when it was today; the classic look keeps its "12/17/2026 9:14 PM".</summary>
+    /// <param name="isKept">The text stays as it is past midnight, so it has the date today too.</param>
+    public static string When(DateTime at, bool isKept = false) =>
+        !Themes.SkinManager.NewLook ? at.ToString("g", CultureInfo.CurrentCulture)
+        : isKept ? $"{Core.Formatting.DateWords.Short(at, DateTime.Now, CultureInfo.CurrentCulture)}, {Time(at)}"
+        : Core.Status.StatusNames.When(at, DateTime.Now, t => Time(t));
+
     /// <summary>"14:05", "2:05 PM" or the system's short time; with seconds when asked.</summary>
     public static string Time(DateTime time, bool seconds = false) => ClockFormat switch
     {

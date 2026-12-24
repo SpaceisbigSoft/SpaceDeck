@@ -316,7 +316,7 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
         Devices.Clear();
         foreach (var d in _settings.Remote.Devices.OrderByDescending(d => d.LastSeen ?? d.Paired))
         {
-            var seen = d.LastSeen is { } s ? $"last seen {s.LocalDateTime:g}" : $"paired {d.Paired.LocalDateTime:g}";
+            var seen = d.LastSeen is { } s ? $"last seen {Appearance.When(s.LocalDateTime, isKept: true)}" : $"paired {Appearance.When(d.Paired.LocalDateTime, isKept: true)}";
             Devices.Add(new RemoteDeviceRow(d, d.Name, seen));
         }
 

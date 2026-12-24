@@ -91,13 +91,17 @@ public sealed partial class ClockTile : ObservableObject, IDisposable
             Designator = "";
         }
         Seconds = now.ToString("ss", CultureInfo.CurrentCulture);
-        Date = now.ToString("dddd, MMMM d", CultureInfo.CurrentCulture);
+        Date = SkinManager.NewLook // classic as in 0.2.3
+            ? DateWords.Long(now, CultureInfo.CurrentCulture)
+            : now.ToString("dddd, MMMM d", CultureInfo.CurrentCulture);
         var up = TimeSpan.FromMilliseconds(Environment.TickCount64);
         Uptime = up.TotalDays >= 1
             ? $"{(int)up.TotalDays} d {up.Hours} h {up.Minutes:00} min"
             : $"{up.Hours} h {up.Minutes:00} min";
         var started = (DateTime.UtcNow - up).ToLocalTime(); // via UTC: the clocks may have changed since
-        Since = $"since {started.ToString("d", CultureInfo.CurrentCulture)} {Appearance.Time(started)}";
+        Since = SkinManager.NewLook
+            ? $"since {Appearance.When(started)}"
+            : $"since {started.ToString("d", CultureInfo.CurrentCulture)} {Appearance.Time(started)}";
     }
 }
 

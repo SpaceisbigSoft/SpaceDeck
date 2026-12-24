@@ -193,7 +193,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
-        var from = info.Created is { } created ? $" from {created.LocalDateTime:g}" : "";
+        var from = info.Created is { } created ? $" from {Appearance.When(created.LocalDateTime)}" : "";
         var machine = string.IsNullOrEmpty(info.Machine) ? "" : $" ({info.Machine})";
         if (!_dialogs.Confirm(
                 $"Restore the backup{from}{machine}?\n\nIt replaces your dashboards, alert rules, sensor names and settings ({info.Files} files). " +

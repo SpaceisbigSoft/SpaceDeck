@@ -55,7 +55,7 @@
               <DataTemplate>
                 <Border Style="{DynamicResource Ui.SettingRow}">
                   <DockPanel>
-                    <TextBlock DockPanel.Dock="Left" Style="{DynamicResource Ui.Caption}" Text="{Binding When}" Width="140" VerticalAlignment="Top" Margin="0,2,0,0" />
+                    <TextBlock DockPanel.Dock="Left" Style="{DynamicResource Ui.Caption}" Text="{Binding When}" Width="156" VerticalAlignment="Top" Margin="0,2,0,0" />
                     <c:StateMark DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,2,8,0">
                       <c:StateMark.Style>
                         <Style TargetType="c:StateMark">

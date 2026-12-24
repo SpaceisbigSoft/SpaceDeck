@@ -84,8 +84,8 @@ public class StatusPickerTests
     public void Since_HasTheDateWhenOlder()
     {
         Check(Input() with { Alerts = [HotSpot() with { Since = At(21, 14, day: 21) }] }, StatusSeverity.Warning,
-            "GPU hot spot is 96 °C, warns at 95. Since 21 Dec, 9:14 PM.", "Show graph", "1 warning");
-        Assert.Equal("31 Dec 2025, 21:14", StatusNames.When(new(2025, 12, 31, 21, 14, 0), Now, t => t.ToString("HH:mm", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture));
+            "GPU hot spot is 96 °C, warns at 95. Since Dec 21, 9:14 PM.", "Show graph", "1 warning");
+        Assert.Equal("Dec 31, 2025, 21:14", StatusNames.When(new(2025, 12, 31, 21, 14, 0), Now, t => t.ToString("HH:mm", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture));
     }
 
     [Theory]

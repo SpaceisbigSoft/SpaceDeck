@@ -5,7 +5,7 @@ namespace SpaceDeck.Core.History;
 
 /// <summary>A range to jump to on the History page.</summary>
 /// <param name="Name">"Last night", or the recording's name.</param>
-/// <param name="Detail">When that was: "21 Dec, 10:00 PM to 22 Dec, 7:00 AM".</param>
+/// <param name="Detail">When that was: "Dec 21, 10:00 PM to Dec 22, 7:00 AM".</param>
 /// <param name="Kind">What it comes from; null for "Last night".</param>
 public sealed record HistoryPreset(string Name, string Detail, long FromUnixMs, long ToUnixMs, HistoryMarkKind? Kind = null);
 

@@ -36,11 +36,11 @@ public class SensorWordsTests
     }
 
     [Theory]
-    [InlineData("2026-12-22 21:40", "2026-12-22 22:05", "h:mm tt", "22 Dec, 9:40 to 10:05 PM")]
-    [InlineData("2026-12-22 11:40", "2026-12-22 12:05", "h:mm tt", "22 Dec, 11:40 AM to 12:05 PM")]
-    [InlineData("2026-12-22 21:40", "2026-12-22 22:05", "HH:mm", "22 Dec, 21:40 to 22:05")]
-    [InlineData("2026-12-22 23:40", "2026-12-23 00:05", "h:mm tt", "22 Dec, 11:40 PM to 23 Dec, 12:05 AM")]
-    [InlineData("2025-12-22 21:40", "2025-12-22 22:05", "HH:mm", "22 Dec 2025, 21:40 to 22:05")]
+    [InlineData("2026-12-22 21:40", "2026-12-22 22:05", "h:mm tt", "Dec 22, 9:40 to 10:05 PM")]
+    [InlineData("2026-12-22 11:40", "2026-12-22 12:05", "h:mm tt", "Dec 22, 11:40 AM to 12:05 PM")]
+    [InlineData("2026-12-22 21:40", "2026-12-22 22:05", "HH:mm", "Dec 22, 21:40 to 22:05")]
+    [InlineData("2026-12-22 23:40", "2026-12-23 00:05", "h:mm tt", "Dec 22, 11:40 PM to Dec 23, 12:05 AM")]
+    [InlineData("2025-12-22 21:40", "2025-12-22 22:05", "HH:mm", "Dec 22, 2025, 21:40 to 22:05")]
     public void Period(string start, string end, string clock, string expected)
     {
         var culture = CultureInfo.InvariantCulture;

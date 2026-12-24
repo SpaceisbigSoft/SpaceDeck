@@ -308,7 +308,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
 
         var time = at is not { } reached ? ""
             : reached.LocalDateTime.Date == DateTime.Now.Date ? $" at {Appearance.Time(reached.LocalDateTime)}"
-            : $" on {reached.LocalDateTime:d} at {Appearance.Time(reached.LocalDateTime)}";
+            : $" on {DateWords.Short(reached.LocalDateTime, DateTime.Now, CultureInfo.CurrentCulture)} at {Appearance.Time(reached.LocalDateTime)}";
         return $"{word} {Format(v)}{time}";
     }
 

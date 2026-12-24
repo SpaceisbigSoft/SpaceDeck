@@ -21,8 +21,11 @@ public sealed record RecordingRow(RecordingSummary Summary, string Title, string
 
     public string ShownTitle => IsUnnamed ? "Unnamed recording" : Title;
 
-    /// <summary>"22 Dec, 9:40 to 10:05 PM".</summary>
-    public string Period => SensorWords.Period(Summary.Start.LocalDateTime, Summary.End.LocalDateTime, DateTime.Now, t => Appearance.Time(t));
+    /// <summary>"Dec 22, 9:40 to 10:05 PM".</summary>
+    public string Period => PeriodOf(Summary);
+
+    internal static string PeriodOf(RecordingSummary summary) =>
+        SensorWords.Period(summary.Start.LocalDateTime, summary.End.LocalDateTime, DateTime.Now, t => Appearance.Time(t));
 
     /// <summary>"25 min 3 s", and how it was started or ended if not by hand.</summary>
     public string Length => RecordingService.Format(Summary.Duration) + Notes;
@@ -208,7 +211,8 @@ public sealed partial class RecordingSummaryViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(summary);
         Summary = summary;
         Title = summary.Name;
-        Subtitle = $"{summary.Start.LocalDateTime:g} – {summary.End.LocalDateTime:t} · {RecordingService.Format(summary.Duration)} · {summary.Samples:N0} samples";
+        var period = Themes.SkinManager.NewLook ? RecordingRow.PeriodOf(summary) : $"{summary.Start.LocalDateTime:g} – {summary.End.LocalDateTime:t}";
+        Subtitle = $"{period} · {RecordingService.Format(summary.Duration)} · {summary.Samples:N0} samples";
         Rows =
         [
             .. summary.Sensors

@@ -68,13 +68,13 @@ public static class SensorWords
     public static string? Stalled(double? rpm, double? duty, string dutyText) =>
         SensorAdvisories.IsStalled(rpm, duty) ? $"Not turning at {dutyText} duty: stalled or unplugged?" : null;
 
-    /// <summary>"22 Dec, 9:40 to 10:05 PM"; with both dates when it ran past midnight.</summary>
+    /// <summary>"Dec 22, 9:40 to 10:05 PM"; with both dates when it ran past midnight.</summary>
     /// <param name="time">The clock format the user chose.</param>
     public static string Period(DateTime start, DateTime end, DateTime now, Func<DateTime, string> time, CultureInfo? culture = null)
     {
         ArgumentNullException.ThrowIfNull(time);
         culture ??= CultureInfo.CurrentCulture;
-        string Day(DateTime day) => day.ToString(day.Year == now.Year ? "d MMM" : "d MMM yyyy", culture);
+        string Day(DateTime day) => DateWords.Short(day, now, culture);
         var (from, to) = (time(start), time(end));
         if (start.Date != end.Date)
         {

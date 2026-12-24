@@ -1,4 +1,5 @@
 using System.Globalization;
+using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Readings;
 
@@ -63,7 +64,7 @@ public static class StatusNames
         && originalName.Contains("Pump", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// A moment after "since": the time when it was today, else with the date ("21 Dec, 9:14 PM"). The one wording for tiles
+    /// A moment after "since": the time when it was today, else with the date ("Dec 21, 9:14 PM"). The one wording for tiles
     /// (<see cref="ReadingState"/>), the status line and the cooler's panel.
     /// </summary>
     /// <param name="time">The clock format the user chose.</param>
@@ -72,6 +73,6 @@ public static class StatusNames
         ArgumentNullException.ThrowIfNull(time);
         return moment.Date == now.Date
             ? time(moment)
-            : $"{moment.ToString(moment.Year == now.Year ? "d MMM" : "d MMM yyyy", culture ?? CultureInfo.CurrentCulture)}, {time(moment)}";
+            : $"{DateWords.Short(moment, now, culture ?? CultureInfo.CurrentCulture)}, {time(moment)}";
     }
 }
