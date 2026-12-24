@@ -295,7 +295,7 @@ internal sealed class Job
         if (_situation == "full")
         {
             bool IsFull(string id) => parts.Store.SensorsById[id] is var sensor && ReadingStates.StateOf(sensor, ReadingStates.FactsOf(sensor)).State == BarState.FullLoad;
-            Await(() => IsFull(MadeUpPc.CpuLoad) && IsFull(MadeUpPc.FullFan), 30, "full load to count"); // after 10 seconds
+            Await(() => IsFull(MadeUpPc.CpuLoad) && IsFull(MadeUpPc.CpuPower) && IsFull(MadeUpPc.FullFan), 40, "full load to count"); // after 10 seconds; power's maximum counts only once the processor was busy for a while
         }
 #endif
         Stage.Pump(1500);
@@ -1884,6 +1884,7 @@ internal static class MadeUpPc
     public const string Pump = Chip + "/fan/1";
     public const string Coolant = Cooler + "/coolant/temp";
     public const string CpuLoad = Cpu + "/load/0";
+    public const string CpuPower = Cpu + "/power/0";
 
     /// <summary>System Fan #2, driven at 100 % at full load.</summary>
     public const string FullFan = Chip + "/fan/3";
@@ -1914,7 +1915,7 @@ internal static class MadeUpPc
     {
         FullFan => 1690, // of 1,700
         Chip + "/control/3" => 100,
-        Cpu + "/power/0" or Cpu + "/power/1" => sensor.Peak,
+        CpuPower or Cpu + "/power/1" => sensor.Peak,
         var id when id.StartsWith(Cpu + "/load/", StringComparison.Ordinal) => 100,
         _ => sensor.Value,
     };
@@ -2385,14 +2386,22 @@ internal sealed class FakeCollector(string situation) : IDisposable
     private static StabilityMessage Stability(DateTimeOffset now)
     {
         long Ago(double hours) => now.AddHours(-hours).ToUnixTimeMilliseconds();
-        string Day(int ago) => DateTime.Today.AddDays(-ago).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        WheaEventInfo[] errors =
+        [
+            new(Ago(74), 19, false, "Processor Core", "Corrected Machine Check", "Internal parity error", "APIC ID 4", 3),
+            new(Ago(75), 19, false, "Processor Core", "Corrected Machine Check", "Internal parity error", "APIC ID 4", 2),
+            new(Ago(171), 18, true, "Processor Core", "Machine Check Exception", "Cache Hierarchy Error", "APIC ID 4", 1),
+        ];
+
+        // Counted from the errors themselves: just after midnight "3 days ago" and "74 hours ago" are different days.
+        WheaDayCount[] days =
+        [
+            .. errors.GroupBy(e => DateTimeOffset.FromUnixTimeMilliseconds(e.TimeUnixMs).LocalDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+                .Select(day => new WheaDayCount(day.Key, day.Count(e => !e.IsFatal), day.Count(e => e.IsFatal))),
+        ];
         return new StabilityMessage(Ago(9), Ago(720), 0, 3, Ago(74), Ago(171),
-            [new WheaDayCount(Day(3), 2, 0), new WheaDayCount(Day(7), 0, 1)],
-            [
-                new WheaEventInfo(Ago(74), 19, false, "Processor Core", "Corrected Machine Check", "Internal parity error", "APIC ID 4", 3),
-                new WheaEventInfo(Ago(75), 19, false, "Processor Core", "Corrected Machine Check", "Internal parity error", "APIC ID 4", 2),
-                new WheaEventInfo(Ago(171), 18, true, "Processor Core", "Machine Check Exception", "Cache Hierarchy Error", "APIC ID 4", 1),
-            ],
+            days,
+            errors,
             [
                 new CrashReport("20261216-010203-1", Ago(171), Ago(171.05), "Blue screen: WHEA_UNCORRECTABLE_ERROR", 0x124, "WHEA_UNCORRECTABLE_ERROR", "The processor reported a hardware error it couldn't correct.",
                     [0, 0, 0, 0], ["Machine check", "", "", ""], false, true, @"C:\Windows\Minidump\121626-1.dmp", "The previous system shutdown was unexpected.", 1, 300,

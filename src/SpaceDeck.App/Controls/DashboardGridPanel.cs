@@ -43,6 +43,7 @@ public sealed class DashboardGridPanel : Panel
     public static readonly DependencyProperty FitsContentProperty = DependencyProperty.RegisterAttached(
         "FitsContent", typeof(bool), typeof(DashboardGridPanel), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsParentMeasure));
 
+    private double _keptRoom = double.PositiveInfinity;
     private CellRect[] _cells = [];
     private Rect[] _stacked = [];
     private int _columns = GridLayout.Columns;
@@ -65,6 +66,26 @@ public sealed class DashboardGridPanel : Panel
         get => (bool)GetValue(StackedProperty);
         set => SetValue(StackedProperty, value);
     }
+
+    /// <summary>
+    /// In the stacked layout, how high it may get while its sections wait for their sensors: the room they keep
+    /// (<see cref="SpaceDeck.App.ViewModels.TileViewModel.FitsContent"/>) shrinks to it, never below what they show now.
+    /// </summary>
+    public double KeptRoom
+    {
+        get => _keptRoom;
+        set
+        {
+            if (!_keptRoom.Equals(value))
+            {
+                _keptRoom = value;
+                InvalidateMeasure();
+            }
+        }
+    }
+
+    /// <summary>What <see cref="KeptRoom"/> took off the height at the last measuring.</summary>
+    public double RoomTaken { get; private set; }
 
     public static bool GetFitsContent(DependencyObject element) => (bool)element.GetValue(FitsContentProperty);
 
@@ -114,6 +135,8 @@ public sealed class DashboardGridPanel : Panel
         {
             return MeasureStacked(availableSize);
         }
+
+        RoomTaken = 0;
 
         var width = double.IsInfinity(availableSize.Width) ? GridLayout.FullWidthPx : availableSize.Width;
         if (width >= GridLayout.FullWidthPx)
@@ -199,7 +222,8 @@ public sealed class DashboardGridPanel : Panel
             .ToList();
 
         _stacked = new Rect[children.Count];
-        var y = 0.0;
+        var heights = new double[children.Count];
+        var waiting = new List<int>();
         foreach (var i in order)
         {
             var child = children[i];
@@ -213,12 +237,53 @@ public sealed class DashboardGridPanel : Panel
             {
                 height = Math.Max(0, (Math.Max(1, GetRowSpan(child)) * RowPitch) - GridLayout.GapPx);
                 child.Measure(new Size(width, height));
+                if ((child as FrameworkElement)?.DataContext is SpaceDeck.App.ViewModels.TileViewModel { Type: WidgetType.Section })
+                {
+                    waiting.Add(i);
+                }
             }
 
-            _stacked[i] = new Rect(0, y, width, height);
-            y += height + GridLayout.GapPx;
+            heights[i] = height;
+        }
+
+        TakeRoom(width, heights, waiting);
+
+        var y = 0.0;
+        foreach (var i in order)
+        {
+            _stacked[i] = new Rect(0, y, width, heights[i]);
+            y += heights[i] + GridLayout.GapPx;
         }
 
         return new Size(width, Math.Max(0, y - GridLayout.GapPx));
+    }
+
+    /// <summary>Makes the waiting sections lower, each by the same share of its empty room, until all fits <see cref="KeptRoom"/>.</summary>
+    private void TakeRoom(double width, double[] heights, List<int> waiting)
+    {
+        RoomTaken = 0;
+        var tooMuch = heights.Sum() + (Math.Max(0, heights.Length - 1) * GridLayout.GapPx) - KeptRoom;
+        if (tooMuch <= 0 || waiting.Count == 0)
+        {
+            return;
+        }
+
+        var empty = new double[waiting.Count];
+        for (var n = 0; n < waiting.Count; n++)
+        {
+            var child = InternalChildren[waiting[n]];
+            child.Measure(new Size(width, double.PositiveInfinity));
+            empty[n] = Math.Max(0, heights[waiting[n]] - Math.Ceiling(child.DesiredSize.Height));
+        }
+
+        var share = empty.Sum() is > 0 and var all ? Math.Min(1, tooMuch / all) : 0;
+        for (var n = 0; n < waiting.Count; n++)
+        {
+            var i = waiting[n];
+            var lower = Math.Min(empty[n], Math.Ceiling(empty[n] * share));
+            heights[i] -= lower;
+            RoomTaken += lower;
+            InternalChildren[i].Measure(new Size(width, heights[i]));
+        }
     }
 }

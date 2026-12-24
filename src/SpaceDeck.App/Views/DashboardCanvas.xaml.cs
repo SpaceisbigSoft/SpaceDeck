@@ -372,7 +372,7 @@ public partial class DashboardCanvas : UserControl
         }
 
         Surface.Measure(new Size(width, double.PositiveInfinity));
-        var content = Surface.DesiredSize.Height;
+        var content = Surface.DesiredSize.Height + (_panel?.RoomTaken ?? 0); // as if none were taken: the answer stays the same
 
         // That probe left Surface measured for the probe size; re-measure it for real in the next layout pass.
         ScaleHost.InvalidateMeasure();
@@ -387,7 +387,16 @@ public partial class DashboardCanvas : UserControl
         // re-layout the whole page.
         var fit = Math.Floor((room - 1) / content * 200) / 200;
         var floor = Stacked && SkinManager.NewLook ? ContentSize.SidebarFloor(SkinManager.Double("Skin.Size.Row", 13)) : ContentSize.Minimum;
-        ApplyScale(Math.Clamp(fit, floor, 1), overflow: fit < floor && !KeepsRoomForSensors);
+        var keepsTooMuch = fit < floor && KeepsRoomForSensors;
+        if (_panel is not null)
+        {
+            // Room kept for rows still to come is no reason to scroll. (The Surface may have more than the panel: that stays.)
+            _panel.KeptRoom = keepsTooMuch
+                ? Math.Max(0, Math.Floor((room - 1) / floor) - Math.Max(0, content - _panel.RoomTaken - _panel.DesiredSize.Height))
+                : double.PositiveInfinity;
+        }
+
+        ApplyScale(Math.Clamp(fit, floor, 1), overflow: fit < floor && !keepsTooMuch);
     }
 
     /// <summary>
