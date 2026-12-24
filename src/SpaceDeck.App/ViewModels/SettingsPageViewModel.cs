@@ -47,6 +47,10 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IPageWithP
                 OnPropertyChanged(nameof(Intervals)); // the value may be one that isn't among the usual steps
                 OnPropertyChanged(nameof(Interval));
             }
+            else if (e.PropertyName == nameof(SettingsViewModel.KnowsSensorGroups))
+            {
+                OnPropertyChanged(nameof(ControllersNote));
+            }
         };
         _store.PropertyChanged += OnStoreChanged;
         diagnostics.ControllersSwitchWanted += () => Show(SettingsIndex.Troubleshooting, "group-usb");
@@ -166,6 +170,11 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IPageWithP
     public string? IntervalReason => _store.ConnectionState != ConnectionState.Connected ? "SpaceDeck’s background service is not connected." : PlainWords.Of(_store.CollectorChangesRefused);
 
     public string? RestartSensorsReason => Diagnostics.CanRestartSensors ? null : IntervalReason ?? NotInReplay ?? OlderService;
+
+    /// <summary>Beside the switch for USB controllers; without the switch there is nothing to leave off.</summary>
+    public string? ControllersNote => Settings.KnowsSensorGroups
+        ? "Leave this off while FanControl or its plugins (such as FanControl.LianLi) control a USB device: two programs talking to one controller can disturb each other."
+        : null;
 
     private const string OlderService = "Update SpaceDeck’s background service first.";
 

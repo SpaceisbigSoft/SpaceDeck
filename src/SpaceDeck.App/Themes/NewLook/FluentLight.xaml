@@ -10,6 +10,9 @@
   <SolidColorBrush x:Key="Skin.Critical" Color="#8E0F1E" />
   <SolidColorBrush x:Key="Skin.Disconnected" Color="#8E0F1E" />
 
+  <!-- Skin.Rule where a line must stay behind others (unavailable controls, the line under tabs). -->
+  <SolidColorBrush x:Key="Skin.Rule.Quiet" Color="#E5E5E5" />
+
   <!-- The accent choice "Blue": the classic one is the full-load blue. -->
   <SolidColorBrush x:Key="Skin.Accent.Blue" Color="#2563EB" />
   <!-- "Indigo": the classic one is too close to the full-load blue. -->

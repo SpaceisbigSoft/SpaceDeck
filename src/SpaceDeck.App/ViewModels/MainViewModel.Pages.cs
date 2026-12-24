@@ -4,6 +4,7 @@ using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Navigation;
+using SpaceDeck.Core.Search;
 using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.ViewModels;
@@ -59,12 +60,14 @@ public sealed partial class MainViewModel
     /// <summary>The dashboards, for the new look's header.</summary>
     public DashboardViewModel Dashboards { get; private set; } = null!; // set by CreatePages
 
-    /// <summary>The status line's button; none where "Show dashboard" or "Show all" would lead to what is already on screen.</summary>
+    /// <summary>The status line's button; none where "Show dashboard", "Show all" or "Show checks" would lead to what is already on screen.</summary>
     public StatusAction? StatusLineAction =>
-        Status.Line.Action is { } action && !LeadsHere(action, SelectedPage.Key, Dashboards.IsShowing) ? action : null;
+        Status.Line.Action is { } action && !LeadsHere(action, Here, Dashboards.IsShowing) ? action : null;
 
-    internal static bool LeadsHere(StatusAction action, string page, Func<StatusAction, bool> isShowing) =>
-        (page == PageMap.Dashboard && isShowing(action)) || (page == PageMap.Alerts && action.Kind == StatusActionKind.ShowAll);
+    internal static bool LeadsHere(StatusAction action, PagePlace here, Func<StatusAction, bool> isShowing) =>
+        (here.Page == PageMap.Dashboard && isShowing(action))
+        || (here.Page == PageMap.Alerts && action.Kind == StatusActionKind.ShowAll)
+        || (here == new PagePlace(PageMap.Settings, SettingsIndex.Troubleshooting) && action.Kind == StatusActionKind.ShowChecks);
 
     /// <summary>What the window shows, in either look.</summary>
     private object? CurrentPage => SkinManager.NewLook ? ShownPage : SelectedNav?.Page;

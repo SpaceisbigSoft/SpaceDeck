@@ -24,9 +24,9 @@ public partial class NewLookFilesTests
     [MemberData(nameof(Skins))]
     public void ChangesOnlyWhatTheSkinHas(string skin)
     {
-        // A key only the new look has would be missing in classic. These accents are looked up by SkinManager.AccentFor, never by a page.
+        // A key only the new look has would be missing in classic. These accents are looked up by SkinManager.AccentFor, the rule by NewLookControls.xaml, never by a page.
         var own = SkinFilesTests.Keys(ReadNew(skin)).Except(SkinFilesTests.Keys(SkinFilesTests.Read(skin)));
-        Assert.Equal(["Skin.Accent.Blue", "Skin.Accent.Indigo"], own.Order(StringComparer.Ordinal));
+        Assert.Equal(["Skin.Accent.Blue", "Skin.Accent.Indigo", "Skin.Rule.Quiet"], own.Order(StringComparer.Ordinal));
     }
 
     [Theory]
@@ -53,6 +53,32 @@ public partial class NewLookFilesTests
         ]);
         Contrast(skin, c, 3, ["Skin.Background", "Skin.Card.Background", "Skin.Surface", "Skin.Hover", "Skin.Notice"], ["Skin.Control.Edge"]);
         Contrast(skin, c, 3, ["Skin.Hover", "Skin.Notice"], ["Skin.Warning", "Skin.Critical"]); // the symbols
+    }
+
+    /// <summary>An unavailable control must not stand out more than one that can be used, nor the tabs' line more than the open tab's mark.</summary>
+    [Theory]
+    [MemberData(nameof(Skins))]
+    public void TheQuietRuleIsDimmerThanAControlsEdge(string skin)
+    {
+        var c = New(skin);
+        foreach (var ground in new[] { "Skin.Background", "Skin.Card.Background" })
+        {
+            var page = Ground(c, ground);
+            var quiet = SkinFilesTests.ContrastOn(c["Skin.Rule.Quiet"], page);
+            Assert.True(quiet * 1.4 < SkinFilesTests.ContrastOn(c["Skin.Control.Edge"], page), $"{skin}: the quiet rule is {quiet:0.00}:1 on {ground}");
+        }
+
+        // Only High contrast's own rule is too bright for this.
+        Assert.Equal(skin == "HighContrast", c["Skin.Rule.Quiet"] != c["Skin.Rule"]);
+    }
+
+    [Fact]
+    public void NoUnavailableControlHasTheFullRule()
+    {
+        var controls = File.ReadAllText(Path.Combine(Themes, "NewLookControls.xaml"));
+        var disabled = DisabledPattern().Matches(controls);
+        Assert.NotEmpty(disabled);
+        Assert.DoesNotContain(disabled, m => m.Value.Contains("{DynamicResource Skin.Rule}", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -115,7 +141,8 @@ public partial class NewLookFilesTests
     public void ControlStyles_UseKnownSkinKeys_AndHaveAClassicCounterpart()
     {
         var controls = File.ReadAllText(Path.Combine(Themes, "NewLookControls.xaml"));
-        Assert.Empty(SkinKeyPattern().Matches(controls).Select(m => m.Groups[1].Value).Except(SkinFilesTests.Keys(SkinFilesTests.Read("Monochrome"))));
+        Assert.Empty(SkinKeyPattern().Matches(controls).Select(m => m.Groups[1].Value).Except(SkinFilesTests.Keys(SkinFilesTests.Read("Monochrome")))
+            .Except(["Skin.Rule.Quiet"])); // the new look has it in every skin (ChangesOnlyWhatTheSkinHas)
 
         // No style for every control of a type: a page that hasn't been changed must keep its stock controls.
         Assert.DoesNotMatch(ImplicitStylePattern(), controls);
@@ -220,6 +247,9 @@ public partial class NewLookFilesTests
 
     [GeneratedRegex(@"DynamicResource (Skin\.[\w.]+)")]
     private static partial Regex SkinKeyPattern();
+
+    [GeneratedRegex("""<Trigger Property="IsEnabled" Value="False">.*?</Trigger>""", RegexOptions.Singleline)]
+    private static partial Regex DisabledPattern();
 
     [GeneratedRegex("""^  <Style (?!x:Key)""", RegexOptions.Multiline)]
     private static partial Regex ImplicitStylePattern();

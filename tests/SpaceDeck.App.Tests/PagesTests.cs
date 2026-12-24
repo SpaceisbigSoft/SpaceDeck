@@ -1,7 +1,9 @@
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
@@ -17,6 +19,7 @@ using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.History;
 using SpaceDeck.Core.Layout;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Navigation;
 using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.Tests;
@@ -592,11 +595,81 @@ public class PagesTests
         Assert.Equal("Waiting for readings.", app.Alerts.NothingActiveText);
         Assert.Equal(("Waiting for the first readings.", "No voltage yet."), (app.Voltages.Summary, app.Voltages.Empty?.Text));
         Assert.Equal("No sensor yet.", app.History.Range.EmptyText);
+        app.Alerts.SearchText = "fan";
+        Assert.Null(app.Alerts.NoMatches); // no list to search yet
+        app.Alerts.SearchText = "";
+        Assert.Equal((true, false), LimitsWaitAndHead());
 
         app.Fill();
         app.Store.LastUpdate = DateTime.Now;
         Assert.Null(app.Voltages.Empty);
         Assert.StartsWith("1 of 1 rails out of tolerance: +12V", app.Voltages.Summary, StringComparison.Ordinal); // the battery is no rail
+        Assert.Equal((false, true), LimitsWaitAndHead());
+
+        (bool Waits, bool HasHead) LimitsWaitAndHead()
+        {
+            var seen = (false, false);
+            app.Show("alerts", 1040, content =>
+            {
+                var texts = Descendants(content).OfType<TextBlock>().Where(t => t.IsVisible).Select(t => t.Text).ToList();
+                Assert.Equal(texts.Contains("Warns at"), texts.Contains("To set limits for another sensor, search for it above."));
+                seen = (texts.Contains("Waiting for the sensors. Their limits will show here."), texts.Contains("Warns at"));
+            });
+            return seen;
+        }
+    });
+
+    [Fact]
+    public void TheClassicAlertsPage_CallsNothingFine_WithoutReadings() => WpfApp.Run(false, () =>
+    {
+        using var app = new TestApp();
+        var told = 0;
+        app.Alerts.PropertyChanged += (_, e) => told += e.PropertyName == nameof(AlertsViewModel.NothingRightNowText) ? 1 : 0;
+        Assert.Equal("Waiting for readings.", app.Alerts.NothingRightNowText);
+
+        app.Store.LastUpdate = DateTime.Now;
+        Assert.Equal("Nothing needs attention.", app.Alerts.NothingRightNowText);
+
+        app.Store.StaleText = "No data since 9:14 PM";
+        app.Store.IsStale = true;
+        Assert.Equal("No data since 9:14 PM.", app.Alerts.NothingRightNowText);
+        Assert.Equal(3, told);
+    });
+
+    [Fact]
+    public void TheSensorsCheck_PointsToACountOnlyWhereThereIsOne() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        app.Store.LastUpdate = DateTime.Now;
+        using var fans = new FanProfileService(app.Settings);
+        var checks = new DiagnosticsViewModel(app.Store, fans, app.Settings, new DialogService(app.Store, app.Settings, fans),
+            new ReplayRecorder(new CollectorClient("SpaceDeck.App.Tests.None")), app.Status);
+        foreach (var severity in new[] { StatusSeverity.Calm, StatusSeverity.Critical })
+        {
+            app.Status.SensorCount = 5;
+            app.Status.Line = new StatusLine(severity, "");
+            checks.Refresh();
+            var detail = checks.Checks.Single(c => c.Title == "Sensors").Detail;
+            Assert.Contains(" 5 of them are in the lists or on dashboards", detail, StringComparison.Ordinal);
+            Assert.Equal(severity == StatusSeverity.Calm, detail.Contains("counted at the top", StringComparison.Ordinal));
+        }
+    });
+
+    [Fact]
+    public void ANarrowAlertsPage_HasTheDeviceBelowTheLimits() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        foreach (var (width, narrow) in new[] { (632, true), (1040, false) })
+        {
+            app.Show("alerts", width, content =>
+            {
+                Assert.Equal(narrow, Descendants(content).OfType<AlertsPage>().Single().IsNarrow);
+                var boxes = Descendants(content).OfType<TextBox>().Count(t => t.IsVisible && AutomationProperties.GetName(t).EndsWith(": warns at", StringComparison.Ordinal));
+                Assert.Equal(boxes, Descendants(content).OfType<TextBlock>().Count(t => t.IsVisible && t.Inlines.OfType<Run>().FirstOrDefault()?.Text == "Default"));
+            });
+        }
     });
 
     [Fact]
@@ -607,9 +680,15 @@ public class PagesTests
         Assert.Equal("No readings", MainViewModel.NotLiveText(hadReadings: true, StatusSeverity.Waiting));
 
         var all = new StatusAction(StatusActionKind.ShowAll, "Show all");
-        Assert.True(MainViewModel.LeadsHere(all, "alerts", _ => false));
-        Assert.False(MainViewModel.LeadsHere(all, "sensors", _ => false));
-        Assert.False(MainViewModel.LeadsHere(new StatusAction(StatusActionKind.ShowGraph, "Show graph", "x"), "alerts", _ => false));
+        Assert.True(MainViewModel.LeadsHere(all, new("alerts"), _ => false));
+        Assert.False(MainViewModel.LeadsHere(all, new("sensors"), _ => false));
+        Assert.False(MainViewModel.LeadsHere(new StatusAction(StatusActionKind.ShowGraph, "Show graph", "x"), new("alerts"), _ => false));
+
+        var checks = new StatusAction(StatusActionKind.ShowChecks, "Show checks");
+        Assert.Equal(new PagePlace("settings", "diagnostics"), PageMap.Find("diagnostics")); // where it leads
+        Assert.True(MainViewModel.LeadsHere(checks, new("settings", "diagnostics"), _ => false));
+        Assert.False(MainViewModel.LeadsHere(checks, new("settings", "backup"), _ => false));
+        Assert.False(MainViewModel.LeadsHere(checks, new("alerts"), _ => false));
     }
 
     private static HistoryLine Line(string id, long from, float low, float average, float high) =>
