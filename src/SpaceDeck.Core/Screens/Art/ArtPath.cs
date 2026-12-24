@@ -24,7 +24,7 @@ public sealed class ArtPath
     private readonly List<ArtSegment> _segments = [];
     private ArtPoint _start;
     private ArtPoint _now;
-    private ArtBox? _bounds;
+    private Box? _bounds; // a class, so that two threads that draw the same static path never see half of it
     private List<(ArtPoint Point, double Length, bool IsJump)>? _flat;
 
     public IReadOnlyList<ArtSegment> Segments => _segments;
@@ -260,7 +260,7 @@ public sealed class ArtPath
     }
 
     /// <summary>The box around its lines, without a stroke's width.</summary>
-    public ArtBox Bounds => _bounds ??= BoundsOf();
+    public ArtBox Bounds => (_bounds ??= new Box(BoundsOf())).Value;
 
     /// <summary>How long its lines are together.</summary>
     public double Length => Flat() is { Count: > 0 } flat ? flat[^1].Length : 0;
@@ -511,4 +511,6 @@ public sealed class ArtPath
 
         return _flat = flat;
     }
+
+    private sealed record Box(ArtBox Value);
 }

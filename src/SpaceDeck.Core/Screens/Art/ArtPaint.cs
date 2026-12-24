@@ -24,14 +24,14 @@ public abstract record ArtPaint
     public abstract ArtPaint Fainter(double factor);
 
     /// <summary>The same in user space, for a shape in this box.</summary>
-    internal abstract ArtPaint For(ArtBox box);
+    public abstract ArtPaint For(ArtBox box);
 }
 
 public sealed record ArtSolid(Rgba Colour) : ArtPaint
 {
     public override ArtPaint Fainter(double factor) => new ArtSolid(Colour.Alpha(Colour.A * factor));
 
-    internal override ArtPaint For(ArtBox box) => this;
+    public override ArtPaint For(ArtBox box) => this;
 }
 
 public abstract record ArtGradient(IReadOnlyList<ArtStop> Stops) : ArtPaint
@@ -43,7 +43,7 @@ public abstract record ArtGradient(IReadOnlyList<ArtStop> Stops) : ArtPaint
 
     public override ArtPaint Fainter(double factor) => this with { Stops = [.. Stops.Select(s => s with { Colour = s.Colour.Alpha(s.Colour.A * factor) })] };
 
-    internal override ArtPaint For(ArtBox box)
+    public override ArtPaint For(ArtBox box)
     {
         if (!InBox)
         {

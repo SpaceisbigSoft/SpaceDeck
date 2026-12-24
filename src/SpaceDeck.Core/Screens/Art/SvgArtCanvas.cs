@@ -92,7 +92,8 @@ public sealed class SvgArtCanvas : ArtCanvas
     protected override void PushFade(ArtPaint mask)
     {
         var id = Id();
-        _defs.Append($"""<mask id="{id}" mask-type="alpha" maskUnits="userSpaceOnUse" x="-2000" y="-2000" width="4480" height="4480"><rect x="-2000" y="-2000" width="4480" height="4480"{Paint("fill", mask)}/></mask>""");
+        var fill = Paint("fill", mask); // first: a gradient writes itself into the definitions too
+        _defs.Append($"""<mask id="{id}" mask-type="alpha" maskUnits="userSpaceOnUse" x="-2000" y="-2000" width="4480" height="4480"><rect x="-2000" y="-2000" width="4480" height="4480"{fill}/></mask>""");
         _body.Append($"""<g mask="url(#{id})">""");
     }
 
