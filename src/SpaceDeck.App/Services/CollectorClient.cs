@@ -130,6 +130,7 @@ public sealed class CollectorClient : IDisposable
         SendAsync(new RestartCoolerUsbRequest(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), cancellationToken);
 
     /// <summary>Sends one cooler screen frame (protocol 4). Throws if not connected; the collector never answers it.</summary>
+    /// <param name="cancellationToken">Ends the wait while another message is still being written; a frame that has begun is finished.</param>
     public Task SendScreenFrameAsync(string hardwareId, byte[] jpeg, CancellationToken cancellationToken = default) =>
         SendAsync(new ScreenFrameRequest(hardwareId, jpeg), cancellationToken);
 
@@ -155,6 +156,7 @@ public sealed class CollectorClient : IDisposable
         await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            cancellationToken.ThrowIfCancellationRequested(); // cancelled at the moment its turn came
             var pipe = _pipe ?? throw new InvalidOperationException("Not connected to the SpaceDeck collector.");
             try
             {

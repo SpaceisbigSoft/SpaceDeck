@@ -49,16 +49,16 @@ internal sealed class ScreenMediaPlayer : IDisposable
     /// <summary>The preview and status line update this often at most (the cooler gets every frame).</summary>
     private static readonly TimeSpan ReportEvery = TimeSpan.FromMilliseconds(200);
 
-    private readonly Func<byte[], Task> _send;
+    private readonly Func<byte[], CancellationToken, Task> _send;
     private readonly Dispatcher _dispatcher;
     private readonly IScreenPlayerHost _host;
     private readonly CancellationTokenSource _stop = new();
     private readonly Thread _thread;
     private int _disposed;
 
-    /// <param name="send">Sends one JPEG to the screen (any thread).</param>
+    /// <param name="send">Sends one JPEG to the screen (any thread); the token ends the wait for its turn once the player is stopped.</param>
     /// <param name="dispatcher">The UI thread's, for the reports.</param>
-    public ScreenMediaPlayer(MediaPlayback playback, Func<byte[], Task> send, Dispatcher dispatcher, IScreenPlayerHost host)
+    public ScreenMediaPlayer(MediaPlayback playback, Func<byte[], CancellationToken, Task> send, Dispatcher dispatcher, IScreenPlayerHost host)
     {
         ArgumentNullException.ThrowIfNull(playback);
         ArgumentNullException.ThrowIfNull(send);
@@ -177,7 +177,7 @@ internal sealed class ScreenMediaPlayer : IDisposable
                     {
                         Post(() => _host.OnProblem(this, "This picture doesn't fit in a 256 KiB JPEG: choose a lower picture quality.", null));
                     }
-                    else if (!token.IsCancellationRequested && TrySend(jpeg))
+                    else if (!token.IsCancellationRequested && TrySend(jpeg, token))
                     {
                         var now = clock.Elapsed;
                         meter.Add(now);
@@ -220,11 +220,11 @@ internal sealed class ScreenMediaPlayer : IDisposable
     }
 
     /// <summary>Sends one frame; false when the collector isn't there (the screen's state change stops the player).</summary>
-    private bool TrySend(byte[] jpeg)
+    private bool TrySend(byte[] jpeg, CancellationToken token)
     {
         try
         {
-            _send(jpeg).GetAwaiter().GetResult();
+            _send(jpeg, token).GetAwaiter().GetResult();
             return true;
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException or OperationCanceledException)

@@ -243,7 +243,7 @@ public class PumpDisplayViewTests
         var sent = new System.Collections.Concurrent.ConcurrentQueue<byte[]>();
         var problems = new List<string>();
         var player = new PumpDisplayPlayer(new(design.Id, ScreenMotion.Smooth, 90, 85, 480, 480), ArtModel.Example, isStopped: false, colours: null,
-            jpeg =>
+            (jpeg, _) =>
             {
                 sent.Enqueue(jpeg);
                 return Task.CompletedTask;
@@ -270,21 +270,91 @@ public class PumpDisplayViewTests
             player.Stop(wait: true);
         }
 
-        static void Wait(Func<bool> isDone, int pause = 50)
-        {
-            for (var i = 0; i < 200; i++)
-            {
-                if (isDone())
-                {
-                    return;
-                }
+    });
 
-                Thread.Sleep(pause);
-                WpfApp.Settle();
+    private static void Wait(Func<bool> isDone, int pause = 50)
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            if (isDone())
+            {
+                return;
             }
 
-            Assert.Fail("It took too long.");
+            Thread.Sleep(pause);
+            WpfApp.Settle();
         }
+
+        Assert.Fail("It took too long.");
+    }
+
+    [Fact]
+    public void AGrowingDisplayWithoutItsReading_StandsStill_ButTakesANewColour() => WpfApp.Run(() =>
+    {
+        var design = PumpDisplays.All.First(d => d.IsGrowing);
+        var missing = ArtModel.Example with { GpuLoad = null };
+        var colour = new Dictionary<string, string> { [design.Colours[0].Id] = "#12AB34" };
+        var sent = 0;
+        PumpDisplayFrame? last = null;
+        var player = new PumpDisplayPlayer(new(design.Id, ScreenMotion.Smooth, 0, 85, 480, 480, PixelGrowth.GpuLoad), missing, isStopped: false, colours: null,
+            (_, _) =>
+            {
+                Interlocked.Increment(ref sent);
+                return Task.CompletedTask;
+            }, System.Windows.Threading.Dispatcher.CurrentDispatcher, frame => last = frame, (_, _) => { });
+        player.Start();
+        try
+        {
+            Wait(() => last is not null);
+            Assert.True(last!.IsAtRest);
+            player.Show(missing with { }, isStopped: false, null);
+            Thread.Sleep(1500);
+            Assert.Equal(1, Volatile.Read(ref sent)); // the same picture again only every 5 s
+
+            player.Show(missing, isStopped: false, colour);
+            Wait(() => Volatile.Read(ref sent) >= 2);
+
+            player.Show(ArtModel.NoReadings, isStopped: true, colour);
+            Wait(() => last.IsStopped);
+            Thread.Sleep(500);
+            var before = Volatile.Read(ref sent);
+            player.Show(ArtModel.NoReadings, isStopped: true, null); // the first colour again
+            Wait(() => Volatile.Read(ref sent) > before);
+
+            before = Volatile.Read(ref sent);
+            player.Show(ArtModel.Example, isStopped: false, null);
+            Wait(() => Volatile.Read(ref sent) >= before + 10);
+        }
+        finally
+        {
+            player.Stop(wait: true);
+        }
+    });
+
+    [Fact]
+    public void AStoppedPlayer_GivesUpAFrameThatWaitsToBeSent() => WpfApp.Run(() =>
+    {
+        using var isWaiting = new ManualResetEventSlim();
+        using var isGivenUp = new ManualResetEventSlim();
+        var player = new PumpDisplayPlayer(new(PumpDisplays.All[0].Id, ScreenMotion.Smooth, 0, 85, 480, 480), ArtModel.Example, isStopped: false, colours: null,
+            async (_, stop) =>
+            {
+                isWaiting.Set();
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, stop).ConfigureAwait(false);
+                }
+                finally
+                {
+                    isGivenUp.Set();
+                }
+            }, System.Windows.Threading.Dispatcher.CurrentDispatcher, _ => { }, (_, _) => { });
+        player.Start();
+        Assert.True(isWaiting.Wait(TimeSpan.FromSeconds(10)));
+
+        player.Stop(wait: false);
+
+        Assert.True(isGivenUp.Wait(TimeSpan.FromSeconds(10)));
     });
 
     private sealed class SameBytes : IEqualityComparer<byte[]>

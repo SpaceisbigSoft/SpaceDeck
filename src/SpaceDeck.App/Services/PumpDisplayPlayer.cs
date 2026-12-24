@@ -18,7 +18,8 @@ internal sealed record PumpDisplayPlayback(string DesignId, ScreenMotion Motion,
 
 /// <summary>What a frame said, for the status line.</summary>
 /// <param name="Picture">Upright and frozen; null when nobody looks at it.</param>
-internal sealed record PumpDisplayFrame(BitmapSource? Picture, int Bytes, double FramesPerSecond, bool IsStopped);
+/// <param name="IsAtRest">A growing display without the reading it grows with: it stands still, though other readings go on.</param>
+internal sealed record PumpDisplayFrame(BitmapSource? Picture, int Bytes, double FramesPerSecond, bool IsStopped, bool IsAtRest = false);
 
 /// <summary>
 /// Moves a ready-made display (<see cref="ArtAnimator"/>, or <see cref="PixelBitmap"/> for a growing one) on one cooler screen: draws, encodes and sends every frame on its own
@@ -32,8 +33,11 @@ internal sealed class PumpDisplayPlayer
     private static readonly TimeSpan ReportEvery = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan LogEvery = TimeSpan.FromMinutes(1);
 
+    /// <summary>A growing display goes on by this much at most, so that it grows softly again after standing still.</summary>
+    private static readonly TimeSpan LongestStep = TimeSpan.FromMilliseconds(250);
+
     private readonly PumpDisplayDesign _design;
-    private readonly Func<byte[], Task> _send;
+    private readonly Func<byte[], CancellationToken, Task> _send;
     private readonly Dispatcher _dispatcher;
     private readonly Action<PumpDisplayFrame> _onFrame;
     private readonly Action<string, Exception?> _onProblem;
@@ -45,9 +49,10 @@ internal sealed class PumpDisplayPlayer
     private int _waitingReports;
     private byte[]? _copy;
 
+    /// <param name="send">Sends one JPEG (any thread); the token ends the wait for its turn once the player is stopped.</param>
     /// <param name="onFrame">On the UI thread; for every frame while <see cref="IsWatched"/>, else once a second.</param>
     /// <param name="onProblem">On the UI thread; with an exception the player has ended.</param>
-    public PumpDisplayPlayer(PumpDisplayPlayback playback, ArtModel model, bool isStopped, IReadOnlyDictionary<string, string>? colours, Func<byte[], Task> send,
+    public PumpDisplayPlayer(PumpDisplayPlayback playback, ArtModel model, bool isStopped, IReadOnlyDictionary<string, string>? colours, Func<byte[], CancellationToken, Task> send,
         Dispatcher dispatcher, Action<PumpDisplayFrame> onFrame, Action<string, Exception?> onProblem)
     {
         Playback = playback;
@@ -74,7 +79,12 @@ internal sealed class PumpDisplayPlayer
     {
         var input = _input;
         var palette = new ArtPalette(_design.Colours, colours);
-        if (Playback.Motion == ScreenMotion.Off && isStopped == input.IsStopped && Looks(model) == Looks(input.Model) && _design.Colours.All(c => palette[c.Id] == input.Palette[c.Id]))
+        if (_design.Colours.All(c => palette[c.Id] == input.Palette[c.Id]))
+        {
+            palette = input.Palette; // another object means other colours: that wakes a display that stands still
+        }
+
+        if (Playback.Motion == ScreenMotion.Off && isStopped == input.IsStopped && Looks(model) == Looks(input.Model) && palette == input.Palette)
         {
             return; // nothing one could see
         }
@@ -126,23 +136,33 @@ internal sealed class PumpDisplayPlayer
             using var growing = _design.Pixel is { } pixel ? new PixelBitmap(pixel, upWidth, upHeight) : null;
             var clock = Stopwatch.StartNew();
             var (lastReport, lastLog, lastPump) = (-ReportEvery, TimeSpan.Zero, TimeSpan.Zero);
-            var (frame, isDone) = (0L, false);
+            var (frame, sent, isDone) = (0L, -1L, false);
+            var (grown, lastDrawn) = (TimeSpan.Zero, TimeSpan.Zero);
+            ArtPalette? drawnPalette = null; // of the last frame that went out
+
+            // The reading it grows with is missing while others go on: the next frame would be the same picture.
+            bool IsResting(Input now) => isSmooth && !now.IsStopped && growing is { IsAtRest: true } && now.Palette == drawnPalette
+                && !PixelTarget.Of(now.Model, Playback.GrowsWith).HasReadings;
+
             WaitHandle[] wakes = [_changed, token.WaitHandle];
             while (!token.IsCancellationRequested)
             {
                 var input = Volatile.Read(ref _input);
                 var isStopped = input.IsStopped;
-                isDone &= isStopped;
-                var version = isSmooth ? frame : input.Version;
+                isDone &= isStopped && input.Palette == drawnPalette;
+                var version = !isSmooth ? input.Version : IsResting(input) ? sent : frame;
                 if (!isDone && pacer.ShouldSend(clock.Elapsed, version))
                 {
                     frame++;
+                    sent = version;
                     var started = clock.Elapsed;
                     BitmapSource shown = bitmap;
                     if (growing is not null)
                     {
                         // It smooths the readings itself, and says how many frames a second this PC has room for.
-                        shown = isSmooth ? growing.Next(input.Model, Playback.GrowsWith, input.Palette, started.TotalSeconds, Playback.Rotation)
+                        grown += started - lastDrawn < LongestStep ? started - lastDrawn : LongestStep;
+                        lastDrawn = started;
+                        shown = isSmooth ? growing.Next(input.Model, Playback.GrowsWith, input.Palette, grown.TotalSeconds, Playback.Rotation)
                             : growing.Still(input.Model, Playback.GrowsWith, input.Palette, Playback.Rotation);
                     }
                     else
@@ -163,15 +183,16 @@ internal sealed class PumpDisplayPlayer
                     {
                         Post(() => _onProblem("This display doesn't fit in a 256 KiB picture: choose a lower quality.", null));
                     }
-                    else if (!token.IsCancellationRequested && TrySend(jpeg))
+                    else if (!token.IsCancellationRequested && TrySend(jpeg, token))
                     {
+                        drawnPalette = input.Palette;
                         isDone = isStopped && (!isSmooth || (growing?.IsAtRest ?? animator.IsAtRest));
                         var now = clock.Elapsed;
                         meter.Add(now);
                         if (now - lastReport >= ReportEvery || isDone || (IsWatched && Volatile.Read(ref _waitingReports) == 0))
                         {
                             lastReport = now;
-                            var report = new PumpDisplayFrame(Upright(shown), jpeg.Length, meter.FramesPerSecond(now), isStopped);
+                            var report = new PumpDisplayFrame(Upright(shown), jpeg.Length, meter.FramesPerSecond(now), isStopped, IsResting(input));
                             Interlocked.Increment(ref _waitingReports);
                             Post(() =>
                             {
@@ -196,12 +217,14 @@ internal sealed class PumpDisplayPlayer
                     Dispatcher.CurrentDispatcher.Invoke(static () => { }, DispatcherPriority.ApplicationIdle);
                 }
 
+                var latest = Volatile.Read(ref _input);
+                var isMoving = isSmooth && !isDone && !IsResting(latest);
                 var wait = isDone ? KeepAlive
-                    : pacer.NextCheck(time, isSmooth ? frame : Volatile.Read(ref _input).Version, isSmooth ? time : null) - clock.Elapsed;
+                    : pacer.NextCheck(time, !isSmooth ? latest.Version : isMoving ? frame : sent, isMoving ? time : null) - clock.Elapsed;
                 if (wait > TimeSpan.Zero)
                 {
                     // Moving, new readings can wait for the next frame; still, they are what there is to draw.
-                    _ = isSmooth && !isDone ? token.WaitHandle.WaitOne(wait) : WaitHandle.WaitAny(wakes, wait) >= 0;
+                    _ = isMoving ? token.WaitHandle.WaitOne(wait) : WaitHandle.WaitAny(wakes, wait) >= 0;
                 }
             }
         }
@@ -254,11 +277,11 @@ internal sealed class PumpDisplayPlayer
         return CoolerScreenRenderer.Rotate(copy, 360 - Playback.Rotation);
     }
 
-    private bool TrySend(byte[] jpeg)
+    private bool TrySend(byte[] jpeg, CancellationToken token)
     {
         try
         {
-            _send(jpeg).GetAwaiter().GetResult();
+            _send(jpeg, token).GetAwaiter().GetResult();
             return true;
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException or OperationCanceledException)
