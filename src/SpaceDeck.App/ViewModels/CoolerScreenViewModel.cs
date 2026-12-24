@@ -45,6 +45,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     private ScreenMediaPlayer? _player;
     private PumpDisplayPlayer? _displayPlayer;
     private DispatcherTimer? _colourChange;
+    private DispatcherTimer? _retry;
     private bool _isColourAsked;
     private FramePacer? _pacer;
     private IDisposable? _timerResolution;
@@ -578,6 +579,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         }
 
         _disposed = true;
+        _retry?.Stop();
         SaveColours();
         _displayPlayer?.Stop(wait: true);
         StopDrawing();
@@ -732,6 +734,22 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
         Stop(status);
         LogOnce(error);
+
+        // Windows may have failed for a moment (waking up, a new graphics driver): the cooler must not stay dark until a setting changes.
+        if (_retry is null)
+        {
+            _retry = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(10) };
+            _retry.Tick += (_, _) =>
+            {
+                _retry.Stop();
+                if (IsDisplayMode && _displayPlayer is null)
+                {
+                    UpdateRunning();
+                }
+            };
+        }
+
+        _retry.Start();
     }
 
     private static string StoppedText(string notice) => $"{notice}. The cooler shows its own picture until they are back.";
