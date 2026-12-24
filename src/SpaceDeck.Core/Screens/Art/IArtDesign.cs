@@ -21,6 +21,9 @@ public interface IArtDesign
     /// <summary>The 2 to 5 colours the user can change, the most telling first.</summary>
     IReadOnlyList<ArtColour> Colours { get; }
 
+    /// <summary>A picture without a word or number, which shows load and temperature by growing: nobody looks for an alert's text on it.</summary>
+    bool IsWordless => false;
+
     /// <summary>Fills the whole screen, also around the drawing when the screen isn't square.</summary>
     ArtPaint Background(ArtPalette palette);
 
