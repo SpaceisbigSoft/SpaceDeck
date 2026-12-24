@@ -148,7 +148,7 @@ internal sealed class CassetteDesign : IArtDesign
         }
 
         var style = new ArtText(ArtFont.InterBold, 22, p.Readable(ground, colour, 4.5));
-        var value = load.HasValue ? load.Percent + "%" : load.Percent;
+        var value = !load.HasValue || load.Unit == "%" ? load.Text : load.Percent + "%"; // the reading itself: the share still glides to it
         var (nameWidth, valueWidth) = (ArtFonts.Measure(name, style), ArtFonts.Measure(value, style));
         var line = y + (height / 2) + 8;
         if (width >= 28 + nameWidth + 14 + valueWidth + 17)
