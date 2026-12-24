@@ -5,12 +5,17 @@ namespace SpaceDeck.App.Controls;
 
 /// <summary>
 /// A thin lane above charts: puts each child where its time is, from <see cref="StartProperty"/> to <see cref="EndProperty"/>,
-/// cut off at the ends of the shown range. A very short one keeps a width that can be clicked. Its ends stand where the plot
+/// cut off at the ends of the shown range. A short one has no room for words: it gets <see cref="IsShortProperty"/>
+/// and the width of a symbol that can be clicked. Its ends stand where the plot
 /// of a <see cref="RangeChart"/> below it has them.
 /// </summary>
 public sealed class TimeLane : Panel
 {
-    private const double Narrowest = 10;
+    /// <summary>Below this a name would only be its first letters.</summary>
+    private const double RoomForWords = 40;
+
+    /// <summary>A symbol's place, its middle in the middle of the time.</summary>
+    private const double SymbolWidth = 22;
 
     // As RangeChart: room for the numbers of the scale, by the size of their text.
     private const double AxisInTextSizes = 5.6;
@@ -27,6 +32,9 @@ public sealed class TimeLane : Panel
 
     public static readonly DependencyProperty EndProperty = DependencyProperty.RegisterAttached(
         "End", typeof(long), typeof(TimeLane), new FrameworkPropertyMetadata(0L, FrameworkPropertyMetadataOptions.AffectsParentMeasure));
+
+    /// <summary>Set by the lane: the child is a symbol's width and shows no words.</summary>
+    public static readonly DependencyProperty IsShortProperty = DependencyProperty.RegisterAttached("IsShort", typeof(bool), typeof(TimeLane));
 
     public long FromUnixMs
     {
@@ -71,6 +79,18 @@ public sealed class TimeLane : Panel
         element.SetValue(EndProperty, value);
     }
 
+    public static bool GetIsShort(DependencyObject element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        return (bool)element.GetValue(IsShortProperty);
+    }
+
+    public static void SetIsShort(DependencyObject element, bool value)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        element.SetValue(IsShortProperty, value);
+    }
+
     protected override void OnInitialized(EventArgs e)
     {
         base.OnInitialized(e);
@@ -83,7 +103,9 @@ public sealed class TimeLane : Panel
         var height = 0.0;
         foreach (UIElement child in InternalChildren)
         {
-            child.Measure(new Size(PlaceOf(child, width).Width, availableSize.Height));
+            var (_, wide, isShort) = PlaceOf(child, width);
+            SetIsShort(child, isShort);
+            child.Measure(new Size(wide, availableSize.Height));
             height = Math.Max(height, child.DesiredSize.Height);
         }
 
@@ -94,14 +116,14 @@ public sealed class TimeLane : Panel
     {
         foreach (UIElement child in InternalChildren)
         {
-            var (left, width) = PlaceOf(child, finalSize.Width);
+            var (left, width, _) = PlaceOf(child, finalSize.Width);
             child.Arrange(new Rect(left, 0, width, finalSize.Height));
         }
 
         return finalSize;
     }
 
-    private (double Left, double Width) PlaceOf(UIElement child, double width)
+    private (double Left, double Width, bool IsShort) PlaceOf(UIElement child, double width)
     {
         var axis = Math.Round(LabelSize * AxisInTextSizes);
         var room = width - axis - RightEdge;
@@ -109,11 +131,18 @@ public sealed class TimeLane : Panel
         var (start, end) = (Math.Max(GetStart(child), FromUnixMs), Math.Min(GetEnd(child), ToUnixMs));
         if (room <= 0 || length <= 0 || end < start)
         {
-            return (0, 0);
+            return (0, 0, false);
         }
 
-        var wide = Math.Min(room, Math.Max(Narrowest, (end - start) * room / length));
-        return (axis + Math.Min((start - FromUnixMs) * room / length, room - wide), wide);
+        var (from, to) = ((start - FromUnixMs) * room / length, (end - FromUnixMs) * room / length);
+        if (to - from >= RoomForWords)
+        {
+            return (axis + from, to - from, false);
+        }
+
+        // Never off the end of the lane.
+        var wide = Math.Min(room, SymbolWidth);
+        return (axis + Math.Clamp(((from + to) / 2) - (wide / 2), 0, room - wide), wide, true);
     }
 
     private static DependencyProperty Register(string name) => DependencyProperty.Register(

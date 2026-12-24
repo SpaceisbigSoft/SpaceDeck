@@ -454,6 +454,7 @@ public class PagesTests
             range.TakeMarks(
             [
                 new(HistoryMarkKind.Recording, from + 60_000, from + 600_000, "Benchmark"),
+                new(HistoryMarkKind.Recording, from + 1_800_000, from + 1_830_000, "Short one"),
                 new(HistoryMarkKind.Crash, from + 900_000, null, "Windows crashed"),
                 new(HistoryMarkKind.Warning, from + 1_200_000, from + 1_300_000, "CPU Package 86 °C, warns at 85", "lhm:/cpu/0"),
             ]);
@@ -469,7 +470,11 @@ public class PagesTests
 
             var texts = Descendants(content).OfType<TextBlock>().Where(t => t.IsVisible).Select(t => t.Text).ToList();
             Assert.Contains("Benchmark", texts);
+            Assert.DoesNotContain("Short one", texts); // no room for words: the dot of a record button, and the name in its tooltip
             Assert.Contains("Windows crashed", texts);
+            Assert.Equal(
+                [HistoryMarkKind.Recording, HistoryMarkKind.Warning, HistoryMarkKind.Crash], // in the list the symbols of the chart
+                Descendants(content).OfType<HistoryMarkSign>().Where(m => m.IsVisible).Select(m => m.Kind));
             Assert.Contains("Only 7 days.", texts);
             Assert.Equal(width < 800, texts.Contains(range.Rows[0].WhenLine));
             Assert.Equal(("40.0", "50.0", "60.0"), (range.Rows[0].Lowest, range.Rows[0].Average, range.Rows[0].Highest));
@@ -568,12 +573,14 @@ public class PagesTests
         // "Show all" stays while alerts come in, until another time is shown.
         HistoryMark[] Marks(int count) => [.. Enumerable.Range(0, count).Select(i => new HistoryMark(HistoryMarkKind.Warning, i, null, $"Alert {i}"))];
         range.TakeMarks(Marks(8));
-        Assert.Equal((6, "Show all 8"), (range.MarkEntries.Count, range.MoreMarksText));
-        range.ShowAllMarksCommand.Execute(null);
+        Assert.Equal((8, null), (range.MarkEntries.Count, range.MoreMarksText)); // no button for one or two more
         range.TakeMarks(Marks(9));
-        Assert.Equal((9, null), (range.MarkEntries.Count, range.MoreMarksText));
+        Assert.Equal((6, "Show all 9"), (range.MarkEntries.Count, range.MoreMarksText));
+        range.ShowAllMarksCommand.Execute(null);
+        range.TakeMarks(Marks(10));
+        Assert.Equal((10, null), (range.MarkEntries.Count, range.MoreMarksText));
         range.ZoomCommand.Execute(new RangeSelection(0, 900_000));
-        range.TakeMarks(Marks(8));
+        range.TakeMarks(Marks(9));
         Assert.Equal(6, range.MarkEntries.Count);
 
         range.Take(new HistoryLoad(Data(new HistoryPoint(5, 1, 1, 1)), null, null));

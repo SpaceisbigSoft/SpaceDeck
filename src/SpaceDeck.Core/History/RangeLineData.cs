@@ -154,45 +154,6 @@ public sealed class RangeLineData
         return nearest;
     }
 
-    /// <summary>Whether the drawn line passes through a piece of time and values. Looks only at the points of that time.</summary>
-    public bool Crosses(long fromUnixMs, long toUnixMs, double low, double high)
-    {
-        foreach (var (start, end) in Runs)
-        {
-            if (_times[end - 1] < fromUnixMs)
-            {
-                continue;
-            }
-
-            if (_times[start] > toUnixMs)
-            {
-                break;
-            }
-
-            var first = Array.BinarySearch(_times, start, end - start, fromUnixMs);
-            for (var i = Math.Max(start, (first < 0 ? ~first : first) - 1); i < end && _times[i] <= toUnixMs; i++)
-            {
-                // From this point to the next one, as far as both lie in that time; the last point stands alone.
-                var next = Math.Min(i + 1, end - 1);
-                var (a, b) = (ValueAt(i, next, fromUnixMs), ValueAt(i, next, toUnixMs));
-                if (_times[next] >= fromUnixMs && Math.Min(a, b) <= high && Math.Max(a, b) >= low)
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>The drawn line's value between two points, at a time or at the nearer end.</summary>
-    private double ValueAt(int from, int to, long atUnixMs)
-    {
-        double value = Line.Points[from].Average;
-        var length = _times[to] - _times[from];
-        return length <= 0 ? value : value + ((Line.Points[to].Average - value) * Math.Clamp((atUnixMs - _times[from]) / (double)length, 0, 1));
-    }
-
     /// <summary>The first and last point to draw for a range: one beyond each edge, so that the line runs off it.</summary>
     public (int First, int Last) Around(long fromUnixMs, long toUnixMs)
     {

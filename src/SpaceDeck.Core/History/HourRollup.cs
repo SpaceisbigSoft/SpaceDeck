@@ -121,4 +121,7 @@ public static class HourRollup
 
     /// <summary>Start of the UTC hour holding this time (also for times before 1970).</summary>
     public static long HourStart(long unixMs) => unixMs - (((unixMs % HourMs) + HourMs) % HourMs);
+
+    /// <summary>Stored by the hour: its time is the middle of that hour. The middle of a minute is never there.</summary>
+    public static bool IsOfAnHour(HistoryPoint point) => point.AtUnixMs % HourMs == HourMs / 2;
 }

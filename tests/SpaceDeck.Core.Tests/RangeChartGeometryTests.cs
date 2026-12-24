@@ -316,66 +316,145 @@ public class RangeChartGeometryTests
 
     // ── Places ──
 
-    [Fact]
-    public void PlaceLabel_StaysInsideAndClearOfOthers()
-    {
-        var plot = new RangeBox(50, 20, 400, 150);
-        var above = RangeChartGeometry.PlaceLabel(200, 100, 90, 16, plot, []);
-        Assert.Equal(new RangePlace(new RangeBox(155, 78, 90, 16), 0), above);
+    private static readonly RangeBox Plot = new(0, 20, 400, 150);
 
+    /// <summary>A line on a scale from 0 to 100, one point per value from the left to the right edge.</summary>
+    private static RangeInk Ink(params float[] values) => RangeInk.Of(
+        Line(Minute, [.. values.Select((v, i) => P(i * Minute, v))]), Plot, 0, (values.Length - 1) * Minute, RangeChartGeometry.Scale(SensorKind.Load, 0, 100, culture: Us));
+
+    private static RangeTextPlacer Placer(IReadOnlyList<RangeInk> lines, double[]? limits = null, RangeBox? headLine = null, params RangeBox[] taken) =>
+        new(Plot, headLine, lines, limits ?? [], [], taken);
+
+    [Fact]
+    public void Ink_IsTheLengthOfTheLineInABox()
+    {
+        var flat = Ink(50, 50); // at 95
+        Assert.Equal(80, flat.In(new RangeBox(100, 87, 80, 16)));
+        Assert.Equal(0, flat.In(new RangeBox(100, 70, 80, 16)));
+        Assert.Equal(0, flat.In(new RangeBox(100, 100, 80, 16)));
+
+        // A steep one counts by its height, and between its points as well.
+        Assert.InRange(Ink(0, 100, 0, 100, 0, 100, 0, 100, 0).In(new RangeBox(100, 87, 100, 16)), 30, 45);
+        Assert.InRange(Ink(0, 100).In(new RangeBox(180, 87, 40, 16)), 30, 45);
+        Assert.Equal(0, Ink(0, 100).In(new RangeBox(0, 20, 40, 16)));
+
+        // Nothing is drawn in a gap.
+        Assert.Equal(0, Ink(50, 50, float.NaN, float.NaN, 50, 50).In(new RangeBox(100, 87, 100, 16)));
+        Assert.InRange(Ink(float.NaN, 50, float.NaN).In(new RangeBox(100, 87, 200, 16)), 1, 2); // a point between two gaps
+    }
+
+    [Fact]
+    public void PlacePeak_StaysInsideAndClearOfOthers()
+    {
+        Assert.Equal(new RangePlace(new RangeBox(155, 78, 90, 16), 0), Placer([]).PlacePeak(200, 100, 90, 16));
+
+        var placer = Placer([]);
         var taken = new List<RangeBox>();
         for (var i = 0; i < 6; i++)
         {
-            // Six peaks at nearly the same place, at the right edge near the top.
-            if (RangeChartGeometry.PlaceLabel(445, 30 + i, 90, 16, plot, taken) is { Box: var box })
+            // Six peaks at nearly the same place, at the right edge.
+            if (placer.PlacePeak(395, 60 + i, 90, 16) is { Box: var box })
             {
-                Assert.True(plot.Contains(box));
+                Assert.True(Plot.Contains(box));
                 Assert.DoesNotContain(taken, box.Overlaps);
                 taken.Add(box);
             }
         }
 
         Assert.InRange(taken.Count, 2, 6);
-        Assert.Null(RangeChartGeometry.PlaceLabel(60, 30, 90, 16, new RangeBox(50, 20, 60, 100), []));
+        Assert.Null(placer.PlacePeak(60, 30, 500, 16));
     }
 
     [Fact]
-    public void PlaceLimitText_GoesBelowNearTheTop()
+    public void PlacePeak_LeavesTheReadingsVisible()
     {
-        var plot = new RangeBox(0, 0, 300, 100);
-        Assert.Equal(new RangeBox(200, 43, 100, 16), RangeChartGeometry.PlaceLimitText(60, 100, 16, plot, [])?.Box);
-        Assert.Equal(new RangeBox(200, 7, 100, 16), RangeChartGeometry.PlaceLimitText(5, 100, 16, plot, [])?.Box);
-        Assert.Equal(4, RangeChartGeometry.PlaceLimitText(60, 100, 16, plot, [new RangeBox(200, 0, 100, 100)])?.Box.Left);
+        // The highest point of a lower line, right under another one: free ground is further up, with a thin line to it.
+        RangeInk[] lines = [Ink(60, 60), Ink(70, 70), Ink(80, 80)]; // at 80, 65, 50
+        var place = Placer(lines).PlacePeak(200, 80, 90, 14)!.Value;
+        Assert.True(lines.Sum(l => l.In(place.Box)) <= RangeTextPlacer.FewUnits);
+        Assert.False(place.CoversReadings);
+
+        // Steep all over from the bottom to the top: no text is better than a hidden line.
+        var full = Ink([.. Enumerable.Range(0, 200).Select(i => i % 2 * 100f)]);
+        Assert.Null(Placer([full]).PlacePeak(200, 20, 90, 16));
+
+        // Free only high above: the thin line leads there.
+        var low = Ink([.. Enumerable.Range(0, 200).Select(i => i % 2 * 70f)]);
+        var far = Placer([low]).PlacePeak(200, 120, 90, 16)!.Value;
+        Assert.True(far.Box.Bottom <= 65);
+        Assert.Equal((200, 200, far.Box.Bottom), (far.Leader!.Value.FromX, far.Leader.Value.ToX, far.Leader.Value.ToY));
     }
 
     [Fact]
-    public void Places_CrossTheFewestLines_AndStayWhileNoneIsBetter()
+    public void PlaceLimit_GoesToTheRightEndElseWhereItIsFree()
     {
-        var plot = new RangeBox(0, 0, 300, 100);
-        int AtRight(RangeBox box) => box.Right > 250 ? 2 : 0;
-        int Everywhere(RangeBox box) => 1;
+        Assert.Equal(new RangeBox(300, 43, 100, 16), Placer([]).PlaceLimit(60, 100, 16)?.Box);
+        Assert.Equal(new RangeBox(300, 27, 100, 16), Placer([]).PlaceLimit(25, 100, 16)?.Box);
+        Assert.Equal(4, Placer([], null, null, new RangeBox(300, 0, 100, 200)).PlaceLimit(60, 100, 16)?.Box.Left);
 
-        var place = RangeChartGeometry.PlaceLimitText(60, 100, 16, plot, [], AtRight);
-        Assert.Equal((4, 2), (place!.Value.Box.Left, place.Value.Index));
-        Assert.Equal(2, RangeChartGeometry.PlaceLimitText(60, 100, 16, plot, [], kept: 2)?.Index); // also when the first is free again
-        Assert.Equal(3, RangeChartGeometry.PlaceLimitText(60, 100, 16, plot, [], Everywhere, kept: 3)?.Index);
-        Assert.Equal(2, RangeChartGeometry.PlaceLimitText(60, 100, 16, plot, [], AtRight, kept: 1)?.Index);
-        Assert.Equal(0, RangeChartGeometry.PlaceLimitText(60, 100, 16, plot, [], Everywhere)?.Index); // a text on a line is better than none
-
-        Assert.Equal(2, RangeChartGeometry.PlaceLabel(200, 50, 90, 16, plot, [], box => box.Right > 195 ? 1 : 0)?.Index);
+        // Not over the other limit's line, nor right at it.
+        var box = Placer([Ink(65, 65)], [60, 72]).PlaceLimit(72, 100, 16)!.Value.Box;
+        Assert.False(box.Top < 60 && box.Bottom > 60);
     }
 
     [Fact]
-    public void Crosses_FollowsTheDrawnLine_NotOnlyItsPoints()
+    public void PlaceLimit_InAFullPlot_GoesAbove_ElseOverTheFewestReadings()
     {
-        var line = RangeLineData.Of(new HistoryLine("s", [P(0, 0), P(100, 100), P(200, 0), P(300, float.NaN), P(400, 50), P(500, float.NaN)]), 100);
-        Assert.True(line.Crosses(40, 60, 45, 55)); // between two points
-        Assert.False(line.Crosses(40, 60, 70, 90));
-        Assert.False(line.Crosses(40, 60, 10, 30));
-        Assert.True(line.Crosses(90, 110, 95, 200)); // the tip
-        Assert.False(line.Crosses(250, 350, 0, 100)); // nothing is drawn in a gap
-        Assert.True(line.Crosses(390, 410, 40, 60)); // a point between two gaps
-        Assert.False(line.Crosses(600, 700, 0, 100));
+        var full = Ink([.. Enumerable.Range(0, 200).Select(i => i % 2 * 100f)]);
+        var head = new RangeBox(0, 0, 400, 19);
+        var above = Placer([full], null, head).PlaceLimit(60, 100, 16)!.Value;
+        Assert.True(head.Contains(above.Box));
+        Assert.False(above.CoversReadings);
+
+        // A limit without words is worse than words on a line, which then stays visible behind them.
+        Assert.True(Placer([full]).PlaceLimit(60, 100, 16)!.Value.CoversReadings);
+    }
+
+    [Fact]
+    public void Places_StayWhileNoneIsMuchBetter()
+    {
+        var place = Placer([], null, null, new RangeBox(300, 0, 100, 200)).PlaceLimit(60, 100, 16)!.Value;
+        Assert.Equal(place.Index, Placer([]).PlaceLimit(60, 100, 16, place.Index)?.Index); // also when the first is free again
+
+        // A line grows into the text: now it moves.
+        var line = Ink([.. Enumerable.Range(0, 40).Select(i => i < 12 ? 80f : 0f)]); // at 50, on the left
+        Assert.NotEqual(place.Index, Placer([line]).PlaceLimit(60, 100, 16, place.Index)?.Index);
+
+        var second = Placer([]).PlacePeak(200, 100, 90, 16, 1);
+        Assert.Equal(1, second?.Index);
+    }
+
+    [Fact]
+    public void Places_AreFoundQuickly_WithAYearOfPoints()
+    {
+        var lines = Enumerable.Range(0, 6).Select(n => Ink([.. Enumerable.Range(0, 10_000).Select(i => 40f + ((i * (n + 3)) % 50))])).ToList();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < 20; i++)
+        {
+            var placer = Placer(lines, [40, 60]);
+            for (var n = 0; n < 6; n++)
+            {
+                placer.PlacePeak(60 * n, 35, 120, 16);
+            }
+
+            placer.PlaceLimit(40, 170, 16);
+            placer.PlaceLimit(60, 170, 16);
+        }
+
+        Assert.True(watch.ElapsedMilliseconds < 2000, $"{watch.ElapsedMilliseconds / 20.0} ms for one drawing"); // far more than it takes, for a busy machine
+    }
+
+    [Fact]
+    public void PeakTimeText_SaysWhatTheTableSays()
+    {
+        var to = At(2026, 12, 24, 0, 5);
+        string Words(long at, bool isExact, long span, long pointMs) => RangeChartGeometry.PeakTimeText(P(at, 1), isExact, to - span, to, pointMs, Clock);
+        Assert.Equal("Dec 23, 7:55 PM", Words(At(2026, 12, 23, 19, 55), true, 30 * Day, Hour));
+        Assert.Equal("Dec 11, about 8:30 PM", Words(At(2026, 12, 11, 20, 30), true, 30 * Day, Hour));
+        Assert.Equal("Dec 11, about 8:30 PM", Words(At(2026, 12, 11, 20, 30), true, 365 * Day, Day));
+        Assert.Equal("7:55 PM", Words(At(2026, 12, 23, 19, 55), true, Day, Minute));
+        Assert.Equal("Wed 7:55 PM", Words(At(2026, 12, 23, 19, 55), true, 7 * Day, 5 * Minute));
+        Assert.Equal("Dec 23, 7 PM", Words(At(2026, 12, 23, 19, 55), false, 30 * Day, Hour)); // a drawn point stands for its hour
     }
 
     [Fact]
