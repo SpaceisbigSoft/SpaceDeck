@@ -8,7 +8,7 @@ namespace SpaceDeck.App.Controls;
 
 /// <summary>
 /// A section row's bar in the new look: steps on whole device pixels, 1 px apart; the unlit ones are a 2 px line, lit ones
-/// 8 px high, critical ones 10. At full load the gaps close (<see cref="BarPieces"/>). It jumps to a new reading instead of
+/// 8 px high, critical ones 10. It jumps to a new share (<see cref="CalmShare"/>) instead of
 /// easing: a step is lit or it isn't, and an animated sidebar would redraw itself 30 times a second.
 /// </summary>
 public sealed class StepBar : FrameworkElement, IPixelGridElement
@@ -56,6 +56,9 @@ public sealed class StepBar : FrameworkElement, IPixelGridElement
     double IPixelGridElement.DrawnUnit => _drawnUnit;
 
     private double _drawnUnit;
+
+    /// <summary>The lit steps drawn last, and of how many.</summary>
+    private (int Lit, int Of) _shown;
 
     public double Fraction
     {
@@ -122,7 +125,8 @@ public sealed class StepBar : FrameworkElement, IPixelGridElement
         }
 
         var style = SectionBars.NormalizeStyle(BarStyle);
-        var pieces = BarPieces.Of(width, PixelGrid.Whole(1, scale), SectionBars.StepsOf(style) ?? 0, Fraction, Decision, WarnPercent, CriticalPercent);
+        var pieces = BarPieces.Of(width, PixelGrid.Whole(1, scale), SectionBars.StepsOf(style) ?? 0, Fraction, Decision, WarnPercent, CriticalPercent, _shown);
+        _shown = (pieces.Count(p => p.State is not null), pieces.Count);
         PixelGrid.PushCorner(dc);
         foreach (var piece in pieces)
         {

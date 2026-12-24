@@ -236,7 +236,8 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
 
         State = bar;
         StateText = state.Kind == ReadingStateKind.StoppedFan ? "Stopped" : ReadingRules.TextOf(bar, _sensor.Kind);
-        Position = scale.PositionOf(value) ?? double.NaN;
+        var position = scale.PositionOf(value) ?? double.NaN;
+        Position = _sensor.Kind == SensorKind.Fan && _tile?.ScaleMax is null ? FanScale.ShownShare(_sensor, position) : position;
         LimitText = scale.LimitTextFor(bar);
         Text = Format(value);
         (Number, Unit) = Split(Text);

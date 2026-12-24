@@ -31,6 +31,7 @@ public sealed class SectionLook : IDisposable
         _cells.AddRange(Rows.SelectMany(r => r.Cells));
         ReadingStates.FullLoadChanged += OnFullLoadChanged;
         store.PropertyChanged += OnStoreChanged;
+        store.ValuesApplied += OnValuesApplied;
     }
 
     /// <summary>The section's rows in the new look's order, then in the user's (<see cref="TileSpec.RowOrder"/>).</summary>
@@ -61,6 +62,7 @@ public sealed class SectionLook : IDisposable
     {
         ReadingStates.FullLoadChanged -= OnFullLoadChanged;
         _store.PropertyChanged -= OnStoreChanged;
+        _store.ValuesApplied -= OnValuesApplied;
         foreach (var cell in _cells)
         {
             cell.Dispose();
@@ -75,6 +77,15 @@ public sealed class SectionLook : IDisposable
             {
                 cell.Refresh();
             }
+        }
+    }
+
+    /// <summary>With every set of readings, changed or not: a bar moves on after its reading has settled.</summary>
+    private void OnValuesApplied(long timestampUnixMs)
+    {
+        foreach (var cell in _cells)
+        {
+            cell.Settle(timestampUnixMs);
         }
     }
 
@@ -176,6 +187,7 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
     private readonly bool _isCore;
     private readonly bool _hasPeak;
     private readonly SensorItem? _package;
+    private readonly CalmShare _calm = new();
 
     [ObservableProperty]
     private BarDecision _state;
@@ -229,8 +241,9 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
     /// <summary>Holds the number's column, so nothing moves when a number gets longer.</summary>
     public string Widest { get; }
 
-    /// <summary>The bar's fill, 0–1; NaN without a reading.</summary>
-    public double Fraction => _value.Fraction;
+    /// <summary>The bar's fill, 0–1; NaN without a reading. It follows the reading calmly; past a limit it is the reading itself.</summary>
+    public double Fraction => _value.Fraction is var share && (!double.IsFinite(share) || !double.IsFinite(_calm.Value)
+        || State.State is BarState.Warning or BarState.Critical) ? share : _calm.Value;
 
     /// <summary>The highest reading's place on the bar; NaN unless the row's Peak is ticked (<see cref="TileSpec.PeakRows"/>).</summary>
     public double PeakFraction => _hasPeak ? _value.HighFraction : double.NaN;
@@ -265,6 +278,21 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
         if (_package is not null)
         {
             _package.PropertyChanged -= OnPackageChanged;
+        }
+    }
+
+    internal void Settle(long timestampUnixMs)
+    {
+        if (!_value.IsBar)
+        {
+            return;
+        }
+
+        var shown = Fraction;
+        _calm.Update(_value.Fraction, timestampUnixMs);
+        if (!Fraction.Equals(shown))
+        {
+            OnPropertyChanged(nameof(Fraction));
         }
     }
 

@@ -68,6 +68,10 @@ In both looks:
 In the new look only:
 - **Full load is blue, not amber or red**: CPU and GPU load, power and fans after 10 seconds at 90 % or more. Used memory
   and drive space still warn at 80 % and are critical at 90 %.
+- Section bars move calmly instead of following every wobble, and keep their steps at full load. The numbers are still the
+  readings themselves.
+- A fan or pump driven at 100 % shows a full bar even if it runs a little slower than its fastest, and one that slows
+  down is no longer blue after a few seconds.
 - Temperature bars all run from 0 to 100 °C, or further if a limit is higher, so they can be compared.
 - Coolant is shown only from a sensor named for it, and "Load per core" shows each core's busiest thread.
 - When readings stop, their graphs turn faint and the cooler goes back to its own picture after about 20 seconds.

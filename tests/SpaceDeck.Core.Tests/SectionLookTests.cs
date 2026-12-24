@@ -59,12 +59,23 @@ public class SectionLookTests
     }
 
     [Fact]
-    public void AtFullLoad_TheGapsClose()
+    public void FullLoad_KeepsItsSteps()
     {
-        Assert.Equal([new BarPiece(0, 59, BarState.FullLoad)], Bar(59, 0.99, BarState.FullLoad));
         var pieces = Bar(59, 0.93, BarState.FullLoad);
-        Assert.Equal(new BarPiece(0, 56, BarState.FullLoad), pieces[0]); // 19 steps in one
-        Assert.Equal(new BarPiece(57, 2, null), Assert.Single(pieces.Skip(1)));
+        Assert.Equal(20, pieces.Count);
+        Assert.Equal(19, pieces.Count(p => p.State == BarState.FullLoad));
+        Assert.All(pieces.Zip(pieces.Skip(1)), p => Assert.Equal(1, p.Second.X - (p.First.X + p.First.Width)));
+    }
+
+    [Fact]
+    public void AReadingBetweenTwoSteps_DoesNotFlicker()
+    {
+        Assert.Equal((14, 15), (BarPieces.Lit(0.72, 20), BarPieces.Lit(0.73, 20)));
+        Assert.Equal((14, 14), (BarPieces.Lit(0.72, 20, 14), BarPieces.Lit(0.73, 20, 14)));
+        Assert.Equal((15, 15), (BarPieces.Lit(0.72, 20, 15), BarPieces.Lit(0.73, 20, 15)));
+        Assert.Equal(15, BarPieces.Lit(0.74, 20, 14)); // clearly past it
+        Assert.Equal((20, 0), (BarPieces.Lit(1, 20, 19), BarPieces.Lit(0, 20, 1))); // both ends are reached
+        Assert.Equal(15, BarPieces.Lit(0.73, 20, 3));
     }
 
     [Fact]
@@ -73,7 +84,7 @@ public class SectionLookTests
         static string Letters(IEnumerable<BarPiece> pieces) => string.Concat(pieces.Select(p => p.State?.ToString()[0] ?? '-'));
         Assert.Equal(new string('N', 16) + "WWC-", Letters(Bar(59, 0.95, BarState.Critical, top: true)));
         Assert.Equal(new string('N', 16) + "W---", Letters(Bar(59, 0.85, BarState.Warning, top: true)));
-        Assert.Equal(new string('N', 18) + "F", Letters(Bar(59, 1, BarState.FullLoad, top: true))); // the last two in one
+        Assert.Equal(new string('N', 18) + "FF", Letters(Bar(59, 1, BarState.FullLoad, top: true)));
         Assert.Equal("NWC-", Letters(Bar(100, 0.95, BarState.Critical, top: true, steps: 0)));
     }
 

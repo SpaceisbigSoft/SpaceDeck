@@ -7,8 +7,8 @@ namespace SpaceDeck.Core.Readings;
 public readonly record struct BarPiece(int X, int Width, BarState? State);
 
 /// <summary>
-/// Cuts a section bar of the new look into pieces of whole device pixels, so every step is equally wide and sharp. At full
-/// load the gaps close: one solid bar. The drawing itself is the app's StepBar.
+/// Cuts a section bar of the new look into pieces of whole device pixels, so every step is equally wide and sharp, at
+/// full load too (owner, 2026-12-23). The drawing itself is the app's StepBar.
 /// </summary>
 public static class BarPieces
 {
@@ -21,6 +21,16 @@ public static class BarPieces
         }
 
         return Math.Clamp((int)Math.Round(fraction * steps, MidpointRounding.AwayFromZero), 1, steps);
+    }
+
+    /// <summary>
+    /// The same for a bar that shows <paramref name="shown"/> steps now: it changes only when the reading is clearly past the
+    /// next step, so one that stands between two steps doesn't flicker.
+    /// </summary>
+    public static int Lit(double fraction, int steps, int shown)
+    {
+        var lit = Lit(fraction, steps);
+        return lit > 0 && shown > 0 && Math.Abs((fraction * steps) - shown) < 0.75 && fraction < 1 ? Math.Min(shown, steps) : lit;
     }
 
     /// <summary>
@@ -48,7 +58,9 @@ public static class BarPieces
     /// <param name="decision">Its colour, and whether only the top end has it.</param>
     /// <param name="warnPercent">Where the top end begins, percent of the bar.</param>
     /// <param name="criticalPercent">Where its second part begins; full load begins here too.</param>
-    public static IReadOnlyList<BarPiece> Of(int width, int gap, int steps, double fraction, BarDecision decision, int warnPercent, int criticalPercent)
+    /// <param name="shown">The lit steps drawn last, and of how many; keeps a stepped bar from flickering.</param>
+    public static IReadOnlyList<BarPiece> Of(int width, int gap, int steps, double fraction, BarDecision decision, int warnPercent, int criticalPercent,
+        (int Lit, int Of) shown = default)
     {
         if (width <= 0)
         {
@@ -60,22 +72,14 @@ public static class BarPieces
 
         List<BarPiece> Stepped()
         {
-            var lit = Lit(fraction, count);
+            var lit = shown.Of == count ? Lit(fraction, count, shown.Lit) : Lit(fraction, count);
             var pieces = new List<BarPiece>();
             for (var i = 0; i < count; i++)
             {
                 BarState? state = i >= lit ? null
                     : decision.TopOnly ? AtTop(decision.State, SectionColours.SegmentLevel(i, count, warnPercent, criticalPercent))
                     : decision.State;
-                var x = i * (step + gap);
-                if (state == BarState.FullLoad && pieces.Count > 0 && pieces[^1].State == BarState.FullLoad)
-                {
-                    pieces[^1] = pieces[^1] with { Width = x + step - pieces[^1].X };
-                }
-                else
-                {
-                    pieces.Add(new(x, step, state));
-                }
+                pieces.Add(new(i * (step + gap), step, state));
             }
 
             return pieces;

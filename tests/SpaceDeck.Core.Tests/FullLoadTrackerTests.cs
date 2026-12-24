@@ -28,6 +28,21 @@ public sealed class FullLoadTrackerTests
     }
 
     [Fact]
+    public void AFanThatSlowsDown_IsNoLongerFullAfterFourSeconds()
+    {
+        var tracker = new FullLoadTracker();
+        for (var s = 0; s <= 10; s++)
+        {
+            tracker.Update(1, 90, s * 1000L, isFan: true);
+        }
+
+        Assert.True(tracker.Update(0.89, 90, 11_000, isFan: true)); // a wobble
+        Assert.True(tracker.Update(0.86, 90, 12_000, isFan: true)); // System Fan #3 on 2026-12-23: stayed blue for good
+        Assert.True(tracker.Update(0.86, 90, 15_000, isFan: true));
+        Assert.False(tracker.Update(0.86, 90, 16_000, isFan: true));
+    }
+
+    [Fact]
     public void ADipStartsTheTimeOver()
     {
         var tracker = new FullLoadTracker();

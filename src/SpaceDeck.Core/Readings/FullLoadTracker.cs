@@ -13,6 +13,15 @@ public sealed class FullLoadTracker
     /// <summary>Percentage points under the threshold below which full load ends: 85 % for 90 %.</summary>
     public const int OffBelow = 5;
 
+    /// <summary>
+    /// The same two for a fan: its speed changes slowly, so it needs less patience, and a bar at 86 % that still says "full"
+    /// looked wrong (owner, 2026-12-23).
+    /// </summary>
+    public const int FanOffBelow = 2;
+
+    /// <inheritdoc cref="FanOffBelow"/>
+    public static readonly TimeSpan FanHoldOff = TimeSpan.FromSeconds(4);
+
     /// <summary>Longer without an update (sleep, a restarted service) and it starts over: nobody knows what happened meanwhile.</summary>
     private static readonly TimeSpan Forget = TimeSpan.FromSeconds(30);
 
@@ -26,7 +35,8 @@ public sealed class FullLoadTracker
     /// <param name="percent">The threshold (<see cref="ReadingRules.FullLoadPercentOf"/>).</param>
     /// <param name="nowMs">The reading's time.</param>
     /// <param name="isStopped">A fan that reads 0 RPM: it can't be at full speed, so nothing is waited for.</param>
-    public bool Update(double? share, int percent, long nowMs, bool isStopped = false)
+    /// <param name="isFan">A fan or pump speed: ends sooner (<see cref="FanOffBelow"/>).</param>
+    public bool Update(double? share, int percent, long nowMs, bool isStopped = false, bool isFan = false)
     {
         if (nowMs == _lastMs)
         {
@@ -54,7 +64,7 @@ public sealed class FullLoadTracker
 
         // A missed reading doesn't end full load at once, but it doesn't support it either, and it breaks a run up.
         var s = share is { } known && double.IsFinite(known) ? known : double.NegativeInfinity;
-        var changing = IsFull ? s < Math.Max(1, percent - OffBelow) / 100.0 : s >= percent / 100.0;
+        var changing = IsFull ? s < Math.Max(1, percent - (isFan ? FanOffBelow : OffBelow)) / 100.0 : s >= percent / 100.0;
         if (!changing)
         {
             _sinceMs = null;
@@ -62,7 +72,8 @@ public sealed class FullLoadTracker
         }
 
         _sinceMs ??= nowMs;
-        if (nowMs - _sinceMs >= (long)Hold.TotalMilliseconds)
+        var hold = IsFull && isFan && double.IsFinite(s) ? FanHoldOff : Hold;
+        if (nowMs - _sinceMs >= (long)hold.TotalMilliseconds)
         {
             IsFull = !IsFull;
             _sinceMs = null;

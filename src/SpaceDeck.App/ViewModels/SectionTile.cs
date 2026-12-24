@@ -995,14 +995,11 @@ public sealed class SectionValue : ObservableObject, IDisposable
     };
 
     /// <summary>
-    /// The fan's speed as a 0–1 share of its 100 % (<see cref="FanScale.MaxFor"/>); from <see cref="FanScale.FullShare"/>
-    /// up it is full, as a steady fan wobbles a few percent around its full speed.
+    /// The fan's speed as a 0–1 share of its 100 % (<see cref="FanScale.MaxFor"/>), full a little
+    /// before it (<see cref="FanScale.ShownShare"/>), as a steady fan wobbles a few percent around its full speed.
     /// </summary>
-    private double FanShare()
-    {
-        var share = HighestSeen.Fraction(Reading.Value, FanScale.MaxFor(Reading.Sensor).MaxRpm);
-        return share >= FanScale.FullShare ? 1 : share;
-    }
+    private double FanShare() =>
+        FanScale.ShownShare(Reading.Sensor, HighestSeen.Fraction(Reading.Value, FanScale.MaxFor(Reading.Sensor).MaxRpm));
 
     private string Percent()
     {

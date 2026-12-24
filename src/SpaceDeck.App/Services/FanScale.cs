@@ -35,6 +35,14 @@ public static class FanScale
     /// </summary>
     public const double FullShare = 0.97;
 
+    /// <summary>
+    /// The same while the fan is driven at 100 %: a pump runs up to 5 % slower than its fastest with colder or thicker
+    /// coolant, and there is no more to get (owner, 2026-12-23: 3,529 of 3,676 RPM). Below it the fan really is slow.
+    /// </summary>
+    public const double FullShareAtFullDuty = 0.9;
+
+    private const float FullDuty = 99;
+
     private static readonly TimeSpan ReloadAfter = TimeSpan.FromMinutes(2);
     private static readonly Lock Gate = new();
     private static readonly HighestSeenScale Seen = new(settings => settings.FanMaxRpm, MaxPlausibleRpm);
@@ -79,6 +87,13 @@ public static class FanScale
 
             return Seen.MaxFor(fan) is { } seen ? (seen, FanMaxSource.HighestSeen) : (null, FanMaxSource.None);
         }
+    }
+
+    /// <summary>A fan's share of its 100 % as a bar shows it: 1 from <see cref="FullShare"/> up, or <see cref="FullShareAtFullDuty"/>.</summary>
+    public static double ShownShare(SensorItem fan, double share)
+    {
+        ArgumentNullException.ThrowIfNull(fan);
+        return share >= (fan.Duty?.Value >= FullDuty ? FullShareAtFullDuty : FullShare) ? 1 : share;
     }
 
     /// <summary>

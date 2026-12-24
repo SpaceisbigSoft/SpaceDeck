@@ -211,7 +211,7 @@ public static class ReadingStates
             }
 
             sensor.History.ForEach((time, value) => tracker.Update(
-                ReadingRules.FullLoadShareOf(facts, value, loads.TryGetValue(time, out var load) ? load : null), percent, time, ReadingRules.IsStopped(sensor.Kind, value)));
+                ReadingRules.FullLoadShareOf(facts, value, loads.TryGetValue(time, out var load) ? load : null), percent, time, ReadingRules.IsStopped(sensor.Kind, value), sensor.Kind == SensorKind.Fan));
             Trackers[(sensor.Id, percent)] = tracker;
         }
 
@@ -238,7 +238,8 @@ public static class ReadingStates
             var sensor = _store?.SensorsById.GetValueOrDefault(id);
             var share = sensor is null ? null
                 : ReadingRules.FullLoadShareOf(FactsOf(sensor), sensor.Value, sensor.Kind == SensorKind.Power ? LoadOf(sensor)?.Value : null);
-            if (tracker.Update(share, percent, timestampUnixMs, sensor is not null && ReadingRules.IsStopped(sensor.Kind, sensor.Value)) != wasFull)
+            if (tracker.Update(share, percent, timestampUnixMs, sensor is not null && ReadingRules.IsStopped(sensor.Kind, sensor.Value),
+                sensor?.Kind == SensorKind.Fan) != wasFull)
             {
                 (changed ??= []).Add(id);
             }
