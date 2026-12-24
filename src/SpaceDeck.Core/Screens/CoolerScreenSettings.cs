@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using SpaceDeck.Core.Screens.Pixels;
 
 namespace SpaceDeck.Core.Screens;
 
@@ -100,6 +101,9 @@ public sealed class CoolerScreenSettings
     /// <summary>How the ready-made display moves; the first two (colour ring, grey ring) stand still.</summary>
     public ScreenMotion Motion { get; set; } = ScreenMotion.Smooth;
 
+    /// <summary>What a growing display (<see cref="IPixelDesign"/>) grows with.</summary>
+    public PixelGrowth GrowsWith { get; set; } = PixelGrowth.LoadAndTemperature;
+
     /// <summary>
     /// The colours the user changed, per ready-made display: its id → the colour's id → "#RRGGBB". What this version doesn't
     /// know stays as it is; the default of an unchanged colour isn't stored, so it can still improve.
@@ -161,6 +165,7 @@ public sealed class CoolerScreenSettings
         Content = Enum.IsDefined(Content) ? Content : ScreenContentMode.Dashboard;
         DisplayId = string.IsNullOrWhiteSpace(DisplayId) ? null : DisplayId.Trim();
         Motion = Enum.IsDefined(Motion) ? Motion : ScreenMotion.Smooth;
+        GrowsWith = Enum.IsDefined(GrowsWith) ? GrowsWith : PixelGrowth.LoadAndTemperature;
         DisplayColours = CleanColours(DisplayColours);
         MediaPath = string.IsNullOrWhiteSpace(MediaPath) ? null : MediaPath.Trim();
         MediaName = string.IsNullOrWhiteSpace(MediaName) ? null : MediaName.Trim();

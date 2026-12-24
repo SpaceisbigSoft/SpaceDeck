@@ -37,6 +37,18 @@
                 <ControlTemplate TargetType="GroupItem">
                   <StackPanel>
                     <TextBlock Text="{Binding Name}" Margin="6,14,0,4" FontWeight="SemiBold" Foreground="{DynamicResource Skin.Text}" AutomationProperties.HeadingLevel="Level3" />
+                    <TextBlock Text="No text on these displays: warnings show only in the picture." Margin="6,0,0,4" TextWrapping="Wrap" Foreground="{DynamicResource Skin.TextFaint}">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Visibility" Value="Collapsed" />
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding Name}" Value="{x:Static controls:PumpDisplayDesign.GrowingGroup}">
+                              <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
                     <ItemsPresenter />
                   </StackPanel>
                 </ControlTemplate>

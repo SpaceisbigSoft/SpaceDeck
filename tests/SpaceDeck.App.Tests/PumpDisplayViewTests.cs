@@ -10,6 +10,7 @@ using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Screens;
 using SpaceDeck.Core.Screens.Art;
+using SpaceDeck.Core.Screens.Pixels;
 
 namespace SpaceDeck.App.Tests;
 
@@ -32,7 +33,7 @@ public class PumpDisplayViewTests
         foreach (var design in PumpDisplays.All)
         {
             var pictures = new Dictionary<string, string>();
-            var isWordless = design.Art is { IsWordless: true }; // °F and what is missing can't be seen there
+            var isWordless = design.Art is { IsWordless: true } || design.IsGrowing; // °F and what is missing can't be seen there
             var states = design.Drawing is not null ? States().Select(s => (s.State, ArtModel.Of(s.Model)))
                 : ArtModel.Examples.Where(e => !isWordless || e.Name is not ("fahrenheit" or "bare"));
             foreach (var (state, model) in states)
@@ -131,10 +132,11 @@ public class PumpDisplayViewTests
     {
         var settings = new AppSettings
         {
-            CoolerScreens = [new CoolerScreenSettings { HardwareId = Cooler, Enabled = true, Content = ScreenContentMode.Display, DisplayId = "grey-ring" }],
+            CoolerScreens = [new CoolerScreenSettings { HardwareId = Cooler, Enabled = true, Content = ScreenContentMode.Display, DisplayId = "grey-ring", GrowsWith = PixelGrowth.GpuTemperature }],
         };
         var screen = Assert.Single(AppSettings.ParseRepaired(settings.ToJson())!.CoolerScreens);
         Assert.Equal((true, ScreenContentMode.Display, "grey-ring"), (screen.Enabled, screen.Content, screen.DisplayId));
+        Assert.Equal(PixelGrowth.GpuTemperature, screen.GrowsWith);
     }
 
     [Theory]
@@ -253,9 +255,33 @@ public class PumpDisplayViewTests
 
     /// <summary>The player sends frames that move, says how many, and stops when the readings do.</summary>
     [Fact]
-    public void AMovingDisplay_IsSentAgainAndAgain_UntilTheReadingsStop() => WpfApp.Run(() =>
+    public void AMovingDisplay_IsSentAgainAndAgain_UntilTheReadingsStop() => MovesUntilTheReadingsStop(d => d.IsMoving && !d.IsGrowing);
+
+    [Fact]
+    public void AGrowingDisplay_IsSentAgainAndAgain_UntilTheReadingsStop() => MovesUntilTheReadingsStop(d => d.IsGrowing);
+
+    /// <summary>Its pictures are upright in the app, turned for the cooler, and say what the chosen reading says.</summary>
+    [Fact]
+    public void AGrowingDisplay_TurnsAndGrows() => WpfApp.Run(() =>
     {
-        if (PumpDisplays.All.FirstOrDefault(d => d.IsMoving) is not { } design)
+        if (PumpDisplays.All.FirstOrDefault(d => d.IsGrowing)?.Pixel is not { } pixel)
+        {
+            return;
+        }
+
+        using var bitmap = new PixelBitmap(pixel, 160, 120);
+        var palette = new ArtPalette(pixel.Colours);
+        var upright = bitmap.Still(ArtModel.Example, PixelGrowth.GpuLoad, palette);
+        var turned = bitmap.Still(ArtModel.Example, PixelGrowth.GpuLoad, palette, 90);
+        Assert.Equal((160, 120, 120, 160), (upright.PixelWidth, upright.PixelHeight, turned.PixelWidth, turned.PixelHeight));
+        Assert.True(upright.IsFrozen);
+        Assert.Equal(Pixels(upright), Pixels(CoolerScreenRenderer.Rotate(turned, 270)).ToArray());
+        Assert.True(Pixels(upright).Sum(b => (long)b) > Pixels(bitmap.Still(ArtModel.Example, PixelGrowth.CpuLoad, palette)).Sum(b => (long)b)); // 97 % against 46 %
+    });
+
+    private static void MovesUntilTheReadingsStop(Func<PumpDisplayDesign, bool> kind) => WpfApp.Run(() =>
+    {
+        if (PumpDisplays.All.FirstOrDefault(kind) is not { } design)
         {
             return;
         }

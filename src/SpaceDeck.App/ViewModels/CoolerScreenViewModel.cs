@@ -10,6 +10,7 @@ using SpaceDeck.App.Services;
 using SpaceDeck.App.Services.Media;
 using SpaceDeck.Core.Screens;
 using SpaceDeck.Core.Screens.Art;
+using SpaceDeck.Core.Screens.Pixels;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -151,6 +152,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             OnPropertyChanged(nameof(IsDisplayMode));
             OnPropertyChanged(nameof(IsDrawnLive));
             OnPropertyChanged(nameof(IsMovingDisplay));
+            OnPropertyChanged(nameof(IsGrowingDisplay));
             OnPropertyChanged(nameof(UsesInterval));
             OnPropertyChanged(nameof(IsFileMode));
             OnPropertyChanged(nameof(IsSlideshowMode));
@@ -198,6 +200,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             OnPropertyChanged();
             OnPropertyChanged(nameof(Colours));
             OnPropertyChanged(nameof(IsMovingDisplay));
+            OnPropertyChanged(nameof(IsGrowingDisplay));
             OnPropertyChanged(nameof(UsesInterval));
             UpdateRunning();
         }
@@ -240,6 +243,32 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             }
 
             _settings.Motion = value.Value;
+            _service.Save();
+            OnPropertyChanged();
+            UpdateRunning();
+        }
+    }
+
+    /// <summary>The display chosen has no text and grows with a reading: it can be chosen which.</summary>
+    public bool IsGrowingDisplay => IsDisplayMode && Display!.Design.IsGrowing;
+
+    public IReadOnlyList<Option<PixelGrowth>> Growths { get; } =
+    [
+        new("Load and temperature", PixelGrowth.LoadAndTemperature), new("CPU load", PixelGrowth.CpuLoad), new("GPU load", PixelGrowth.GpuLoad),
+        new("CPU temperature", PixelGrowth.CpuTemperature), new("GPU temperature", PixelGrowth.GpuTemperature),
+    ];
+
+    public Option<PixelGrowth>? GrowsWith
+    {
+        get => Growths.FirstOrDefault(o => o.Value == _settings.GrowsWith);
+        set
+        {
+            if (value is null || value.Value == _settings.GrowsWith)
+            {
+                return;
+            }
+
+            _settings.GrowsWith = value.Value;
             _service.Save();
             OnPropertyChanged();
             UpdateRunning();
@@ -651,7 +680,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     /// <summary>A new player whenever something changed that isn't a reading or a colour; the timer only hands it the readings.</summary>
     private void RunMovingDisplay(PumpDisplayDesign design, ArtModel model)
     {
-        var playback = new PumpDisplayPlayback(design.Id, _settings.Motion, _settings.Rotation, _settings.JpegQuality, _target.Width, _target.Height);
+        var playback = new PumpDisplayPlayback(design.Id, _settings.Motion, _settings.Rotation, _settings.JpegQuality, _target.Width, _target.Height, design.IsGrowing ? _settings.GrowsWith : default);
         if (_displayPlayer?.Playback == playback)
         {
             return;
