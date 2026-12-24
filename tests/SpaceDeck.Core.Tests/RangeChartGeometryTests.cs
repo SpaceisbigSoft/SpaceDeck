@@ -321,13 +321,13 @@ public class RangeChartGeometryTests
     {
         var plot = new RangeBox(50, 20, 400, 150);
         var above = RangeChartGeometry.PlaceLabel(200, 100, 90, 16, plot, []);
-        Assert.Equal(new RangeBox(155, 78, 90, 16), above);
+        Assert.Equal(new RangePlace(new RangeBox(155, 78, 90, 16), 0), above);
 
         var taken = new List<RangeBox>();
         for (var i = 0; i < 6; i++)
         {
             // Six peaks at nearly the same place, at the right edge near the top.
-            if (RangeChartGeometry.PlaceLabel(445, 30 + i, 90, 16, plot, taken) is { } box)
+            if (RangeChartGeometry.PlaceLabel(445, 30 + i, 90, 16, plot, taken) is { Box: var box })
             {
                 Assert.True(plot.Contains(box));
                 Assert.DoesNotContain(taken, box.Overlaps);
@@ -343,9 +343,39 @@ public class RangeChartGeometryTests
     public void PlaceLimitText_GoesBelowNearTheTop()
     {
         var plot = new RangeBox(0, 0, 300, 100);
-        Assert.Equal(new RangeBox(200, 43, 100, 16), RangeChartGeometry.PlaceLimitText(60, 100, 16, plot, []));
-        Assert.Equal(new RangeBox(200, 7, 100, 16), RangeChartGeometry.PlaceLimitText(5, 100, 16, plot, []));
-        Assert.Equal(4, RangeChartGeometry.PlaceLimitText(60, 100, 16, plot, [new RangeBox(200, 0, 100, 100)])?.Left);
+        Assert.Equal(new RangeBox(200, 43, 100, 16), RangeChartGeometry.PlaceLimitText(60, 100, 16, plot, [])?.Box);
+        Assert.Equal(new RangeBox(200, 7, 100, 16), RangeChartGeometry.PlaceLimitText(5, 100, 16, plot, [])?.Box);
+        Assert.Equal(4, RangeChartGeometry.PlaceLimitText(60, 100, 16, plot, [new RangeBox(200, 0, 100, 100)])?.Box.Left);
+    }
+
+    [Fact]
+    public void Places_CrossTheFewestLines_AndStayWhileNoneIsBetter()
+    {
+        var plot = new RangeBox(0, 0, 300, 100);
+        int AtRight(RangeBox box) => box.Right > 250 ? 2 : 0;
+        int Everywhere(RangeBox box) => 1;
+
+        var place = RangeChartGeometry.PlaceLimitText(60, 100, 16, plot, [], AtRight);
+        Assert.Equal((4, 2), (place!.Value.Box.Left, place.Value.Index));
+        Assert.Equal(2, RangeChartGeometry.PlaceLimitText(60, 100, 16, plot, [], kept: 2)?.Index); // also when the first is free again
+        Assert.Equal(3, RangeChartGeometry.PlaceLimitText(60, 100, 16, plot, [], Everywhere, kept: 3)?.Index);
+        Assert.Equal(2, RangeChartGeometry.PlaceLimitText(60, 100, 16, plot, [], AtRight, kept: 1)?.Index);
+        Assert.Equal(0, RangeChartGeometry.PlaceLimitText(60, 100, 16, plot, [], Everywhere)?.Index); // a text on a line is better than none
+
+        Assert.Equal(2, RangeChartGeometry.PlaceLabel(200, 50, 90, 16, plot, [], box => box.Right > 195 ? 1 : 0)?.Index);
+    }
+
+    [Fact]
+    public void Crosses_FollowsTheDrawnLine_NotOnlyItsPoints()
+    {
+        var line = RangeLineData.Of(new HistoryLine("s", [P(0, 0), P(100, 100), P(200, 0), P(300, float.NaN), P(400, 50), P(500, float.NaN)]), 100);
+        Assert.True(line.Crosses(40, 60, 45, 55)); // between two points
+        Assert.False(line.Crosses(40, 60, 70, 90));
+        Assert.False(line.Crosses(40, 60, 10, 30));
+        Assert.True(line.Crosses(90, 110, 95, 200)); // the tip
+        Assert.False(line.Crosses(250, 350, 0, 100)); // nothing is drawn in a gap
+        Assert.True(line.Crosses(390, 410, 40, 60)); // a point between two gaps
+        Assert.False(line.Crosses(600, 700, 0, 100));
     }
 
     [Fact]

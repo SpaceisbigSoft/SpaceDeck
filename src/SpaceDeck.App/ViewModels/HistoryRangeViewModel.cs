@@ -619,7 +619,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
         {
             var sensors = _groups[i].Places.Select(p => (Place: p, Sensor: _sensors[p])).ToList();
             Charts[i].Lines = [.. sensors.Select(s => new RangeChartLine(LineOf(s.Sensor), s.Sensor.Name, s.Place))];
-            Charts[i].Limits = [.. sensors.SelectMany(s => LimitsOf(s.Sensor))];
+            Charts[i].Limits = [.. LimitsOf([.. sensors.Select(s => s.Sensor)])];
         }
 
         foreach (var row in Rows)
@@ -644,17 +644,31 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
         SensorWords.WithoutUnit(sensor.Kind, UnitFormatter.Format(sensor.Kind, value, _store.TemperatureUnit));
 
     /// <summary>
-    /// The limits its bar would have. Only the line that stands out shows its own, or six sensors would fill the chart with
-    /// them; the one of "Show graph" always does.
+    /// The limits their bars would have. Only the line that stands out shows its own, or six sensors would fill the chart with
+    /// them; the one of "Show graph" always does. A limit that isn't every line's says whose it is.
     /// </summary>
-    private IEnumerable<RangeChartLimit> LimitsOf(SensorItem sensor)
+    private IEnumerable<RangeChartLimit> LimitsOf(IReadOnlyList<SensorItem> sensors)
+    {
+        var limits = sensors.SelectMany(LimitsOf).ToList();
+        foreach (var (sensor, value, isCritical, isBelow) in limits)
+        {
+            var owners = limits.Where(l => (l.Value, l.IsCritical, l.IsBelow) == (value, isCritical, isBelow)).Select(l => l.Sensor).ToList();
+            yield return new RangeChartLimit(
+                value,
+                isCritical,
+                isBelow ? $"{(isCritical ? "Critical" : "Warns")} below {UnitFormatter.Format(sensor.Kind, (float)value, _store.TemperatureUnit)}" : null,
+                sensor.Id == History.Focus?.Id ? null : sensor.Id,
+                owners.Count == sensors.Count ? null : string.Join(", ", owners.Select(s => s.Name)));
+        }
+    }
+
+    private static IEnumerable<(SensorItem Sensor, double Value, bool IsCritical, bool IsBelow)> LimitsOf(SensorItem sensor)
     {
         if (ReadingRules.LimitsOf(ReadingStates.FactsOf(sensor)) is not { Rule: var rule })
         {
             yield break;
         }
 
-        var onlyFor = sensor.Id == History.Focus?.Id ? null : sensor.Id;
         foreach (var (limit, isCritical, isBelow) in new[]
         {
             (rule.WarningAbove, false, false), (rule.CriticalAbove, true, false), (rule.WarningBelow, false, true), (rule.CriticalBelow, true, true),
@@ -662,8 +676,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
         {
             if (limit is { } value)
             {
-                var text = isBelow ? $"{(isCritical ? "Critical" : "Warns")} below {UnitFormatter.Format(sensor.Kind, (float)value, _store.TemperatureUnit)}" : null;
-                yield return new RangeChartLimit(value, isCritical, text, onlyFor);
+                yield return (sensor, value, isCritical, isBelow);
             }
         }
     }
@@ -876,12 +889,12 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
     /// <summary>"9:14 PM", with the date when it wasn't today: "Dec 12, 9:14 PM".</summary>
     /// <param name="isAbout">"Dec 12, about 9:30 PM".</param>
     private static string Moment(long unixMs, bool isAbout = false) =>
-        StatusNames.When(Local(unixMs), DateTime.Now, t => isAbout ? $"about {Appearance.Time(t)}" : Appearance.Time(t));
+        StatusNames.When(Local(unixMs), DateTime.Now, t => isAbout ? $"about {Appearance.TimeInText(t)}" : Appearance.TimeInText(t));
 
     private static string Period(long from, long to)
     {
         var seconds = to - from < 10 * 60_000; // "9:14 to 9:14 PM" says nothing
-        return SensorWords.Period(Local(from), Local(to), DateTime.Now, t => Appearance.Time(t, seconds));
+        return SensorWords.Period(Local(from), Local(to), DateTime.Now, t => Appearance.TimeInText(t, seconds));
     }
 
     /// <summary>Saves what is stored of the sensors in the shown time as CSV (again: cancels).</summary>

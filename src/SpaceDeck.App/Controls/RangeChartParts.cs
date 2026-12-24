@@ -15,7 +15,8 @@ public sealed record RangeChartLine(HistoryLine Line, string Name, int ColourInd
 /// <param name="Value">In the sensor's base unit (°C).</param>
 /// <param name="Text">Null = "Warns at 85 °C", "Critical at 95 °C".</param>
 /// <param name="SensorId">Set = shown only while this sensor's line is the active one.</param>
-public sealed record RangeChartLimit(double Value, bool IsCritical = false, string? Text = null, string? SensorId = null);
+/// <param name="Names">Whose limit it is, said after the text; null where nobody has to ask.</param>
+public sealed record RangeChartLimit(double Value, bool IsCritical = false, string? Text = null, string? SensorId = null, string? Names = null);
 
 /// <summary>A piece of time picked on a chart, from before to.</summary>
 public sealed record RangeSelection(long FromUnixMs, long ToUnixMs);
