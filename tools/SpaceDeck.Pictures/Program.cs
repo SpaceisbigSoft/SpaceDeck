@@ -715,7 +715,7 @@ internal sealed class Job
     }
 
     /// <summary>A picture of a window or view of its own, made for this and dropped. No size: as the window is.</summary>
-    private void TakeOwn(string name, double? width, double? height, Func<FrameworkElement> make, double scale = 1)
+    private void TakeOwn(string name, double? width, double? height, Func<FrameworkElement> make, double scale = 1, int settle = 250)
     {
         var path = PathOf(name);
         if (!IsWanted(path))
@@ -728,7 +728,7 @@ internal sealed class Job
         {
             stage = new Stage(make());
             stage.Resize(width ?? stage.OwnWidth, height ?? stage.OwnHeight, scale);
-            Stage.Pump(250);
+            Stage.Pump(settle);
             return stage;
         }, false);
         Guard("closing " + name, () => stage?.Dispose());
@@ -779,10 +779,10 @@ internal sealed class Job
     {
         foreach (var design in PumpDisplays.All)
         {
-            TakeOwn("cooler-" + design.Id, 480, 480, () => new PumpDisplayElement { Design = design.Id, Model = PumpDisplaySource.Of(parts.Store, MadeUpPc.Cooler) });
+            TakeOwn("cooler-" + design.Id, 480, 480, () => new PumpDisplayElement { Design = design.Id, Model = PumpDisplaySource.Of(parts.Store, MadeUpPc.Cooler) }, settle: 10);
             foreach (var (state, model) in _situation != "calm" ? [] : new[] { ("normal", ArtModel.Example), ("warning", ArtModel.Warning), ("no-readings", ArtModel.NoReadings) })
             {
-                TakeOwn($"cooler-{design.Id}-{state}", 480, 480, () => new PumpDisplayElement { Design = design.Id, Model = model });
+                TakeOwn($"cooler-{design.Id}-{state}", 480, 480, () => new PumpDisplayElement { Design = design.Id, Model = model }, settle: 10);
             }
         }
 
