@@ -29,7 +29,11 @@ public enum PumpDisplayState
 /// <param name="Value">In the sensor's base unit (°C); null without a reading.</param>
 /// <param name="Peak">Its highest reading so far.</param>
 /// <param name="Missing">What to say in place of the value ("No reading since 9:14 PM"); empty while there is one.</param>
-public sealed record PumpDisplayReading(ReadingFacts Facts, double? Value, double? Peak = null, string Missing = "");
+public sealed record PumpDisplayReading(ReadingFacts Facts, double? Value, double? Peak = null, string Missing = "")
+{
+    /// <summary>Its bar is full although the number is a little below the maximum: a fan or pump driven at 100 %.</summary>
+    public bool IsFull { get; init; }
+}
 
 /// <summary>One reading as a ready-made display shows it. Every place on the scale is a share of it, 0–1.</summary>
 public sealed record PumpDisplayValue
@@ -163,7 +167,7 @@ public sealed record PumpDisplayModel
                 _ => PumpDisplayState.Normal,
             },
             HasScale = scale.HasScale,
-            Fraction = scale.PositionOf(value) ?? 0,
+            Fraction = reading.IsFull && value is not null && scale.HasScale ? 1 : scale.PositionOf(value) ?? 0,
             Peak = scale.PositionOf(peak),
             PeakText = peak is { } top ? Number(top) + (isTemperature ? "°" : "") : "",
             Warning = LimitAt(limits?.WarningAbove),
