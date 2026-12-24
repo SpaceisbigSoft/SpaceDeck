@@ -21,6 +21,11 @@
     <None Include="..\Files-0.2.3\*.json" LinkBase="Files-0.2.3" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- The design that shows how one is written: the tests go through it too. -->
+  <ItemGroup>
+    <Compile Include="..\..\tools\SpaceDeck.PumpPreview\SampleDesign.cs" Link="SampleDesign.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\SpaceDeck.Core\SpaceDeck.Core.csproj" />
   </ItemGroup>
