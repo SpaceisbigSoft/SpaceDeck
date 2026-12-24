@@ -55,6 +55,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     private long _frameNumber;
     private bool _busy;
     private bool _isRedrawAsked;
+    private bool _redrawAfterSend;
 
     /// <summary>Cancelled when drawing stops: a frame still waiting for its turn to be sent then never is.</summary>
     private CancellationTokenSource _drawing = new();
@@ -582,6 +583,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             _timer.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
             {
                 _isRedrawAsked = false;
+                _redrawAfterSend = _busy; // the frame on its way still has the old look
                 if (_timer.IsEnabled && _displayPlayer is null)
                 {
                     _ = SendFrameAsync();
@@ -980,6 +982,12 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         finally
         {
             _busy = false;
+            if (_redrawAfterSend)
+            {
+                _redrawAfterSend = false;
+                _stopped.Sent(false);
+                Redraw();
+            }
         }
     }
 

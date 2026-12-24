@@ -145,8 +145,18 @@ public static class ReadingStates
         return ReadingRules.Decide(facts, sensor.Value, isFull);
     }
 
+    /// <summary>
+    /// The state in words. The colour waits a few seconds before it goes, the words don't: "Full load" beside 67 % looked
+    /// wrong (owner, 2026-12-23).
+    /// </summary>
+    public static string WordsOf(BarState state, SensorItem sensor, ReadingFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(sensor);
+        return state == BarState.FullLoad && !IsStillFull(sensor, facts) ? "" : ReadingRules.TextOf(state, sensor.Kind);
+    }
+
     /// <summary>Whether the reading itself is still high enough for full load; the state follows only after a few seconds.</summary>
-    public static bool IsStillFull(SensorItem sensor, ReadingFacts facts)
+    private static bool IsStillFull(SensorItem sensor, ReadingFacts facts)
     {
         ArgumentNullException.ThrowIfNull(sensor);
         return ReadingRules.FullLoadPercentOf(facts) is { } percent

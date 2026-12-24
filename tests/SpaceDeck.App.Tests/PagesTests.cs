@@ -209,6 +209,13 @@ public class PagesTests
     {
         using var app = new TestApp();
         app.Fill();
+
+        // A fan counts as stopped on purpose only when its duty says so.
+        var fan = app.Store.SensorsById["lhm:/lpc/fan/1"];
+        var duty = new SensorItem(new SensorInfo("lhm:/lpc/control/1", "lhm:/lpc", "System Fan #1", SensorKind.Control, "%", "lhm", null), "Nuvoton NCT6687D", HardwareKind.SuperIo, app.Store.Display);
+        duty.Update(0, 0, 0, 1000);
+        fan.Duty = duty;
+        fan.RefreshState();
         SkinManager.Apply(skin, newLook: true);
         foreach (var width in new[] { 648, 840, 1039 })
         {

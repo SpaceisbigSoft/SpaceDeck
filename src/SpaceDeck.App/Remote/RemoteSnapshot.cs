@@ -239,14 +239,15 @@ internal static class RemoteSnapshot
             w.WriteStartArray();
             if (sensor is null)
             {
-                WriteRow(w, default, null, null, missing?.State, default);
+                WriteRow(w, default, null, null, missing?.State, "");
             }
             else
             {
                 var sum = total is not null && total.All(t => t.Value is not null) ? total.Sum(t => (double)t.Value!.Value) : (double?)null;
                 var facts = ReadingStates.FactsOf(sensor, tile.Spec, sum);
-                WriteRow(w, ReadingStates.StateOf(sensor, facts).State, ReadingStates.ScaleOf(facts, store.Display), sensor.Value,
-                    store.IsStale ? null : sensor.State, sensor.Kind); // all stopped: one line at the top says it, the tiles only a dash
+                var state = ReadingStates.StateOf(sensor, facts).State;
+                WriteRow(w, state, ReadingStates.ScaleOf(facts, store.Display), sensor.Value,
+                    store.IsStale ? null : sensor.State, ReadingStates.WordsOf(state, sensor, facts)); // all stopped: one line at the top says it, the tiles only a dash
             }
 
             w.WriteEndArray();
@@ -255,7 +256,7 @@ internal static class RemoteSnapshot
         w.WriteEndArray();
     }
 
-    private static void WriteRow(Utf8JsonWriter w, Core.Readings.BarState state, Core.Readings.ReadingScale? scale, float? value, ReadingState? says, SensorKind kind)
+    private static void WriteRow(Utf8JsonWriter w, Core.Readings.BarState state, Core.Readings.ReadingScale? scale, float? value, ReadingState? says, string stateWords)
     {
         var isShown = scale is { HasScale: true };
         var words = says is null or { Kind: ReadingStateKind.Live } ? null : says;
@@ -266,7 +267,7 @@ internal static class RemoteSnapshot
         w.WriteStringValue(scale?.MaximumText);
         w.WriteStringValue(scale?.MiddleText);
         w.WriteStringValue(scale?.LimitTextFor(state));
-        w.WriteStringValue(Core.Readings.ReadingRules.TextOf(state, kind));
+        w.WriteStringValue(stateWords);
         w.WriteStringValue(words?.ShortText);
         w.WriteStringValue(words is { Kind: ReadingStateKind.NotFound } ? words.Device : words?.Text);
         NumberValue(w, isShown ? scale!.Minimum : null);

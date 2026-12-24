@@ -354,6 +354,13 @@
                   <DataTrigger Binding="{Binding Reading.Bar.State}" Value="FullLoad">
                     <Setter Property="Fill" Value="{DynamicResource Skin.FullLoad.Quiet}" />
                   </DataTrigger>
+                  <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                      <Condition Binding="{Binding Reading.Bar.State}" Value="FullLoad" />
+                      <Condition Binding="{Binding Path=(c:FullLoadTone.IsStrong), RelativeSource={RelativeSource Self}}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Fill" Value="{DynamicResource Skin.FullLoad}" />
+                  </MultiDataTrigger>
                   <DataTrigger Binding="{Binding Reading.Bar.State}" Value="Warning">
                     <Setter Property="Fill" Value="{DynamicResource Skin.Warning}" />
                   </DataTrigger>

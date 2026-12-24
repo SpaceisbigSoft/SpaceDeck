@@ -238,10 +238,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         var scale = ReadingStates.ScaleOf(facts, _display);
 
         State = bar;
-        // The colour waits a few seconds before it goes, the words don't: "Full load" beside 67 % looked wrong (owner, 2026-12-23).
-        StateText = state.Kind == ReadingStateKind.StoppedFan ? "Stopped"
-            : bar == BarState.FullLoad && !ReadingStates.IsStillFull(_sensor, facts) ? ""
-            : ReadingRules.TextOf(bar, _sensor.Kind);
+        StateText = state.Kind == ReadingStateKind.StoppedFan ? "Stopped" : ReadingStates.WordsOf(bar, _sensor, facts);
         var position = scale.PositionOf(value) ?? double.NaN;
         Position = _sensor.Kind == SensorKind.Fan && _tile?.ScaleMax is null ? FanScale.ShownShare(_sensor, position) : position;
         LimitText = scale.LimitTextFor(bar);
