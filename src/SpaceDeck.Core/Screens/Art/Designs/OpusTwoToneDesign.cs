@@ -2,11 +2,13 @@ namespace SpaceDeck.Core.Screens.Art.Designs;
 
 /// <summary>
 /// A poster of two blocks of colour, each as high as its chip's load. Everything written on them changes colour where a block's
-/// edge cuts through it. The big numerals are drawn here, not set in a font.
+/// edge cuts through it. The edge sways like a liquid's, more lively with load, and a sheen passes now and then. The big numerals are drawn here, not set in a font.
 /// </summary>
 internal sealed class OpusTwoToneDesign : IArtDesign
 {
     private const double DigitHeight = 212;
+
+    private static readonly ArtPath Stripes = ArtPath.Hatch(new(-60, 0, 600, 480), 28, -45);
 
     public string Id => "opus-two-tone";
 
@@ -70,22 +72,35 @@ internal sealed class OpusTwoToneDesign : IArtDesign
     private static void Block(IArtCanvas c, ArtModel m, ArtPalette p, PumpDisplayValue value, ArtReading? load, Rgba own, double x, double width, bool isOwner)
     {
         var ground = p["background"];
-        var colour = ArtPalette.ForState(value.State, own, ground);
         var isCritical = value.State == PumpDisplayState.Critical;
+        var pulse = m.Motion.Pulse(value.State);
+        var colour = ArtPalette.ForState(value.State, own, ground);
+        colour = isCritical ? colour.Darker(0.12 * pulse) : value.IsTrouble ? colour.Lighter(0.09 * pulse) : colour;
 
         // Without a load the block is as high as the temperature on it.
         var share = !value.HasValue ? 0 : Math.Clamp(load is null ? value.Fraction : load.Share ?? 0, 0, 1);
         var top = 480 * (1 - share);
-        c.Rect(x, top, width, 480 - top, colour);
+        var flow = value.Part == PumpDisplayPart.Gpu ? m.Motion.GpuFlow : m.Motion.CpuFlow;
+        var (above, below) = Parts(x, width, top, (0.6 * m.Motion.Seconds) + (Math.PI * flow));
+        c.Fill(below, colour);
+        if (share > 0)
+        {
+            var at = x - 160 + ((width + 440) * (((flow * 0.35) + (m.Motion.Seconds / 40)) % 1));
+            var shine = Rgba.White;
+            c.Fill(below, ArtPaint.Linear(at - 90, 0, at + 72, 60, new(0, shine.Alpha(0)), new(0.5, shine.Alpha(m.Motion.Seconds > 0 ? 0.2 : 0)), new(1, shine.Alpha(0))));
+        }
+
         if (isCritical)
         {
             // Hazard stripes around what is too hot.
-            var box = new ArtBox(x, 0, width, 480);
             var frame = ArtPath.Rect(x, 0, width, 14).Append(ArtPath.Rect(x, 466, width, 14));
             using (c.Clip(frame))
             {
                 c.Fill(ArtPath.Rect(x, 0, width, 480), colour);
-                c.Stroke(ArtPath.Hatch(box, 28, -45), ground, 12);
+                using (c.Translate(x + (28 * Math.Sqrt(2) * (m.Motion.Seconds * 0.6 % 1)), 0))
+                {
+                    c.Stroke(Stripes, ground, 12);
+                }
             }
         }
 
@@ -93,7 +108,7 @@ internal sealed class OpusTwoToneDesign : IArtDesign
         var ink = isCritical ? Rgba.White : colour.ContrastTo(ground) >= 2 ? ground : ArtPalette.InkOn(colour);
         if (top > 0)
         {
-            using (c.Clip(ArtPath.Rect(x, 0, width, top)))
+            using (c.Clip(above))
             {
                 Write(c, m, value, load, colour.ContrastTo(ground) >= 2 ? colour : ArtPalette.InkOn(ground), x, width, isOwner);
             }
@@ -101,11 +116,31 @@ internal sealed class OpusTwoToneDesign : IArtDesign
 
         if (top < 480)
         {
-            using (c.Clip(ArtPath.Rect(x, top, width, 480 - top)))
+            using (c.Clip(below))
             {
                 Write(c, m, value, load, ink, x, width, isOwner);
             }
         }
+    }
+
+    /// <summary>What is above and below a block's edge: a level line at rest, a low wave while it moves, about where the reading is.</summary>
+    private static (ArtPath Above, ArtPath Below) Parts(double x, double width, double top, double phase)
+    {
+        var height = Math.Min(6, 0.3 * Math.Min(top, 480 - top));
+        if (height < 0.2 || phase == 0)
+        {
+            return (ArtPath.Rect(x, 0, width, top), ArtPath.Rect(x, top, width, 480 - top));
+        }
+
+        const int steps = 24;
+        var edge = new ArtPoint[steps + 1];
+        for (var i = 0; i <= steps; i++)
+        {
+            var at = 2 * Math.PI * i / steps * (width / 240);
+            edge[i] = new(x + (width * i / steps), top + (height * 0.5 * (Math.Sin(at + phase) - Math.Sin(at) + (0.5 * (Math.Sin((1.6 * at) - (0.7 * phase)) - Math.Sin(1.6 * at))))));
+        }
+
+        return (ArtPath.Polygon([new(x, 0), .. edge, new(x + width, 0)]), ArtPath.Polygon([new(x, 480), .. edge, new(x + width, 480)]));
     }
 
     /// <summary>Everything on a block in one colour.</summary>

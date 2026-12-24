@@ -2,13 +2,14 @@ namespace SpaceDeck.Core.Screens.Art.Designs;
 
 /// <summary>
 /// A crown of rays around a dark disc: the last minutes of the processor's temperature on the left, the graphics card's on the
-/// right, now at the top. A white half ring for each load.
+/// right, now at the top. A white half ring for each load. It moves: heat runs down the rays, faster with load, and the light breathes.
 /// </summary>
 internal sealed class OpusCoronaDesign : IArtDesign
 {
     private const double X = 240;
     private const double Y = 246;
     private const int Rays = 62;
+    private const int Band = 3; // rays drawn as one
     private const double RayStart = 158;
     private const double RingRadius = 146;
 
@@ -17,6 +18,9 @@ internal sealed class OpusCoronaDesign : IArtDesign
     private const double Oldest = 161;
 
     private static readonly ArtStroke Ring = ArtStroke.Round(5);
+
+    /// <summary>Where the rays on the right point, the newest first; the left has them mirrored.</summary>
+    private static readonly ArtPoint[] Directions = [.. Enumerable.Range(0, Rays).Select(i => ArtPath.On(0, 0, 1, -90 + Newest + ((Oldest - Newest) * i / (Rays - 1))))];
 
     public string Id => "opus-corona";
 
@@ -38,9 +42,10 @@ internal sealed class OpusCoronaDesign : IArtDesign
 
     public void Draw(IArtCanvas c, ArtModel m, ArtPalette p)
     {
+        var breath = m.Motion.Wave(6);
         var halo = p.Follow("#6A2BE0", "rays");
         c.Circle(X, Y, 300, ArtPaint.Radial(X, Y, 300,
-            new(0.48, halo.Alpha(0.62)), new(0.7, p.Follow("#4A1FB0", "rays").Alpha(0.28)), new(1, p.Follow("#1A0B4A", "rays").Alpha(0))));
+            new(0.48, halo.Alpha(0.62 + (0.16 * breath))), new(0.7, p.Follow("#4A1FB0", "rays").Alpha(0.28 + (0.1 * breath))), new(1, p.Follow("#1A0B4A", "rays").Alpha(0))));
 
         // One reading alone has both sides.
         var (left, right) = (m.Cpu, m.Gpu);
@@ -48,22 +53,35 @@ internal sealed class OpusCoronaDesign : IArtDesign
         var (leftLoad, rightLoad) = only is null ? (m.CpuLoad, m.GpuLoad) : only == m.Cpu ? (m.CpuLoad, m.CpuLoad) : only == m.Gpu ? (m.GpuLoad, m.GpuLoad) : (null, null);
 
         PumpDisplayValue[] sides = [only ?? left!, only ?? right!];
+        var pasts = new IReadOnlyList<ArtPast>[2];
         for (var i = 0; i < 2; i++)
         {
             // The light around the rays.
+            pasts[i] = PastOf(m, sides[i]);
             var isCritical = sides[i].State == PumpDisplayState.Critical;
-            c.Glow(RaysOf(m, sides[i], (2 * i) - 1, 0, Rays), RayPaint(p, sides[i]), 4.4, isCritical ? 24 : 16, isCritical ? 0.6 : sides[i].HasValue ? 0.34 : 0.1);
+            var strength = (isCritical ? 0.6 : sides[i].HasValue ? 0.34 + (0.06 * breath) : 0.1) + (0.3 * m.Motion.Pulse(sides[i].State));
+            c.Glow(RaysOf(pasts[i], sides[i], (2 * i) - 1, 0, Rays), RayPaint(p, sides[i], 0), 4.4, isCritical ? 24 : 16, strength);
         }
 
         c.Circle(X, Y, 152, ArtPaint.Radial(X, Y, 152, new(0, p.Follow("#17102F", "background")), new(1, p.Follow("#07050F", "background"))));
         for (var i = 0; i < 2; i++)
         {
-            // What is longer ago is fainter, in steps of two rays.
-            var paint = RayPaint(p, sides[i]);
-            for (var ray = 0; ray < Rays; ray += 2)
+            // What is longer ago is fainter, in steps of a few rays; a wave of light runs from now into the past.
+            var paint = RayPaint(p, sides[i], m.Motion.Pulse(sides[i].State));
+            var shine = sides[i].IsTrouble ? ArtPalette.ForState(sides[i].State, default, p["background"]).Lighter(0.25) : p.Follow("#FFE9D6", "tips");
+            var flow = (sides[i].Part == PumpDisplayPart.Gpu ? m.Motion.GpuFlow : m.Motion.CpuFlow) * 0.6;
+            var crest = -0.2 + (1.4 * (flow - Math.Floor(flow)));
+            for (var ray = 0; ray < Rays; ray += Band)
             {
+                var band = RaysOf(pasts[i], sides[i], (2 * i) - 1, ray, Math.Min(Band, Rays - ray));
                 var faded = (sides[i].HasValue ? 1 : 0.6) * (1 - (0.5 * Math.Pow(ray / (Rays - 1d), 1.3)));
-                c.Stroke(RaysOf(m, sides[i], (2 * i) - 1, ray, 2), paint.Fainter(faded), ArtStroke.Round(4.4));
+                c.Stroke(band, paint.Fainter(faded), ArtStroke.Round(4.4));
+                var away = ((ray / (Rays - 1d)) - crest) / 0.08;
+                var light = 0.6 * Math.Exp(-away * away);
+                if (light > 0.01 && sides[i].HasValue)
+                {
+                    c.Stroke(band, shine.Alpha(light), ArtStroke.Round(4.4));
+                }
             }
         }
 
@@ -106,11 +124,11 @@ internal sealed class OpusCoronaDesign : IArtDesign
         }
     }
 
-    private static ArtPaint RayPaint(ArtPalette p, PumpDisplayValue value)
+    private static ArtPaint RayPaint(ArtPalette p, PumpDisplayValue value, double pulse)
     {
         if (value.IsTrouble)
         {
-            var colour = ArtPalette.ForState(value.State, default, p["background"]);
+            var colour = ArtPalette.ForState(value.State, default, p["background"]).Lighter(0.1 * pulse);
             return ArtPaint.Radial(X, Y, 214, new(0.72, colour.Darker(0.2)), new(0.86, colour), new(1, colour.Lighter(0.12)));
         }
 
@@ -118,18 +136,22 @@ internal sealed class OpusCoronaDesign : IArtDesign
             new(0.72, p["rays"]), new(0.82, p.Follow("#C04BFF", "rays", "tips", 0.5)), new(0.91, p["tips"]), new(1, p.Follow("#FFD0A0", "tips")));
     }
 
-    private static ArtPath RaysOf(ArtModel m, PumpDisplayValue value, int side, int first, int count)
+    private static IReadOnlyList<ArtPast> PastOf(ArtModel m, PumpDisplayValue value) => !value.HasValue ? [] : value.Part switch
     {
-        var history = value.Part switch { PumpDisplayPart.Cpu => m.CpuHistory, PumpDisplayPart.Gpu => m.GpuHistory, _ => [] };
-        var past = value.HasValue ? ArtModel.Resample(history, Rays) : [];
+        PumpDisplayPart.Cpu => m.Trace(m.CpuHistory, Rays),
+        PumpDisplayPart.Gpu => m.Trace(m.GpuHistory, Rays),
+        _ => [],
+    };
+
+    private static ArtPath RaysOf(IReadOnlyList<ArtPast> past, PumpDisplayValue value, int side, int first, int count)
+    {
         var path = new ArtPath();
         for (var i = first; i < first + count; i++)
         {
             // Without a history yet only the ray for now has a length.
             var share = past.Count == Rays ? past[Rays - 1 - i].Share : i == 0 && value.HasValue ? value.Fraction : 0;
-            var angle = -90 + (side * (Newest + ((Oldest - Newest) * i / (Rays - 1))));
-            var (from, to) = (ArtPath.On(X, Y, RayStart, angle), ArtPath.On(X, Y, RayStart + LengthOf(share * 100), angle));
-            path.MoveTo(from.X, from.Y).LineTo(to.X, to.Y);
+            var (far, end) = (Directions[i], RayStart + LengthOf(share * 100));
+            path.MoveTo(X + (side * far.X * RayStart), Y + (far.Y * RayStart)).LineTo(X + (side * far.X * end), Y + (far.Y * end));
         }
 
         return path;
