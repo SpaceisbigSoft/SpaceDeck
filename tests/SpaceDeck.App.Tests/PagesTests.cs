@@ -42,7 +42,7 @@ public class PagesTests
                     var isNew = Descendants(content).OfType<UserControl>().Any(c => c.GetType().Namespace == typeof(SensorsPage).Namespace);
                     Assert.Equal(newLook, isNew);
                 });
-                Assert.Empty(newLook ? errors : errors.Where(e => !BindingErrors.IsWpfsOwn(e)));
+                BindingErrors.AssertNone(newLook ? errors : errors.Where(e => !BindingErrors.IsWpfsOwn(e)));
             }
         }
     });
@@ -402,7 +402,7 @@ public class PagesTests
             Assert.Empty(range.MarkEntries);
             Assert.True(app.Settings.HistoryHidesMarks);
         });
-        Assert.Empty(errors);
+        BindingErrors.AssertNone(errors);
     });
 
     [Fact]

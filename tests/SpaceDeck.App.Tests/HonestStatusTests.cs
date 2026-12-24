@@ -86,7 +86,7 @@ public sealed class HonestStatusTests : IDisposable
         window.Show();
         WpfApp.Settle();
         window.Close();
-        Assert.Empty(errors.Found);
+        errors.AssertNone();
 
         model.SearchText = "package";
         Assert.False(model.ShowsOthers);

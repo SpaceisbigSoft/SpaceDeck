@@ -4,6 +4,7 @@ using System.Windows.Interop;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
 using SpaceDeck.App.Services;
@@ -36,7 +37,8 @@ public partial class DashboardWindow : Window
         Home = home;
         DataContext = home;
         InitializeComponent();
-        NoData.DataContext = store;
+        NoData.SetBinding(TextBlock.TextProperty, new Binding(nameof(SensorStore.StaleText)) { Source = store });
+        NoData.SetBinding(VisibilityProperty, new Binding(nameof(SensorStore.StaleText)) { Source = store, Converter = (IValueConverter)FindResource("VisibleWhen") });
         StyleSkin.Follow(this);
         Appearance.Attach(this);
         GlassEffect.Attach(this);

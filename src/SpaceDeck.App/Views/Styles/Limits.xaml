@@ -55,7 +55,7 @@
       <TextBlock x:Name="Detail" Text="{Binding DetailText}" Style="{StaticResource Limits.Small}" />
     </StackPanel>
     <DataTemplate.Triggers>
-      <DataTrigger Binding="{Binding (c:FitPanel.IsTight), RelativeSource={RelativeSource AncestorType=c:FitPanel}}" Value="True">
+      <DataTrigger Binding="{Binding Path=(c:FitPanel.IsTight), RelativeSource={RelativeSource AncestorType=c:FitPanel}}" Value="True">
         <Setter TargetName="Detail" Property="Visibility" Value="Collapsed" />
       </DataTrigger>
     </DataTemplate.Triggers>
@@ -123,7 +123,7 @@
       </StackPanel>
     </DockPanel>
     <DataTemplate.Triggers>
-      <DataTrigger Binding="{Binding (c:FitPanel.IsTight), RelativeSource={RelativeSource AncestorType=c:FitPanel}}" Value="True">
+      <DataTrigger Binding="{Binding Path=(c:FitPanel.IsTight), RelativeSource={RelativeSource AncestorType=c:FitPanel}}" Value="True">
         <Setter TargetName="Below" Property="Visibility" Value="Collapsed" />
         <Setter TargetName="One" Property="Visibility" Value="Visible" />
       </DataTrigger>

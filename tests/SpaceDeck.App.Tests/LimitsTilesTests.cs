@@ -199,7 +199,7 @@ public sealed class LimitsTilesTests
                 }
 
                 Fill();
-                Assert.Empty(WpfApp.Show(() => View(tile), (colSpan * GridLayout.ColumnPitchPx) - GridLayout.GapPx, (rowSpan * GridLayout.RowPitchPx) - GridLayout.GapPx, shown =>
+                BindingErrors.AssertNone(WpfApp.Show(() => View(tile), (colSpan * GridLayout.ColumnPitchPx) - GridLayout.GapPx, (rowSpan * GridLayout.RowPitchPx) - GridLayout.GapPx, shown =>
                 {
                     Fill();
                     WpfApp.Settle();

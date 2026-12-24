@@ -35,7 +35,13 @@ public class FanControlLocatorTests
         }
         finally
         {
-            Directory.Delete(root, recursive: true); // removes the link, not what it leads to
+            var link = Path.Combine(root, "link");
+            if (Directory.Exists(link))
+            {
+                Directory.Delete(link); // by itself: a recursive delete is refused at a junction without administrator rights
+            }
+
+            Directory.Delete(root, recursive: true);
         }
 
         static bool TryLink(string path, string target)

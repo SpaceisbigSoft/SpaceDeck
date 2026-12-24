@@ -129,7 +129,14 @@ internal sealed class BindingErrors : TraceListener
         _start = "";
     }
 
-    public void AssertNone() => Assert.Empty(Found);
+    public void AssertNone() => AssertNone(Found);
+
+    /// <summary>Fails with the whole lines: xUnit cuts a collection's texts before the path that is wrong.</summary>
+    public static void AssertNone(IEnumerable<string> errors)
+    {
+        var lines = errors.Distinct(StringComparer.Ordinal).Take(12).ToList();
+        Assert.True(lines.Count == 0, string.Join(Environment.NewLine, lines));
+    }
 
     /// <summary>
     /// A tile's template used without its <see cref="Views.DashboardCanvas"/>, which it asks whether it may offer buttons:

@@ -108,7 +108,7 @@ public sealed class DashboardFrameTests
             WpfApp.Settle();
             Assert.Same(SkinManager.Brush("Skin.Fill"), canvas.FindResource("Skin.Fill"));
         });
-        Assert.Empty(errors);
+        BindingErrors.AssertNone(errors);
         Assert.Same(SkinManager.Brush("Skin.Fill"), dashboard.Tiles[0].Reading!.Bar.Fill);
     });
 
@@ -186,7 +186,7 @@ public sealed class DashboardFrameTests
             WpfApp.Settle();
             Assert.Equal(Visibility.Collapsed, line.Visibility);
         });
-        Assert.Empty(errors);
+        BindingErrors.AssertNone(errors);
     });
 
     [Fact]
@@ -216,7 +216,7 @@ public sealed class DashboardFrameTests
         if (newLook)
         {
             pc.Dashboards.IsEditing = true;
-            Assert.Empty(WpfApp.Show(() => new DashboardPage { DataContext = pc.Dashboards }, 1100, 700));
+            BindingErrors.AssertNone(WpfApp.Show(() => new DashboardPage { DataContext = pc.Dashboards }, 1100, 700));
         }
 
         using var errors = new BindingErrors();

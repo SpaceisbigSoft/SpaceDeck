@@ -479,7 +479,7 @@
 
   <!-- ── A core: name, temperature, clock, peak and a track. Three digits fit in 54 px, eight cells in six grid columns. DataContext: a PartCore. ── -->
   <DataTemplate x:Key="Headroom.CoreCell">
-    <Border Style="{StaticResource Headroom.Box}" BorderThickness="1,2,1,1" BorderBrush="{Binding (c:HeadroomScope.Hue), RelativeSource={RelativeSource Self}}" Height="60" Padding="2,1,2,3"
+    <Border Style="{StaticResource Headroom.Box}" BorderThickness="1,2,1,1" BorderBrush="{Binding Path=(c:HeadroomScope.Hue), RelativeSource={RelativeSource Self}}" Height="60" Padding="2,1,2,3"
             ToolTip="{Binding Temperature.ToolTip}">
       <DockPanel>
         <c:EnvelopeTrack DockPanel.Dock="Bottom" Reading="{Binding Temperature, Mode=OneTime}" BarHeight="7" />
@@ -490,7 +490,7 @@
         <DockPanel DockPanel.Dock="Top">
           <c:StateMark DockPanel.Dock="Right" Size="12" State="{Binding Temperature.State}" VerticalAlignment="Center" />
           <TextBlock Text="{Binding Clock.Number}" ToolTip="{Binding Clock.ToolTip}" Style="{StaticResource Headroom.Label}" LineHeight="15"
-                     Foreground="{Binding (c:HeadroomScope.Hue), RelativeSource={RelativeSource Self}}" />
+                     Foreground="{Binding Path=(c:HeadroomScope.Hue), RelativeSource={RelativeSource Self}}" />
         </DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="{Binding Temperature.PeakText, Converter={StaticResource Headroom.As}, ConverterParameter=peak}" Style="{StaticResource Headroom.Faint}" LineHeight="15" />
       </DockPanel>
@@ -502,7 +502,7 @@
     <StackPanel x:Name="Kind" Margin="0,0,0,6">
       <DockPanel Margin="0,0,0,2">
         <TextBlock DockPanel.Dock="Right" Text="{Binding Group.PeakText}" Style="{StaticResource Headroom.Label}" Margin="8,0,0,0" />
-        <TextBlock Style="{StaticResource Headroom.Label}" Foreground="{Binding (c:HeadroomScope.Hue), RelativeSource={RelativeSource Self}}"><Run
+        <TextBlock Style="{StaticResource Headroom.Label}" Foreground="{Binding Path=(c:HeadroomScope.Hue), RelativeSource={RelativeSource Self}}"><Run
                    Text="{Binding Group.Title, Mode=OneTime}" /><Run Text="  " /><Run Text="{Binding Group.ClockText, Mode=OneWay}" /></TextBlock>
       </DockPanel>
       <ItemsControl ItemsSource="{Binding Cores, Mode=OneTime}" ItemTemplate="{StaticResource Headroom.CoreCell}" Focusable="False">
@@ -532,7 +532,7 @@
           <ColumnDefinition Width="32" />
           <ColumnDefinition Width="32" />
         </Grid.ColumnDefinitions>
-        <TextBlock Text="{Binding ShortName, Mode=OneTime}" Style="{StaticResource Headroom.Label}" FontWeight="Bold" Foreground="{Binding (c:HeadroomScope.Hue), RelativeSource={RelativeSource Self}}" />
+        <TextBlock Text="{Binding ShortName, Mode=OneTime}" Style="{StaticResource Headroom.Label}" FontWeight="Bold" Foreground="{Binding Path=(c:HeadroomScope.Hue), RelativeSource={RelativeSource Self}}" />
         <TextBlock Grid.Column="1" Text="{Binding Clock.Number}" Style="{StaticResource Headroom.Label}" HorizontalAlignment="Right" />
         <c:StateMark Grid.Column="2" Size="10" State="{Binding Temperature.State}" VerticalAlignment="Center" Margin="3,0" />
         <c:EnvelopeTrack Grid.Column="3" Reading="{Binding Temperature, Mode=OneTime}" BarHeight="8" VerticalAlignment="Center" />
@@ -546,7 +546,7 @@
     <StackPanel x:Name="Kind" Margin="0,4,0,0">
       <DockPanel Height="18">
         <TextBlock DockPanel.Dock="Right" Text="now, peak" Style="{StaticResource Headroom.Faint}" Margin="8,0,0,0" />
-        <TextBlock Style="{StaticResource Headroom.Label}" Foreground="{Binding (c:HeadroomScope.Hue), RelativeSource={RelativeSource Self}}"><Run
+        <TextBlock Style="{StaticResource Headroom.Label}" Foreground="{Binding Path=(c:HeadroomScope.Hue), RelativeSource={RelativeSource Self}}"><Run
                    Text="{Binding Group.Title, Mode=OneTime}" /><Run Text="  MHz" Foreground="{StaticResource Headroom.TextFaint}" /></TextBlock>
       </DockPanel>
       <ItemsControl ItemsSource="{Binding Cores, Mode=OneTime}" ItemTemplate="{StaticResource Headroom.CoreLine}" Focusable="False" />
@@ -703,7 +703,7 @@
             <TextBlock DockPanel.Dock="Right" Text="{Binding Lead.Bar.Text}" Style="{StaticResource Headroom.Hero}" FontSize="20" VerticalAlignment="Bottom" Margin="8,0,0,0" />
             <c:StateMark DockPanel.Dock="Right" Size="12" State="{Binding State}" VerticalAlignment="Center" Margin="6,0,0,0" />
             <TextBlock VerticalAlignment="Center" ToolTip="{Binding Title}" Style="{StaticResource Headroom.Base}"><Run
-                       Text="{Binding Part.PartName, Mode=OneTime}" FontSize="13" FontWeight="Bold" Foreground="{Binding (c:HeadroomScope.Hue), RelativeSource={RelativeSource AncestorType=TextBlock}}" /><Run
+                       Text="{Binding Part.PartName, Mode=OneTime}" FontSize="13" FontWeight="Bold" Foreground="{Binding Path=(c:HeadroomScope.Hue), RelativeSource={RelativeSource AncestorType=TextBlock}}" /><Run
                        Text="  " /><Run Text="{Binding Subtitle, Mode=OneWay}" FontWeight="SemiBold" /></TextBlock>
           </DockPanel>
           <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource Headroom.Section.Empty}"
@@ -807,7 +807,7 @@
                     <Setter TargetName="Detail" Property="Foreground" Value="{StaticResource Headroom.Text}" />
                   </DataTrigger>
                   <!-- In a tile of two rows the small line is in the tooltip only. -->
-                  <DataTrigger Binding="{Binding (c:FitPanel.IsTight), RelativeSource={RelativeSource AncestorType=c:FitPanel}}" Value="True">
+                  <DataTrigger Binding="{Binding Path=(c:FitPanel.IsTight), RelativeSource={RelativeSource AncestorType=c:FitPanel}}" Value="True">
                     <Setter TargetName="Cell" Property="MinHeight" Value="0" />
                     <Setter TargetName="Detail" Property="Visibility" Value="Collapsed" />
                   </DataTrigger>
@@ -1207,7 +1207,7 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <StackPanel x:Name="Kind" Margin="0,0,0,6">
-                    <TextBlock Text="{Binding Label, Mode=OneTime}" Style="{StaticResource Headroom.Label}" Margin="0,0,0,2" Foreground="{Binding (c:HeadroomScope.Hue), RelativeSource={RelativeSource Self}}"
+                    <TextBlock Text="{Binding Label, Mode=OneTime}" Style="{StaticResource Headroom.Label}" Margin="0,0,0,2" Foreground="{Binding Path=(c:HeadroomScope.Hue), RelativeSource={RelativeSource Self}}"
                                Visibility="{Binding HasLabel, Mode=OneTime, Converter={StaticResource Headroom.VisibleWhen}}" />
                     <ItemsControl ItemsSource="{Binding Cells, Mode=OneTime}" Focusable="False">
                       <ItemsControl.ItemsPanel>

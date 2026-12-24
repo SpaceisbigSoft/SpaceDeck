@@ -257,7 +257,7 @@ public sealed class HeadroomTests : IDisposable
                 var picture = new RenderTargetBitmap(900, 6000, 96, 96, PixelFormats.Pbgra32);
                 picture.Render(shown);
             });
-            Assert.DoesNotContain(errors, e => !e.Contains("DashboardCanvas", StringComparison.Ordinal)); // the buttons ask the dashboard around them
+            BindingErrors.AssertNone(errors.Where(e => !e.Contains("DashboardCanvas", StringComparison.Ordinal))); // the buttons ask the dashboard around them
         }
         finally
         {

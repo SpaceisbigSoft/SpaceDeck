@@ -162,8 +162,8 @@ public sealed class HistoryEndToEndTests : IClassFixture<HistoryEndToEndTests.Ye
         await HistoryCsv.WriteAsync(_year.Ask, [new("cpu")], from, _year.Now, writer,
             t => t.ToString(System.Globalization.CultureInfo.InvariantCulture), v => v is null ? "" : "x");
         var rows = writer.ToString().TrimEnd('\n').Split('\n').Select(l => l.Split(',')).ToList();
-        Assert.Equal(["1 h average", "1 min average", "sample"], rows.Select(r => r[1]).Distinct());
-        Assert.All(rows, r => Assert.Equal("x", r[2]));
+        Assert.Equal(["1 h average", "1 min average", "sample"], rows.Select(r => r[2]).Distinct());
+        Assert.All(rows, r => Assert.Equal("x", r[1]));
         var times = rows.Select(r => long.Parse(r[0], System.Globalization.CultureInfo.InvariantCulture)).ToList();
         Assert.All(times.Zip(times.Skip(1)), p => Assert.True(p.First < p.Second));
 

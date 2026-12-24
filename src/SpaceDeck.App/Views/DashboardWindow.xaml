@@ -80,8 +80,8 @@
       </c:SideBySidePanel>
     </Border>
 
-    <TextBlock x:Name="NoData" Grid.Row="1" Text="{Binding StaleText}"
-               Visibility="{Binding StaleText, Converter={StaticResource VisibleWhen}}" AutomationProperties.LiveSetting="Polite">
+    <!-- Text and visibility are the sensor store's, not the dashboard's: bound in the code. -->
+    <TextBlock x:Name="NoData" Grid.Row="1" AutomationProperties.LiveSetting="Polite">
       <TextBlock.Style>
         <Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
           <Setter Property="Margin" Value="32,30,32,-16" />

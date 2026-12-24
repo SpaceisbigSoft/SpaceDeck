@@ -214,7 +214,7 @@ public sealed class StarterFitTests
             shown.UpdateLayout();
             look(shown);
         });
-        Assert.DoesNotContain(errors, e => !e.Contains("DashboardCanvas", StringComparison.Ordinal)); // the buttons ask the dashboard around them
+        BindingErrors.AssertNone(errors.Where(e => !e.Contains("DashboardCanvas", StringComparison.Ordinal))); // the buttons ask the dashboard around them
         tiles.ForEach(t => t.Dispose());
     }
 

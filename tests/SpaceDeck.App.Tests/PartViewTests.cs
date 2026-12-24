@@ -116,7 +116,7 @@ public sealed class PartViewTests : IDisposable
             var ruler = Descendants<PeakRuler>(view).First(r => r.State == BarState.Critical);
             Assert.StartsWith("100 % of the scale, past the limit at 85 %", UIElementAutomationPeer.CreatePeerForElement(ruler).GetName(), StringComparison.Ordinal);
         });
-        Assert.Empty(errors);
+        BindingErrors.AssertNone(errors);
         foreach (var bar in sensors)
         {
             bar.Dispose();
@@ -149,7 +149,7 @@ public sealed class PartViewTests : IDisposable
         var spec = new TileSpec { Type = WidgetType.Section, Section = "gpu", Layout = SectionLayouts.Part, Hardware = "lhm:/gpu-nvidia/7", HardwareName = "NVIDIA GeForce GT 1030" };
         using var tile = new TileViewModel(spec, Store(), null!);
         Assert.Equal("Part.Tile.Section", TileTemplateSelector.KeysOf(tile, newLook: true).First());
-        Assert.Empty(WpfApp.Show(() => new PartView { DataContext = tile }, 504, 324, shown =>
+        BindingErrors.AssertNone(WpfApp.Show(() => new PartView { DataContext = tile }, 504, 324, shown =>
         {
             Assert.Contains(Descendants<TextBlock>(shown), t => t.Text == "Not found: GT 1030");
             var button = Assert.Single(Descendants<Button>(shown), b => b.Command == DashboardCanvas.ChooseDeviceCommand);

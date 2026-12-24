@@ -174,7 +174,7 @@ public sealed class ChooseRowsTests
                 content.DataContext = window.DataContext;
                 return content;
             }, 720, 600);
-            Assert.Empty(errors);
+            BindingErrors.AssertNone(errors);
             window.Close();
         }
     });

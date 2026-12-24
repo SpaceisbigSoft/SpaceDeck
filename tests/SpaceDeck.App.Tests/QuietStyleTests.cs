@@ -247,7 +247,7 @@ public sealed class QuietStyleTests : IDisposable
             var tile = Descendants<QuietTile>(shown).First();
             Assert.Same(canvas.TryFindResource("Quiet.Text"), tile.TryFindResource("Skin.Text"));
         });
-        Assert.DoesNotContain(errors, e => !e.Contains("DashboardCanvas", StringComparison.Ordinal)); // they ask the dashboard around them
+        BindingErrors.AssertNone(errors.Where(e => !e.Contains("DashboardCanvas", StringComparison.Ordinal))); // they ask the dashboard around them
         foreach (var tile in tiles)
         {
             tile.Dispose();
@@ -289,7 +289,7 @@ public sealed class QuietStyleTests : IDisposable
             Assert.Equal(height, ((FrameworkElement)VisualTreeHelper.GetChild(shown, 0)).ActualHeight, 1);
             Assert.Contains(Descendants<StateMark>(shown), m => m.State is BarState.Critical && m.ActualWidth > 0);
         });
-        Assert.DoesNotContain(errors, e => !e.Contains("DashboardCanvas", StringComparison.Ordinal));
+        BindingErrors.AssertNone(errors.Where(e => !e.Contains("DashboardCanvas", StringComparison.Ordinal)));
     });
 
     [Fact]

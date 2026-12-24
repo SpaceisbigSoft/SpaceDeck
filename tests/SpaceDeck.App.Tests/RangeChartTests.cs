@@ -60,7 +60,7 @@ public sealed class RangeChartTests
                 Assert.True(((IPixelGridElement)view).DrawnUnit > 0);
                 Assert.Equal(2, MarksOf((RangeChart)view).Count);
             });
-            Assert.Empty(errors);
+            BindingErrors.AssertNone(errors);
         }
     });
 

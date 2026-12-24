@@ -105,7 +105,7 @@
                   </Button>
                 </StackPanel>
                 <Border Background="Transparent" ToolTip="{Binding OrderHint}" Visibility="{Binding HasPlace, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
-                  <TextBlock Text="–" Style="{StaticResource Dash}" AutomationProperties.Name="{Binding OrderHint}" />
+                  <TextBlock Text="–" Style="{StaticResource Dash}" AutomationProperties.Name="{Binding OrderHint, TargetNullValue=''}" />
                 </Border>
                 <CheckBox Grid.Column="1" IsChecked="{Binding IsShown}" Style="{DynamicResource Ui.CheckBox}" HorizontalAlignment="Center" Margin="16,0,0,0"
                           AutomationProperties.Name="{Binding Name, StringFormat='Show {0}'}" />
@@ -115,33 +115,33 @@
                 <Grid Grid.Column="3" Width="80" Margin="8,0,0,0" Visibility="{Binding DataContext.HasBig, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource VisibleWhen}}">
                   <CheckBox IsChecked="{Binding IsBig}" IsEnabled="{Binding CanBeBig}" Visibility="{Binding HasBigBox, Converter={StaticResource VisibleWhen}}" Style="{DynamicResource Ui.CheckBox}"
                             HorizontalAlignment="Center" Margin="8,0,0,0" Tag="Big" Click="Big_Click" ToolTip="{Binding BigHint}" ToolTipService.ShowOnDisabled="True"
-                            AutomationProperties.Name="{Binding Name, StringFormat='{}{0} as a big number'}" AutomationProperties.HelpText="{Binding BigHint}" />
+                            AutomationProperties.Name="{Binding Name, StringFormat='{}{0} as a big number'}" AutomationProperties.HelpText="{Binding BigHint, TargetNullValue=''}" />
                   <Border Background="Transparent" ToolTip="{Binding BigHint}" Visibility="{Binding HasBigBox, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
-                    <TextBlock Text="–" Style="{StaticResource Dash}" AutomationProperties.Name="{Binding BigHint}" />
+                    <TextBlock Text="–" Style="{StaticResource Dash}" AutomationProperties.Name="{Binding BigHint, TargetNullValue=''}" />
                   </Border>
                 </Grid>
                 <Grid Grid.Column="4" Width="44" Margin="8,0,0,0">
                   <CheckBox IsChecked="{Binding IsBar}" IsEnabled="{Binding CanBeBar}" Visibility="{Binding HasBarBox, Converter={StaticResource VisibleWhen}}" Style="{DynamicResource Ui.CheckBox}"
                             HorizontalAlignment="Center" Margin="8,0,0,0" ToolTip="{Binding BarHint}" ToolTipService.ShowOnDisabled="True"
-                            AutomationProperties.Name="{Binding Name, StringFormat='Bar for {0}'}" AutomationProperties.HelpText="{Binding BarHint}" />
+                            AutomationProperties.Name="{Binding Name, StringFormat='Bar for {0}'}" AutomationProperties.HelpText="{Binding BarHint, TargetNullValue=''}" />
                   <Border Background="Transparent" ToolTip="{Binding BarHint}" Visibility="{Binding HasBarBox, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
-                    <TextBlock Text="–" Style="{StaticResource Dash}" AutomationProperties.Name="{Binding BarHint}" />
+                    <TextBlock Text="–" Style="{StaticResource Dash}" AutomationProperties.Name="{Binding BarHint, TargetNullValue=''}" />
                   </Border>
                 </Grid>
                 <Grid Grid.Column="5" Width="64" Margin="8,0,0,0">
                   <CheckBox IsChecked="{Binding HasNumber}" IsEnabled="{Binding CanChangeNumber}" Visibility="{Binding HasNumberBox, Converter={StaticResource VisibleWhen}}" Style="{DynamicResource Ui.CheckBox}"
                             HorizontalAlignment="Center" Margin="8,0,0,0" ToolTip="{Binding NumberHint}" ToolTipService.ShowOnDisabled="True"
-                            AutomationProperties.Name="{Binding Name, StringFormat='Number for {0}'}" AutomationProperties.HelpText="{Binding NumberHint}" />
+                            AutomationProperties.Name="{Binding Name, StringFormat='Number for {0}'}" AutomationProperties.HelpText="{Binding NumberHint, TargetNullValue=''}" />
                   <Border Background="Transparent" ToolTip="{Binding NumberHint}" Visibility="{Binding HasNumberBox, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
-                    <TextBlock Text="–" Style="{StaticResource Dash}" AutomationProperties.Name="{Binding NumberHint}" />
+                    <TextBlock Text="–" Style="{StaticResource Dash}" AutomationProperties.Name="{Binding NumberHint, TargetNullValue=''}" />
                   </Border>
                 </Grid>
                 <Grid Grid.Column="6" Width="48" Margin="8,0,0,0">
                   <CheckBox IsChecked="{Binding HasPeak}" IsEnabled="{Binding CanShowPeak}" Visibility="{Binding HasPeakBox, Converter={StaticResource VisibleWhen}}" Style="{DynamicResource Ui.CheckBox}"
                             HorizontalAlignment="Center" Margin="8,0,0,0" ToolTip="{Binding PeakHint}" ToolTipService.ShowOnDisabled="True"
-                            AutomationProperties.Name="{Binding Name, StringFormat='Peak for {0}'}" AutomationProperties.HelpText="{Binding PeakHint}" />
+                            AutomationProperties.Name="{Binding Name, StringFormat='Peak for {0}'}" AutomationProperties.HelpText="{Binding PeakHint, TargetNullValue=''}" />
                   <Border Background="Transparent" ToolTip="{Binding PeakHint}" Visibility="{Binding HasPeakBox, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
-                    <TextBlock Text="–" Style="{StaticResource Dash}" AutomationProperties.Name="{Binding PeakHint}" />
+                    <TextBlock Text="–" Style="{StaticResource Dash}" AutomationProperties.Name="{Binding PeakHint, TargetNullValue=''}" />
                   </Border>
                 </Grid>
               </Grid>

@@ -209,7 +209,7 @@ public sealed class SectionLookTests
         });
 
         // The classic template asks its canvas whether it may offer a button; without one that is the only complaint.
-        Assert.Empty(newLook ? errors : errors.Where(e => !BindingErrors.IsMissingCanvas(e)));
+        BindingErrors.AssertNone(newLook ? errors : errors.Where(e => !BindingErrors.IsMissingCanvas(e)));
     });
 
     [Theory]
@@ -226,12 +226,12 @@ public sealed class SectionLookTests
         pc.Set(Cpu, "CPU Package", SensorKind.Temperature, 97);
         Assert.Equal((BarState.Critical, layout == CoolerTileLayout.Line), (tile.Screen.State, tile.Screen.Line is not null));
 
-        Assert.Empty(WpfApp.Show(() => new ScreenNumberView { DataContext = tile }, (columns * GridLayout.ColumnPitchPx) - GridLayout.GapPx, (rows * GridLayout.RowPitchPx) - GridLayout.GapPx));
+        BindingErrors.AssertNone(WpfApp.Show(() => new ScreenNumberView { DataContext = tile }, (columns * GridLayout.ColumnPitchPx) - GridLayout.GapPx, (rows * GridLayout.RowPitchPx) - GridLayout.GapPx));
         spec.Sensors = ["gone"];
         using var missing = new TileViewModel(spec, pc.Store, null!, fillNumbers: true);
         Assert.False(missing.Screen.HasNumber);
         Assert.StartsWith("Not found", missing.Screen.Message, StringComparison.Ordinal);
-        Assert.Empty(WpfApp.Show(() => new ScreenNumberView { DataContext = missing }, 400, 200));
+        BindingErrors.AssertNone(WpfApp.Show(() => new ScreenNumberView { DataContext = missing }, 400, 200));
     });
 
     [Theory]
@@ -252,7 +252,7 @@ public sealed class SectionLookTests
                 content.DataContext = window.DataContext;
                 return content;
             }, 940, 1400, shown => Assert.Equal(newLook, Descendants<BarChoicesView>(shown).Any(v => v.ActualHeight > 0)));
-            Assert.Empty(newLook ? errors : errors.Where(e => !BindingErrors.IsWpfsOwn(e)));
+            BindingErrors.AssertNone(newLook ? errors : errors.Where(e => !BindingErrors.IsWpfsOwn(e)));
             window.Close();
         }
     });
@@ -277,7 +277,7 @@ public sealed class SectionLookTests
                 Assert.DoesNotContain(Descendants<TextBlock>(shown), t => t.Text is "Widget" or "Fans & pump" or "Voltage rails" or "Ink (default)" or "Color 1");
                 Assert.Equal(3, model.Bars.Accent.Value); // the list of named colours changed nothing by showing
             });
-            Assert.Empty(errors);
+            BindingErrors.AssertNone(errors);
             model.SaveCommand.Execute(null);
             var saved = model.Result!;
             Assert.Equal((spec.Type, spec.Title, spec.Text, spec.Accent, spec.Decimals, spec.WindowSeconds, spec.ShowMinMax, spec.Warning, spec.Critical),
@@ -302,7 +302,7 @@ public sealed class SectionLookTests
             content.DataContext = model;
             return content;
         }, 460, 600, shown => Assert.Equal(newLook, Descendants<SensorEditView>(shown).Any()));
-        Assert.Empty(errors);
+        BindingErrors.AssertNone(errors);
         window.Close();
     });
 

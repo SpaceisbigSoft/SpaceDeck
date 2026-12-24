@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using SpaceDeck.App.Themes;
@@ -137,8 +138,12 @@ public partial class PartView : UserControl
     {
         var body = TryFindResource("Skin.Font.Body") as FontFamily ?? FontFamily;
         var strong = TryFindResource("Skin.Weight.Strong") is FontWeight weight ? weight : FontWeights.SemiBold;
-        return new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(body, FontStyles.Normal, strong, FontStretches.Normal),
-            SkinManager.Double("Skin.Size.Row", 13), Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip).Width;
+        // A text block, as the cores have: FormattedText can't have tabular digits, and Segoe UI's "1" is narrower without them.
+        var block = new TextBlock { Text = text, FontFamily = body, FontWeight = strong, FontSize = SkinManager.Double("Skin.Size.Row", 13) };
+        Typography.SetNumeralAlignment(block, FontNumeralAlignment.Tabular);
+        TextOptions.SetTextFormattingMode(block, TextOptions.GetTextFormattingMode(this));
+        block.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return block.DesiredSize.Width;
     }
 
     /// <summary>With nothing to scroll here the wheel is the page's: these groups fill most of a dashboard.</summary>
