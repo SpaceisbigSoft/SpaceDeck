@@ -13,10 +13,10 @@ internal sealed class UndertowDesign : IArtDesign
         ArtPath.Parse("M12 51C18 25 39 10 69 10C102 10 123 26 123 52C123 77 103 93 72 93H55M72 93C108 93 130 109 130 137C130 164 106 182 70 182C37 182 16 167 10 140"),
         ArtPath.Parse("M104 192V10H94L10 132V137H140"),
         ArtPath.Parse("M129 10H25L17 91C31 79 47 73 68 73C106 73 130 94 130 127C130 160 105 182 70 182C39 182 17 166 10 142"),
-        ArtPath.Parse("M123 47C115 23 96 10 70 10C29 10 10 46 10 103C10 154 31 182 71 182C106 182 130 159 130 126C130 94 108 73 74 73C44 73 20 90 12 113"),
+        ArtPath.Parse("M123 47C115 23 96 10 70 10C29 10 10 46 10 103C10 154 31 182 71 182C106 182 130 159 130 126C130 94 108 73 74 73C41 73 10 84 10 103"),
         ArtPath.Parse("M3 10H132V16L50 188"),
         ArtPath.Parse("M70 92C35 92 16 76 16 51C16 26 37 10 70 10C103 10 124 26 124 51C124 76 105 92 70 92ZM70 92C32 92 10 109 10 137C10 165 34 182 70 182C106 182 130 165 130 137C130 109 108 92 70 92Z"),
-        ArtPath.Parse("M17 145C25 169 44 182 70 182C111 182 130 146 130 89C130 38 109 10 69 10C34 10 10 33 10 66C10 98 32 119 66 119C96 119 120 102 128 79"),
+        ArtPath.Parse("M17 145C25 169 44 182 70 182C111 182 130 146 130 89C130 38 109 10 69 10C34 10 10 33 10 66C10 98 32 119 66 119C99 119 130 108 130 89"),
     ];
 
     private static readonly ArtPath[] NarrowDigits = [.. Digits.Select(d => d.Moved(ArtMatrix.Scale(0.7, 1)))];
@@ -107,19 +107,19 @@ internal sealed class UndertowDesign : IArtDesign
         using (c.Translate(0, 365 - (50 * value.Fraction)))
         using (c.Opacity(!value.HasValue ? 0.45 : isCritical ? 0.6 : 1))
         {
-            Water(c, p);
+            Water(c, m.Motion, p);
         }
 
         c.Rect(0, 365, 480, 115, ArtPaint.Linear(0, 365, 0, 480, new(0, night.Alpha(0)), new(0.47, night.Alpha(0.47)), new(1, night.Alpha(0.84))));
         if (isCritical)
         {
             var red = ArtPalette.Critical(night);
-            c.Rect(0, 340, 480, 140, ArtPaint.Linear(0, 340, 0, 480, new(0, red.Alpha(0)), new(1, red.Alpha(0.38))));
+            c.Rect(0, 340, 480, 140, ArtPaint.Linear(0, 340, 0, 480, new(0, red.Alpha(0)), new(1, red.Alpha(0.36 + (0.22 * m.Motion.Pulse(PumpDisplayState.Critical))))));
         }
 
         // The name.
         var caption = Caption(p);
-        var own = ArtPalette.ForState(value.State, p["numbers"], night);
+        var own = Pulsing(m, value.State, p["numbers"], night);
         var width = c.Text(value.Name.ToUpperInvariant(), 243, 51, new(ArtFont.InterSemiBold, 29, value.IsTrouble ? own : caption) { Anchor = ArtAnchor.Middle, Spacing = 6.5, MaxWidth = 300 });
         c.Mark(value.State, 243 - (width / 2) - 44, 25, 31, own);
 
@@ -131,6 +131,10 @@ internal sealed class UndertowDesign : IArtDesign
 
         Bottom(c, m, p, value, caption);
     }
+
+    /// <summary>Amber or red that slowly brightens and falls back; the normal colour stands still.</summary>
+    private static Rgba Pulsing(ArtModel m, PumpDisplayState state, Rgba normal, Rgba ground) =>
+        ArtPalette.ForState(state, normal, ground).Mix(Rgba.White, m.Motion.Pulse(state) * (state == PumpDisplayState.Critical ? 0.4 : 0.25));
 
     private static ArtPaint Caption(ArtPalette p) => ArtPaint.LinearInBox(0, 0, 0, 1, new(0, p["numbers"]), new(1, p["light"]));
 
@@ -146,7 +150,7 @@ internal sealed class UndertowDesign : IArtDesign
         c.Fill(Square, ArtPaint.Radial(240, 187, 254, new(0, night.Alpha(0.79)), new(0.61, night.Alpha(0.47)), new(1, night.Alpha(0))));
     }
 
-    private static void Water(IArtCanvas c, ArtPalette p)
+    private static void Water(IArtCanvas c, ArtMotion motion, ArtPalette p)
     {
         var (ocean, aqua, indigo, ice) = (p["water"], p["light"], p["shade"], p["numbers"]);
         c.Fill(Mist, ArtPaint.RadialInBox(0.5, 0.5, 0.5, new(0, ocean.Alpha(0.36)), new(0.32, ocean.Alpha(0.22)), new(0.67, ocean.Alpha(0.09)), new(1, ocean.Alpha(0))));
@@ -154,20 +158,24 @@ internal sealed class UndertowDesign : IArtDesign
         c.Fill(RightMist, Cyan(1));
         c.Fill(MiddleMist, Cyan(0.41));
 
-        var (far, crest, cross) = (Far.Path(), Crest.Path(), Cross.Path());
+        // The pump drives the waves: the nearer the water, the stronger they are.
+        var phase = motion.PumpTurns * 2 * Math.PI;
+        var (farWave, crestWave, crossWave, lowWave) = (new Wave(phase * 0.6, 3.5, 0.011, 1), new Wave(phase, 5, 0.0135, 0), new Wave(phase * 1.3, 4.5, 0.016, 2), new Wave(phase, 3.5, 0.013, 4));
+        var (far, crest, cross) = (Far.Path(farWave), Crest.Path(crestWave), Cross.Path(crossWave));
 
         // Folds of light below the threads: the water has a body, not only lines.
-        c.Fill(Far.Sheet(Cross), ArtPaint.Linear(0, -100, 0, 30, new(0, indigo.Alpha(0.30)), new(0.6, indigo.Alpha(0.14)), new(1, ocean.Alpha(0.05))));
-        c.Fill(Crest.Sheet(LowThreads[0].Line), ArtPaint.Linear(0, 0, 480, 0,
+        c.Fill(Far.Sheet(farWave, Cross, crossWave), ArtPaint.Linear(0, -100, 0, 30, new(0, indigo.Alpha(0.30)), new(0.6, indigo.Alpha(0.14)), new(1, ocean.Alpha(0.05))));
+        c.Fill(Crest.Sheet(crestWave, LowThreads[0].Line, lowWave), ArtPaint.Linear(0, 0, 480, 0,
             new(0, indigo.Alpha(0.42)), new(0.3, ocean.Alpha(0.36)), new(0.6, ocean.Alpha(0.30)), new(1, aqua.Alpha(0.34))));
-        c.Fill(Cross.Sheet(null), ArtPaint.Linear(0, -20, 0, 80, new(0, ocean.Alpha(0.30)), new(1, ocean.Alpha(0))));
+        c.Fill(Cross.Sheet(crossWave), ArtPaint.Linear(0, -20, 0, 80, new(0, ocean.Alpha(0.30)), new(1, ocean.Alpha(0))));
 
         c.Stroke(far, indigo.Alpha(0.024), 17);
         c.Stroke(far, indigo.Alpha(0.046), 8);
         c.Stroke(far, indigo.Alpha(0.3), 1.1);
-        foreach (var (line, opacity) in FarThreads)
+        for (var i = 0; i < FarThreads.Length; i++)
         {
-            c.Stroke(line.Path(), indigo.Alpha(opacity), 1);
+            var (line, opacity) = FarThreads[i];
+            c.Stroke(line.Path(farWave.Behind(i + 1)), indigo.Alpha(opacity), 1);
         }
 
         ArtPaint Ripple(double o) => ArtPaint.Linear(35, 0, 450, 0,
@@ -183,11 +191,22 @@ internal sealed class UndertowDesign : IArtDesign
         c.Stroke(crest, aqua.Alpha(0.08), 10);
         c.Stroke(crest, aqua.Alpha(0.14), 5);
         c.Stroke(crest, aqua.Alpha(0.19), 3);
-        foreach (var (line, width, opacity) in CrestThreads)
+        for (var i = 0; i < CrestThreads.Length; i++)
         {
-            c.Stroke(ReferenceEquals(line, Crest) ? crest : line.Path(), ArtPaint.Linear(0, 0, 480, 0,
+            var (line, width, opacity) = CrestThreads[i];
+            c.Stroke(ReferenceEquals(line, Crest) ? crest : line.Path(crestWave.Behind(i - 2)), ArtPaint.Linear(0, 0, 480, 0,
                 new(0, indigo.Alpha(opacity)), new(0.15, ice.Alpha(0.83 * opacity)), new(0.38, aqua.Alpha(0.72 * opacity)),
                 new(0.57, aqua.Alpha(0.94 * opacity)), new(0.77, ice.Alpha(0.92 * opacity)), new(1, aqua.Alpha(opacity))), width);
+        }
+
+        // A glint wanders along the crest with the flow, and is out of sight at both ends of its way.
+        if (phase > 0)
+        {
+            var x = -110 + (((motion.PumpTurns * 0.8) % 1) * 700);
+            ArtPaint Glint(double o) => ArtPaint.Linear(x - 100, 0, x + 100, 0, new(0, ice.Alpha(0)), new(0.5, ice.Alpha(o)), new(1, ice.Alpha(0)));
+            c.Stroke(crest, Glint(0.10), 13);
+            c.Stroke(crest, Glint(0.22), 7);
+            c.Stroke(crest, Glint(0.95), 3);
         }
 
         ArtPaint Reverse(double o) => ArtPaint.Linear(0, 0, 480, 0,
@@ -195,14 +214,15 @@ internal sealed class UndertowDesign : IArtDesign
         c.Stroke(cross, Reverse(0.045), 19);
         c.Stroke(cross, Reverse(0.085), 10);
         c.Stroke(cross, Reverse(0.12), 5);
-        foreach (var (line, width, opacity) in CrossThreads)
+        for (var i = 0; i < CrossThreads.Length; i++)
         {
-            c.Stroke(ReferenceEquals(line, Cross) ? cross : line.Path(), Reverse(opacity), width);
+            var (line, width, opacity) = CrossThreads[i];
+            c.Stroke(ReferenceEquals(line, Cross) ? cross : line.Path(crossWave.Behind(i)), Reverse(opacity), width);
         }
 
         foreach (var (line, width, opacity) in LowThreads)
         {
-            c.Stroke(line.Path(), Ripple(opacity), width);
+            c.Stroke(line.Path(lowWave), Ripple(opacity), width);
         }
     }
 
@@ -255,7 +275,7 @@ internal sealed class UndertowDesign : IArtDesign
         var y = trouble is null ? 444 : 424;
         if (isElsewhere)
         {
-            var tone = ArtPalette.ForState(trouble!.State, ice, night);
+            var tone = Pulsing(m, trouble!.State, ice, night);
             var width = c.Runs(262, y, ArtAnchor.Middle, 350,
                 new(trouble.Name.ToUpperInvariant(), new(ArtFont.InterBold, 34, tone) { Spacing = 2 }),
                 new(ShownTrouble.Text(trouble), new(ArtFont.InterBold, 49, tone) { Spacing = -0.6 }, Dx: 12));
@@ -263,7 +283,7 @@ internal sealed class UndertowDesign : IArtDesign
         }
         else if (m.Pump is { } pump && pump != shown)
         {
-            var tone = ArtPalette.ForState(pump.State, ice, night);
+            var tone = Pulsing(m, pump.State, ice, night);
             ArtPaint side = pump.IsTrouble ? tone : caption;
             var width = c.Text(pump.Number, 240, y, new(ArtFont.InterMedium, 49, tone) { Anchor = ArtAnchor.Middle, Spacing = -0.6, MaxWidth = 150, EqualDigits = true });
             var gap = Math.Max(67, (width / 2) + 1);
@@ -280,8 +300,20 @@ internal sealed class UndertowDesign : IArtDesign
 
         if (m.Alert is { } alert)
         {
-            c.Text(alert.Text, 240, 459, new(ArtFont.InterSemiBold, 23, ArtPalette.ForState(alert.State, ice, night)) { Anchor = ArtAnchor.Middle, MaxWidth = 400 });
+            var words = alert.State == PumpDisplayState.Critical ? ice : ArtPalette.ForState(alert.State, ice, night); // white on the red light
+            c.Text(alert.Text, 240, 459, new(ArtFont.InterSemiBold, 23, words) { Anchor = ArtAnchor.Middle, MaxWidth = 400 });
         }
+    }
+
+    /// <summary>A wave that travels to the right; at phase 0 it moves nothing.</summary>
+    private readonly record struct Wave(double Phase, double Height, double Pace, double Start)
+    {
+        public double At(double x) => Height * (Math.Sin((Pace * x) + Start - Phase) - Math.Sin((Pace * x) + Start));
+
+        public double Slope(double x) => Height * Pace * (Math.Cos((Pace * x) + Start - Phase) - Math.Cos((Pace * x) + Start));
+
+        /// <summary>The same for a neighbouring thread, which follows a little later: so they fan out and close again.</summary>
+        public Wave Behind(int threads) => this with { Start = Start + (0.11 * threads), Height = Height * (1 - (0.03 * threads)) };
     }
 
     /// <summary>A line of three joined cubic curves across the whole width.</summary>
@@ -293,21 +325,22 @@ internal sealed class UndertowDesign : IArtDesign
         public Thread(string points)
         {
             _v = [.. points.Split(' ').Select(n => double.Parse(n, CultureInfo.InvariantCulture))];
-            _still = Along(new ArtPath().MoveTo(_v[0], _v[1]));
+            _still = Along(new ArtPath().MoveTo(_v[0], _v[1]), _v);
         }
 
-        public ArtPath Path() => _still;
+        public ArtPath Path(Wave wave) => wave.Phase == 0 ? _still : Lifted(wave) is var v ? Along(new ArtPath().MoveTo(v[0], v[1]), v) : _still;
 
         /// <summary>The surface between this line and another, or down to 80 below the crossing.</summary>
-        public ArtPath Sheet(Thread? lower)
+        public ArtPath Sheet(Wave wave, Thread? lower = null, Wave lowerWave = default)
         {
-            var path = Along(new ArtPath().MoveTo(_v[0], _v[1]));
+            var top = Lifted(wave);
+            var path = Along(new ArtPath().MoveTo(top[0], top[1]), top);
             if (lower is null)
             {
                 return path.LineTo(492, 80).LineTo(-12, 80).Close();
             }
 
-            var v = lower._v;
+            var v = lower.Lifted(lowerWave);
             path.LineTo(v[^2], v[^1]);
             for (var i = v.Length - 8; i >= 0; i -= 6)
             {
@@ -317,11 +350,33 @@ internal sealed class UndertowDesign : IArtDesign
             return path.Close();
         }
 
-        private ArtPath Along(ArtPath path)
+        /// <summary>Its points moved by the wave; the handles turn with the wave's slope, so the joints stay smooth.</summary>
+        private double[] Lifted(Wave wave)
         {
-            for (var i = 2; i < _v.Length; i += 6)
+            var v = (double[])_v.Clone();
+            for (var i = 0; i < v.Length; i += 6)
             {
-                path.CubicTo(_v[i], _v[i + 1], _v[i + 2], _v[i + 3], _v[i + 4], _v[i + 5]);
+                var (x, up, slope) = (_v[i], wave.At(_v[i]), wave.Slope(_v[i]));
+                v[i + 1] += up;
+                if (i >= 2)
+                {
+                    v[i - 1] += up + (slope * (_v[i - 2] - x));
+                }
+
+                if (i + 3 < v.Length)
+                {
+                    v[i + 3] += up + (slope * (_v[i + 2] - x));
+                }
+            }
+
+            return v;
+        }
+
+        private static ArtPath Along(ArtPath path, double[] v)
+        {
+            for (var i = 2; i < v.Length; i += 6)
+            {
+                path.CubicTo(v[i], v[i + 1], v[i + 2], v[i + 3], v[i + 4], v[i + 5]);
             }
 
             return path;

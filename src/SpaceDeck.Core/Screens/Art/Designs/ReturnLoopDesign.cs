@@ -40,25 +40,25 @@ internal sealed class ReturnLoopDesign : IArtDesign
         var bands = new List<Band>();
         if (m.GpuLoad is { } gpu)
         {
-            bands.Add(new("GPU", gpu.Number, gpu.HasValue ? "%" : "", gpu.HasValue ? gpu.Share : null, vermilion, PumpDisplayPart.Gpu));
+            bands.Add(new("GPU", gpu.Number, gpu.HasValue ? "%" : "", gpu.HasValue ? gpu.Share : null, vermilion, PumpDisplayPart.Gpu, m.Motion.GpuFlow));
         }
 
         if (m.CpuLoad is { } cpu)
         {
-            bands.Add(new("CPU", cpu.Number, cpu.HasValue ? "%" : "", cpu.HasValue ? cpu.Share : null, plum, PumpDisplayPart.Cpu));
+            bands.Add(new("CPU", cpu.Number, cpu.HasValue ? "%" : "", cpu.HasValue ? cpu.Share : null, plum, PumpDisplayPart.Cpu, m.Motion.CpuFlow));
         }
 
         if (bands.Count == 0)
         {
             var main = m.Main;
             bands.Add(new(main.Name.ToUpperInvariant(), main.Number, main.HasValue ? main.Unit : "", main is { HasValue: true, HasScale: true } ? main.Fraction : null,
-                main.Part == PumpDisplayPart.Cpu ? plum : vermilion, main.Part));
+                main.Part == PumpDisplayPart.Cpu ? plum : vermilion, main.Part, m.Motion.CpuFlow));
         }
 
         var trouble = ShownTrouble.Of(m);
         for (var i = 0; i < bands.Count; i++)
         {
-            DrawBand(c, p, bands[i], sand, i == 0 ? OuterLine : InnerLine, i == 0 ? OuterBand : InnerBand, 74 + (76 * i),
+            DrawBand(c, m.Motion, p, bands[i], sand, i == 0 ? OuterLine : InnerLine, i == 0 ? OuterBand : InnerBand, 74 + (76 * i),
                 trouble?.Part == bands[i].Part ? trouble.State : PumpDisplayState.Normal);
         }
 
@@ -84,7 +84,7 @@ internal sealed class ReturnLoopDesign : IArtDesign
         }
     }
 
-    private static void DrawBand(IArtCanvas c, ArtPalette p, Band band, Rgba sand, ArtPath line, ArtPath whole, double y, PumpDisplayState state)
+    private static void DrawBand(IArtCanvas c, ArtMotion motion, ArtPalette p, Band band, Rgba sand, ArtPath line, ArtPath whole, double y, PumpDisplayState state)
     {
         var (cream, ink) = (p["background"], p["numbers"]);
         c.Fill(whole, sand);
@@ -95,10 +95,10 @@ internal sealed class ReturnLoopDesign : IArtDesign
 
         var bottom = line.Bounds.Bottom;
         c.Line(40, bottom - 8, 40, bottom + 8, ink.Alpha(0.27), ArtStroke.Round(4));
-        c.Text(band.Name, 26, y - 3.5, new(ArtFont.InterExtraBold, 29, band.Look.Label) { Spacing = -0.8, MaxWidth = 74 });
-        c.Runs(196, y, ArtAnchor.End, 104,
+        var taken = c.Runs(196, y, ArtAnchor.End, 104,
             new(band.Number, new(ArtFont.InterExtraBold, 38, ink) { Spacing = -1, EqualDigits = true }),
             new(band.Unit, new(ArtFont.InterExtraBold, 27, ink), Dy: -4));
+        c.Text(band.Name, 26, y - 3.5, new(ArtFont.InterExtraBold, 29, band.Look.Label) { Spacing = -0.8, MaxWidth = 160 - taken });
         if (band.Share is not { } given)
         {
             return;
@@ -111,6 +111,7 @@ internal sealed class ReturnLoopDesign : IArtDesign
             using (c.Clip(Window))
             {
                 c.Stroke(line.Part(0, share), band.Look.Fill, 64);
+                Sheen(c, line, share, band.Flow, cream);
                 c.Circle(at.X, at.Y, 32, band.Look.Fill);
             }
         }
@@ -123,7 +124,21 @@ internal sealed class ReturnLoopDesign : IArtDesign
         }
 
         c.Circle(at.X, at.Y, 14, ink);
-        c.Circle(at.X, at.Y, 5.75, band.Look.Eye);
+        c.Circle(at.X, at.Y, 5.75 + (2.75 * motion.Wave(2.8)), band.Look.Eye);
+    }
+
+    /// <summary>A broad, faint light that passes along the band from its start to its marker, faster with load.</summary>
+    private static void Sheen(IArtCanvas c, ArtPath line, double share, double flow, Rgba light)
+    {
+        const double reach = 0.13;
+        var at = (((flow * 0.45) % 1) * (share + (2 * reach))) - reach;
+        var fade = Math.Clamp((share + reach - at) / (2 * reach), 0, 1); // gone when it reaches the marker
+        const int steps = 12;
+        for (var i = 0; flow > 0 && i < steps; i++)
+        {
+            var half = reach * (steps - i) / steps;
+            c.Stroke(line.Part(at - half, Math.Min(share, at + half)), light.Alpha(0.028 * fade), 64);
+        }
     }
 
     /// <summary>The time fills the same field whatever it is; a long one gets lower before it gets too narrow.</summary>
@@ -151,11 +166,12 @@ internal sealed class ReturnLoopDesign : IArtDesign
     private static void Trouble(IArtCanvas c, ArtModel m, Rgba ink, PumpDisplayAlert alert, PumpDisplayValue reading)
     {
         var isCritical = alert.State == PumpDisplayState.Critical;
-        var plate = Loud(alert.State);
+        var pulse = m.Motion.Pulse(alert.State);
+        var plate = isCritical ? Loud(alert.State).Darker(0.13 * pulse) : Loud(alert.State).Lighter(0.09 * pulse);
         var words = isCritical ? Rgba.White : ArtPalette.InkOn(plate);
         if (isCritical)
         {
-            c.Rect(20, 172, 254, 96, ink, 18);
+            c.Rect(20 - (3 * pulse), 172 - (3 * pulse), 254 + (6 * pulse), 96 + (6 * pulse), ink, 18 + (3 * pulse));
         }
 
         c.Rect(24, 176, 246, 88, plate, 14);
@@ -164,7 +180,7 @@ internal sealed class ReturnLoopDesign : IArtDesign
             new(reading.Name.ToUpperInvariant(), new(ArtFont.InterExtraBold, 31, words) { Spacing = -0.8 }),
             new(ShownTrouble.Text(reading), new(ArtFont.InterBlack, 44, words) { Spacing = -1.5 }, Dx: 8));
         c.Text(alert.Text, 36, 251, new(ArtFont.InterBold, 20, words) { MaxWidth = 224 });
-        c.Text(m.FullTime, 26, 297, new(ArtFont.InterBlack, 27, ink) { Spacing = -0.6, MaxWidth = 200 });
+        c.Text(m.FullTime, 26, 299, new(ArtFont.InterBlack, 27, ink) { MaxWidth = 200 });
     }
 
     /// <summary>The full amber or red, for a filled patch: its words are dark or white on it.</summary>
@@ -185,5 +201,5 @@ internal sealed class ReturnLoopDesign : IArtDesign
     private sealed record BandLook(Rgba Fill, Rgba Label, Rgba Eye);
 
     /// <param name="Share">How far it has come; null without a reading.</param>
-    private sealed record Band(string Name, string Number, string Unit, double? Share, BandLook Look, PumpDisplayPart Part);
+    private sealed record Band(string Name, string Number, string Unit, double? Share, BandLook Look, PumpDisplayPart Part, double Flow);
 }

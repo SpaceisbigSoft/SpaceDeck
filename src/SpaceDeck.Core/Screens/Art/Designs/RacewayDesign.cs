@@ -79,14 +79,14 @@ internal sealed class RacewayDesign : IArtDesign
 
         if (upper is { } up)
         {
-            Lane(c, lower is null ? OnlyLane : UpperLane, up, ground, new(frost.Alpha(0.58), frost, steel.Alpha(0.25), steel, 0.055, 0.11,
-                ArtPaint.Linear(28, 365, 244, 212, new(0, steel), new(0.66, steel), new(1, frost))));
+            Lane(c, lower is null ? OnlyLane : UpperLane, up, m.Motion.CpuFlow, m.Motion, ground, new(frost.Alpha(0.58), frost, steel.Alpha(0.25), steel, 0.055, 0.11,
+                ArtPaint.Linear(28, 365, 244, 212, new(0, steel), new(0.66, steel), new(1, frost)), frost));
         }
 
         if (lower is { } low)
         {
-            Lane(c, upper is null ? OnlyLane : LowerLane, low, ground, new(citron, frost.Alpha(0.47), citron.Alpha(0.19), lime, 0.045, 0.095,
-                ArtPaint.Linear(28, 399, 440, 115, new(0, lime.Alpha(0.84)), new(0.64, lime), new(1, citron))));
+            Lane(c, upper is null ? OnlyLane : LowerLane, low, m.Motion.GpuFlow, m.Motion, ground, new(citron, frost.Alpha(0.47), citron.Alpha(0.19), lime, 0.045, 0.095,
+                ArtPaint.Linear(28, 399, 440, 115, new(0, lime.Alpha(0.84)), new(0.64, lime), new(1, citron)), frost));
         }
 
         var trouble = ShownTrouble.Of(m);
@@ -101,7 +101,7 @@ internal sealed class RacewayDesign : IArtDesign
         var end = 0d;
         if (value is null)
         {
-            Clock(c, m, 28, 172, ArtAnchor.Start, frost, steel);
+            Clock(c, m, 28, 128, ArtAnchor.Start, frost, steel);
         }
         else
         {
@@ -113,7 +113,7 @@ internal sealed class RacewayDesign : IArtDesign
                 end += 48;
             }
 
-            Number(c, value, 50, 83, UpperWindow, value.IsTrouble ? own : (Rgba?)null,
+            Number(c, value, m.Motion, 50, 83, UpperWindow, value.IsTrouble ? own : (Rgba?)null,
                 ArtPaint.Linear(0, 0, 18, 148, new(0, frost), new(0.57, frost), new(1, steel)), frost.Alpha(0.34));
             if (m.Cpu is not null && m.CpuPower is { } watts)
             {
@@ -166,7 +166,7 @@ internal sealed class RacewayDesign : IArtDesign
             c.Mark(value.State, start, 424, 32, own);
         }
 
-        Number(c, value, 268, 249, LowerWindow, value.IsTrouble ? own : (Rgba?)null,
+        Number(c, value, m.Motion, 268, 249, LowerWindow, value.IsTrouble ? own : (Rgba?)null,
             ArtPaint.Linear(20, 0, 42, 148, new(0, citron), new(0.36, lime), new(1, lime)), lime.Alpha(0.34));
         if (m.Gpu is not null && m.GpuPower is { } watts)
         {
@@ -188,7 +188,7 @@ internal sealed class RacewayDesign : IArtDesign
         }
     }
 
-    private static void Lane(IArtCanvas c, ArtPath lane, double share, Rgba ground, LaneLook look)
+    private static void Lane(IArtCanvas c, ArtPath lane, double share, double flow, ArtMotion motion, Rgba ground, LaneLook look)
     {
         share = Math.Clamp(share, 0, 1);
         c.Stroke(lane, look.Track, 26);
@@ -198,8 +198,19 @@ internal sealed class RacewayDesign : IArtDesign
             c.Stroke(filled, look.Glow.Alpha(look.Far), 37);
             c.Stroke(filled, look.Glow.Alpha(look.Near), 31);
             c.Stroke(filled, look.Fill, 26);
-            c.Stroke(lane.Part(share - 0.06, share), look.Tip, 26);
-            c.Stroke(lane.Part(share - 0.02, share), look.End, 26);
+
+            // A light runs from the start to the tip, faster with load; it enters and leaves out of sight.
+            const double reach = 0.09;
+            var at = (((flow * 0.6) % 1) * (share + (2 * reach))) - reach;
+            for (var i = 0; motion != default && i < 4; i++)
+            {
+                var half = reach * (4 - i) / 4;
+                c.Stroke(lane.Part(at - half, Math.Min(share, at + half)), look.Shine.Alpha(0.17), 26);
+            }
+
+            var breath = 1 - (0.3 * motion.Wave(3.2));
+            c.Stroke(lane.Part(share - 0.06, share), look.Tip.Alpha(look.Tip.A * breath), 26);
+            c.Stroke(lane.Part(share - 0.02, share), look.End.Alpha(look.End.A * breath), 26);
         }
 
         // Fifty slats: a gap in the ground's colour at every second percent.
@@ -208,12 +219,15 @@ internal sealed class RacewayDesign : IArtDesign
     }
 
     /// <summary>One to three slanted digits in the same place, cut along the road.</summary>
-    private static void Number(IArtCanvas c, PumpDisplayValue value, double x, double y, ArtPath window, Rgba? trouble, ArtPaint normal, Rgba dim)
+    private static void Number(IArtCanvas c, PumpDisplayValue value, ArtMotion motion, double x, double y, ArtPath window, Rgba? trouble, ArtPaint normal, Rgba dim)
     {
-        var paint = trouble is { } t ? ArtPaint.Linear(0, 0, 18, 148, new(0, t.Lighter(0.1)), new(0.5, t), new(1, t)) : normal;
+        // Past a limit the digits glow up slowly; a critical one also shines around them.
+        var pulse = motion.Pulse(value.State);
+        var isCritical = value.State == PumpDisplayState.Critical;
+        var lit = trouble?.Mix(Rgba.White, pulse * (isCritical ? 0.4 : 0.25));
+        var paint = lit is { } t ? ArtPaint.Linear(0, 0, 18, 148, new(0, t.Lighter(0.1)), new(0.5, t), new(1, t)) : normal;
         using (c.Translate(x, y))
         using (c.SkewX(-11))
-        using (c.Clip(window))
         {
             if (!value.HasValue)
             {
@@ -224,11 +238,24 @@ internal sealed class RacewayDesign : IArtDesign
             var digits = value.Number.Where(char.IsAsciiDigit).Select(d => d - '0').ToArray();
             var narrow = Math.Min(1, 188 / ((98.0 * digits.Length) - 8));
             var start = digits.Length == 1 ? 49 : 0;
-            for (var i = 0; i < digits.Length; i++)
+            if (isCritical && pulse > 0)
             {
-                using (c.Transform(new(narrow, 0, 0, 1, start + (98 * i * narrow), 0)))
+                Each((d, _) => c.Glow(d, trouble!.Value, 0, 15, 0.45 * pulse));
+            }
+
+            using (c.Clip(window))
+            {
+                Each((d, p) => c.Fill(d, p, evenOdd: true));
+            }
+
+            void Each(Action<ArtPath, ArtPaint> draw)
+            {
+                for (var i = 0; i < digits.Length; i++)
                 {
-                    c.Fill(Digits[digits[i]], paint, evenOdd: true);
+                    using (c.Transform(new(narrow, 0, 0, 1, start + (98 * i * narrow), 0)))
+                    {
+                        draw(Digits[digits[i]], paint);
+                    }
                 }
             }
         }
@@ -261,7 +288,8 @@ internal sealed class RacewayDesign : IArtDesign
         c.Text(words, x, y + 46, new(ArtFont.InterBoldItalic, 27, second) { Anchor = anchor, MaxWidth = 250 });
     }
 
+    /// <param name="Shine">The light that runs along it.</param>
     /// <param name="Tip">Of the last six percent; <paramref name="End"/> of the last two.</param>
     /// <param name="Far">The glow's opacity in its outer band; <paramref name="Near"/> in its inner one.</param>
-    private sealed record LaneLook(Rgba Tip, Rgba End, Rgba Track, Rgba Glow, double Far, double Near, ArtPaint Fill);
+    private sealed record LaneLook(Rgba Tip, Rgba End, Rgba Track, Rgba Glow, double Far, double Near, ArtPaint Fill, Rgba Shine);
 }
