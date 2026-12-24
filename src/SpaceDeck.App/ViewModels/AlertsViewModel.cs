@@ -230,6 +230,10 @@ public sealed partial class AlertsViewModel : ObservableObject
             {
                 FindMissingRules(); // "Waiting" becomes "Not found"
             }
+            else if (e.PropertyName is nameof(SensorStore.IsStale) or nameof(SensorStore.StaleText) or nameof(SensorStore.LastUpdate))
+            {
+                OnPropertyChanged(nameof(NothingRightNowText));
+            }
         };
         alerts.RulesChanged += () =>
         {
@@ -251,6 +255,14 @@ public sealed partial class AlertsViewModel : ObservableObject
 
     /// <summary>"Active now" without a row. While readings are waited for nothing was checked, so nothing is said to be fine.</summary>
     public string NothingActiveText => Status.Line.Severity == StatusSeverity.Waiting ? "Waiting for readings." : "Nothing needs attention.";
+
+    /// <summary>The classic page's "Right now" without a row. From the store: the status line rests in that look.</summary>
+    public string NothingRightNowText => _store.IsStale ? $"{_store.StaleText ?? "No data"}."
+        : _store.LastUpdate is null ? "Waiting for readings."
+        : "Nothing needs attention.";
+
+    /// <summary>No sensor list yet: there is nothing to set limits for (new look).</summary>
+    public bool WaitsForSensors => _store.Sensors.Count == 0;
 
     /// <summary>A row's button that leads to another page ("Show graph"); the main window's view model does it.</summary>
     public event Action<StatusAction>? ActionRequested;
@@ -568,6 +580,7 @@ public sealed partial class AlertsViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(LimitsHint));
+        OnPropertyChanged(nameof(WaitsForSensors));
         FindMissingRules();
         RefreshCandidates();
     }
@@ -613,7 +626,7 @@ public sealed partial class AlertsViewModel : ObservableObject
             Candidates.Add(sensor);
         }
 
-        if (Candidates.Count == 0 && ShownRows.IsEmpty && MissingRules.Count == 0)
+        if (!WaitsForSensors && Candidates.Count == 0 && ShownRows.IsEmpty && MissingRules.Count == 0)
         {
             NoMatches = SensorWords.Empty("sensor", SearchText, isFiltered: false);
         }

@@ -73,7 +73,7 @@
                 Visibility="{Binding Settings.KnowsSensorGroups, Converter={StaticResource VisibleWhen}}" />
     </controls:SettingRow>
     <controls:SettingRow Key="group-usb" Title="USB fan and cooler controllers" Reason="{Binding ServiceReason}"
-                         Problem="Leave this off while FanControl or its plugins (such as FanControl.LianLi) control a USB device: two programs talking to one controller can disturb each other.">
+                         Problem="{Binding ControllersNote}">
       <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Settings.ControllersEnabled}"
                 Visibility="{Binding Settings.KnowsSensorGroups, Converter={StaticResource VisibleWhen}}" />
     </controls:SettingRow>

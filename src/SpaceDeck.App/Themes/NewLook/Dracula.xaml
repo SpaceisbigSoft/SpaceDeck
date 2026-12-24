@@ -6,6 +6,9 @@
 
   <SolidColorBrush x:Key="Skin.Line.Second" Color="#C9CBDC" />
 
+  <!-- Skin.Rule where a line must stay behind others (unavailable controls, the line under tabs). -->
+  <SolidColorBrush x:Key="Skin.Rule.Quiet" Color="#44475A" />
+
   <!-- The accent choice "Blue": the classic one is the full-load blue. -->
   <SolidColorBrush x:Key="Skin.Accent.Blue" Color="#60A5FA" />
   <!-- "Indigo": the classic one is too close to the full-load blue. -->

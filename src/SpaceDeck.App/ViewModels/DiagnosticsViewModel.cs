@@ -77,6 +77,9 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     private readonly DialogService _dialogs;
     private readonly ReplayRecorder _recorder;
     private readonly StatusLineService? _status;
+
+    /// <summary>What the Sensors check said last about <see cref="CountIsAtTheTop"/>.</summary>
+    private bool _saidCountIsAtTheTop;
     private readonly DispatcherTimer _recordTimer;
     private readonly DispatcherTimer _startTimer;
 
@@ -155,7 +158,9 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         {
             status.PropertyChanged += (_, e) =>
             {
-                if (e.PropertyName == nameof(StatusLineService.SensorCount))
+                // The line's text can change with every reading: only whether it has the count matters.
+                if (e.PropertyName == nameof(StatusLineService.SensorCount)
+                    || (e.PropertyName == nameof(StatusLineService.Line) && CountIsAtTheTop != _saidCountIsAtTheTop))
                 {
                     ScheduleRefresh();
                 }
@@ -567,8 +572,12 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         }
     }
 
+    /// <summary>The status line names the number of sensors only when it has nothing else to say.</summary>
+    private bool CountIsAtTheTop => _status?.Line.Severity == StatusSeverity.Calm;
+
     private DiagnosticCheck CheckSensors()
     {
+        _saidCountIsAtTheTop = CountIsAtTheTop;
         var connected = _store.ConnectionState == ConnectionState.Connected;
         if (HasNoReadings && (connected || _store.IsStale))
         {
@@ -590,7 +599,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
 
         var board = _store.MotherboardName is { } b ? $" · {b}" : "";
         var used = Themes.SkinManager.NewLook && _status is { SensorCount: > 0 and var n } && n < count
-            ? $" {n} of them are in the lists or on dashboards: those are the ones counted at the top. The others are advanced, hidden or calculated, or have not sent a reading yet."
+            ? $" {n} of them are in the lists or on dashboards{(_saidCountIsAtTheTop ? ": those are the ones counted at the top" : "")}. The others are advanced, hidden or calculated, or have not sent a reading yet."
             : "";
         return new DiagnosticCheck("Sensors", DiagnosticState.Ok, $"{count} sensors on {_store.HardwareCount} devices{board}.{used}");
     }

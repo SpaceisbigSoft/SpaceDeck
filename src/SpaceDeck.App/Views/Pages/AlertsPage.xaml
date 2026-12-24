@@ -45,7 +45,9 @@
                    Text="An alert starts once a reading stays past its limit for 3 updates, and ends only when it is clearly back for 5, so a value on the line doesn't flood you. Alerts run while SpaceDeck is open, also in the tray." />
         <TextBox Style="{DynamicResource Ui.TextBox}" Width="420" HorizontalAlignment="Left" Margin="0,0,0,16" Tag="Search, like “nvme” or “system fan”"
                  Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search limits and sensors" />
-        <Grid Margin="0,0,0,8">
+        <TextBlock Style="{DynamicResource Ui.Label}" Text="Waiting for the sensors. Their limits will show here." Foreground="{DynamicResource Skin.TextMuted}"
+                   Visibility="{Binding WaitsForSensors, Mode=OneWay, Converter={StaticResource VisibleWhen}}" />
+        <Grid Margin="0,0,0,8" Visibility="{Binding Rows.Count, Converter={StaticResource VisibleWhen}}">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="72" />
@@ -81,7 +83,8 @@
               </Grid.ColumnDefinitions>
                 <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
                   <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Sensor.Name}" />
-                  <TextBlock Style="{DynamicResource Ui.Caption}" Margin="0,2,0,0"><Run Text="{Binding Source, Mode=OneWay}" /><Run
+                  <TextBlock Style="{DynamicResource Ui.Caption}" Margin="0,2,0,0"
+                             Visibility="{Binding IsNarrow, ElementName=Root, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}"><Run Text="{Binding Source, Mode=OneWay}" /><Run
                              Text="{Binding Sensor.GroupName, Mode=OneWay, StringFormat=' · {0}'}" /></TextBlock>
                 </StackPanel>
                 <TextBox Grid.Column="1" Style="{DynamicResource Ui.TextBox}" Text="{Binding WarningAbove}" Padding="6,0" Margin="0,0,8,0" VerticalAlignment="Center"
@@ -99,6 +102,9 @@
                         Padding="8,0" Margin="8,0,0,0" VerticalAlignment="Center" AutomationProperties.HelpText="{Binding Sensor.Name}"
                         Visibility="{Binding CanReset, Mode=OneWay, Converter={StaticResource VisibleWhen}}" />
                 </Grid>
+                <!-- Little width: below the whole row, or a long device name breaks into five lines in the first column. -->
+                <TextBlock Style="{DynamicResource Ui.Caption}" Visibility="{Binding IsNarrow, ElementName=Root, Converter={StaticResource VisibleWhen}}"><Run
+                           Text="{Binding Source, Mode=OneWay}" /><Run Text="{Binding Sensor.GroupName, Mode=OneWay, StringFormat=' · {0}'}" /></TextBlock>
                 <DockPanel Margin="0,8,0,0" Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}">
                   <c:StateMark State="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
                   <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Error}" />
@@ -127,8 +133,10 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <TextBlock Style="{DynamicResource Ui.Caption}" Text="To set limits for another sensor, search for it above." Margin="0,16,0,0"
-                   Visibility="{Binding SearchText, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+        <StackPanel Visibility="{Binding WaitsForSensors, Mode=OneWay, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
+          <TextBlock Style="{DynamicResource Ui.Caption}" Text="To set limits for another sensor, search for it above." Margin="0,16,0,0"
+                     Visibility="{Binding SearchText, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+        </StackPanel>
         <TextBlock Style="{DynamicResource Ui.Label}" Text="Without limits. Choose one to set them." Margin="0,16,0,8"
                    Visibility="{Binding Candidates.Count, Converter={StaticResource VisibleWhen}}" />
         <ItemsControl ItemsSource="{Binding Candidates}" Focusable="False" Width="420" HorizontalAlignment="Left" Margin="0,4,0,0">

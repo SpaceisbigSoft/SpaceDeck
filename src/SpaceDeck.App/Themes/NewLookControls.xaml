@@ -100,7 +100,7 @@
       </Trigger>
       <Trigger Property="IsEnabled" Value="False">
         <Setter Property="Foreground" Value="{DynamicResource Skin.TextFaint}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Skin.Rule}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Skin.Rule.Quiet}" />
       </Trigger>
     </Style.Triggers>
   </Style>
@@ -121,7 +121,7 @@
       <Trigger Property="IsEnabled" Value="False">
         <Setter Property="Foreground" Value="{DynamicResource Skin.TextFaint}" />
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Skin.Rule}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Skin.Rule.Quiet}" />
       </Trigger>
     </Style.Triggers>
   </Style>
@@ -180,7 +180,7 @@
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter TargetName="Track" Property="Background" Value="Transparent" />
-              <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Skin.Rule}" />
+              <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Skin.Rule.Quiet}" />
               <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource Skin.Track}" />
             </Trigger>
           </ControlTemplate.Triggers>
@@ -231,7 +231,7 @@
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter TargetName="Box" Property="Background" Value="Transparent" />
-              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Skin.Rule}" />
+              <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Skin.Rule.Quiet}" />
               <Setter TargetName="Mark" Property="Stroke" Value="{DynamicResource Skin.TextFaint}" />
             </Trigger>
           </ControlTemplate.Triggers>
@@ -271,7 +271,7 @@
               <Setter TargetName="Dot" Property="Visibility" Value="Visible" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
-              <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Skin.Rule}" />
+              <Setter TargetName="Ring" Property="Stroke" Value="{DynamicResource Skin.Rule.Quiet}" />
               <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource Skin.TextFaint}" />
             </Trigger>
           </ControlTemplate.Triggers>
@@ -455,7 +455,7 @@
       </Trigger>
       <Trigger Property="IsEnabled" Value="False">
         <Setter Property="Foreground" Value="{DynamicResource Skin.TextFaint}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Skin.Rule}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Skin.Rule.Quiet}" />
       </Trigger>
     </Style.Triggers>
   </Style>
@@ -509,7 +509,7 @@
       <Trigger Property="IsEnabled" Value="False">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource Skin.TextFaint}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Skin.Rule}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Skin.Rule.Quiet}" />
       </Trigger>
     </Style.Triggers>
   </Style>
@@ -633,7 +633,7 @@
       <Setter.Value>
         <ControlTemplate TargetType="ListBox">
           <Grid SnapsToDevicePixels="True">
-            <Border Height="1" VerticalAlignment="Bottom" Background="{DynamicResource Skin.Rule}" />
+            <Border Height="1" VerticalAlignment="Bottom" Background="{DynamicResource Skin.Rule.Quiet}" />
             <ItemsPresenter />
           </Grid>
         </ControlTemplate>

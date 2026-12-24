@@ -66,6 +66,15 @@ public sealed class NewPagesTests : IDisposable
         var drives = All<SettingRow>(view).First(r => r.Key == "group-drives");
         Assert.Equal("SpaceDeck’s background service is not connected.", drives.Reason);
         Assert.False(((UIElement)drives.Content).IsEnabled);
+
+        // The note about the switch comes with the switch.
+        var usb = All<SettingRow>(view).First(r => r.Key == "group-usb");
+        Assert.Null(usb.Problem);
+        Assert.False(((UIElement)usb.Content).IsVisible);
+        pages.Store.CollectorStatus = new CollectorStatusMessage(1000, true, true, false, 3600, true, true, "x", null);
+        Settle(window);
+        Assert.StartsWith("Leave this off", usb.Problem, StringComparison.Ordinal);
+        Assert.True(((UIElement)usb.Content).IsVisible);
         errors.AssertNone();
         window.Close();
     });
