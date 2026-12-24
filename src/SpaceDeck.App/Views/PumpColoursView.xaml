@@ -1,0 +1,172 @@
+<UserControl x:Class="SpaceDeck.App.Views.PumpColoursView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:SpaceDeck.App.Controls"
+             xmlns:vm="clr-namespace:SpaceDeck.App.ViewModels"
+             Focusable="False">
+  <!-- The colors of the ready-made display chosen, for both looks (a PumpColoursViewModel): a row for each, one slider for all, and the display itself. -->
+  <UserControl.Resources>
+    <LinearGradientBrush x:Key="HueTrack" StartPoint="0,0" EndPoint="1,0">
+      <GradientStop Offset="0" Color="#FF0000" />
+      <GradientStop Offset="0.1667" Color="#FFFF00" />
+      <GradientStop Offset="0.3333" Color="#00FF00" />
+      <GradientStop Offset="0.5" Color="#00FFFF" />
+      <GradientStop Offset="0.6667" Color="#0000FF" />
+      <GradientStop Offset="0.8333" Color="#FF00FF" />
+      <GradientStop Offset="1" Color="#FF0000" />
+    </LinearGradientBrush>
+    <!-- Half a circle to each side: the middle is "as it is". -->
+    <LinearGradientBrush x:Key="ShiftTrack" StartPoint="0,0" EndPoint="1,0">
+      <GradientStop Offset="0" Color="#00FFFF" />
+      <GradientStop Offset="0.1667" Color="#0000FF" />
+      <GradientStop Offset="0.3333" Color="#FF00FF" />
+      <GradientStop Offset="0.5" Color="#FF0000" />
+      <GradientStop Offset="0.6667" Color="#FFFF00" />
+      <GradientStop Offset="0.8333" Color="#00FF00" />
+      <GradientStop Offset="1" Color="#00FFFF" />
+    </LinearGradientBrush>
+
+    <Style x:Key="FocusRing">
+      <Setter Property="Control.Template">
+        <Setter.Value>
+          <ControlTemplate>
+            <Rectangle Margin="-3" RadiusX="6" RadiusY="6" Stroke="{DynamicResource Skin.Text}" StrokeThickness="2" />
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="SliderSide" TargetType="RepeatButton">
+      <Setter Property="OverridesDefaultStyle" Value="True" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="IsTabStop" Value="False" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RepeatButton">
+            <Rectangle Fill="Transparent" />
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- A slider on its colors (Background). -->
+    <Style x:Key="ColorSlider" TargetType="Slider">
+      <Setter Property="OverridesDefaultStyle" Value="True" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+      <Setter Property="IsMoveToPointEnabled" Value="True" />
+      <Setter Property="Height" Value="24" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Slider">
+            <Grid Background="Transparent">
+              <Border Height="12" Margin="4,0" CornerRadius="6" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource Skin.Control.Edge}" BorderThickness="1" />
+              <Track x:Name="PART_Track">
+                <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge" Style="{StaticResource SliderSide}" /></Track.DecreaseRepeatButton>
+                <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Style="{StaticResource SliderSide}" /></Track.IncreaseRepeatButton>
+                <Track.Thumb>
+                  <Thumb Width="20" Height="20" OverridesDefaultStyle="True" Focusable="False">
+                    <Thumb.Template>
+                      <ControlTemplate TargetType="Thumb">
+                        <!-- White in a dark ring: to be seen on every color. -->
+                        <Grid>
+                          <Ellipse Fill="Transparent" Stroke="#202020" StrokeThickness="5" />
+                          <Ellipse Margin="1" Fill="Transparent" Stroke="#FFFFFF" StrokeThickness="3" />
+                        </Grid>
+                      </ControlTemplate>
+                    </Thumb.Template>
+                  </Thumb>
+                </Track.Thumb>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- A button that is a color (Background). -->
+    <Style x:Key="Swatch" TargetType="Button">
+      <Setter Property="OverridesDefaultStyle" Value="True" />
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Edge" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource Skin.Control.Edge}" BorderThickness="1" CornerRadius="4" />
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Edge" Property="BorderBrush" Value="{DynamicResource Skin.Text}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Edge" Property="Opacity" Value="0.4" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </UserControl.Resources>
+
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="Auto" />
+      <ColumnDefinition Width="Auto" />
+    </Grid.ColumnDefinitions>
+    <StackPanel Width="300">
+      <ItemsControl x:Name="Rows" ItemsSource="{Binding Slots}" Focusable="False">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <DockPanel Height="40">
+              <Button Style="{StaticResource Swatch}" Width="56" Height="28" Background="{Binding Brush}" Click="OnSwatch" ToolTip="Change this color" AutomationProperties.Name="{Binding Spoken}" />
+              <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Quiet.Small}" Content="Back to original" Command="{Binding BackCommand}" VerticalAlignment="Center"
+                      AutomationProperties.Name="{Binding Name, StringFormat={}{0}: back to the original color}" />
+              <TextBlock Text="{Binding Name}" Margin="12,0,8,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Skin.Text}" />
+            </DockPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Text="Shift all colors" Margin="0,12,0,4" Foreground="{DynamicResource Skin.Text}" />
+      <Slider Style="{StaticResource ColorSlider}" Background="{StaticResource ShiftTrack}" Minimum="-180" Maximum="180" SmallChange="2" LargeChange="15"
+              Value="{Binding Shift}" AutomationProperties.Name="Shift all colors" />
+      <Button Style="{DynamicResource Ui.Button.Small}" Margin="0,12,0,0" HorizontalAlignment="Left" Content="All back to original" Command="{Binding BackAllCommand}" />
+    </StackPanel>
+    <Border Grid.Column="1" Margin="24,0,0,0" VerticalAlignment="Top" BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="1">
+      <controls:PumpDisplayElement Width="220" Height="220" Design="{Binding Choice.Id}" Colours="{Binding Choice.Colours}" IsMoving="True" AutomationProperties.Name="Example of the display" />
+    </Border>
+
+    <!-- One chooser for all rows; its color is the row's (OnSwatch). -->
+    <Popup x:Name="Chooser" StaysOpen="False" AllowsTransparency="True" Placement="Bottom" VerticalOffset="4" Opened="OnOpened" Closed="OnClosed" KeyDown="OnChooserKey">
+      <Border DataContext="{x:Null}" Padding="16" Width="296" CornerRadius="4" Background="{DynamicResource Skin.Background}" BorderBrush="{DynamicResource Skin.Control.Edge}" BorderThickness="1"
+              TextElement.Foreground="{DynamicResource Skin.Text}" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle"
+              AutomationProperties.Name="{Binding Spoken}">
+        <StackPanel>
+          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="0,0,0,8" />
+          <ItemsControl ItemsSource="{x:Static vm:PumpColoursViewModel.Presets}" Focusable="False" Margin="-3,0,0,8">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <UniformGrid Columns="6" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Button Style="{StaticResource Swatch}" Height="28" Margin="3" Background="{Binding Brush}" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}"
+                        Command="{Binding DataContext.ChooseCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding Hex}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="Hue" />
+          <Slider x:Name="HueSlider" Style="{StaticResource ColorSlider}" Background="{StaticResource HueTrack}" Maximum="360" SmallChange="2" LargeChange="15" Value="{Binding Hue}" AutomationProperties.Name="Hue" />
+          <TextBlock Text="Saturation" Margin="0,8,0,0" />
+          <Slider Style="{StaticResource ColorSlider}" Background="{Binding SaturationTrack}" Maximum="100" SmallChange="1" LargeChange="10" Value="{Binding Saturation}" AutomationProperties.Name="Saturation" />
+          <TextBlock Text="Brightness" Margin="0,8,0,0" />
+          <Slider Style="{StaticResource ColorSlider}" Background="{Binding BrightnessTrack}" Maximum="100" SmallChange="1" LargeChange="10" Value="{Binding Brightness}" AutomationProperties.Name="Brightness" />
+          <DockPanel Margin="0,12,0,0">
+            <TextBlock Text="Hex" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <TextBox x:Name="HexBox" Style="{DynamicResource Ui.TextBox}" Width="96" MaxLength="7" Text="{Binding HexText, UpdateSourceTrigger=LostFocus}" LostKeyboardFocus="OnHexLeft"
+                     AutomationProperties.Name="Hex color" />
+            <Button Style="{DynamicResource Ui.Button.Quiet.Small}" Margin="8,0,0,0" HorizontalAlignment="Right" Content="Back to original" Command="{Binding BackCommand}" />
+          </DockPanel>
+        </StackPanel>
+      </Border>
+    </Popup>
+  </Grid>
+</UserControl>

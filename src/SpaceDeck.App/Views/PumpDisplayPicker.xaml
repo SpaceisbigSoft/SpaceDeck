@@ -3,19 +3,49 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:SpaceDeck.App.Controls"
              Focusable="False">
+  <UserControl.Resources>
+    <CollectionViewSource x:Key="ByGroup" Source="{Binding Displays}">
+      <CollectionViewSource.GroupDescriptions>
+        <PropertyGroupDescription PropertyName="Group" />
+      </CollectionViewSource.GroupDescriptions>
+    </CollectionViewSource>
+  </UserControl.Resources>
   <!-- The ready-made cooler displays with a small example of each, for both looks (a CoolerScreenViewModel). Arrow keys choose. -->
-  <ListBox ItemsSource="{Binding Displays}" SelectedItem="{Binding Display}" AutomationProperties.Name="Cooler screen display">
+  <ListBox x:Name="List" ItemsSource="{Binding Source={StaticResource ByGroup}}" SelectedItem="{Binding Display}" IsSynchronizedWithCurrentItem="False"
+           MaxHeight="430" PreviewMouseWheel="OnWheel" Loaded="OnLoaded" AutomationProperties.Name="Cooler screen display">
     <ListBox.Template>
-      <!-- No scroll bars, so the mouse wheel keeps scrolling the page. -->
       <ControlTemplate TargetType="ListBox">
-        <ItemsPresenter />
+        <Border BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="1" CornerRadius="4">
+          <ScrollViewer x:Name="Scroll" Focusable="False" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="4,0,4,8">
+            <ItemsPresenter />
+          </ScrollViewer>
+        </Border>
       </ControlTemplate>
     </ListBox.Template>
     <ListBox.ItemsPanel>
       <ItemsPanelTemplate>
-        <StackPanel Orientation="Horizontal" />
+        <WrapPanel />
       </ItemsPanelTemplate>
     </ListBox.ItemsPanel>
+    <ListBox.GroupStyle>
+      <GroupStyle>
+        <GroupStyle.ContainerStyle>
+          <Style TargetType="GroupItem">
+            <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="GroupItem">
+                  <StackPanel>
+                    <TextBlock Text="{Binding Name}" Margin="6,14,0,4" FontWeight="SemiBold" Foreground="{DynamicResource Skin.Text}" AutomationProperties.HeadingLevel="Level3" />
+                    <ItemsPresenter />
+                  </StackPanel>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+        </GroupStyle.ContainerStyle>
+      </GroupStyle>
+    </ListBox.GroupStyle>
     <ListBox.ItemContainerStyle>
       <Style TargetType="ListBoxItem">
         <Setter Property="OverridesDefaultStyle" Value="True" />
@@ -33,20 +63,23 @@
             </Style>
           </Setter.Value>
         </Setter>
-        <Setter Property="Margin" Value="8,2,2,2" />
+        <Setter Property="Margin" Value="4" />
         <Setter Property="Template">
           <Setter.Value>
             <ControlTemplate TargetType="ListBoxItem">
               <Grid Background="Transparent" SnapsToDevicePixels="True">
                 <Border x:Name="Edge" BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="1" CornerRadius="4" />
                 <StackPanel Margin="8">
-                  <controls:PumpDisplayElement x:Name="Picture" Width="120" Height="120" Design="{Binding Id}" />
+                  <controls:PumpDisplayElement x:Name="Picture" Width="120" Height="120" Design="{Binding Id}" Colours="{Binding Colours}" DrawsLater="True">
+                    <!-- Drawn once: scrolling moves a bitmap. -->
+                    <controls:PumpDisplayElement.CacheMode><BitmapCache RenderAtScale="1.5" /></controls:PumpDisplayElement.CacheMode>
+                  </controls:PumpDisplayElement>
                   <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                     <Grid Width="16" Height="16" VerticalAlignment="Center">
                       <Ellipse x:Name="Ring" Fill="Transparent" Stroke="{DynamicResource Skin.Control.Edge}" StrokeThickness="1" />
                       <Ellipse x:Name="Dot" Width="8" Height="8" Fill="{DynamicResource Skin.Accent}" Visibility="Hidden" />
                     </Grid>
-                    <TextBlock x:Name="Title" Text="{Binding Name}" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
+                    <TextBlock x:Name="Title" Text="{Binding Name}" Margin="8,0,0,0" MaxWidth="96" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
                   </StackPanel>
                 </StackPanel>
               </Grid>
