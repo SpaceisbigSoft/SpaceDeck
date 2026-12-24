@@ -28,6 +28,36 @@ public sealed record ArtReading(string Number, string Unit, double? Share = null
 
     /// <summary>There is such a sensor, but no reading now.</summary>
     public static ArtReading None(string unit) => new(UnitFormatter.Missing, unit);
+
+    public static ArtReading Load(double? percent, IFormatProvider? culture = null) =>
+        Usable(percent) is { } p ? new(p.ToString("0", culture), "%", Math.Clamp(p / 100, 0, 1)) : None("%");
+
+    /// <param name="maximum">The highest seen, for the share.</param>
+    /// <param name="inGigahertz">"5.5 GHz" for a processor, "1,980 MHz" for a graphics card.</param>
+    public static ArtReading Clock(double? megahertz, double? maximum, bool inGigahertz, IFormatProvider? culture = null)
+    {
+        var unit = inGigahertz ? "GHz" : "MHz";
+        return Usable(megahertz) is { } f ? new(inGigahertz ? (f / 1000).ToString("0.0", culture) : f.ToString("N0", culture), unit, ShareOf(f, maximum)) : None(unit);
+    }
+
+    public static ArtReading Power(double? watts, double? maximum, IFormatProvider? culture = null) =>
+        Usable(watts) is { } w ? new(w.ToString("0", culture), "W", ShareOf(w, maximum)) : None("W");
+
+    /// <param name="total">Null when it isn't known: no share then.</param>
+    public static ArtReading Memory(double? usedGigabytes, double? total, IFormatProvider? culture = null) =>
+        Usable(usedGigabytes) is not { } used ? None("GB")
+            : new(used.ToString(used >= 9.95 && (total is null || total >= 24) ? "0" : "0.0", culture), "GB", ShareOf(used, total))
+            {
+                Total = Usable(total) is { } all ? all.ToString("0", culture) : "",
+            };
+
+    /// <param name="share">Of its full speed, as the fan bars show it.</param>
+    public static ArtReading Fan(double? rpm, double? share, IFormatProvider? culture = null) =>
+        Usable(rpm) is { } speed ? new(speed.ToString("N0", culture), "RPM", share) : None("RPM");
+
+    private static double? Usable(double? value) => value is { } v && double.IsFinite(v) ? v : null;
+
+    private static double? ShareOf(double value, double? maximum) => Usable(maximum) is > 0 and var all ? Math.Clamp(value / all, 0, 1) : null;
 }
 
 /// <summary>A past temperature.</summary>
@@ -97,11 +127,37 @@ public sealed record ArtModel
     /// <summary>The same in words: "5 min", "40 s".</summary>
     public string HistoryText => HistorySpan.TotalMinutes >= 1 ? $"{Math.Round(HistorySpan.TotalMinutes):0} min" : $"{Math.Round(HistorySpan.TotalSeconds):0} s";
 
+    /// <summary>What moves besides the readings (<see cref="ArtAnimator"/>); all 0 in a still picture.</summary>
+    public ArtMotion Motion { get; init; }
+
     /// <summary>The worst passed limit in words; null when none is.</summary>
     public PumpDisplayAlert? Alert => Readings.Alert;
 
     /// <summary>"No readings since 7:30 PM"; empty while there are readings.</summary>
     public string Notice => Readings.Notice;
+
+    /// <summary>Only the four main readings, no time, no extras.</summary>
+    public static ArtModel Of(PumpDisplayModel readings) => new() { Readings = readings };
+
+    /// <summary>
+    /// The last minutes of a temperature as at most 90 points, each the average of a few seconds. The pieces of time are fixed,
+    /// so the line moves on evenly instead of trembling.
+    /// </summary>
+    /// <param name="readings">Unix milliseconds and °C, the oldest first.</param>
+    public static IReadOnlyList<ArtPast> Past(IEnumerable<(long Time, double Celsius)> readings, long now, TemperatureUnit unit)
+    {
+        ArgumentNullException.ThrowIfNull(readings);
+        const int points = 90;
+        const long piece = 300_000 / points;
+        var past = new List<ArtPast>(points);
+        foreach (var group in readings.Where(r => r.Time > now - (points * piece) && r.Time <= now && double.IsFinite(r.Celsius)).GroupBy(r => r.Time / piece))
+        {
+            var celsius = group.Average(r => r.Celsius);
+            past.Add(new(Math.Clamp(celsius / 100, 0, 1), unit == TemperatureUnit.Fahrenheit ? (celsius * 9 / 5) + 32 : celsius));
+        }
+
+        return past.Count > points ? past[^points..] : past;
+    }
 
     /// <summary>A history as so many points evenly spread over it, for bars or a smooth line; empty stays empty.</summary>
     public static IReadOnlyList<ArtPast> Resample(IReadOnlyList<ArtPast> history, int count)
@@ -121,14 +177,41 @@ public sealed record ArtModel
         })];
     }
 
+    /// <summary>
+    /// A history as so many points at fixed, even places from the left to the right edge; while the picture moves the line glides
+    /// through them to the left without a hop. The last one is the reading now. Empty stays empty.
+    /// </summary>
+    public IReadOnlyList<ArtPast> Trace(IReadOnlyList<ArtPast> history, int count)
+    {
+        ArgumentNullException.ThrowIfNull(history);
+        if (history.Count == 0 || count <= 0)
+        {
+            return [];
+        }
+
+        // A full history moves on; one that still grows gets narrower instead.
+        const int full = 90;
+        var last = history.Count - 1;
+        var (offset, length) = history.Count >= full ? (Motion.Slide, (double)last) : (0d, last + Motion.Slide);
+        return [.. Enumerable.Range(0, count).Select(i =>
+        {
+            var at = Math.Min(last, (count == 1 ? length : i * length / (count - 1)) + offset);
+            var (a, b) = (history[(int)at], history[Math.Min((int)at + 1, last)]);
+            var s = at - (int)at;
+            return new ArtPast(a.Share + ((b.Share - a.Share) * s), a.Value + ((b.Value - a.Value) * s));
+        })];
+    }
+
     /// <summary>The time and date as the culture writes them, in English where the displays' fonts lack its letters.</summary>
-    public ArtModel At(DateTime now, IFormatProvider? culture = null)
+    /// <param name="hours">12 or 24, when the user chose one; null = as the culture has it.</param>
+    public ArtModel At(DateTime now, IFormatProvider? culture = null, int? hours = null)
     {
         var info = culture as CultureInfo ?? CultureInfo.CurrentCulture;
-        var pattern = info.DateTimeFormat.ShortTimePattern;
+        var pattern = hours switch { 12 => "h:mm tt", 24 => "HH:mm", _ => info.DateTimeFormat.ShortTimePattern };
         var hasHalves = pattern.Contains('t', StringComparison.Ordinal);
         var time = now.ToString(pattern.Replace("t", "", StringComparison.Ordinal).Trim(' ', '\u202F', '\u00A0'), info);
         var half = hasHalves ? now.ToString("tt", info) : "";
+        half = hasHalves && half.Length == 0 ? now.ToString("tt", CultureInfo.InvariantCulture) : half; // German has no word for it
         var date = now.ToString(MonthFirst(info) ? "ddd, MMM d" : "ddd, d MMM", info);
         var english = CultureInfo.InvariantCulture;
         return this with
