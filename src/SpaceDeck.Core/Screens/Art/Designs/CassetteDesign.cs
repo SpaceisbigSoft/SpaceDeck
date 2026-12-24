@@ -276,7 +276,7 @@ internal sealed class CassetteDesign : IArtDesign
                     Along(-1, (to, 0), (0, 0), (0, h), (w, h), (w, middle), (half, middle));
                     break;
                 case '7':
-                    Along(1, (from, 0), (w, 0), (w, h + half));
+                    Seven(isFirst ? from : -half);
                     break;
                 case '8':
                     Ring(middle, middle);
@@ -299,6 +299,29 @@ internal sealed class CassetteDesign : IArtDesign
                 var x = X + (W / 2) + ((i - 1.5) * Step) - (Line / 2);
                 var top = Y - Half + ((3 - i) * Step * 0.8);
                 Pieces.Add(new(new ArtPath().MoveTo(x, top + (Line * 0.8)).LineTo(x + Line, top).LineTo(x + Line, Y + H + Half).LineTo(x, Y + H + Half).Close(), i, 0));
+            }
+        }
+
+        /// <summary>A slanted stem under a long arm: with an upright one a 7 passes for a 1 from a desk chair.</summary>
+        private void Seven(double from)
+        {
+            // The stem runs from the turn at the top right to its foot at the left; the turn's stripes share one middle.
+            var (r, end) = (Radius, H + Half);
+            var (x, y) = (W - r, r);
+            var (footX, footY) = ((W * 0.18) - x, end - y);
+            var lean = Math.Atan2(footY, footX) - Math.Acos(r / Math.Sqrt((footX * footX) + (footY * footY)));
+            var (sin, cos) = Math.SinCos(lean);
+            for (var i = 0; i < 4; i++)
+            {
+                var inner = r + ((i - 1.5) * Step) - (Line / 2);
+                var outer = inner + Line;
+                double Foot(double radius) => X + x + ((radius - (footY * sin)) / cos);
+                Pieces.Add(new(new ArtPath().MoveTo(X + from, Y + y - outer).LineTo(X + x, Y + y - outer)
+                    .ArcTo(outer, outer, 0, false, true, X + x + (outer * cos), Y + y + (outer * sin))
+                    .LineTo(Foot(outer), Y + end).LineTo(Foot(inner), Y + end)
+                    .LineTo(X + x + (inner * cos), Y + y + (inner * sin))
+                    .ArcTo(inner, inner, 0, false, false, X + x, Y + y - inner)
+                    .LineTo(X + from, Y + y - inner).Close(), i, 0));
             }
         }
 
