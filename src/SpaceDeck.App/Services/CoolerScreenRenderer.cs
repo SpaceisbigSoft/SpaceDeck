@@ -175,6 +175,22 @@ internal sealed class CoolerScreenRenderer : IDisposable
         return bitmap;
     }
 
+    /// <summary>
+    /// The same for a ready-made display (<see cref="PumpDisplays"/>). It takes nothing from the skin and has no parts that
+    /// load, so it needs no offscreen window.
+    /// </summary>
+    public static BitmapSource RenderDisplay(string? design, PumpDisplayModel model, int drawWidth, int drawHeight)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var element = new PumpDisplayElement { Design = design, Model = model, Width = drawWidth, Height = drawHeight };
+        element.Measure(new Size(drawWidth, drawHeight));
+        element.Arrange(new Rect(0, 0, drawWidth, drawHeight));
+        var bitmap = new RenderTargetBitmap(drawWidth, drawHeight, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(element);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
     /// <summary><paramref name="upright"/> turned clockwise by <paramref name="rotation"/> (0, 90, 180, 270), frozen. Any thread.</summary>
     public static BitmapSource Rotate(BitmapSource upright, int rotation)
     {

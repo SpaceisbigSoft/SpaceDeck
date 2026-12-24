@@ -10,7 +10,8 @@
 // One file on purpose: the same one builds against 0.2.3 (Make-Pictures.ps1 -Tag v0.2.3), to compare the classic look. What
 // 0.2.3 doesn't have, and so stands under NEW_LOOK here: the look switch (SkinManager.Apply has one argument there), the new
 // menu's pages and tabs, StatusLineService, ReadingStates, SensorStore.IsSettling ("Waiting", "Not found"), the cooler
-// restart (message, view model and panel), SensorLimitWindow, TileSpec.HardwareName, and the notice on the cooler screen.
+// restart (message, view model and panel), SensorLimitWindow, TileSpec.HardwareName, the notice on the cooler screen, and the ready-made
+// cooler displays.
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
@@ -31,6 +32,9 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using SpaceDeck.App;
+#if NEW_LOOK
+using SpaceDeck.App.Controls;
+#endif
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
@@ -412,6 +416,13 @@ internal sealed class Job
             TakeCooler(parts, dashboards.Dashboards.First(d => d.Id == "cooler"));
         }
 
+#if NEW_LOOK
+        if (isFirst && IsNew && _situation is ("calm" or "trouble" or "stopped")) // the same in every skin and look
+        {
+            CoolerDisplays(parts, main);
+        }
+#endif
+
         if (isFirst && _situation is "calm" or "trouble")
         {
             Take(main, "150-percent-overview", 1320, 860, () => Open(parts, "overview"), scale: 1.5);
@@ -767,6 +778,25 @@ internal sealed class Job
             Guard("closing the cooler screen", () => renderer?.Dispose());
         }
     }
+
+#if NEW_LOOK
+    /// <summary>The ready-made cooler displays as the cooler gets them, and the page that offers them.</summary>
+    private void CoolerDisplays(Parts parts, Stage main)
+    {
+        foreach (var design in PumpDisplays.All)
+        {
+            TakeOwn("cooler-" + design.Id, 480, 480, () => new PumpDisplayElement { Design = design.Id, Model = PumpDisplaySource.Of(parts.Store, MadeUpPc.Cooler) });
+        }
+
+        if (parts.Resolve<CoolerScreenService>().Screens.FirstOrDefault() is { } screen)
+        {
+            var before = screen.ContentMode;
+            Guard("choosing a ready-made display", () => screen.ContentMode = screen.ContentModes.First(m => m.Value == ScreenContentMode.Display));
+            Take(main, "1320-screens-cooler-display", 1320, 860, () => parts.Resolve<MainViewModel>().Open("screens/cooler"), isWhole: true);
+            Guard("going back to the dashboard", () => screen.ContentMode = before);
+        }
+    }
+#endif
 
     /// <returns>With <paramref name="measureRest"/>: how much of the page is still below its lower edge.</returns>
     private double Shot(string path, Func<Stage> prepare, bool measureRest)

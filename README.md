@@ -37,7 +37,7 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
   are included.
 - **Fan profiles and automation:** switch FanControl configs by hand (window, tray or phone) or with rules, such as
   "while a game runs" or "CPU above 80 °C for 30 s". SpaceDeck never writes to fans itself.
-- **Cooler screen:** show a dashboard, a picture, an animated GIF, a video (whatever Windows plays) or a slideshow on
+- **Cooler screen:** show a dashboard, a ready-made display, a picture, an animated GIF, a video (whatever Windows plays) or a slideshow on
   the Lian Li GA II LCD's own 480×480 screen, smooth at up to 30 frames a second (24 by default), through FanControl
   and SpaceDeck's Lian Li plugin (off until you turn it on). Arrange its dashboard like any other, in a
   square editor with a live preview; the built-in layout fills the screen with large numbers. The plugin also lets

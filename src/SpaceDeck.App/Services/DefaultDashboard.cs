@@ -136,8 +136,7 @@ public static class DefaultDashboard
     public static DashboardDocument CreateCoolerScreen(IReadOnlyList<SensorItem> sensors, string? coolerHardwareId, int width, int height)
     {
         ArgumentNullException.ThrowIfNull(sensors);
-        var facts = sensors.Select(s => new ScreenSensor(s.Id, s.HardwareId, s.HardwareKind, s.Kind, s.OriginalName, s.IsAdvanced)).ToList();
-        var doc = CoolerScreenLayout.Create(CoolerScreenLayout.Pick(facts, coolerHardwareId), width, height, Themes.SkinManager.NewLook);
+        var doc = CoolerScreenLayout.Create(PickForCooler(sensors, coolerHardwareId), width, height, Themes.SkinManager.NewLook);
         foreach (var tile in doc.Tiles)
         {
             TileDevices.Remember(tile, sensors);
@@ -145,6 +144,10 @@ public static class DefaultDashboard
 
         return doc;
     }
+
+    /// <summary>The processor, graphics card, coolant and pump a cooler screen shows.</summary>
+    internal static CoolerScreenPicks PickForCooler(IEnumerable<SensorItem> sensors, string? coolerHardwareId) => CoolerScreenLayout.Pick(
+        sensors.Select(s => new ScreenSensor(s.Id, s.HardwareId, s.HardwareKind, s.Kind, s.OriginalName, s.IsAdvanced)).ToList(), coolerHardwareId);
 
     /// <summary>One of the ready-made dashboards of "New dashboard" for the sensors there are (<see cref="DashboardStarters"/>).</summary>
     public static StarterResult CreateStarter(DashboardStarter starter, IReadOnlyList<SensorItem> sensors, string? style = null)

@@ -11,7 +11,7 @@ namespace SpaceDeck.App.Services;
 
 /// <summary>
 /// Cooler screens (<c>docs/SCREEN-PIPE.md</c>): one <see cref="CoolerScreenViewModel"/> per screen the collector reports,
-/// each drawing its dashboard and sending it while it is on and the collector is connected. Settings → Cooler screen
+/// each drawing its dashboard or ready-made display and sending it while it is on and the collector is connected. Settings → Cooler screen
 /// shows them. UI thread.
 /// </summary>
 /// <remarks>
@@ -73,6 +73,12 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
     /// dashboard goes on with dashes, as before 0.3.
     /// </summary>
     internal string? NoReadings => _store.IsStale && Themes.SkinManager.NewLook ? _store.StaleText : null;
+
+    /// <summary>What a ready-made display on this screen says now; null while no sensors are known yet.</summary>
+    internal PumpDisplayModel? DisplayModel(ScreenTarget target) => PumpDisplaySource.Of(_store, target.HardwareId);
+
+    /// <summary>The readings are stopped, for a ready-made display: it has one rule for both looks, unlike <see cref="NoReadings"/>.</summary>
+    internal string? NoReadingsForDisplay => PumpDisplaySource.Stopped(_store);
 
     internal void Save() => _settings.Save();
 
@@ -167,9 +173,9 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
 
     private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(SensorStore.IsStale) && Themes.SkinManager.NewLook)
+        if (e.PropertyName == nameof(SensorStore.IsStale))
         {
-            foreach (var screen in Screens)
+            foreach (var screen in Screens.Where(s => s.IsDisplayMode || Themes.SkinManager.NewLook))
             {
                 screen.OnReadingsStoppedOrBack();
             }
