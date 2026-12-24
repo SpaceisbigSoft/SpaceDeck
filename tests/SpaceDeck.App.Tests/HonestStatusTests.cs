@@ -42,8 +42,8 @@ public sealed class HonestStatusTests : IDisposable
             [
                 new HardwareInfo("lhm:/intelcpu/0", "Core i9", HardwareKind.Cpu, null, "lhm"),
                 new HardwareInfo("lhm:/gpu-amd/0", "RX 7800 XT", HardwareKind.Gpu, null, "lhm"),
-                new HardwareInfo("lhm:/memory/dimm/1", "Stick", HardwareKind.Memory, null, "lhm"),
-                new HardwareInfo("lhm:/memory/dimm/3", "Stick", HardwareKind.Memory, null, "lhm"),
+                new HardwareInfo("lhm:/memory/dimm/1", "Stick (#1)", HardwareKind.Memory, null, "lhm"),
+                new HardwareInfo("lhm:/memory/dimm/3", "Stick (#3)", HardwareKind.Memory, null, "lhm"),
             ],
             sensors));
         return store;
@@ -160,6 +160,7 @@ public sealed class HonestStatusTests : IDisposable
         var stick = store.SensorsById[first];
         Assert.Equal(("DIMM 2", "DIMM #1", false), (stick.Name, stick.OriginalName, stick.IsRenamed));
         Assert.Equal("DIMM 4", store.SensorsById[second].Name);
+        Assert.Equal(("Stick (DIMM 2)", "Stick (#1)"), (stick.GroupHeading, stick.GroupName));
         Assert.Equal("DIMM 2", ClosestToLimitTile.NameOf(stick, ReadingStates.FactsOf(stick)));
 
         customizations.Set(first, new SensorOverride { Name = "Top stick" });
@@ -168,6 +169,6 @@ public sealed class HonestStatusTests : IDisposable
         Assert.Equal("DIMM 2", stick.Name);
 
         SkinManager.Apply("MonochromeDark", newLook: false);
-        Assert.Equal("DIMM #1", stick.Name);
+        Assert.Equal(("DIMM #1", "Stick (#1)"), (stick.Name, stick.GroupHeading));
     });
 }

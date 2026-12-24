@@ -16,6 +16,12 @@ public class MemorySlotsTests
     }
 
     [Theory]
+    [InlineData("G.Skill DDR5 - #1", "G.Skill DDR5 - DIMM 2")]
+    [InlineData("G Skill Intl - F5-8000J4048F24G (#1)", "G Skill Intl - F5-8000J4048F24G (DIMM 2)")]
+    [InlineData("Memory module", "Memory module")]
+    public void TheHeadingOverAStick_NamesItsSlot(string group, string expected) => Assert.Equal(expected, MemorySlots.GroupHeading(group, "DIMM 2"));
+
+    [Theory]
     [InlineData("Controller0-DIMMA1", 1)]
     [InlineData("Controller0-DIMMA2", 2)]
     [InlineData("Controller1-DIMMB1", 3)]

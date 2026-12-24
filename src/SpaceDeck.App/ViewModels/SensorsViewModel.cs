@@ -46,7 +46,7 @@ public sealed partial class SensorsViewModel : ObservableObject
         _store = store;
         _dialogs = dialogs;
         var view = new ListCollectionView(store.Sensors);
-        view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SensorItem.GroupName)));
+        view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SensorItem.GroupHeading)));
         view.Filter = Matches;
         View = view;
         Themes.SkinManager.NewLookChanged += (_, _) =>
@@ -55,6 +55,8 @@ public sealed partial class SensorsViewModel : ObservableObject
             {
                 view.SortDescriptions.Clear(); // sorted by the new table's headings; the classic page may have none to undo it
             }
+
+            Refresh(); // memory sticks have other headings in each look
         };
         store.CatalogApplied += Refresh;
         store.CustomizationApplied += _ => Refresh();

@@ -198,7 +198,7 @@ public class PagesTests
         app.Fill();
         SkinManager.Apply("MonochromeDark", newLook: true);
         app.Show("fans", 632, content =>
-            Assert.Contains(Descendants(content).OfType<SensorCell>(), c => c.Part == SensorPart.Detail && c.Text == "Fan · if it stops · duty 45.0 %"));
+            Assert.Contains(Descendants(content).OfType<SensorCell>(), c => c.Part == SensorPart.Detail && c.Text == "Fan · warns if it stops · duty 45.0 %"));
         app.Show("fans", 1040, content =>
             Assert.Contains(Descendants(content).OfType<SensorCell>(), c => c.Part == SensorPart.Detail && c.Text == "Fan"));
     });
@@ -219,6 +219,7 @@ public class PagesTests
         duty.Update(0, 0, 0, 1000);
         fan.Duty = duty;
         fan.RefreshState();
+        app.Store.SensorsById["lhm:/lpc/voltage/0"].Update(12.1f, 12.1f, 12.1f, 2000); // within its limits, as usual
         SkinManager.Apply(skin, newLook: true);
         foreach (var width in new[] { 648, 840, 1039 })
         {
@@ -228,10 +229,13 @@ public class PagesTests
                 Assert.Contains(cells, c => c is { Part: SensorPart.Now, Text: "0 RPM, stopped" });
                 Assert.All(cells.Where(c => c.Part == SensorPart.Now), c => Assert.False(c.IsCut, $"{width}: {c.Text}"));
                 Assert.All(cells.Where(c => c.Part == SensorPart.Name), c => Assert.True(c.ActualWidth >= SensorColumns.LeastName - 1, $"{width}: {c.ActualWidth}"));
+                CheckExtra(content, cells, SensorPart.Duty, "Fan · warns if it stops · duty 45.0 %");
             });
+            app.Show("sensors", width, content => CheckExtra(content, [], SensorPart.Now, null));
             app.Show("voltages", width, content =>
             {
                 var table = Assert.Single(Descendants(content).OfType<SensorTable>());
+                CheckExtra(content, [.. Descendants(content).OfType<SensorCell>().Where(c => c.IsVisible)], SensorPart.Deviation, "% off");
                 if (width != 840) // there it depends on the font
                 {
                     Assert.Equal(width == 648, table.ButtonsInMenu);
@@ -240,6 +244,23 @@ public class PagesTests
                 Assert.Equal(!table.ButtonsInMenu, Descendants(table).OfType<Button>().Any(b => b.IsVisible && b.Content is "Rename…"));
                 Assert.Equal(table.ShowsExtra, Descendants(content).OfType<TextBlock>().Any(t => t.IsVisible && t.Text.StartsWith("The scale", StringComparison.Ordinal)));
             });
+
+            // The graph or bar is there in the window as it opens, if narrower; without it the line under the name has its number.
+            void CheckExtra(FrameworkElement content, List<SensorCell> cells, SensorPart part, string? words)
+            {
+                var table = Assert.Single(Descendants(content).OfType<SensorTable>());
+                Assert.Equal(width == 1039, table.ShowsExtra);
+                if (table.ShowsExtra)
+                {
+                    Assert.InRange(TableRow.GetWidths(table)[1], SensorColumns.LeastExtra, 120);
+                    Assert.All(cells.Where(c => c.Part == part), c => Assert.False(c.IsCut, $"{width}: {c.Text}"));
+                }
+                else if (words is not null)
+                {
+                    var line = Assert.Single(cells, c => c.Part == SensorPart.Detail && c.Text.EndsWith(words, StringComparison.Ordinal));
+                    Assert.True(skin == "AmberCrt" || !line.IsCut, $"{width}: {line.Text}"); // its letters are wider: the last word may go
+                }
+            }
         }
     });
 
@@ -263,6 +284,17 @@ public class PagesTests
         Assert.StartsWith("No reading since ", SensorCell.FullDetail(sensor, MissingColumns.None), StringComparison.Ordinal); // the tooltip
         Assert.Equal("90.0", Say(SensorPart.Highest));
 
+        // The duty beside a fan stays empty: "Now" says it.
+        var fan = app.Store.SensorsById["lhm:/lpc/fan/0"];
+        Assert.Equal("45.0 %", SensorCell.Describe(fan, SensorPart.Duty, MissingColumns.None).Text);
+        for (var i = 0; i < 3; i++)
+        {
+            fan.Duty!.Update(null, 45, 45, 5000 + (i * 1000));
+        }
+
+        Assert.Equal("", SensorCell.Describe(fan, SensorPart.Duty, MissingColumns.None).Text);
+        Assert.Equal("Fan · warns if it stops", SensorCell.Describe(fan, SensorPart.Detail, MissingColumns.Limit | MissingColumns.Duty).Text);
+
         sensor.Update(97, 40, 97, 9000);
         Assert.Equal(AlertLevel.Critical, SensorCell.Describe(sensor, SensorPart.Name, MissingColumns.None).Level);
         Assert.Equal(("97.0 °C", false), (Say(SensorPart.Now), SensorCell.Describe(sensor, SensorPart.Now, MissingColumns.None).Muted));
@@ -272,6 +304,7 @@ public class PagesTests
     public void TheEmptyTable_NamesSearchAndFilter_AndClearsBoth() => WpfApp.Run(() =>
     {
         using var app = new TestApp();
+        Assert.Equal("No fan yet.", app.Fans.Empty?.Text); // before the first sensors
         app.Fill();
         app.Fans.Filter = FansViewModel.Spinning;
         app.Fans.SearchText = "pmp";

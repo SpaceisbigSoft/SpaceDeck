@@ -69,25 +69,30 @@ public static partial class SensorWords
     public static string ShortLimit(string limit)
     {
         ArgumentNullException.ThrowIfNull(limit);
+        limit = WithVerb(limit);
         var text = BelowOrAbove().Replace(limit, "outside $1–");
         var critical = text.LastIndexOf("critical outside ", StringComparison.Ordinal);
         return critical > 0 ? text[critical..]
             : text.Replace("warns at ", "warns ", StringComparison.Ordinal).Replace("critical from ", "critical ", StringComparison.Ordinal);
     }
 
+    /// <summary>"if it stops" says enough under the heading "Limit" only.</summary>
+    private static string WithVerb(string limit) => limit.StartsWith("if ", StringComparison.Ordinal) ? "warns " + limit : limit;
+
     /// <summary>
     /// The small line under a name. It is cut off at its end, so what no other column says comes first: what is wrong, the
-    /// type, since when there is no reading, the limit.
+    /// type, the limit, since when there is no reading (the top of the window says that too when all stopped).
     /// </summary>
     /// <param name="problem">What is wrong, in full; null or empty = nothing.</param>
+    /// <param name="kind">Null = not said, where the page's heading says it and the room is needed.</param>
     /// <param name="limit">The limit in full while it has no column; else null.</param>
     /// <param name="rest">Whatever else there is to say.</param>
     /// <param name="inFull">For the tooltip: nothing shortened.</param>
-    public static string Detail(string? problem, SensorKind kind, string? limit, IEnumerable<string?> rest, bool inFull = false)
+    public static string Detail(string? problem, SensorKind? kind, string? limit, IEnumerable<string?> rest, bool inFull = false)
     {
         const string NoReading = "No reading since "; // the column beside it says "No reading" already
         var since = !inFull && problem?.StartsWith(NoReading, StringComparison.Ordinal) == true ? "since " + problem[NoReading.Length..] : null;
-        return string.Join(" · ", new[] { since is null ? problem : null, For(kind), since, limit is null || inFull ? limit : ShortLimit(limit) }
+        return string.Join(" · ", new[] { since is null ? problem : null, kind is { } type ? For(type) : null, limit is null ? null : inFull ? WithVerb(limit) : ShortLimit(limit), since }
             .Concat(rest).Where(p => !string.IsNullOrEmpty(p)));
     }
 
