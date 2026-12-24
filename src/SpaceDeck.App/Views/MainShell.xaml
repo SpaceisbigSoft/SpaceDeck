@@ -146,7 +146,7 @@
       <!-- ── Header ─────────────────────────────────────────────── -->
       <c:SideBySidePanel Margin="32,13,32,0">
         <Grid MinHeight="45">
-          <Border Height="1" VerticalAlignment="Bottom" Background="{DynamicResource Skin.Rule}" SnapsToDevicePixels="True" />
+          <Border Height="1" VerticalAlignment="Bottom" Background="{DynamicResource Skin.Rule.Quiet}" SnapsToDevicePixels="True" />
 
           <!-- One title and tab strip for each page, the open one visible: a shared strip would lose its choice on every change. -->
           <ItemsControl ItemsSource="{Binding Pages}" Focusable="False">

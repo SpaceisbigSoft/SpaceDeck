@@ -590,7 +590,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
             {
                 _places[key] = place.Index;
                 DrawLeader(dc, place, BrushOf(index));
-                DrawOnPage(dc, text, new Point(place.Box.Left + Side, place.Box.Top), !place.CoversReadings);
+                DrawOnPage(dc, layout, text, new Point(place.Box.Left + Side, place.Box.Top), !place.CoversReadings);
             }
         }
 
@@ -619,7 +619,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
                 _places[key] = place.Index;
                 DrawLeader(dc, place, BrushOfLimit(limit));
                 StateMark.Draw(dc, limit.IsCritical ? AlertLevel.Critical : AlertLevel.Warning, BrushOfLimit(limit), new Point(box.Left + Side, box.Top + ((box.Height - Mark) / 2)), Mark);
-                DrawOnPage(dc, text, new Point(box.Left + Side + Mark + 5, box.Top), !place.CoversReadings);
+                DrawOnPage(dc, layout, text, new Point(box.Left + Side + Mark + 5, box.Top), !place.CoversReadings);
             }
         }
     }
@@ -636,13 +636,20 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     }
 
     /// <summary>
-    /// A text with a thin edge in the page's color around its letters, so that lines of the grid don't run into them. Never a
-    /// filled box, and no edge where the text had to go on a sensor's line: a hidden reading is worse than a line behind letters.
+    /// A text with a thin edge in the page's color around its letters, and a gap in a line of the grid behind it: in High
+    /// contrast that line is white and struck the words out. Never a filled box, and neither where the text had to go on a
+    /// sensor's line: a hidden reading is worse than a line behind letters.
     /// </summary>
-    private void DrawOnPage(DrawingContext dc, FormattedText text, Point at, bool hasEdge)
+    private void DrawOnPage(DrawingContext dc, Layout layout, FormattedText text, Point at, bool hasEdge)
     {
         if (hasEdge)
         {
+            var width = text.WidthIncludingTrailingWhitespace;
+            foreach (var y in layout.Scale.Ticks.Select(t => Snap(layout.Y(t.Value))).Where(y => y > at.Y && y < at.Y + text.Height))
+            {
+                dc.DrawRectangle((Brush)GetValue(GroundProperty), null, new Rect(at.X - 2, y - 1.5, width + 4, 3));
+            }
+
             dc.DrawGeometry(null, PenOf((Brush)GetValue(GroundProperty), 3), text.BuildGeometry(at));
         }
 
