@@ -45,8 +45,14 @@ In the new look:
 - "Limit…" on every sensor in the Sensors tables, and "Move groups to fill a wide window" for each dashboard.
 
 In both looks:
-- **Displays for the cooler screen.** "Colour ring" and "Grey ring" show CPU, GPU, coolant and pump with their limits, and
-  say when a limit is passed or the readings stop. Choose one where you choose what the cooler screen shows.
+- **44 displays for the cooler screen, all in motion.** Pick one under Cooler screen and adjust its colors there; each display
+  keeps its own.
+  - 32 show CPU, GPU, coolant and pump, from racing gauges to seventies ribbons, and say when a limit is passed or the
+    readings stop.
+  - 12 have no text at all: stars, a jellyfish, a volcano, northern lights and others that grow and get wilder with load.
+    "Grows with" picks what drives them. Warnings show only in the picture.
+  - "Motion" is Smooth (up to 30 frames a second), Light or Off. They get a little less sharp by themselves when the
+    processor is needed elsewhere.
 - **Two new tiles.** "Closest to limit" shows which readings are nearest to their warning. "Warnings" shows what is
   wrong now, with buttons for the graph, the limit and silencing.
 - **Undo and redo** while you edit dashboards (Ctrl+Z, Ctrl+Y). The new look also has buttons for it.
