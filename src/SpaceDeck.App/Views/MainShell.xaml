@@ -234,11 +234,18 @@
             <!-- Why it can't be used, or what went wrong, stands in place of the label. -->
             <TextBlock Text="{Binding FanProfileLabel}" ToolTip="{Binding FanProfileProblem}" MaxWidth="140" TextTrimming="CharacterEllipsis"
                        FontSize="{DynamicResource Skin.Size.Body}" Foreground="{DynamicResource Skin.TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0" />
-            <Grid Width="150" Margin="0,0,8,0">
+            <!-- Wider for a longer name, or in a skin with larger text. -->
+            <Grid MinWidth="150" MaxWidth="220" Margin="0,0,8,0">
               <ComboBox ItemsSource="{Binding FanProfiles}" SelectedItem="{Binding SelectedFanProfile}" Style="{DynamicResource Ui.ComboBox}"
                         IsEnabled="{Binding FanControlAvailable}" DropDownOpened="FanProfiles_DropDownOpened"
                         AutomationProperties.Name="Fan profile"
-                        ToolTip="Switches FanControl to this saved configuration. FanControl stays in control of the fans." />
+                        ToolTip="Switches FanControl to this saved configuration. FanControl stays in control of the fans.">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding Mode=OneTime}" TextTrimming="CharacterEllipsis" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
               <!-- Until a profile is known. -->
               <TextBlock Text="Choose…" Margin="13,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                          FontSize="{DynamicResource Skin.Size.Body}" Foreground="{DynamicResource Skin.TextMuted}"

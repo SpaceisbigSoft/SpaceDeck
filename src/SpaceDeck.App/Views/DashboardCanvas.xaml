@@ -903,7 +903,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
-          <TextBlock FontSize="14" Margin="0,8,0,0" VerticalAlignment="Top"
+          <TextBlock FontSize="14" Margin="0,8,0,0" VerticalAlignment="Top" TextWrapping="Wrap" TextTrimming="None"
                      Visibility="{Binding IsEmpty, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}">
             <TextBlock.Style>
               <Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
@@ -921,7 +921,7 @@
       </Border>
     </ScrollViewer>
 
-    <!-- Fit to height hit its 70 % floor: the rest scrolls. Shown below the content, never over it. -->
+    <!-- Fit to height hit its floor (70 %; in the new look's sidebar 12 px text): the rest scrolls. Shown below the content, never over it. -->
     <TextBlock x:Name="FitHint" Grid.Row="1" Visibility="Collapsed" Style="{StaticResource Caption}" Margin="0,2,16,4"
                TextWrapping="Wrap" TextTrimming="None" IsHitTestVisible="False" />
   </Grid>

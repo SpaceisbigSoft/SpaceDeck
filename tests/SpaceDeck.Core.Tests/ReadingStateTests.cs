@@ -30,6 +30,7 @@ public class ReadingStateTests
         Assert.Equal("No readings since " + StatusNames.When(Evening, tomorrow, Time), ReadingState.NoReadingsSince(Evening, tomorrow, Time));
         Assert.Contains(DateWords.Short(Evening, CultureInfo.CurrentCulture) + ", 9:14 PM", Sensor(last: Evening, now: tomorrow).Text, StringComparison.Ordinal);
         Assert.Equal("No reading", Sensor(last: Evening).ShortText);
+        Assert.Equal(("Since 9:14 PM", "Not found"), (Sensor(last: Evening).SinceText, ReadingState.NotFound("RTX 3060 Ti").SinceText));
     }
 
     [Fact]

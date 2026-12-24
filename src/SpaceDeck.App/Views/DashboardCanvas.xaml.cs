@@ -383,8 +383,14 @@ public partial class DashboardCanvas : UserControl
         // re-layout the whole page.
         var fit = Math.Floor((room - 1) / content * 200) / 200;
         var floor = Stacked && SkinManager.NewLook ? ContentSize.SidebarFloor(SkinManager.Double("Skin.Size.Row", 13)) : ContentSize.Minimum;
-        ApplyScale(Math.Clamp(fit, floor, 1), overflow: fit < floor);
+        ApplyScale(Math.Clamp(fit, floor, 1), overflow: fit < floor && !KeepsRoomForSensors);
     }
+
+    /// <summary>
+    /// No sensor list yet: a sidebar's sections keep their saved height (<see cref="TileViewModel.FitsContent"/>). There are no
+    /// rows to hide, and with them it may well fit.
+    /// </summary>
+    private bool KeepsRoomForSensors => Stacked && Document?.Tiles.Any(t => t.Type == WidgetType.Section && !t.FitsContent) == true;
 
     private void ApplyScale(double scale, bool overflow)
     {
@@ -607,8 +613,23 @@ public partial class DashboardCanvas : UserControl
         element.Height = Math.Max(0, height);
     }
 
+    /// <summary>
+    /// While editing, the frames of the first column's tiles lie outside the tiles, where the scroll area would cut them off:
+    /// it starts further left then, and its content as much further right, so no tile moves.
+    /// </summary>
+    private void MakeRoomForFrames()
+    {
+        var room = EditMode ? FrameRoom : 0;
+        if (Scroller.Margin.Left != -room)
+        {
+            Scroller.Margin = new Thickness(-room, 0, 0, 0);
+            ScaleHost.Margin = ScaleHost.Margin with { Left = room };
+        }
+    }
+
     private void ApplyEditMode()
     {
+        MakeRoomForFrames();
         if (!EditMode)
         {
             EndDrag(commit: false);
@@ -799,6 +820,9 @@ public partial class DashboardCanvas : UserControl
 
     /// <summary>How far the new look's outline lies outside a tile (the margin of "NewEditChrome").</summary>
     private const double OutlineMargin = 5;
+
+    /// <summary>Room left of the first column while editing; both looks' frames lie up to 6 px outside a tile.</summary>
+    private const double FrameRoom = 8;
 
     /// <summary>The chosen tile lies over its neighbours, where its buttons are.</summary>
     private const int ChosenZIndex = 5;

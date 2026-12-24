@@ -53,6 +53,9 @@ public sealed record ReadingState(ReadingStateKind Kind, string Text, string? De
         _ => Text,
     };
 
+    /// <summary>Below a <see cref="ShortText"/> that already says "No reading": "Since 9:14 PM"; else <see cref="Text"/>.</summary>
+    public string SinceText => Kind == ReadingStateKind.NoReading ? "S" + Text["No reading s".Length..] : Text;
+
     /// <summary>On one line with the device: "Not found: RTX 3060 Ti"; else <see cref="Text"/>.</summary>
     public string TextWithDevice => Device is null ? Text : $"{Text}: {Device}";
 
