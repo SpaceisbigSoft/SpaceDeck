@@ -57,6 +57,9 @@ public sealed partial class TileViewModel
         _ => "",
     };
 
+    /// <summary>The same where "No reading" already stands above it: "Since 9:14 PM" fits a small tile.</summary>
+    public string SinceLine => State.Kind == ReadingStateKind.NoReading ? State.SinceText : StateLine;
+
     /// <summary>The button that finds a replacement for a device that is gone.</summary>
     public string ChooseText => (MissingDevice?.Kind ?? ((Spec.Hardware ?? Spec.Sensors.FirstOrDefault()) is { } id ? ReadingState.KindOfId(id) : null)) switch
     {
@@ -65,13 +68,13 @@ public sealed partial class TileViewModel
         _ => "Choose another…",
     };
 
-    /// <summary>With <see cref="NeedsRepair"/>: a card is gone, so the button is the one a tile without any reading has.</summary>
-    public bool RepairsDevice => MissingDevice is not null;
+    /// <summary>With <see cref="NeedsRepair"/>: a card is gone and there is another, so the button is the one a tile without any reading has.</summary>
+    public bool RepairsDevice => _hasOtherDevice;
 
     /// <summary>The graphics card or processor that is gone, when this PC has another one to choose; else null.</summary>
     internal HardwareKind? ReplaceableDevice =>
         (Section is { } section ? section.MissingName is null ? null : Sections.DeviceKind(Spec.Section) : MissingDevice?.Kind) is (HardwareKind.Cpu or HardwareKind.Gpu) and var kind
-            && _store.Sensors.Any(s => s.HardwareKind == kind) ? kind : null;
+            && (Section is null ? _hasOtherDevice : _store.Sensors.Any(s => s.HardwareKind == kind)) ? kind : null;
 
     /// <summary>The rails with a scale around their nominal value.</summary>
     public IReadOnlyList<TileReading> RailRows => [.. Readings.Where(r => r.Bar.IsDeviation)];
@@ -198,6 +201,7 @@ public sealed partial class TileViewModel
                 OnPropertyChanged(nameof(HasNoValue));
                 OnPropertyChanged(nameof(StateWord));
                 OnPropertyChanged(nameof(StateLine));
+                OnPropertyChanged(nameof(SinceLine));
                 break;
             case nameof(ColSpan):
                 OnPropertyChanged(nameof(IsNarrow));

@@ -40,7 +40,7 @@
                              Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Show the sidebar” first.'}">
           <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Widths}" SelectedItem="{Binding Width}" DisplayMemberPath="Label" />
         </controls:SettingRow>
-        <controls:SettingRow Title="Size" Help="“Fit to screen height” makes text and rows smaller until every row fits, down to 70 %. Then it scrolls."
+        <controls:SettingRow Title="Size" Help="“Fit to screen height” makes text and rows smaller until every row fits, but no text smaller than 12&#160;px. Then it scrolls. A size you choose can go down to 70&#160;%."
                              Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Show the sidebar” first.'}">
           <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding SizeOptions}" SelectedItem="{Binding SizeOption}" DisplayMemberPath="Label" />
         </controls:SettingRow>

@@ -28,17 +28,26 @@ public sealed class DashboardFrameTests
         private readonly CollectorClient _client = new("SpaceDeck.App.Tests.None");
 
         public Pc(params DashboardDocument[] dashboards)
+            : this(true, dashboards)
+        {
+        }
+
+        public Pc(bool hasSensors, DashboardDocument[] dashboards)
         {
             AppSettings.UseDirectory(_folder);
             var customizations = new SensorCustomizationService();
             Store = new SensorStore(_client, Settings, customizations);
-            Store.ApplyCatalog(new SensorCatalog(1, [new HardwareInfo(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm")],
-                [
-                    new SensorInfo(Package, Cpu, "CPU Package", SensorKind.Temperature, "°C", "lhm", null),
-                    new SensorInfo(Load, Cpu, "CPU Total", SensorKind.Load, "%", "lhm", null),
-                ]));
-            Store.ShowSettling(false);
-            Store.SensorsById[Package].Update(69, 40, 80, 1000);
+            if (hasSensors)
+            {
+                Store.ApplyCatalog(new SensorCatalog(1, [new HardwareInfo(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm")],
+                    [
+                        new SensorInfo(Package, Cpu, "CPU Package", SensorKind.Temperature, "°C", "lhm", null),
+                        new SensorInfo(Load, Cpu, "CPU Total", SensorKind.Load, "%", "lhm", null),
+                    ]));
+                Store.ShowSettling(false);
+                Store.SensorsById[Package].Update(69, 40, 80, 1000);
+            }
+
             var repository = new DashboardRepository(Path.Combine(_folder, "dashboards"));
             foreach (var dashboard in dashboards)
             {
@@ -141,6 +150,47 @@ public sealed class DashboardFrameTests
         WpfApp.Settle();
         window.Close();
         errors.AssertNone();
+    });
+
+    /// <summary>"Doesn't fit — hide some rows" is for rows that are there, not for the room kept while waiting for them.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheSidebarsHint_WaitsForTheRows(bool hasSensors) => WpfApp.Run(true, () =>
+    {
+        var section = Tile(WidgetType.Section, 0);
+        (section.Section, section.RowSpan) = ("cpu", 12);
+        using var pc = new Pc(hasSensors, [Document(section)]);
+        WpfApp.Show(() => new DashboardCanvas { Stacked = true, IsEditable = false, DataContext = pc.Dashboards.Dashboards[0] }, 270, 50, shown =>
+        {
+            var canvas = (DashboardCanvas)shown;
+            canvas.SetContentSize(fitToHeight: true, 1);
+            Assert.True(canvas.EffectiveScale < 1);
+            Assert.Equal(hasSensors ? Visibility.Visible : Visibility.Collapsed, ((TextBlock)canvas.FindName("FitHint")).Visibility);
+        });
+    });
+
+    /// <summary>The frame of a tile in the first column isn't cut off, and no tile moves for it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WhileEditing_TheFirstColumnsFramesHaveRoom(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        using var pc = new Pc(Document(Tile(WidgetType.Clock, 0)));
+        var dashboard = pc.Dashboards.Dashboards[0];
+        WpfApp.Show(() => new DashboardCanvas { DataContext = dashboard }, 1100, 700, shown =>
+        {
+            var scroller = (ScrollViewer)((DashboardCanvas)shown).FindName("Scroller");
+            var tiles = (ItemsControl)((DashboardCanvas)shown).FindName("TilesHost");
+            foreach (var isEditing in new[] { false, true, false })
+            {
+                dashboard.IsEditing = isEditing;
+                WpfApp.Settle();
+                shown.UpdateLayout();
+                Assert.Equal(0, tiles.TranslatePoint(default, shown).X);
+                Assert.Equal(isEditing ? 8 : 0, tiles.TranslatePoint(default, scroller).X);
+            }
+        });
     });
 
     /// <summary>Until the sensors are known a section has no rows; the sidebar keeps its shape.</summary>

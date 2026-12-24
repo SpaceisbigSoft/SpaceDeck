@@ -134,7 +134,7 @@
                     Visibility="{Binding CanReplace, Converter={StaticResource New.VisibleWhen}}" />
           </StackPanel>
         </Border>
-        <TextBlock Text="{Binding StateLine}" ToolTip="{Binding StateLine}" Style="{StaticResource New.SmallStrong}" VerticalAlignment="Center" />
+        <TextBlock x:Name="Words" Text="{Binding StateLine}" ToolTip="{Binding StateLine}" Style="{StaticResource New.SmallStrong}" VerticalAlignment="Center" />
       </DockPanel>
     </StackPanel>
     <DataTemplate.Triggers>
@@ -142,7 +142,19 @@
         <Setter TargetName="Line" Property="Visibility" Value="Collapsed" />
         <Setter TargetName="Buttons" Property="DockPanel.Dock" Value="Bottom" />
         <Setter TargetName="Buttons" Property="Margin" Value="0,6,0,0" />
+        <Setter TargetName="Words" Property="TextWrapping" Value="Wrap" />
+        <Setter TargetName="Words" Property="TextTrimming" Value="None" />
       </DataTrigger>
+      <!-- "Replace sensor…" is too long to stand beside the device's name; a sensor that is gone has no scale to keep room for. -->
+      <MultiDataTrigger>
+        <MultiDataTrigger.Conditions>
+          <Condition Binding="{Binding CanReplace}" Value="True" />
+          <Condition Binding="{Binding IsShort}" Value="False" />
+        </MultiDataTrigger.Conditions>
+        <Setter TargetName="Line" Property="Visibility" Value="Collapsed" />
+        <Setter TargetName="Buttons" Property="DockPanel.Dock" Value="Bottom" />
+        <Setter TargetName="Buttons" Property="Margin" Value="0,6,0,0" />
+      </MultiDataTrigger>
       <DataTrigger Binding="{Binding IsShort}" Value="True">
         <Setter TargetName="Line" Property="Visibility" Value="Collapsed" />
         <Setter TargetName="Word" Property="Margin" Value="0,0,0,2" />
@@ -282,8 +294,9 @@
           <TextBlock Style="{StaticResource New.Title}" />
           <ContentPresenter Content="{Binding Reading}" ContentTemplate="{StaticResource New.TileValue}" HorizontalAlignment="Right" />
         </c:SideBySidePanel>
-        <TextBlock DockPanel.Dock="Bottom" Text="{Binding StateLine}" Style="{StaticResource New.SmallStrong}" Margin="0,4,0,0"
-                   Visibility="{Binding StateLine, Converter={StaticResource New.VisibleWhen}}" />
+        <!-- "No reading" stands above; the tile's tooltip has the whole sentence. -->
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding SinceLine}" Style="{StaticResource New.SmallStrong}" Margin="0,4,0,0"
+                   Visibility="{Binding SinceLine, Converter={StaticResource New.VisibleWhen}}" />
         <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource New.Small}" Margin="0,4,0,0"
                    Visibility="{Binding ShowMinMax, Converter={StaticResource New.VisibleWhen}}"><Run
                    Text="{Binding Reading.Bar.PeakText, Mode=OneWay}" /><Run Text="   " /><Run
@@ -302,8 +315,8 @@
         <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource New.TitleAndValue}" />
         <!-- 2 px up: two rows just hold it inside a card's margins. -->
         <ContentPresenter Margin="0,-2,0,0" Content="{Binding Reading.Bar}" ContentTemplate="{StaticResource New.RulerWithTexts}" />
-        <TextBlock Text="{Binding StateLine}" Style="{StaticResource New.SmallStrong}" Margin="0,4,0,0"
-                   Visibility="{Binding StateLine, Converter={StaticResource New.VisibleWhen}}" />
+        <TextBlock Text="{Binding SinceLine}" Style="{StaticResource New.SmallStrong}" Margin="0,4,0,0"
+                   Visibility="{Binding SinceLine, Converter={StaticResource New.VisibleWhen}}" />
         <!-- With two rows the tooltip has them. -->
         <Border Visibility="{Binding IsVeryShort, Converter={StaticResource New.VisibleWhen}, ConverterParameter=invert}">
           <TextBlock Style="{StaticResource New.Small}" Margin="0,4,0,0"
@@ -324,6 +337,7 @@
           <TextBlock Style="{StaticResource New.Title}" />
         </DockPanel>
         <TextBlock DockPanel.Dock="Bottom" Text="{Binding StateLine}" Style="{StaticResource New.SmallStrong}" HorizontalAlignment="Center"
+                   TextAlignment="Center" TextWrapping="Wrap" TextTrimming="None"
                    Visibility="{Binding StateLine, Converter={StaticResource New.VisibleWhen}}" />
         <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource New.Small}" HorizontalAlignment="Center"
                    Visibility="{Binding ShowMinMax, Converter={StaticResource New.VisibleWhen}}"><Run
@@ -513,7 +527,8 @@
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <StackPanel Orientation="Horizontal" Margin="12,0,0,0">
+                <!-- A DockPanel, so that a name too long for a narrow tile ends in "…". -->
+                <DockPanel Margin="12,0,0,0" Background="Transparent" ToolTip="{Binding Label, Mode=OneTime}">
                   <Rectangle Width="9" Height="2" Fill="{Binding Brush, Mode=OneTime}" VerticalAlignment="Center"
                              Visibility="{Binding IsDashed, Mode=OneTime, Converter={StaticResource New.VisibleWhen}, ConverterParameter=invert}" />
                   <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
@@ -522,7 +537,7 @@
                     <Rectangle Width="4" Height="2" Margin="1,0,0,0" Fill="{Binding Brush, Mode=OneTime}" />
                   </StackPanel>
                   <TextBlock Text="{Binding Label, Mode=OneTime}" Style="{StaticResource New.Label}" Margin="4,0,0,0" />
-                </StackPanel>
+                </DockPanel>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
