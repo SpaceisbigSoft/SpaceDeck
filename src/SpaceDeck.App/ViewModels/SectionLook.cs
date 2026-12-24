@@ -243,7 +243,9 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
 
     /// <summary>The bar's fill, 0–1; NaN without a reading. It follows the reading calmly; past a limit it is the reading itself.</summary>
     public double Fraction => _value.Fraction is var share && (!double.IsFinite(share) || !double.IsFinite(_calm.Value)
-        || State.State is BarState.Warning or BarState.Critical) ? share : _calm.Value;
+        || IsPastLimit) ? share : _calm.Value;
+
+    private bool IsPastLimit => State.State is BarState.Warning or BarState.Critical;
 
     /// <summary>The highest reading's place on the bar; NaN unless the row's Peak is ticked (<see cref="TileSpec.PeakRows"/>).</summary>
     public double PeakFraction => _hasPeak ? _value.HighFraction : double.NaN;
@@ -289,6 +291,11 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
         }
 
         var shown = Fraction;
+        if (IsPastLimit)
+        {
+            _calm.Update(double.NaN, timestampUnixMs); // it shows the reading itself, and goes on from there once it is normal again
+        }
+
         _calm.Update(_value.Fraction, timestampUnixMs);
         if (!Fraction.Equals(shown))
         {
