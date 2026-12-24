@@ -2,7 +2,8 @@ namespace SpaceDeck.Core.Screens.Art.Designs;
 
 /// <summary>
 /// Two fans of light around a dark middle, the processor on the left and the graphics card on the right. Each fills with its load
-/// from the bottom to the top; the length of its rays is the temperature of the last minutes, the newest at the tip.
+/// from the bottom to the top; the length of its rays is the temperature of the last minutes, the newest at the tip. Light and a
+/// slight ripple travel up the rays, faster with more load.
 /// </summary>
 internal sealed class HaloDesign : IArtDesign
 {
@@ -122,7 +123,11 @@ internal sealed class HaloDesign : IArtDesign
         private readonly double _from;
         private readonly double _to;
         private readonly int _count;
+        private readonly double _filled;
         private readonly int _lit;
+        private readonly double _light;
+        private readonly double _shine;
+        private readonly double _pulse;
         private readonly double[] _lengths;
 
         public Fan(ArtModel m, ArtPalette palette, PumpDisplayValue value, double from, double to, int count)
@@ -133,12 +138,20 @@ internal sealed class HaloDesign : IArtDesign
 
             // Without a load the fan fills with the reading itself.
             var share = !value.HasValue ? 0 : Load is null ? value.Fraction : Load.Share ?? 0;
-            _lit = Math.Clamp((int)Math.Round(share * count), share > 0 ? 1 : 0, count);
-            var past = ArtModel.Resample(value.Part switch { PumpDisplayPart.Cpu => m.CpuHistory, PumpDisplayPart.Gpu => m.GpuHistory, _ => [] }, 18);
+            _filled = Math.Clamp(share, 0, 1) * count;
+            _lit = (int)Math.Ceiling(_filled - 0.02);
+            var past = m.Trace(value.Part switch { PumpDisplayPart.Cpu => m.CpuHistory, PumpDisplayPart.Gpu => m.GpuHistory, _ => [] }, 18);
+
+            // The light starts and ends beyond the lit rays; the ripple grows from nothing in the first seconds.
+            var flow = value.Part == PumpDisplayPart.Gpu ? m.Motion.GpuFlow : m.Motion.CpuFlow;
+            _light = ((flow % 1) * 1.5) - 0.25;
+            _shine = m.Notice.Length > 0 ? 0 : 0.42;
+            _pulse = m.Motion.Pulse(value.State);
+            var ripple = 0.075 * Math.Min(1, m.Motion.Seconds / 2);
             _lengths = [.. Enumerable.Range(0, _lit).Select(i =>
             {
-                var at = (i + 0.5) / _lit;
-                return 6 + (66 * Math.Clamp((ShareAt(past, at, value.Fraction) - 0.4) / 0.38, 0, 1) * (0.45 + (0.55 * at)));
+                var at = Math.Min(1, (i + 0.5) / _filled);
+                return (1 + (ripple * Math.Sin(2 * Math.PI * ((i / 21.0) - flow)))) * (6 + (66 * Math.Clamp((ShareAt(past, at, value.Fraction) - 0.4) / 0.38, 0, 1) * (0.45 + (0.55 * at))));
             })];
         }
 
@@ -146,7 +159,7 @@ internal sealed class HaloDesign : IArtDesign
 
         public ArtReading? Load { get; }
 
-        public Rgba NumberColour => !Value.HasValue ? _palette.Follow("#8088A2", "numbers") : ArtPalette.ForState(Value.State, _palette["numbers"], Ground);
+        public Rgba NumberColour => !Value.HasValue ? _palette.Follow("#8088A2", "numbers") : ArtPalette.ForState(Value.State, _palette["numbers"], Ground).Mix(Rgba.White, 0.35 * _pulse);
 
         public Rgba LabelColour => Value.IsTrouble ? ArtPalette.ForState(Value.State, Ground, Ground)
             : _palette.Readable(_isGpu ? _palette.Follow("#FF7FA6", "gpu") : _palette.Follow("#5FE6EC", "cpu"), Ground, 4.5);
@@ -165,8 +178,8 @@ internal sealed class HaloDesign : IArtDesign
             var halves = _count > 64 && _lit > _count / 2 ? new[] { (0, _count / 2), (_count / 2, _lit - 1) } : [(0, _lit - 1)];
             foreach (var (a, b) in halves)
             {
-                var steps = Enumerable.Range(a, b - a + 1);
-                var outline = ArtPath.Polyline(steps.Select(i => On(i, 0)).Concat(steps.Reverse().Select(i => On(i, _lengths[i]))), isClosed: true);
+                int[] steps = [.. Enumerable.Range(a, b - a + 1).Where(i => (b - i) % 4 == 0 || i == a)];
+                var outline = ArtPath.Polyline(steps.Select(i => On(i, 0)).Concat(Enumerable.Reverse(steps).Select(i => On(i, _lengths[i]))), isClosed: true);
                 var (low, high) = (On(a, 0).Y, On(b, 0).Y);
                 if (Math.Abs(low - high) < 1)
                 {
@@ -176,31 +189,58 @@ internal sealed class HaloDesign : IArtDesign
 
                 var stops = Enumerable.Range(0, 9).Select(i => a + (int)Math.Round((b - a) * i / 8.0))
                     .Select(i => new ArtStop(Math.Clamp((On(i, 0).Y - low) / (high - low), 0, 1), Colour((i + 0.5) / _lit)));
-                c.Glow(outline, ArtPaint.Linear(0, low, 0, high, [.. stops]), 0, 52, Value.State == PumpDisplayState.Critical ? 0.45 : 0.34);
+                c.Glow(outline, ArtPaint.Linear(0, low, 0, high, [.. stops]), 0, 52, 0.34 + (Value.State == PumpDisplayState.Critical ? 0.08 + (0.3 * _pulse) : 0.18 * _pulse));
             }
         }
 
         public void DrawRays(IArtCanvas c)
         {
             var dots = new ArtPath();
-            for (var i = 0; i < _count; i++)
+            for (var i = _lit; i < _count; i++)
             {
-                if (i < _lit)
+                var at = On(i, 3);
+                dots.Append(ArtPath.Circle(at.X, at.Y, 2.6));
+            }
+
+            // Neighbours share a path: their colours can't be told apart, and it is drawn 30 times a second.
+            var step = _count > 64 ? 4 : 3;
+            for (var i = 0; i < _lit - 1; i += step)
+            {
+                var rays = new ArtPath();
+                var end = Math.Min(i + step, _lit - 1);
+                for (var k = i; k < end; k++)
                 {
-                    var (a, b) = (On(i, 0), On(i, _lengths[i]));
-                    c.Line(a.X, a.Y, b.X, b.Y, Colour((i + 0.5) / _lit), ArtStroke.Round(4));
+                    AddRay(rays, k);
                 }
-                else
-                {
-                    var at = On(i, 3);
-                    dots.Append(ArtPath.Circle(at.X, at.Y, 2.6));
-                }
+
+                c.Stroke(rays, Lit((i + end) / 2.0 / _filled), ArtStroke.Round(4));
+            }
+
+            if (_lit > 0)
+            {
+                // The last ray comes up as the load reaches it.
+                var last = new ArtPath();
+                AddRay(last, _lit - 1);
+                c.Stroke(last, Lit(1).Alpha(0.35 + (0.65 * Math.Clamp(_filled - _lit + 1, 0, 1))), ArtStroke.Round(4));
             }
 
             if (_lit < _count)
             {
                 c.Fill(dots, Ground.Mix(Value.IsTrouble ? ArtPalette.ForState(Value.State, Ground, Ground) : _isGpu ? _palette["gpu"] : _palette["cpu"], 0.62));
             }
+        }
+
+        private void AddRay(ArtPath path, int ray)
+        {
+            var (a, b) = (On(ray, 0), On(ray, _lengths[ray]));
+            path.MoveTo(a.X, a.Y).LineTo(b.X, b.Y);
+        }
+
+        /// <summary>A ray's colour with the light that is passing.</summary>
+        private Rgba Lit(double at)
+        {
+            var away = (at - _light) / 0.075;
+            return Colour(at).Mix(Rgba.White, Math.Max(_shine * Math.Exp(-away * away / 2), 0.3 * _pulse));
         }
 
         /// <summary>History shares between their points, softly; the reading now when there is no history.</summary>

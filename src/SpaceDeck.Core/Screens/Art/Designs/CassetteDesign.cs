@@ -1,8 +1,9 @@
-using System.Globalization;
-
 namespace SpaceDeck.Core.Screens.Art.Designs;
 
-/// <summary>A cassette sleeve of the seventies: the main temperature as a ribbon of four stripes, and four bars in the same colours.</summary>
+/// <summary>
+/// A cassette sleeve of the seventies: the main temperature as a ribbon of four stripes, and four bars in the same colours. A sheen
+/// passes over them now and then, over the load bars faster with more load.
+/// </summary>
 internal sealed class CassetteDesign : IArtDesign
 {
     private const double Left = 122;
@@ -13,6 +14,9 @@ internal sealed class CassetteDesign : IArtDesign
     private const double BarsBottom = 450;
 
     private static readonly string[] Stripes = ["cream", "amber", "orange", "teal"];
+
+    // The last number's paths: it changes far less often than it is drawn.
+    private volatile Digits? _digits;
 
     public string Id => "opus-cassette";
 
@@ -38,10 +42,33 @@ internal sealed class CassetteDesign : IArtDesign
         var ground = p["background"];
         var main = m.Main;
         var trouble = ArtPalette.ForState(main.State, p["cream"], ground);
+        var pulse = m.Motion.Pulse(main.State) * (main.State == PumpDisplayState.Critical ? 0.45 : 0.3);
         Rgba[] own = [.. Stripes.Select(s => p[s])];
         Rgba[] ribbon = main.IsTrouble ? [trouble.Lighter(0.2), trouble.Lighter(0.08), trouble, trouble.Darker(0.14)]
             : main.HasValue ? own : [.. own.Select(s => ground.Mix(s, 0.38))];
-        DrawNumber(c, main.Number, ribbon, ground);
+        var digits = _digits;
+        if (digits is null || digits.Number != main.Number)
+        {
+            _digits = digits = new(main.Number, PiecesOf(main.Number));
+        }
+
+        // The sheen crosses the ribbon in three of ten seconds, aslant.
+        var pass = m.Motion.Seconds % 10 / 3;
+        var sheen = main.HasValue && pass is > 0 and < 1 ? (pass * 960) - 160 : (double?)null;
+        ArtPaint[] paints = [.. ribbon.Select(s => Sheen(s.Mix(Rgba.White, pulse), sheen, 110, 0.4))];
+        foreach (var piece in digits.Pieces)
+        {
+            var paint = piece.Stripe < 0 ? ground : paints[piece.Stripe];
+            if (piece.Width > 0)
+            {
+                c.Stroke(piece.Path, paint, piece.Width);
+            }
+            else
+            {
+                c.Fill(piece.Path, paint);
+            }
+        }
+
 
         c.Runs(28, 132, ArtAnchor.Start, 88,
             new(main.Name, new(ArtFont.InterBold, 22, main.IsTrouble ? trouble : p.Readable(own[0], ground, 4.5))),
@@ -51,10 +78,10 @@ internal sealed class CassetteDesign : IArtDesign
         var other = new[] { m.Cpu, m.Gpu, m.Coolant }.FirstOrDefault(v => v is not null && v != main && v.Part != PumpDisplayPart.Cpu);
         if (other is not null)
         {
-            var colour = ArtPalette.ForState(other.State, own[2], ground);
+            var colour = ArtPalette.ForState(other.State, own[2], ground).Mix(Rgba.White, (other.State == PumpDisplayState.Critical ? 0.5 : 0.35) * m.Motion.Pulse(other.State));
             c.Text(other.Name, 28, 262, new(ArtFont.InterBold, 24, other.IsTrouble ? colour : p.Readable(colour, ground, 4.5)) { MaxWidth = 88 });
-            var digits = new ArtText(ArtFont.InterBold, other.Number.Length > 2 ? 32 : 42, other.IsTrouble ? colour : p.Readable(own[0], ground, 4.5)) { MaxWidth = 90 };
-            c.Text(other.Number + (other.HasValue ? "°" : ""), 27, 302, digits);
+            var size = new ArtText(ArtFont.InterBold, other.Number.Length > 2 ? 32 : 42, other.IsTrouble ? colour : p.Readable(own[0], ground, 4.5)) { MaxWidth = 90 };
+            c.Text(other.Number + (other.HasValue ? "°" : ""), 27, 302, size);
             c.Mark(other.State, 86, 239, 27, colour);
         }
 
@@ -64,19 +91,19 @@ internal sealed class CassetteDesign : IArtDesign
     private static void DrawBars(IArtCanvas c, ArtModel m, ArtPalette p, Rgba[] own)
     {
         var ground = p["background"];
-        List<(string Name, ArtReading Load, Rgba Colour)> bars = [];
-        void Add(string name, ArtReading? load, Rgba colour)
+        List<(string Name, ArtReading Load, Rgba Colour, double Flow)> bars = [];
+        void Add(string name, ArtReading? load, Rgba colour, double flow)
         {
             if (load is not null && (load.Share is not null || !load.HasValue))
             {
-                bars.Add((name, load, colour));
+                bars.Add((name, load, colour, flow));
             }
         }
 
-        Add("Memory", m.Memory, own[0]);
-        Add("CPU", m.CpuLoad, own[1]);
-        Add("GPU", m.GpuLoad, own[2]);
-        Add("VRAM", m.VideoMemory, own[3]);
+        Add("Memory", m.Memory, own[0], m.Motion.Seconds / 10);
+        Add("CPU", m.CpuLoad, own[1], m.Motion.CpuFlow);
+        Add("GPU", m.GpuLoad, own[2], m.Motion.GpuFlow);
+        Add("VRAM", m.VideoMemory, own[3], m.Motion.Seconds / 10);
 
         // Words for trouble take a stripe of their own, in place of the first bar.
         var words = m.Notice.Length > 0 ? m.Notice : m.Alert?.Text ?? "";
@@ -101,14 +128,14 @@ internal sealed class CassetteDesign : IArtDesign
             y += height + 4;
         }
 
-        foreach (var (name, load, colour) in bars)
+        foreach (var (name, load, colour, flow) in bars)
         {
-            DrawBar(c, p, name, load, colour, y, height);
+            DrawBar(c, p, name, load, colour, flow % 1, y, height);
             y += height + 4;
         }
     }
 
-    private static void DrawBar(IArtCanvas c, ArtPalette p, string name, ArtReading load, Rgba colour, double y, double height)
+    private static void DrawBar(IArtCanvas c, ArtPalette p, string name, ArtReading load, Rgba colour, double flow, double y, double height)
     {
         var ground = p["background"];
         var track = ground.Mix(colour, 0.17);
@@ -116,7 +143,8 @@ internal sealed class CassetteDesign : IArtDesign
         var width = Right * Math.Clamp(load.Share ?? 0, 0, 1);
         if (width > 0)
         {
-            c.Fill(Bar(width, y, height), colour);
+            // The sheen starts and ends beyond the bar.
+            c.Fill(Bar(width, y, height), Sheen(colour, flow > 0 ? (flow * (width + 180)) - 90 : null, 80, 0.32));
         }
 
         var style = new ArtText(ArtFont.InterBold, 22, p.Readable(ground, colour, 4.5));
@@ -160,8 +188,19 @@ internal sealed class CassetteDesign : IArtDesign
 
     // The ribbon digits.
 
-    private static void DrawNumber(IArtCanvas c, string number, Rgba[] colours, Rgba ground)
+    /// <summary>A colour with a soft lighter band across it; null = none.</summary>
+    private static ArtPaint Sheen(Rgba colour, double? at, double width, double strength) => at is { } x
+        ? ArtPaint.Linear(x - width, 0, x + width, width * 0.6, new(0, colour), new(0.5, colour.Mix(Rgba.White, strength)), new(1, colour))
+        : colour;
+
+    private sealed record Digits(string Number, IReadOnlyList<Piece> Pieces);
+
+    /// <summary>A stripe (0–3) or, at −1, the ground under a ribbon that lies on another. Width 0 = filled.</summary>
+    private readonly record struct Piece(ArtPath Path, int Stripe, double Width);
+
+    private static List<Piece> PiecesOf(string number)
     {
+        var pieces = new List<Piece>();
         var signs = string.Concat(number.Where(s => char.IsAsciiDigit(s) || s is '-' or '−' or '—'));
         if (signs is "—" or "")
         {
@@ -180,10 +219,12 @@ internal sealed class CassetteDesign : IArtDesign
         {
             var isSlim = signs[i] == '1' && count > 2;
             var width = isSlim ? 2 * half : place;
-            var digit = new Ribbon(c, colours, ground, x + half, Top + half, width - (2 * half), Bottom - Top - (2 * half), step);
+            var digit = new Ribbon(pieces, x + half, Top + half, width - (2 * half), Bottom - Top - (2 * half), step);
             digit.Draw(signs[i], isFirst: i == 0 && count == signs.Length, isLast: i == signs.Length - 1);
             x += width + gap;
         }
+
+        return pieces;
     }
 
     /// <summary>From the ribbon's middle to its edge.</summary>
@@ -195,7 +236,7 @@ internal sealed class CassetteDesign : IArtDesign
     /// One digit along the middle of its ribbon, a box of <paramref name="W"/> × <paramref name="H"/>. The fourth stripe lies outside.
     /// The first digit's open arm comes in from the screen's left edge, the last one's runs out at the right.
     /// </summary>
-    private sealed record Ribbon(IArtCanvas C, Rgba[] Colours, Rgba Ground, double X, double Y, double W, double H, double Step)
+    private sealed record Ribbon(List<Piece> Pieces, double X, double Y, double W, double H, double Step)
     {
         private double Half => HalfOf(Step);
 
@@ -239,7 +280,7 @@ internal sealed class CassetteDesign : IArtDesign
                     break;
                 case '8':
                     Ring(middle, middle);
-                    C.Stroke(ArtPath.RoundRect(X, Y, w, middle, Radius), Ground, (4 * Step) + (Step * (1 - StripeShare)));
+                    Pieces.Add(new(ArtPath.RoundRect(X, Y, w, middle, Radius), -1, (4 * Step) + (Step * (1 - StripeShare))));
                     Ring(0, middle);
                     break;
                 case '9':
@@ -257,7 +298,7 @@ internal sealed class CassetteDesign : IArtDesign
             {
                 var x = X + (W / 2) + ((i - 1.5) * Step) - (Line / 2);
                 var top = Y - Half + ((3 - i) * Step * 0.8);
-                C.Fill(new ArtPath().MoveTo(x, top + (Line * 0.8)).LineTo(x + Line, top).LineTo(x + Line, Y + H + Half).LineTo(x, Y + H + Half).Close(), Colours[i]);
+                Pieces.Add(new(new ArtPath().MoveTo(x, top + (Line * 0.8)).LineTo(x + Line, top).LineTo(x + Line, Y + H + Half).LineTo(x, Y + H + Half).Close(), i, 0));
             }
         }
 
@@ -266,18 +307,18 @@ internal sealed class CassetteDesign : IArtDesign
             for (var i = 0; i < 4; i++)
             {
                 var d = (i - 1.5) * Step;
-                C.Stroke(ArtPath.RoundRect(X - d, Y + top - d, W + (2 * d), height + (2 * d), Radius + d), Colours[i], Line);
+                Pieces.Add(new(ArtPath.RoundRect(X - d, Y + top - d, W + (2 * d), height + (2 * d), Radius + d), i, Line));
             }
         }
 
         private void Under(params (double X, double Y)[] corners) =>
-            C.Stroke(Beside(corners, 0), Ground, (4 * Step) + (Step * (1 - StripeShare)));
+            Pieces.Add(new(Beside(corners, 0), -1, (4 * Step) + (Step * (1 - StripeShare))));
 
         private void Along(int side, params (double X, double Y)[] corners)
         {
             for (var i = 0; i < 4; i++)
             {
-                C.Stroke(Beside(corners, (i - 1.5) * -Step * side), Colours[i], Line);
+                Pieces.Add(new(Beside(corners, (i - 1.5) * -Step * side), i, Line));
             }
         }
 

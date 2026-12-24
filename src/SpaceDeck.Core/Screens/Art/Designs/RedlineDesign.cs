@@ -2,7 +2,7 @@ namespace SpaceDeck.Core.Screens.Art.Designs;
 
 /// <summary>
 /// A superbike's rev counter: slats that sweep up and out to the right fill with the graphics card's load, a slim line inside them with
-/// the processor's; one huge slanted temperature.
+/// the processor's; one huge slanted temperature. A light runs along both, faster with more load.
 /// </summary>
 internal sealed class RedlineDesign : IArtDesign
 {
@@ -13,6 +13,7 @@ internal sealed class RedlineDesign : IArtDesign
     private static readonly ArtPath Guide = ArtPath.Parse("M66 452C30 214 148 122 440 108");
     private static readonly (ArtPoint Point, double X, double Y)[] Way = Walk();
     private static readonly ArtPath[] SlatPaths = [.. Enumerable.Range(0, Slats).Select(Slat)];
+    private static readonly ArtPath[] Outlines = [new(), .. Enumerable.Range(1, Slats).Select(Outline)];
     private static readonly ArtPath InnerLine = ArtPath.Polyline(Way.Select(w => new ArtPoint(w.Point.X - (w.Y * LineGap), w.Point.Y + (w.X * LineGap))));
 
     // The big numbers are a little wider than the typeface has them.
@@ -51,7 +52,8 @@ internal sealed class RedlineDesign : IArtDesign
         // The sweep shows a load; where there is none, the temperature itself.
         var load = LoadOf(m, hero);
         var isTemperature = load is null;
-        DrawSweep(c, p, load?.Share ?? (isTemperature ? hero.Fraction : 0), isTemperature && hero.IsTrouble ? hero.State : PumpDisplayState.Normal);
+        var flow = hero.Part == PumpDisplayPart.Gpu ? m.Motion.GpuFlow : m.Motion.CpuFlow;
+        DrawSweep(c, m, p, load?.Share ?? (isTemperature ? hero.Fraction : 0), flow, isTemperature && hero.IsTrouble ? hero.State : PumpDisplayState.Normal);
 
         if (second is not null)
         {
@@ -61,14 +63,23 @@ internal sealed class RedlineDesign : IArtDesign
             if (share > 0)
             {
                 c.Stroke(InnerLine.Part(0, share), secondLoad is null ? ArtPalette.ForState(second.State, p["cpu"], ground) : p["cpu"], 7);
+
+                // A short light runs up the line, faded in at its start and out at its end.
+                var run = m.Motion.CpuFlow % 1;
+                var strength = m.Notice.Length > 0 ? 0 : Math.Sin(Math.PI * run) * 0.8;
+                if (strength > 0.01)
+                {
+                    var at = share * run;
+                    c.Stroke(InnerLine.Part(Math.Max(0, at - 0.03), Math.Min(share, at + 0.03)), Rgba.White.Alpha(strength), ArtStroke.Round(4));
+                }
             }
         }
 
-        DrawHero(c, p, hero, load);
+        DrawHero(c, m, p, hero, load);
         c.Line(128, 360, 452, 360, p.Follow("#33415F", "background"), 2);
         if (second is not null)
         {
-            DrawSecond(c, p, second, LoadOf(m, second));
+            DrawSecond(c, m, p, second, LoadOf(m, second));
         }
         else
         {
@@ -85,36 +96,56 @@ internal sealed class RedlineDesign : IArtDesign
         _ => null,
     };
 
-    private static void DrawSweep(IArtCanvas c, ArtPalette p, double share, PumpDisplayState state)
+    private static void DrawSweep(IArtCanvas c, ArtModel m, ArtPalette p, double share, double flow, PumpDisplayState state)
     {
         var ground = p["background"];
         var isTrouble = state is PumpDisplayState.Warning or PumpDisplayState.Critical;
         Rgba Own(double t) => isTrouble ? ArtPalette.ForState(state, ground, ground).Lighter(0.12 * (t - 0.5)) : SlatColour(p, t);
-        var lit = Math.Clamp((int)Math.Round(share * Slats), share > 0 ? 1 : 0, Slats);
+        var filled = Math.Clamp(share, 0, 1) * Slats;
+        var lit = (int)Math.Ceiling(filled - 0.02);
         if (lit > 0)
         {
-            var glow = Outline(lit);
-            c.Glow(glow, GlowPaint(Own), 0, 38, 0.3);
+            c.Glow(Outlines[lit], GlowPaint(Own), 0, 38, 0.3 + (0.08 * m.Motion.Wave(4)) + (0.12 * m.Motion.Pulse(state)));
         }
+
+        // The running light starts and ends beyond the lit slats, so it never pops; the last two slats glow softly.
+        var light = (((flow % 1) * 1.36) - 0.18) * filled;
+        var width = 0.055 * Math.Max(filled, 1);
+        var shine = m.Notice.Length > 0 ? 0 : 0.55;
 
         for (var i = 0; i < Slats; i++)
         {
             var colour = Own((i + 0.5) / Slats);
-            c.Fill(SlatPaths[i], i < lit ? colour : colour.Alpha(0.26));
+            if (i >= lit)
+            {
+                c.Fill(SlatPaths[i], colour.Alpha(0.26));
+                continue;
+            }
+
+            var away = (i + 0.5 - light) / width;
+            var brighter = shine * Math.Exp(-away * away / 2);
+            if (i >= lit - 2)
+            {
+                brighter = Math.Max(brighter, 0.4 * m.Motion.Wave(2.2));
+            }
+
+            // The last slat comes up as the load reaches it.
+            c.Fill(SlatPaths[i], colour.Mix(Rgba.White, brighter).Alpha(0.26 + (0.74 * Math.Clamp(filled - i, 0, 1))));
         }
     }
 
-    private static void DrawHero(IArtCanvas c, ArtPalette p, PumpDisplayValue hero, ArtReading? load)
+    private static void DrawHero(IArtCanvas c, ArtModel m, ArtPalette p, PumpDisplayValue hero, ArtReading? load)
     {
         var ground = p["background"];
         var numbers = p["numbers"];
         var isLong = hero.Number.Length > 2;
         var size = isLong ? 138 : 200;
         var top = 339 - ArtFonts.CapHeight(ArtFont.InterBoldItalic, size);
-        var colour = ArtPalette.ForState(hero.State, numbers, ground);
+        var pulse = m.Motion.Pulse(hero.State);
+        var colour = ArtPalette.ForState(hero.State, numbers, ground).Mix(Rgba.White, 0.3 * pulse);
         var paint = !hero.HasValue ? (ArtPaint)p.Follow("#6B7A96", "numbers")
             : ArtPaint.Linear(0, 339 - (size * 0.67), 0, 350, new(0, colour), new(1, hero.IsTrouble ? colour.Darker(0.1) : p.Follow("#B4C6DE", "numbers")));
-        Wide(c, hero.Number, 160, 339, size, BigStretch, isLong ? 212 : 226, paint, hero.State == PumpDisplayState.Critical ? colour : (Rgba?)null);
+        Wide(c, hero.Number, 160, 339, size, BigStretch, isLong ? 212 : 226, paint, hero.State == PumpDisplayState.Critical ? colour.Alpha(0.45 + (0.55 * pulse)) : (Rgba?)null);
         var isRound = hero.Unit is "°C" or "°F";
         if (isRound && hero.HasValue)
         {
@@ -131,13 +162,14 @@ internal sealed class RedlineDesign : IArtDesign
         c.Text(hero.Name, 454, 339, new ArtText(ArtFont.InterBoldItalic, 27, hero.IsTrouble ? colour : p.Readable(p.Follow("#FF5A66", "redline"), ground, 4.5)) { MaxWidth = 78 }.End);
     }
 
-    private static void DrawSecond(IArtCanvas c, ArtPalette p, PumpDisplayValue second, ArtReading? load)
+    private static void DrawSecond(IArtCanvas c, ArtModel m, ArtPalette p, PumpDisplayValue second, ArtReading? load)
     {
         var ground = p["background"];
         var numbers = p["numbers"];
         var isLong = second.Number.Length > 2;
         var size = isLong ? 58 : 82;
-        var colour = ArtPalette.ForState(second.State, numbers, ground);
+        var pulse = m.Motion.Pulse(second.State);
+        var colour = ArtPalette.ForState(second.State, numbers, ground).Mix(Rgba.White, (second.State == PumpDisplayState.Critical ? 0.5 : 0.35) * pulse);
         var own = second.IsTrouble ? colour : p.Readable(p["cpu"], ground, 4.5);
         Wide(c, second.Number, 118, 444, size, SmallStretch, 91, second.HasValue ? colour : p.Follow("#6B7A96", "numbers"));
         if (second.IsTrouble)
@@ -198,7 +230,7 @@ internal sealed class RedlineDesign : IArtDesign
             var style = new ArtText(ArtFont.InterBoldItalic, size, paint) { MaxWidth = (maxWidth + 2) / stretch };
             if (glow is { } light)
             {
-                c.GlowText(text, 0, y, style, light, 26, 0.5);
+                c.GlowText(text, 0, y, style, light, 26, 0.6 * light.A);
             }
 
             c.Text(text, 0, y, style);
@@ -259,7 +291,7 @@ internal sealed class RedlineDesign : IArtDesign
         ArtPath.Polygon(Beside(i * 4, 0), Beside(i * 4, Height(i)), Beside((i * 4) + 2.6, Height(i)), Beside((i * 4) + 2.6, 0));
 
     private static ArtPath Outline(int slats) => ArtPath.Polyline(
-        Enumerable.Range(0, slats).Select(i => Beside(i * 4, 0)).Append(Beside(((slats - 1) * 4) + 2.6, 0))
+        Enumerable.Range(0, slats).Where(i => i % 4 == 0).Select(i => Beside(i * 4, 0)).Append(Beside(((slats - 1) * 4) + 2.6, 0))
             .Append(Beside(((slats - 1) * 4) + 2.6, Height(slats - 1)))
-            .Concat(Enumerable.Range(0, slats).Reverse().Select(i => Beside(i * 4, Height(i)))), isClosed: true);
+            .Concat(Enumerable.Range(0, slats).Where(i => i % 4 == 0).Reverse().Select(i => Beside(i * 4, Height(i)))), isClosed: true);
 }
