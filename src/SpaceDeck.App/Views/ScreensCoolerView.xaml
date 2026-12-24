@@ -36,7 +36,7 @@
                   <StackPanel Orientation="Horizontal">
                     <Border Width="136" Height="136" Margin="0,0,24,0" BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="1" Background="{DynamicResource Skin.Background}">
                       <Grid>
-                        <Image Source="{Binding Preview}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Cooler screen preview" />
+                        <Image views:PreviewWatch.IsOn="True" Source="{Binding Preview}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Cooler screen preview" />
                         <TextBlock Text="Preview" Style="{DynamicResource Ui.Caption}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Visibility="{Binding Preview, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
                       </Grid>
@@ -65,13 +65,23 @@
                 <!-- A ready-made display -->
                 <StackPanel Visibility="{Binding IsDisplayMode, Converter={StaticResource VisibleWhen}}">
                   <controls:SettingRow Title="Display" Help="CPU, GPU, coolant and pump, with their limits. The pictures are examples; your own readings are in the preview above."
+                                       Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}" />
+                  <views:PumpDisplayPicker Margin="0,0,0,16" IsEnabled="{Binding Enabled}" />
+                  <controls:SettingRow Title="Motion" Help="How smoothly it moves. Fewer frames take less of the processor."
+                                       Visibility="{Binding IsMovingDisplay, Converter={StaticResource VisibleWhen}}"
                                        Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
-                    <views:PumpDisplayPicker />
+                    <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Motions}" SelectedItem="{Binding Motion}" DisplayMemberPath="Label" />
                   </controls:SettingRow>
+                  <controls:SettingRow Title="Colors" Help="Kept for each display. Warnings stay amber and critical readings red."
+                                       Visibility="{Binding Colours.HasSlots, Converter={StaticResource VisibleWhen}}"
+                                       Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}" />
+                  <StackPanel Visibility="{Binding Colours.HasSlots, Converter={StaticResource VisibleWhen}}" IsEnabled="{Binding Enabled}">
+                    <views:PumpColoursView Margin="0,0,0,16" DataContext="{Binding Colours}" />
+                  </StackPanel>
                 </StackPanel>
 
-                <!-- Both are drawn from the readings -->
-                <StackPanel Visibility="{Binding IsDrawnLive, Converter={StaticResource VisibleWhen}}">
+                <!-- Both are drawn from the readings; a display that moves takes them every second -->
+                <StackPanel Visibility="{Binding UsesInterval, Converter={StaticResource VisibleWhen}}">
                   <controls:SettingRow Title="Update" Help="A dashboard with an animated GIF is sent more often, up to the frames a second below."
                                        Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
                     <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Intervals}" SelectedItem="{Binding Interval}" DisplayMemberPath="Label" />

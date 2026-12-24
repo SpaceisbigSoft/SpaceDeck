@@ -6,6 +6,7 @@ using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Screens;
+using SpaceDeck.Core.Screens.Art;
 
 namespace SpaceDeck.App.Services;
 
@@ -75,7 +76,7 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
     internal string? NoReadings => _store.IsStale && Themes.SkinManager.NewLook ? _store.StaleText : null;
 
     /// <summary>What a ready-made display on this screen says now; null while no sensors are known yet.</summary>
-    internal PumpDisplayModel? DisplayModel(ScreenTarget target) => PumpDisplaySource.Of(_store, target.HardwareId);
+    internal ArtModel? DisplayModel(ScreenTarget target) => PumpDisplaySource.Of(_store, target.HardwareId);
 
     /// <summary>The readings are stopped, for a ready-made display: it has one rule for both looks, unlike <see cref="NoReadings"/>.</summary>
     internal string? NoReadingsForDisplay => PumpDisplaySource.Stopped(_store);

@@ -48,6 +48,9 @@ using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Screens;
+#if NEW_LOOK
+using SpaceDeck.Core.Screens.Art;
+#endif
 
 namespace SpaceDeck.Pictures;
 
@@ -777,6 +780,10 @@ internal sealed class Job
         foreach (var design in PumpDisplays.All)
         {
             TakeOwn("cooler-" + design.Id, 480, 480, () => new PumpDisplayElement { Design = design.Id, Model = PumpDisplaySource.Of(parts.Store, MadeUpPc.Cooler) });
+            foreach (var (state, model) in _situation != "calm" ? [] : new[] { ("normal", ArtModel.Example), ("warning", ArtModel.Warning), ("no-readings", ArtModel.NoReadings) })
+            {
+                TakeOwn($"cooler-{design.Id}-{state}", 480, 480, () => new PumpDisplayElement { Design = design.Id, Model = model });
+            }
         }
 
         if (parts.Resolve<CoolerScreenService>().Screens.FirstOrDefault() is { } screen)
@@ -784,6 +791,10 @@ internal sealed class Job
             var before = screen.ContentMode;
             Guard("choosing a ready-made display", () => screen.ContentMode = screen.ContentModes.First(m => m.Value == ScreenContentMode.Display));
             Take(main, "1320-screens-cooler-display", 1320, 860, () => parts.Resolve<MainViewModel>().Open("screens/cooler"), isWhole: true);
+            var shown = screen.Display;
+            Guard("choosing a display with colors", () => screen.Display = screen.Displays.FirstOrDefault(d => d.Design.IsMoving) ?? shown);
+            Take(main, "1320-screens-cooler-colors", 1320, 860, () => parts.Resolve<MainViewModel>().Open("screens/cooler"), isWhole: true);
+            Guard("going back to the first display", () => screen.Display = shown);
             Guard("going back to the dashboard", () => screen.ContentMode = before);
         }
     }
