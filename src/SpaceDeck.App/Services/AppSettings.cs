@@ -146,6 +146,9 @@ public sealed class AppSettings
     /// </summary>
     public Dictionary<string, float> BarPeaks { get; set; } = new();
 
+    /// <summary>Lowest reading seen per voltage id: its bar runs from here to its <see cref="BarPeaks"/>, not from 0.</summary>
+    public Dictionary<string, float> BarLows { get; set; } = new();
+
     /// <summary>The screen-edge sidebar (off by default).</summary>
     public SidebarSettings Sidebar { get; set; } = new();
 
@@ -303,6 +306,7 @@ public sealed class AppSettings
         loaded.PowerMaxWatts ??= new();
         loaded.PowerBusyWatts ??= new();
         loaded.BarPeaks ??= new();
+        loaded.BarLows ??= new();
         loaded.Sidebar.Opacity = Math.Clamp(loaded.Sidebar.Opacity, SidebarSettings.MinOpacity, 1);
         loaded.Sidebar.Columns = Math.Clamp(loaded.Sidebar.Columns, SidebarSettings.MinColumns, SidebarSettings.MaxColumns);
         loaded.Remote.Devices = [.. (loaded.Remote.Devices ?? []).Where(d => d is not null)];

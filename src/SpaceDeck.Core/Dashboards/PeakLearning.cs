@@ -5,6 +5,7 @@ namespace SpaceDeck.Core.Dashboards;
 /// once the samples cover that long. A highest-seen scale (<see cref="HighestSeen"/>) learns from this instead of from
 /// single readings, so a one-off misread (a fan header reporting double for one poll, a power spike of one sample) can't
 /// become a bar's 100 % (2026-12-05: a board fan running ~1,790 RPM had learned ~3,600 and showed half full).
+/// For the lowest reading (<see cref="SeenRange"/>) the same the other way round: the highest sample of that time.
 /// Not thread-safe: the app calls it under its scales' lock.
 /// </summary>
 public sealed class SustainedLevel
@@ -20,13 +21,15 @@ public sealed class SustainedLevel
 
     private readonly Dictionary<string, Queue<(long Ms, float Value)>> _samples = new(StringComparer.Ordinal);
     private readonly long _holdMs;
+    private readonly bool _isLowest;
 
     public SustainedLevel()
         : this(DefaultHold)
     {
     }
 
-    public SustainedLevel(TimeSpan hold)
+    /// <param name="isLowest">Learns the lowest level held instead of the highest.</param>
+    public SustainedLevel(TimeSpan hold, bool isLowest = false)
     {
         if (hold <= TimeSpan.Zero)
         {
@@ -34,6 +37,7 @@ public sealed class SustainedLevel
         }
 
         Hold = hold;
+        _isLowest = isLowest;
         _holdMs = (long)hold.TotalMilliseconds;
     }
 
@@ -86,13 +90,13 @@ public sealed class SustainedLevel
             return null;
         }
 
-        var min = float.MaxValue;
+        var held = queue.Peek().Value;
         foreach (var (_, v) in queue)
         {
-            min = Math.Min(min, v);
+            held = _isLowest ? Math.Max(held, v) : Math.Min(held, v);
         }
 
-        return min;
+        return held;
     }
 
     private static long LastMs(Queue<(long Ms, float Value)> queue)

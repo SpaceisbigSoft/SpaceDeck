@@ -747,7 +747,7 @@ public sealed class SectionValue : ObservableObject, IDisposable
     /// <summary>
     /// How near its 100 % the bar is (<see cref="SectionColours.LevelOf"/>): Normal, Warning from the section's amber
     /// threshold (80 % by default), Critical from its red one (90 % by default); always Normal for a value without a
-    /// bar, with near-maximum Off, or for a clock, voltage or other bar measured against its highest reading (<see cref="HasRealMaximum"/>).
+    /// bar, with near-maximum Off, or for a clock, voltage or other bar measured against its own readings (<see cref="HasRealMaximum"/>).
     /// </summary>
     public ValueLevel NearMaxLevel =>
         _colours.NearMax != SectionColours.Off && HasRealMaximum
@@ -844,7 +844,7 @@ public sealed class SectionValue : ObservableObject, IDisposable
 
     /// <summary>
     /// The bar's fill (0–1), by what its 100 % is (<see cref="SectionBars.KindOf"/>): a fan's speed as a share of its
-    /// maximum; power, clocks, voltages and the rest as a share of the highest seen; memory used as a share of its
+    /// maximum; power, clocks and the rest as a share of the highest seen; a voltage between the lowest and the highest seen; memory used as a share of its
     /// total; load, fan duty and other percentages out of 100 %; a temperature out of 100 °C (the reading is in °C
     /// whatever unit the app shows). Solid and accent bars move in 2 % steps; a segmented bar rounds to its own steps.
     /// </summary>
@@ -874,11 +874,16 @@ public sealed class SectionValue : ObservableObject, IDisposable
 
     /// <summary>
     /// A reading as a 0–1 share of the bar's 100 % (<see cref="SectionBars.KindOf"/>): a fan's maximum, the highest
-    /// watts or reading seen, memory's total, 100 for load, duty and percentages, 100 °C for temperatures. NaN without a
-    /// reading or a known 100 %.
+    /// watts or reading seen, memory's total, 100 for load, duty and percentages, 100 °C for temperatures. A voltage's bar
+    /// starts at the lowest reading seen (<see cref="SeenRange"/>). NaN without a reading or a known 100 %.
     /// </summary>
     private double ShareOf(double? value)
     {
+        if (_bar?.Kind == SectionBars.HighestKey && Kind == SensorKind.Voltage)
+        {
+            return BarPeakScale.RangeFor(Reading.Sensor)?.ShareOf(value) ?? double.NaN;
+        }
+
         double? max = _bar?.Kind switch
         {
             SectionBars.FansKey when Kind == SensorKind.Fan => FanScale.MaxFor(Reading.Sensor).MaxRpm,
@@ -921,6 +926,7 @@ public sealed class SectionValue : ObservableObject, IDisposable
             return _bar?.Kind switch
             {
                 SectionBars.MemoryKey when TotalValue() is { } total => $"{Reading.DisplayValue} of {UnitFormatter.Format(Kind, (float)total)}",
+                SectionBars.HighestKey when BarPeakScale.RangeFor(Reading.Sensor) is { } range => $"{Reading.DisplayValue} ({RangeWords.Of(range)})",
                 SectionBars.HighestKey when BarPeakScale.MaxFor(Reading.Sensor) is { } max =>
                     $"{Reading.DisplayValue} of {UnitFormatter.Format(Kind, max)} max (highest held for a few seconds)",
                 SectionBars.TemperatureKey => $"{Reading.DisplayValue} (the bar runs 0–{TemperatureEnd():0} °C)",

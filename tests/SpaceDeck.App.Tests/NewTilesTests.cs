@@ -165,6 +165,46 @@ public sealed class NewTilesTests : IDisposable
         Assert.Equal((0.9, 6000, true), (Math.Round(bar.Position, 4), bar.Maximum, bar.HasRuler));
     });
 
+    /// <summary>A Vcore's bar runs from the lowest to the highest reading in both looks; a clock's still from 0.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AVcore_RunsFromItsLowestToItsHighest(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        const string vcore = Board + "/voltage/vcore", clock = Cpu + "/clock/range";
+        _store.ApplyCatalog(new SensorCatalog(2,
+            [new HardwareInfo(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm"), new HardwareInfo(Board, "Nuvoton NCT6687D", HardwareKind.SuperIo, null, "lhm")],
+            [new SensorInfo(vcore, Board, "Vcore", SensorKind.Voltage, "V", "lhm", null), new SensorInfo(clock, Cpu, "P-Core #1", SensorKind.Clock, "MHz", "lhm", null)]));
+        Read(vcore, 1.014f, 61);
+        Read(clock, 2700, 61);
+        var settings = new AppSettings();
+        BarPeakScale.Initialize(settings);
+        SectionValue Row(string id) => new(new TileReading(_store.SensorsById[id], new TileSpec { Type = WidgetType.Section }, _store.Display),
+            SectionBars.Of(new TileSpec { Type = WidgetType.Section, BarStyle = SectionBars.Marker }), new SectionRowBar(SectionBars.HighestKey, true));
+        using var volts = Row(vcore);
+        using var speed = Row(clock);
+        using var bar = new ReadingBar(_store.SensorsById[vcore], null, _store.Display);
+        Assert.Equal(0, volts.Fraction); // nothing learned yet
+
+        HighestSeenScale.Store(settings, settings.BarPeaks, clock, 5400);
+        HighestSeenScale.Store(settings, settings.BarPeaks, vcore, 1.316f);
+        HighestSeenScale.Store(settings, settings.BarLows, vcore, 0.712f);
+
+        Assert.Equal((0.5, 0.5), (volts.Fraction, speed.Fraction));
+        Assert.Equal((0.5, true, 0.712), (Math.Round(bar.Position, 4), bar.HasRuler, Math.Round(bar.Minimum, 4)));
+        string Local(double v) => v.ToString("F3", System.Globalization.CultureInfo.CurrentCulture);
+        Assert.Contains($"(the bar runs from {Local(0.712)} to {Local(1.316)} V, the lowest and highest seen)", volts.ToolTip, StringComparison.Ordinal);
+        Assert.Equal(ValueLevel.Normal, volts.NearMaxLevel);
+
+        Read(vcore, 0.712f, 62);
+        Assert.Equal(SeenRange.LeastShare, volts.Fraction, 6);
+        Read(vcore, 1.316f, 63);
+        Assert.Equal((1, ValueLevel.Normal), (volts.Fraction, volts.NearMaxLevel));
+
+        BarPeakScale.Reset([vcore]);
+        Assert.Equal((0, 1), (settings.BarLows.Count, settings.BarPeaks.Count));
+    });
+
     /// <summary>The number on a cooler screen asks for itself.</summary>
     [Fact]
     public void AClockOnTheCoolerScreen_LearnsItsScaleToo() => WpfApp.Run(true, () =>

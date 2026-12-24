@@ -394,7 +394,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     /// <summary>Asks first: there is no undo, and learning a fan's full speed again can take days.</summary>
     internal void ResetLearnedMaximums(SectionTile section, IReadOnlyList<string> sensorIds)
     {
-        if (_services.Dialogs.Confirm("Forget the full speeds and highest levels learned for this section? Its bars learn them again, which can take days. This can't be undone."))
+        if (_services.Dialogs.Confirm("Forget the full speeds, highest levels and lowest voltages learned for this section? Its bars learn them again, which can take days. This can't be undone."))
         {
             section.ResetLearnedMaximums(sensorIds);
         }

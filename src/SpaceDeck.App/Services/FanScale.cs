@@ -85,7 +85,7 @@ public static class FanScale
                 return (full, FanMaxSource.FullDuty);
             }
 
-            return Seen.MaxFor(fan) is { } seen ? (seen, FanMaxSource.HighestSeen) : (null, FanMaxSource.None);
+            return Seen.LevelFor(fan) is { } seen ? (seen, FanMaxSource.HighestSeen) : (null, FanMaxSource.None);
         }
     }
 

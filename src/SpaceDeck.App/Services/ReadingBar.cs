@@ -152,6 +152,9 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         Refresh();
     }
 
+    /// <summary>The scale it was last drawn with.</summary>
+    internal ReadingScale Scale => _scale!;
+
     /// <summary>The sensor it follows.</summary>
     internal SensorItem Sensor => _sensor;
 
@@ -245,7 +248,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         {
             _scale = scale;
             IsDeviation = scale is { HasScale: true, MiddleText: not null };
-            // Among the rails' scales around their nominal value a bar from 0 to the highest seen says nothing.
+            // Among the rails' scales around their nominal value a bar that ends at the highest seen says nothing.
             HasRuler = scale.HasScale && !IsDeviation && _tile?.Type != WidgetType.Rails;
             Minimum = scale.HasScale ? scale.Minimum : double.NaN;
             Maximum = scale.HasScale ? scale.Maximum : double.NaN;

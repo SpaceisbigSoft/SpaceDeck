@@ -24,13 +24,13 @@ public static class PowerScale
     }
 
     /// <summary>The watts shown as 100 % for this sensor; null when nothing is known yet.</summary>
-    public static float? MaxFor(SensorItem power) => Seen.MaxFor(power);
+    public static float? MaxFor(SensorItem power) => Seen.LevelFor(power);
 
     /// <summary>
     /// The device has been busy (<see cref="ReadingRules.BusyLoad"/>) for a few seconds at some time, so <see cref="MaxFor"/>
     /// means something. Before that it is only the highest an idle card happened to reach.
     /// </summary>
-    public static bool IsReal(SensorItem power) => SeenBusy.MaxFor(power) is not null;
+    public static bool IsReal(SensorItem power) => SeenBusy.LevelFor(power) is not null;
 
     /// <summary>Learns from a reading, changed or not (saved now and then; <see cref="BarLearning"/>).</summary>
     public static void Observe(SensorItem power)

@@ -1542,6 +1542,7 @@ internal sealed class Parts
 
         settings.FanFullRpm["lhm:/gpu-nvidia/0/fan/1"] = settings.FanFullRpm["lhm:/gpu-nvidia/0/fan/2"] = 2700;
         settings.BarPeaks["lhm:/lpc/nct6687d/0/voltage/6"] = 1.36f;
+        settings.BarLows["lhm:/lpc/nct6687d/0/voltage/6"] = 0.72f;
         settings.BarPeaks["lhm:/gpu-nvidia/0/clock/0"] = 2055;
         settings.BarPeaks["lhm:/gpu-nvidia/0/clock/4"] = 7000;
         settings.Remote.Pin = "123456";

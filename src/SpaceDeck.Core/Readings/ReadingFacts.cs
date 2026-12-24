@@ -24,6 +24,12 @@ public sealed record ReadingFacts(string Id, SensorKind Kind, HardwareKind Hardw
     public double? Maximum { get; init; }
 
     /// <summary>
+    /// Where the scale starts when that isn't 0: the lowest reading seen of a voltage without a nominal value
+    /// (<see cref="SeenRange"/>, with <see cref="Maximum"/> as its end). Null for everything else.
+    /// </summary>
+    public double? Minimum { get; init; }
+
+    /// <summary>
     /// The maximum isn't just the highest seen. For a fan: FanControl's calibration, or its speed at 100 % duty. For memory
     /// in GB or MB: the total is known. For power: it was learned while the processor or graphics card was busy
     /// (<see cref="ReadingRules.BusyLoad"/>).

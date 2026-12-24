@@ -156,6 +156,7 @@ reads "On · N fps · X KB" while frames go out at a frame rate, else "On · …
       Set to the top end: only the part past those points is coloured. Off: no colour. Number colour: each choice applies.
 - [ ] **Learned maximums:** right-click the section → Reset learned maximums… (asks first): bars without a FanControl calibration
       learn again and settle after a level is held for about 5 s. Restart SpaceDeck: the maximums are kept.
+      A Vcore bar runs from its lowest to its highest: one step when idle, full under load; its tooltip names both.
 - [ ] **Window position:** the main window opens where it was, also maximized; after unplugging that monitor it opens on one
       that is there.
 

@@ -55,8 +55,10 @@ public sealed partial class ReadingBar
             : !HasRuler ? ""
             : scale.Mark is not null || _sensor.Kind == SensorKind.Temperature ? scale.LimitText.Replace("warns at ", "warns ", StringComparison.Ordinal) // a narrow column
             : isPlainScale || isCardMemory ? ""
+            : scale.IsSeenRange ? $"{scale.MinimumText}–{scale.MaximumText}"
             : "of " + scale.MaximumText;
         ScaleToolTip = !HasRuler || isPlainScale ? null
+            : scale.IsSeenRange && BarPeakScale.RangeFor(_sensor) is { } range ? RangeWords.Sentence(range)
             : $"The bar ends at {Format((float)scale.Maximum)}, {(!facts.MaximumIsReal ? "the highest seen" : _sensor.Kind == SensorKind.Fan ? "its full speed" : "all there is")}.";
     }
 }
