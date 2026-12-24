@@ -26,6 +26,11 @@ internal sealed class PixelBitmap(IPixelDesign design, int width, int height) : 
     public BitmapSource Next(ArtModel model, PixelGrowth growth, ArtPalette palette, double now, int rotation = 0) =>
         Make(_picture.Next(PixelTarget.Of(model, growth), palette, now, rotation), rotation);
 
+    /// <summary>The next frame's pixels, upright, for <see cref="Picture"/>: a pool thread makes no WPF object, which would leave a dispatcher there.</summary>
+    public byte[] NextPixels(ArtModel model, PixelGrowth growth, ArtPalette palette, double now) => _picture.Next(PixelTarget.Of(model, growth), palette, now);
+
+    public BitmapSource Picture(byte[] upright) => Make(upright, 0);
+
     /// <summary>One picture of what the readings say, standing still.</summary>
     public BitmapSource Still(ArtModel model, PixelGrowth growth, ArtPalette palette, int rotation = 0) =>
         Make(_picture.Still(PixelTarget.Of(model, growth), palette, rotation: rotation), rotation);
