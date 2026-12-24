@@ -363,6 +363,7 @@ public sealed class NewTilesTests : IDisposable
             Tile(WidgetType.BigNumber, 3, 4, "lhm:/gpu-nvidia/0/temperature/0"),
             Tile(WidgetType.BigNumber, 2, 4, "lhm:/gpu-nvidia/0/temperature/0"),
             Tile(WidgetType.Sparkline, 2, 4, Power),
+            new TileViewModel(new TileSpec { Type = WidgetType.Sparkline, ColSpan = 2, RowSpan = 4, Sensors = [Fan], Title = "Motherboard pump" }, _store, null!),
             Tile(WidgetType.Bar, 3, 2, Power),
             Tile(WidgetType.Gauge, 3, 5, Package),
             Tile(WidgetType.Rails, 4, 5, Rail, Battery),
@@ -398,6 +399,7 @@ public sealed class NewTilesTests : IDisposable
             panel.Arrange(new Rect(panel.DesiredSize));
             panel.UpdateLayout();
             panel.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            AssertNarrowTilesShowTheirWords(panel, skin);
         }
         finally
         {
@@ -406,5 +408,25 @@ public sealed class NewTilesTests : IDisposable
                 tile.Dispose();
             }
         }
+    }
+
+    /// <summary>In every skin, also with High contrast's large text: "Replace sensor…" is whole, and a long name takes a second line.</summary>
+    private static void AssertNarrowTilesShowTheirWords(StackPanel panel, string skin)
+    {
+        static IEnumerable<T> Within<T>(DependencyObject root)
+            where T : DependencyObject =>
+            Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root)).Select(i => VisualTreeHelper.GetChild(root, i))
+                .SelectMany(child => child is T found ? Within<T>(child).Prepend(found) : Within<T>(child));
+
+        var narrow = panel.Children.OfType<ContentPresenter>().Where(c => ((TileViewModel)c.Content).IsNarrow).ToList();
+        var button = Assert.Single(narrow.SelectMany(Within<Button>), b => b.Visibility == Visibility.Visible && b.Content is "Replace sensor…" && b.ActualWidth > 0);
+        var room = ((FrameworkElement)VisualTreeHelper.GetParent(button)).ActualWidth;
+        button.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Assert.True(button.DesiredSize.Width <= room, $"The button in {skin}: {button.DesiredSize.Width} > {room}");
+
+        var title = Assert.Single(narrow.SelectMany(Within<TextBlock>), t => t.Text == "Motherboard pump");
+        var (width, height) = (title.ActualWidth, title.ActualHeight);
+        title.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Assert.True(title.DesiredSize.Width <= width + 0.5 || height > title.DesiredSize.Height * 1.5, $"The name in {skin}: {title.DesiredSize.Width} > {width}");
     }
 }

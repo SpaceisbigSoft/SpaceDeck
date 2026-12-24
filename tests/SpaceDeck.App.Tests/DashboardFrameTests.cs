@@ -170,6 +170,31 @@ public sealed class DashboardFrameTests
         });
     });
 
+    /// <summary>Room kept for rows still to come is never more than the window has: no scroll bar, every section in sight.</summary>
+    [Fact]
+    public void WhileStarting_TheSidebarDoesNotScroll() => WpfApp.Run(true, () =>
+    {
+        var (cpu, gpu) = (Tile(WidgetType.Section, 0), Tile(WidgetType.Section, 12));
+        (cpu.Section, cpu.RowSpan, gpu.Section, gpu.RowSpan) = ("cpu", 12, "gpu", 6);
+        using var pc = new Pc(false, [Document(cpu, gpu)]);
+        WpfApp.Show(() => new DashboardCanvas { Stacked = true, IsEditable = false, DataContext = pc.Dashboards.Dashboards[0] }, 270, 600, shown =>
+        {
+            var canvas = (DashboardCanvas)shown;
+            var scroller = (ScrollViewer)canvas.FindName("Scroller");
+            WpfApp.Settle();
+            canvas.UpdateLayout();
+            Assert.True(scroller.ScrollableHeight > 0); // 18 rows
+            for (var i = 0; i < 2; i++)
+            {
+                canvas.SetContentSize(fitToHeight: true, 1); // the second time it measures what the first one made
+                canvas.UpdateLayout();
+                WpfApp.Settle();
+                Assert.Equal(0, scroller.ScrollableHeight);
+                Assert.InRange(scroller.ExtentHeight, 500, 600); // and the shape stays: the sections still fill the window
+            }
+        });
+    });
+
     /// <summary>The frame of a tile in the first column isn't cut off, and no tile moves for it.</summary>
     [Theory]
     [InlineData(true)]

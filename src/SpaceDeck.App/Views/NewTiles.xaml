@@ -126,10 +126,10 @@
         <Border x:Name="Buttons" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"
                 Visibility="{Binding ShowsRepairs, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}, Converter={StaticResource New.VisibleWhen}, FallbackValue=Visible}">
           <StackPanel>
-            <Button Content="{Binding ChooseText}" Style="{DynamicResource Ui.Button.Small}" HorizontalAlignment="Left"
+            <Button x:Name="Choose" Content="{Binding ChooseText}" Style="{DynamicResource Ui.Button.Small}" HorizontalAlignment="Left"
                     Command="{x:Static v:DashboardCanvas.ChooseDeviceCommand}" CommandParameter="{Binding}"
                     Visibility="{Binding CanChooseDevice, Converter={StaticResource New.VisibleWhen}}" />
-            <Button Content="Replace sensor…" Style="{DynamicResource Ui.Button.Small}" HorizontalAlignment="Left"
+            <Button x:Name="Replace" Content="Replace sensor…" Style="{DynamicResource Ui.Button.Small}" HorizontalAlignment="Left"
                     Command="{x:Static v:DashboardCanvas.ReplaceSensorCommand}" CommandParameter="{Binding}"
                     Visibility="{Binding CanReplace, Converter={StaticResource New.VisibleWhen}}" />
           </StackPanel>
@@ -144,6 +144,9 @@
         <Setter TargetName="Buttons" Property="Margin" Value="0,6,0,0" />
         <Setter TargetName="Words" Property="TextWrapping" Value="Wrap" />
         <Setter TargetName="Words" Property="TextTrimming" Value="None" />
+        <!-- With the usual 12 px the large text of High contrast would be cut off. -->
+        <Setter TargetName="Choose" Property="Padding" Value="4,0" />
+        <Setter TargetName="Replace" Property="Padding" Value="4,0" />
       </DataTrigger>
       <!-- "Replace sensor…" is too long to stand beside the device's name; a sensor that is gone has no scale to keep room for. -->
       <MultiDataTrigger>
@@ -178,14 +181,20 @@
       <StackPanel Margin="0,6,0,0"
                   Visibility="{Binding ShowsRepairs, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}, Converter={StaticResource New.VisibleWhen}, FallbackValue=Visible}">
         <!-- The same two buttons as in New.NoValue: one missing card has one button, whatever the tile. -->
-        <Button Style="{DynamicResource Ui.Button.Small}" Content="{Binding ChooseText}" HorizontalAlignment="Left"
+        <Button x:Name="Choose" Style="{DynamicResource Ui.Button.Small}" Content="{Binding ChooseText}" HorizontalAlignment="Left"
                 Command="{x:Static v:DashboardCanvas.ChooseDeviceCommand}" CommandParameter="{Binding}"
                 Visibility="{Binding RepairsDevice, Mode=OneWay, Converter={StaticResource New.VisibleWhen}}" />
-        <Button Style="{DynamicResource Ui.Button.Small}" Content="Replace sensor…" HorizontalAlignment="Left"
+        <Button x:Name="Replace" Style="{DynamicResource Ui.Button.Small}" Content="Replace sensor…" HorizontalAlignment="Left"
                 Command="{x:Static v:DashboardCanvas.ReplaceSensorCommand}" CommandParameter="{Binding}"
                 Visibility="{Binding RepairsDevice, Mode=OneWay, Converter={StaticResource New.VisibleWhen}, ConverterParameter=invert}" />
       </StackPanel>
     </Border>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding IsNarrow}" Value="True">
+        <Setter TargetName="Choose" Property="Padding" Value="4,0" />
+        <Setter TargetName="Replace" Property="Padding" Value="4,0" />
+      </DataTrigger>
+    </DataTemplate.Triggers>
   </DataTemplate>
 
   <!-- ── Symbol and state word at a tile's top right. DataContext: a ReadingBar. ── -->
@@ -289,9 +298,21 @@
   <DataTemplate x:Key="New.Tile.Sparkline">
     <Border Style="{StaticResource New.Frame}">
       <DockPanel Background="Transparent" ToolTip="{Binding Reading.Bar.ToolTip}">
-        <!-- In a card a small tile is too narrow for both: the number stands below its name, which is never cut. -->
+        <!-- In a card a small tile is too narrow for both: the number stands below its name, which may take two lines. -->
         <c:SideBySidePanel DockPanel.Dock="Top" MinHeight="19" Gap="8" RowGap="0" Steady="12">
-          <TextBlock Style="{StaticResource New.Title}" />
+          <TextBlock>
+            <TextBlock.Style>
+              <Style TargetType="TextBlock" BasedOn="{StaticResource New.Title}">
+                <Style.Triggers>
+                  <!-- Three rows or less have no line to spare. -->
+                  <DataTrigger Binding="{Binding IsShort}" Value="False">
+                    <Setter Property="TextWrapping" Value="Wrap" />
+                    <Setter Property="MaxHeight" Value="44" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
           <ContentPresenter Content="{Binding Reading}" ContentTemplate="{StaticResource New.TileValue}" HorizontalAlignment="Right" />
         </c:SideBySidePanel>
         <!-- "No reading" stands above; the tile's tooltip has the whole sentence. -->
