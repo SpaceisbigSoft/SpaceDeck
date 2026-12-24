@@ -50,6 +50,7 @@ internal sealed class AstraVolcanoDesign : IPixelDesign
     private sealed class Frame : IPixelFrame
     {
         private const float Horizon = -.335f;
+        private const int Row = 7; // numbers a row of a bolt's path
 
         private readonly float _load;
         private readonly float _zoom;
@@ -68,7 +69,7 @@ internal sealed class AstraVolcanoDesign : IPixelDesign
         private readonly (float Width, float Reach, float Warm, float Gain, float Halo) _stream;
         private readonly (float Right, float Left, float Phase) _bolt;
         private readonly Shell[] _shells;
-        private readonly float[] _rightBolt = []; // per row: where the lightning is, and what shifts its forks
+        private readonly float[] _rightBolt = []; // per row: where the lightning, its forks and its glow are
         private readonly float[] _leftBolt = [];
 
         private readonly V3 _ember;
@@ -483,12 +484,12 @@ internal sealed class AstraVolcanoDesign : IPixelDesign
 
         /// <summary>
         /// Lightning's way down, row by row, for all rows from half a screen under the picture to half a screen over it (pictures
-        /// that are higher than wide): its x, and the x of its two forks.
+        /// that are higher than wide): its x, the x of its two forks, and twice what its glow follows (<see cref="Soften"/>).
         /// </summary>
         private float[] Path(float side, float phase)
         {
             var rows = (int)(2 * PixelInputs.Res / _pixel);
-            var path = new float[(rows + 8) * 3];
+            var path = new float[(rows + 8) * Row];
             for (var i = 0; i < rows; i += 8)
             {
                 var row = new F(Vector256.Create(0f, 1, 2, 3, 4, 5, 6, 7)) + i;
@@ -501,11 +502,51 @@ internal sealed class AstraVolcanoDesign : IPixelDesign
                 var fork2 = axis + (side * max(z - .52f, 0f) * .42f) + (.04f * n2);
                 for (var k = 0; k < 8; k++)
                 {
-                    (path[(i + k) * 3], path[((i + k) * 3) + 1], path[((i + k) * 3) + 2]) = (axis[k], fork1[k], fork2[k]);
+                    var at = (i + k) * Row;
+                    (path[at], path[at + 1], path[at + 2]) = (axis[k], fork1[k], fork2[k]);
                 }
             }
 
+            Soften(path, 3, .014f);
+            Soften(path, 5, .05f);
             return path;
+        }
+
+        /// <summary>
+        /// The bolt without its jags, for a glow of about that reach: x, and what makes a distance along the row one from the
+        /// bolt. Beside the jagged bolt itself every row's glow would start somewhere else: horizontal streaks, no halo.
+        /// </summary>
+        private void Soften(float[] path, int to, float reach)
+        {
+            var rows = path.Length / Row;
+            var around = Math.Max(1, (int)MathF.Round(reach / _px));
+            var sums = new double[rows + 1];
+            var soft = new float[rows];
+            for (var i = 0; i < rows; i++)
+            {
+                soft[i] = path[i * Row];
+            }
+
+            for (var pass = 0; pass < 2; pass++)
+            {
+                for (var i = 0; i < rows; i++)
+                {
+                    sums[i + 1] = sums[i] + soft[i];
+                }
+
+                for (var i = 0; i < rows; i++)
+                {
+                    var (from, end) = (Math.Max(0, i - around), Math.Min(rows, i + around + 1));
+                    soft[i] = (float)((sums[end] - sums[from]) / (end - from));
+                }
+            }
+
+            for (var i = 0; i < rows; i++)
+            {
+                var (from, end) = (Math.Max(0, i - around), Math.Min(rows - 1, i + around));
+                var slope = (soft[end] - soft[from]) / ((end - from) * _px);
+                (path[(i * Row) + to], path[(i * Row) + to + 1]) = (soft[i], 1 / MathF.Sqrt(1 + (slope * slope)));
+            }
         }
 
         /// <summary>Lightning in front of a picture; all eight pixels are in one row.</summary>
@@ -517,7 +558,7 @@ internal sealed class AstraVolcanoDesign : IPixelDesign
                 return c;
             }
 
-            var i = 3 * Math.Clamp((int)((row + (PixelInputs.Res / 2)) / _pixel), 0, (int)(2 * PixelInputs.Res / _pixel) - 1);
+            var i = Row * Math.Clamp((int)((row + (PixelInputs.Res / 2)) / _pixel), 0, (int)(2 * PixelInputs.Res / _pixel) - 1);
             var light = Bolt(x, z, _rightBolt, i) * _bolt.Right;
             if (_bolt.Left > 0)
             {
@@ -538,7 +579,9 @@ internal sealed class AstraVolcanoDesign : IPixelDesign
 
             var w = .0026f + (.7f * _px);
             var core = d * (1 / w);
-            var o = (2.6f * exp(-(core * core))) + (.40f * exp(d * (-1 / .013f))) + (.07f * exp(d * (-1 / .06f)));
+            var near = abs(x - path[i + 3]) * path[i + 4];
+            var wide = abs(x - path[i + 5]) * path[i + 6];
+            var o = (2.6f * exp(-(core * core))) + (.40f * exp(near * (-1 / .013f))) + (.07f * exp(wide * (-1 / .06f)));
             o += Fork(x - path[i + 1], w) * (.8f * Ease(.30f, .32f, z) * (1 - Ease(.40f, .72f, z)));
             o += Fork(x - path[i + 2], w) * (.6f * Ease(.52f, .54f, z) * (1 - Ease(.6f, .85f, z)));
             return o * (Ease(0, .10f, z) * (1 - Ease(.93f, 1, z))) * (1f - smoothstep(.27f, .34f, d));

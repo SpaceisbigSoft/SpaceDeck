@@ -53,6 +53,44 @@ public class ArtTests
         }
     }
 
+    /// <summary>Wide times and limits: no line is left with a word alone while the other one shrinks, and a number keeps its unit.</summary>
+    [Theory]
+    [MemberData(nameof(Ids))]
+    public void EveryDesign_BreaksWideWordsEvenly(string id)
+    {
+        var design = Designs.First(d => d.Id == id);
+        if (design.IsWordless)
+        {
+            return;
+        }
+
+        foreach (var time in new[] { "12:05 AM", "10:58 PM", "23:58", "Dec 17, 10:58 PM" })
+        {
+            var stopped = ArtModel.NoReadings.Readings with { Notice = $"No readings since {time}" };
+            Check(ArtModel.NoReadings with { Readings = stopped }, stopped.Notice, time);
+            Check(ArtModel.NoReadings with { Readings = stopped with { Others = [] } }, stopped.Notice, time);
+        }
+
+        foreach (var (cpu, gpu, limit) in new[] { (88, 74, "185 °F"), (96, 74, "201.2 °F"), (72, 84, "177.8 °F"), (72, 91, "190.4 °F") })
+        {
+            PumpDisplayReading Of(string key, Model.HardwareKind part, double warning, double critical, double value) => new(
+                new(key, Model.SensorKind.Temperature, part, key) { Rule = new Alerts.AlertRule { WarningAbove = warning, CriticalAbove = critical } }, value, value);
+            var readings = PumpDisplayModel.Of(Of("cpu", Model.HardwareKind.Cpu, 85, 94, cpu), Of("gpu", Model.HardwareKind.Gpu, 81, 88, gpu), null, null,
+                unit: TemperatureUnit.Fahrenheit, culture: CultureInfo.InvariantCulture)!;
+            Check(ArtModel.Example with { Readings = readings }, readings.Alert!.Text, limit);
+        }
+
+        void Check(ArtModel model, string words, string whole)
+        {
+            var texts = SvgArtCanvas.DrawOn(new SvgArtCanvas(), design, model).Texts;
+            Assert.Contains(texts, t => t.Text.Contains(whole, StringComparison.OrdinalIgnoreCase));
+            foreach (var (first, second) in texts.Zip(texts.Skip(1)).Where(t => $"{t.First.Text} {t.Second.Text}".Equals(words, StringComparison.OrdinalIgnoreCase)))
+            {
+                Assert.True(Math.Min(first.Size, second.Size) > 0.75 * Math.Max(first.Size, second.Size), $"\"{first.Text}\" / \"{second.Text}\": {first.Size:0.0} and {second.Size:0.0}");
+            }
+        }
+    }
+
     /// <summary>The pulse of a number past a limit never takes it towards the ground.</summary>
     [Theory]
     [InlineData("#0B0A26")] // Silk

@@ -9,6 +9,7 @@ internal static class AstraWords
         var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var best = (First: text, Second: "");
         var width = double.MaxValue;
+        style = style with { MaxWidth = null }; // breaks that are too wide would all measure the same, and the first one would win
         for (var i = 1; i < words.Length; i++)
         {
             if (char.IsDigit(words[i - 1][0]))
