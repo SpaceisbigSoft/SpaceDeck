@@ -38,7 +38,7 @@
         </DockPanel>
         <Border Style="{DynamicResource Ui.SettingRow}">
           <DockPanel>
-            <ComboBox DockPanel.Dock="Right" Style="{DynamicResource Ui.ComboBox}" ItemsSource="{Binding DefaultChoices}" SelectedItem="{Binding DefaultChoice}" Width="240" VerticalAlignment="Center"
+            <ComboBox DockPanel.Dock="Right" Style="{DynamicResource Ui.ComboBox}" ItemsSource="{Binding DefaultChoices}" SelectedItem="{Binding DefaultChoice}" Width="288" VerticalAlignment="Center"
                       Margin="16,0,0,0" AutomationProperties.Name="Profile when no rule is active" />
             <StackPanel VerticalAlignment="Center">
               <TextBlock Style="{DynamicResource Ui.Label}" Text="When no rule is active" />
