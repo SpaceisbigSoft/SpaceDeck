@@ -1,6 +1,7 @@
 namespace SpaceDeck.Core.Screens.Art.Designs;
 
-/// <summary>A racing poster: two halves cut by a slope, a huge number in each, and along the cut a row of cells for each load.</summary>
+/// <summary>A racing poster: two halves cut by a slope, a huge number in each, and along the cut a row of cells for each load.
+/// A light runs along the lit cells, faster with the load, and now and then a sheen crosses the bright half.</summary>
 internal sealed class SplitDesign : IArtDesign
 {
     private const int Cells = 24;
@@ -35,13 +36,21 @@ internal sealed class SplitDesign : IArtDesign
         Rgba bright = p["bright"], dark = p["dark"];
 
         // A warning takes the ground of the bright half and the ink of the dark one; past a critical limit either half is red.
-        var top = ArtPalette.ForState(first.Value.State, bright, dark);
+        var top = Ground(m, first, bright, dark);
         var topInk = first.Value.IsTrouble ? ArtPalette.InkOn(top) : p.Readable(dark, top, 4.5);
         var isRed = second?.Value.State == PumpDisplayState.Critical;
-        var bottom = isRed ? ArtPalette.Critical(bright) : dark;
+        var bottom = isRed ? Ground(m, second!, dark, bright) : dark;
         var bottomInk = isRed ? ArtPalette.InkOn(bottom) : p.Readable(bright, dark, 4.5);
-        var bottomNumber = second?.Value.State == PumpDisplayState.Warning ? ArtPalette.Warning(dark) : bottomInk;
+        var bottomNumber = second?.Value.State == PumpDisplayState.Warning ? m.Motion.Beat(PumpDisplayState.Warning, ArtPalette.Warning(dark)) : bottomInk;
         c.Fill(Upper, top);
+        var pass = m.Motion.Seconds / 12 % 1 * 4;
+        if (pass is > 0 and < 1)
+        {
+            var x = -260 + (1000 * pass);
+            var light = Rgba.White;
+            c.Fill(Upper, ArtPaint.Linear(x - 90, 0, x + 90, 30, new(0, light.Alpha(0)), new(0.5, light.Alpha(0.4)), new(1, light.Alpha(0))));
+        }
+
         if (isRed)
         {
             c.Fill(Lower, bottom);
@@ -61,7 +70,7 @@ internal sealed class SplitDesign : IArtDesign
             c.Text(load.Text, 452, 92, share.End);
         }
 
-        c.Mark(first.Value.State, 414, 108, 38, topInk);
+        c.Mark(first.Value.State, 414, 108, 38, m.Motion.Beat(first.Value.State, topInk));
 
         // The second; the clock on a PC with a single reading.
         if (second is not null)
@@ -69,7 +78,7 @@ internal sealed class SplitDesign : IArtDesign
             Number(c, second.Value.Number, 426, 449, 288, ArtAnchor.End, bottomNumber);
             var baseline = second.Load is { HasValue: true } ? 413 : 449;
             c.Text(second.Value.Name, 28, baseline, name with { Fill = bottomNumber });
-            c.Mark(second.Value.State, 28, baseline - 72, 38, bottomNumber);
+            c.Mark(second.Value.State, 28, baseline - 72, 38, isRed ? m.Motion.Beat(second.Value.State, bottomInk) : bottomNumber);
             if (second.Load is { HasValue: true } its)
             {
                 c.Text(its.Text, 28, 449, share with { Fill = bottomInk });
@@ -90,7 +99,7 @@ internal sealed class SplitDesign : IArtDesign
         }
         else
         {
-            Row(c, UpperCells, first.Load, topInk, first.Value.IsTrouble ? topInk.Alpha(0.25) : p.Follow("#A6C92B", "bright"));
+            Row(c, UpperCells, first, topInk, top, first.Value.IsTrouble ? topInk.Alpha(0.25) : p.Follow("#A6C92B", "bright"));
         }
 
         if (words.Length > 0 && isWordsBelow)
@@ -105,8 +114,16 @@ internal sealed class SplitDesign : IArtDesign
         }
         else
         {
-            Row(c, LowerCells, second.Load, bottomInk, isRed ? bottomInk.Alpha(0.25) : p.Follow("#363D1B", "bright"));
+            Row(c, LowerCells, second, bottomInk, isRed ? bottom : Rgba.White, isRed ? bottomInk.Alpha(0.25) : p.Follow("#363D1B", "bright"));
         }
+    }
+
+    /// <summary>The ground of a half: its own, or amber or red past a limit, moving a little lighter and back.</summary>
+    private static Rgba Ground(ArtModel m, DuoSide side, Rgba own, Rgba other)
+    {
+        var state = side.Value.State;
+        return !side.Value.IsTrouble ? own
+            : ArtPalette.ForState(state, own, other).Mix(Rgba.White, (state == PumpDisplayState.Critical ? 0.3 : 0.22) * m.Motion.Pulse(state));
     }
 
     /// <summary>A slanted number; one with more digits gets smaller, about the same middle.</summary>
@@ -133,9 +150,9 @@ internal sealed class SplitDesign : IArtDesign
         }
     }
 
-    private static void Row(IArtCanvas c, ArtPath[] cells, ArtReading? load, Rgba on, Rgba off)
+    private static void Row(IArtCanvas c, ArtPath[] cells, DuoSide side, Rgba on, Rgba light, Rgba off)
     {
-        if (load is null)
+        if (side.Load is not { } load)
         {
             return;
         }
@@ -144,7 +161,8 @@ internal sealed class SplitDesign : IArtDesign
         var lit = load.Share is { } share and > 0.004 ? share > 0.995 ? Cells : Math.Clamp((int)Math.Round(share * Cells), 1, Cells - 1) : 0;
         for (var k = 0; k < Cells; k++)
         {
-            c.Fill(cells[k], k < lit ? on : off);
+            var shine = k < lit ? (on.Luminance < light.Luminance && on.Luminance < 0.2 ? 0.3 : 0.6) * DuoReadings.Passing(side.Flow * 0.7, (k + 0.5) / Math.Max(lit, 6), 0.3) : 0;
+            c.Fill(cells[k], k >= lit ? off : shine > 0 ? on.Mix(light, shine) : on);
         }
     }
 

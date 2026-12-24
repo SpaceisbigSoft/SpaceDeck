@@ -2,7 +2,8 @@ namespace SpaceDeck.Core.Screens.Art.Designs;
 
 /// <summary>
 /// A ring of fire: the last minutes of two temperatures as rays, one half each, the oldest at the bottom and now at the top
-/// (35 to 85 °C). The arc inside each half is the load.
+/// (35 to 85 °C). The arc inside each half is the load;
+/// with it the flames flicker and glow upwards faster.
 /// </summary>
 internal sealed class EmbersDesign : IArtDesign
 {
@@ -34,11 +35,10 @@ internal sealed class EmbersDesign : IArtDesign
     {
         var first = DuoReadings.First(m);
         var second = DuoReadings.Second(m);
-        var isStill = m.Notice.Length > 0;
 
         // A half without a past of its own mirrors the other one, so the ring stays whole.
-        Fire(c, first.History, -1, first.Value.State, isStill, p);
-        Fire(c, second is { History.Count: > 0 } ? second.History : first.History, 1, (second ?? first).Value.State, isStill, p);
+        Fire(c, m, first, first, -1, p);
+        Fire(c, m, second ?? first, second is { History.Count: > 0 } ? second : first, 1, p);
 
         var disc = ArtPaint.Radial(Cx, Cy - 133, 266, new(0, p.Follow("#3A160A", "background")),
             new(0.55, p.Follow("#140705", "background")), new(1, p.Follow("#0B0403", "background")));
@@ -51,12 +51,12 @@ internal sealed class EmbersDesign : IArtDesign
         var numbers = p.Readable(p["numbers"], ground, 4.5);
         if (second is null)
         {
-            Side(c, first, 240, 0, numbers, labels, ground, size: 116, width: 200, down: 16);
+            Side(c, m, first, 240, 0, numbers, labels, ground, size: 116, width: 200, down: 16);
         }
         else
         {
-            Side(c, first, 181, 1, numbers, labels, ground);
-            Side(c, second, 299, -1, numbers, labels, ground);
+            Side(c, m, first, 181, 1, numbers, labels, ground);
+            Side(c, m, second, 299, -1, numbers, labels, ground);
             c.Line(240, 208, 240, 256, p.Follow("#A4552C", "ember"), ArtStroke.Round(2));
         }
 
@@ -80,10 +80,10 @@ internal sealed class EmbersDesign : IArtDesign
     }
 
     /// <param name="inner">Where the screen's middle lies from here: 1 = to the right, -1 = to the left, 0 = the reading stands alone.</param>
-    private static void Side(IArtCanvas c, DuoSide side, double x, int inner, Rgba numbers, Rgba labels, Rgba ground, double size = 82, double width = 98, double down = 0)
+    private static void Side(IArtCanvas c, ArtModel m, DuoSide side, double x, int inner, Rgba numbers, Rgba labels, Rgba ground, double size = 82, double width = 98, double down = 0)
     {
         var value = side.Value;
-        var own = ArtPalette.ForState(value.State, numbers, ground);
+        var own = m.Motion.Beat(value.State, ArtPalette.ForState(value.State, numbers, ground));
         var label = new ArtText(ArtFont.InterSemiBold, 26, value.IsTrouble ? own : labels) { Anchor = ArtAnchor.Middle, Spacing = 1, MaxWidth = value.IsTrouble ? 78 : width };
         var half = ArtFonts.Measure(value.Name, label) / 2;
         c.Text(value.Name, x, 182 - down, label);
@@ -134,8 +134,10 @@ internal sealed class EmbersDesign : IArtDesign
         }
     }
 
-    private static void Fire(IArtCanvas c, IReadOnlyList<ArtPast> history, int side, PumpDisplayState state, bool isStill, ArtPalette p)
+    private static void Fire(IArtCanvas c, ArtModel m, DuoSide own, DuoSide source, int side, ArtPalette p)
     {
+        var state = own.Value.State;
+        var isStill = m.Notice.Length > 0;
         var isHot = state == PumpDisplayState.Critical && !isStill;
         var red = ArtPalette.Critical(p["background"]);
         Rgba ash = p.Follow("#5C180E", "ember"), ember = p["ember"], flame = p["flame"], tip = p["tip"];
@@ -151,8 +153,8 @@ internal sealed class EmbersDesign : IArtDesign
             _ => flame.Mix(tip, (v - 0.75) / 0.25),
         };
 
-        var past = ArtModel.Resample(history, Rays);
-        var rays = new (ArtPath Path, Rgba Colour)[Rays];
+        var past = m.Trace(source.History, Rays);
+        var rays = new (ArtPath Path, Rgba Colour)[Rays / 2];
         var all = new ArtPath();
         for (var k = 0; k < Rays; k++)
         {
@@ -161,17 +163,32 @@ internal sealed class EmbersDesign : IArtDesign
 
             // Uneven like flames, the same every time; even at both ends, where the halves meet.
             var flicker = k is 0 or Rays - 1 ? 0.92 : 0.8 + (0.13 * Math.Cos(k * 2.4)) + (0.12 * Math.Cos((k * 4.1) + 1));
+
+            // Moving, each flame licks up and down in its own time, by a tenth of the ray.
+            var beat = (source.Flow * 9) + (m.Motion.Seconds * 0.8);
+            flicker += 0.1 * (Math.Sin((k * 1.9) + beat) - Math.Sin(k * 1.9));
             var length = 16 + (82 * Math.Pow(v, 1.2) * flicker);
             var degrees = 90 - (side * (5.5 + (169 * t)));
             var (a, b) = (ArtPath.On(Cx, Cy, 140, degrees), ArtPath.On(Cx, Cy, 140 + length, degrees));
             var path = ArtPath.Line(a.X, a.Y, b.X, b.Y);
             all.Append(path);
-            rays[k] = (path, isStill ? ash : Heat(Math.Clamp(0.3 + (0.34 * t) + (0.5 * v * t * t), 0, 1)));
+
+
+            // Neighbours are nearly the same colour: two rays make one path.
+            if (k % 2 == 0)
+            {
+                var glow = isStill ? 0 : 0.2 * DuoReadings.Passing(source.Flow, t, 0.35);
+                rays[k / 2] = (path, isStill ? ash : Heat(Math.Clamp(0.3 + (0.34 * t) + (0.5 * v * t * t) + glow, 0, 1)));
+            }
+            else
+            {
+                rays[k / 2].Path.Append(path);
+            }
         }
 
         if (!isStill)
         {
-            c.Glow(all, ArtPaint.Linear(0, Cy + 200, 0, Cy - 200, new(0, Heat(0.3)), new(0.5, Heat(0.5)), new(1, Heat(0.85))), 4.4, 13, isHot ? 0.6 : 0.42);
+            c.Glow(all, ArtPaint.Linear(0, Cy + 200, 0, Cy - 200, new(0, Heat(0.3)), new(0.5, Heat(0.5)), new(1, Heat(0.85))), 4.4, 13, isHot ? 0.6 - (0.4 * m.Motion.Pulse(state)) : 0.42);
         }
 
         foreach (var (path, colour) in rays)
