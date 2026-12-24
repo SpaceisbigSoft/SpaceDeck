@@ -85,6 +85,9 @@ public sealed record PumpDisplayAlert(string Text, PumpDisplayState State);
 /// </summary>
 public sealed record PumpDisplayModel
 {
+    /// <summary>Both sides of the square every ready-made display is drawn in.</summary>
+    public const double Units = 480;
+
     /// <summary>The processor, or the first reading there is.</summary>
     public required PumpDisplayValue Main { get; init; }
 

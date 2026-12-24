@@ -25,6 +25,8 @@
   </Folder>
   <Folder Name="/tools/">
     <File Path="tools/Make-Pictures.ps1" />
+    <File Path="tools/Make-PumpFonts.py" />
+    <Project Path="tools/SpaceDeck.PumpPreview/SpaceDeck.PumpPreview.csproj" />
     <Project Path="tools/SpaceDeck.Pictures/SpaceDeck.Pictures.csproj" />
   </Folder>
   <Folder Name="/tests/">
