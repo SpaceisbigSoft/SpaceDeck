@@ -14,15 +14,18 @@ SpaceDeck.App ──app pipe (ScreenFrame)──► Collector ──\\.\pipe\Spa
 **Note (pictures, GIFs, videos):** besides a dashboard, the app can show a still picture, an animated GIF, a video
 or a slideshow (Screens → Cooler screen; classic look: Settings → Cooler screen). Those are drawn, scaled and turned in the app and arrive here as the same
 ScreenFrame JPEGs, at most 30 a second (the app's own "max frames a second", 24 by default); nothing on this pipe
-changes, and every rule below (one sender per screen, never a repeated frame, the 20 s failsafe) applies as it is.
+changes, and every rule below (one sender per screen, never a repeated frame, black after 20 s) applies as it is.
 
 **What a frame can do:** show a picture on the cooler's screen. Nothing on this pipe is a fan, pump or lighting
 command, and the plugin builds every USB packet itself; the only bytes from the pipe that reach the cooler are a
 JPEG's, as the payload of 0x0E SendJpeg (`docs/registers/lianli-galahad2-screen-and-ring.md`).
 
-**Failsafe:** the cooler drops a frame and shows its built-in screen about 20 s after the last one. Every stage only
-ever passes *new* frames on and never repeats an old one, so when the app stops drawing (closed, crashed, the screen
-turned off in Settings), the cooler shows its own screen again within ~25 s. Nothing has to be undone. When the readings
+**Failsafe:** the cooler keeps the last frame for good (dev PC, 0x7395 fw 1.6, 2026-12-24: five minutes and more), so old
+numbers would look current. Every stage only ever passes *new* frames on and never repeats an old one. When the app stops
+drawing (closed, crashed, the screen turned off in Settings), the collector sends one black picture 20 s after the last
+frame (`ScreenRest`); when the collector stops, it sends it at once and closes the pipe about 0.3 s later. Only screens
+that got a frame from this collector are turned black. Not covered: FanControl closed or a collector that is killed while
+the app is closed too (nothing is left that could send). When the readings
 stop while a dashboard or a ready-made display is on, the app (for a dashboard in the new look only; the classic look goes on with dashes) sends one last new frame
 with dashes and "No readings since 9:14 PM", then nothing until they are back.
 

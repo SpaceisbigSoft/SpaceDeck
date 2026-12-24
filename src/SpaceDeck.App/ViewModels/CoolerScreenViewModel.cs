@@ -798,7 +798,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         _retry.Start();
     }
 
-    private static string StoppedText(string notice) => $"{notice}. The cooler shows its own picture until they are back.";
+    private static string StoppedText(string notice) => $"{notice}. The cooler's screen turns black until they are back.";
 
     private void UseInterval()
     {

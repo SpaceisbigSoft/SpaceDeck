@@ -20,7 +20,7 @@
 
         <Border Style="{DynamicResource Ui.SettingRow}">
           <TextBlock Style="{DynamicResource Ui.Caption}"
-                     Text="SpaceDeck draws the picture, and FanControl’s Lian Li plugin passes it to the cooler (Lian Li GA II LCD). When SpaceDeck stops, the cooler shows its own screen again after about 20 seconds." />
+                     Text="SpaceDeck draws the picture, and FanControl’s Lian Li plugin passes it to the cooler (Lian Li GA II LCD). When SpaceDeck stops, the cooler’s screen turns black after about 20 seconds." />
         </Border>
         <Border Style="{DynamicResource Ui.SettingRow}" Visibility="{Binding Screens.IsEmpty, Converter={StaticResource VisibleWhen}}">
           <TextBlock Style="{DynamicResource Ui.Label}"

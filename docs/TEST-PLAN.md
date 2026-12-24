@@ -84,8 +84,8 @@ Dark HUD, Nord, Dracula, Gruvbox, Cyberpunk, Synthwave, Red Team, OLED black, Pa
 
 ## H2. Cooler screen (Lian Li GA II LCD, FanControl with SpaceDeck's Lian Li plugin with screen support)
 - [ ] `spacedeck-cli screen-test --hardware ?` lists `lianli:/LianLi/0  … 480 × 480`; `--hardware lianli:/LianLi/0`
-      shows the colour bars and the time on the cooler, the frame number counting up; ~20 s after it ends the cooler
-      shows its own screen again. Diagnostics → "Cooler screen pipe" counts the frames and shows the frames a second.
+      shows the colour bars and the time on the cooler, the frame number counting up; ~20 s after it ends the
+      cooler's screen turns black. Diagnostics → "Cooler screen pipe" counts the frames and shows the frames a second.
 - [ ] `screen-test --hardware lianli:/LianLi/0 --fps 30 --seconds 60`: the orange bar sweeps across the colour bars,
       the line printed each second shows the achieved fps and the collector's drops, and `plugin.log` gets one
       "screen frames in the last minute" line (sent, dropped, write ms, size). Fan and pump control stay on their
@@ -97,8 +97,8 @@ Dark HUD, Nord, Dracula, Gruvbox, Cyberpunk, Synthwave, Red Team, OLED black, Pa
       sender) · from SpaceDeck". With the app's screen off, the test takes the screen 3 s after the app's last frame.
 - [ ] Settings → Cooler screen: the cooler is listed, Off. Turning it on makes the "Cooler screen" dashboard and the
       preview and the cooler show it within the interval; rotation, interval and quality apply to the next frame.
-- [ ] Turning it off, closing SpaceDeck and stopping the collector service each bring the cooler's own screen back
-      within ~25 s; fan and pump control in FanControl are unaffected throughout.
+- [ ] Turning it off, closing SpaceDeck and stopping the collector service each turn the cooler's screen black
+      (within ~25 s, the collector at once); fan and pump control in FanControl are unaffected throughout.
 - [ ] Switch skins while it runs: the next frame uses the new skin. The main window stays responsive.
 
 ## H3. Cooler screen pictures, GIFs, videos, picture tiles, square editor
@@ -120,14 +120,14 @@ reads "On · N fps · X KB" while frames go out at a frame rate, else "On · …
       second 5: visibly choppier; 24 and 30: smooth, Diagnostics shows next to no drops.
 - [ ] **Video:** an MP4 (H.264, 1080p), a MOV from a phone, a WMV and an AVI: each plays smoothly at 24 fps, loops
       without a long pause, no sound. A file Windows can't play (e.g. a .mkv with a codec not installed) gives "Couldn't
-      play …" in the status line and nothing on the cooler (its own screen comes back after ~20 s). The main window
+      play …" in the status line and nothing on the cooler (its screen turns black after ~20 s). The main window
       stays responsive while a video plays (drag the window, switch pages); Task Manager: CPU use is moderate.
 - [ ] **Slideshow:** a folder with a few pictures and a GIF, 5 seconds each: they follow in name order, the GIF
       plays during its turn, and it loops. A broken file in the folder shows "Skipped …" and the background colour for
       its turn.
 - [ ] **Stopping:** with a video playing, untick "Use this screen", close SpaceDeck, and stop the collector service, one
-      at a time: the frames stop at once (Diagnostics' count stops rising) and the cooler shows its own screen again
-      after ~20 s. `screen-test` while a video plays is refused (another sender), as with a dashboard.
+      at a time: the frames stop at once (Diagnostics' count stops rising) and the cooler's screen turns black
+      after ~20 s (at once for the collector). `screen-test` while a video plays is refused (another sender), as with a dashboard.
 - [ ] **Picture tile:** Add tile → "Picture or GIF" → Choose… a GIF: it animates on the dashboard; Fit inside / 40 %
       opacity apply; it animates on the cooler too when that dashboard is shown there (status at ~the max fps).
 - [ ] **Background:** dashboard … menu → "Background picture or GIF…": it fills the page behind all tiles; "Fit the
@@ -321,7 +321,7 @@ files are).
 - [ ] **Screens:** the sidebar's switches work; the cooler preview is right; Phone shows PIN and address; Other monitors
       lists the windows with their monitor, and "Open" and "Bring to front" work.
 - [ ] **Cooler screen:** normal, hot and a stopped pump tile readable from your chair. Stop the collector: one picture
-      with dashes and "No readings since…", then the cooler's own screen after about 20 s; start it: the dashboard is
+      with dashes and "No readings since…", then a black screen after about 20 s (at once, without that picture, when the service itself stops); start it: the dashboard is
       back.
 - [ ] **Phone page:** status sentence at the top; numbers white; bars with the limit mark, slate at full load in Monochrome (else blue),
       triangle and octagon; the P-core and E-core temperatures warn like the CPU package. Close SpaceDeck: within 10 s

@@ -2,8 +2,8 @@ namespace SpaceDeck.Core.Screens;
 
 /// <summary>
 /// When to send the next cooler screen frame: as soon as the picture changes, but never more often than the screen's
-/// "max frames per second", and a picture that doesn't change again after <see cref="KeepAlive"/> (the cooler drops a
-/// frame and shows its own screen after about 20 s). Times are from any clock that only moves forward; pure, so the
+/// "max frames per second", and a picture that doesn't change again after <see cref="KeepAlive"/> (the collector turns a
+/// screen black that got no frame for 20 s). Times are from any clock that only moves forward; pure, so the
 /// pacing is tested on a manual clock.
 /// </summary>
 /// <remarks>

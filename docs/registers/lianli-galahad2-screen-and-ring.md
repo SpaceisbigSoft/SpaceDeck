@@ -43,9 +43,11 @@ Sources: lian-li-linux `hydroshift_lcd/protocol.rs` (`build_lcd_packet`, B_HEADE
 - **Dev PC (0x7395 fw 1.6, 2026-11-26/27, SpaceDeck):** pictures, GIFs and video at up to 30 frames a second with
   0 dropped; frames of about 20 KB take ~3–6 ms to write. Video at JPEG quality 100 (frames of ~128 KB) flashed on
   the screen; quality 85 fixed it. SpaceDeck caps animated frames at 72 KiB (its own budget, not a cooler limit).
-- **Not persistent:** the screen goes back to its built-in display ("LocalUI") about 20 s after the last frame,
-  whatever the LCD mode. A static image must be re-sent at least every ~15 s. SpaceDeck relies on this as its
-  failsafe: when SpaceDeck stops sending, the cooler shows its own screen again.
+- **Persistent on the dev PC (0x7395 fw 1.6, 2026-12-24):** the last frame stayed on for five minutes and more after the
+  frames stopped, with the plugin still polling status (0x81). So SpaceDeck sends a black picture itself
+  (`docs/SCREEN-PIPE.md`, Failsafe). ll-control saw the opposite; whether the polling makes the difference isn't tested:
+  the screen goes back to its built-in display ("LocalUI") about 20 s after the last frame,
+  whatever the LCD mode. A static image must be re-sent at least every ~15 s.
 - No LCDControl (0x0C) "Application" mode is needed first on fw 1.6.
 - A write that fails part-way leaves the cooler's transfer state unknown; the next complete frame recovers it.
 

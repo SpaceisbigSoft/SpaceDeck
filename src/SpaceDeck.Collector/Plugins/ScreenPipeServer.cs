@@ -26,6 +26,12 @@ public sealed partial class ScreenPipeServer : BackgroundService
     /// <summary>A frame not taken by the client within this long ends the connection (the plugin reads all the time).</summary>
     internal static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(10);
 
+    /// <summary>How long the collector's stop waits at most for the black picture to be taken from the mailbox.</summary>
+    private static readonly TimeSpan LastPictureLimit = TimeSpan.FromSeconds(1);
+
+    /// <summary>Then this long for its write (a few KB) and for the plugin to read it, before the pipe closes.</summary>
+    private static readonly TimeSpan LastPictureWrite = TimeSpan.FromMilliseconds(250);
+
     private const int MaxLoggedReasons = 1000;
 
     private readonly ScreenRelay _relay;
@@ -96,6 +102,7 @@ public sealed partial class ScreenPipeServer : BackgroundService
         // only once the next listening instance exists, so a failure never leaves the name without an instance of ours.
         NamedPipeServerStream? failed = null;
         LogListening(_logger, _pipeName);
+        var idle = RestIdleScreensAsync(stoppingToken);
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -203,6 +210,42 @@ public sealed partial class ScreenPipeServer : BackgroundService
         catch (Exception)
         {
             // Connections log their own failures; shutdown proceeds regardless.
+        }
+
+        await idle.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The cooler keeps the last frame for good, so the last thing it gets is a black picture, not numbers that grow old.
+    /// </summary>
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (_relay.RestAllAndStop())
+            {
+                var started = _time.GetTimestamp();
+                while (_relay.Mailbox.HasWaiting && _relay.IsConnected && _time.GetElapsedTime(started) < LastPictureLimit)
+                {
+                    await Task.Delay(20, cancellationToken).ConfigureAwait(false);
+                }
+
+                await Task.Delay(LastPictureWrite, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Windows is in a hurry: stop without it.
+        }
+
+        await base.StopAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task RestIdleScreensAsync(CancellationToken stoppingToken)
+    {
+        while (await DelayAsync(TimeSpan.FromSeconds(1), stoppingToken).ConfigureAwait(false))
+        {
+            _relay.RestIdleScreens();
         }
     }
 

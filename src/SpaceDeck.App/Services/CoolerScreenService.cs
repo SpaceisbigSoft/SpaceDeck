@@ -18,7 +18,7 @@ namespace SpaceDeck.App.Services;
 /// <remarks>
 /// Nothing is sent unless the user turned a screen on. Frames stop when a screen is turned off, its dashboard is
 /// deleted, the collector disconnects (or is too old) and when the app exits; nothing is ever re-sent on its own, so the
-/// cooler shows its own screen again about 20 s later. When the readings stop while a dashboard is on, one last frame says
+/// collector turns the cooler's screen black about 20 s later. When the readings stop while a dashboard is on, one last frame says
 /// so (<see cref="StoppedScreen"/>) and nothing follows until they are back. A replay window never draws on a cooler.
 /// </remarks>
 public sealed class CoolerScreenService : ObservableObject, IDisposable

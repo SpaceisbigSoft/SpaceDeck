@@ -152,7 +152,7 @@
         <StackPanel>
           <TextBlock Text="Cooler screen" Style="{StaticResource SectionTitle}" />
           <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" TextTrimming="None"
-                     Text="Show a dashboard, a picture, an animated GIF, a video or a slideshow on a cooler's own screen (Lian Li GA II LCD). SpaceDeck draws it; FanControl's Lian Li plugin passes it to the cooler. When SpaceDeck stops sending (turned off here, closed, or the collector stops), the cooler shows its own screen again after about 20 seconds." />
+                     Text="Show a dashboard, a picture, an animated GIF, a video or a slideshow on a cooler's own screen (Lian Li GA II LCD). SpaceDeck draws it; FanControl's Lian Li plugin passes it to the cooler. When SpaceDeck stops sending (turned off here, closed, or the collector stops), its screen turns black after about 20 seconds." />
           <TextBlock Style="{StaticResource Caption}" Margin="0,12,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Visibility="{Binding IsEmpty, Converter={StaticResource VisibleWhen}}"
                      Text="No cooler with a screen is connected. It is listed here once FanControl runs with SpaceDeck's Lian Li plugin and the plugin reports the cooler's screen." />

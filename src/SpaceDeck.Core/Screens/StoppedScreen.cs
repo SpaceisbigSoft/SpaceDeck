@@ -1,8 +1,8 @@
 namespace SpaceDeck.Core.Screens;
 
 /// <summary>
-/// A cooler screen when the readings stop: one frame with dashes and "No readings since …", then nothing, so the cooler
-/// shows its own picture about 20 s later instead of a dead dashboard for hours. Frames go on with the next reading.
+/// A cooler screen when the readings stop: one frame with dashes and "No readings since …", then nothing, so the collector
+/// turns the screen black about 20 s later instead of a dead dashboard for hours. Frames go on with the next reading.
 /// </summary>
 public sealed class StoppedScreen
 {

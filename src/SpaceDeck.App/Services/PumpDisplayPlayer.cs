@@ -25,7 +25,7 @@ internal sealed record PumpDisplayFrame(BitmapSource? Picture, int Bytes, double
 /// Moves a ready-made display (<see cref="ArtAnimator"/>, or <see cref="PixelBitmap"/> for a growing one) on one cooler screen: draws, encodes and sends every frame on its own
 /// thread, so neither it nor the app makes the other stutter. The UI thread only hands over the newest readings. Frames keep to
 /// the same pace and budget as a GIF (<see cref="FramePacer"/>, <see cref="ScreenFrameBudget"/>). When the readings stop, it
-/// comes to rest and sends nothing more, so the cooler goes back to its own picture.
+/// comes to rest and sends nothing more, so the collector turns the screen black.
 /// </summary>
 internal sealed class PumpDisplayPlayer
 {

@@ -205,6 +205,44 @@ public sealed class ScreenPipeTests : IAsyncLifetime
         Assert.Contains("0 frames sent", entry.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Relay_TurnsAScreenBlackOnce_WhenItsFramesStop()
+    {
+        var time = new ManualTimeProvider();
+        var relay = new ScreenRelay(_bridge, NullLogger<ScreenRelay>.Instance, time);
+        _bridge.ApplyCatalog(1, WithScreen);
+        relay.SetConnected(true);
+        relay.RestIdleScreens();
+        Assert.Null(relay.Mailbox.Take()); // never a screen SpaceDeck didn't use
+
+        relay.Submit(new ScreenFrameRequest(HardwareId, Jpeg(480, 480, 1)), Sender, SenderName);
+        Assert.NotNull(relay.Mailbox.Take());
+        time.Advance(TimeSpan.FromSeconds(19));
+        relay.RestIdleScreens();
+        Assert.Null(relay.Mailbox.Take());
+
+        relay.SetConnected(false);
+        time.Advance(TimeSpan.FromSeconds(1));
+        relay.RestIdleScreens();
+        Assert.Null(relay.Mailbox.Take());
+        relay.SetConnected(true); // the plugin is back: the cooler still shows the old picture
+        relay.RestIdleScreens();
+        var black = relay.Mailbox.Take();
+        Assert.Equal("LianLi/0", black?.ScreenId);
+        Assert.Equal(ScreenRest.Black(new ScreenInfo(480, 480)), black?.Jpeg);
+        Assert.Null(ScreenFrameRules.Validate(black!.Jpeg, new ScreenInfo(480, 480)));
+
+        time.Advance(TimeSpan.FromMinutes(5));
+        relay.RestIdleScreens();
+        Assert.Null(relay.Mailbox.Take());
+
+        // Frames go on as before, and count from the new one.
+        relay.Submit(new ScreenFrameRequest(HardwareId, Jpeg(480, 480, 2)), Sender, SenderName);
+        Assert.Equal(Jpeg(480, 480, 2), relay.Mailbox.Take()?.Jpeg);
+        relay.RestIdleScreens();
+        Assert.Null(relay.Mailbox.Take());
+    }
+
     // ---- Screen pipe ------------------------------------------------------------------------------------------------
 
     [Fact]
@@ -234,6 +272,25 @@ public sealed class ScreenPipeTests : IAsyncLifetime
             var read = await pipe.ReadAsync(new byte[1], quiet.Token);
             Assert.Fail($"The server sent {read} more byte(s) without a new frame.");
         });
+    }
+
+    [Fact]
+    public async Task Stopping_SendsABlackPictureLast()
+    {
+        _bridge.ApplyCatalog(1, WithScreen);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var pipe = await ConnectAsync(PipeDirection.In, timeout.Token);
+        await WaitUntilAsync(() => _relay.IsConnected, timeout.Token);
+        _relay.Submit(new ScreenFrameRequest(HardwareId, Jpeg(480, 480)), Sender, SenderName);
+        await ReadMessageAsync(pipe, timeout.Token);
+
+        var last = ReadMessageAsync(pipe, timeout.Token);
+        await _server.StopAsync(timeout.Token);
+        Assert.Equal(ScreenPipeProtocol.Encode("LianLi/0", ScreenRest.Black(new ScreenInfo(480, 480))), await last);
+
+        _relay.Submit(new ScreenFrameRequest(HardwareId, Jpeg(480, 480)), Sender, SenderName);
+        Assert.False(_relay.Mailbox.HasWaiting); // nothing after it
+        Assert.Equal(0, await ReadOrClosedAsync(pipe, new byte[16], timeout.Token));
     }
 
     [Fact]

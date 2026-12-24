@@ -87,11 +87,13 @@ In the new look only:
   down loses its full-load color after a few seconds.
 - Temperature bars all run from 0 to 100 °C, or further if a limit is higher, so they can be compared.
 - Coolant is shown only from a sensor named for it, and "Load per core" shows each core's busiest thread.
-- When readings stop, their graphs turn faint and the cooler goes back to its own picture after about 20 seconds.
+- When readings stop, their graphs turn faint.
 - Quiet hours and time rules follow your 12- or 24-hour clock.
 - The phone page follows the look you chose on the PC.
 
 ### Fixed
+- **The cooler's screen no longer keeps old numbers.** It used to freeze on the last picture when SpaceDeck was closed or
+  stopped. Now it turns black: after about 20 seconds, or at once when SpaceDeck's background service stops.
 - History keeps a sensor's last hour when the sensor goes away, for example after a crash. Hours that lost one in the
   past week are filled in.
 - Charts just past 24 hours no longer start empty, and they leave a gap where the PC was off.
