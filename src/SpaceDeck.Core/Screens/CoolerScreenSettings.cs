@@ -3,6 +3,19 @@ using System.Text.Json.Serialization;
 
 namespace SpaceDeck.Core.Screens;
 
+/// <summary>How a ready-made display moves between the readings.</summary>
+public enum ScreenMotion
+{
+    /// <summary>30 frames a second.</summary>
+    Smooth,
+
+    /// <summary>10 frames a second.</summary>
+    Light,
+
+    /// <summary>A new picture only when a reading changes.</summary>
+    Off,
+}
+
 /// <summary>
 /// One cooler screen's settings (Settings → Cooler screen), kept in the app's settings.json per hardware id. Off by
 /// default: SpaceDeck draws on a cooler's screen only once the user turns it on.
@@ -84,6 +97,9 @@ public sealed class CoolerScreenSettings
     /// <summary>The id of the ready-made display chosen. The app shows the first one for null or an id it doesn't know.</summary>
     public string? DisplayId { get; set; }
 
+    /// <summary>How the ready-made display moves; the first two (colour ring, grey ring) stand still.</summary>
+    public ScreenMotion Motion { get; set; } = ScreenMotion.Smooth;
+
     /// <summary>
     /// The colours the user changed, per ready-made display: its id → the colour's id → "#RRGGBB". What this version doesn't
     /// know stays as it is; the default of an unchanged colour isn't stored, so it can still improve.
@@ -144,6 +160,7 @@ public sealed class CoolerScreenSettings
         Rotation = NormalizeRotation(Rotation);
         Content = Enum.IsDefined(Content) ? Content : ScreenContentMode.Dashboard;
         DisplayId = string.IsNullOrWhiteSpace(DisplayId) ? null : DisplayId.Trim();
+        Motion = Enum.IsDefined(Motion) ? Motion : ScreenMotion.Smooth;
         DisplayColours = CleanColours(DisplayColours);
         MediaPath = string.IsNullOrWhiteSpace(MediaPath) ? null : MediaPath.Trim();
         MediaName = string.IsNullOrWhiteSpace(MediaName) ? null : MediaName.Trim();
