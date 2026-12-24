@@ -229,6 +229,7 @@ public sealed class PartLookTests
         var own = Part("cooling");
         (own.Labels, own.HiddenRows) = (new() { ["Pump Fan"] = "Radiator" }, ["Pump"]);
         Assert.Equal([("Pump Fan", "Radiator")], Rows(own));
+        Assert.Equal([null], ShortNames(own)); // a name the user gave has no short form
         pc.Store.Customizations.Set(header, new() { Name = "Loop" });
         Assert.Equal([("Pump", "Pump"), ("Loop", "Loop")], Rows(Part("cooling")));
         pc.Store.Customizations.Set(header, new() { Name = "Pump" });
@@ -236,7 +237,6 @@ public sealed class PartLookTests
         Assert.Equal([null, "Board pump"], ShortNames(Part("cooling")));
 
         // A name the user gave has no short form, even this one.
-        Assert.Equal([null], ShortNames(own));
         pc.Store.Customizations.Set(header, new() { Name = "Motherboard pump" });
         Assert.Equal([null, null], ShortNames(Part("cooling")));
 
