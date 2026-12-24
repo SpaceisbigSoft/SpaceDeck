@@ -44,6 +44,8 @@
   <SolidColorBrush x:Key="Skin.Critical" Color="#B91C1C" />
   <!-- Working at full load: busy, nothing wrong. Not a warning, so never near the warning or critical colour. -->
   <SolidColorBrush x:Key="Skin.FullLoad" Color="#2563EB" />
+  <!-- On dashboards; the sidebar has the one above. -->
+  <SolidColorBrush x:Key="Skin.FullLoad.Quiet" Color="#5E738F" />
   <SolidColorBrush x:Key="Skin.Unknown" Color="#A8A29E" />
   <SolidColorBrush x:Key="Skin.Connected" Color="#111111" />
   <SolidColorBrush x:Key="Skin.Connecting" Color="#958F8B" />

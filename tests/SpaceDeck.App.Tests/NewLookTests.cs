@@ -4,6 +4,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using SpaceDeck.App.Controls;
 using SpaceDeck.App.Themes;
+using SpaceDeck.App.Views;
 
 namespace SpaceDeck.App.Tests;
 
@@ -95,6 +96,22 @@ public class NewLookTests
         above.Measure(new Size(200, 100));
         above.Arrange(new Rect(0, 0, 200, 100));
         Assert.Equal(VisualTreeHelper.GetDpi(bar).DpiScaleX, PixelGrid.UnitOf(bar));
+    });
+
+    /// <summary>The deep blue clashed with the white on dashboards; the sidebar keeps it (owner, 2026-12-23).</summary>
+    [Fact]
+    public void FullLoad_IsQuietOnDashboards_AndDeepBlueInTheSidebar() => WpfApp.Run(true, () =>
+    {
+        var canvas = new DashboardCanvas();
+        Assert.False(FullLoadTone.GetIsStrong(canvas));
+        canvas.Stacked = true;
+        Assert.True(FullLoadTone.GetIsStrong(canvas));
+
+        var bar = new StepBar();
+        var above = new Border { Child = bar };
+        Assert.False(FullLoadTone.GetIsStrong(bar));
+        FullLoadTone.SetIsStrong(above, true);
+        Assert.True(FullLoadTone.GetIsStrong(bar));
     });
 
     [Fact]

@@ -30,6 +30,9 @@ public sealed class FullLoadTracker
 
     public bool IsFull { get; private set; }
 
+    /// <summary>The share of the maximum (0–1) under which full load ends.</summary>
+    public static double EndsBelow(int percent, bool isFan) => Math.Max(1, percent - (isFan ? FanOffBelow : OffBelow)) / 100.0;
+
     /// <summary>Adds a reading; true while at full load. Several calls for one time count once.</summary>
     /// <param name="share">The reading as a share of its maximum (0–1); null or NaN without a reading or a maximum.</param>
     /// <param name="percent">The threshold (<see cref="ReadingRules.FullLoadPercentOf"/>).</param>
@@ -64,7 +67,7 @@ public sealed class FullLoadTracker
 
         // A missed reading doesn't end full load at once, but it doesn't support it either, and it breaks a run up.
         var s = share is { } known && double.IsFinite(known) ? known : double.NegativeInfinity;
-        var changing = IsFull ? s < Math.Max(1, percent - (isFan ? FanOffBelow : OffBelow)) / 100.0 : s >= percent / 100.0;
+        var changing = IsFull ? s < EndsBelow(percent, isFan) : s >= percent / 100.0;
         if (!changing)
         {
             _sinceMs = null;

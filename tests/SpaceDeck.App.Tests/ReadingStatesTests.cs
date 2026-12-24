@@ -23,6 +23,23 @@ public class ReadingStatesTests
     }
 
     [Fact]
+    public void TheWordsFullLoad_GoAtOnce_WhileTheColourWaits()
+    {
+        var load = Item("states/words", "GPU Core", SensorKind.Load, HardwareKind.Gpu);
+        for (var s = 1; s <= 11; s++)
+        {
+            load.Update(99, 0, 100, s * 1000);
+        }
+
+        using var bar = new ReadingBar(load, null, new DisplayOptions());
+        Assert.Equal((BarState.FullLoad, "Full load"), (bar.State, bar.StateText));
+        load.Update(86, 0, 100, 12_000);
+        Assert.Equal((BarState.FullLoad, "Full load"), (bar.State, bar.StateText));
+        load.Update(67, 0, 100, 13_000);
+        Assert.Equal((BarState.FullLoad, ""), (bar.State, bar.StateText));
+    }
+
+    [Fact]
     public void ATemperatureWithoutARule_WarnsOnlyInTheClassicLook()
     {
         var core = Item("states/core", "P-Core #1", SensorKind.Temperature, HardwareKind.Cpu);

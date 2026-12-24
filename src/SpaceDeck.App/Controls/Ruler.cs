@@ -14,6 +14,9 @@ public abstract class RulerBase : AnimatedValueElement, IPixelGridElement
 
     public static readonly DependencyProperty FullLoadFillProperty = RegisterBrush(nameof(FullLoadFill), Brushes.Blue);
 
+    /// <summary><see cref="FullLoadFill"/> on dashboards (<see cref="FullLoadTone"/>).</summary>
+    private static readonly DependencyProperty QuietFullLoadFillProperty = RegisterBrush("QuietFullLoadFill", Brushes.Blue);
+
     public static readonly DependencyProperty WarningFillProperty = RegisterBrush(nameof(WarningFill), Brushes.Orange);
 
     public static readonly DependencyProperty CriticalFillProperty = RegisterBrush(nameof(CriticalFill), Brushes.Red);
@@ -25,6 +28,7 @@ public abstract class RulerBase : AnimatedValueElement, IPixelGridElement
     {
         SetResourceReference(TrackProperty, "Skin.Track");
         SetResourceReference(FullLoadFillProperty, "Skin.FullLoad");
+        SetResourceReference(QuietFullLoadFillProperty, "Skin.FullLoad.Quiet");
         SetResourceReference(WarningFillProperty, "Skin.Warning");
         SetResourceReference(CriticalFillProperty, "Skin.Critical");
         PixelGrid.Follow(this);
@@ -75,7 +79,7 @@ public abstract class RulerBase : AnimatedValueElement, IPixelGridElement
     {
         BarState.Critical => CriticalFill,
         BarState.Warning => WarningFill,
-        BarState.FullLoad => FullLoadFill,
+        BarState.FullLoad => FullLoadTone.GetIsStrong(this) ? FullLoadFill : (Brush)GetValue(QuietFullLoadFillProperty),
         _ => Fill,
     };
 

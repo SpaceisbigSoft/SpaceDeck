@@ -40,6 +40,7 @@ public sealed class StepBar : FrameworkElement, IPixelGridElement
     private static readonly DependencyProperty TrackProperty = Register<Brush?>("Track", null);
     private static readonly DependencyProperty MarkProperty = Register<Brush?>("Mark", null);
     private static readonly DependencyProperty FullLoadProperty = Register<Brush?>("FullLoad", null);
+    private static readonly DependencyProperty QuietFullLoadProperty = Register<Brush?>("QuietFullLoad", null);
     private static readonly DependencyProperty WarningProperty = Register<Brush?>("Warning", null);
     private static readonly DependencyProperty CriticalProperty = Register<Brush?>("Critical", null);
 
@@ -48,6 +49,7 @@ public sealed class StepBar : FrameworkElement, IPixelGridElement
         SetResourceReference(TrackProperty, "Skin.Track");
         SetResourceReference(MarkProperty, "Skin.Text");
         SetResourceReference(FullLoadProperty, "Skin.FullLoad");
+        SetResourceReference(QuietFullLoadProperty, "Skin.FullLoad.Quiet");
         SetResourceReference(WarningProperty, "Skin.Warning");
         SetResourceReference(CriticalProperty, "Skin.Critical");
         PixelGrid.Follow(this);
@@ -135,7 +137,7 @@ public sealed class StepBar : FrameworkElement, IPixelGridElement
                 null => ((Brush?)GetValue(TrackProperty), UnlitHeight),
                 BarState.Critical => ((Brush?)GetValue(CriticalProperty), CriticalHeight),
                 BarState.Warning => ((Brush?)GetValue(WarningProperty), LitHeight),
-                BarState.FullLoad => ((Brush?)GetValue(FullLoadProperty), LitHeight),
+                BarState.FullLoad => ((Brush?)GetValue(FullLoadTone.GetIsStrong(this) ? FullLoadProperty : QuietFullLoadProperty), LitHeight),
                 _ => (Fill, LitHeight),
             };
             Draw(brush, piece.X, piece.Width, tall);

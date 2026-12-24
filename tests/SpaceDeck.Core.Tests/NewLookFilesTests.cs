@@ -48,7 +48,7 @@ public partial class NewLookFilesTests
         var c = New(skin);
         Contrast(skin, c, 3, ["Skin.Background", "Skin.Card.Background"],
         [
-            "Skin.Track", "Skin.Fill", "Skin.Line", "Skin.Line.Second", "Skin.FullLoad", "Skin.Warning", "Skin.Critical",
+            "Skin.Track", "Skin.Fill", "Skin.Line", "Skin.Line.Second", "Skin.FullLoad", "Skin.FullLoad.Quiet", "Skin.Warning", "Skin.Critical",
             "Skin.Unknown", "Skin.Connected", "Skin.Connecting", "Skin.Disconnected", "Skin.Accent.Blue", "Skin.Accent.Indigo",
         ]);
         Contrast(skin, c, 3, ["Skin.Background", "Skin.Card.Background", "Skin.Surface", "Skin.Hover", "Skin.Notice"], ["Skin.Control.Edge"]);
@@ -61,6 +61,8 @@ public partial class NewLookFilesTests
     {
         var c = New(skin);
         Apart(skin, c, Distinct, "Skin.FullLoad", "Skin.Text", "Skin.Fill", "Skin.Series.3", "Skin.Warning", "Skin.Critical");
+
+        Apart(skin, c, Distinct, "Skin.FullLoad.Quiet", "Skin.Text", "Skin.Fill", "Skin.Warning", "Skin.Critical");
 
         // The accent "Blue" (#2563EB) is the full-load blue of most skins, "Indigo" is close to it: the new look has its own for both.
         Apart(skin, c, Distinct, "Skin.FullLoad", "Skin.Accent", "Skin.Accent.Blue", "Skin.Accent.Indigo");
@@ -91,6 +93,21 @@ public partial class NewLookFilesTests
             var skin = Path.GetFileNameWithoutExtension(file);
             var (_, r, g, b) = New(skin)["Skin.FullLoad"];
             Assert.Equal((skin, other.GetValueOrDefault(skin, "2563EB")), (skin, $"{r:X2}{g:X2}{b:X2}"));
+        }
+    }
+
+    /// <summary>Muted slate where the look is black, white and gray; a skin with colours of its own keeps its blue.</summary>
+    [Fact]
+    public void FullLoadOnDashboards_IsQuietInTheGrayLooks()
+    {
+        foreach (var file in Directory.GetFiles(SkinFilesTests.SkinDirectory(), "*.xaml"))
+        {
+            var skin = Path.GetFileNameWithoutExtension(file);
+            var c = New(skin);
+            var (_, r, g, b) = c["Skin.FullLoad.Quiet"];
+            var (_, r2, g2, b2) = c["Skin.FullLoad"];
+            var expected = skin switch { "MonochromeDark" => "7F93AD", "Monochrome" => "5E738F", _ => $"{r2:X2}{g2:X2}{b2:X2}" };
+            Assert.Equal((skin, expected), (skin, $"{r:X2}{g:X2}{b:X2}"));
         }
     }
 
