@@ -132,6 +132,11 @@ public sealed class PumpDisplayElement : FrameworkElement
 
     private void OnFrame()
     {
+        if (Window.GetWindow(this)?.WindowState == WindowState.Minimized)
+        {
+            return; // still "visible" to WPF, but nobody sees it: nothing to compute beside a game
+        }
+
         if (PumpDisplays.Find(Design).Pixel is not { } pixel)
         {
             InvalidateVisual();
