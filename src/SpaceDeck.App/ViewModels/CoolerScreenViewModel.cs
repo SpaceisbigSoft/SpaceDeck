@@ -9,6 +9,7 @@ using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Services.Media;
 using SpaceDeck.Core.Screens;
+using SpaceDeck.Core.Screens.Art;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -17,7 +18,8 @@ namespace SpaceDeck.App.ViewModels;
 /// <list type="bullet">
 /// <item>a dashboard: drawn on the UI thread every 1–5 s, or at up to the max frames a second while it has an animated
 /// GIF; encoded off the UI thread;</item>
-/// <item>a ready-made display (<see cref="PumpDisplays"/>): the same way every 1–5 s;</item>
+/// <item>a ready-made display (<see cref="PumpDisplays"/>): the first two the same way every 1–5 s; the moving ones by a
+/// <see cref="PumpDisplayPlayer"/> on its own thread, which gets the readings from here;</item>
 /// <item>a picture, GIF, video or slideshow: a <see cref="ScreenMediaPlayer"/> on its own thread draws, encodes and
 /// sends at the content's own rate up to the max frames a second (a still picture every 5 s).</item>
 /// </list>
@@ -40,6 +42,9 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     /// <summary>Dashboard frames' JPEG quality within their budget; used by one encode at a time (<c>_busy</c>).</summary>
     private JpegQualityPicker? _qualityPicker;
     private ScreenMediaPlayer? _player;
+    private PumpDisplayPlayer? _displayPlayer;
+    private DispatcherTimer? _colourChange;
+    private bool _isColourAsked;
     private FramePacer? _pacer;
     private IDisposable? _timerResolution;
     private readonly StoppedScreen _stopped = new();
@@ -145,6 +150,8 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             OnPropertyChanged(nameof(IsDashboardMode));
             OnPropertyChanged(nameof(IsDisplayMode));
             OnPropertyChanged(nameof(IsDrawnLive));
+            OnPropertyChanged(nameof(IsMovingDisplay));
+            OnPropertyChanged(nameof(UsesInterval));
             OnPropertyChanged(nameof(IsFileMode));
             OnPropertyChanged(nameof(IsSlideshowMode));
             OnPropertyChanged(nameof(IsMediaMode));
@@ -169,12 +176,15 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     /// <summary>A file or a folder: fit and background colour apply.</summary>
     public bool IsMediaMode => !IsDrawnLive;
 
-    public IReadOnlyList<PumpDisplayDesign> Displays => PumpDisplays.All;
+    /// <summary>The ready-made displays with this screen's colours, by group.</summary>
+    public IReadOnlyList<PumpDisplayChoice> Displays => _displays ??= [.. PumpDisplays.All.Select(d => new PumpDisplayChoice(d, _settings.ColoursOf(d.Id)))];
+
+    private IReadOnlyList<PumpDisplayChoice>? _displays;
 
     /// <summary>The ready-made display chosen.</summary>
-    public PumpDisplayDesign? Display
+    public PumpDisplayChoice? Display
     {
-        get => PumpDisplays.Find(_settings.DisplayId);
+        get => Displays.First(d => d.Design == PumpDisplays.Find(_settings.DisplayId));
         set
         {
             if (value is null || value.Id == _settings.DisplayId)
@@ -186,7 +196,97 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             _settings.DisplayId = value.Id;
             _service.Save();
             OnPropertyChanged();
+            OnPropertyChanged(nameof(Colours));
+            OnPropertyChanged(nameof(IsMovingDisplay));
+            OnPropertyChanged(nameof(UsesInterval));
             UpdateRunning();
+        }
+    }
+
+    /// <summary>The colours of the display chosen, to change them.</summary>
+    public PumpColoursViewModel Colours
+    {
+        get
+        {
+            var choice = Display!;
+            if (_colours?.Choice != choice)
+            {
+                _colours = new PumpColoursViewModel(choice, OnColourChanged);
+            }
+
+            return _colours;
+        }
+    }
+
+    private PumpColoursViewModel? _colours;
+
+    /// <summary>The display chosen moves: it has a motion setting.</summary>
+    public bool IsMovingDisplay => IsDisplayMode && Display!.Design.IsMoving;
+
+    /// <summary>The update interval counts: not for a display that moves, which takes the readings every second.</summary>
+    public bool UsesInterval => IsDrawnLive && !IsMovingDisplay;
+
+    public IReadOnlyList<Option<ScreenMotion>> Motions { get; } =
+        [new("Smooth (30 frames a second)", ScreenMotion.Smooth), new("Light (10 frames a second)", ScreenMotion.Light), new("Off (only when a reading changes)", ScreenMotion.Off)];
+
+    public Option<ScreenMotion>? Motion
+    {
+        get => Motions.FirstOrDefault(o => o.Value == _settings.Motion);
+        set
+        {
+            if (value is null || value.Value == _settings.Motion)
+            {
+                return;
+            }
+
+            _settings.Motion = value.Value;
+            _service.Save();
+            OnPropertyChanged();
+            UpdateRunning();
+        }
+    }
+
+    /// <summary>The preview is on the screen: it then moves as the cooler does. Off when Windows' animations are off.</summary>
+    internal bool IsPreviewWatched
+    {
+        get;
+        set
+        {
+            field = value;
+            _displayPlayer?.IsWatched = value;
+        }
+    }
+
+    /// <summary>Shown at once; stored when the slider has come to a stop, not at every step of it.</summary>
+    private void OnColourChanged(string colourId, string? hex)
+    {
+        _settings.SetColour(Display!.Id, colourId, hex);
+        if (!_isColourAsked)
+        {
+            _isColourAsked = true; // "Shift all colors" changes every one of them at each step
+            _timer.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            {
+                _isColourAsked = false;
+                FeedDisplay();
+            });
+        }
+
+        if (_colourChange is null)
+        {
+            _colourChange = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(600) };
+            _colourChange.Tick += (_, _) => SaveColours();
+        }
+
+        _colourChange.Stop();
+        _colourChange.Start();
+    }
+
+    private void SaveColours()
+    {
+        if (_colourChange is { IsEnabled: true } waiting)
+        {
+            waiting.Stop();
+            _service.Save();
         }
     }
 
@@ -242,7 +342,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
             _settings.IntervalSeconds = value.Value;
             _service.Save();
-            if (_pacer is null)
+            if (_pacer is null && _displayPlayer is null)
             {
                 _timer.Interval = TimeSpan.FromSeconds(value.Value);
             }
@@ -427,7 +527,11 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     /// <summary>The readings stopped or are back: draw that now, not one interval later (a frame on its way draws it next).</summary>
     internal void OnReadingsStoppedOrBack()
     {
-        if (_timer.IsEnabled)
+        if (_displayPlayer is not null)
+        {
+            FeedDisplay();
+        }
+        else if (_timer.IsEnabled)
         {
             _ = SendFrameAsync();
         }
@@ -445,6 +549,8 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         }
 
         _disposed = true;
+        SaveColours();
+        _displayPlayer?.Stop(wait: true);
         StopDrawing();
         StopPlayer(wait: true);
     }
@@ -462,6 +568,8 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     {
         _stopped.Sent(false); // turned on again without readings, it says so once more
         _timer.Stop();
+        _displayPlayer?.Stop(wait: false);
+        _displayPlayer = null;
         _pacer = null;
         _timerResolution?.Dispose();
         _timerResolution = null;
@@ -522,18 +630,82 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         StartDrawing();
     }
 
-    /// <summary>A ready-made display never moves, so it always goes by the interval.</summary>
     private void RunDisplay()
     {
-        if (_service.DisplayModel(_target) is null)
+        if (_service.DisplayModel(_target) is not { } model)
         {
             Stop("Waiting for sensors…");
+            return;
+        }
+
+        if (Display!.Design is { IsMoving: true } design)
+        {
+            RunMovingDisplay(design, model);
             return;
         }
 
         UseInterval();
         StartDrawing();
     }
+
+    /// <summary>A new player whenever something changed that isn't a reading or a colour; the timer only hands it the readings.</summary>
+    private void RunMovingDisplay(PumpDisplayDesign design, ArtModel model)
+    {
+        var playback = new PumpDisplayPlayback(design.Id, _settings.Motion, _settings.Rotation, _settings.JpegQuality, _target.Width, _target.Height);
+        if (_displayPlayer?.Playback == playback)
+        {
+            return;
+        }
+
+        StopDrawing();
+        Status = "Starting…";
+        var hardwareId = _target.HardwareId;
+        _displayPlayer = new PumpDisplayPlayer(playback, model, Notice() is not null, _settings.ColoursOf(design.Id), jpeg => _service.SendAsync(hardwareId, jpeg), _timer.Dispatcher,
+            OnDisplayFrame, OnDisplayProblem) { IsWatched = IsPreviewWatched };
+        _displayPlayer.Start();
+        _timer.Interval = TimeSpan.FromSeconds(1);
+        _timer.Start();
+    }
+
+    /// <summary>The newest readings and colours for the display that moves; nothing for the others.</summary>
+    private void FeedDisplay()
+    {
+        if (_displayPlayer is { } player && _service.DisplayModel(_target) is { } model)
+        {
+            player.Show(model, Notice() is not null, _settings.ColoursOf(player.Playback.DesignId));
+        }
+    }
+
+    private void OnDisplayFrame(PumpDisplayFrame frame)
+    {
+        if (frame.Picture is { } picture)
+        {
+            Preview = picture;
+        }
+
+        var status = frame.IsStopped && Notice() is { } notice ? StoppedText(notice) : StatusText(frame.Bytes, frame.FramesPerSecond);
+        if (_clock.Elapsed - _lastStatus >= TimeSpan.FromSeconds(1) || frame.IsStopped)
+        {
+            _lastStatus = _clock.Elapsed; // the picture moves, the words need not flicker
+            Status = status;
+        }
+    }
+
+    private TimeSpan _lastStatus;
+
+    private void OnDisplayProblem(string status, Exception? error)
+    {
+        if (error is null)
+        {
+            Status = status;
+            return;
+        }
+
+        Stop(status);
+        LogOnce(error);
+    }
+
+    private static string StoppedText(string notice) => $"{notice}. The cooler shows its own picture until they are back.";
 
     private void UseInterval()
     {
@@ -556,6 +728,12 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
     private void OnTick()
     {
+        if (_displayPlayer is not null)
+        {
+            FeedDisplay();
+            return;
+        }
+
         // A GIF added to the dashboard or taken off it switches between the two paces (checked once a second at most).
         var now = _clock.Elapsed;
         if (now - _lastModeCheck >= TimeSpan.FromSeconds(1) || _pacer is null)
@@ -681,7 +859,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             _stopped.Sent(notice is not null);
             if (notice is not null)
             {
-                Status = $"{notice}. The cooler shows its own picture until they are back.";
+                Status = StoppedText(notice);
                 return;
             }
 
@@ -889,7 +1067,8 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             return string.Create(CultureInfo.CurrentCulture, $"On · {framesPerSecond:0.0} fps · {kilobytes} KB");
         }
 
-        var pace = IsDrawnLive
+        var pace = IsMovingDisplay ? "a frame when a reading changes"
+            : IsDrawnLive
             ? string.Create(CultureInfo.CurrentCulture, $"a frame every {_settings.IntervalSeconds} s")
             : _settings.Content == ScreenContentMode.Slideshow
                 ? string.Create(CultureInfo.CurrentCulture, $"a picture every {_settings.SlideSeconds} s")

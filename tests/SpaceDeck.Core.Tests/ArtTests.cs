@@ -1,0 +1,320 @@
+using System.Globalization;
+using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Screens;
+using SpaceDeck.Core.Screens.Art;
+
+namespace SpaceDeck.Core.Tests;
+
+/// <summary>The drawn cooler displays (Screens/Art): every one in every state, and the parts they are made of.</summary>
+public class ArtTests
+{
+    private static readonly IArtDesign[] Designs = [new PumpPreview.SampleDesign(), .. ArtDesigns.All];
+
+    public static TheoryData<string> Ids => [.. Designs.Select(d => d.Id)];
+
+    [Theory]
+    [MemberData(nameof(Ids))]
+    public void EveryDesign_DrawsEveryState_InsideTheScreen(string id)
+    {
+        var design = Designs.First(d => d.Id == id);
+        foreach (var palette in new[] { new ArtPalette(design.Colours), ArtPalette.Recoloured(design.Colours) })
+        {
+            var pictures = new HashSet<string>();
+            foreach (var (state, model) in ArtModel.Examples)
+            {
+                var canvas = SvgArtCanvas.DrawOn(new SvgArtCanvas(), design, model, palette);
+                var svg = canvas.ToSvg();
+                Assert.DoesNotContain("NaN", svg, StringComparison.Ordinal);
+                Assert.True(pictures.Add(svg) || (design.IsWordless && state is "fahrenheit" or "bare"), $"{state} looks like another state.");
+                Assert.Equal(design.IsWordless, canvas.Texts.Count == 0);
+                Assert.All(canvas.Texts, t => Assert.True(t.Box is { X: >= -0.5, Y: >= -0.5, Right: <= 480.5, Bottom: <= 480.5 }, $"{state}: \"{t.Text}\" goes over the edge: {t.Box}"));
+            }
+        }
+    }
+
+    /// <summary>What is alarming stays readable: the words of the alert and the notice are on the screen.</summary>
+    [Theory]
+    [MemberData(nameof(Ids))]
+    public void EveryDesign_SaysWhatIsWrong(string id)
+    {
+        var design = Designs.First(d => d.Id == id);
+        if (design.IsWordless)
+        {
+            return;
+        }
+
+        foreach (var model in new[] { ArtModel.Warning, ArtModel.Critical, ArtModel.NoReadings })
+        {
+            var words = model.Alert?.Text ?? model.Notice;
+            var texts = SvgArtCanvas.DrawOn(new SvgArtCanvas(), design, model).Texts;
+            var all = string.Join(' ', texts.Select(t => t.Text)).Replace("  ", " ", StringComparison.Ordinal);
+            Assert.Contains(words, all, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Ids))]
+    public void EveryColour_FollowsTheUser(string id)
+    {
+        var design = Designs.First(d => d.Id == id);
+        Assert.InRange(design.Colours.Count, 2, 5);
+        Assert.Equal(design.Colours.Count, design.Colours.Select(c => c.Id).Distinct().Count());
+        Assert.All(design.Colours, c => Assert.False(string.IsNullOrWhiteSpace(c.Name)));
+
+        var svg = SvgArtCanvas.Draw(design, ArtModel.Example, ArtPalette.Recoloured(design.Colours));
+
+        // A see-through white shine or black shadow belongs to no slot, also when the numbers are white.
+        Assert.All(design.Colours, c => Assert.DoesNotMatch(
+            c.Default.Hex + (c.Default.Hex is "#FFFFFF" or "#000000" ? "\"(?! (fill|stroke|stop)-opacity=\"0)" : ""), svg));
+    }
+
+    [Fact]
+    public void TheDesigns_HaveTheirOwnIds_AndAKnownGroup()
+    {
+        Assert.Equal(ArtDesigns.All.Count, ArtDesigns.All.Select(d => d.Id).Distinct().Count());
+        Assert.Equal(ArtDesigns.All.Count, ArtDesigns.All.Select(d => d.Name).Distinct().Count());
+        Assert.All(ArtDesigns.All, d => Assert.Contains(d.Group, ArtDesigns.Groups));
+        Assert.All(ArtDesigns.All, d => Assert.Matches("^[a-z0-9]+(-[a-z0-9]+)+$", d.Id));
+        Assert.DoesNotContain(ArtDesigns.All, d => d.Id is "colour-ring" or "grey-ring");
+    }
+
+    [Fact]
+    public void AnSvgPath_IsReadWithAllItsCommands()
+    {
+        var path = ArtPath.Parse("M10,10h10v10l-5-5.5.5.5H10zm2 2q4 0 4 4t4 4c1 1 2 2 3 3s2 2 3 3a5 5 0 01 5 5");
+        Assert.Equal(new ArtPoint(31, 31), new ArtPoint(Math.Round(path.Now.X, 6), Math.Round(path.Now.Y, 6)));
+        Assert.Equal(2, path.Segments.Count(s => s.Verb == ArtVerb.Move));
+
+        var circle = ArtPath.Circle(100, 100, 50);
+        Assert.Equal(2 * Math.PI * 50, circle.Length, 0);
+        Assert.Equal((50, 100), (Math.Round(circle.Bounds.X), Math.Round(circle.Bounds.Width)));
+
+        var arc = ArtPath.Parse("M50 100A50 50 0 0 1 150 100"); // over the top
+        Assert.Equal(50, arc.Bounds.Y, 1);
+        var (top, angle) = arc.At(arc.Length / 2);
+        Assert.Equal((100, 50, 0), (Math.Round(top.X), Math.Round(top.Y), Math.Abs(Math.Round(angle / 10))));
+        Assert.Equal(arc.Length / 4, arc.Part(0.25, 0.5).Length, 1);
+        Assert.Empty(arc.Part(0, 0).Segments);
+    }
+
+    [Fact]
+    public void AText_ShrinksToItsRoom_AndDigitsCanBeEqual()
+    {
+        var style = new ArtText(ArtFont.InterBold, 100, Rgba.White);
+        Assert.NotEqual(ArtFonts.Measure("11", style), ArtFonts.Measure("88", style));
+        var equal = style with { EqualDigits = true };
+        Assert.Equal(ArtFonts.Measure("11", equal), ArtFonts.Measure("88", equal), 6);
+        Assert.Equal(80, ArtFonts.Measure("2,910 RPM", style with { MaxWidth = 80 }), 6);
+        Assert.Equal(ArtFonts.Measure("8:41 PM", style), ArtFonts.Measure("8:41\u202FPM", style), 6);
+        Assert.All(Enum.GetValues<ArtFont>(), f => Assert.True(ArtFonts.CanShow(f, "0123456789 °C % · – — … × Größe é"), f.ToString()));
+        Assert.True(ArtFonts.CanShow(ArtFont.InterBold, "← → ↑ ↓ ↗ ↘") && ArtFonts.CanShow(ArtFont.Mono, "← → ↑ ↓ ↗ ↘")); // Fira Sans has none
+
+        var canvas = new SvgArtCanvas();
+        canvas.Runs(400, 100, ArtAnchor.End, 200, new("72", style), new("°C", style with { Size = 40 }, Dx: 5, Dy: -30));
+        Assert.Equal(400, canvas.Texts[^1].Box.Right, 1);
+        Assert.Equal(70, canvas.Texts[^1].Box.Bottom, 1);
+    }
+
+    [Fact]
+    public void AFade_IsWellFormed_AndRefersToItsGradient()
+    {
+        var canvas = new SvgArtCanvas();
+        using (canvas.Fade(ArtPaint.Linear(0, 0, 480, 0, new(0, Rgba.White), new(1, Rgba.White.Alpha(0)))))
+        using (canvas.Clip(ArtPath.Circle(240, 240, 200)))
+        {
+            canvas.Rect(0, 0, 480, 480, ArtPaint.LinearInBox(0, 0, 0, 1, new(0, "#FF0000"), new(1, "#00FF00")));
+            canvas.TextOnPath("a<b", ArtPath.Arc(240, 240, 100, 180, 360), new(ArtFont.Mono, 20, ArtPaint.LinearInBox(0, 0, 0, 1, new(0, "#FF0000"), new(1, "#00FF00"))));
+        }
+
+        var svg = System.Xml.Linq.XElement.Parse(canvas.ToSvg());
+        var ids = svg.Descendants().Select(e => e.Attribute("id")?.Value).OfType<string>().ToList();
+        Assert.Equal(ids.Count, ids.Distinct().Count());
+        var used = System.Text.RegularExpressions.Regex.Matches(svg.ToString(), @"url\(#(\w+)\)").Select(m => m.Groups[1].Value).ToList();
+        Assert.All(used, u => Assert.Contains(u, ids));
+        var mask = svg.Descendants().Single(e => e.Name.LocalName == "mask");
+        Assert.StartsWith("url(#", mask.Elements().Single().Attribute("fill")!.Value);
+    }
+
+    [Fact]
+    public void AColour_FollowsItsSlot()
+    {
+        ArtColour[] slots = [new("background", "Background", "#0B1220"), new("cpu", "CPU", "#22D3EE")];
+        var original = new ArtPalette(slots, new Dictionary<string, string> { ["cpu"] = "nonsense", ["other"] = "#FF0000" });
+        Assert.True(original.IsOriginal);
+        Assert.Equal("#A5F3FC", original.Follow("#A5F3FC", "cpu").Hex);
+
+        var changed = new ArtPalette(slots, new Dictionary<string, string> { ["background"] = "#FFFFFF", ["cpu"] = "#FF3B30" });
+        Assert.Equal("#FF3B30", changed["cpu"].Hex);
+        Assert.Equal("#FF3B30", changed.Follow("#22D3EE", "cpu").Hex);
+        var tip = changed.Follow("#A5F3FC", "cpu");
+        Assert.True(tip.R > tip.B && tip.Luminance > changed["cpu"].Luminance); // a lighter red
+        Assert.True(changed.Follow("#16303D", "cpu").Luminance < 0.05); // a dim track stays dim
+        var panel = changed.Follow("#16233B", "background");
+        Assert.True(panel.Luminance is > 0.5 and < 0.99); // still told from the ground
+        Assert.True(ArtPalette.Warning("#FFFFFF").ContrastTo("#FFFFFF") >= 3);
+        Assert.Equal("#F5A623", ArtPalette.Warning("#0B1220").Hex);
+        Assert.True(changed.Readable("#EEEEEE", "#FFFFFF", 4.5).ContrastTo("#FFFFFF") >= 4.5);
+    }
+
+    [Theory]
+    [InlineData("#000000")]
+    [InlineData("#FFFFFF")]
+    [InlineData("#22D3EE")]
+    [InlineData("#7A3B12")]
+    public void AColour_SurvivesTheOtherWaysToWriteIt(string hex)
+    {
+        Assert.Equal(hex, Oklch.Of(hex).ToRgba().Hex);
+        Assert.Equal(hex, Hsv.Of(hex).ToRgba().Hex);
+    }
+
+    [Fact]
+    public void TheExamples_AreWhatTheyAreCalled()
+    {
+        var m = ArtModel.Example;
+        Assert.Equal(("72", "74", "30", "2,910"), (m.Cpu!.Number, m.Gpu!.Number, m.Coolant!.Number, m.Pump!.Number));
+        Assert.Equal(("8:41", "PM", "8:41 PM", "Wed, Dec 23"), (m.Time, m.AmPm, m.FullTime, m.Date));
+        Assert.Equal(("1,980 MHz", "6.1/8 GB", "46%"), (m.GpuClock!.Text, m.VideoMemory!.OfTotal, m.CpuLoad!.Text));
+        Assert.Equal([58, 60, 63], ArtModel.Resample(m.CpuHistory, 18).Take(3).Select(p => Math.Round(p.Value, 6)));
+        Assert.Equal((PumpDisplayState.Warning, "Above 85 °C limit"), (ArtModel.Warning.Cpu!.State, ArtModel.Warning.Alert!.Text));
+        Assert.Equal(PumpDisplayState.Critical, ArtModel.Critical.Gpu!.State);
+        Assert.Equal("No readings since 7:30 PM", ArtModel.NoReadings.Notice);
+        Assert.Equal((null, null, "72"), (ArtModel.Bare.Gpu, ArtModel.Bare.Memory, ArtModel.Bare.Main.Number));
+        Assert.Equal("°F", ArtModel.Fahrenheit.Cpu!.Unit);
+    }
+
+    [Fact]
+    public void TheClock_IsWrittenAsTheUserHasIt()
+    {
+        var at = new DateTime(2026, 12, 23, 20, 41, 0);
+        ArtModel In(string culture, int? hours = null) => ArtModel.Example.At(at, CultureInfo.GetCultureInfo(culture), hours);
+        Assert.Equal(("20:41", ""), (In("de-DE").Time, In("de-DE").AmPm));
+        Assert.Equal("8:41 PM", In("de-DE", 12).FullTime);
+        Assert.Equal("20:41", In("en-US", 24).FullTime);
+        Assert.Equal("Wed, Dec 23", In("ja-JP").Date); // no such letters in the fonts
+    }
+
+    [Fact]
+    public void TheHistory_IsAtMostNinetyPoints_OfTheLastFiveMinutes()
+    {
+        const long now = 1_766_000_000_000;
+        var readings = Enumerable.Range(0, 3600).Select(i => (now - ((3599 - i) * 1000L), i < 3000 ? 40d : 70d));
+        var past = ArtModel.Past(readings, now, TemperatureUnit.Fahrenheit);
+        Assert.InRange(past.Count, 89, 90);
+        Assert.Equal((0.7, 158), (past[^1].Share, past[^1].Value));
+        Assert.Empty(ArtModel.Past([], now, TemperatureUnit.Celsius));
+    }
+
+    [Fact]
+    public void ThePicture_GlidesToANewReading_WithoutAJump()
+    {
+        var animator = new ArtAnimator();
+        var before = animator.Next(ArtModel.Example, 10);
+        Assert.Equal((0.72, default(ArtMotion)), (before.Cpu!.Fraction, before.Motion));
+        var time = 10d;
+        var last = before;
+        for (var i = 1; i <= 30 * 700; i++)
+        {
+            time += 1 / 30d;
+            var target = i % 300 < 150 ? ArtModel.Warning : ArtModel.Example; // a big change every 5 s
+            var now = animator.Next(target, time);
+            Assert.InRange(Math.Abs(now.Cpu!.Fraction - last.Cpu!.Fraction), 0, 0.02);
+            Assert.InRange(now.Cpu.Fraction, 0.7199, 0.8801);
+            var (m, l) = (now.Motion, last.Motion);
+            Assert.True(m.Seconds >= l.Seconds && m.PumpTurns >= l.PumpTurns && m.GpuFlow >= l.GpuFlow);
+            Assert.InRange(m.PumpTurns - l.PumpTurns, 0, 0.011);
+            if (i > 1)
+            {
+                var (a, b) = (now.Trace(now.CpuHistory, 40), last.Trace(last.CpuHistory, 40));
+                Assert.All(a.Zip(b), p => Assert.InRange(Math.Abs(p.First.Share - p.Second.Share), 0, 0.02));
+            }
+
+            last = now;
+        }
+
+        Assert.Equal(90, last.CpuHistory.Count);
+        Assert.InRange(last.Motion.Seconds, 690, 701);
+        for (var i = 0; i < 30; i++)
+        {
+            last = animator.Next(ArtModel.Warning, time += 1 / 30d);
+        }
+
+        Assert.InRange(last.Cpu!.Fraction, 0.875, 0.88); // about there after a second
+    }
+
+    [Fact]
+    public void WithoutReadings_EverythingComesToRest_AndALongPauseStartsAgain()
+    {
+        var animator = new ArtAnimator();
+        var time = 0d;
+        ArtModel Run(ArtModel model, double seconds)
+        {
+            var shown = model;
+            for (var end = time + seconds; time < end; time += 1 / 30d)
+            {
+                shown = animator.Next(model, time);
+            }
+
+            return shown;
+        }
+
+        Assert.True(Run(ArtModel.Example, 5).Motion.Seconds > 3);
+        Assert.False(animator.IsAtRest);
+        var stopped = Run(ArtModel.NoReadings, 5);
+        Assert.True(animator.IsAtRest);
+        Assert.Empty(stopped.CpuHistory);
+        Assert.Equal(stopped.Motion, Run(ArtModel.NoReadings, 1).Motion);
+
+        Run(ArtModel.Example, 3);
+        time += 3600;
+        Assert.Equal(0.88, animator.Next(ArtModel.Warning, time).Cpu!.Fraction, 6); // at once, not a sweep from an hour ago
+        Assert.Equal(1, new ArtMotion(Seconds: 0.6).Pulse(PumpDisplayState.Warning), 6);
+        Assert.Equal(0, default(ArtMotion).Pulse(PumpDisplayState.Critical));
+    }
+
+    [Theory]
+    [MemberData(nameof(Ids))]
+    public void EveryDesign_Moves_AndStaysInsideTheScreen(string id)
+    {
+        var design = Designs.First(d => d.Id == id);
+        var palette = new ArtPalette(design.Colours);
+        foreach (var model in new[] { ArtModel.Example, ArtModel.Wide })
+        {
+            var animator = new ArtAnimator();
+            var pictures = new HashSet<string>();
+            for (var i = 0; i < 40; i++)
+            {
+                var canvas = SvgArtCanvas.DrawOn(new SvgArtCanvas(), design, animator.Next(model, i * 0.31), palette);
+                pictures.Add(canvas.ToSvg());
+                Assert.All(canvas.Texts, t => Assert.True(t.Box is { X: >= -0.5, Y: >= -0.5, Right: <= 480.5, Bottom: <= 480.5 }, $"\"{t.Text}\" goes over the edge: {t.Box}"));
+                Assert.DoesNotContain("NaN", canvas.ToSvg(), StringComparison.Ordinal);
+            }
+
+            Assert.True(pictures.Count > 30, "It hardly moves.");
+        }
+    }
+
+    [Fact]
+    public void ChangedColours_AreKeptPerDisplay()
+    {
+        var screen = new CoolerScreenSettings { HardwareId = "x" };
+        screen.SetColour("opus-one", "cpu", "#FF0000");
+        screen.SetColour("astra-two", "cpu", "#00FF00");
+        screen.SetColour("astra-two", "from-later", "#0000ff");
+        screen.DisplayColours!["astra-two"]["gpu"] = "red?";
+        screen.Normalize();
+        Assert.Equal("#FF0000", screen.ColoursOf("opus-one")!["cpu"]);
+        Assert.Equal(["cpu", "from-later"], screen.ColoursOf("astra-two")!.Keys);
+        screen.SetColour("opus-one", "cpu", null);
+        Assert.Null(screen.ColoursOf("opus-one"));
+        screen.SetColour("unknown", "cpu", null);
+        Assert.Single(screen.DisplayColours);
+    }
+
+    [Fact]
+    public void AFanAtFullDuty_HasAFullBar()
+    {
+        var facts = new Readings.ReadingFacts("pump", Model.SensorKind.Fan, Model.HardwareKind.Cooler, "Pump") { Maximum = 3676 };
+        Assert.Equal(1, PumpDisplayModel.Of(null, null, null, new(facts, 3529) { IsFull = true })!.Main.Fraction);
+        Assert.Equal(0.96, PumpDisplayModel.Of(null, null, null, new(facts, 3529))!.Main.Fraction, 2);
+    }
+}

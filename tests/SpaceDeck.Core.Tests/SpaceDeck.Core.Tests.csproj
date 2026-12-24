@@ -21,8 +21,9 @@
     <None Include="..\Files-0.2.3\*.json" LinkBase="Files-0.2.3" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- The example of a display computed per pixel: there is no such design in the tests otherwise. -->
+  <!-- The designs that show how one is written: the tests go through them too. -->
   <ItemGroup>
+    <Compile Include="..\..\tools\SpaceDeck.PumpPreview\SampleDesign.cs" Link="SampleDesign.cs" />
     <Compile Include="..\..\tools\SpaceDeck.PumpPreview\EmberDesign.cs" Link="EmberDesign.cs" />
   </ItemGroup>
 

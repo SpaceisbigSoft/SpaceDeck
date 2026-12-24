@@ -198,11 +198,18 @@
 
                       <!-- A ready-made display -->
                       <StackPanel Visibility="{Binding IsDisplayMode, Converter={StaticResource VisibleWhen}}">
-                        <DockPanel Margin="0,8,0,0">
-                          <views:PumpDisplayPicker DockPanel.Dock="Right" />
-                          <TextBlock Text="Display" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
+                        <TextBlock Text="Display" Margin="0,8,0,4" Foreground="{DynamicResource Skin.Text}" />
+                        <views:PumpDisplayPicker />
+                        <DockPanel Margin="0,8,0,0" Visibility="{Binding IsMovingDisplay, Converter={StaticResource VisibleWhen}}">
+                          <ComboBox DockPanel.Dock="Right" Width="260" ItemsSource="{Binding Motions}" SelectedItem="{Binding Motion}" DisplayMemberPath="Label"
+                                    AutomationProperties.Name="Cooler screen motion" />
+                          <TextBlock Text="Motion" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
                         </DockPanel>
-                        <DockPanel Margin="0,8,0,0">
+                        <StackPanel Visibility="{Binding Colours.HasSlots, Converter={StaticResource VisibleWhen}}">
+                          <TextBlock Text="Colors" Margin="0,12,0,4" Foreground="{DynamicResource Skin.Text}" />
+                          <views:PumpColoursView DataContext="{Binding Colours}" />
+                        </StackPanel>
+                        <DockPanel Margin="0,8,0,0" Visibility="{Binding UsesInterval, Converter={StaticResource VisibleWhen}}">
                           <ComboBox DockPanel.Dock="Right" Width="260" ItemsSource="{Binding Intervals}" SelectedItem="{Binding Interval}" DisplayMemberPath="Label"
                                     AutomationProperties.Name="Cooler screen update interval" />
                           <TextBlock Text="Update" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
@@ -273,7 +280,7 @@
                           BorderBrush="{DynamicResource Skin.TextFaint}" BorderThickness="1" Background="{DynamicResource Skin.Background}"
                           ToolTip="The last frame sent, shown upright">
                     <Grid>
-                      <Image Source="{Binding Preview}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                      <Image views:PreviewWatch.IsOn="True" Source="{Binding Preview}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
                              AutomationProperties.Name="Cooler screen preview" />
                       <TextBlock Text="Preview" Style="{StaticResource Caption}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                  Visibility="{Binding Preview, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />

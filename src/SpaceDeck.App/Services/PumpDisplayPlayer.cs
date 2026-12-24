@@ -1,0 +1,285 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using SpaceDeck.App.Controls;
+using SpaceDeck.App.Services.Media;
+using SpaceDeck.Core.Screens;
+using SpaceDeck.Core.Screens.Art;
+
+namespace SpaceDeck.App.Services;
+
+/// <summary>Everything one run of a moving display needs; a different value means a new player. Readings and colours come with <see cref="PumpDisplayPlayer.Show"/>.</summary>
+internal sealed record PumpDisplayPlayback(string DesignId, ScreenMotion Motion, int Rotation, int Quality, int Width, int Height);
+
+/// <summary>What a frame said, for the status line.</summary>
+/// <param name="Picture">Upright and frozen; null when nobody looks at it.</param>
+internal sealed record PumpDisplayFrame(BitmapSource? Picture, int Bytes, double FramesPerSecond, bool IsStopped);
+
+/// <summary>
+/// Moves a ready-made display (<see cref="ArtAnimator"/>) on one cooler screen: draws, encodes and sends every frame on its own
+/// thread, so neither it nor the app makes the other stutter. The UI thread only hands over the newest readings. Frames keep to
+/// the same pace and budget as a GIF (<see cref="FramePacer"/>, <see cref="ScreenFrameBudget"/>). When the readings stop, it
+/// comes to rest and sends nothing more, so the cooler goes back to its own picture.
+/// </summary>
+internal sealed class PumpDisplayPlayer
+{
+    private static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ReportEvery = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan LogEvery = TimeSpan.FromMinutes(1);
+
+    private readonly PumpDisplayDesign _design;
+    private readonly Func<byte[], Task> _send;
+    private readonly Dispatcher _dispatcher;
+    private readonly Action<PumpDisplayFrame> _onFrame;
+    private readonly Action<string, Exception?> _onProblem;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly AutoResetEvent _changed = new(false);
+    private readonly Thread _thread;
+    private Input _input;
+    private int _stopped;
+    private int _waitingReports;
+
+    /// <param name="onFrame">On the UI thread; for every frame while <see cref="IsWatched"/>, else once a second.</param>
+    /// <param name="onProblem">On the UI thread; with an exception the player has ended.</param>
+    public PumpDisplayPlayer(PumpDisplayPlayback playback, ArtModel model, bool isStopped, IReadOnlyDictionary<string, string>? colours, Func<byte[], Task> send,
+        Dispatcher dispatcher, Action<PumpDisplayFrame> onFrame, Action<string, Exception?> onProblem)
+    {
+        Playback = playback;
+        _design = PumpDisplays.Find(playback.DesignId);
+        _send = send;
+        _dispatcher = dispatcher;
+        _onFrame = onFrame;
+        _onProblem = onProblem;
+        _input = new(model, new ArtPalette(_design.Colours, colours), isStopped, 1);
+        _thread = new Thread(Run) { IsBackground = true, Name = "SpaceDeck cooler display" };
+        _thread.SetApartmentState(ApartmentState.STA);
+    }
+
+    public PumpDisplayPlayback Playback { get; }
+
+    /// <summary>Somebody sees the preview: it gets every frame. Any thread.</summary>
+    public bool IsWatched { get; set; }
+
+    public void Start() => _thread.Start();
+
+    /// <summary>The newest readings and colours. UI thread.</summary>
+    /// <param name="isStopped">All readings stopped: one last picture that says so, then nothing.</param>
+    public void Show(ArtModel model, bool isStopped, IReadOnlyDictionary<string, string>? colours)
+    {
+        var input = _input;
+        var palette = new ArtPalette(_design.Colours, colours);
+        if (Playback.Motion == ScreenMotion.Off && isStopped == input.IsStopped && Looks(model) == Looks(input.Model) && _design.Colours.All(c => palette[c.Id] == input.Palette[c.Id]))
+        {
+            return; // nothing one could see
+        }
+
+        Volatile.Write(ref _input, new(model, palette, isStopped, input.Version + 1));
+        _changed.Set();
+    }
+
+    /// <summary>Ends it: nothing more is reported, and nothing more sent once the thread sees it.</summary>
+    /// <param name="wait">For the end of the app: until it has, or half a second.</param>
+    public void Stop(bool wait)
+    {
+        if (Interlocked.Exchange(ref _stopped, 1) != 0)
+        {
+            return;
+        }
+
+        _stop.Cancel();
+        _changed.Set();
+        if (wait && _thread.IsAlive)
+        {
+            _thread.Join(TimeSpan.FromMilliseconds(500));
+        }
+    }
+
+    /// <summary>The part of a model that can be seen in a still picture, without the slow history.</summary>
+    private static string Looks(ArtModel m) => string.Join('|', new object?[]
+    {
+        m.Main, m.CpuLoad, m.CpuClock, m.CpuPower, m.GpuLoad, m.GpuClock, m.GpuPower, m.VideoMemory, m.Memory, m.Fans, m.FullTime, m.Date, m.Notice, m.Alert,
+    }.Concat(m.Readings.Others));
+
+    private void Run()
+    {
+        var token = _stop.Token;
+        var isSmooth = Playback.Motion != ScreenMotion.Off;
+        using var resolution = isSmooth ? TimerResolution.Begin() : null;
+        try
+        {
+            var framesPerSecond = Playback.Motion switch { ScreenMotion.Smooth => CoolerScreenSettings.MaxFps, _ => 10 };
+            var pacer = new FramePacer(framesPerSecond, KeepAlive);
+            var picker = new JpegQualityPicker(Playback.Quality, ScreenFrameBudget.ForAnimation(framesPerSecond));
+            var meter = new FrameRateMeter();
+            var cost = new FrameCost();
+            var animator = new ArtAnimator();
+            var visual = new DrawingVisual();
+            var bitmap = new RenderTargetBitmap(Playback.Width, Playback.Height, 96, 96, PixelFormats.Pbgra32);
+            var clock = Stopwatch.StartNew();
+            var (lastReport, lastLog, lastPump) = (-ReportEvery, TimeSpan.Zero, TimeSpan.Zero);
+            var (frame, isDone) = (0L, false);
+            WaitHandle[] wakes = [_changed, token.WaitHandle];
+            while (!token.IsCancellationRequested)
+            {
+                var input = Volatile.Read(ref _input);
+                var isStopped = input.IsStopped;
+                isDone &= isStopped;
+                var version = isSmooth ? frame : input.Version;
+                if (!isDone && pacer.ShouldSend(clock.Elapsed, version))
+                {
+                    frame++;
+                    var started = clock.Elapsed;
+                    var model = isSmooth ? animator.Next(input.Model, started.TotalSeconds) : input.Model;
+                    Draw(visual, bitmap, model, input.Palette);
+                    var drawn = clock.Elapsed;
+                    var jpeg = CoolerScreenRenderer.EncodeJpeg(bitmap, picker);
+                    cost.Add(drawn - started, clock.Elapsed - drawn, jpeg?.Length ?? 0);
+                    if (jpeg is null)
+                    {
+                        Post(() => _onProblem("This display doesn't fit in a 256 KiB picture: choose a lower quality.", null));
+                    }
+                    else if (!token.IsCancellationRequested && TrySend(jpeg))
+                    {
+                        isDone = isStopped && (!isSmooth || animator.IsAtRest);
+                        var now = clock.Elapsed;
+                        meter.Add(now);
+                        if (now - lastReport >= ReportEvery || isDone || (IsWatched && Volatile.Read(ref _waitingReports) == 0))
+                        {
+                            lastReport = now;
+                            var report = new PumpDisplayFrame(Upright(bitmap), jpeg.Length, meter.FramesPerSecond(now), isStopped);
+                            Interlocked.Increment(ref _waitingReports);
+                            Post(() =>
+                            {
+                                Interlocked.Decrement(ref _waitingReports);
+                                _onFrame(report);
+                            });
+                        }
+                    }
+                }
+
+                var time = clock.Elapsed;
+                if (time - lastLog >= LogEvery)
+                {
+                    lastLog = time;
+                    cost.Log(_design.Id);
+                }
+
+                if (time - lastPump >= TimeSpan.FromSeconds(1))
+                {
+                    // WPF tidies up after its drawings through this thread's dispatcher, which nobody else runs here.
+                    lastPump = time;
+                    Dispatcher.CurrentDispatcher.Invoke(static () => { }, DispatcherPriority.ApplicationIdle);
+                }
+
+                var wait = isDone ? KeepAlive
+                    : pacer.NextCheck(time, isSmooth ? frame : Volatile.Read(ref _input).Version, isSmooth ? time : null) - clock.Elapsed;
+                if (wait > TimeSpan.Zero)
+                {
+                    // Moving, new readings can wait for the next frame; still, they are what there is to draw.
+                    _ = isSmooth && !isDone ? token.WaitHandle.WaitOne(wait) : WaitHandle.WaitAny(wakes, wait) >= 0;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested)
+            {
+                Post(() => _onProblem($"Couldn't draw the screen: {ex.Message}", ex));
+            }
+        }
+        finally
+        {
+            Dispatcher.FromThread(Thread.CurrentThread)?.InvokeShutdown();
+        }
+    }
+
+    /// <summary>Turned as the cooler needs it: one bitmap for all frames, drawn anew.</summary>
+    private void Draw(DrawingVisual visual, RenderTargetBitmap bitmap, ArtModel model, ArtPalette palette)
+    {
+        var (width, height) = ScreenGeometry.DrawSize(Playback.Width, Playback.Height, Playback.Rotation);
+        using (var dc = visual.RenderOpen())
+        {
+            var turn = Matrix.Identity;
+            turn.RotateAt(Playback.Rotation, width / 2d, height / 2d);
+            turn.Translate((Playback.Width - width) / 2d, (Playback.Height - height) / 2d);
+            var turned = new MatrixTransform(turn);
+            turned.Freeze();
+            dc.PushTransform(turned);
+            _design.Paint(dc, new Size(width, height), model, palette, 1);
+            dc.Pop();
+        }
+
+        bitmap.Clear();
+        bitmap.Render(visual);
+    }
+
+    /// <summary>A copy for the app's window: the bitmap itself is drawn over for the next frame.</summary>
+    private BitmapSource Upright(RenderTargetBitmap bitmap)
+    {
+        var stride = bitmap.PixelWidth * 4;
+        var pixels = new byte[stride * bitmap.PixelHeight];
+        bitmap.CopyPixels(pixels, stride, 0);
+        var copy = BitmapSource.Create(bitmap.PixelWidth, bitmap.PixelHeight, 96, 96, PixelFormats.Bgr32, null, pixels, stride);
+        copy.Freeze();
+        return CoolerScreenRenderer.Rotate(copy, 360 - Playback.Rotation);
+    }
+
+    private bool TrySend(byte[] jpeg)
+    {
+        try
+        {
+            _send(jpeg).GetAwaiter().GetResult();
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            Post(() => _onProblem("Waiting for the collector…", null));
+            return false;
+        }
+    }
+
+    private void Post(Action report) => _dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+    {
+        if (Volatile.Read(ref _stopped) == 0)
+        {
+            report();
+        }
+    });
+
+    private sealed record Input(ArtModel Model, ArtPalette Palette, bool IsStopped, long Version);
+
+    /// <summary>What a minute of frames cost, for the log.</summary>
+    private sealed class FrameCost
+    {
+        private int _frames;
+        private TimeSpan _draw;
+        private TimeSpan _encode;
+        private TimeSpan _worst;
+        private long _bytes;
+
+        public void Add(TimeSpan draw, TimeSpan encode, int bytes)
+        {
+            _frames++;
+            _draw += draw;
+            _encode += encode;
+            _bytes += bytes;
+            _worst = draw + encode > _worst ? draw + encode : _worst;
+        }
+
+        public void Log(string design)
+        {
+            if (_frames > 0)
+            {
+                LogFiles.Append(Path.Combine(AppSettings.Directory, "cooler-screen.log"), string.Create(CultureInfo.InvariantCulture,
+                    $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {design}: {_frames} frames in a minute, draw {_draw.TotalMilliseconds / _frames:0.0} ms, encode {_encode.TotalMilliseconds / _frames:0.0} ms, longest {_worst.TotalMilliseconds:0} ms, {_bytes / 1024d / _frames:0} KB each{Environment.NewLine}"),
+                    256 * 1024);
+            }
+
+            (_frames, _draw, _encode, _worst, _bytes) = (0, default, default, default, 0);
+        }
+    }
+}
