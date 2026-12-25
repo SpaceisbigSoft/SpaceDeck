@@ -16,7 +16,10 @@ public sealed class TemperatureLimitsTests
     [InlineData("AMD Ryzen 5 PRO 5650G", 95d, 94, 100)]
     [InlineData("AMD Ryzen 7 7800X3D 8-Core Processor", 89d, 88, 94)]
     [InlineData("AMD Ryzen 9 7950X3D", 89d, 88, 94)]
+    [InlineData("AMD Ryzen 7 5700 8-Core Processor", 95d, 94, 100)] // not the 5700X's chip
+    [InlineData("AMD Ryzen 7 5700X", 90d, 92, 97)]
     [InlineData("AMD Ryzen 7 9800X3D", 95d, 94, 100)]
+    [InlineData("AMD Ryzen 9 9900X3D", 95d, 94, 100)]
     [InlineData("AMD Ryzen 9 9950X3D", 95d, 94, 100)]
     [InlineData("AMD Ryzen 9 7950X", null, 100, 105)] // works at 95 on purpose and overshoots to 101
     [InlineData("AMD Ryzen 9 9950X", null, 100, 105)]

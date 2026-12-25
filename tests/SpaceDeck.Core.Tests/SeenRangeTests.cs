@@ -129,6 +129,6 @@ public sealed class SeenRangeTests
     public void AFanBelow200_SaysTheNumberOnceItIsCritical()
     {
         var scale = ReadingScale.Of(new ReadingFacts("f", SensorKind.Fan, HardwareKind.SuperIo, "CPU Fan") { Maximum = 2000, Rule = new Alerts.AlertRule { CriticalBelow = 200 } }, TemperatureUnit.Celsius, Us);
-        Assert.Equal(("if it stops", "if it stops (below 200)"), (scale.LimitTextFor(BarState.Normal), scale.LimitTextFor(BarState.Critical)));
+        Assert.Equal(("if it stops", "if it stops (200 or less)"), (scale.LimitTextFor(BarState.Normal), scale.LimitTextFor(BarState.Critical)));
     }
 }

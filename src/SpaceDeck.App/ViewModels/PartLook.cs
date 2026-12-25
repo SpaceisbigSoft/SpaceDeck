@@ -275,7 +275,8 @@ public sealed partial class PartLook : ObservableObject, IDisposable
             ? $"{SectionColours.NormalizeThresholds(colours.NearMaxWarn, colours.NearMaxCritical).Warn} %" : null;
         var limits = _sticks.Select(s => ReadingRules.LimitsOf(ReadingStates.FactsOf(s, _spec))?.Rule.WarningAbove).Distinct().ToList();
         var heat = limits is [{ } limit] ? UnitFormatter.Format(SensorKind.Temperature, (float)limit, 0, _store.Display.TemperatureUnit) : null;
-        var differ = limits.Count > 1 ? "own limits for each stick" : null; // no one number for all of them
+        var differ = limits.Count < 2 ? null // no one number for all of them
+            : limits.Contains(null) ? "some sticks without a warning" : "own limits per stick";
         var warns = string.Join(" and ", new[] { share, heat }.OfType<string>());
         var isWaiting = !Big.Concat(Rows).Any(r => r.Sensor is { HasDelivered: true });
         return string.Join(", ", new[] { size, warns.Length > 0 ? "warns at " + warns : isWaiting || differ is not null ? null : "no limit set", differ }.OfType<string>());

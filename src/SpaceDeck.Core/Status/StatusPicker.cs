@@ -34,7 +34,9 @@ public static class StatusPicker
         ArgumentNullException.ThrowIfNull(input);
         var all = input.Alerts
             .Where(a => a.Level != AlertLevel.Normal)
-            .OrderByDescending(a => a.Level).ThenBy(a => a.IsOnlyShown).ThenBy(a => a.Since).ThenBy(a => a.Name, StringComparer.Ordinal)
+            .OrderByDescending(a => a.Level).ThenBy(a => a.IsOnlyShown)
+            .ThenBy(a => a.IsLost) // what is hot now goes before what was
+            .ThenBy(a => a.Since).ThenBy(a => a.Name, StringComparer.Ordinal)
             .ToList();
 
         // Counted is what has a mark on screen; one that is back within its limit has none.
@@ -93,14 +95,14 @@ public static class StatusPicker
 
             // A hot processor whose cooler has gone silent: the one tells what to do about the other, so it isn't just counted.
             var silent = firstAlert.Level == AlertLevel.Critical && !input.IsSettling && IsProcessorHeat(firstAlert, input)
-                ? lost.Find(g => g.IsCooler && g.Coolant is not null && g.Severity == StatusSeverity.Warning) : null;
+                ? SilentCoolant(input, alerts, lost) : null;
             var cooler = silent is null ? "" : $" No {silent.Label} reading{(silent.Since is { } last ? $" since {When(last, input)}" : "")}.";
-            others -= silent is null ? 0 : 1;
+            others -= silent?.Counted ?? 0;
             var more = others == 0 ? "" : bad.Count == 0 ? $" {Count(others, "more alert")}." : $" {Count(others, "more problem")}.";
             return new(
                 firstAlert.Level == AlertLevel.Critical ? StatusSeverity.Critical : StatusSeverity.Warning,
                 Sentence(firstAlert, input) + (firstAlert.IsLost ? "" : $" Since {When(firstAlert.Since, input)}.") + cooler + more,
-                others == 0 ? (silent is null ? null : ActionFor(silent, input)) ?? LooksAt(firstAlert, input) : new(StatusActionKind.ShowAll, "Show all"));
+                others == 0 ? silent?.Action ?? LooksAt(firstAlert, input) : new(StatusActionKind.ShowAll, "Show all"));
         }
 
         if (bad.Count > 0)
@@ -182,6 +184,30 @@ public static class StatusPicker
             : limited == input.Sensors.Count ? ", none past a limit"
             : limited == 1 ? ", the one with a limit is within it"
             : $", none of the {limited.ToString("N0", input.Culture)} with a limit is past it";
+    }
+
+    /// <summary>A cooler that sends no coolant temperature any more, and how many of the counted problems that is.</summary>
+    private sealed record SilentCooler(string Label, DateTime? Since, int Counted, StatusAction? Action);
+
+    private static SilentCooler? SilentCoolant(StatusInput input, List<StatusAlert> alerts, List<LostGroup> lost)
+    {
+        if (lost.Find(g => g.IsCooler && g.Coolant is not null && g.Severity == StatusSeverity.Warning) is { } group)
+        {
+            return new(group.Label, group.Since, 1, ActionFor(group, input));
+        }
+
+        // It was past its limit when it went silent: then its alert says so, and the cooler's pump and fans are lost beside it.
+        foreach (var alert in alerts.Where(a => a.IsLost))
+        {
+            if (input.Sensors.FirstOrDefault(s => s.Id == alert.SensorId) is { HardwareKind: HardwareKind.Cooler } sensor
+                && StatusNames.IsCoolant(sensor.Kind, sensor.OriginalName) && SeverityOf(sensor, input) == StatusSeverity.Warning)
+            {
+                var others = lost.Count(g => g.First.HardwareId == sensor.HardwareId && g.Severity == StatusSeverity.Warning);
+                return new(sensor.Name == sensor.OriginalName ? "coolant" : sensor.Name, alert.LastReading, 1 + others, CanFix(sensor, input) ? Fix : ShowChecks);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>A temperature of the processor itself.</summary>
