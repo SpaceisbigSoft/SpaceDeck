@@ -98,6 +98,63 @@ public class BackupTests
     }
 
     [Fact]
+    public void AnotherPcsFanProfiles_NeverRun_EvenWhereAutomationIsOn()
+    {
+        const string backup = """{ "Automation": { "Enabled": true, "Rules": [ { "Profile": "Quiet" } ], "Alerts": { "CriticalProfile": "Silent", "WarningSound": true } } }""";
+        const string current = """{ "Automation": { "Enabled": true, "Alerts": { "CriticalProfile": "Full speed" } } }""";
+        var result = Restore(backup, current, true);
+        var automation = Parse(result)["Automation"]!;
+        Assert.False((bool)automation["Enabled"]!);
+        Assert.Single(automation["Rules"]!.AsArray()); // there to be looked at and turned on
+        Assert.Equal("Full speed", (string?)automation["Alerts"]!["CriticalProfile"]);
+        Assert.True((bool)automation["Alerts"]!["WarningSound"]!);
+        Assert.Equal(["fan profiles for alerts", "automatic fan profiles"], result.LeftOff);
+        Assert.Contains("automatic fan profiles", result.Before(), StringComparison.Ordinal);
+        Assert.Contains("automatic fan profiles", result.After(), StringComparison.Ordinal);
+
+        Assert.Null(Parse(Restore(backup, null, true))["Automation"]!["Alerts"]!["CriticalProfile"]);
+        Assert.Equal("Full speed", (string?)Parse(Restore("{}", current, true))["Automation"]!["Alerts"]!["CriticalProfile"]);
+
+        result = Restore(backup, current, false); // this PC's own backup
+        Assert.True((bool)Parse(result)["Automation"]!["Enabled"]!);
+        Assert.Equal("Silent", (string?)Parse(result)["Automation"]!["Alerts"]!["CriticalProfile"]);
+    }
+
+    [Fact]
+    public void TheQuestion_DoesNotSayThisPcsOwnPairingIsLost() =>
+        Assert.Contains("What this PC has of these stays", Restore("{}", Mine, true).Before(), StringComparison.Ordinal);
+
+    [Fact]
+    public void WhatWasSent_GoesOnlyOnceItArrived()
+    {
+        var delivery = new PendingDelivery();
+        var connection = delivery.Connected();
+        Assert.False(delivery.Reported());
+
+        Assert.True(delivery.Begin(connection));
+        Assert.False(delivery.Reported()); // still being sent
+        Assert.False(delivery.End(connection, isSent: false)); // and it failed
+        Assert.False(delivery.Reported());
+
+        Assert.True(delivery.Begin(connection));
+        Assert.False(delivery.End(connection, isSent: true));
+        Assert.True(delivery.Reported());
+        Assert.False(delivery.Reported());
+
+        Assert.True(delivery.Begin(connection));
+        Assert.False(delivery.Reported());
+        Assert.True(delivery.End(connection, isSent: true)); // the answer was faster
+
+        var next = delivery.Connected();
+        Assert.False(delivery.Begin(connection)); // of the connection before
+        Assert.True(delivery.Begin(next));
+        Assert.False(delivery.End(connection, isSent: true));
+        Assert.False(delivery.End(next, isSent: true));
+        delivery.Connected();
+        Assert.False(delivery.Reported()); // sent on the one that was lost
+    }
+
+    [Fact]
     public void ThisPcsBackup_BringsEverythingBack_AndTheQuestionNamesWhatItTurnsOn()
     {
         var result = Restore(Theirs, Mine, false);

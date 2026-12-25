@@ -227,6 +227,71 @@ public sealed class SettingsFilesTests : IDisposable
         Assert.Equal("my-topic", AppSettings.Load().Ntfy.Topic);
     }
 
+    /// <summary>A power cut during the restore, and then the backup can't be used: this PC's files come back from the first try's folder.</summary>
+    [Theory]
+    [InlineData(true)] // refused before anything is moved
+    [InlineData(false)] // fails while it is written
+    public void ACutOffRestoreThatFailsAtTheSecondTry_PutsThisPcsFilesBack(bool isDamaged)
+    {
+        var settings = AppSettings.Load();
+        settings.Ntfy.Topic = "my-topic";
+        settings.Save();
+        var aside = Path.Combine(_dir, "before-restore", "2026-12-23 101500");
+        Directory.CreateDirectory(Path.Combine(aside, "dashboards"));
+        File.Move(SettingsPath, Path.Combine(aside, "settings.json"));
+        File.WriteAllText(Path.Combine(aside, "dashboards", "main.json"), """{ "name": "Mine" }""");
+        File.WriteAllText(Path.Combine(_dir, "restore-pending.txt"), "2026-12-23 101500");
+        File.WriteAllText(SettingsPath, """{ "Ntfy": { "Topic": "of-the-backup" } }""");
+
+        var pending = Path.Combine(_dir, "restore-pending.zip");
+        if (isDamaged)
+        {
+            File.WriteAllText(pending, "not a zip");
+        }
+        else
+        {
+            WriteBackup(pending, """{ "Skin": "Nord", "Skin": "Nord", "Remote": {} }"""); // twice: found out only when it is written
+        }
+
+        var message = BackupService.ApplyPendingRestore();
+        Assert.StartsWith("Couldn't restore", message, StringComparison.Ordinal);
+        Assert.Contains(aside, message, StringComparison.Ordinal);
+        Assert.Equal("my-topic", AppSettings.Load().Ntfy.Topic);
+        Assert.Contains("Mine", File.ReadAllText(Path.Combine(_dir, "dashboards", "main.json")), StringComparison.Ordinal);
+        Assert.False(File.Exists(pending));
+        Assert.False(File.Exists(Path.Combine(_dir, "restore-pending.txt")));
+    }
+
+    [Fact]
+    public void WhenThisPcsSettingsCantBePutBack_TheNextTryStillFindsThem()
+    {
+        var settings = AppSettings.Load();
+        settings.Ntfy.Topic = "my-topic";
+        settings.Save();
+        var aside = Directory.CreateDirectory(Path.Combine(_dir, "before-restore", "2026-12-23 101500")).FullName;
+        File.Move(SettingsPath, Path.Combine(aside, "settings.json"));
+        var note = Path.Combine(_dir, "restore-pending.txt");
+        File.WriteAllText(note, "2026-12-23 101500");
+        Directory.CreateDirectory(SettingsPath); // a folder in its place: nothing can be written there
+        var pending = Path.Combine(_dir, "restore-pending.zip");
+        WriteBackup(pending, "{}");
+
+        string? message;
+        using (new FileStream(pending, FileMode.Open, FileAccess.Read, FileShare.Read)) // can't be deleted
+        {
+            message = BackupService.ApplyPendingRestore();
+        }
+
+        Assert.Contains($"settings.json. They are in {aside}", message, StringComparison.Ordinal);
+        Assert.Equal(File.Exists(pending), File.Exists(note));
+        if (File.Exists(pending)) // Windows
+        {
+            Directory.Delete(SettingsPath);
+            Assert.StartsWith("Restored", BackupService.ApplyPendingRestore(), StringComparison.Ordinal);
+            Assert.Equal("my-topic", AppSettings.Load().Ntfy.Topic);
+        }
+    }
+
     [Fact]
     public void WithoutItsNote_AnOlderFolder_IsNotTakenForThisPcsSettings()
     {

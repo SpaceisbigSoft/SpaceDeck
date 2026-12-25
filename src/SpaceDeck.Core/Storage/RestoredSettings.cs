@@ -75,10 +75,18 @@ public sealed record RestoredSettings(string Json, string? PhoneServer, bool Tok
 
         var turnsOn = new List<string>();
         var leftOff = new List<string>();
+        if (isOtherPc && KeepAlertProfiles(restored, current))
+        {
+            leftOff.Add("fan profiles for alerts");
+        }
+
         foreach (var (section, key, name, fromOtherPc) in Switches)
         {
             var target = section is null ? restored : restored[section] as JsonObject;
-            if (target is null || !IsOn(target, key) || IsOn(section is null ? current : current?[section] as JsonObject, key))
+
+            // The rules come from the backup, so theirs must not run just because this PC's own did.
+            var isSomeoneElses = isOtherPc && section == "Automation";
+            if (target is null || !IsOn(target, key) || (!isSomeoneElses && IsOn(section is null ? current : current?[section] as JsonObject, key)))
             {
                 continue;
             }
@@ -106,12 +114,12 @@ public sealed record RestoredSettings(string Json, string? PhoneServer, bool Tok
         var parts = new List<string>();
         if (IsOtherPc)
         {
-            parts.Add("The backup is from another PC. Devices paired with that PC, what they may do, and its phone alert topic and access token are not in it: set these up again here.");
+            parts.Add("The backup is from another PC. That PC's paired devices, what they may do, and its phone alert topic and access token are not in it. What this PC has of these stays; set up the rest here.");
         }
 
         if (PhoneServer is not null)
         {
-            parts.Add($"Phone alerts will be off, because the backup sends them to another server ({PhoneServer}).");
+            parts.Add($"Phone alerts will be off and get a new topic, because the backup sends them to another server ({PhoneServer}).");
         }
 
         if (TurnsOn.Count > 0)
@@ -179,6 +187,41 @@ public sealed record RestoredSettings(string Json, string? PhoneServer, bool Tok
                 remote[key] = value.DeepClone();
             }
         }
+    }
+
+    /// <summary>
+    /// The FanControl profiles that an alert switches to work even with the rules off, so they stay this PC's own. True when
+    /// the backup had others.
+    /// </summary>
+    private static bool KeepAlertProfiles(JsonObject restored, JsonObject? current)
+    {
+        var alerts = (restored["Automation"] as JsonObject)?["Alerts"] as JsonObject;
+        var own = (current?["Automation"] as JsonObject)?["Alerts"] as JsonObject;
+        var hadOthers = false;
+        foreach (var key in new[] { "WarningProfile", "CriticalProfile" })
+        {
+            var profile = TextOf(own, key);
+            hadOthers |= TextOf(alerts, key) is { } theirs && theirs != profile;
+            alerts?.Remove(key);
+            if (profile is null)
+            {
+                continue;
+            }
+
+            if (alerts is null)
+            {
+                if (restored["Automation"] is not JsonObject automation)
+                {
+                    restored["Automation"] = automation = new JsonObject();
+                }
+
+                automation["Alerts"] = alerts = own!.DeepClone().AsObject();
+            }
+
+            alerts[key] = profile;
+        }
+
+        return hadOthers;
     }
 
     /// <summary>

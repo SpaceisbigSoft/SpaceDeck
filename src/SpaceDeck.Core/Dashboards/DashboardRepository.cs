@@ -132,8 +132,8 @@ public sealed class DashboardRepository
     /// Makes the files what <paramref name="changes"/> says, all of them or none: everything is saved before anything is
     /// deleted, and when one fails, the ones before it are put back.
     /// </summary>
-    /// <exception cref="IOException">Disk full, a locked file…: nothing has changed.</exception>
-    /// <exception cref="UnauthorizedAccessException">As above.</exception>
+    /// <exception cref="IOException">Disk full, a locked file…: nothing has changed, or the message names what couldn't be put back.</exception>
+    /// <exception cref="UnauthorizedAccessException">No permission: nothing has changed.</exception>
     public void Apply(IReadOnlyList<LayoutChange> changes)
     {
         ArgumentNullException.ThrowIfNull(changes);
@@ -148,6 +148,7 @@ public sealed class DashboardRepository
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            var stuck = new List<string>();
             foreach (var change in done)
             {
                 try
@@ -156,8 +157,13 @@ public sealed class DashboardRepository
                 }
                 catch (Exception undo) when (undo is IOException or UnauthorizedAccessException)
                 {
-                    // The others still go back.
+                    stuck.Add($"\"{FromSnapshot((change.Before ?? change.After)!).Name}\""); // the others still go back
                 }
+            }
+
+            if (stuck.Count > 0)
+            {
+                throw new IOException($"{ex.Message} These dashboards are different on the disk from what you see until they are saved again: {string.Join(", ", stuck)}.", ex);
             }
 
             throw;

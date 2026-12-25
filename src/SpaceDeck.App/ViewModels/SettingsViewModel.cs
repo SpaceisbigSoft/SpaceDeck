@@ -169,7 +169,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             var areSaved = _settings.TrySave(); // the newest in-memory state
             BackupStatus = (await Task.Run(() => BackupService.Create(path, areSaved))).Text;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException
+                                       or ArgumentException) // a key that is in settings.json twice
         {
             BackupStatus = $"Couldn't save the backup: {ex.Message}";
         }
