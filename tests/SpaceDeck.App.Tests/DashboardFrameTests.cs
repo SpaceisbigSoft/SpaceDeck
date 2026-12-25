@@ -177,12 +177,35 @@ public sealed class DashboardFrameTests
             window.WindowState = WindowState.Minimized;
             WpfApp.Settle();
             pc.Dialogs.OpenDashboardWindow(dashboard);
-            Assert.True(window.IsOnScreen);
+            Assert.Equal((true, WindowState.Maximized), (window.IsOnScreen, window.WindowState));
+
+            window.WindowState = WindowState.Minimized;
+            window.Hide(); // hidden while minimized
+            WpfApp.Settle();
+            pc.Dialogs.ToggleDashboardWindows();
+            Assert.Equal((true, WindowState.Maximized), (window.IsOnScreen, window.WindowState));
         }
         finally
         {
             window.Close();
         }
+    });
+
+    /// <summary>"Restore my old layout" doesn't say that windows open, so none do.</summary>
+    [Fact]
+    public void ARestoredDashboard_HasItsWindowsPlace_ButNoOpenWindow() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(Document(Tile(WidgetType.Clock, 0)));
+        var dashboard = pc.Dashboards.Dashboards[0];
+        pc.Dialogs.OpenDashboardWindow(dashboard);
+        var state = pc.Settings.DashboardWindows[dashboard.Id];
+        pc.Dialogs.CloseDashboardWindow(dashboard);
+        Assert.Empty(pc.Settings.DashboardWindows);
+
+        pc.Dialogs.ReturnDashboardWindow(dashboard, reopen: false);
+        Assert.Same(state, pc.Settings.DashboardWindows[dashboard.Id]);
+        Assert.False(state.Open);
+        Assert.DoesNotContain(Application.Current.Windows.OfType<DashboardWindow>(), w => ReferenceEquals(w.Home, dashboard));
     });
 
     /// <summary>Redo of "add" goes the way of undoing "delete", without its question.</summary>
