@@ -192,9 +192,9 @@ internal sealed class RedlineDesign : IArtDesign
     private static void DrawCorner(IArtCanvas c, ArtModel m, ArtPalette p, bool hasTime, Rgba numbers, Rgba muted)
     {
         var words = m.Notice.Length > 0 ? m.Notice : m.Alert?.Text ?? "";
-        if (m.Gpu is not null && m.Main.IsTrouble && words.StartsWith("Above ", StringComparison.Ordinal))
+        if (m.Gpu is not null && m.Main.IsTrouble && words.StartsWith("Warns ", StringComparison.Ordinal))
         {
-            words = $"{m.Main.Name} a{words[1..]}"; // the main reading isn't the big one here
+            words = $"{m.Main.Name} w{words[1..]}"; // the main reading isn't the big one here
         }
 
         if (words.Length > 0)

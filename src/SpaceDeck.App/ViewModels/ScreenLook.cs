@@ -7,6 +7,7 @@ using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Readings;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -34,6 +35,10 @@ public sealed partial class ScreenLook : ObservableObject, IDisposable
 
     [ObservableProperty]
     private BarState _state;
+
+    /// <summary>The symbol beside the name: the state, or a warning for a lost reading that is a problem, as in the sidebar.</summary>
+    [ObservableProperty]
+    private BarState _sign;
 
     /// <summary>The reading's place on the bar, 0–1; NaN without one.</summary>
     [ObservableProperty]
@@ -101,6 +106,7 @@ public sealed partial class ScreenLook : ObservableObject, IDisposable
         if (_sensor is null)
         {
             Message = _tile.State.TextWithDevice;
+            Sign = BarState.Normal;
             return;
         }
 
@@ -113,6 +119,9 @@ public sealed partial class ScreenLook : ObservableObject, IDisposable
         var space = text.IndexOf(' ', StringComparison.Ordinal);
         (Number, Unit) = space < 0 ? (text, "") : (text[..space], text[(space + 1)..]);
         State = ReadingStates.StateOf(_sensor, facts).State;
+        var isLost = !_store.IsStale && _sensor.State.Kind == ReadingStateKind.NoReading
+            && LostReadings.IsProblem(_sensor.HardwareKind, _sensor.HardwareId, _store.SourceStatuses);
+        Sign = isLost && State < BarState.Warning ? BarState.Warning : State;
         var scale = ReadingStates.ScaleOf(facts, _store.Display);
         HasScale = scale.HasScale;
         Position = scale.PositionOf(_sensor.Value) ?? double.NaN;
@@ -144,7 +153,7 @@ public sealed partial class ScreenLook : ObservableObject, IDisposable
 
     private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(SensorStore.IsStale))
+        if (e.PropertyName is nameof(SensorStore.IsStale) or nameof(SensorStore.SourceStatuses))
         {
             Refresh();
         }

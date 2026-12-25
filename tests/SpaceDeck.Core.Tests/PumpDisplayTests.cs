@@ -52,8 +52,8 @@ public class PumpDisplayTests
 
     [Theory]
     [InlineData(84.9, PumpDisplayState.Normal, null)]
-    [InlineData(88, PumpDisplayState.Warning, "Above 85 °C limit")]
-    [InlineData(95, PumpDisplayState.Critical, "Critical: above 95 °C")]
+    [InlineData(85, PumpDisplayState.Warning, "Warns at 85 °C")]
+    [InlineData(95, PumpDisplayState.Critical, "Critical: from 95 °C")]
     public void TheProcessor_FollowsItsLimits(double celsius, PumpDisplayState state, string? words)
     {
         var model = Show(Cpu(celsius), Gpu(78), null, null);
@@ -63,13 +63,13 @@ public class PumpDisplayTests
     [Fact]
     public void TheAlert_NamesTheWorst_AndItsRealLimit()
     {
-        Assert.Equal("GPU above 80 °C limit", Show(Cpu(69), Gpu(82), Coolant(28), null).Alert!.Text);
-        Assert.Equal("Coolant above 42.5 °C limit", Show(Cpu(69), Gpu(70), Coolant(45, warning: 42.5), null).Alert!.Text);
-        Assert.Equal("Above 90 °C limit", Show(Cpu(91, warning: 90, critical: null), Gpu(82), null, null).Alert!.Text); // of equals the main one
+        Assert.Equal("GPU warns at 80 °C", Show(Cpu(69), Gpu(82), Coolant(28), null).Alert!.Text);
+        Assert.Equal("Coolant warns at 42.5 °C", Show(Cpu(69), Gpu(70), Coolant(45, warning: 42.5), null).Alert!.Text);
+        Assert.Equal("Warns at 90 °C", Show(Cpu(91, warning: 90, critical: null), Gpu(82), null, null).Alert!.Text); // of equals the main one
 
         var worst = Show(Cpu(88), Gpu(90), Coolant(28), Pump(2910)).Alert!;
-        Assert.Equal(("Critical: GPU above 88 °C", PumpDisplayState.Critical), (worst.Text, worst.State));
-        Assert.Equal("Critical: GPU above 190.4 °F", Show(Cpu(88), Gpu(90), null, null, unit: TemperatureUnit.Fahrenheit).Alert!.Text);
+        Assert.Equal(("Critical: GPU from 88 °C", PumpDisplayState.Critical), (worst.Text, worst.State));
+        Assert.Equal("Critical: GPU from 190.4 °F", Show(Cpu(88), Gpu(90), null, null, unit: TemperatureUnit.Fahrenheit).Alert!.Text);
 
         var stopped = Show(Cpu(60), null, null, Pump(0));
         Assert.Equal("Critical: pump below 200 RPM", stopped.Alert!.Text);
@@ -87,7 +87,7 @@ public class PumpDisplayTests
         model = Show(Cpu(null, 74, "No reading since 7:12 PM"), Gpu(82), Coolant(28), Pump(double.NaN));
         Assert.Equal("No reading since 7:12 PM", model.Notice);
         Assert.Equal((false, null, ""), (model.Main.HasValue, model.Main.Peak, model.Main.PeakText)); // no old numbers
-        Assert.Equal("GPU above 80 °C limit", model.Alert!.Text);
+        Assert.Equal("GPU warns at 80 °C", model.Alert!.Text);
         Assert.Equal(UnitFormatter.Missing, model.Others[2].Number);
         Assert.Equal("", Show(Cpu(null), null, null, null).Notice); // only a poll late
     }
@@ -98,7 +98,7 @@ public class PumpDisplayTests
         Assert.Equal(["Coolant", "Pump"], Show(Cpu(69), null, Coolant(28), Pump(2910)).Others.Select(o => o.Name));
 
         var model = Show(null, Gpu(82), null, Pump(2910)); // the next one takes the main place
-        Assert.Equal((PumpDisplayPart.Gpu, "82", "Above 80 °C limit"), (model.Main.Part, model.Main.Number, model.Alert!.Text));
+        Assert.Equal((PumpDisplayPart.Gpu, "82", "Warns at 80 °C"), (model.Main.Part, model.Main.Number, model.Alert!.Text));
         Assert.Equal(PumpDisplayPart.Pump, Assert.Single(model.Others).Part);
 
         model = Show(null, null, null, Pump(2910));
@@ -124,7 +124,7 @@ public class PumpDisplayTests
         Assert.Equal(new PumpDisplayAlert("No coolant reading", PumpDisplayState.NoReading), Show(Cpu(69), Gpu(78), Coolant(null), Pump(2910)).Alert);
         Assert.Equal("No pump reading", Show(Cpu(69), Gpu(78), Coolant(28), Pump(null)).Alert!.Text);
         Assert.Equal("No coolant or pump reading", Show(Cpu(69), Gpu(78), Coolant(null), Pump(null)).Alert!.Text);
-        Assert.Equal("Above 85 °C limit", Show(Cpu(88), Gpu(78), Coolant(null), Pump(2910)).Alert!.Text);
+        Assert.Equal("Warns at 85 °C", Show(Cpu(88), Gpu(78), Coolant(null), Pump(2910)).Alert!.Text);
         Assert.Null(Show(Cpu(69), Gpu(null), Coolant(28), Pump(2910)).Alert); // a sleeping graphics card is nothing wrong
         Assert.Null(Show(Cpu(69), Gpu(78), null, null).Alert); // no such sensor
         Assert.Null(Show(Cpu(null), Gpu(78), Coolant(null), null).Alert); // the notice says it then
@@ -135,7 +135,7 @@ public class PumpDisplayTests
     {
         var model = Show(Cpu(88, 91), Gpu(78), Coolant(28), Pump(2910), unit: TemperatureUnit.Fahrenheit);
         Assert.Equal(("°F", "190", "32", "212", "196°"), (model.Main.Unit, model.Main.Number, model.Main.MinimumText, model.Main.MaximumText, model.Main.PeakText));
-        Assert.Equal((0.88, 0.85, "Above 185 °F limit"), (Math.Round(model.Main.Fraction, 4), model.Main.Warning, model.Alert!.Text));
+        Assert.Equal((0.88, 0.85, "Warns at 185 °F"), (Math.Round(model.Main.Fraction, 4), model.Main.Warning, model.Alert!.Text));
         Assert.Equal(["172", "82", "2,910"], model.Others.Select(o => o.Number));
     }
 

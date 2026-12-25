@@ -240,7 +240,8 @@ internal sealed class HeliumLabDesign : IArtDesign
         // From a round number below all of it to one above, and always up to the limit: how far that is, is the point.
         var isFahrenheit = traces[0].Scale.IsFahrenheit;
         var step = isFahrenheit ? 10d : 5d;
-        var limit = traces.Min(t => t.Limit);
+        var isStopped = !traces.Exists(t => t.Value.HasValue); // then only the empty paper: neither "normal" nor "now"
+        var limit = isStopped ? null : traces.Min(t => t.Limit);
         var all = traces.Where(t => t.Value.HasValue).SelectMany(t => t.Points.Append(t.Now)).ToArray();
         if (all.Length > 0 && limit is { } mark)
         {
@@ -300,7 +301,10 @@ internal sealed class HeliumLabDesign : IArtDesign
         }
 
         DrawEnds(c, m, p, ink, traces, Y, bottom);
-        DrawTime(c, m, ink, bottom, traces.Exists(t => t.Points.Length > 1));
+        if (!isStopped)
+        {
+            DrawTime(c, m, ink, bottom, traces.Exists(t => t.Points.Length > 1));
+        }
     }
 
     private static void DrawTrace(IArtCanvas c, ArtModel m, ArtPalette p, Inks ink, Trace trace, Func<double, double> y)

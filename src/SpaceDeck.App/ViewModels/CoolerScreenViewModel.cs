@@ -29,7 +29,7 @@ namespace SpaceDeck.App.ViewModels;
 public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposable, IScreenPlayerHost
 {
     /// <summary>Beside everything that moves on the cooler.</summary>
-    private const string MotionWarning = "Experimental: with moving pictures this cooler’s USB connection can hang after some hours. The coolant reading and the screen then stop until you use “Restart cooler USB”; the pump keeps running from the motherboard header.";
+    private const string MotionWarning = "Experimental: with moving pictures this cooler’s USB connection can hang after some hours. The coolant reading and the screen then stop until you use “Restart cooler USB”. In every hang so far the pump kept running; check its speed.";
 
     private static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(5);
 
@@ -248,12 +248,12 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     /// <summary>The same places need the warning about moving pictures; a ready-made display has it at its motion setting.</summary>
     public bool ShowsMotionWarning => UsesFrameRate;
 
-    public string MotionNote => MotionWarning;
+    public string MotionNote => IsMovingDisplay ? "Every display can move. " + MotionWarning : MotionWarning;
 
     public IReadOnlyList<Option<ScreenMotion>> Motions { get; } =
     [
-        new("Off (a new picture when a reading changes)", ScreenMotion.Off), new("Light, 10 frames a second (experimental)", ScreenMotion.Light),
-        new("Smooth, 30 frames a second (experimental)", ScreenMotion.Smooth),
+        new("Off", ScreenMotion.Off), new("Light, 10 frames a second", ScreenMotion.Light),
+        new("Smooth, 30 frames a second", ScreenMotion.Smooth),
     ];
 
     public Option<ScreenMotion>? Motion
@@ -547,6 +547,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
         OnPropertyChanged(nameof(UsesFrameRate));
         OnPropertyChanged(nameof(ShowsMotionWarning));
+        OnPropertyChanged(nameof(MotionNote));
         if (!_settings.Enabled)
         {
             Stop("Off");

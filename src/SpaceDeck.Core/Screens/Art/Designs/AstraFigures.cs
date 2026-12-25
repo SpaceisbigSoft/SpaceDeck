@@ -111,13 +111,13 @@ internal static class AstraFigures
         }
     }
 
-    /// <summary>A message on two lines of about the same length; a number keeps its unit, and no line is left with "limit" alone.</summary>
+    /// <summary>A message on two lines of about the same length; a number keeps its unit.</summary>
     public static (string First, string Second) InTwo(string text)
     {
         var best = -1;
         for (var i = 1; i < text.Length - 1; i++)
         {
-            if (text[i] is ' ' or '\u00A0' && text[i + 1] != '°' && !text.AsSpan(i + 1).SequenceEqual("limit") && Math.Abs(i - (text.Length / 2d)) < Math.Abs(best - (text.Length / 2d)))
+            if (text[i] is ' ' or '\u00A0' && text[i + 1] != '°' && Math.Abs(i - (text.Length / 2d)) < Math.Abs(best - (text.Length / 2d)))
             {
                 best = i;
             }

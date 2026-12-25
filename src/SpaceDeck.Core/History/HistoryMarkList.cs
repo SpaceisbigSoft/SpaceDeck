@@ -18,7 +18,7 @@ public static class HistoryMarkList
         var worst = alert.Worst;
         var isCritical = worst.To == AlertLevel.Critical;
         var text = worst is { Kind: { } kind, Value: { } value, Limit: { } limit }
-            ? $"{worst.Name} {Format(value)}, {(isCritical ? "critical" : "warns")} {(worst.IsBelow ? "below" : "at")} {Format(limit)}"
+            ? $"{worst.Name} {Format(value)}, {(isCritical ? "critical" : "warns")} {(worst.IsBelow ? "below" : isCritical ? "from" : "at")} {Format(limit)}"
             : $"{worst.Name}: {worst.Message}";
         return new HistoryMark(isCritical ? HistoryMarkKind.Critical : HistoryMarkKind.Warning, alert.FromUnixMs, alert.ToUnixMs, text, worst.SensorId);
 

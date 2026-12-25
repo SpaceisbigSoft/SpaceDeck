@@ -80,7 +80,7 @@ public sealed record PumpDisplayValue
 }
 
 /// <summary>The one passed limit that matters most now, in words; without one, that the cooler's own reading is missing.</summary>
-/// <param name="Text">"Above 85 °C limit" for the main reading, "GPU above 80 °C limit" for another, "Critical: above 95 °C"; "No coolant reading".</param>
+/// <param name="Text">"Warns at 85 °C" for the main reading, "GPU warns at 80 °C" for another, "Critical: from 95 °C"; "No coolant reading".</param>
 /// <param name="State">Never <see cref="PumpDisplayState.Normal"/>.</param>
 public sealed record PumpDisplayAlert(string Text, PumpDisplayState State);
 
@@ -205,12 +205,14 @@ public sealed record PumpDisplayModel
         var kind = reading.Facts.Kind;
         var inUnit = kind == SensorKind.Temperature && unit == TemperatureUnit.Fahrenheit ? (limit * 9 / 5) + 32 : limit;
         var decimals = Math.Abs(inUnit - Math.Round(inUnit)) < 0.05 ? 0 : 1; // 88 °C is 190.4 °F
-        var words = $"{(isAbove ? "above" : "below")} {UnitFormatter.Format(kind, (float)limit, decimals, unit, culture)}";
+
+        // As in the status line. A reading exactly at the limit counts, so not "above".
+        var words = $"{(isCritical ? "" : "warns ")}{(!isAbove ? "below" : isCritical ? "from" : "at")} {UnitFormatter.Format(kind, (float)limit, decimals, unit, culture)}";
         if (!isMain)
         {
             words = (shown.Part is PumpDisplayPart.Cpu or PumpDisplayPart.Gpu ? shown.Name : shown.Name.ToLowerInvariant()) + " " + words;
         }
 
-        return new(isCritical ? "Critical: " + words : char.ToUpperInvariant(words[0]) + words[1..] + " limit", shown.State);
+        return new(isCritical ? "Critical: " + words : char.ToUpperInvariant(words[0]) + words[1..], shown.State);
     }
 }

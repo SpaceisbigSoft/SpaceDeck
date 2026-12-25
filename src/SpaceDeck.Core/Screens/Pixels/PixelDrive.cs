@@ -22,8 +22,8 @@ public enum PixelGrowth
 public readonly record struct PixelTarget(double Load, double Heat, double Alarm, double Pump, bool HasReadings = true)
 {
     /// <summary>
-    /// What the picture alone can't say for certain gets a sign on it (<see cref="PixelMark"/>): a passed limit, or a coolant or
-    /// pump reading that is missing (<see cref="PumpDisplayState.NoReading"/>). Normal = no sign.
+    /// What the picture alone can't say for certain gets a sign on it (<see cref="PixelMark"/>): a passed limit, or that readings
+    /// stopped, all of them or the coolant's or pump's (<see cref="PumpDisplayState.NoReading"/>). Normal = no sign.
     /// </summary>
     public PumpDisplayState Mark { get; init; } = PumpDisplayState.Normal;
 
@@ -54,9 +54,10 @@ public readonly record struct PixelTarget(double Load, double Heat, double Alarm
         };
         PumpDisplayValue?[] all = [model.Cpu, model.Gpu, model.Coolant, model.Pump];
 
-        // Without a processor reading the model has no words for a lost coolant or pump; the sign says it all the same. With nothing
-        // reporting at all it goes dim instead.
-        var isLost = all.Any(v => v is { HasValue: true }) && (model.Coolant is { HasValue: false } || model.Pump is { HasValue: false });
+        // Stopped readings (the notice) only make it small and dim, like a PC with nothing to do: the sign tells them apart. And
+        // without a processor reading the model has no words for a lost coolant or pump; the sign says it all the same.
+        var isLost = model.Notice.Length > 0
+            || (all.Any(v => v is { HasValue: true }) && (model.Coolant is { HasValue: false } || model.Pump is { HasValue: false }));
         var mark = model.Alert?.State ?? (isLost ? PumpDisplayState.NoReading : PumpDisplayState.Normal);
         var alarm = all.Any(v => v?.State == PumpDisplayState.Critical) ? 1 : all.Any(v => v?.State == PumpDisplayState.Warning) ? 0.5 : 0;
         if (load is null)

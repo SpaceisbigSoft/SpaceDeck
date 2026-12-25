@@ -572,11 +572,11 @@ public static class StatusPicker
 
     /// <summary>
     /// What the board's pump header reads, a hint whether water still moves. Only a hint: a case fan can be on that header, so
-    /// it never says that the pump runs. Said only from a reading that is there now.
+    /// it never says that the pump runs. By the hardware's own name for it, as <see cref="Cooling.CoolerRestartText"/> has it. Said only from a reading that is there now.
     /// </summary>
     private static string Pump(StatusInput input) =>
         input.Sensors.FirstOrDefault(s => !s.IsLost && s.Value >= 1 && StatusNames.IsPumpHeader(s.Kind, s.HardwareKind, s.OriginalName)) is { Value: { } rpm } header
-            ? $" The motherboard’s {header.Name} header reads {Value(SensorKind.Fan, rpm, input)}."
+            ? $" The motherboard’s {header.OriginalName} header reads {Value(SensorKind.Fan, rpm, input)}."
             : "";
 
     /// <summary>

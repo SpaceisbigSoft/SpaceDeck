@@ -32,12 +32,12 @@ public class DisplayStatesTests
         var design = ArtDesigns.All.First(d => d.Id == id);
         SvgArtCanvas Draw(ArtModel m) => SvgArtCanvas.DrawOn(new SvgArtCanvas(), design, m);
         string[] calm = [.. Draw(ArtModel.Example).Texts.Select(t => t.Text), .. Draw(ArtModel.FullLoad).Texts.Select(t => t.Text)];
-        Assert.DoesNotContain(calm, t => t.Contains("critical", StringComparison.OrdinalIgnoreCase) || t.Contains("above", StringComparison.OrdinalIgnoreCase)
+        Assert.DoesNotContain(calm, t => t.Contains("critical", StringComparison.OrdinalIgnoreCase) || t.Contains("warns", StringComparison.OrdinalIgnoreCase)
             || t.Contains("warning", StringComparison.OrdinalIgnoreCase) || t.Contains("reading", StringComparison.OrdinalIgnoreCase));
 
         foreach (var (model, words, least) in new[]
         {
-            (ArtModel.Warning, "above 85 °C limit", 17.9), (ArtModel.Critical, "above 88 °C", 17.9), (With(coolant: 52, unit: TemperatureUnit.Fahrenheit), "coolant above 122 °F", 17.9), (ArtModel.HotCoolant, "coolant above 50 °C", 17.9),
+            (ArtModel.Warning, "warns at 85 °C", 17.9), (ArtModel.Critical, "from 88 °C", 17.9), (With(coolant: 52, unit: TemperatureUnit.Fahrenheit), "coolant from 122 °F", 17.9), (ArtModel.HotCoolant, "coolant from 50 °C", 17.9),
             (ArtModel.LostCoolant, "No coolant reading", 17.9), (NothingFromTheCooler, "No coolant or pump reading", 15),
         })
         {
@@ -64,9 +64,9 @@ public class DisplayStatesTests
         byte[] Still(PixelTarget target) => [.. picture.Still(target, colours, size)];
         PixelTarget Of(ArtModel m) => PixelTarget.Of(m, PixelGrowth.LoadAndTemperature);
 
-        Assert.All([ArtModel.Example, ArtModel.FullLoad, ArtModel.NoReadings], m => Assert.Equal(PumpDisplayState.Normal, Of(m).Mark));
+        Assert.All([ArtModel.Example, ArtModel.FullLoad], m => Assert.Equal(PumpDisplayState.Normal, Of(m).Mark));
         var signs = new List<byte[]>();
-        foreach (var model in new[] { ArtModel.Warning, ArtModel.HotCoolant, ArtModel.LostCoolant, NothingFromTheCooler })
+        foreach (var model in new[] { ArtModel.Warning, ArtModel.HotCoolant, ArtModel.LostCoolant, NothingFromTheCooler, ArtModel.NoReadings })
         {
             var (with, without) = (Still(Of(model)), Still(Of(model) with { Mark = PumpDisplayState.Normal }));
             var changed = Enumerable.Range(0, size * size).Count(i => Math.Abs(with[i * 4] - without[i * 4]) + Math.Abs(with[(i * 4) + 1] - without[(i * 4) + 1]) + Math.Abs(with[(i * 4) + 2] - without[(i * 4) + 2]) > 40);
@@ -110,7 +110,8 @@ public class DisplayStatesTests
         Assert.Equal(PumpDisplayState.NoReading, Mark(Without(null, 2910)));
         Assert.Equal(PumpDisplayState.NoReading, Mark(Without(30, null)));
         Assert.Equal(PumpDisplayState.Normal, Mark(Without(30, 2910)));
-        Assert.Equal(PumpDisplayState.Normal, Mark(Without(null, null, gpu: null))); // everything stopped: dim, no sign
+        Assert.Equal(PumpDisplayState.Normal, Mark(Without(null, null, gpu: null))); // never had one
+        Assert.Equal((false, PumpDisplayState.NoReading), (PixelTarget.Of(ArtModel.NoReadings, PixelGrowth.LoadAndTemperature).HasReadings, Mark(ArtModel.NoReadings))); // not an idle PC
     }
 
     /// <summary>A graphics card that sleeps has no reading either: the words are still about the coolant.</summary>
@@ -173,6 +174,15 @@ public class DisplayStatesTests
     {
         var texts = SvgArtCanvas.DrawOn(new SvgArtCanvas(), ArtDesigns.All.First(d => d.Id == "helium-lab"), With(coolant: 30, cpuWarning: 40)).Texts;
         Assert.True(texts.Single(t => t.Text == "40°").Box.Bottom < 372); // 379 is the bottom line, where a clamped limit stood
+    }
+
+    /// <summary>Without readings nothing is normal, and nothing is now.</summary>
+    [Fact]
+    public void TheLab_SaysNeitherNormalNorNow_WithoutReadings()
+    {
+        Assert.Contains("NOW", Lab(ArtModel.Example));
+        Assert.Contains(Lab(ArtModel.Example), t => t.Contains("NORMAL BELOW", StringComparison.Ordinal));
+        Assert.DoesNotContain(Lab(ArtModel.NoReadings), t => t == "NOW" || t.Contains("NORMAL BELOW", StringComparison.Ordinal));
     }
 
     /// <summary>Red is the colour of a critical limit: a healthy graphics card has another one.</summary>

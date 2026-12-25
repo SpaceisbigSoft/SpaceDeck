@@ -426,6 +426,9 @@ public sealed class SectionLookTests
         pc.Set(Cooler, "Coolant", SensorKind.Temperature, 28);
         using var cpu = new TileViewModel(Section("cpu", "Coolant"), pc.Store, null!);
         using var gpu = new TileViewModel(Section("gpu", "Temperature"), pc.Store, null!);
+        TileSpec Number(string hardware, string name) => new() { Type = WidgetType.BigNumber, ColSpan = 6, RowSpan = 3, Title = name, Sensors = [Pc.Id(hardware, name, SensorKind.Temperature)] };
+        using var onCooler = new TileViewModel(Number(Cooler, "Coolant"), pc.Store, null!, fillNumbers: true);
+        using var cardOnCooler = new TileViewModel(Number(Card, "GPU Core"), pc.Store, null!, fillNumbers: true);
         var coolant = Row(cpu.Section!.Look, "Coolant");
         Assert.Equal(BarState.Normal, coolant.Mark);
         for (var i = 0; i < SpaceDeck.Core.Alerts.SensorAdvisories.StaleAfterMissedReadings; i++)
@@ -437,14 +440,17 @@ public sealed class SectionLookTests
 
         Assert.Equal((BarState.Warning, true), (coolant.Mark, coolant.Bar!.IsInWords));
         Assert.Equal(BarState.Normal, Row(gpu.Section!.Look, "Temperature").Mark);
+        Assert.Equal((BarState.Warning, "No reading", true), (onCooler.Screen.Sign, onCooler.Screen.Message, onCooler.Screen.Line is null)); // the same on the cooler's dashboard
+        Assert.Equal(BarState.Normal, cardOnCooler.Screen.Sign);
 
         // FanControl was closed: no mark, as in the status line, but the row still says that there is no reading.
         pc.Store.SourceStatuses = [new("lianli", SourceStatus.DeviceNotFound, "FanControl isn't running.")];
         Assert.Equal((BarState.Normal, true), (coolant.Mark, coolant.Bar!.IsInWords));
+        Assert.Equal(BarState.Normal, onCooler.Screen.Sign);
         pc.Store.SourceStatuses = [];
-        Assert.Equal(BarState.Warning, coolant.Mark);
+        Assert.Equal((BarState.Warning, BarState.Warning), (coolant.Mark, onCooler.Screen.Sign));
         pc.Set(Cooler, "Coolant", SensorKind.Temperature, 29);
-        Assert.Equal(BarState.Normal, coolant.Mark);
+        Assert.Equal((BarState.Normal, BarState.Normal), (coolant.Mark, onCooler.Screen.Sign));
     });
 
     [Fact]

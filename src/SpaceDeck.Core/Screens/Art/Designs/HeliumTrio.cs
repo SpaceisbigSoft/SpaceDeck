@@ -4,7 +4,7 @@ namespace SpaceDeck.Core.Screens.Art.Designs;
 internal static class HeliumTrio
 {
     /// <summary>
-    /// The alert with the name of what it is about. The model leaves the main reading's name out ("Above 85 °C limit"), but
+    /// The alert with the name of what it is about. The model leaves the main reading's name out ("Warns at 85 °C"), but
     /// these designs show several readings of the same rank.
     /// </summary>
     public static string AlertText(ArtModel m, ArtText style) => AlertWords.Fitting(Named(m), style);
