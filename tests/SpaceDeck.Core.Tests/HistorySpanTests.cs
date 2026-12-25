@@ -54,6 +54,15 @@ public class HistorySpanTests
         Assert.Equal(Span("2026-03-08T07:30Z", "2026-03-08T08:00Z"), Parse("3/8/2026", "2:30 AM", null, "4:00 AM"));
     }
 
+    [Fact]
+    public void AnEndThatSummerTimeLeavesOut_MovesAsAStartDoes()
+    {
+        // Lord Howe Island: half an hour is left out at 2 AM on October 4.
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Australia/Lord_Howe");
+        var (span, _) = HistorySpan.Parse("10/4/2026", "1:00 AM", null, "2:15 AM", Now, zone, English);
+        Assert.Equal(75 * Minute, span!.Value.LengthMs);
+    }
+
     [Theory]
     [InlineData("soon", "", "", "", "“soon” isn’t a date.")]
     [InlineData("", "25:00", "", "", "“25:00” isn’t a time.")]

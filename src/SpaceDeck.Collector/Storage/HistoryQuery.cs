@@ -54,6 +54,7 @@ public static class HistoryQuery
 
         HistoryTable table;
         long rowMs = 0; // samples
+        Dictionary<long, int>? minutes = null;
         if (hub.Disk is null || (hub.History.OldestTimestamp is { } oldest && from >= oldest))
         {
             table = FromSlice(hub.History.Query(ids, from, to), ids.Length);
@@ -66,7 +67,16 @@ public static class HistoryQuery
                 var tier = ChartTier(disk, from, to, maxPoints, ids.Length);
                 rowMs = RowMs(tier);
                 var limit = (int)Math.Min(int.MaxValue, MaxDiskValues / (ids.Length * (tier == HistoryTier.Raw ? 1 : 3)));
-                table = tier == HistoryTier.Hour ? disk.ReadHours(ids, from, to, limit) : disk.Read(tier, ids, from, to, limit);
+                if (tier == HistoryTier.Hour)
+                {
+                    table = disk.ReadHours([.. ids, HourRollup.MinutesId], from, to, limit);
+                    minutes = MinutesOf(table, ids.Length);
+                    table = table.Select([.. Enumerable.Range(0, ids.Length)]);
+                }
+                else
+                {
+                    table = disk.Read(tier, ids, from, to, limit);
+                }
             }
             else
             {
@@ -78,6 +88,7 @@ public static class HistoryQuery
                     ReachesFurther(HistoryTier.Hour, disk.FirstTime(HistoryTier.Hour, from), Math.Min(minuteFirst, rawFirst)) ? (HistoryTier.Hour, Math.Min(minuteFirst, rawFirst))
                     : ReachesFurther(HistoryTier.Minute, minuteFirst, rawFirst) ? (HistoryTier.Minute, rawFirst)
                     : (HistoryTier.Raw, long.MaxValue);
+                rowMs = RowMs(tier);
                 var finerStart = finerFirst == long.MaxValue ? long.MaxValue : finerFirst - (finerFirst % RowMs(tier));
                 table = disk.Read(tier, ids, from, Math.Min(to, finerStart - 1), maxRows + 1);
                 if (tier != HistoryTier.Raw)
@@ -88,7 +99,9 @@ public static class HistoryQuery
             }
         }
 
-        table = HistoryBuckets.Bucket(table, from, to, maxPoints, rowMs);
+        var stored = table;
+        table = HistoryBuckets.Bucket(stored, from, to, maxPoints, rowMs);
+        var isCombined = IsCombined(stored, table);
 
         // Too much for one frame: send the first part and say where to continue.
         perRow = ids.Length * (table.Min is null ? 1 : 3);
@@ -106,7 +119,41 @@ public static class HistoryQuery
             HistoryTable.ToColumns(table.Values, ids.Length),
             table.Min is null ? null : HistoryTable.ToColumns(table.Min, ids.Length),
             table.Max is null ? null : HistoryTable.ToColumns(table.Max, ids.Length),
-            next);
+            next,
+            isCombined ? null : rowMs,
+            isCombined || minutes is null ? null : [.. table.Times.Select(t => minutes.GetValueOrDefault(t))]);
+    }
+
+    /// <summary>How many minutes of each hour had readings; hours saved before that was noted are left out.</summary>
+    private static Dictionary<long, int> MinutesOf(HistoryTable hours, int column)
+    {
+        var minutes = new Dictionary<long, int>();
+        for (var r = 0; r < hours.Count; r++)
+        {
+            if (hours.Values[r][column] is var count and > 0)
+            {
+                minutes[hours.Times[r]] = (int)Math.Round(count);
+            }
+        }
+
+        return minutes;
+    }
+
+    /// <summary>Points made of several stored rows: fewer of them have a row's own time than there were rows.</summary>
+    private static bool IsCombined(HistoryTable stored, HistoryTable points)
+    {
+        if (ReferenceEquals(stored, points))
+        {
+            return false;
+        }
+
+        if (stored.Count > points.Count)
+        {
+            return true;
+        }
+
+        var times = stored.Times.ToHashSet();
+        return points.Times.Count(times.Contains) < stored.Count;
     }
 
     /// <summary>What one row of a tier stands for (0: a sample).</summary>

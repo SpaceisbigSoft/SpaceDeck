@@ -511,6 +511,7 @@ public sealed partial class PollingService : BackgroundService
         {
             _settings.PollIntervalMs = CollectorOptions.ClampInterval(interval);
             _hub.SetPollInterval(_settings.PollIntervalMs);
+            _hub.History.Grow(_settings.HistoryCapacity());
             LogIntervalChanged(_logger, _settings.PollIntervalMs);
         }
 
