@@ -24,8 +24,16 @@ public sealed class CrashRingKilledTests : IDisposable
         {
             try
             {
-                // Two of the recorder's own flushes: the second one isn't the file's first.
-                var first = WaitForMoreThan(0);
+                // Two of the recorder's own flushes, which are two seconds apart: once the first is over, more must follow.
+                int first, again = WaitForMoreThan(0);
+                do
+                {
+                    first = again;
+                    Thread.Sleep(300);
+                    again = Read(current).Rows.Count;
+                }
+                while (again > first);
+
                 seen = WaitForMoreThan(first);
             }
             finally
