@@ -86,7 +86,7 @@ public sealed class HistoryRangeLoader(HistoryAsk ask)
             {
                 // Where the collector has nothing as fine, it answers with its minutes or hours.
                 var step = Math.Max(stretch.StepMs, StepOf(answer));
-                lines.Add(sources.Read(answer), step, step > 0 || IsCombined(answer), answer.RowMinutes);
+                lines.Add(sources.Read(answer), step, step > 0 || IsCombined(answer), sources.ReadMinutes(answer));
             }
         }
 
@@ -128,7 +128,7 @@ public sealed class HistoryRangeLoader(HistoryAsk ask)
             Values = Pick(answer.Values) ?? [],
             Min = Pick(answer.Min),
             Max = Pick(answer.Max),
-            RowMinutes = answer.RowMinutes is { } minutes ? [.. keep.Select(r => r < minutes.Length ? minutes[r] : 0)] : null,
+            RowMinutes = answer.RowMinutes is { } minutes ? [.. minutes.Select(m => m is null ? [] : keep.Select(r => r < m.Length ? m[r] : 0).ToArray())] : null,
         };
 
         float?[][]? Pick(float?[][]? columns) =>

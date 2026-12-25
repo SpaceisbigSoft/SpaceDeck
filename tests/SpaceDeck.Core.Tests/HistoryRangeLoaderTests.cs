@@ -199,12 +199,21 @@ public sealed class HistoryRangeLoaderTests
     public async Task AnHourWithOneMinute_CountsForAMinute()
     {
         var from = (Now / Hour * Hour) - (30 * Day);
-        HistoryResponse Answer(int[]? minutes) => new(1, [from, from + Hour], ["a"], [[90, 30]], RowMs: Hour, RowMinutes: minutes);
+        HistoryResponse Answer(int[]? minutes) => new(1, [from, from + Hour], ["a"], [[90, 30]], RowMs: Hour, RowMinutes: minutes is null ? null : [minutes]);
         async Task<float> Average(int[]? minutes) =>
             (await new HistoryRangeLoader((_, _) => Task.FromResult(Answer(minutes))).LoadAsync([new("a")], from, from + (2 * Hour), 600, Year, Now))!.Lines[0].Average;
         Assert.Equal(31, await Average([1, 59]), 0.01);
         Assert.Equal(60, await Average([0, 0])); // not known
         Assert.Equal(60, await Average(null));
+
+        // Each sensor by its own minutes, a calculated one by the input that had the fewest.
+        var sum = new HistorySource("calc:1", null, new CalculatedSensor { Inputs = ["a", "b"] }, [new("a"), new("b")]);
+        var data = await new HistoryRangeLoader((_, _) => Task.FromResult(
+            new HistoryResponse(1, [from, from + Hour], ["b", "a"], [[90, 30], [90, 30]], RowMs: Hour, RowMinutes: [[1, 59], [60, 60]])))
+            .LoadAsync([new("b"), new("a"), sum], from, from + (2 * Hour), 600, Year, Now);
+        Assert.Equal(31, data!.Lines[0].Average, 0.01);
+        Assert.Equal(60, data.Lines[1].Average, 0.01);
+        Assert.Equal(62, data.Lines[2].Average, 0.01);
     }
 
     [Fact]

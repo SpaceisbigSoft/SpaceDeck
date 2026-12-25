@@ -8,6 +8,31 @@ public static class HourRollup
     /// <summary>The column of an hour file that says how many minutes of the hour had readings (since 0.3.0; no sensor's id).</summary>
     public const string MinutesId = "spacedeck:minutes-of-hour";
 
+    /// <summary>The same for one sensor, where it had readings in fewer minutes than others.</summary>
+    public static string MinutesIdOf(string sensorId) => $"{MinutesId}/{sensorId}";
+
+    /// <summary>For each row of <see cref="Build"/>: in how many minutes each column had a reading (one row per minute given).</summary>
+    public static IReadOnlyList<int[]> MinuteCounts(HistoryTable minutes)
+    {
+        ArgumentNullException.ThrowIfNull(minutes);
+        return
+        [
+            .. Enumerable.Range(0, minutes.Count).GroupBy(r => HourStart(minutes.Times[r])).OrderBy(g => g.Key).Select(g =>
+            {
+                var counts = new int[minutes.Columns];
+                foreach (var r in g)
+                {
+                    for (var c = 0; c < counts.Length; c++)
+                    {
+                        counts[c] += float.IsNaN(minutes.Values[r][c]) ? 0 : 1;
+                    }
+                }
+
+                return counts;
+            }),
+        ];
+    }
+
     /// <summary>For each row of <see cref="Build"/>: how many different minutes it is made of.</summary>
     public static float[] MinutesPerHour(HistoryTable minutes)
     {

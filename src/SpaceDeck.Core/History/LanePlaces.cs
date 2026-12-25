@@ -25,9 +25,17 @@ public static class LanePlaces
 
         // Back from the right end, or from words that start before the symbol ends.
         var end = room;
-        foreach (var i in order.Reverse())
+        for (var at = order.Length - 1; at >= 0; at--)
         {
-            lefts[i] = places[i].CanMove ? Math.Max(0, Math.Min(lefts[i], end - places[i].Width)) : lefts[i];
+            var i = order[at];
+            if (places[i].CanMove)
+            {
+                // Rather on another symbol than on the words before it, while the lane has room after those.
+                var words = order.Take(at).Where(o => !places[o].CanMove).Select(o => lefts[o] + places[o].Width).DefaultIfEmpty(0).Max();
+                var least = Math.Clamp(words, 0, Math.Max(0, room - places[i].Width));
+                lefts[i] = Math.Max(least, Math.Min(lefts[i], end - places[i].Width));
+            }
+
             end = lefts[i];
         }
 

@@ -54,7 +54,7 @@ public static class HistoryQuery
 
         HistoryTable table;
         long rowMs = 0; // samples
-        Dictionary<long, int>? minutes = null;
+        Dictionary<long, int[]>? minutes = null;
         if (hub.Disk is null || (hub.History.OldestTimestamp is { } oldest && from >= oldest))
         {
             table = FromSlice(hub.History.Query(ids, from, to), ids.Length);
@@ -69,7 +69,7 @@ public static class HistoryQuery
                 var limit = (int)Math.Min(int.MaxValue, MaxDiskValues / (ids.Length * (tier == HistoryTier.Raw ? 1 : 3)));
                 if (tier == HistoryTier.Hour)
                 {
-                    table = disk.ReadHours([.. ids, HourRollup.MinutesId], from, to, limit);
+                    table = disk.ReadHours([.. ids, HourRollup.MinutesId, .. ids.Select(HourRollup.MinutesIdOf)], from, to, Math.Max(1, limit / 3));
                     minutes = MinutesOf(table, ids.Length);
                     table = table.Select([.. Enumerable.Range(0, ids.Length)]);
                 }
@@ -121,19 +121,18 @@ public static class HistoryQuery
             table.Max is null ? null : HistoryTable.ToColumns(table.Max, ids.Length),
             next,
             isCombined ? null : rowMs,
-            isCombined || minutes is null ? null : [.. table.Times.Select(t => minutes.GetValueOrDefault(t))]);
+            isCombined || minutes is null ? null : [.. ids.Select((_, c) => table.Times.Select(t => minutes.GetValueOrDefault(t)?[c] ?? 0).ToArray())]);
     }
 
-    /// <summary>How many minutes of each hour had readings; hours saved before that was noted are left out.</summary>
-    private static Dictionary<long, int> MinutesOf(HistoryTable hours, int column)
+    /// <summary>In how many minutes of each hour each sensor had readings: its own number, else the one for all; 0 = never noted.</summary>
+    private static Dictionary<long, int[]> MinutesOf(HistoryTable hours, int sensors)
     {
-        var minutes = new Dictionary<long, int>();
+        var minutes = new Dictionary<long, int[]>();
         for (var r = 0; r < hours.Count; r++)
         {
-            if (hours.Values[r][column] is var count and > 0)
-            {
-                minutes[hours.Times[r]] = (int)Math.Round(count);
-            }
+            var row = hours.Max![r];
+            minutes[hours.Times[r]] = [.. Enumerable.Range(0, sensors).Select(c =>
+                row[sensors + 1 + c] is var own and > 0 ? (int)Math.Round(own) : row[sensors] is var all and > 0 ? (int)Math.Round(all) : 0)];
         }
 
         return minutes;

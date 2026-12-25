@@ -92,7 +92,7 @@ public sealed record HistoryRequest(
 /// </summary>
 /// <param name="RowMs">What one row stands for: 0 = a sample, a minute or an hour. Null = several stored rows were combined
 /// into a point, or the collector is older than 0.3.0.</param>
-/// <param name="RowMinutes">With hourly rows: how many minutes of each hour had readings, parallel to the times; 0 = not known.</param>
+/// <param name="RowMinutes">With hourly rows: in how many minutes of each hour a sensor had readings, parallel to <see cref="Values"/>; 0 = not known.</param>
 [MessagePackObject]
 public sealed record HistoryResponse(
     [property: Key(0)] int RequestId,
@@ -103,7 +103,7 @@ public sealed record HistoryResponse(
     [property: Key(5)] float?[][]? Max = null,
     [property: Key(6)] long? NextFromUnixMs = null,
     [property: Key(7)] long? RowMs = null,
-    [property: Key(8)] int[]? RowMinutes = null) : IProtocolMessage;
+    [property: Key(8)] int[][]? RowMinutes = null) : IProtocolMessage;
 
 /// <summary>Client → server (v3): restart min/max tracking for these sensors, or all when <see cref="SensorIds"/> is null.</summary>
 [MessagePackObject]

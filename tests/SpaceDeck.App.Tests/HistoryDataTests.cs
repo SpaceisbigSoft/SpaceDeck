@@ -143,6 +143,10 @@ public sealed class HistoryDataTests : IDisposable
     [InlineData("+cmd,x", "\"'+cmd,x\"")]
     [InlineData("+12V [V] (Board)", "+12V [V] (Board)")]
     [InlineData("-5V", "-5V")]
+    [InlineData("+3.3V [V] (ROG Z790-E)", "+3.3V [V] (ROG Z790-E)")]
+    [InlineData("+1+cmd|'/C calc'!A0", "'+1+cmd|'/C calc'!A0")]
+    [InlineData("-1+1", "'-1+1")]
+    [InlineData("\n=1", "\"'\n=1\"")]
     [InlineData("CPU", "CPU")]
     public void ACsvHeading_IsNeverAFormula(string name, string cell) => Assert.Equal(cell, HistoryExport.Escape(name));
 
@@ -169,6 +173,9 @@ public sealed class HistoryDataTests : IDisposable
             ShowsTimes = true,
         };
         Assert.Equal("Old: no reading. CPU: now 30 W, lowest 20 W, highest 30 W.", graph.Summary());
+        live.IsStopped = true;
+        Assert.EndsWith("CPU: stopped, lowest 20 W, highest 30 W.", graph.Summary(), StringComparison.Ordinal);
+        live.IsStopped = false;
         BindingErrors.AssertNone(WpfApp.Show(() => graph, 300, 140));
     });
 }
