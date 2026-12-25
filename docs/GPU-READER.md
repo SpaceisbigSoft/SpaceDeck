@@ -73,6 +73,9 @@ process keeps the rest of the collector running through such a crash, and costs 
 | `InCollector` | in the collector itself, as before: a crash in a GPU library ends the collector |
 | `Off` | not at all (no GPU sensors; no GPU library is loaded) |
 
+The app's switch "Graphics cards" is a separate key, `Collector:GpuEnabled` (default `true`); `false` acts like `Off` and
+leaves `GpuReader` as it is. Switching on in the app replaces a `"GpuReader": "Off"` with `SeparateProcess`.
+
 If `SpaceDeck.GpuHost.exe` isn't next to the collector (a `dotnet run` of the collector project alone, or a damaged
 install), the collector logs a warning and reads the GPUs itself, as with `InCollector`.
 

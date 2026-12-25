@@ -260,10 +260,13 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     /// <summary>The checklist's button to the switch for USB fan and cooler controllers (new look).</summary>
     public event Action? ControllersSwitchWanted;
 
+    /// <summary>The checklist's button to what is switched off (new look), with the key of the first of these rows.</summary>
+    public event Action<string>? GroupSwitchWanted;
+
     [RelayCommand]
     public void Refresh()
     {
-        List<DiagnosticCheck> fresh = [CheckPawnIo(), CheckCollectorService(), CheckConnection(), .. CheckSources(), CheckSensors(), .. CheckReadings(), CheckFanControl(), .. CheckControllers(),
+        List<DiagnosticCheck> fresh = [CheckPawnIo(), CheckCollectorService(), CheckConnection(), .. CheckSources(), CheckSensors(), .. CheckReadings(), .. CheckSwitchedOff(), CheckFanControl(), .. CheckControllers(),
             .. CheckUpdates(), CheckVersions()];
 
         // Update rows in place and only when they changed, so a button isn't replaced under the mouse.
@@ -710,6 +713,18 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         }
     }
 
+    /// <summary>What isn't read because its switch is off: drives are at first, which nobody would guess from a list without them.</summary>
+    private IEnumerable<DiagnosticCheck> CheckSwitchedOff()
+    {
+        if (!AppMode.IsReplay && SwitchedOffGroups.Of(_store.CollectorStatus) is { Count: > 0 } off)
+        {
+            var newLook = Themes.SkinManager.NewLook; // the classic Settings page can't be opened at one switch
+            yield return new DiagnosticCheck("Switched off", DiagnosticState.Info,
+                SwitchedOffGroups.Text(off) + (newLook ? "" : " The switches are in Settings."),
+                newLook ? "Show the switches" : null, newLook ? new RelayCommand(() => GroupSwitchWanted?.Invoke(off[0].Key)) : null);
+        }
+    }
+
     /// <summary>New versions are looked for only when the user wants it: this line says so and asks, without a pop-up.</summary>
     private IEnumerable<DiagnosticCheck> CheckUpdates()
     {
@@ -841,7 +856,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         sb.AppendLine($"Collector {_store.ServerVersion ?? "not connected"} (protocol {_store.CollectorProtocolVersion}) · {_store.ConnectionState}");
         if (_store.CollectorStatus is { } s)
         {
-            sb.AppendLine($"Collector: {(s.IsService ? "service" : "terminal")}, {(s.IsElevated ? "admin" : "not admin")}, every {s.PollIntervalMs} ms, storage {s.StorageEnabled}, network {s.NetworkEnabled}, controllers {s.ControllersEnabled}");
+            sb.AppendLine($"Collector: {(s.IsService ? "service" : "terminal")}, {(s.IsElevated ? "admin" : "not admin")}, every {s.PollIntervalMs} ms, storage {s.StorageEnabled}, network {s.NetworkEnabled}, controllers {s.ControllersEnabled}, memory temperatures {s.MemoryTemperaturesEnabled?.ToString() ?? "unknown"}, graphics cards {s.GpuEnabled?.ToString() ?? "unknown"}");
         }
 
         foreach (var check in Checks)
@@ -862,6 +877,8 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             Windows = Environment.OSVersion.Version.ToString(),
             PawnIo = PawnIoVersion(),
             Board = _store.MotherboardName,
+            // Why a kind of sensor can be missing below; null when the collector hasn't said.
+            SwitchedOff = _store.CollectorStatus is { } status ? SwitchedOffGroups.Of(status).Select(g => g.Name) : null,
             // What Windows lists (PC and BIOS, CPU, graphics cards, drives, monitors, USB coolers and hubs), no serials.
             Detected = HardwareInventory.Collect(),
             // Calculated sensors are this app's own (recreated from settings), so they're left out.

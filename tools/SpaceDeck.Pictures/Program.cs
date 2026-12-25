@@ -2329,7 +2329,7 @@ internal sealed class FakeCollector(string situation) : IDisposable
             await WriteAsync(new CollectorStatusMessage(1000, true, true, true, 3600, IsService: true, IsElevated: true, @"C:\ProgramData\SpaceDeck\collector.json", null,
                 now.AddHours(-9).ToUnixTimeMilliseconds(), null, DiskHistory: true, null, CanRestartSensors: true
 #if NEW_LOOK
-                , HourlyHistory: true
+                , HourlyHistory: true, MemoryTemperaturesEnabled: true, GpuEnabled: true
 #endif
                 ));
             await WriteAsync(Sources());

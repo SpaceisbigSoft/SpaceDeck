@@ -77,6 +77,16 @@
       <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Settings.ControllersEnabled}"
                 Visibility="{Binding Settings.KnowsSensorGroups, Converter={StaticResource VisibleWhen}}" />
     </controls:SettingRow>
+    <controls:SettingRow Key="group-memory" Title="Memory temperatures" Reason="{Binding MemoryAndGraphicsReason}"
+                         Help="If the PC stutters or readings get stuck, try turning this off. Other programs, such as lighting tools, use the same connection to the memory.">
+      <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Settings.MemoryTemperaturesEnabled}"
+                Visibility="{Binding Settings.KnowsMemoryAndGraphics, Converter={StaticResource VisibleWhen}}" />
+    </controls:SettingRow>
+    <controls:SettingRow Key="group-graphics" Title="Graphics cards" Reason="{Binding MemoryAndGraphicsReason}"
+                         Help="If games stutter, try turning this off to see whether reading the graphics card is the cause.">
+      <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Settings.GpuEnabled}"
+                Visibility="{Binding Settings.KnowsMemoryAndGraphics, Converter={StaticResource VisibleWhen}}" />
+    </controls:SettingRow>
     <controls:SettingRow Key="logs" Title="Background service logs">
       <Button Style="{DynamicResource Ui.Button}" Content="Open logs" Command="{Binding Diagnostics.OpenCollectorLogsCommand}" />
     </controls:SettingRow>

@@ -76,6 +76,8 @@ public static class SettingsIndex
         Setting(Troubleshooting, "group-drives", "Drives", "disk ssd hdd nvme smart storage wear sensor groups"),
         Setting(Troubleshooting, "group-network", "Network adapters", "ethernet wifi throughput download upload sensor groups"),
         Setting(Troubleshooting, "group-usb", "USB fan and cooler controllers", "aio lian li corsair nzxt hub controller sensor groups"),
+        Setting(Troubleshooting, "group-memory", "Memory temperatures", "ram dimm module smbus stutter lag sensor groups"),
+        Setting(Troubleshooting, "group-graphics", "Graphics cards", "gpu nvidia amd intel stutter lag sensor groups"),
         Setting(Troubleshooting, "fancontrol", "FanControl location", "browse path exe program find fan profile"),
         Setting(Troubleshooting, "board-profile", "Board profile", "motherboard export import share names corrections renames"),
         Setting(Troubleshooting, "reset-names", "Reset all names and corrections", "sensor rename hidden customize customise original"),

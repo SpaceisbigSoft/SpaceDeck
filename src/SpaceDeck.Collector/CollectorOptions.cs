@@ -51,16 +51,32 @@ public sealed class CollectorOptions
 
     /// <summary>
     /// Read the memory modules' temperatures. Off leaves them blank: a way round (and a test) when polls get stuck on the
-    /// memory bus, which other programs use too. Set in collector.json only.
+    /// memory bus, which other programs use too.
     /// </summary>
     public bool MemoryTemperaturesEnabled { get; set; } = true;
 
     /// <summary>
     /// Where GPUs are read (<c>docs/GPU-READER.md</c>). Default <see cref="GpuReaderMode.SeparateProcess"/>: a crash in a
     /// vendor library (NVIDIA's NVML) then ends the GPU reader, which the collector restarts, instead of the collector.
-    /// Set in collector.json only (<c>"GpuReader": "InCollector"</c> or <c>"Off"</c>); the app doesn't change it.
+    /// Set in collector.json only (<c>"GpuReader": "InCollector"</c> or <c>"Off"</c>); the app's switch is <see cref="GpuEnabled"/>.
     /// </summary>
     public GpuReaderMode GpuReader { get; set; } = GpuReaderMode.SeparateProcess;
+
+    /// <summary>Read graphics cards: the app's switch, apart from <see cref="GpuReader"/> so that switching off and on keeps the way they are read.</summary>
+    public bool GpuEnabled { get; set; } = true;
+
+    /// <summary>Graphics cards are read: neither the switch nor <see cref="GpuReader"/> says no.</summary>
+    public bool ReadsGpus => GpuEnabled && GpuReader != GpuReaderMode.Off;
+
+    /// <summary>The app's switch. On means on, also when collector.json said <c>"GpuReader": "Off"</c>.</summary>
+    public void SwitchGpus(bool on)
+    {
+        GpuEnabled = on;
+        if (on && GpuReader == GpuReaderMode.Off)
+        {
+            GpuReader = GpuReaderMode.SeparateProcess;
+        }
+    }
 
     /// <summary>Named-pipe name. Change only for testing or running two collectors side by side.</summary>
     public string PipeName { get; set; } = Core.Protocol.ProtocolInfo.PipeName;

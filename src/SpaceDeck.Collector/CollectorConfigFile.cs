@@ -25,7 +25,7 @@ public static partial class CollectorConfigFile
     /// </summary>
     /// <param name="path">collector.json.</param>
     /// <param name="settings">The settings as they are now.</param>
-    /// <param name="only">Save just what this request sets, so another setting changed for now only isn't saved along; null saves all four.</param>
+    /// <param name="only">Save just what this request sets, so another setting changed for now only isn't saved along; null saves all of them.</param>
     /// <exception cref="IOException">The file couldn't be written.</exception>
     /// <exception cref="UnauthorizedAccessException">No permission (collector not elevated).</exception>
     public static void Save(string path, CollectorOptions settings, SetConfigRequest? only = null)
@@ -66,6 +66,21 @@ public static partial class CollectorConfigFile
             Set(section, nameof(CollectorOptions.ControllersEnabled), JsonValue.Create(settings.ControllersEnabled));
         }
 
+        if (only is null || only.MemoryTemperaturesEnabled is not null)
+        {
+            Set(section, nameof(CollectorOptions.MemoryTemperaturesEnabled), JsonValue.Create(settings.MemoryTemperaturesEnabled));
+        }
+
+        if (only is null || only.GpuEnabled is not null)
+        {
+            Set(section, nameof(CollectorOptions.GpuEnabled), JsonValue.Create(settings.GpuEnabled));
+            if (settings.ReadsGpus && IsGpuReaderOff(section))
+            {
+                // Switched on in the app: an "Off" written by hand would switch them off again at the next start.
+                Set(section, nameof(CollectorOptions.GpuReader), JsonValue.Create(settings.GpuReader.ToString()));
+            }
+        }
+
         // Flushed before it is put in place: a power cut must not leave an empty file (the collector wouldn't start).
         SafeJsonFile.WriteAtomic(path, root.ToJsonString(WriteOptions));
     }
@@ -100,6 +115,11 @@ public static partial class CollectorConfigFile
         parent[key] = created;
         return created;
     }
+
+    /// <summary>By name in any casing, or by number, as the configuration loader takes it.</summary>
+    private static bool IsGpuReaderOff(JsonObject section) =>
+        section[KeyOf(section, nameof(CollectorOptions.GpuReader))] is JsonValue value
+        && Enum.TryParse<GpuReaderMode>(value.ToString(), ignoreCase: true, out var mode) && mode == GpuReaderMode.Off;
 
     private static void Set(JsonObject section, string name, JsonNode value) => section[KeyOf(section, name)] = value;
 

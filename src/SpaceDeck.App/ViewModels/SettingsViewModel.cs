@@ -470,6 +470,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool _storageEnabled;
     private bool _networkEnabled;
     private bool _controllersEnabled;
+    private bool _memoryTemperaturesEnabled;
+    private bool _gpuEnabled;
 
     /// <summary>The connected collector reports and saves its settings (protocol v2+) and takes changes from this app.</summary>
     public bool CollectorSupportsSettings => _store.CollectorStatus is { ChangesRefused: null };
@@ -513,6 +515,23 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>The interval that was sent, until the collector's answer to it. Set by tests, which have no collector.</summary>
     internal int? RequestedIntervalMs { get; set; }
+
+    /// <summary>The collector can switch memory temperatures and graphics cards (one of 0.3.0 or older doesn't say, and can't).</summary>
+    public bool KnowsMemoryAndGraphics => _store.CollectorStatus is { MemoryTemperaturesEnabled: not null, GpuEnabled: not null };
+
+    /// <summary>The memory modules' temperatures. Read over the memory bus (SMBus), which other programs use too.</summary>
+    public bool MemoryTemperaturesEnabled
+    {
+        get => _memoryTemperaturesEnabled;
+        set => SetGroup(ref _memoryTemperaturesEnabled, value, new SetConfigRequest(null, null, null, Persist: true, MemoryTemperaturesEnabled: value));
+    }
+
+    /// <summary>Graphics cards.</summary>
+    public bool GpuEnabled
+    {
+        get => _gpuEnabled;
+        set => SetGroup(ref _gpuEnabled, value, new SetConfigRequest(null, null, null, Persist: true, GpuEnabled: value));
+    }
 
     private void SetGroup(ref bool field, bool value, SetConfigRequest request, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
     {
@@ -560,6 +579,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             StorageEnabled = status?.StorageEnabled ?? false;
             NetworkEnabled = status?.NetworkEnabled ?? false;
             ControllersEnabled = status?.ControllersEnabled ?? false;
+            MemoryTemperaturesEnabled = status?.MemoryTemperaturesEnabled ?? false;
+            GpuEnabled = status?.GpuEnabled ?? false;
         }
         finally
         {
@@ -582,6 +603,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(KnowsSensorGroups));
+        OnPropertyChanged(nameof(KnowsMemoryAndGraphics));
         OnPropertyChanged(nameof(CollectorSupportsSettings));
         OnPropertyChanged(nameof(CollectorModeText));
     }

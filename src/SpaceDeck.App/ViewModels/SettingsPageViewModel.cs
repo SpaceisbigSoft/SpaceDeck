@@ -54,6 +54,7 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IPageWithP
         };
         _store.PropertyChanged += OnStoreChanged;
         diagnostics.ControllersSwitchWanted += () => Show(SettingsIndex.Troubleshooting, "group-usb");
+        diagnostics.GroupSwitchWanted += key => Show(SettingsIndex.Troubleshooting, key);
     }
 
     public SettingsViewModel Settings { get; }
@@ -166,6 +167,9 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IPageWithP
     public string? ServiceReason => Settings.CollectorSupportsSettings ? null : IntervalReason
         ?? (_store.CollectorProtocolVersion >= ProtocolInfo.SettingsVersion ? "Waiting for the background service’s settings." : OlderService);
 
+    /// <summary>Memory temperatures and graphics cards: services up to 0.3.0 can't switch these.</summary>
+    public string? MemoryAndGraphicsReason => ServiceReason ?? (Settings.KnowsMemoryAndGraphics ? null : OlderService);
+
     /// <summary>The update interval: older services take it too, until they restart.</summary>
     public string? IntervalReason => _store.ConnectionState != ConnectionState.Connected ? "SpaceDeck’s background service is not connected." : PlainWords.Of(_store.CollectorChangesRefused);
 
@@ -203,6 +207,7 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IPageWithP
             or nameof(SensorStore.ServerVersion) or nameof(SensorStore.HardwareCount) or nameof(SensorStore.SupportsRestartSensors))
         {
             OnPropertyChanged(nameof(ServiceReason));
+            OnPropertyChanged(nameof(MemoryAndGraphicsReason));
             OnPropertyChanged(nameof(IntervalReason));
             OnPropertyChanged(nameof(RestartSensorsReason));
             OnPropertyChanged(nameof(ServiceText));
