@@ -35,6 +35,8 @@ public sealed class FanProfilePickerTests : IDisposable
         var model = Make(settings, fans, client);
         using var tile = new FanProfilesTile(fans);
 
+        Assert.Equal(fans.Install is not null, model.FanControlAvailable); // off, unless this PC has a FanControl of its own
+
         settings.FanControlExePath = MakeFanControl();
         fans.Refresh();
         Assert.True(model.FanControlAvailable);
@@ -69,6 +71,13 @@ public sealed class FanProfilePickerTests : IDisposable
 
         model.OnProfileSwitched("Quiet"); // the one the picker shows already
         Assert.Equal((null, "FanControl: Quiet"), (model.FanProfileProblem, model.FanProfileStatus));
+        tile.OnSwitched("Quiet");
+        Assert.Null(tile.Status);
+
+        settings.LastFanProfile = "QUIET"; // as another version may have written it
+        File.Delete(Path.Combine(_folder, "fc", "Configurations", "CACHE"));
+        fans.Refresh();
+        Assert.Equal("Quiet", model.SelectedFanProfile);
     });
 
     /// <summary>FanControl.exe with two configs, "Quiet" loaded. Returns the exe's path.</summary>

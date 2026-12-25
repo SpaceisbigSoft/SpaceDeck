@@ -3,6 +3,8 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using SpaceDeck.App.Remote;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.ViewModels;
@@ -145,6 +147,103 @@ public sealed class RemoteDevicesTests : IDisposable
         Assert.False(pc.Server.PairingLocked);
         Assert.StartsWith("Running", pc.Server.RunningStatus, StringComparison.Ordinal);
     });
+
+    /// <summary>Also while a frame is stuck on its way to a browser that takes nothing.</summary>
+    [Fact]
+    public void ARemovedDevice_LosesItsStreamAtOnce() => WpfApp.Run(true, () =>
+    {
+        var device = new RemoteDevice { Name = "Phone" };
+        using var pc = new Pc(device);
+        var body = new StuckStream();
+        var request = Request();
+        request.Response.Body = body;
+        request.RequestServices = new ServiceCollection().AddSingleton<IHostApplicationLifetime>(new Lifetime()).BuildServiceProvider();
+        var stream = pc.Server.StreamAsync(request, device);
+        for (var i = 0; i < 200 && !body.IsStuck; i++)
+        {
+            WpfApp.Settle();
+            Thread.Sleep(10);
+        }
+
+        Assert.True(body.IsStuck);
+        Assert.False(stream.IsCompleted);
+        Assert.True(pc.Server.Forget(device));
+        Wait(stream);
+    });
+
+    /// <summary>Requests that were under way when the device was removed.</summary>
+    [Fact]
+    public void ARemovedDevice_SwitchesNothing_AndIsNotSeenAgain() => WpfApp.Run(true, () =>
+    {
+        var device = new RemoteDevice { Name = "Phone" };
+        using var pc = new Pc(device);
+        pc.Settings.Remote.AllowControl = true;
+        pc.Server.MarkSeen(device);
+        pc.Server.Forget(device);
+        var told = 0;
+        pc.Server.DevicesChanged += () => told++;
+        WpfApp.Settle();
+        Assert.Equal((0, null), (told, device.LastSeen));
+
+        var request = Request();
+        request.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("""{"name":"Quiet"}"""));
+        Wait(pc.Server.ProfileAsync(request, device));
+        Assert.Equal(StatusCodes.Status401Unauthorized, request.Response.StatusCode);
+    });
+
+    /// <summary>A page asks for three things at once: one save.</summary>
+    [Fact]
+    public void ADeviceSeenThreeTimesAtOnce_IsSavedOnce() => WpfApp.Run(true, () =>
+    {
+        var device = new RemoteDevice { Name = "Phone" };
+        using var pc = new Pc(device);
+        var told = 0;
+        pc.Server.DevicesChanged += () => told++;
+        for (var i = 0; i < 3; i++)
+        {
+            pc.Server.MarkSeen(device);
+        }
+
+        WpfApp.Settle();
+        Assert.Equal(1, told);
+        Assert.NotNull(device.LastSeen);
+    });
+
+    [Fact]
+    public void AnImpossiblePort_IsShownAsTheOneInUse() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        pc.Settings.Remote.Port = 80;
+        Assert.StartsWith("Running on port 1024.", pc.Server.RunningStatus, StringComparison.Ordinal);
+        Assert.All(pc.Server.Addresses, a => Assert.EndsWith(":1024", a, StringComparison.Ordinal));
+    });
+
+    /// <summary>Takes no byte until the write is canceled.</summary>
+    private sealed class StuckStream : MemoryStream
+    {
+        private volatile bool _isStuck;
+
+        public bool IsStuck => _isStuck;
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            _isStuck = true;
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+    }
+
+    private sealed class Lifetime : IHostApplicationLifetime
+    {
+        public CancellationToken ApplicationStarted => default;
+
+        public CancellationToken ApplicationStopping => default;
+
+        public CancellationToken ApplicationStopped => default;
+
+        public void StopApplication()
+        {
+        }
+    }
 
     private static DefaultHttpContext Request() => new() { Response = { Body = new MemoryStream() } };
 

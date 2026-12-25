@@ -991,7 +991,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
         {
             IsExporting = false; // whatever happened: while it is set, the button only cancels
             _export = null;
-            ExportStatus = result;
+            ExportStatus = result ?? "Export failed.";
         }
     }
 }

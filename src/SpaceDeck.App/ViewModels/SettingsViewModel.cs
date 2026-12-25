@@ -81,7 +81,8 @@ public sealed partial class SettingsViewModel : ObservableObject
             OnPropertyChanged(nameof(FollowsContrastTheme));
             OnPropertyChanged(nameof(ContrastThemeNote));
         };
-        UpdateFanControlLocation();
+        fans.Refreshed += ShowFanControlLocation;
+        fans.Refresh();
     }
 
     public IReadOnlyList<TemperatureUnit> TemperatureUnits { get; } = [TemperatureUnit.Celsius, TemperatureUnit.Fahrenheit];
@@ -503,8 +504,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         set => SetGroup(ref _controllersEnabled, value, new SetConfigRequest(null, null, null, ControllersEnabled: value, Persist: true));
     }
 
-    /// <summary>An interval was sent and the collector hasn't answered with its settings yet.</summary>
-    private bool _intervalSent;
+    /// <summary>The interval that was sent, until the collector's answer to it. Set by tests, which have no collector.</summary>
+    internal int? RequestedIntervalMs { get; set; }
 
     private void SetGroup(ref bool field, bool value, SetConfigRequest request, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
     {
@@ -558,11 +559,14 @@ public sealed partial class SettingsViewModel : ObservableObject
             _syncingGroups = false;
         }
 
-        if (status is not null && _intervalSent)
+        // The answer has the new interval, or says why not: then with the old one, which the store reports as no change. Any
+        // other status is about something else, and none at all is a lost connection, perhaps with the request in it.
+        if (RequestedIntervalMs is { } requested
+            && (status is null || status.PollIntervalMs == requested || (status.ConfigError ?? status.ChangesRefused) is not null))
         {
-            // The answer. After a refusal it has the old interval, which the store reports as no change.
-            _intervalSent = false;
-            PollIntervalMs = status.PollIntervalMs;
+            RequestedIntervalMs = null;
+            PollIntervalMs = status?.PollIntervalMs ?? _store.PollIntervalMs;
+            PollStatus = PollIntervalMs == requested ? PollStatus : status?.ChangesRefused ?? PollStatus;
         }
 
         if (status?.ConfigError is { } error)
@@ -585,18 +589,24 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
+        var requested = PollIntervalMs;
         try
         {
-            _intervalSent = true;
+            RequestedIntervalMs = requested;
             // Persist: the collector saves it to collector.json, so it survives restarts (older collectors ignore the flag).
-            await _client.SetConfigAsync(new SetConfigRequest(PollIntervalMs, null, null, Persist: true));
+            await _client.SetConfigAsync(new SetConfigRequest(requested, null, null, Persist: true));
+            if (RequestedIntervalMs is null && (PollIntervalMs != requested || _store.CollectorStatus?.ConfigError is not null))
+            {
+                return; // the answer was faster than this, and it is no
+            }
+
             PollStatus = CollectorSupportsSettings
-                ? $"Saved: the collector reads sensors every {PollIntervalMs} ms."
-                : $"The collector now reads sensors every {PollIntervalMs} ms until it restarts (update the collector to save it).";
+                ? $"Saved: the collector reads sensors every {requested} ms."
+                : $"The collector now reads sensors every {requested} ms until it restarts (update the collector to save it).";
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException)
         {
-            _intervalSent = false;
+            RequestedIntervalMs = null;
             PollStatus = "Couldn't reach the collector service.";
             await ShowStoredIntervalAsync();
         }
@@ -622,7 +632,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             _settings.FanControlExePath = dialog.FileName;
             _settings.Save();
-            UpdateFanControlLocation();
+            _fans.Refresh();
         }
     }
 
@@ -639,9 +649,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         CollectorServiceStatus.OpenUrl(logs);
     }
 
-    private void UpdateFanControlLocation()
+    private void ShowFanControlLocation()
     {
-        _fans.Refresh();
         FanControlLocation = _fans.Install is { } install
             ? $"{install.ExePath} ({_fans.Configs.Count} configs)"
             : _fans.Rejected is { } rejected

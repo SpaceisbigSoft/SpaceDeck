@@ -388,7 +388,7 @@ public sealed partial class MainViewModel : ObservableObject
 
             var wasAvailable = FanControlAvailable;
             FanControlAvailable = _fans.Install is not null && !AppMode.IsReplay;
-            SelectedFanProfile = current is not null && FanProfiles.Contains(current) ? current : null;
+            SelectedFanProfile = FanProfiles.FirstOrDefault(p => p.Equals(current, StringComparison.OrdinalIgnoreCase));
             if (!FanControlAvailable)
             {
                 FanProfileStatus = AppMode.IsReplay ? "Replay" : "FanControl not found";

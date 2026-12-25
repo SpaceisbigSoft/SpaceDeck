@@ -358,6 +358,28 @@ public sealed class NewPagesTests : IDisposable
         Assert.Equal(refused ?? "Couldn't reach the collector service.", pages.Settings.Settings.PollStatus);
     });
 
+    /// <summary>A status about something else doesn't count as the answer; a refusal and a lost connection do.</summary>
+    [Fact]
+    public void ASentInterval_WaitsForItsOwnAnswer() => WpfApp.Run(true, () =>
+    {
+        var pages = new Pages();
+        var settings = pages.Settings.Settings;
+        var status = new CollectorStatusMessage(1000, true, true, false, 3600, true, true, "x", null);
+        pages.Store.CollectorStatus = status;
+        settings.PollIntervalMs = 2000;
+        settings.RequestedIntervalMs = 2000;
+        pages.Store.CollectorStatus = status with { StorageEnabled = false };
+        Assert.Equal(2000, settings.PollIntervalMs);
+
+        pages.Store.CollectorStatus = status with { ConfigError = "Not from this account.", ChangesRefused = "Not from this account." };
+        Assert.Equal((1000, null, "Not from this account."), (settings.PollIntervalMs, settings.RequestedIntervalMs, settings.PollStatus));
+
+        settings.PollIntervalMs = 3000;
+        settings.RequestedIntervalMs = 3000;
+        pages.Store.CollectorStatus = null;
+        Assert.Equal((1000, null), (settings.PollIntervalMs, settings.RequestedIntervalMs));
+    });
+
     /// <summary>A cooler's screen that is on, after its first picture; there is no collector to send it to.</summary>
     private static CoolerScreenViewModel DrawnScreen(Pages pages)
     {

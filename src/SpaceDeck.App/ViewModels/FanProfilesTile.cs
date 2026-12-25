@@ -68,7 +68,7 @@ public sealed partial class FanProfilesTile : ObservableObject, IDisposable
         FillChoices();
         if (_service.LastProfile is { } current)
         {
-            OnSwitched(current);
+            MarkCurrent(current);
         }
 
         _listStatus = _service.Install is null ? "FanControl not found" : Choices.Count == 0 ? Themes.LookWords.Of("No saved FanControl configs") : null;
@@ -98,10 +98,16 @@ public sealed partial class FanProfilesTile : ObservableObject, IDisposable
         }
 
         var result = await _service.SwitchAsync(choice.Name);
-        Status = result.IsDone ? null : result.Message;
+        Status = result.IsDone ? _listStatus : result.Message;
     }
 
-    private void OnSwitched(string name)
+    internal void OnSwitched(string name)
+    {
+        MarkCurrent(name);
+        Status = _listStatus; // an earlier switch may have failed
+    }
+
+    private void MarkCurrent(string name)
     {
         if (!Choices.Any(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)))
         {
