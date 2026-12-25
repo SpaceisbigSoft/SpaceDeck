@@ -140,11 +140,19 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             }
 
             var wasLayout = IsScreenLayout;
-            Document.Screen = value ? _screenUse?.Clone() ?? new DashboardScreen() : null;
+            _lastScreen = Document.Screen ?? _lastScreen;
+            Document.Screen = value ? (_lastScreen ?? _screenUse)?.Clone() ?? new DashboardScreen() : null;
             OnScreenChanged(rebuild: wasLayout != IsScreenLayout);
             Save(value ? "square layout on" : "square layout off");
         }
     }
+
+    /// <summary>The screen it had before the layout was switched off: switched on again it is the same, until the app closes.</summary>
+    private DashboardScreen? _lastScreen;
+
+    /// <summary>The check box for it: "Screen layout (1920 × 480)".</summary>
+    public string ScreenLayoutLabel => (Document.Screen ?? _lastScreen) is not { } screen ? "Square layout"
+        : string.Create(CultureInfo.CurrentCulture, $"{(screen.Width == screen.Height ? "Square" : "Screen")} layout ({screen.Width} × {screen.Height})");
 
     /// <summary>"Move groups to fill a wide window", for this dashboard; off = every tile stays in its place.</summary>
     public bool MoveGroups
@@ -384,6 +392,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         OnPropertyChanged(nameof(ScreenGrid));
         OnPropertyChanged(nameof(ScreenCaption));
         OnPropertyChanged(nameof(IsMarkedScreenLayout));
+        OnPropertyChanged(nameof(ScreenLayoutLabel));
         OnPropertyChanged(nameof(MovesGroups));
         if (rebuild)
         {

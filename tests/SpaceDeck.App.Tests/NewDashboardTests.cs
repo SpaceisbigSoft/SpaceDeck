@@ -5,6 +5,7 @@ using SpaceDeck.App.Services;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.App.Views;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Layout;
 using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.Tests;
@@ -78,6 +79,42 @@ public sealed class NewDashboardTests
 
         model.Name = " ";
         Assert.Equal("Square cooler screen", model.Create().Name);
+    });
+
+    [Fact]
+    public void ForASmallScreen_TheConnectedKindIsChosen_AndCanBeShownThere() => WpfApp.Run(true, () =>
+    {
+        static ConnectedMonitor Monitor(double width, double height, bool isPrimary) =>
+            new($@"\\.\DISPLAY{(isPrimary ? 1 : 2)}", [], null, null, new(0, 0, width, height), new(0, 0, width, height), 1, isPrimary);
+        ConnectedMonitor[] monitors = [Monitor(2560, 1440, true), Monitor(480, 1920, false)];
+        Assert.Equal(DashboardStarter.TallScreen, NewDashboardViewModel.SmallScreenFor(monitors));
+        Assert.Equal(DashboardStarter.WideScreen, NewDashboardViewModel.SmallScreenFor([]));
+
+        using var pc = new Pc();
+        var model = new NewDashboardViewModel(pc.Store.Sensors, Unique, DashboardStarter.TallScreen, monitors);
+        Assert.Equal((DashboardStarter.TallScreen, "Tall small screen", true, true), (model.Selected.Starter, model.Name, model.HasMonitor, model.ShowsAtOnce));
+        model.OpensWindow = false;
+        Assert.False(model.ShowsAtOnce);
+        model.OpensWindow = true;
+        model.Selected = model.Choices[0]; // no such monitor
+        Assert.Equal((false, false), (model.HasMonitor, model.ShowsAtOnce));
+    });
+
+    [Fact]
+    public void ALayoutSwitchedOffAndOn_KeepsItsSize() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var ordinary = pc.Dashboards.Dashboards[0];
+        Assert.Equal("Square layout", ordinary.ScreenLayoutLabel);
+        pc.Dashboards.AddStarter(DefaultDashboard.CreateStarter(DashboardStarter.WideScreen, pc.Store.Sensors).Document);
+        var wide = pc.Dashboards.Selected!;
+        Assert.Equal("Screen layout (1920 × 480)", wide.ScreenLayoutLabel);
+        wide.IsMarkedScreenLayout = false;
+        Assert.Null(wide.Document.Screen);
+        wide.IsMarkedScreenLayout = true;
+        Assert.Equal((1920, 480), (wide.Document.Screen!.Width, wide.Document.Screen.Height));
+        ordinary.IsMarkedScreenLayout = true;
+        Assert.Equal("Square layout (480 × 480)", ordinary.ScreenLayoutLabel);
     });
 
     [Fact]

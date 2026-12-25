@@ -17,6 +17,7 @@ public partial class SidebarBuilderWindow : Window
         }
 
         SpaceDeck.App.Services.Appearance.Attach(this);
+        SpaceDeck.App.Services.DialogRoom.Fit(this, growsWithText: SpaceDeck.App.Themes.SkinManager.NewLook);
         model.RequestClose += () => DialogResult = true;
     }
 }
