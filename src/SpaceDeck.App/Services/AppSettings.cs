@@ -332,7 +332,8 @@ public sealed class AppSettings
     /// </summary>
     public void Save() => TrySave();
 
-    private bool TrySave()
+    /// <summary><see cref="Save"/>; true when the file now holds these settings.</summary>
+    internal bool TrySave()
     {
         lock (SaveLock)
         {
@@ -613,7 +614,7 @@ public sealed class RemoteDevice
 /// <summary>ntfy (ntfy.sh or a self-hosted server): alerts also go to the ntfy phone app.</summary>
 public sealed class NtfySettings
 {
-    public const string DefaultServer = "https://ntfy.sh";
+    public const string DefaultServer = RestoredSettings.DefaultPhoneServer;
 
     public bool Enabled { get; set; }
 

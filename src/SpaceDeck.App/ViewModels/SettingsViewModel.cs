@@ -153,8 +153,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>A replay window has its own throwaway profile, so backups are only offered in the real one.</summary>
     public bool CanBackup => !AppMode.IsReplay;
 
+    /// <summary>Off the UI thread: the pictures and videos can be some hundred MB.</summary>
     [RelayCommand]
-    private void SaveBackup()
+    private async Task SaveBackupAsync()
     {
         var path = _dialogs.PickSaveFile("Save backup", $"SpaceDeck backup {DateTime.Now:yyyy-MM-dd}", "SpaceDeck backup (*.zip)|*.zip");
         if (path is null)
@@ -162,10 +163,11 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
+        BackupStatus = "Saving the backup…";
         try
         {
-            var files = BackupService.Create(path, _settings);
-            BackupStatus = $"Saved {Path.GetFileName(path)} ({files} files).";
+            var areSaved = _settings.TrySave(); // the newest in-memory state
+            BackupStatus = (await Task.Run(() => BackupService.Create(path, areSaved))).Text;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
         {
@@ -174,7 +176,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void RestoreBackup()
+    private async Task RestoreBackupAsync()
     {
         var path = _dialogs.PickOpenFile("Restore from backup", "SpaceDeck backup (*.zip)|*.zip|All files (*.*)|*.*");
         if (path is null)
@@ -182,29 +184,36 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
+        BackupStatus = "Checking the backup…";
         BackupInfo info;
+        string changes;
         try
         {
-            info = BackupService.Inspect(path);
+            info = await Task.Run(() => BackupService.Inspect(path));
+            changes = SpaceDeck.Core.Storage.RestoredSettings.From(info.Settings, _settings.ToJson(), info.IsFromOtherPc, NtfySettings.NewTopic).Before();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
         {
-            BackupStatus = ex.Message;
+            BackupStatus = ex.Message; // ArgumentException: a key that is in its settings twice
             return;
         }
 
+        BackupStatus = null;
         var from = info.Created is { } created ? $" from {Appearance.When(created.LocalDateTime)}" : "";
         var machine = string.IsNullOrEmpty(info.Machine) ? "" : $" ({info.Machine})";
+        var unreadable = info.UnreadableDashboards == 0 ? ""
+            : $"\n\nThis version of SpaceDeck can't show {(info.UnreadableDashboards == 1 ? "1 dashboard" : $"{info.UnreadableDashboards} dashboards")} in it.";
         if (!_dialogs.Confirm(
-                $"Restore the backup{from}{machine}?\n\nIt replaces your dashboards, alert rules, sensor names and settings ({info.Files} files). " +
-                "Your current files are kept in a \"before-restore\" folder, paired network devices stay paired, and SpaceDeck restarts."))
+                $"Restore the backup{from}{machine}?\n\nIt replaces your dashboards, alert rules, sensor names and settings ({info.Files} files). "
+                + $"Your current files are kept in a \"before-restore\" folder, {(info.IsFromOtherPc ? "" : "paired network devices stay paired, ")}and SpaceDeck restarts."
+                + (changes.Length == 0 ? "" : "\n\n" + changes) + unreadable))
         {
             return;
         }
 
         try
         {
-            BackupService.Stage(path);
+            await Task.Run(() => BackupService.Stage(path));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
