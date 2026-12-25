@@ -125,7 +125,46 @@ public sealed class CrashRingRecorderTests : IDisposable
 
         Assert.Null(recorder.LastError);
         Assert.Equal(600, ReadFile(Path.Combine(_dir, "previous.sdr")).Rows.Count);
-        Assert.Single(ReadFile(Path.Combine(_dir, "current.sdr")).Rows);
+        Assert.Equal(2, ReadFile(Path.Combine(_dir, "current.sdr")).Rows.Count); // the one that failed too
+    }
+
+    [Fact]
+    public void AFileThatCantBeMovedAside_StaysUntilItCan()
+    {
+        var blocked = Path.Combine(_dir, "previous.sdr");
+        using var recorder = new CrashRingRecorder(_dir, startTimer: false);
+        recorder.SetSensors(Catalog(1, ("temp", SensorKind.Temperature)));
+        Fill(recorder, T0, 100, 50f);
+        Directory.CreateDirectory(blocked); // nothing can be moved there
+        recorder.SetSensors(Catalog(2, ("temp", SensorKind.Temperature), ("fan", SensorKind.Fan)));
+        Fill(recorder, T0 + 100_000, 1, 50f, 900f);
+        Fill(recorder, T0 + 101_000, 1, 50f, 900f);
+        Assert.NotNull(recorder.LastError);
+        Assert.Equal(100, ReadFile(Path.Combine(_dir, "current.sdr")).Rows.Count);
+
+        Directory.Delete(blocked);
+        Fill(recorder, T0 + 102_000, 1, 50f, 900f);
+
+        Assert.Null(recorder.LastError);
+        Assert.Equal(100, ReadFile(blocked).Rows.Count);
+        Assert.Equal(3, ReadFile(Path.Combine(_dir, "current.sdr")).Rows.Count);
+    }
+
+    [Fact]
+    public void AFileThatCanNeverBeMovedAside_DoesntStopTheRecording()
+    {
+        using var recorder = new CrashRingRecorder(_dir, startTimer: false);
+        recorder.SetSensors(Catalog(1, ("temp", SensorKind.Temperature)));
+        Fill(recorder, T0, 100, 50f);
+        Directory.CreateDirectory(Path.Combine(_dir, "previous.sdr"));
+        recorder.SetSensors(Catalog(2, ("temp", SensorKind.Temperature), ("fan", SensorKind.Fan)));
+        for (var i = 0; i <= CrashRingRecorder.MaxMoveTries; i++)
+        {
+            Fill(recorder, T0 + 100_000 + (i * 1000L), 1, 50f, 900f);
+        }
+
+        Assert.Null(recorder.LastError);
+        Assert.Equal(CrashRingRecorder.MaxMoveTries + 1, ReadFile(Path.Combine(_dir, "current.sdr")).Rows.Count);
     }
 
     [Fact]

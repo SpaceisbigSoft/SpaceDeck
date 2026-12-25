@@ -332,6 +332,19 @@ public class StabilityEventsTests
     }
 
     [Theory]
+    [InlineData(18, 0, true)]
+    [InlineData(46, 4, true)]
+    [InlineData(18, 3, false)]
+    [InlineData(19, 4, false)]
+    [InlineData(19, 2, true)]
+    public void Whea_WithoutAnErrorLevel_IsFatalByItsId(int id, int level, bool fatal)
+    {
+        var e = SystemEvent.Parse(Whea3Note)! with { EventId = id, Level = level };
+
+        Assert.Equal(fatal, StabilityEvents.Whea(e, null)?.IsFatal);
+    }
+
+    [Theory]
     [InlineData("159", 159ul)]
     [InlineData("0x9F", 0x9Ful)]
     [InlineData(" 0x0000000000000003 ", 3ul)]

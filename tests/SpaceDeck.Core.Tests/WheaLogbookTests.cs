@@ -95,6 +95,7 @@ public class WheaLogbookTests
         Assert.Equal(Now - Hour, StabilityText.CleanUntilUnixMs(broken, connected: true, Now - Hour, Now));
         Assert.Equal(Now - Hour, StabilityText.CleanUntilUnixMs(fine, connected: false, Now - Hour, Now));
         Assert.Null(StabilityText.CleanUntilUnixMs(broken, connected: true, null, Now));
+        Assert.Null(StabilityText.CleanUntilUnixMs(broken with { LastUnexpectedShutdownUnixMs = Now - 1 }, connected: true, Now - Hour, Now)); // a crash since
     }
 
     [Fact]

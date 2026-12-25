@@ -212,6 +212,7 @@ internal sealed partial class StabilityMonitor : BackgroundService
             ScanWhea();
         }
 
+        RetryReports(); // first: a saved report that can be read now is worth more than one made without it
         ScanCrashes();
     }
 
@@ -227,13 +228,14 @@ internal sealed partial class StabilityMonitor : BackgroundService
         if (failed || !_watching)
         {
             Rescan();
-        }
-        else if (_awaitingDump)
-        {
-            ScanCrashes();
+            return;
         }
 
         RetryReports();
+        if (_awaitingDump)
+        {
+            ScanCrashes();
+        }
     }
 
     private bool StartWatching()
@@ -242,13 +244,25 @@ internal sealed partial class StabilityMonitor : BackgroundService
         {
             _watching = true; // before the watch: it can fail at once
             _log.Watch(StabilityEvents.LiveQuery(StabilityEvents.WheaProvider), OnLiveEvent, OnWatchFailed);
-            Works("watch");
-            return true;
+            WatchWorks();
+            return _watching;
         }
         catch (Exception ex) when (IsLogProblem(ex))
         {
             OnWatchFailed(ex);
             return false;
+        }
+    }
+
+    /// <summary>Takes the watch's problem back, unless it ended meanwhile (that comes on another thread).</summary>
+    private void WatchWorks()
+    {
+        lock (_lock)
+        {
+            if (_watching)
+            {
+                _dirty |= _problems.Remove("watch");
+            }
         }
     }
 
@@ -323,7 +337,7 @@ internal sealed partial class StabilityMonitor : BackgroundService
 
     private void OnLiveEvent(RawEvent raw)
     {
-        Works("watch");
+        WatchWorks();
         if (SystemEvent.Parse(raw.Xml) is not { } parsed)
         {
             return;
@@ -459,8 +473,8 @@ internal sealed partial class StabilityMonitor : BackgroundService
     private static long WheaFrom(long? lastReadingUnixMs, long loggedUnixMs) => (lastReadingUnixMs ?? loggedUnixMs) - 3_600_000L;
 
     /// <summary>
-    /// Up to 0.2.x a report counted Windows' harmless notes as hardware errors. A finished report that counts more errors
-    /// than the logbook has for that time is corrected, as long as the logbook still reaches back that far.
+    /// Up to 0.2.x a report counted Windows' harmless notes as hardware errors, and one made while the errors couldn't be
+    /// read counts none. A finished report is corrected to the logbook's count, as long as that reaches back that far.
     /// </summary>
     private void CorrectWheaNearby(CrashReport report)
     {
@@ -476,7 +490,7 @@ internal sealed partial class StabilityMonitor : BackgroundService
             count = _whea.CountBetween(from, report.LoggedUnixMs + (long)BootSlack.TotalMilliseconds);
         }
 
-        if (count < report.WheaNearby)
+        if (count != report.WheaNearby)
         {
             Keep(report with { WheaNearby = count, CreatedUnixMs = Now() }); // the app rebuilds a row when this time changes
         }

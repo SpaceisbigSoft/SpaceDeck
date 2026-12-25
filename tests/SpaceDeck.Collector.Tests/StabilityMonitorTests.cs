@@ -328,7 +328,7 @@ public sealed class StabilityMonitorTests : IDisposable
         Assert.Equal(2, hub.Stability!.CrashReports.Length); // the other one was read all the same
         Assert.Single(CrashReportJson.Deserialize(File.ReadAllText(file))!.Sensors);
 
-        monitor.Recheck();
+        monitor.Rescan(); // as one minute after the start
         monitor.PublishIfChanged();
         Assert.All(hub.Stability.CrashReports, r => Assert.Single(r.Sensors));
     }
@@ -367,6 +367,39 @@ public sealed class StabilityMonitorTests : IDisposable
 
         Assert.Null(hub.Stability.Problem);
         Assert.Equal(4, hub.Stability.WheaInLogbook);
+    }
+
+    [Fact]
+    public void AWatchThatEndsWhileItStarts_IsStillAProblem()
+    {
+        var hub = new SensorHub(10, 1000);
+        var log = CrashLog();
+        log.EndAtStart = new InvalidOperationException("The event log service stopped.");
+        using var monitor = Monitor(hub, log, []);
+        monitor.Initialize();
+        Assert.NotNull(hub.Stability!.Problem);
+
+        log.EndAtStart = null;
+        monitor.Recheck();
+        monitor.PublishIfChanged();
+        Assert.Null(hub.Stability.Problem);
+    }
+
+    [Fact]
+    public void AReportMadeWhileTheErrorsCouldntBeRead_CountsThemLater()
+    {
+        var hub = new SensorHub(10, 1000);
+        var log = CrashLog();
+        log.WheaFailure = new InvalidOperationException("Busy.");
+        using var monitor = Monitor(hub, log, RecordBeforeCrash());
+        monitor.Initialize();
+        Assert.Equal(0, Assert.Single(hub.Stability!.CrashReports).WheaNearby);
+
+        log.WheaFailure = null;
+        monitor.Rescan();
+        monitor.PublishIfChanged();
+
+        Assert.Equal(1, Assert.Single(hub.Stability.CrashReports).WheaNearby);
     }
 
     [Fact]
@@ -429,6 +462,12 @@ public sealed class StabilityMonitorTests : IDisposable
 
         public Exception? Failure { get; set; }
 
+        /// <summary>Only reading the past WHEA events fails.</summary>
+        public Exception? WheaFailure { get; set; }
+
+        /// <summary>The watch ends with this before <see cref="Watch"/> returns.</summary>
+        public Exception? EndAtStart { get; set; }
+
         public void Add(string provider, int? id, string xml) => _events.Add((provider, id, xml));
 
         public void Raise(string xml) => _watch?.Invoke(new RawEvent(xml, null));
@@ -445,6 +484,11 @@ public sealed class StabilityMonitorTests : IDisposable
             if (Failure is not null)
             {
                 throw Failure;
+            }
+
+            if (WheaFailure is not null && xpath.Contains(StabilityEvents.WheaProvider, StringComparison.Ordinal))
+            {
+                throw WheaFailure;
             }
 
             return [.. _events
@@ -465,6 +509,10 @@ public sealed class StabilityMonitorTests : IDisposable
 
             _watch = onEvent;
             _watchFailed = onError;
+            if (EndAtStart is not null)
+            {
+                EndWatch(EndAtStart);
+            }
         }
 
         public void Dispose()
