@@ -79,6 +79,10 @@ public sealed class AccessibilityTests : IDisposable
         File.Delete(path);
         File.Delete(path + ".bak");
         Assert.True(AppSettings.Load().FollowContrastTheme); // a new installation
+
+        File.WriteAllText(path, "{ nope");
+        ChosenLook.Decide(AppSettings.Load());
+        Assert.False(File.Exists(path) && File.ReadAllText(path) != "{ nope"); // no defaults written at the start
     }
 
     [Fact]
