@@ -196,7 +196,8 @@ void ExitAfterCrash()
     Environment.Exit(1);
 }
 
-builder.Services.AddSingleton<ISensorSourceFactory>(sp => new DefaultSensorSourceFactory(sp.GetService<PluginBridgeSource>(), sp.GetRequiredService<ILoggerFactory>()));
+builder.Services.AddSingleton<ISensorSourceFactory>(sp => new DefaultSensorSourceFactory(sp.GetService<PluginBridgeSource>(), sp.GetRequiredService<ILoggerFactory>(),
+    dataDirectory: dataDirectoryUsable ? dataDirectory : null));
 builder.Services.AddHostedService(sp => new PollingService(
     sp.GetRequiredService<SensorHub>(),
     sp.GetRequiredService<ISensorSourceFactory>(),

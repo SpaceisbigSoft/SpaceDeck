@@ -230,6 +230,12 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
     {
         lock (_readingLock)
         {
+            if (_hub.IsRepeating)
+            {
+                _watch?.Check(Now); // an old pump speed says nothing about now; a new one is due within 3 s or the check fails
+                return;
+            }
+
             var known = values.CatalogVersion == _catalogVersion;
             var rpm = known ? CoolerRestartSensors.Lowest(values.Values, _pumpHeaders) : null;
             _cpu = known ? CoolerRestartSensors.Highest(values.Values, _cpuTemperatures) : null;

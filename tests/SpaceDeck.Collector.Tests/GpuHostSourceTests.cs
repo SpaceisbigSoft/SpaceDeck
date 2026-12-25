@@ -129,7 +129,9 @@ public sealed class GpuHostSourceTests : IDisposable
 
         var sources = new DefaultSensorSourceFactory(gpuHostPath: missing).Create(new CollectorOptions());
 
-        Assert.True(Assert.IsType<LhmSource>(Assert.IsType<HardwareThreadSource>(Assert.Single(sources)).Inner).Options.Gpu);
+        var options = Assert.IsType<LhmSource>(Assert.IsType<HardwareThreadSource>(Assert.Single(sources)).Inner).Options;
+        Assert.True(options.Gpu);
+        Assert.Contains($"{GpuHostProtocol.ExeName} is missing", options.Note, StringComparison.Ordinal); // told in the app, not only in the log
         DisposeAll(sources);
     }
 

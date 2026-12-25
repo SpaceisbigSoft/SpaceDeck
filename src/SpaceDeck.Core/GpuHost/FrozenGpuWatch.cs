@@ -9,6 +9,7 @@ namespace SpaceDeck.Core.GpuHost;
 /// least one power value among them: a live card's power changes by milliwatts from one read to the next, while an idle
 /// card can hold one temperature, clock and load for minutes. And only a busy GPU (some load above 0 % and some power above
 /// 0 W): an unused iGPU reads 0 W and 0 % for minutes, and an AMD card's whole-number values can sit still while idle.
+/// Blank values are left out: a reader that was started again may no longer list a sensor the catalog keeps.
 /// Pure: the caller passes the time.
 /// </summary>
 /// <remarks>Not thread-safe: used from the poll thread.</remarks>
@@ -35,7 +36,7 @@ public sealed class FrozenGpuWatch
 
         public SensorKind[] Kinds { get; } = kinds;
 
-        public float[]? Last { get; set; }
+        public float?[]? Last { get; set; }
 
         public TimeSpan Since { get; set; }
     }
@@ -60,24 +61,15 @@ public sealed class FrozenGpuWatch
         List<string>? frozen = null;
         foreach (var (id, gpu) in _gpus)
         {
-            var values = new float[gpu.Sensors.Length];
-            var complete = true;
+            var values = new float?[gpu.Sensors.Length];
             for (var i = 0; i < values.Length; i++)
             {
-                if (readings[gpu.Sensors[i]].Value is { } v && !float.IsNaN(v))
-                {
-                    values[i] = v;
-                }
-                else
-                {
-                    complete = false; // blank already (reader down, or a value it lost): nothing to flag
-                    break;
-                }
+                values[i] = readings[gpu.Sensors[i]].Value is { } v && !float.IsNaN(v) ? v : null;
             }
 
-            if (!complete || gpu.Last is not { } last || !last.AsSpan().SequenceEqual(values))
+            if (gpu.Last is not { } last || !last.AsSpan().SequenceEqual(values))
             {
-                gpu.Last = complete ? values : null;
+                gpu.Last = values;
                 gpu.Since = now;
                 continue;
             }
@@ -101,7 +93,7 @@ public sealed class FrozenGpuWatch
     }
 
     /// <summary>Some load above 0 and some power above 0: an idle or parked GPU is never "frozen".</summary>
-    private static bool IsBusy(Gpu gpu, float[] values)
+    private static bool IsBusy(Gpu gpu, float?[] values)
     {
         bool load = false, power = false;
         for (var i = 0; i < values.Length; i++)
