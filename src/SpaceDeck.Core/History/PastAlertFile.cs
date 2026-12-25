@@ -5,7 +5,8 @@ namespace SpaceDeck.Core.History;
 
 /// <summary>
 /// A year of alert events, one line of JSON each, beside alerts.log. The log stays as it is, for people; it has no sensor ids
-/// and starts over when it is full. The first use takes over what the log still has. Any thread; never throws for IO problems.
+/// and starts over when it is full. The first use takes over what the log still has, and after a start also what only the log
+/// got since: 0.2.3, which somebody may have gone back to for a while, knows no other file. Any thread; never throws for IO problems.
 /// </summary>
 /// <param name="zone">Whose clock wrote the log.</param>
 /// <param name="maxBytes">The oldest events go when the file is larger.</param>
@@ -19,6 +20,7 @@ public sealed class PastAlertFile(string path, string logPath, TimeZoneInfo zone
 
     private readonly Lock _lock = new();
     private readonly List<string> _waiting = [];
+    private bool _logWasRead;
 
     public void Append(PastAlertEvent entry)
     {
@@ -64,10 +66,14 @@ public sealed class PastAlertFile(string path, string logPath, TimeZoneInfo zone
         if (!File.Exists(path))
         {
             // Before the first event of its own. When the log can't be read now, the events wait for the next time.
-            var old = new[] { logPath + ".old", logPath }.Where(File.Exists).SelectMany(p => Tail(p).Lines);
-            var events = PastAlerts.FromLog(old, zone).Select(PastAlerts.ToLine);
-            SafeJsonFile.WriteAtomic(path, Text(Newest(events, maxBytes / 4 * 3)));
+            SafeJsonFile.WriteAtomic(path, Text(Newest(FromLog().Select(PastAlerts.ToLine), maxBytes / 4 * 3)));
         }
+        else if (!_logWasRead)
+        {
+            _waiting.InsertRange(0, PastAlerts.After(LastEvent(), FromLog()).Select(PastAlerts.ToLine));
+        }
+
+        _logWasRead = true;
 
         if (_waiting.Count == 0)
         {
@@ -92,6 +98,23 @@ public sealed class PastAlertFile(string path, string logPath, TimeZoneInfo zone
             // Read does this too, but only when the History page is open.
             SafeJsonFile.WriteAtomic(path, Text(Newest(Tail(path).Lines.Where(l => l.Length > 0), maxBytes / 4 * 3)));
         }
+    }
+
+    private IReadOnlyList<PastAlertEvent> FromLog() =>
+        PastAlerts.FromLog(new[] { logPath + ".old", logPath }.Where(File.Exists).SelectMany(p => Tail(p).Lines), zone);
+
+    private PastAlertEvent? LastEvent()
+    {
+        var lines = Tail(path).Lines;
+        for (var i = lines.Length - 1; i >= 0; i--)
+        {
+            if (PastAlerts.FromLine(lines[i]) is { } last)
+            {
+                return last;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The file's lines, only the newest when it is larger than <c>maxBytes</c>.</summary>

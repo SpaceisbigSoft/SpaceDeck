@@ -1102,23 +1102,25 @@ internal sealed class Stage : IDisposable
     /// </summary>
     public void TakeSkin()
     {
-        foreach (var layer in Application.Current.Resources.MergedDictionaries.ToList())
+        // All in one dictionary around them. WPF looks for its Fluent theme directly among a window's own, takes that for the
+        // window's theme and puts in a copy that stays, with the accent of the moment: from Nord to High contrast check boxes
+        // stayed blue. The app itself never does this.
+        var all = new ResourceDictionary();
+        foreach (var layer in Application.Current.Resources.MergedDictionaries)
         {
-            Root.Resources.MergedDictionaries.Add(layer);
-            Root.Resources.MergedDictionaries.Remove(layer);
+            all.MergedDictionaries.Add(layer);
         }
 
         // What the skin sets beside its dictionaries: the accent of WPF's own controls (check boxes kept the skin before's),
         // an own accent, and what "Ui.*" means in the classic look.
         var application = Application.Current.Resources;
-        var own = new ResourceDictionary();
         foreach (var key in application.Keys.Cast<object>().ToList())
         {
-            own[key] = application[key];
+            all[key] = application[key];
         }
 
-        Root.Resources.MergedDictionaries.Add(own);
-        Root.Resources.MergedDictionaries.Remove(own);
+        Root.Resources.MergedDictionaries.Add(all);
+        Root.Resources.MergedDictionaries.Remove(all);
     }
 
     public void Resize(double width, double height, double scale)

@@ -24,6 +24,8 @@ public sealed partial class PollingService : BackgroundService
 
     private static readonly TimeSpan WaitSlice = TimeSpan.FromMilliseconds(100);
 
+    private static readonly TimeSpan ShortestInterval = TimeSpan.FromMilliseconds(CollectorOptions.MinPollIntervalMs);
+
     /// <summary>
     /// Opening LibreHardwareMonitor is heavy (driver, WMI, SMART wakes drives), so sources are reopened at most this
     /// often however fast clients toggle the sensor groups; a later change waits for the next slot.
@@ -74,7 +76,10 @@ public sealed partial class PollingService : BackgroundService
     private readonly TimeSpan _restartLoopDelay;
 
     /// <summary>Unexpected ends that made this a restart loop; 0 when it isn't one (or no longer is).</summary>
-    private int _restartLoop;
+    private volatile int _restartLoop;
+
+    /// <summary>The collector still counts as being in a restart loop: over once it ran long enough. Any thread.</summary>
+    internal bool IsInRestartLoop => _restartLoop > 0;
     private readonly PollTrace _trace = new(TimeProvider.System);
     private readonly HourlyLogLimit _slowLines = new(SlowPollLinesPerHour, TimeProvider.System);
     private TimeSpan _asleep;
@@ -148,6 +153,7 @@ public sealed partial class PollingService : BackgroundService
         _extraStatuses = extraStatuses;
         ArgumentNullException.ThrowIfNull(options);
         _hub = hub;
+        _hub.IsHeldBack = _glitches.IsHeldBack;
         _factory = factory;
         _logger = new SafeLogger(logger); // nothing on the poll thread, its crash path included, may stop at a log line
 
@@ -283,8 +289,11 @@ public sealed partial class PollingService : BackgroundService
             planned = planned > TimeSpan.Zero ? planned : TimeSpan.Zero;
             var waitStarted = Stopwatch.GetTimestamp();
             var wait = planned;
-            // Wait in short slices so a settings change from the app applies promptly even at a 5 s interval.
-            while (wait > TimeSpan.Zero && !token.IsCancellationRequested && !_hub.HasPendingConfig)
+            // Wait in short slices so a settings change from the app applies promptly even at a 5 s interval. But no poll sooner
+            // than the shortest interval after the last: a client that sends changes on and on would make the collector read
+            // the hardware and write collector.json without a pause.
+            while (wait > TimeSpan.Zero && !token.IsCancellationRequested
+                && !(_hub.HasPendingConfig && elapsed + Stopwatch.GetElapsedTime(waitStarted) >= ShortestInterval))
             {
                 var slice = wait < WaitSlice ? wait : WaitSlice;
                 token.WaitHandle.WaitOne(slice);
@@ -377,6 +386,8 @@ public sealed partial class PollingService : BackgroundService
 
     private void Tick()
     {
+        var readAt = Stopwatch.GetTimestamp();
+
         // Not read at all while the hardware wakes up: LibreHardwareMonitor would keep a 0 as the lowest value for good.
         if (!IsSettling)
         {
@@ -427,6 +438,7 @@ public sealed partial class PollingService : BackgroundService
         }
 
         _hub.IsRepeating = !IsSettling && _sources.Any(s => s.IsRepeating);
+        _hub.ReadAt = _sources.Min(s => s.ReadAt) ?? readAt;
         _hub.PublishValues(new ValuesMessage(_catalogVersion, ++_sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), values, min, max), _trace);
         LogDroppedGlitches();
         if (_hub.Disk?.TakeNotice() is { } diskNotice)
@@ -684,6 +696,7 @@ public sealed partial class PollingService : BackgroundService
 
     private void CloseSources()
     {
+        _hub.AnnounceSourcesClosing();
         foreach (var source in _sources)
         {
             try

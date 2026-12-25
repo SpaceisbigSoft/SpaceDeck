@@ -2,6 +2,7 @@ using System.IO;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Automation;
+using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
@@ -113,6 +114,43 @@ public sealed class AutomationAppTests : IDisposable
         rule.Enabled = false;
         row.Update(isActive: false, isWithoutReading: false, store);
         Assert.Null(row.Problem);
+    });
+
+    [Fact]
+    public void ACalculatedSensorWithoutAnInput_IsNamed_OnceNothingIsWaitedFor() => WpfApp.Run(true, () =>
+    {
+        var store = Store(TemperatureUnit.Celsius);
+        var total = new CalculatedSensor { Id = "x", Name = "CPU + GPU", Kind = SensorKind.Temperature, Inputs = [Package, "lhm:/gone/temperature/0"] };
+        store.SaveCalculated(total);
+        var rule = Rule(total.SensorId, 80);
+        var row = new AutomationRuleRow(rule, store, () => { });
+        row.Update(isActive: false, isWithoutReading: false, store);
+        Assert.Null(row.Problem);
+
+        store.ShowSettling(false);
+        store.SensorsById[Package].Update(50, 50, 50, 1000);
+        row.Update(isActive: false, isWithoutReading: true, store);
+        Assert.Contains("CPU + GPU: No value. Not found: lhm:/gone/temperature/0.", row.Problem, StringComparison.Ordinal);
+        Assert.Equal((false, true), (row.IsSensorGone, row.CanReplace));
+
+        // Only where a limit or a rule goes by it; never had a value since the start.
+        var automation = new AutomationSettings { Enabled = true, Rules = [rule] };
+        Assert.Equal(total.SensorId, Assert.Single(BlockedSensors.InUse(store, automation, [])).SensorId);
+        Assert.Empty(BlockedSensors.InUse(store, new AutomationSettings(), []));
+        Assert.Single(BlockedSensors.InUse(store, new AutomationSettings(), [new Core.Dashboards.TileSpec { Sensors = [total.SensorId], Critical = 90 }]));
+        store.SensorsById[total.SensorId].Rule = new Core.Alerts.AlertRule { SensorId = total.SensorId, WarningAbove = 90 };
+        Assert.True(Assert.Single(BlockedSensors.InUse(store, new AutomationSettings(), [])).IsNotFound);
+
+        // The highest of them goes on with the others.
+        var highest = total.Clone();
+        highest.Operation = CalcOperation.Max;
+        store.SaveCalculated(highest);
+        Assert.Null(BlockedSensors.Of(store, total.SensorId));
+
+        // There, but it never delivered.
+        total.Inputs = [Package, Download];
+        store.SaveCalculated(total);
+        Assert.Equal("No value. No reading: Download.", BlockedSensors.Of(store, total.SensorId)!.Reason);
     });
 
     [Fact]

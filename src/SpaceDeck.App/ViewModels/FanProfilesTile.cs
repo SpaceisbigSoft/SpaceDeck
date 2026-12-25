@@ -25,6 +25,9 @@ public sealed partial class FanProfilesTile : ObservableObject, IDisposable
 {
     private readonly FanProfileService _service;
 
+    /// <summary>What <see cref="Status"/> last said about the list itself, to tell it from a switch that failed.</summary>
+    private string? _listStatus;
+
     [ObservableProperty]
     private string? _status;
 
@@ -39,18 +42,36 @@ public sealed partial class FanProfilesTile : ObservableObject, IDisposable
 
         Reload();
         service.ProfileSwitched += OnSwitched;
+        service.Refreshed += OnRefreshed;
     }
 
     /// <summary>Takes over the service's list. Buttons whose profile is still there stay, with their keyboard focus.</summary>
     public void Reload()
     {
+        TakeList();
+        Status = _listStatus;
+    }
+
+    /// <summary>Someone had the service look again. Why a switch failed stays, unless there is something to say about the list.</summary>
+    private void OnRefreshed()
+    {
+        var before = _listStatus;
+        TakeList();
+        if (_listStatus is not null || Status == before)
+        {
+            Status = _listStatus;
+        }
+    }
+
+    private void TakeList()
+    {
         FillChoices();
         if (_service.LastProfile is { } current)
         {
-            OnSwitched(current);
+            MarkCurrent(current);
         }
 
-        Status = _service.Install is null ? "FanControl not found" : Choices.Count == 0 ? Themes.LookWords.Of("No saved FanControl configs") : null;
+        _listStatus = _service.Install is null ? "FanControl not found" : Choices.Count == 0 ? Themes.LookWords.Of("No saved FanControl configs") : null;
     }
 
     private void FillChoices()
@@ -77,10 +98,16 @@ public sealed partial class FanProfilesTile : ObservableObject, IDisposable
         }
 
         var result = await _service.SwitchAsync(choice.Name);
-        Status = result.IsDone ? null : result.Message;
+        Status = result.IsDone ? _listStatus : result.Message;
     }
 
-    private void OnSwitched(string name)
+    internal void OnSwitched(string name)
+    {
+        MarkCurrent(name);
+        Status = _listStatus; // an earlier switch may have failed
+    }
+
+    private void MarkCurrent(string name)
     {
         if (!Choices.Any(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)))
         {
@@ -93,5 +120,9 @@ public sealed partial class FanProfilesTile : ObservableObject, IDisposable
         }
     }
 
-    public void Dispose() => _service.ProfileSwitched -= OnSwitched;
+    public void Dispose()
+    {
+        _service.ProfileSwitched -= OnSwitched;
+        _service.Refreshed -= OnRefreshed;
+    }
 }

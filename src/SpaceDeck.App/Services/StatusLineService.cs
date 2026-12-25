@@ -100,6 +100,7 @@ public sealed partial class StatusLineService : ObservableObject
             }
         };
         alerts.Active.CollectionChanged += (_, _) => ScheduleRefresh();
+        alerts.NewLimitsChanged += ScheduleRefresh;
         automation.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(AutomationService.IsHolding))
@@ -289,6 +290,8 @@ public sealed partial class StatusLineService : ObservableObject
             HasFreshMarks = _watch.HasUncountedNow,
             CoolerRestart = _store.CoolerRestart,
             Missing = [.. _dashboards.Dashboards.SelectMany(d => d.Tiles.SelectMany(t => t.MissingNames.Select(name => new StatusMissing(name, d.Id, t.ReplaceableDevice))))],
+            Blocked = BlockedSensors.InUse(_store, automation, _dashboards.Dashboards.SelectMany(d => d.Document.Tiles)),
+            NewLimits = _alerts.NewLimitsText,
             OpenDashboardId = OpenDashboardId,
             IsSettling = _store.IsSettling,
             Sources = AppNotices.SourceProblems(_store.SourceStatuses, _store.Hardware),

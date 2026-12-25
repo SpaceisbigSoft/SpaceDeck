@@ -17,6 +17,9 @@ public sealed class DialogService
     private readonly FanProfileService _fans;
     private readonly List<DashboardWindow> _dashboardWindows = [];
 
+    /// <summary>The windows of dashboards deleted since the start, by dashboard id, for undo: the place, and whether it was open.</summary>
+    private readonly Dictionary<string, (DashboardWindowState State, bool WasOpen)> _removedWindows = new(StringComparer.Ordinal);
+
     /// <summary>Every dashboard (set by the dashboard page) — dashboard windows can switch between them.</summary>
     public Func<IReadOnlyList<DashboardDocumentViewModel>> AllDashboards { get; set; } = () => [];
 
@@ -41,7 +44,7 @@ public sealed class DialogService
         }
     }
 
-    /// <summary>Global hotkey: hides all dashboard windows if any is visible, else shows them (or opens the current one).</summary>
+    /// <summary>Global hotkey: hides all dashboard windows if any is on the screen (minimized ones aren't), else shows them (or opens the current one).</summary>
     public void ToggleDashboardWindows()
     {
         if (_dashboardWindows.Count == 0)
@@ -54,7 +57,7 @@ public sealed class DialogService
             return;
         }
 
-        var anyVisible = _dashboardWindows.Any(w => w.IsVisible);
+        var anyVisible = _dashboardWindows.Any(w => w.IsOnScreen);
         foreach (var window in _dashboardWindows)
         {
             if (anyVisible)
@@ -63,7 +66,7 @@ public sealed class DialogService
             }
             else
             {
-                window.Show();
+                window.Reveal();
             }
         }
     }
@@ -246,9 +249,13 @@ public sealed class DialogService
         _settings.Save();
     }
 
-    /// <summary>Closes the window showing this dashboard, if any (e.g. when it's deleted).</summary>
+    /// <summary>
+    /// The dashboard goes (deleted, or undo took it away): closes its window, if any, and forgets the place, except for
+    /// <see cref="ReturnDashboardWindow"/>.
+    /// </summary>
     public void CloseDashboardWindow(DashboardDocumentViewModel dashboard)
     {
+        var wasOpen = _dashboardWindows.Any(w => ReferenceEquals(w.Home, dashboard));
         foreach (var window in _dashboardWindows.ToList())
         {
             if (ReferenceEquals(window.Home, dashboard))
@@ -261,11 +268,33 @@ public sealed class DialogService
             }
         }
 
-        if (_settings.DashboardWindows.Remove(dashboard.Id))
+        if (_settings.DashboardWindows.Remove(dashboard.Id, out var state))
         {
+            _removedWindows[dashboard.Id] = (state, wasOpen);
             _settings.Save();
             DashboardWindowsChanged?.Invoke();
         }
+    }
+
+    /// <summary>A dashboard came back: its window gets its place again.</summary>
+    /// <param name="reopen">Also opens it if it was open (undo and redo); otherwise it stays closed.</param>
+    public void ReturnDashboardWindow(DashboardDocumentViewModel dashboard, bool reopen)
+    {
+        if (!_removedWindows.Remove(dashboard.Id, out var removed) || !_settings.DashboardWindows.TryAdd(dashboard.Id, removed.State))
+        {
+            return;
+        }
+
+        if (!reopen || !removed.WasOpen)
+        {
+            _settings.Save();
+            DashboardWindowsChanged?.Invoke();
+            return;
+        }
+
+        var active = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive);
+        OpenDashboardWindow(dashboard); // saves too
+        active?.Activate(); // the next Ctrl+Z belongs to the window of this one
     }
 
     /// <summary>A dashboard window opened, closed or belongs somewhere else now, or monitors came or went. On the UI thread.</summary>
@@ -293,7 +322,7 @@ public sealed class DialogService
         var existing = _dashboardWindows.FirstOrDefault(w => ReferenceEquals(w.Home, dashboard));
         if (existing is not null)
         {
-            existing.Show();
+            existing.Reveal();
             existing.Activate();
             return;
         }

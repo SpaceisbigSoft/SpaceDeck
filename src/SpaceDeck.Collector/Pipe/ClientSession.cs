@@ -117,7 +117,7 @@ internal sealed partial class ClientSession
     /// <param name="access">What this client may change, decided when it connected.</param>
     /// <param name="rules">Decides it again at each change request and when the console user changes; null keeps <paramref name="access"/>.</param>
     /// <param name="screens">Where cooler screen frames go; null = none (a replay), and frames are ignored.</param>
-    /// <param name="isLogged">Whether its coming and going goes in the log.</param>
+    /// <param name="isLogged">Whether its coming and going, and how it failed, goes in the log.</param>
     public ClientSession(int id, NamedPipeServerStream pipe, SensorHub hub, ILogger logger, ClientAccess access, ScreenRelay? screens = null,
         IPipeClientAccess? rules = null, bool isLogged = true)
     {
@@ -198,7 +198,10 @@ internal sealed partial class ClientSession
         }
         catch (Exception ex)
         {
-            LogSessionFailed(_logger, ex, _id);
+            if (_isLogged)
+            {
+                LogSessionFailed(_logger, ex, _id);
+            }
         }
         finally
         {
@@ -395,7 +398,11 @@ internal sealed partial class ClientSession
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            LogNotReading(_logger, _id);
+            if (_isLogged)
+            {
+                LogNotReading(_logger, _id);
+            }
+
             throw new IOException("The client stopped reading.");
         }
     }
@@ -404,7 +411,16 @@ internal sealed partial class ClientSession
     {
         while (!token.IsCancellationRequested)
         {
-            var message = await FrameCodec.ReadAsync(_pipe, MaxClientFrameBytes, token).ConfigureAwait(false);
+            IProtocolMessage? message;
+            try
+            {
+                message = await FrameCodec.ReadAsync(_pipe, MaxClientFrameBytes, token).ConfigureAwait(false);
+            }
+            catch (InvalidDataException)
+            {
+                return; // not a client of ours: disconnected without a word, or any program could fill the log
+            }
+
             switch (message)
             {
                 case null:

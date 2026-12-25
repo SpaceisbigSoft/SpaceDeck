@@ -182,7 +182,7 @@ public sealed partial class DashboardViewModel : ObservableObject
     private void Undo()
     {
         SaveNudges();
-        _history.Undo(ApplyChanges);
+        _history.Undo(changes => ApplyChanges(changes, reopenWindows: true));
         ShowLayoutSaved = false; // offered once
         OnHistoryChanged();
     }
@@ -191,7 +191,7 @@ public sealed partial class DashboardViewModel : ObservableObject
     private void Redo()
     {
         SaveNudges();
-        _history.Redo(ApplyChanges);
+        _history.Redo(changes => ApplyChanges(changes, reopenWindows: true));
         ShowLayoutSaved = false;
         OnHistoryChanged();
     }
@@ -201,7 +201,7 @@ public sealed partial class DashboardViewModel : ObservableObject
     private void DiscardChanges()
     {
         SaveNudges();
-        if (ApplyChanges(_history.ChangesToEditStart()))
+        if (ApplyChanges(_history.ChangesToEditStart(), reopenWindows: true))
         {
             var discarded = _history.Record("discard changes", Capture());
             _isDiscarding = true;
@@ -287,7 +287,8 @@ public sealed partial class DashboardViewModel : ObservableObject
     /// Makes the dashboards what <paramref name="changes"/> says: loads, adds and removes them, and saves. False when a
     /// file couldn't be saved or deleted: then nothing has changed, and the step can be tried again.
     /// </summary>
-    private bool ApplyChanges(IReadOnlyList<LayoutChange> changes)
+    /// <param name="reopenWindows">Dashboards that come back get their own window opened again if it was open.</param>
+    private bool ApplyChanges(IReadOnlyList<LayoutChange> changes, bool reopenWindows)
     {
         // First what can fail.
         try
@@ -305,6 +306,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         try
         {
             DashboardDocumentViewModel? show = null;
+            var returned = new List<DashboardDocumentViewModel>();
             foreach (var change in changes)
             {
                 if (change.After is null)
@@ -319,6 +321,7 @@ public sealed partial class DashboardViewModel : ObservableObject
                     dashboard = NewViewModel(doc);
                     Dashboards.Add(dashboard);
                     show = dashboard;
+                    returned.Add(dashboard);
                 }
                 else
                 {
@@ -348,6 +351,11 @@ public sealed partial class DashboardViewModel : ObservableObject
                 _services.Dialogs.CloseDashboardWindow(dashboard);
                 Dashboards.Remove(dashboard);
                 dashboard.Dispose();
+            }
+
+            foreach (var dashboard in returned)
+            {
+                _services.Dialogs.ReturnDashboardWindow(dashboard, reopenWindows);
             }
 
             OnPropertyChanged(nameof(IsWaiting));
@@ -442,7 +450,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             state[dashboard.Id] = DashboardRepository.Serialize(doc);
         }
 
-        if (!ApplyChanges(LayoutHistory.Changes(Capture(), state)))
+        if (!ApplyChanges(LayoutHistory.Changes(Capture(), state), reopenWindows: false))
         {
             return;
         }

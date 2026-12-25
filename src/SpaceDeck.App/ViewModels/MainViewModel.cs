@@ -157,8 +157,10 @@ public sealed partial class MainViewModel : ObservableObject
             UpdateBanner(); // whether the Lian Li plugin matters depends on the hardware
         };
         fans.ProfileSwitched += OnProfileSwitched;
+        fans.Refreshed += TakeInFanProfiles; // FanControl may start, or be chosen in Settings, long after SpaceDeck
         tray.NotificationClicked += Open;
         _alerts.Active.CollectionChanged += (_, _) => UpdateNotices();
+        _alerts.NewLimitsChanged += UpdateNotices;
         _automation.Evaluated += UpdateNotices; // every check: a pause starts, ends or moves
 
         // The notice bar's and badge's colours come from converters reading the skin: re-run them on a skin change.
@@ -175,8 +177,10 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Keeps the header picker in step when a dashboard tile, automation or FanControl itself switches the profile.</summary>
-    private void OnProfileSwitched(string name)
+    internal void OnProfileSwitched(string name)
     {
+        FanProfileStatus = $"FanControl: {name}";
+        FanProfileProblem = null; // also when the picker shows this profile already: an earlier switch may have failed
         if (string.Equals(SelectedFanProfile, name, StringComparison.OrdinalIgnoreCase))
         {
             return;
@@ -191,8 +195,6 @@ public sealed partial class MainViewModel : ObservableObject
             }
 
             SelectedFanProfile = FanProfiles.FirstOrDefault(p => p.Equals(name, StringComparison.OrdinalIgnoreCase));
-            FanProfileStatus = $"FanControl: {name}";
-            FanProfileProblem = null;
         }
         finally
         {
@@ -243,6 +245,12 @@ public sealed partial class MainViewModel : ObservableObject
             case StatusActionKind.ShowAll:
                 Open("alerts");
                 break;
+            case StatusActionKind.ShowLimits:
+                ShowNewLimits();
+                break;
+            case StatusActionKind.ReplaceInput when action.SensorId is { } id && _store.SensorsById.TryGetValue(id, out var calculated):
+                NavItems.Select(n => n.Page).OfType<SensorsViewModel>().First().EditCalculatedCommand.Execute(calculated);
+                break;
             case StatusActionKind.Fix: // the panel that restarts the cooler's USB connection
                 Open("screens/cooler");
                 _screens.ShowCoolerRestart();
@@ -263,8 +271,7 @@ public sealed partial class MainViewModel : ObservableObject
                 StorageNotices.Shared.Dismiss();
                 break;
             case StatusActionKind.StopRecording:
-                _recorder.AutomaticStoppedByUser = _recorder.IsAutomatic; // or its rule would start another at once
-                _recorder.Stop();
+                _recorder.StopByUser(); // or its rule would start another at once
                 break;
             case StatusActionKind.Silence when action.SensorId is { } id:
                 _alerts.Silence(id);
@@ -282,7 +289,25 @@ public sealed partial class MainViewModel : ObservableObject
     {
         _windowShown = shown;
         UpdatePageVisibility();
+        NoteNewLimitsSeen();
     }
+
+    private void ShowNewLimits()
+    {
+        Open("alerts");
+        _alerts.CloseNewLimits();
+    }
+
+    /// <summary>The notice about new limits counts as given once it stands in a window that isn't in the tray.</summary>
+    private void NoteNewLimitsSeen()
+    {
+        if (_windowShown && (SkinManager.NewLook ? Status.Line.Action?.Kind == StatusActionKind.ShowLimits : ShowBanner && _showsNewLimits))
+        {
+            _alerts.NewLimitsSeen();
+        }
+    }
+
+    private bool _showsNewLimits;
 
     /// <summary>Tells the polling pages whether they are on screen: the selected page of a shown window.</summary>
     private void UpdatePageVisibility()
@@ -357,22 +382,48 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Re-reads FanControl's configs (called when the picker opens) without switching anything.</summary>
     public void RefreshFanProfiles()
     {
+        _fans.Refresh(); // TakeInFanProfiles does the rest
+        if (FanControlAvailable)
+        {
+            FanProfileProblem = null;
+        }
+    }
+
+    /// <summary>The main window came to the front: the picker is off while FanControl isn't found, so opening it can't look again.</summary>
+    public void LookForFanControl()
+    {
+        if (!FanControlAvailable && !AppMode.IsReplay)
+        {
+            _fans.Refresh();
+        }
+    }
+
+    /// <summary>The service has looked for FanControl and its configs, whoever asked for it.</summary>
+    private void TakeInFanProfiles()
+    {
         _suppressProfileSwitch = true;
         try
         {
-            _fans.Refresh();
             // LastProfile follows FanControl's own record when it has one (a profile picked in FanControl itself).
             var current = _fans.LastProfile ?? SelectedFanProfile;
-            FillFanProfiles();
+            if (!FanProfiles.SequenceEqual(_fans.Configs.Select(c => c.Name), StringComparer.Ordinal))
+            {
+                FillFanProfiles(); // only then: the picker may be open
+            }
 
+            var wasAvailable = FanControlAvailable;
             FanControlAvailable = _fans.Install is not null && !AppMode.IsReplay;
-            SelectedFanProfile = current is not null && FanProfiles.Contains(current) ? current : null;
+            SelectedFanProfile = FanProfiles.FirstOrDefault(p => p.Equals(current, StringComparison.OrdinalIgnoreCase));
             if (!FanControlAvailable)
             {
                 FanProfileStatus = AppMode.IsReplay ? "Replay" : "FanControl not found";
+                FanProfileProblem = AppMode.IsReplay ? null : "FanControl not found";
             }
-
-            FanProfileProblem = FanControlAvailable || AppMode.IsReplay ? null : "FanControl not found";
+            else if (!wasAvailable)
+            {
+                FanProfileStatus = null; // "not found" is over; why a switch failed stays
+                FanProfileProblem = null;
+            }
         }
         finally
         {
@@ -540,8 +591,11 @@ public sealed partial class MainViewModel : ObservableObject
         var until = _automation.HoldUntil is { } hold && hold != DateTimeOffset.MaxValue ? Appearance.Time(hold.LocalDateTime) : null;
         var storage = AppNotices.ForStorage(StorageNotices.Shared.Current);
         var paused = AppNotices.ForPausedAutomation(_automation.IsHolding, rulesInUse, until);
+        var newLimits = AppNotices.ForNewLimits(_alerts.NewLimitsText);
+        var kind = AppNotices.Pick(_systemNotice?.Rank, storage is not null, level, paused is not null, newLimits is not null);
+        _showsNewLimits = kind == NoticeKind.NewLimits;
 
-        switch (AppNotices.Pick(_systemNotice?.Rank, storage is not null, level, paused is not null))
+        switch (kind)
         {
             case NoticeKind.System when _systemNotice is { } system:
                 // A lasting sensor-source error mustn't hide the alerts (with no readings or in a replay they're old).
@@ -562,10 +616,15 @@ public sealed partial class MainViewModel : ObservableObject
             case NoticeKind.PausedAutomation:
                 Show(paused, _automation.Resume);
                 break;
+            case NoticeKind.NewLimits:
+                Show(newLimits, ShowNewLimits);
+                break;
             default:
                 ShowBanner = false;
                 break;
         }
+
+        NoteNewLimitsSeen();
 
         void Show(AppNotice? notice, Action action)
         {

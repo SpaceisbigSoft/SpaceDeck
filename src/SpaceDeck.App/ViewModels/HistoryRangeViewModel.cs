@@ -958,6 +958,11 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
             return;
         }
 
+        await ExportToAsync(sensors, span, path);
+    }
+
+    internal async Task ExportToAsync(IReadOnlyList<SensorItem> sensors, HistorySpan span, string path)
+    {
         IsExporting = true;
         using var cancel = new CancellationTokenSource();
         _export = cancel;
@@ -968,7 +973,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
                 ExportStatus = $"Exporting… {Math.Clamp((t - span.FromUnixMs) * 100 / Math.Max(1, span.LengthMs), 0, 100)} %";
             }
         });
-        string result;
+        string? result = null;
         try
         {
             var rows = await HistoryExport.ExportAsync(_store.Client, sensors, span.FromUnixMs, span.ToUnixMs, path, progress, cancel.Token, _store);
@@ -978,13 +983,15 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
         {
             result = "Export canceled.";
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or TimeoutException or ObjectDisposedException)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or TimeoutException or ObjectDisposedException or ArgumentException)
         {
             result = LookWords.Of($"Export failed: {ex.Message}");
         }
-
-        IsExporting = false;
-        _export = null;
-        ExportStatus = result;
+        finally
+        {
+            IsExporting = false; // whatever happened: while it is set, the button only cancels
+            _export = null;
+            ExportStatus = result ?? "Export failed.";
+        }
     }
 }

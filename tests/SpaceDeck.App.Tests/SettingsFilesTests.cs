@@ -58,6 +58,48 @@ public sealed class SettingsFilesTests : IDisposable
     }
 
     [Fact]
+    public void NewLimits_AreToldAfterAnUpdateOnly()
+    {
+        Assert.Equal(false, AppSettings.Load().NewLimitsPending);
+
+        File.WriteAllText(SettingsPath, """{ "Skin": "Nord" }"""); // from before 0.3
+        var settings = AppSettings.Load();
+        Assert.Equal(true, settings.NewLimitsPending);
+        settings.NewLimitsPending = false;
+        settings.Save();
+        Assert.Equal(false, AppSettings.Load().NewLimitsPending);
+    }
+
+    /// <summary>Both belong to this PC, whatever a backup says.</summary>
+    [Fact]
+    public void ARestore_LeavesTheStartWithWindowsAndTheNoticeAlone()
+    {
+        var root = JsonNode.Parse(RestoredSettings.From("""{ "StartWithWindows": true, "NewLimitsPending": true }""", """{ "NewLimitsPending": false }""", true, NtfySettings.NewTopic).Json)!;
+        Assert.Null(root["StartWithWindows"]);
+        Assert.False((bool?)root["NewLimitsPending"]);
+    }
+
+    [Theory]
+    [InlineData(null, true, true, true, true, false)] // on since 0.2.3: remembered
+    [InlineData(false, true, true, true, true, false)] // turned on in 0.2.3
+    [InlineData(true, false, false, true, true, true)] // an uninstall took it away
+    [InlineData(true, false, true, true, true, false)] // another copy of SpaceDeck starts: left alone
+    [InlineData(true, false, false, false, true, false)] // a build somewhere else
+    [InlineData(false, false, false, true, false, false)]
+    [InlineData(null, false, false, true, null, false)]
+    public void StartWithWindows_ComesBackAfterInstallingAgain(bool? choice, bool isOn, bool hasEntry, bool isInstalled, bool? kept, bool putBack) =>
+        Assert.Equal((kept, putBack), AppLifetime.StartupChoice(choice, isOn, hasEntry, isInstalled));
+
+    [Fact]
+    public void Installed_IsUnderProgramFiles()
+    {
+        var programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        Assert.True(AppLifetime.IsInstalled(Path.Combine(programs, "SpaceDeck", "SpaceDeck.exe")));
+        Assert.False(AppLifetime.IsInstalled(Path.Combine(_dir, "SpaceDeck.exe")));
+        Assert.False(AppLifetime.IsInstalled(null));
+    }
+
+    [Fact]
     public void LockedSettings_AreNotReplacedByDefaults()
     {
         const string text = """{ "Skin": "Nord" }""";
@@ -518,6 +560,25 @@ public sealed class SettingsFilesTests : IDisposable
         }
 
         BackupService.Stage(backup);
+    }
+
+    /// <summary>1: 0.2.3 would restore a backup without the phone alerts' topic, and end them without a word.</summary>
+    [Fact]
+    public void ABackup_SaysItNeedsThisVersion_AndOlderOnesAreRead()
+    {
+        File.WriteAllText(SettingsPath, "{}");
+        var made = Path.Combine(_dir, "made.zip");
+        BackupService.Create(made, settingsAreSaved: true);
+        using (var zip = ZipFile.OpenRead(made))
+        using (var reader = new StreamReader(zip.GetEntry("manifest.json")!.Open()))
+        {
+            Assert.Equal(2, (int)JsonNode.Parse(reader.ReadToEnd())!["version"]!);
+        }
+
+        Assert.NotNull(BackupService.Inspect(made)); // its own check too
+        var older = Path.Combine(_dir, "older.zip");
+        WriteBackup(older, "{}"); // version 1
+        Assert.Equal(1, BackupService.Inspect(older).Files);
     }
 
     private static void WriteBackup(string path, string settings)

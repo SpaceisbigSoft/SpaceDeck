@@ -278,8 +278,17 @@ public sealed class DashboardRepository
     /// </summary>
     private static readonly HashSet<WidgetType> LaterKinds = [WidgetType.ClosestToLimit, WidgetType.ActiveWarnings];
 
+    /// <summary>Kinds of section that came after 0.2.3, which shows one it doesn't know as the processor. Add every new kind.</summary>
+    private static readonly HashSet<string> LaterSections = new(["cooling", "voltages"], StringComparer.Ordinal);
+
+    private static bool IsLater(TileSpec tile) =>
+        LaterKinds.Contains(tile.Type) || (tile is { Type: WidgetType.Section, Section: { } section } && LaterSections.Contains(section));
+
     /// <summary>The key of a <see cref="DashboardDocument.Screen"/> as large as a monitor; 0.2.3 drops one it finds under "screen".</summary>
     private const string MonitorKey = "monitor";
+
+    /// <summary>On a tile that <see cref="ForFile"/> set aside: its place in the list, which the Tab key goes by.</summary>
+    private const string PlaceKey = "at";
 
     /// <summary>
     /// As <see cref="Serialize"/>, but what 0.2.3 can't read stands under keys that it leaves alone and writes back, so going
@@ -289,7 +298,7 @@ public sealed class DashboardRepository
     {
         ArgumentNullException.ThrowIfNull(doc);
         var isMonitor = doc.Screen is { IsMonitor: true };
-        if (!isMonitor && !doc.Tiles.Exists(t => LaterKinds.Contains(t.Type)))
+        if (!isMonitor && !doc.Tiles.Exists(IsLater))
         {
             return Serialize(doc);
         }
@@ -305,15 +314,17 @@ public sealed class DashboardRepository
         var aside = root["unreadTiles"] as JsonArray ?? [];
         for (var i = 0; i < doc.Tiles.Count; i++)
         {
-            if (LaterKinds.Contains(doc.Tiles[i].Type))
+            if (IsLater(doc.Tiles[i]))
             {
-                aside.Add(tiles[i]!.DeepClone());
+                var tile = tiles[i]!.DeepClone().AsObject();
+                tile[PlaceKey] = i;
+                aside.Add(tile);
             }
         }
 
         for (var i = doc.Tiles.Count - 1; i >= 0; i--)
         {
-            if (LaterKinds.Contains(doc.Tiles[i].Type))
+            if (IsLater(doc.Tiles[i]))
             {
                 tiles.RemoveAt(i);
             }
@@ -464,7 +475,13 @@ public sealed class DashboardRepository
                 tile.Row = doc.Tiles.Max(t => t.Row + t.RowSpan);
             }
 
-            doc.Tiles.Add(tile);
+            var place = doc.Tiles.Count;
+            if (tile.OtherKeys?.Remove(PlaceKey, out var at) == true && at.ValueKind == JsonValueKind.Number && at.TryGetInt32(out var index))
+            {
+                place = Math.Clamp(index, 0, place);
+            }
+
+            doc.Tiles.Insert(place, tile);
             taken++;
         }
 

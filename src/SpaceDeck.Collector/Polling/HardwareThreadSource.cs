@@ -75,7 +75,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     private ReadResult? _statusFrom; // the status taken with the last read, on the hardware thread (null: ask the source)
 
     private sealed record ReadResult(SensorCatalog Catalog, SensorReading[] Readings, string? Notice, string? SlowDevices,
-        ExceptionDispatchInfo? UpdateError, ExceptionDispatchInfo? ReadError, SourceStatus Status, string? StatusMessage, int Resumes, long TakenAt);
+        ExceptionDispatchInfo? UpdateError, ExceptionDispatchInfo? ReadError, SourceStatus Status, string? StatusMessage, int Resumes, long StartedAt, long TakenAt);
 
     /// <param name="wait">How long a poll waits for its read (tests); null for <see cref="DefaultWait"/>.</param>
     /// <param name="hold">How long old values are shown while a read runs (tests); null for <see cref="DefaultHold"/>.</param>
@@ -139,6 +139,8 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     /// <summary>The last <see cref="Read"/> showed an earlier read's values again.</summary>
     public bool IsRepeating { get; private set; }
 
+    public long? ReadAt => _shown?.StartedAt;
+
     /// <summary>A read is still running: closing now would wait for it.</summary>
     public bool IsBusy => _reading is { IsCompleted: false };
 
@@ -168,6 +170,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
         // cooler, history, alerts) must not hang with it.
         var resumes = _resumes;
         var before = _turn?.Last;
+        var waitsForOld = _turn is { IsOver: false }; // the old read has hung for long already: no use in waiting for it here
         _opening = true;
         _readingStarted = _awakeSince = _time.GetTimestamp();
         _reading = Run(() =>
@@ -179,17 +182,26 @@ internal sealed partial class HardwareThreadSource : ISensorSource
                 Task.WaitAny(before); // not Wait: one that failed to close is over too
             }
 
+            var started = _time.GetTimestamp();
             if (!_disposed)
             {
                 _inner.Open();
             }
 
-            return Snapshot(null, null, null, resumes);
+            return Snapshot(null, null, null, resumes, started);
         });
-        if (Task.WaitAny([_reading], _openWait) != 0)
+        if (Task.WaitAny([_reading], waitsForOld ? TimeSpan.Zero : _openWait) != 0)
         {
             LookIfAnswering();
-            LogOpenLate(_logger, _openWait.TotalSeconds);
+            if (waitsForOld)
+            {
+                LogOpenAfterOld(_logger, _turn?.Device ?? "unknown device");
+            }
+            else
+            {
+                LogOpenLate(_logger, _openWait.TotalSeconds);
+            }
+
             return;
         }
 
@@ -346,6 +358,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     /// <summary>One read on the hardware thread, with the same steps and error handling as the poll loop's.</summary>
     private ReadResult ReadOnce(int resumes)
     {
+        var started = _time.GetTimestamp();
         _trace.Start();
         _trace.Begin($"{_inner.Name}.update", () => _inner.CurrentDevice);
         ExceptionDispatchInfo? updateError = null;
@@ -365,11 +378,11 @@ internal sealed partial class HardwareThreadSource : ISensorSource
             _trace.EndStep(null);
         }
 
-        return Snapshot(notice, _inner.SlowDevices, updateError, resumes);
+        return Snapshot(notice, _inner.SlowDevices, updateError, resumes, started);
     }
 
     /// <summary>The source's catalog and readings, taken on the hardware thread.</summary>
-    private ReadResult Snapshot(string? notice, string? slowDevices, ExceptionDispatchInfo? updateError, int resumes)
+    private ReadResult Snapshot(string? notice, string? slowDevices, ExceptionDispatchInfo? updateError, int resumes, long started)
     {
         var catalog = _inner.Catalog;
         var readings = new SensorReading[catalog.Sensors.Count];
@@ -385,7 +398,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
         }
 
         return new ReadResult(catalog, readings, notice, slowDevices, updateError, readError, _inner.Status, _inner.StatusMessage,
-            resumes, _time.GetTimestamp());
+            resumes, started, _time.GetTimestamp());
     }
 
     /// <summary>Takes a finished read: its values now, or with its new catalog once the poll asks for that.</summary>
@@ -483,6 +496,9 @@ internal sealed partial class HardwareThreadSource : ISensorSource
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Opening the hardware hasn't finished after {Seconds} s; the other sources go on, and its sensors are added once it has.")]
     private static partial void LogOpenLate(ILogger logger, double seconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The hardware is opened again once the old read returns ({Device}); the other sources go on until then.")]
+    private static partial void LogOpenAfterOld(ILogger logger, string device);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Hardware read returned after {Seconds} s in {Step}.")]
     private static partial void LogReadDone(ILogger logger, long seconds, string step);

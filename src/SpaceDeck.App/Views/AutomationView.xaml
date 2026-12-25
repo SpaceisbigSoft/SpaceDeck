@@ -118,7 +118,7 @@
                               Command="{Binding DataContext.MoveDownCommand, ElementName=Root}" CommandParameter="{Binding}">
                         <TextBlock Text="&#xE70D;" FontFamily="{StaticResource IconFont}" />
                       </Button>
-                      <Button Content="Replace sensor…" Margin="0,0,4,0" Visibility="{Binding IsSensorGone, Converter={StaticResource VisibleWhen}}"
+                      <Button Content="Replace sensor…" Margin="0,0,4,0" Visibility="{Binding CanReplace, Converter={StaticResource VisibleWhen}}"
                               Command="{Binding DataContext.ReplaceSensorCommand, ElementName=Root}" CommandParameter="{Binding}" />
                       <Button Content="Edit" Margin="0,0,4,0" AutomationProperties.Name="{Binding Title, StringFormat='Edit {0}'}"
                               Command="{Binding DataContext.EditRuleCommand, ElementName=Root}" CommandParameter="{Binding}" />

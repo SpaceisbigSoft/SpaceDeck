@@ -27,6 +27,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     private bool _board;
     private bool _frozen;
     private float _volts;
+    private TimeSpan _asleep;
 
     public CoolerUsbRestarterTests()
     {
@@ -53,7 +54,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
 
     private CoolerRestartMessage State => _hub.CoolerRestart!;
 
-    private CoolerUsbRestarter Create() => new(_hub, _bridge, _usb, new CoolerRestartLog(_folder), _logged, _clock);
+    private CoolerUsbRestarter Create() => new(_hub, _bridge, _usb, new CoolerRestartLog(_folder), _logged, _clock, () => _asleep);
 
     private string LogFile => Path.Combine(_folder, CoolerRestartLog.FileName);
 
@@ -517,7 +518,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
         Assert.Equal(CoolerPumpAlarm.Slow, State.PumpAlarm);
     }
 
-    /// <summary>In the run that asked Windows nothing changes: a pump that couldn't be read was in trouble.</summary>
+    /// <summary>Without an interruption nothing changes: a pump that couldn't be read was in trouble.</summary>
     [Fact]
     public void WithoutAServiceStart_AnAlarmWithoutReadings_Stays()
     {
@@ -529,6 +530,227 @@ public sealed class CoolerUsbRestarterTests : IDisposable
         _pump = 2910;
         Run(30);
         Assert.Equal(CoolerPumpAlarm.NoReading, State.PumpAlarm);
+    }
+
+    /// <summary>The PC sleeps.</summary>
+    private void Sleep(TimeSpan time)
+    {
+        _clock.Advance(time);
+        _asleep += time;
+        _restarter.Tick(); // before any poll: this is what raised the alarm
+    }
+
+    /// <summary>The hardware is closed and opened again: no polls meanwhile, only ticks.</summary>
+    private void Reopen(int seconds)
+    {
+        _hub.AnnounceSourcesClosing();
+        for (var i = 0; i < seconds; i++)
+        {
+            _clock.Advance(TimeSpan.FromSeconds(1));
+            _restarter.Tick();
+        }
+
+        _hub.PublishCatalog(_hub.Snapshot().Catalog with { });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnInterruptionWithinTheWatchedMinute_IsNoAlarm_AndThePumpGetsItsFullMinuteAfterIt(bool sleeps)
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        WindowsAnswers(0);
+        Run(50);
+        if (sleeps)
+        {
+            Sleep(TimeSpan.FromHours(8));
+        }
+        else
+        {
+            Reopen(25);
+        }
+
+        Assert.Equal(CoolerPumpAlarm.None, State.PumpAlarm);
+        (_pump, _cpu) = (null, null); // still waking up
+        Run(5);
+        (_pump, _cpu) = (2910, 41);
+        Run(55);
+        Assert.Equal(CoolerPumpAlarm.None, State.PumpAlarm);
+        _pump = 0;
+        Run(2);
+        Assert.Equal(CoolerPumpAlarm.Slow, State.PumpAlarm);
+        _pump = 2910;
+        Reopen(5);
+        Run(30);
+        Assert.Equal(CoolerPumpAlarm.Slow, State.PumpAlarm); // and that one stays
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APumpThatIsNotReadAfterAnInterruption_IsAnAlarm_ThatEndsWithAPumpThatRuns(bool sleeps)
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        WindowsAnswers(0);
+        if (sleeps)
+        {
+            Sleep(TimeSpan.FromHours(8));
+        }
+        else
+        {
+            Reopen(5);
+        }
+
+        _pump = null; // the CPU is read
+        Run(9);
+        Assert.Equal(CoolerPumpAlarm.None, State.PumpAlarm);
+        Run(3);
+        Assert.Equal(CoolerPumpAlarm.NoReading, State.PumpAlarm);
+        Run(300);
+        Assert.Equal(CoolerPumpAlarm.NoReading, State.PumpAlarm); // also after the minute
+        _pump = 2910;
+        Run(1);
+        Assert.Equal(CoolerPumpAlarm.NoReading, State.PumpAlarm);
+        Run(1);
+        Assert.Equal(CoolerPumpAlarm.None, State.PumpAlarm);
+        _pump = 900;
+        Run(2);
+        Assert.Equal(CoolerPumpAlarm.Slow, State.PumpAlarm); // still watched
+    }
+
+    [Fact]
+    public void AnAlarmFromBeforeAnInterruption_Stays()
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        _pump = null;
+        Run(11);
+        Reopen(5);
+        _pump = 2910;
+        Run(30);
+        Assert.Equal(CoolerPumpAlarm.NoReading, State.PumpAlarm);
+    }
+
+    /// <summary>What the real filter does with a pump that stops: the first 0 is held back, and the old speed returned.</summary>
+    [Fact]
+    public void APumpThatStops_NeverPassesOnItsOldSpeed()
+    {
+        var filter = new SpeedGlitchFilter();
+        filter.SetSensors(_hub.Snapshot().Catalog.Sensors);
+        _hub.IsHeldBack = filter.IsHeldBack;
+        for (var i = 0; i < 3; i++)
+        {
+            filter.Filter(0, 2910);
+        }
+
+        Hang();
+        _pump = filter.Filter(0, 0);
+        Assert.Equal(2910, _pump);
+        Run(1);
+        Press();
+        Assert.Equal(CoolerRestartBlock.PumpNoReading, State.Block);
+
+        _pump = filter.Filter(0, 0);
+        Run(1);
+        Press();
+        Assert.Equal(CoolerRestartBlock.PumpSlow, State.Block);
+        Assert.Empty(_usb.Asked);
+    }
+
+    [Fact]
+    public void AMisreadDuringARestart_IsNoAlarm_AlsoAtTheSlowestInterval()
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        var held = false;
+        _hub.IsHeldBack = _ => held;
+        for (var i = 1; i <= 8; i++)
+        {
+            held = i % 3 != 0; // two of three are held back
+            for (var second = 0; second < 5; second++)
+            {
+                _clock.Advance(TimeSpan.FromSeconds(1));
+                _restarter.Tick();
+            }
+
+            _hub.PublishValues(Poll());
+        }
+
+        _restarter.Tick();
+        Assert.Equal(CoolerPumpAlarm.None, State.PumpAlarm);
+    }
+
+    [Fact]
+    public void AReadingHandedOutLate_CountsFromWhenItWasRead()
+    {
+        Hang();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        _hub.ReadAt = _clock.GetTimestamp() - TimeSpan.FromSeconds(4).Ticks;
+        _hub.PublishValues(Poll());
+        Press();
+        Assert.Equal(CoolerRestartBlock.PumpNoReading, State.Block); // 4 s old: not "now"
+        Assert.Empty(_usb.Asked);
+
+        _hub.ReadAt = null;
+        Run(15);
+        Assert.Equal(CoolerRestartBlock.None, State.Block);
+    }
+
+    [Fact]
+    public void AFileThatCantBeOpenedAtTheStart_StopsRestarts_UntilItCan()
+    {
+        OneRestart();
+        _restarter.Dispose();
+        using (File.Open(LogFile, FileMode.Open, FileAccess.Read, FileShare.None)) // a virus scanner
+        {
+            _restarter = Create();
+            _hub.PublishCatalog(_hub.Snapshot().Catalog with { });
+            Hang();
+            Run(30);
+            Press();
+            Assert.Equal(CoolerRestartBlock.CannotReadTimes, State.Block);
+            Assert.Contains("restart the PC", CoolerRestartText.Describe(new CoolerRestartInput(State), t => "").Body, StringComparison.Ordinal);
+            Assert.Single(_logged.Lines, l => l.Contains("can't be opened right now", StringComparison.Ordinal));
+        }
+
+        Run(11);
+        Assert.Equal(CoolerRestartBlock.TooSoon, State.Block); // the restart from before counts again
+        Assert.Equal(CoolerRestartStage.None, State.Stage);
+        Assert.Single(_usb.Asked);
+        Run(600);
+        Hang();
+        Press();
+        WaitUntilAsked(2);
+    }
+
+    /// <summary>The service ended during a restart, and learns that only later: the pump is watched from then.</summary>
+    [Fact]
+    public void AFileThatCantBeOpenedAtTheStart_LosesNoPumpWatch()
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        _clock.Advance(TimeSpan.FromSeconds(100));
+        _restarter.Dispose();
+        using (File.Open(LogFile, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            _restarter = Create();
+            _hub.PublishCatalog(_hub.Snapshot().Catalog with { });
+            Run(30); // more than two minutes since the restart by now, but it was cut off
+        }
+
+        Run(11);
+        Assert.Equal((CoolerRestartStage.Working, CoolerRestartBlock.Running), (State.Stage, State.Block));
+        _pump = 900;
+        Run(2);
+        Assert.Equal(CoolerPumpAlarm.Slow, State.PumpAlarm);
+        Assert.Single(_usb.Asked);
     }
 
     /// <summary>One restart, done and over; the cooler hangs again and everything else would allow the next.</summary>

@@ -145,12 +145,53 @@ public class FrozenGpuWatchTests
         var watch = new FrozenGpuWatch(S(10));
         var same = Values(45, 1800, 120.5f, 30);
         watch.Look(TempClockPowerLoad, same, S(0));
-        Assert.Single(watch.Look(TempClockPowerLoad, same, S(10)));
+        Assert.Empty(watch.Look(TempClockPowerLoad, same, S(9)));
 
         watch.Forget(); // the reader was restarted
         Assert.Empty(watch.Look(TempClockPowerLoad, same, S(11)));
         Assert.Empty(watch.Look(TempClockPowerLoad, same, S(20)));
         Assert.Single(watch.Look(TempClockPowerLoad, same, S(21)));
+    }
+
+    [Fact]
+    public void AFrozenGpu_StaysFrozenWithANewReader_UntilAValueDiffers()
+    {
+        var watch = new FrozenGpuWatch(S(10));
+        var same = Values(45, 1800, 120.5f, 30);
+        watch.Look(TempClockPowerLoad, same, S(0));
+        Assert.Single(watch.Look(TempClockPowerLoad, same, S(10)));
+
+        for (var restart = 1; restart <= 2; restart++)
+        {
+            watch.Forget();
+            Assert.Empty(watch.Look(TempClockPowerLoad, Values(null, null, null, null), S(20 * restart))); // no answer yet
+            Assert.True(watch.IsWaiting);
+            Assert.Single(watch.Look(TempClockPowerLoad, Values(45, null, 120.5f, 30), S((20 * restart) + 1))); // the old values again
+            Assert.Single(watch.Look(TempClockPowerLoad, same, S((20 * restart) + 2)));
+        }
+
+        Assert.False(watch.IsWaiting);
+        Assert.Empty(watch.Look(TempClockPowerLoad, Values(45, 1800, 121, 30), S(70)));
+        Assert.Empty(watch.Look(TempClockPowerLoad, Values(45, 1800, 121, 30), S(79)));
+        Assert.Single(watch.Look(TempClockPowerLoad, Values(45, 1800, 121, 30), S(80)));
+    }
+
+    [Fact]
+    public void AFrozenGpu_StaysFrozen_WhenTheCatalogChanges()
+    {
+        var watch = new FrozenGpuWatch(S(10));
+        watch.Look(TempClockPowerLoad, Values(45, 1800, 120.5f, 30), S(0));
+        Assert.Single(watch.Look(TempClockPowerLoad, Values(45, 1800, 120.5f, 30), S(10)));
+
+        // A new reader lists one sensor more, and the others in another place.
+        watch.Forget();
+        var old = TempClockPowerLoad.Sensors;
+        var more = new SensorCatalog(2, TempClockPowerLoad.Hardware, [old[0] with { Id = $"{Gpu}/hot-spot" }, .. old]);
+        Assert.Empty(watch.Look(more, Values(null, null, null, null, null), S(11)));
+        Assert.True(watch.IsWaiting);
+        Assert.Single(watch.Look(more, Values(50, 45, 1800, 120.5f, 30), S(12)));
+
+        Assert.Empty(watch.Look(more, Values(50, 45, 1800, 121, 30), S(13)));
     }
 
     [Fact]

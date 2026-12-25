@@ -93,8 +93,7 @@ public sealed partial class RecordingsViewModel : ObservableObject
     {
         if (_recorder.IsRecording)
         {
-            _recorder.AutomaticStoppedByUser = _recorder.IsAutomatic;
-            var summary = _recorder.Stop();
+            var summary = _recorder.StopByUser();
             if (summary is not null)
             {
                 _dialogs.ShowRecordingSummary(summary);

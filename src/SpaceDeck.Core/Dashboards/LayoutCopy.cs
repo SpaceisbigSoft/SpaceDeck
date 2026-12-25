@@ -17,6 +17,9 @@ public static partial class LayoutCopy
     /// <summary>Which minor version has started here before. Not .json, so it is no part of a backup or a restore.</summary>
     public const string MarkerFile = "layout-version.txt";
 
+    /// <summary>When a copy was first tried and not even its folder could be made: "0.3 2026-12-25T…Z". Goes with the copy.</summary>
+    public const string FirstTryFile = "layout-copy-first-try.txt";
+
     /// <summary>The first version that keeps copies.</summary>
     private static readonly Version First = new(0, 3);
 
@@ -54,15 +57,34 @@ public static partial class LayoutCopy
 
         var target = Path.Combine(directory, $"{FolderPrefix}{minor}.0");
         var temp = target + PartialSuffix;
+        var tried = Path.Combine(directory, FirstTryFile);
         var leftOut = new List<string>();
+        var isNone = false;
         try
         {
             var settings = Path.Combine(directory, "settings.json");
             var dashboards = DashboardFiles(Path.Combine(directory, "dashboards"));
-            if (!Directory.Exists(target) && (File.Exists(settings) || dashboards.Count > 0)) // else a new install
+            var firstTry = FirstTry(tried, minor, temp);
+            if (Directory.Exists(target) || (!File.Exists(settings) && dashboards.Count == 0))
             {
-                DateTime? firstTry = Directory.Exists(temp) ? Directory.GetCreationTimeUtc(temp) : null;
-                Directory.CreateDirectory(Path.Combine(temp, "dashboards"));
+                // Made before, or a new install.
+            }
+            else if (firstTry is null && minor == First && WasSavedByFirst(settings))
+            {
+                isNone = true; // it ran before and could neither copy nor note when: nothing here is known to be the old layout
+            }
+            else
+            {
+                try
+                {
+                    Directory.CreateDirectory(Path.Combine(temp, "dashboards"));
+                }
+                catch (Exception ex) when (firstTry is null && ex is IOException or UnauthorizedAccessException)
+                {
+                    NoteFirstTry(tried, minor);
+                    throw;
+                }
+
                 var until = DateTime.UtcNow + SafeJsonFile.DefaultRetry;
                 Exception? failed = null;
                 foreach (var file in dashboards.Prepend(settings))
@@ -106,6 +128,7 @@ public static partial class LayoutCopy
                 if (leftOut.Count > 0 && DashboardFiles(Path.Combine(temp, "dashboards")).Count == 0)
                 {
                     DeleteFolder(temp); // nothing of the old layout is left to offer
+                    isNone = true;
                 }
                 else
                 {
@@ -128,8 +151,64 @@ public static partial class LayoutCopy
             // The copy itself says it was made. A new install without the marker makes one at a later start: harmless.
         }
 
-        return leftOut.Count == 0 ? null
+        DeleteFile(tried);
+        return isNone ? $"There is no copy of your layout from before {minor}.0: it was changed before SpaceDeck could copy it."
+            : leftOut.Count == 0 ? null
             : $"The copy of your layout from before {minor}.0 is without {string.Join(", ", leftOut)}: changed or made before SpaceDeck could copy it.";
+    }
+
+    /// <summary>When the first try was, as far as that is known.</summary>
+    private static DateTime? FirstTry(string tried, Version minor, string temp)
+    {
+        DateTime? made = Directory.Exists(temp) ? Directory.GetCreationTimeUtc(temp) : null;
+        try
+        {
+            return File.Exists(tried) && File.ReadAllText(tried).Split(' ') is [var version, var time] && version == minor.ToString()
+                && DateTime.TryParse(time, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var noted)
+                && !(made < noted) ? noted : made;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return made;
+        }
+    }
+
+    private static void NoteFirstTry(string tried, Version minor)
+    {
+        try
+        {
+            SafeJsonFile.WriteAtomic(tried, $"{minor} {DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture)}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // WasSavedByFirst is the last resort.
+        }
+    }
+
+    /// <summary>settings.json has a key that 0.3 always writes and nothing before it knew.</summary>
+    private static bool WasSavedByFirst(string settings)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(File.ReadAllText(settings));
+            return json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("NewLook", out _);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static void DeleteFile(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Of no use any more, and no harm.
+        }
     }
 
     /// <summary>The folder, next to settings.json, that keeps what a restore replaces (a restored backup's too).</summary>

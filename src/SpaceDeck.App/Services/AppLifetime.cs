@@ -40,6 +40,53 @@ public static class AppLifetime
         }
     }
 
+    /// <summary>
+    /// At the start: remembers in the settings that SpaceDeck starts with Windows, and puts the entry back where the choice is on
+    /// and an uninstall took it away (0.3.0 and later remove it).
+    /// </summary>
+    public static void KeepStartWithWindows(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var (choice, putBack) = StartupChoice(settings.StartWithWindows, StartsWithWindows, HasStartupEntry, IsInstalled(Environment.ProcessPath));
+        if (putBack)
+        {
+            SetStartWithWindows(true);
+        }
+
+        if (choice != settings.StartWithWindows)
+        {
+            settings.StartWithWindows = choice;
+            settings.Save();
+        }
+    }
+
+    /// <param name="isOn">The entry starts this program.</param>
+    /// <param name="hasEntry">There is one, perhaps for another copy of SpaceDeck: that one is left alone.</param>
+    internal static (bool? Choice, bool PutBack) StartupChoice(bool? choice, bool isOn, bool hasEntry, bool isInstalled) =>
+        isOn ? (true, false) : (choice, choice == true && !hasEntry && isInstalled);
+
+    /// <summary>By the installer, not a build or a copy somewhere else.</summary>
+    internal static bool IsInstalled(string? exe) =>
+        exe is not null && Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) is { Length: > 0 } programs
+        && exe.StartsWith(Path.TrimEndingDirectorySeparator(programs) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>True also when that can't be read: then nothing is changed.</summary>
+    private static bool HasStartupEntry
+    {
+        get
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+                return key?.GetValue(RunValue) is not null;
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+            {
+                return true;
+            }
+        }
+    }
+
     /// <summary>Adds or removes the Run entry. Returns false if the registry couldn't be written.</summary>
     public static bool SetStartWithWindows(bool enabled)
     {

@@ -68,6 +68,36 @@ public sealed class AlertServiceTests
         Assert.Equal((false, 40), (pc.Store.SensorsById[Stick].Rule?.Enabled, pc.Store.SensorsById[Stick].Rule?.WarningAbove));
     });
 
+    [Fact]
+    public void NewLimits_AreSaidOnce_WithoutTheUsersOwn() => WpfApp.Run(() =>
+    {
+        using var pc = new Pc(isUpdate: true);
+        Assert.Null(pc.Alerts.NewLimitsText); // still waiting for what comes late
+        pc.Store.ShowSettling(false);
+        Assert.Contains("memory sticks 55 and 85 °C", pc.Alerts.NewLimitsText, StringComparison.Ordinal);
+        Assert.Equal(true, pc.Settings.NewLimitsPending); // nobody has seen it yet
+
+        pc.Alerts.NewLimitsSeen();
+        Assert.Equal(false, pc.Settings.NewLimitsPending);
+        Assert.NotNull(pc.Alerts.NewLimitsText); // it stands until the user goes there
+        pc.Alerts.SetCustomRule(new AlertRule { SensorId = Stick, WarningAbove = 60 });
+        Assert.Null(pc.Alerts.NewLimitsText);
+        pc.Alerts.ResetRule(Stick);
+        Assert.NotNull(pc.Alerts.NewLimitsText);
+        pc.Alerts.CloseNewLimits();
+        pc.Alerts.SetCustomRule(new AlertRule { SensorId = Stick, WarningAbove = 60 });
+        pc.Alerts.ResetRule(Stick);
+        Assert.Null(pc.Alerts.NewLimitsText);
+    });
+
+    [Fact]
+    public void NewLimits_AreNoNewsOnANewInstallation() => WpfApp.Run(() =>
+    {
+        using var pc = new Pc();
+        pc.Store.ShowSettling(false);
+        Assert.Null(pc.Alerts.NewLimitsText);
+    });
+
     /// <summary>One memory stick, and the alert service without notifications.</summary>
     private sealed class Pc : IDisposable
     {
@@ -76,10 +106,10 @@ public sealed class AlertServiceTests
         private readonly CollectorClient _client = new("SpaceDeck.App.Tests.None");
         private long _time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        public Pc()
+        public Pc(bool isUpdate = false)
         {
             AppSettings.UseDirectory(_folder); // alerts are written to a log there
-            var settings = new AppSettings { AlertsEnabled = false };
+            var settings = Settings = new AppSettings { AlertsEnabled = false, NewLimitsPending = isUpdate };
             var customizations = new SensorCustomizationService();
             Store = new SensorStore(_client, settings, customizations);
             var tray = (TrayService)RuntimeHelpers.GetUninitializedObject(typeof(TrayService)); // no icon; nothing here notifies
@@ -93,6 +123,8 @@ public sealed class AlertServiceTests
 
             static SensorInfo S(string id, string name) => new(id, "lhm:/memory/dimm/0", name, SensorKind.Temperature, "°C", "lhm", null);
         }
+
+        public AppSettings Settings { get; }
 
         public SensorStore Store { get; }
 

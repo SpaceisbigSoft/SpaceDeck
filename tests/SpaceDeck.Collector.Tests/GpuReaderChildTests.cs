@@ -137,6 +137,63 @@ public sealed class GpuReaderChildTests : IDisposable
     }
 
     [Fact]
+    public void FrozenValues_StayBlank_HoweverOftenTheReaderIsStartedAgain()
+    {
+        const string restarted = "read the same GPU values";
+        Open(TestChild.Reader.Frozen);
+        PollUntil(() => _readings[1].Value == 97);
+        PollUntil(() =>
+        {
+            _time.Advance(TimeSpan.FromSeconds(1));
+            return _readings[1].Value is null && _log.Has(restarted);
+        });
+
+        PollUntil(() => _source.StatusMessage?.Contains("stopped changing", StringComparison.Ordinal) == true);
+
+        // On to the next restart, 10 minutes later, and past it. Time moves only while the reader answers.
+        PollUntil(() =>
+        {
+            Assert.All(_readings, r => Assert.Null(r.Value));
+            Assert.Equal(SourceStatus.Error, _source.Status); // also while the new reader opens
+            _time.Advance(TimeSpan.FromSeconds(1));
+            return _log.Count(restarted) >= 2;
+        });
+        for (var i = 0; i < 20; i++)
+        {
+            Poll();
+            Assert.Contains("stopped changing", _source.StatusMessage, StringComparison.Ordinal);
+            Assert.All(_readings, r => Assert.Null(r.Value));
+        }
+
+        Assert.Equal(1, _log.Count("GPU values stopped changing again")); // told once
+        Assert.Equal(0, _policy.RecentCrashes);
+    }
+
+    [Fact]
+    public void AReaderThatWontEnd_IsRememberedUntilItIsGone()
+    {
+        using var child = Process.Start(new ProcessStartInfo(TestChild.ExePath)
+        {
+            Environment = { [TestChild.ReaderVariable] = nameof(TestChild.Reader.Answers) },
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+        })!;
+        var stuck = new StuckReaders();
+        for (var i = 0; i < StuckReaders.Max; i++)
+        {
+            Assert.False(stuck.IsFull);
+            stuck.Add(child.Id);
+        }
+
+        Assert.True(stuck.IsFull);
+        child.Kill();
+        child.WaitForExit();
+        Assert.True(SpinWait.SpinUntil(() => !stuck.IsFull, TimeSpan.FromSeconds(10)));
+        stuck.Add(child.Id); // gone already: nothing to remember
+        Assert.False(stuck.IsFull);
+    }
+
+    [Fact]
     public void ASensorThatAppearsLater_IsAdded_AndTheOthersKeepTheirPlace()
     {
         Open(TestChild.Reader.Grows);
@@ -195,7 +252,7 @@ public sealed class GpuReaderChildTests : IDisposable
         NextReader(TestChild.Reader.Answers); // the display driver is ready now
         for (var i = 0; i < 12 && !_log.Has("starting it again"); i++)
         {
-            _time.Advance(TimeSpan.FromSeconds(5));
+            _time.Advance(TimeSpan.FromSeconds(1));
             _source.Update();
         }
 
@@ -214,6 +271,14 @@ public sealed class GpuReaderChildTests : IDisposable
             lock (_lines)
             {
                 return _lines.Exists(l => l.Contains(part, StringComparison.Ordinal));
+            }
+        }
+
+        public int Count(string part)
+        {
+            lock (_lines)
+            {
+                return _lines.Count(l => l.Contains(part, StringComparison.Ordinal));
             }
         }
 
