@@ -88,6 +88,23 @@ public sealed class PollingServiceTests : IDisposable
     }
 
     [Fact]
+    public void SettingsChanges_ToSaveAndForNow_StayApart_HoweverMany()
+    {
+        for (var i = 0; i < 100; i++)
+        {
+            _hub.RequestConfig(new SetConfigRequest(500, null, true, Persist: true));
+            _hub.RequestConfig(new SetConfigRequest(300 + i, true, null));
+        }
+
+        _hub.RequestConfig(new SetConfigRequest(null, false, null, Persist: true)); // this one wins over "for now"
+
+        Assert.Equal(new SetConfigRequest(500, false, true, Persist: true), _hub.TakeConfigRequest());
+        Assert.Equal(new SetConfigRequest(399, null, null), _hub.TakeConfigRequest());
+        Assert.Null(_hub.TakeConfigRequest());
+        Assert.False(_hub.HasPendingConfig);
+    }
+
+    [Fact]
     public async Task AnInfiniteReading_IsNoReading()
     {
         using var service = Service();

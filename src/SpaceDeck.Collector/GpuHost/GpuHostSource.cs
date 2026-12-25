@@ -137,11 +137,13 @@ public sealed partial class GpuHostSource : ISensorSource
 
     public SourceStatus Status => !_opened ? SourceStatus.NotOpened
         : _downMessage is not null || _frozenMessage is not null || (_noGpuMessage is not null && _noGpuIsError) ? SourceStatus.Error
-        : _feed.Status?.Status ?? SourceStatus.Ok;
+        : _feed.Status is { Status: not SourceStatus.Ok } reported ? reported.Status
+        : _missing.Message is not null ? SourceStatus.DeviceNotFound
+        : SourceStatus.Ok;
 
     public string? StatusMessage => !_opened ? null
         : _downMessage ?? _frozenMessage
-            ?? (_feed.Status is { Status: not SourceStatus.Ok } reported ? reported.Message : null) ?? _noGpuMessage ?? _missing.Message ?? _feed.Status?.Message;
+            ?? (_feed.Status is { Status: not SourceStatus.Ok } reported ? reported.Message : null) ?? _missing.Message ?? _noGpuMessage ?? _feed.Status?.Message;
 
     public SensorCatalog Catalog => _feed.Catalog;
 

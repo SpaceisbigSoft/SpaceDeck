@@ -43,7 +43,7 @@ process keeps the rest of the collector running through such a crash, and costs 
       when it opens): at 10 s, 30 s and 2 min if no GPU was ever seen (then the `gpu` status says "No GPU found"), every
       2 minutes if one was seen before (status `Error`);
     - when it lists a GPU but not every one seen before (`MissingGpuWatch`): 10 s, 30 s and 2 min after that, then left
-      alone; the `gpu` status stays `Ok` and names the missing one. With only a processor's built-in graphics found, once
+      alone; the `gpu` status is `DeviceNotFound` and names the missing one. With only a processor's built-in graphics found, once
       after 30 s: the graphics card's driver may have been late;
     - after the PC resumed (at the first poll after the 5 s settle time);
     - when every temperature, clock, power and load value of a GPU (one with a power sensor) stayed bit-identical for

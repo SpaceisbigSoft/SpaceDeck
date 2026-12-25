@@ -173,7 +173,17 @@ public sealed partial class ScreenRelay
     /// <summary>App client <paramref name="senderId"/> disconnected: the screens it sent to are free for the next sender.</summary>
     public void ReleaseSender(long senderId) => _gate.Forget(senderId);
 
-    internal void SetConnected(bool connected) => _connected = connected;
+    internal void SetConnected(bool connected)
+    {
+        lock (_restGate)
+        {
+            _connected = connected;
+            if (connected)
+            {
+                _rest.Reconnected();
+            }
+        }
+    }
 
     /// <summary>A black picture is due but not written to the plugin yet.</summary>
     internal bool IsRestPending

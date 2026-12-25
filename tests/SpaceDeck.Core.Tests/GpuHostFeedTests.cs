@@ -236,7 +236,25 @@ public class GpuHostFeedTests
         Assert.Equal(61f, readings[0].Value);
         feed.Read(readings, S(5), askedAt: S(2));
         Assert.Null(readings[0].Value);
-        feed.Read(readings, S(6), askedAt: S(5.9)); // a slow poll interval: the last answer is as new as can be
+        feed.Read(readings, S(6), askedAt: S(5.9)); // asked again: still no new value, so not the old one either
+        Assert.Null(readings[0].Value);
+        feed.Read(readings, S(6));
+        Assert.Null(readings[0].Value);
+        feed.ApplyValues(1, Values(1, 62f), S(7));
+        feed.Read(readings, S(7));
+        Assert.Equal(62f, readings[0].Value);
+    }
+
+    [Fact]
+    public void WithASlowInterval_TheLastAnswerIsShown_WhileTheNextIsUnderWay()
+    {
+        var feed = new GpuHostFeed();
+        feed.StartRun(1);
+        feed.ApplyCatalog(1, Catalog(1, Temp));
+        feed.TryRefreshCatalog();
+        feed.ApplyValues(1, Values(1, 61f), S(1));
+        var readings = new SensorReading[1];
+        feed.Read(readings, S(6), askedAt: S(5.8));
         Assert.Equal(61f, readings[0].Value);
     }
 

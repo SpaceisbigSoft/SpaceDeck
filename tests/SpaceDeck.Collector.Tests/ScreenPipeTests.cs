@@ -244,16 +244,24 @@ public sealed class ScreenPipeTests : IAsyncLifetime
         Assert.True(relay.IsRestPending);
         relay.RestIdleScreens();
         Assert.Null(relay.Mailbox.Take());
-        time.Advance(ScreenFrameRules.RestAfter);
+        relay.SetConnected(false);
+        relay.SetConnected(true);
         relay.RestIdleScreens();
-        black = relay.Mailbox.Take();
+        black = relay.Mailbox.Take(); // at once on the new connection
         relay.CountSent(Assert.IsType<PendingScreenFrame>(black));
         Assert.False(relay.IsRestPending);
 
         // Once more, for a plugin that was in its pause after a slow frame; then no more.
-        time.Advance(ScreenFrameRules.RestAfter);
+        time.Advance(ScreenFrameRules.RestAfter - TimeSpan.FromSeconds(1));
         relay.RestIdleScreens();
-        relay.CountSent(Assert.IsType<PendingScreenFrame>(relay.Mailbox.Take()));
+        Assert.Null(relay.Mailbox.Take());
+        time.Advance(TimeSpan.FromSeconds(1));
+        relay.RestIdleScreens();
+        Assert.True(relay.IsRestPending); // a collector that stops now waits for this one too
+        var second = Assert.IsType<PendingScreenFrame>(relay.Mailbox.Take());
+        Assert.Equal(("LianLi/0", true), (second.ScreenId, second.Jpeg.SequenceEqual(ScreenRest.Black(new ScreenInfo(480, 480)))));
+        relay.CountSent(second);
+        Assert.False(relay.IsRestPending);
         time.Advance(TimeSpan.FromMinutes(5));
         relay.RestIdleScreens();
         Assert.Null(relay.Mailbox.Take());

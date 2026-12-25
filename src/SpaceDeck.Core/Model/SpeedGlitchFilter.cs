@@ -114,8 +114,9 @@ public sealed class SpeedGlitchFilter
         if (v is < 0 or > MaxRpm)
         {
             s.Dropped++;
-            if (++s.Impossible > MaxHeld)
+            if (++s.Impossible > 1)
             {
+                // Once can be a misread; twice there is no reading, and the old speed mustn't stand for one.
                 Forget(ref s);
             }
 

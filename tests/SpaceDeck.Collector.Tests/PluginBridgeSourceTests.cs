@@ -352,7 +352,7 @@ public class PluginHealthTests
     }
 
     [Fact]
-    public void WhatThePluginSaidLongAgo_CountsForNothing()
+    public void AProblemThePluginToldLongAgo_StaysTheStatus_ButIsNoGroundForARestart()
     {
         _source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.NotAnswering, 420));
         _time.Advance(PluginBridgeSource.HealthStaleAfter);
@@ -360,10 +360,12 @@ public class PluginHealthTests
         Assert.Equal(1, _source.Cooler().Coolers);
 
         _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(SourceStatus.Error, _source.Status); // silence isn't a recovery
+        Assert.Contains("stopped answering", _source.StatusMessage, StringComparison.Ordinal);
+        Assert.Equal(0, _source.Cooler().Coolers);
+
+        _source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.Ok));
         Assert.Equal(SourceStatus.Ok, _source.Status);
-        Assert.Null(_source.StatusMessage);
-        Assert.Equal(PluginDeviceState.Ok, _source.ScreenHealth());
-        Assert.Equal(0, _source.Cooler().Coolers); // no restart button either
     }
 
     [Fact]

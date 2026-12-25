@@ -7,16 +7,30 @@ public sealed class MissingGpuWatchTests
 {
     private static TimeSpan S(double seconds) => TimeSpan.FromSeconds(seconds);
 
+    /// <summary>The seconds at which the reader is started again in ten minutes; each start begins its running time anew.</summary>
+    private static List<int> Restarts(MissingGpuWatch watch, string[] missing, bool onlyBuiltIn)
+    {
+        var restarts = new List<int>();
+        for (var t = 0; t < 600; t++)
+        {
+            if (watch.Look(missing, onlyBuiltIn, S(t - restarts.LastOrDefault()), S(t)))
+            {
+                restarts.Add(t);
+            }
+        }
+
+        return restarts;
+    }
+
     [Fact]
     public void AMissingCard_IsLookedForThreeTimes_ThenLeftAlone()
     {
         var watch = new MissingGpuWatch();
-        var looks = Enumerable.Range(100, 600).Where(t => watch.Look(["RTX 4090"], false, S(5), S(t))).Select(t => t - 100);
-        Assert.Equal([10, 30, 120], looks);
+        Assert.Equal([10, 30, 120], Restarts(watch, ["RTX 4090"], onlyBuiltIn: false));
         Assert.Contains("RTX 4090", watch.Message, StringComparison.Ordinal);
         Assert.Contains("Restart sensors", watch.Message, StringComparison.Ordinal);
 
-        Assert.False(watch.Look([], false, S(5), S(701)));
+        Assert.False(watch.Look([], false, S(5), S(700)));
         Assert.Null(watch.Message);
         Assert.False(watch.Look(["RTX 4090"], false, S(5), S(702))); // gone again: from the start
         Assert.Contains("looking again", watch.Message, StringComparison.Ordinal);
@@ -27,7 +41,7 @@ public sealed class MissingGpuWatchTests
     public void WithOnlyBuiltInGraphics_ThereIsOneMoreLook()
     {
         var watch = new MissingGpuWatch();
-        Assert.Equal([30], Enumerable.Range(0, 600).Where(t => watch.Look([], true, S(t), S(t))));
+        Assert.Equal([30], Restarts(watch, [], onlyBuiltIn: true));
         Assert.Null(watch.Message);
         Assert.DoesNotContain(Enumerable.Range(0, 600), t => new MissingGpuWatch().Look([], false, S(t), S(t)));
     }

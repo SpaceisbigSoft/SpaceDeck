@@ -64,6 +64,8 @@ public sealed class WakeFilterTests
         Assert.Equal(45f, filter.Filter(Power, 45, S(9)));
 
         filter.Resumed();
-        Assert.Null(filter.Filter(Power, 45, S(5)));
+        Assert.Null(filter.Filter(Power, 0, S(5)));
+        Assert.Null(filter.Filter(Power, 0, S(29))); // a graphics card at rest: the same number again and again
+        Assert.Equal(0f, filter.Filter(Power, 0, S(30)));
     }
 }

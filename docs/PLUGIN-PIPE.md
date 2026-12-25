@@ -122,8 +122,8 @@ unknown `state` or an id already listed is skipped. At most 32 devices are kept.
   minutes ago. Its temperature and screen are off. Check the pump speed in FanControl."), which the app shows in its
   notice bar and in Diagnostics; the age goes on between lines. The screen pipe's status (`lianli-screen`) is then `Error`
   too if that cooler has a screen, and `DeviceNotFound` while it is `missing`. `recovering` shows nothing. Only the
-  feeding connection's `health` counts, and it is forgotten when that connection ends or another takes over, and 75 s after
-  the last line. Of two connections the one accepted last feeds; an older one that sends a catalog then is closed. The
+  feeding connection's `health` counts, and it is forgotten when that connection ends or another takes over. A
+  problem stays until a newer line says otherwise; the restart button counts no line older than 75 s. Of two connections the one accepted last feeds; an older one that sends a catalog then is closed. The
   collector does nothing by itself about it; a cooler that has been `notAnswering` for 2 minutes is one of the conditions
   for the user's "Restart cooler USB" (`docs/PROTOCOL.md`, Restarting the cooler's USB connection).
 - Values go blank 3 s after the last `values` line, and on disconnect. The catalog is kept for the collector's
