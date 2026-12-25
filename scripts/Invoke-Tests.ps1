@@ -18,8 +18,8 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not [System.IO.Path]::IsPathRooted($ResultsDir)) { $ResultsDir = Join-Path $repoRoot $ResultsDir }
 
 $minimum = @{
-    "SpaceDeck.Core.Tests"      = 3000
-    "SpaceDeck.Collector.Tests" = 445
+    "SpaceDeck.Core.Tests"      = 3100
+    "SpaceDeck.Collector.Tests" = 490
     "SpaceDeck.App.Tests"       = 520
 }
 
