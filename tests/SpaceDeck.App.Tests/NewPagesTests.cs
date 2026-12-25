@@ -192,6 +192,30 @@ public sealed class NewPagesTests : IDisposable
     });
 
     [Fact]
+    public void TheClassicSettings_ShowThePanelOnlyForASilentCooler() => WpfApp.Run(() =>
+    {
+        var pages = new Pages();
+        pages.Store.ConnectionState = ConnectionState.Connected;
+        pages.Store.CollectorStatus = new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", null);
+        pages.Store.CoolerRestart = new CoolerRestartMessage(CoolerRestartBlock.Answering);
+        var settings = pages.Settings.Settings;
+        SettingsView? view = null;
+        var errors = WpfApp.Show(() => view = new SettingsView { DataContext = settings }, 900, 700, _ =>
+        {
+            Assert.False(view!.RestartPanel.IsVisible);
+            Assert.Equal(0, view.RestartPanel.ActualHeight); // takes no room: the page is as it was
+
+            pages.Store.CoolerRestart = new CoolerRestartMessage(CoolerRestartBlock.None, SilentSinceUnixMs: 1_766_000_000_000, PumpRpm: 2910, PumpHeader: "Pump Fan");
+            settings.CoolerRestart.RequestPanel();
+            WpfApp.Settle();
+            Assert.True(view.RestartPanel.ActualHeight > 0);
+            Assert.Equal(CoolerRestartText.AskButton, view.RestartPanel.PrimaryButton.Content);
+            Assert.False(settings.CoolerRestart.TakePanelRequest()); // the panel took it
+        });
+        Assert.DoesNotContain(errors, e => e.Contains("CoolerRestart", StringComparison.Ordinal));
+    });
+
+    [Fact]
     public void ThePageWithoutAScreen_WaitsForItAtFirst() => WpfApp.Run(() =>
     {
         var pages = new Pages();
@@ -314,9 +338,10 @@ public sealed class NewPagesTests : IDisposable
             var remote = new RemoteSettingsViewModel(new RemoteServer(settings, Store, fans, dialogs, status), phone, settings);
             var sidebar = new SidebarSettingsViewModel(new SidebarService(settings, dashboards, Store, status), dashboards, dialogs);
             CoolerScreens = new CoolerScreenService(Store, dashboards, settings, dialogs);
-            Screens = new ScreensPageViewModel(sidebar, CoolerScreens, new CoolerRestartViewModel(Store), remote, dialogs, dashboards);
+            var restart = new CoolerRestartViewModel(Store);
+            Screens = new ScreensPageViewModel(sidebar, CoolerScreens, restart, remote, dialogs, dashboards);
             Settings = new SettingsPageViewModel(
-                new SettingsViewModel(Store, client, settings, fans, dialogs, new GlobalHotkeyService(settings, dialogs), remote, sidebar, CoolerScreens),
+                new SettingsViewModel(Store, client, settings, fans, dialogs, new GlobalHotkeyService(settings, dialogs), remote, sidebar, CoolerScreens, restart),
                 new DiagnosticsViewModel(Store, fans, settings, dialogs, new ReplayRecorder(client)),
                 new AboutViewModel(Store, settings, new UpdateService(settings, tray)),
                 dashboards);

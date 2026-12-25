@@ -151,6 +151,11 @@
       <Border Style="{StaticResource Section}" Margin="0,0,0,28" DataContext="{Binding CoolerScreens}">
         <StackPanel>
           <TextBlock Text="Cooler screen" Style="{StaticResource SectionTitle}" />
+          <!-- Only when the cooler has stopped answering: takes no room otherwise. -->
+          <Border Margin="0,12,0,0" DataContext="{Binding DataContext.CoolerRestart, RelativeSource={RelativeSource AncestorType=views:SettingsView}}"
+                  Visibility="{Binding IsVisible, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}">
+            <views:CoolerRestartPanel x:Name="RestartPanel" />
+          </Border>
           <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Text="Show a dashboard, a picture, an animated GIF, a video or a slideshow on a cooler's own screen (Lian Li GA II LCD). SpaceDeck draws it; FanControl's Lian Li plugin passes it to the cooler. When SpaceDeck stops sending (turned off here, closed, or the collector stops), its screen turns black after about 20 seconds." />
           <TextBlock Style="{StaticResource Caption}" Margin="0,12,0,0" TextWrapping="Wrap" TextTrimming="None"

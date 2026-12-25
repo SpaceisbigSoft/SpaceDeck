@@ -15,7 +15,16 @@ namespace SpaceDeck.App.ViewModels;
 /// </summary>
 public sealed partial class CoolerRestartViewModel : ObservableObject
 {
+    /// <summary>
+    /// The confirming button stands where the asking one was: a double click, a held Enter, or a quick Tab and Enter must not
+    /// press both. The button takes nothing for this long after the question came up.
+    /// </summary>
+    internal static readonly TimeSpan ConfirmPause = TimeSpan.FromMilliseconds(700);
+
     private readonly SensorStore _store;
+    private readonly TimeProvider _time;
+    private long _askedAt;
+    private bool _panelWanted;
     private bool _isAsking;
     private bool _isSending;
     private string? _sendProblem;
@@ -28,10 +37,11 @@ public sealed partial class CoolerRestartViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(SecondaryCommand))]
     private CoolerRestartContent _content = new(CoolerRestartView.Hidden);
 
-    public CoolerRestartViewModel(SensorStore store)
+    public CoolerRestartViewModel(SensorStore store, TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         _store = store;
+        _time = time ?? TimeProvider.System;
         store.PropertyChanged += OnStorePropertyChanged;
         store.CoolerRestartReceived += () =>
         {
@@ -50,13 +60,37 @@ public sealed partial class CoolerRestartViewModel : ObservableObject
 
     public bool IsVisible => Content.View != CoolerRestartView.Hidden;
 
+    /// <summary>The panel should come into sight (<see cref="TakePanelRequest"/>).</summary>
+    public event Action? PanelRequested;
+
+    /// <summary>The classic notice bar's "Fix…". Open the page with the panel first.</summary>
+    public void RequestPanel()
+    {
+        _panelWanted = true;
+        PanelRequested?.Invoke();
+    }
+
+    /// <summary>True once per request: also for a panel that is only made after it.</summary>
+    internal bool TakePanelRequest()
+    {
+        var wanted = _panelWanted;
+        _panelWanted = false;
+        return wanted;
+    }
+
     /// <summary>"Restart cooler USB…" asks first; "Restart cooler USB" under the question does it.</summary>
     [RelayCommand(CanExecute = nameof(CanPressPrimary))]
     private async Task PrimaryAsync()
     {
+        if (View == CoolerRestartView.Asking && _time.GetElapsedTime(_askedAt) < ConfirmPause)
+        {
+            return;
+        }
+
         _sendProblem = null;
         if (View != CoolerRestartView.Asking)
         {
+            _askedAt = _time.GetTimestamp();
             _isAsking = true;
             Refresh();
             return;

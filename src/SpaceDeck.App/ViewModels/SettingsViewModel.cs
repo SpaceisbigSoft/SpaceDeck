@@ -27,11 +27,12 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private readonly DialogService _dialogs;
 
-    public SettingsViewModel(SensorStore store, CollectorClient client, AppSettings settings, FanProfileService fans, DialogService dialogs, GlobalHotkeyService hotkeys, RemoteSettingsViewModel remote, SidebarSettingsViewModel sidebar, CoolerScreenService coolerScreens)
+    public SettingsViewModel(SensorStore store, CollectorClient client, AppSettings settings, FanProfileService fans, DialogService dialogs, GlobalHotkeyService hotkeys, RemoteSettingsViewModel remote, SidebarSettingsViewModel sidebar, CoolerScreenService coolerScreens, CoolerRestartViewModel coolerRestart)
     {
         Remote = remote;
         Sidebar = sidebar;
         CoolerScreens = coolerScreens;
+        CoolerRestart = coolerRestart;
         _dialogs = dialogs;
         _hotkeys = hotkeys;
         ClickThroughHotkey = settings.ClickThroughHotkey;
@@ -375,6 +376,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>Cooler screen section: a dashboard on a cooler's own LCD.</summary>
     public CoolerScreenService CoolerScreens { get; }
+
+    /// <summary>The cooler's USB connection, shown in the Cooler screen section only when the cooler has stopped answering.</summary>
+    public CoolerRestartViewModel CoolerRestart { get; }
 
     [ObservableProperty]
     private string _overlayHotkey = "";
