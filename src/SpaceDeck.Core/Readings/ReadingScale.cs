@@ -111,8 +111,9 @@ public sealed record ReadingScale
     }
 
     /// <summary>
-    /// One scale for several readings in a graph: the one that reaches highest. When that one doesn't start at 0, it starts
-    /// at the lowest of them all, so no line is cut off. Null while one of them has no scale.
+    /// One scale for several readings in a graph: the one that reaches highest. When that one doesn't start at 0 (a voltage),
+    /// it starts at the lowest of them all, so no line is cut off; +12 V and +5 V then share a scale in volts, as the
+    /// percentages of one say nothing about the other. Null while one of them has no scale.
     /// </summary>
     public static ReadingScale? Together(IReadOnlyList<ReadingScale> scales, IFormatProvider? culture = null)
     {
@@ -125,11 +126,14 @@ public sealed record ReadingScale
         culture ??= CultureInfo.CurrentCulture;
         var top = scales.MaxBy(s => s.Maximum)!;
         var lowest = scales.Min(s => s.Minimum);
-        return !top.IsSeenRange || lowest >= top.Minimum ? top : top with
+        var startsAbove0 = top.IsSeenRange || top.MiddleText is not null;
+        return !startsAbove0 || lowest >= top.Minimum ? top : top with
         {
             Minimum = lowest,
             MinimumText = Volts(lowest, culture),
             HalfText = Volts((lowest + top.Maximum) / 2, culture),
+            MaximumText = Volts(top.Maximum, culture),
+            MiddleText = null,
             Mark = null, // the marks stood on the shorter scale
             CriticalMark = null,
         };

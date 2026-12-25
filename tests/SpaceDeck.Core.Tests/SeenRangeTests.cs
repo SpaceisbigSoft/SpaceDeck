@@ -91,4 +91,17 @@ public sealed class SeenRangeTests
         Assert.Null(ReadingScale.Together([], Us));
         Assert.Null(ReadingScale.Together([Of(0.7, 1.3), ReadingScale.Of(new ReadingFacts("c", SensorKind.Clock, HardwareKind.Cpu, "Core"))], Us));
     }
+
+    /// <summary>+5 V would lie far below a scale of 12 V ± 8 %.</summary>
+    [Fact]
+    public void AGraphOfTwoRails_IsInVolts_AndHoldsBoth()
+    {
+        ReadingScale Rail(double nominal) =>
+            ReadingScale.Of(new ReadingFacts("v", SensorKind.Voltage, HardwareKind.SuperIo, "V") { Nominal = nominal }, TemperatureUnit.Celsius, Us);
+
+        var together = ReadingScale.Together([Rail(12), Rail(5)], Us)!;
+        Assert.Equal((4.6, 12.96), (Math.Round(together.Minimum, 6), Math.Round(together.Maximum, 6)));
+        Assert.Equal(("4.60", "8.78", "12.96", null), (together.MinimumText, together.HalfText, together.MaximumText, together.MiddleText));
+        Assert.Equal("+8 %", ReadingScale.Together([Rail(3.3), Rail(3.3)], Us)!.MaximumText); // the same rail twice: percent, as in the list
+    }
 }
