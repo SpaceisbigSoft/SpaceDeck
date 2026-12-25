@@ -245,6 +245,8 @@ public enum CoolerPumpAlarm
 /// <summary>
 /// Client → server: change collector settings. Null fields are left unchanged. With <see cref="Persist"/> the
 /// collector also writes the result to collector.json, so it survives a restart.
+/// <see cref="MemoryTemperaturesEnabled"/> and <see cref="GpuEnabled"/> were appended after 0.3.0, still protocol 4: an older
+/// collector skips them (it doesn't send them in its status either, so the app shows no switch).
 /// </summary>
 [MessagePackObject]
 public sealed record SetConfigRequest(
@@ -252,7 +254,9 @@ public sealed record SetConfigRequest(
     [property: Key(1)] bool? StorageEnabled,
     [property: Key(2)] bool? NetworkEnabled,
     [property: Key(3)] bool? ControllersEnabled = null,
-    [property: Key(4)] bool Persist = false) : IProtocolMessage;
+    [property: Key(4)] bool Persist = false,
+    [property: Key(5)] bool? MemoryTemperaturesEnabled = null,
+    [property: Key(6)] bool? GpuEnabled = null) : IProtocolMessage;
 
 /// <summary>
 /// Server → client: the collector's current settings and how it's running. Sent after Hello and after every
@@ -264,6 +268,8 @@ public sealed record SetConfigRequest(
 /// <see cref="RestartSensorsRequest"/>; older ones never send it, so the app hides its button.
 /// <see cref="HourlyHistory"/> (appended in 0.3.0, still protocol 4) is true from a collector that answers history requests
 /// from its hourly files too, up to a year; others, early 0.3.0 builds among them, only reach back as far as their minutes.
+/// <see cref="MemoryTemperaturesEnabled"/> and <see cref="GpuEnabled"/> (appended after 0.3.0, still protocol 4) are null from an
+/// older collector, which can't switch them.
 /// </summary>
 [MessagePackObject]
 public sealed record CollectorStatusMessage(
@@ -281,7 +287,9 @@ public sealed record CollectorStatusMessage(
     [property: Key(11)] bool DiskHistory = false,
     [property: Key(12)] string? ChangesRefused = null,
     [property: Key(13)] bool CanRestartSensors = false,
-    [property: Key(14)] bool HourlyHistory = false) : IProtocolMessage;
+    [property: Key(14)] bool HourlyHistory = false,
+    [property: Key(15)] bool? MemoryTemperaturesEnabled = null,
+    [property: Key(16)] bool? GpuEnabled = null) : IProtocolMessage;
 
 /// <summary>Server → client: health of each source, so the UI can show "PawnIO missing" etc.</summary>
 [MessagePackObject]

@@ -719,8 +719,10 @@ public sealed partial class BackupService
                 Bool(section?["StorageEnabled"]),
                 Bool(section?["NetworkEnabled"]),
                 Bool(section?["ControllersEnabled"]),
-                Persist: true);
-            if (request.PollIntervalMs is not null || request.StorageEnabled is not null || request.NetworkEnabled is not null || request.ControllersEnabled is not null)
+                Persist: true,
+                Bool(section?["MemoryTemperaturesEnabled"]),
+                Bool(section?["GpuEnabled"]));
+            if (request != new SetConfigRequest(null, null, null, Persist: true))
             {
                 if (!_collectorRestore.Begin(connection))
                 {

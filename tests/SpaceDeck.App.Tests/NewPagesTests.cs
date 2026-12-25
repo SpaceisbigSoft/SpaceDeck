@@ -75,6 +75,18 @@ public sealed class NewPagesTests : IDisposable
         Settle(window);
         Assert.StartsWith("Leave this off", usb.Problem, StringComparison.Ordinal);
         Assert.True(((UIElement)usb.Content).IsVisible);
+
+        // A service of 0.3.0 can't switch these: no switch, and why. A newer one can.
+        var memory = All<SettingRow>(view).First(r => r.Key == "group-memory");
+        var graphics = All<SettingRow>(view).First(r => r.Key == "group-graphics");
+        Assert.All(new[] { memory, graphics }, r => Assert.False(((UIElement)r.Content).IsVisible));
+        Assert.NotNull(memory.Reason);
+        pages.Store.ConnectionState = ConnectionState.Connected;
+        pages.Store.CollectorStatus = pages.Store.CollectorStatus with { MemoryTemperaturesEnabled = false, GpuEnabled = true };
+        Settle(window);
+        Assert.Null(memory.Reason);
+        Assert.All(new[] { memory, graphics }, r => Assert.True(((UIElement)r.Content).IsVisible));
+        Assert.Equal((false, true), (pages.Settings.Settings.MemoryTemperaturesEnabled, pages.Settings.Settings.GpuEnabled));
         errors.AssertNone();
         window.Close();
     });

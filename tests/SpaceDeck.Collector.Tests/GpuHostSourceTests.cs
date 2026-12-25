@@ -147,6 +147,21 @@ public sealed class GpuHostSourceTests : IDisposable
     }
 
     [Theory]
+    [InlineData(GpuReaderMode.SeparateProcess)]
+    [InlineData(GpuReaderMode.InCollector)]
+    public void Factory_SwitchedOff_ReadsNoGpus_AndLeavesMemoryTemperaturesToTheirSwitch(GpuReaderMode mode)
+    {
+        var sources = new DefaultSensorSourceFactory(gpuHostPath: BrokenReader()).Create(
+            new CollectorOptions { GpuReader = mode, GpuEnabled = false, MemoryTemperaturesEnabled = false });
+
+        var options = Assert.IsType<LhmSource>(Assert.IsType<HardwareThreadSource>(Assert.Single(sources)).Inner).Options;
+        Assert.False(options.Gpu);
+        Assert.True(options.Memory);
+        Assert.False(options.MemoryTemperatures);
+        DisposeAll(sources);
+    }
+
+    [Theory]
     [InlineData("SeparateProcess", GpuReaderMode.SeparateProcess)]
     [InlineData("InCollector", GpuReaderMode.InCollector)]
     [InlineData("off", GpuReaderMode.Off)]

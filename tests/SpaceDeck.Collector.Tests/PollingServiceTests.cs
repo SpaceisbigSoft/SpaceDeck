@@ -88,6 +88,34 @@ public sealed class PollingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task MemoryTemperaturesAndGraphics_AreSwitched_Saved_AndReported()
+    {
+        using var service = Service();
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => _hub.CollectorStatus is { MemoryTemperaturesEnabled: true, GpuEnabled: true }); // both on by default
+        _hub.RequestConfig(new SetConfigRequest(null, null, null, Persist: true, MemoryTemperaturesEnabled: false));
+        _hub.RequestConfig(new SetConfigRequest(null, null, null, Persist: true, GpuEnabled: false)); // merged or not, both count
+        await Until(() => _hub.CollectorStatus is { MemoryTemperaturesEnabled: false, GpuEnabled: false } && File.Exists(ConfigPath));
+        await service.StopAsync(CancellationToken.None);
+
+        var saved = File.ReadAllText(ConfigPath);
+        Assert.Contains("\"MemoryTemperaturesEnabled\": false", saved, StringComparison.Ordinal);
+        Assert.Contains("\"GpuEnabled\": false", saved, StringComparison.Ordinal);
+        Assert.DoesNotContain("StorageEnabled", saved, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MemoryAndGraphics_ToSave_WinOverForNow()
+    {
+        _hub.RequestConfig(new SetConfigRequest(null, null, null, MemoryTemperaturesEnabled: false, GpuEnabled: false));
+        _hub.RequestConfig(new SetConfigRequest(null, null, null, Persist: true, GpuEnabled: true));
+
+        Assert.Equal(new SetConfigRequest(null, null, null, Persist: true, GpuEnabled: true), _hub.TakeConfigRequest());
+        Assert.Equal(new SetConfigRequest(null, null, null, MemoryTemperaturesEnabled: false), _hub.TakeConfigRequest());
+        Assert.Null(_hub.TakeConfigRequest());
+    }
+
+    [Fact]
     public void SettingsChanges_ToSaveAndForNow_StayApart_HoweverMany()
     {
         for (var i = 0; i < 100; i++)

@@ -161,6 +161,7 @@ public sealed partial class PollingService : BackgroundService
             NetworkEnabled = o.NetworkEnabled,
             ControllersEnabled = o.ControllersEnabled,
             GpuReader = o.GpuReader,
+            GpuEnabled = o.GpuEnabled,
             MemoryTemperaturesEnabled = o.MemoryTemperaturesEnabled,
             PipeName = o.PipeName,
             ReplayFile = o.ReplayFile,
@@ -562,6 +563,18 @@ public sealed partial class PollingService : BackgroundService
             _reopenDue = true;
         }
 
+        if (request.MemoryTemperaturesEnabled is { } memory && memory != _settings.MemoryTemperaturesEnabled)
+        {
+            _settings.MemoryTemperaturesEnabled = memory;
+            _reopenDue = true;
+        }
+
+        if (request.GpuEnabled is { } gpus && gpus != _settings.ReadsGpus)
+        {
+            _settings.SwitchGpus(gpus);
+            _reopenDue = true;
+        }
+
         string? configError = null;
         if (request.Persist && _settings.IsReplay)
         {
@@ -628,7 +641,8 @@ public sealed partial class PollingService : BackgroundService
         _reopenPutOffSince = null;
         _reopenDue = false;
         _trace.Begin(StuckPollWatch.OpenStep, CurrentDevice);
-        LogReopening(_logger, _settings.StorageEnabled, _settings.NetworkEnabled, _settings.ControllersEnabled);
+        LogReopening(_logger, _settings.StorageEnabled, _settings.NetworkEnabled, _settings.ControllersEnabled,
+            _settings.MemoryTemperaturesEnabled, _settings.ReadsGpus);
         CloseSources();
         OpenSources();
         _trace.EndStep(null);
@@ -651,7 +665,9 @@ public sealed partial class PollingService : BackgroundService
             MinMaxResetUnixMs: _minMaxResetUnixMs,
             DiskHistory: _hub.Disk is not null,
             CanRestartSensors: !_settings.IsReplay, // a replay has no hardware to restart
-            HourlyHistory: _hub.Disk is not null));
+            HourlyHistory: _hub.Disk is not null,
+            MemoryTemperaturesEnabled: _settings.MemoryTemperaturesEnabled,
+            GpuEnabled: _settings.ReadsGpus));
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Restarting the sensors ({Why}).")]
     private static partial void LogRestartSensors(ILogger logger, string why);
@@ -876,8 +892,8 @@ public sealed partial class PollingService : BackgroundService
     [LoggerMessage(Level = LogLevel.Information, Message = "Poll interval set to {IntervalMs} ms.")]
     private static partial void LogIntervalChanged(ILogger logger, int intervalMs);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Reopening sources (storage: {Storage}, network: {Network}, controllers: {Controllers}).")]
-    private static partial void LogReopening(ILogger logger, bool storage, bool network, bool controllers);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Reopening sources (storage: {Storage}, network: {Network}, controllers: {Controllers}, memory temperatures: {Memory}, graphics cards: {Gpus}).")]
+    private static partial void LogReopening(ILogger logger, bool storage, bool network, bool controllers, bool memory, bool gpus);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Restarting the sensors waits: source {Source} is still reading.")]
     private static partial void LogReopenPutOff(ILogger logger, string source);

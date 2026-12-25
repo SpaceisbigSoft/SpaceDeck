@@ -64,6 +64,9 @@ Screens; the display settings are Settings → Look.
       again, Diagnostics shows "Sensor source: gpu" with the reason; restarting the service brings the GPU back.
 - [ ] `"GpuReader": "InCollector"` and `"Off"` in `collector.json` (then restart the service): no `SpaceDeck.GpuHost.exe`;
       GPU sensors read by the collector, or none.
+- [ ] Settings → Troubleshooting → **Graphics cards** off: `SpaceDeck.GpuHost.exe` ends, GPU tiles go blank, the checklist names it under
+      "Switched off"; on again: both come back. **Memory temperatures** off and on: only the modules' temperatures go blank and come back.
+      Both survive a restart of the service.
 
 ## D. Every page, every skin
 For each of the 16 skins (Settings → Display), in the new look and in classic, visit every page once. Skins: Monochrome, Monochrome dark, Fluent (light and dark),

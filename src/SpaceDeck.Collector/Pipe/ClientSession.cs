@@ -461,7 +461,8 @@ internal sealed partial class ClientSession
                     break;
 
                 case SetConfigRequest config:
-                    LogConfigRequested(_logger, _id, config.PollIntervalMs, config.StorageEnabled, config.NetworkEnabled, config.ControllersEnabled, config.Persist);
+                    LogConfigRequested(_logger, _id, config.PollIntervalMs, config.StorageEnabled, config.NetworkEnabled, config.ControllersEnabled,
+                        config.MemoryTemperaturesEnabled, config.GpuEnabled, config.Persist);
                     _hub.RequestConfig(config);
                     break;
 
@@ -571,8 +572,8 @@ internal sealed partial class ClientSession
     [LoggerMessage(Level = LogLevel.Information, Message = "Client {Id} disconnected.")]
     private static partial void LogDisconnected(ILogger logger, int id);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Client {Id} requested config: interval {IntervalMs}, storage {Storage}, network {Network}, controllers {Controllers}, save {Persist}.")]
-    private static partial void LogConfigRequested(ILogger logger, int id, int? intervalMs, bool? storage, bool? network, bool? controllers, bool persist);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client {Id} requested config: interval {IntervalMs}, storage {Storage}, network {Network}, controllers {Controllers}, memory temperatures {Memory}, graphics cards {Gpus}, save {Persist}.")]
+    private static partial void LogConfigRequested(ILogger logger, int id, int? intervalMs, bool? storage, bool? network, bool? controllers, bool? memory, bool? gpus, bool persist);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Client {Id} session failed.")]
     private static partial void LogSessionFailed(ILogger logger, Exception ex, int id);

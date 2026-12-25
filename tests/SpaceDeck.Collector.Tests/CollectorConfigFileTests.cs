@@ -87,6 +87,28 @@ public sealed class CollectorConfigFileTests : IDisposable
         Assert.Null(section["NetworkEnabled"]);
     }
 
+    [Theory]
+    [InlineData("\"InCollector\"", true, "InCollector")] // off and on again keeps the way they are read
+    [InlineData("\"InCollector\"", false, "InCollector")]
+    [InlineData("\"off\"", true, "SeparateProcess")] // on means on, also after a restart
+    [InlineData("2", true, "SeparateProcess")]
+    [InlineData("\"off\"", false, "off")]
+    public void Save_TheGraphicsSwitch_WinsOverAnOffWrittenByHand(string reader, bool on, string expected)
+    {
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "collector.json");
+        File.WriteAllText(path, $$"""{ "Collector": { "GpuReader": {{reader}} } }""");
+        var settings = new CollectorOptions { GpuReader = Enum.Parse<GpuReaderMode>(reader.Trim('"'), ignoreCase: true) };
+        settings.SwitchGpus(on);
+        CollectorConfigFile.Save(path, settings, new SetConfigRequest(null, null, null, Persist: true, GpuEnabled: on));
+
+        var section = JsonNode.Parse(File.ReadAllText(path))!["Collector"]!;
+        Assert.Equal(on, section["GpuEnabled"]!.GetValue<bool>());
+        Assert.Equal(expected, section["GpuReader"]!.GetValue<string>());
+        Assert.Null(section["MemoryTemperaturesEnabled"]);
+        Assert.Equal(on, settings.ReadsGpus);
+    }
+
     [Fact]
     public void Save_AcceptsCommentsAndReusesKeyCasing()
     {

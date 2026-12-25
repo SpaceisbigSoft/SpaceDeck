@@ -184,4 +184,30 @@ public sealed class DiagnosticsChecksTests : IDisposable
             Assert.Equal(1, asked);
         }
     });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WhatIsSwitchedOff_IsOneNote(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        var settings = new AppSettings();
+        var store = new SensorStore(_client, settings, new SensorCustomizationService());
+        using var fans = new FanProfileService(settings);
+        var page = Make(store, settings, fans);
+        page.Refresh();
+        Assert.DoesNotContain(page.Checks, c => c.Title == "Switched off"); // not known yet
+
+        store.CollectorStatus = new CollectorStatusMessage(1000, true, false, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: false, GpuEnabled: true);
+        page.Refresh();
+        var line = Assert.Single(page.Checks, c => c.Title == "Switched off");
+        Assert.Equal((DiagnosticState.Info, newLook), (line.State, line.HasAction));
+        Assert.StartsWith("Not read because it is switched off: network adapters, memory temperatures.", line.Detail, StringComparison.Ordinal);
+        if (newLook)
+        {
+            string? asked = null;
+            page.GroupSwitchWanted += key => asked = key;
+            line.Action!.Execute(null);
+            Assert.Equal("group-network", asked);
+        }
+    });
 }

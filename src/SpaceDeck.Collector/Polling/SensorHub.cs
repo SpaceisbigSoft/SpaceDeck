@@ -202,7 +202,9 @@ public sealed class SensorHub
                     request.PollIntervalMs is null ? n.PollIntervalMs : null,
                     request.StorageEnabled is null ? n.StorageEnabled : null,
                     request.NetworkEnabled is null ? n.NetworkEnabled : null,
-                    request.ControllersEnabled is null ? n.ControllersEnabled : null);
+                    request.ControllersEnabled is null ? n.ControllersEnabled : null,
+                    MemoryTemperaturesEnabled: request.MemoryTemperaturesEnabled is null ? n.MemoryTemperaturesEnabled : null,
+                    GpuEnabled: request.GpuEnabled is null ? n.GpuEnabled : null);
                 _pendingForNow = n == new SetConfigRequest(null, null, null) ? null : n;
             }
         }
@@ -214,7 +216,9 @@ public sealed class SensorHub
         later.StorageEnabled ?? e.StorageEnabled,
         later.NetworkEnabled ?? e.NetworkEnabled,
         later.ControllersEnabled ?? e.ControllersEnabled,
-        later.Persist);
+        later.Persist,
+        later.MemoryTemperaturesEnabled ?? e.MemoryTemperaturesEnabled,
+        later.GpuEnabled ?? e.GpuEnabled);
 
     /// <summary>Asks the poll thread to close and reopen the hardware sources ("Restart sensors"); several asks count once.</summary>
     public void RequestRestartSensors()
