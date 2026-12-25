@@ -120,6 +120,11 @@ public sealed class HardwareThreadSourceTests : IDisposable
         Assert.Equal([2f], Values());
         Assert.False(_source.IsRepeating);
         Assert.Equal(began, _source.ReadAt);
+
+        _time.Advance(TimeSpan.FromSeconds(3));
+        _source.Update();
+        Assert.Equal([null], Values());
+        Assert.Null(_source.ReadAt); // blank values are of no time
     }
 
     [Fact]
