@@ -5,6 +5,7 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource Skin.Background}" Foreground="{DynamicResource Skin.Text}"
         FontFamily="{DynamicResource Skin.Font.Body}">
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
   <StackPanel Margin="24,20">
     <TextBlock Text="Keep SpaceDeck running in the tray?" Style="{DynamicResource Ui.Heading}" />
     <TextBlock x:Name="Explanation" Style="{DynamicResource Ui.Label}" Margin="0,10,0,0" TextWrapping="Wrap"
@@ -17,4 +18,5 @@
       <Button x:Name="Keep" Content="Keep running" IsDefault="True" Click="Keep_Click" Style="{DynamicResource Ui.Button.Filled}" Margin="8,4,0,0" />
     </WrapPanel>
   </StackPanel>
+  </ScrollViewer>
 </Window>
