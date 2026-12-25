@@ -86,7 +86,7 @@ public sealed class HistoryRangeLoader(HistoryAsk ask)
             {
                 // Where the collector has nothing as fine, it answers with its minutes or hours.
                 var step = Math.Max(stretch.StepMs, StepOf(answer));
-                lines.Add(sources.Read(answer), step, step > 0 || IsCombined(answer), sources.ReadMinutes(answer));
+                lines.Add(sources.Read(answer), step, step > 0 || IsCombined(answer), sources.ReadMinutes(answer), sources.ReadRecorded(answer));
             }
         }
 

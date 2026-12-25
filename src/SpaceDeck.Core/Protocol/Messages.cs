@@ -1,4 +1,5 @@
 using MessagePack;
+using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.Core.Protocol;
@@ -25,6 +26,7 @@ namespace SpaceDeck.Core.Protocol;
 [Union(11, typeof(RestartSensorsRequest))]
 [Union(12, typeof(RestartCoolerUsbRequest))]
 [Union(13, typeof(CoolerRestartMessage))]
+[Union(14, typeof(SetCalculatedRequest))]
 public interface IProtocolMessage;
 
 public static class ProtocolInfo
@@ -142,6 +144,14 @@ public sealed record RestartSensorsRequest : IProtocolMessage;
 /// doesn't say, is refused: a restart must not come as a surprise.</param>
 [MessagePackObject]
 public sealed record RestartCoolerUsbRequest([property: Key(0)] long? SentUnixMs = null) : IProtocolMessage;
+
+/// <summary>
+/// Client → server (appended after 0.3.0 within v4): what to work out at every reading and keep with the history, instead of
+/// what was asked for before. Send it only to a collector whose status has <see cref="CollectorStatusMessage.CalculatedHistory"/>;
+/// taken only from a client that may change things (as <see cref="SetConfigRequest"/>), never answered.
+/// </summary>
+[MessagePackObject]
+public sealed record SetCalculatedRequest([property: Key(0)] CalculatedColumn[] Columns) : IProtocolMessage;
 
 /// <summary>
 /// Server → client (appended in 0.3.0 within v4): whether the cooler's USB connection may be restarted now, and how the last
@@ -274,6 +284,8 @@ public sealed record SetConfigRequest(
 /// from its hourly files too, up to a year; others, early 0.3.0 builds among them, only reach back as far as their minutes.
 /// <see cref="MemoryTemperaturesEnabled"/> and <see cref="GpuEnabled"/> (appended after 0.3.0, still protocol 4) are null from an
 /// older collector, which can't switch them.
+/// <see cref="CalculatedHistory"/> (appended after 0.3.0, still protocol 4) is true from a collector that takes
+/// <see cref="SetCalculatedRequest"/>.
 /// </summary>
 [MessagePackObject]
 public sealed record CollectorStatusMessage(
@@ -293,7 +305,8 @@ public sealed record CollectorStatusMessage(
     [property: Key(13)] bool CanRestartSensors = false,
     [property: Key(14)] bool HourlyHistory = false,
     [property: Key(15)] bool? MemoryTemperaturesEnabled = null,
-    [property: Key(16)] bool? GpuEnabled = null) : IProtocolMessage;
+    [property: Key(16)] bool? GpuEnabled = null,
+    [property: Key(17)] bool CalculatedHistory = false) : IProtocolMessage;
 
 /// <summary>Server → client: health of each source, so the UI can show "PawnIO missing" etc.</summary>
 [MessagePackObject]

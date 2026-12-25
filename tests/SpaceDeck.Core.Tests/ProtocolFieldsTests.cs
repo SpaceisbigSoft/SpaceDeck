@@ -29,10 +29,11 @@ public sealed class ProtocolFieldsTests
         var sent = Fill(type, ref next);
         var bytes = FrameCodec.Serialize((IProtocolMessage)sent);
         Assert.Equal(0x92, bytes[0]); // [union key, fields]
-        var fields = bytes[2] - 0x90;
-        Assert.InRange(fields, 0, 15);
-        byte[] header = fields < 15 ? [(byte)(0x91 + fields)] : [0xDC, 0, 16];
-        AssertSame(sent, FrameCodec.Deserialize((byte[])[.. bytes[..2], .. header, .. bytes[3..], 42]), type.Name);
+        var isLong = bytes[2] == 0xDC; // from 16 fields on their number has two bytes of its own
+        var fields = isLong ? (bytes[3] << 8) + bytes[4] : bytes[2] - 0x90;
+        Assert.InRange(fields, 0, 200);
+        byte[] header = fields < 15 ? [(byte)(0x91 + fields)] : [0xDC, 0, (byte)(fields + 1)];
+        AssertSame(sent, FrameCodec.Deserialize((byte[])[.. bytes[..2], .. header, .. bytes[(isLong ? 5 : 3)..], 42]), type.Name);
     }
 
     /// <summary>The service of 0.2.3 sends seven fields: samples, and nothing on what a row is.</summary>

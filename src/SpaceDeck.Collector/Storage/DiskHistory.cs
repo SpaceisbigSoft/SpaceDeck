@@ -64,6 +64,10 @@ public sealed class DiskHistory : IDisposable
     private static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(5);
 
     private readonly DiskHistoryOptions _options;
+
+    /// <summary>Where the files are.</summary>
+    internal string Folder => _options.Directory;
+
     private readonly Lock _lock = new();
     private string[] _ids = [];
     private string _hash = "";

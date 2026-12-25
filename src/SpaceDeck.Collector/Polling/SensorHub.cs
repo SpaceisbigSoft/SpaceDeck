@@ -1,5 +1,6 @@
 using SpaceDeck.Collector.Stability;
 using SpaceDeck.Collector.Storage;
+using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 
@@ -39,11 +40,18 @@ public sealed class SensorHub
     {
         History = new HistoryStore(historyCapacity);
         Disk = disk;
+        _calculated = disk is null ? null : new CalculatedColumns(disk.Folder);
         CrashRing = crashRing;
         _pollIntervalMs = CollectorOptions.ClampInterval(pollIntervalMs);
     }
 
     public HistoryStore History { get; }
+
+    /// <summary>Kept with the history only; null without one on disk (samples in memory give the same results from the inputs).</summary>
+    private readonly CalculatedColumns? _calculated;
+
+    /// <summary>What to work out and keep from the next reading on (<see cref="SetCalculatedRequest"/>).</summary>
+    internal void RequestCalculated(CalculatedColumn[]? columns) => _calculated?.Request(columns);
 
     /// <summary>Long history on disk (null when disabled or unavailable).</summary>
     public DiskHistory? Disk { get; }
@@ -295,17 +303,24 @@ public sealed class SensorHub
             _latestValues = null;
         }
 
-        string[] ids = [.. catalog.Sensors.Select(s => s.Id)];
-        History.SetSensors(ids);
-        SaveToDisk(disk => disk.SetSensors(ids));
+        SetHistorySensors(catalog);
 
         CrashRing?.SetSensors(catalog); // queues only; the recorder's timer writes
         Raise(CatalogChanged, catalog);
     }
 
+    private void SetHistorySensors(SensorCatalog catalog)
+    {
+        string[] ids = [.. catalog.Sensors.Select(s => s.Id)];
+        ids = _calculated?.SetSensors(ids) ?? ids;
+        History.SetSensors(ids);
+        SaveToDisk(disk => disk.SetSensors(ids));
+    }
+
     /// <param name="trace">Told which step runs, for the log lines about slow polls.</param>
     internal void PublishValues(ValuesMessage values, PollTrace? trace = null)
     {
+        SensorCatalog catalog;
         lock (_lock)
         {
             if (values.CatalogVersion != _catalog.Version)
@@ -314,12 +329,19 @@ public sealed class SensorHub
             }
 
             _latestValues = values;
+            catalog = _catalog;
         }
 
         trace?.Begin("history");
-        History.Append(values.TimestampUnixMs, values.Values);
+        if (_calculated?.TakeChange() == true)
+        {
+            SetHistorySensors(catalog);
+        }
+
+        var row = _calculated?.With(values.Values) ?? values.Values;
+        History.Append(values.TimestampUnixMs, row);
         trace?.Begin("disk");
-        SaveToDisk(disk => disk.Append(values.TimestampUnixMs, values.Values));
+        SaveToDisk(disk => disk.Append(values.TimestampUnixMs, row));
         trace?.Begin("ring");
         CrashRing?.Append(values.TimestampUnixMs, values.Values);
         trace?.Begin("clients");

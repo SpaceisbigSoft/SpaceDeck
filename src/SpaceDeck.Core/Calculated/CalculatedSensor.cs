@@ -4,7 +4,7 @@ using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.Core.Calculated;
 
-/// <summary>How a calculated sensor combines its inputs.</summary>
+/// <summary>How a calculated sensor combines its inputs. Wire format (<see cref="CalculatedColumn"/>): append only.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<CalcOperation>))]
 public enum CalcOperation
 {

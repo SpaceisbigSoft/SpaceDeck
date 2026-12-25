@@ -679,7 +679,8 @@ public sealed partial class PollingService : BackgroundService
             CanRestartSensors: !_settings.IsReplay, // a replay has no hardware to restart
             HourlyHistory: _hub.Disk is not null,
             MemoryTemperaturesEnabled: _settings.MemoryTemperaturesEnabled,
-            GpuEnabled: _settings.ReadsGpus));
+            GpuEnabled: _settings.ReadsGpus,
+            CalculatedHistory: _hub.Disk is not null));
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Restarting the sensors ({Why}).")]
     private static partial void LogRestartSensors(ILogger logger, string why);

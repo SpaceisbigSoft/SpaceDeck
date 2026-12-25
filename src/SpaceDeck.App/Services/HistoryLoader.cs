@@ -13,7 +13,7 @@ public sealed record HistoryLoad(HistoryRangeData Data, string? Limit, string? P
 
 /// <summary>
 /// The History page's readings for any range of up to a year, from the collector, corrected as the app shows them. The latest
-/// request wins. Calculated sensors, which the collector doesn't know, are computed from their inputs.
+/// request wins. Calculated sensors are as the collector recorded them, and before that computed from their inputs.
 /// </summary>
 public sealed class HistoryLoader
 {
@@ -73,7 +73,7 @@ public sealed class HistoryLoader
         return
         [
             .. sensors.Select(s => definitions.TryGetValue(s.Id, out var calculation)
-                ? new HistorySource(s.Id, s.CorrectRaw, calculation.Clone(), [.. calculation.Inputs.Select(Input)])
+                ? new HistorySource(s.Id, s.CorrectRaw, calculation.Clone(), [.. calculation.Inputs.Select(Input)], store.ColumnOf(calculation)?.StoredId())
                 : new HistorySource(s.Id, s.CorrectRaw)),
         ];
 

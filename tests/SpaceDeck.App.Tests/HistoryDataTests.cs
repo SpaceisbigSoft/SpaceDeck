@@ -107,9 +107,12 @@ public sealed class HistoryDataTests : IDisposable
         store.Customizations.Set("lhm:/gone", new SensorOverride { Scale = 2 });
 
         var sources = new HistorySources(HistoryLoader.SourcesOf(store, [store.SensorsById["calc:d"], store.SensorsById["lhm:/b"]]));
-        Assert.Equal(["lhm:/a", "lhm:/gone", "lhm:/b"], sources.Ids);
+        var recorded = new CalculatedColumn(CalcOperation.Difference, ["lhm:/a", "lhm:/gone"], [1, 2], [5, 0]).StoredId(); // with the corrections
+        Assert.Equal(["lhm:/a", "lhm:/gone", "lhm:/b", recorded, CalculatedColumn.RecordedIdOf(recorded)], sources.Ids);
         var table = sources.Read(new HistoryResponse(1, [1000], sources.Ids, [[80f], [10f], [7f]]));
         Assert.Equal([65f, 7f], table.Values[0]);
+        difference.Inputs[1] = "calc:x";
+        Assert.Null(store.ColumnOf(difference)); // the collector doesn't know that input
     });
 
     [Fact]

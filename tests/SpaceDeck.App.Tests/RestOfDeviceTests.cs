@@ -109,6 +109,24 @@ public sealed class RestOfDeviceTests
     }
 
     [Fact]
+    public void ACalculatedSensor_IsRecordedAnew_FromTheNewCard() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        pc.Customizations.Set(Nvidia + "/power/0", new SensorOverride { Scale = 2 });
+        var sensor = pc.Settings.CalculatedSensors[0];
+        var before = pc.Store.ColumnOf(sensor)!;
+        pc.NewAmdCard();
+        Assert.Equal(before.StoredId(), pc.Store.ColumnOf(sensor)!.StoredId()); // until the user decided
+
+        pc.Linker.Relink(Nvidia + "/temperature/0", pc.Store.SensorsById[Amd + "/temperature/0"]);
+        var after = pc.Store.ColumnOf(sensor)!;
+        Assert.Equal([Cpu + "/power/0", Amd + "/power/3"], after.Inputs);
+        Assert.Equal([1, 2], after.Scales); // the correction went along
+        Assert.NotEqual(before.StoredId(), after.StoredId());
+        Assert.Equal(after.StoredId(), HistoryLoader.SourcesOf(pc.Store, [pc.Store.SensorsById["calc:x"]])[0].StoredId);
+    });
+
+    [Fact]
     public void OneReplacedSensor_TakesTheRestAlong_AsOneStep() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc();
