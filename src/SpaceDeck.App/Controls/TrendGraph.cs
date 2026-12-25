@@ -245,7 +245,7 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
             var name = line.Label.Length > 0 ? line.Label + ": " : "";
             var (low, high) = line.Series.Range(since);
             return !float.IsFinite(low) ? $"{name}no reading."
-                : $"{name}{(line.Series is { IsStopped: false, HasEnded: false } && line.Series.LastReading() is { } newest ? $"now {Say(newest.Value)}, " : "")}lowest {Say(low)}, highest {Say(high)}.";
+                : $"{name}{(line.Series is { IsStopped: false, HasEnded: false } && line.Series.LastReading() is { } newest ? $"now {Say(newest.Value)}, " : "stopped, ")}lowest {Say(low)}, highest {Say(high)}.";
         }));
     }
 

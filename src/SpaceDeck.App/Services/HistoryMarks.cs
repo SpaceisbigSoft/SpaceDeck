@@ -70,7 +70,7 @@ public sealed class HistoryMarks
         if (!_isChanging)
         {
             _isChanging = true;
-            System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(() =>
+            _dispatcher.BeginInvoke(() =>
             {
                 _isChanging = false;
                 Changed?.Invoke();
@@ -79,6 +79,7 @@ public sealed class HistoryMarks
     }
 
     private bool _isChanging;
+    private readonly System.Windows.Threading.Dispatcher _dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher; // the UI thread's
 
     /// <summary>The marks or <see cref="Presets"/> are others now. UI thread.</summary>
     public event Action? Changed;

@@ -67,6 +67,25 @@ public sealed class HistorySources
         return table;
     }
 
+    /// <summary>
+    /// In how many minutes of its hour each row's sensors had readings (0 = not known), or null when the answer doesn't say.
+    /// A calculated sensor has as many as the input with the fewest.
+    /// </summary>
+    public IReadOnlyList<int[]>? ReadMinutes(HistoryResponse response)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        if (response.RowMinutes is not { } minutes)
+        {
+            return null;
+        }
+
+        return [.. Enumerable.Range(0, response.TimestampsUnixMs?.Length ?? 0).Select(r => _sources.Select(s => Of(s, r)).ToArray())];
+
+        int Of(HistorySource source, int row) =>
+            source.Calculation is not null ? (source.Inputs ?? []).Where(i => i.Calculation is null).Select(i => Of(i, row)).DefaultIfEmpty(0).Min()
+            : _index[source.SensorId] is var column && column < minutes.Length && row < minutes[column]?.Length ? minutes[column][row] : 0;
+    }
+
     private static float Or(float value, float other) => float.IsNaN(value) ? other : value;
 
     private (float[] Values, float[] Min, float[] Max) Column(HistorySource source, HistoryResponse response, int rows)

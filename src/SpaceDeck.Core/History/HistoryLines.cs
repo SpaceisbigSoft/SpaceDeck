@@ -6,19 +6,22 @@ public sealed class HistoryLines
     private readonly List<Row> _rows = [];
 
     /// <summary>One stored row: its middle, and the lowest, average and highest per sensor.</summary>
-    /// <param name="Share">How much of its time had readings: an hour with one minute of them counts for a minute in an average.</param>
-    private readonly record struct Row(long Middle, long StepMs, bool IsCombined, float[] Values, float[] Low, float[] High, double Share);
+    /// <param name="Minutes">With an hour: in how many minutes each sensor had readings. One with one minute of them counts for a minute in an average.</param>
+    private readonly record struct Row(long Middle, long StepMs, bool IsCombined, float[] Values, float[] Low, float[] High, int[]? Minutes)
+    {
+        public double Share(int column) => Minutes is not null && Minutes[column] is > 0 and < 60 and var minutes ? minutes / 60.0 : 1;
+    }
 
     /// <param name="stepMs">The time one row stands for, from its timestamp on; 0 = a sample.</param>
     /// <param name="isCombined">A row can stand for several samples.</param>
-    /// <param name="minutes">With hourly rows: how many minutes of each had readings; 0 or null = not known, so all of them.</param>
-    public void Add(HistoryTable table, long stepMs, bool isCombined, int[]? minutes = null)
+    /// <param name="minutes">With hourly rows: per row, in how many minutes of it each sensor had readings; 0 or null = not known, so all of them.</param>
+    public void Add(HistoryTable table, long stepMs, bool isCombined, IReadOnlyList<int[]>? minutes = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         for (var r = 0; r < table.Count; r++)
         {
-            var share = stepMs == HourRollup.HourMs && r < minutes?.Length && minutes[r] is > 0 and < 60 ? minutes[r] / 60.0 : 1;
-            _rows.Add(new Row(table.Times[r] + (stepMs / 2), stepMs, isCombined, table.Values[r], table.Min?[r] ?? table.Values[r], table.Max?[r] ?? table.Values[r], share));
+            _rows.Add(new Row(table.Times[r] + (stepMs / 2), stepMs, isCombined, table.Values[r], table.Min?[r] ?? table.Values[r], table.Max?[r] ?? table.Values[r],
+                stepMs == HourRollup.HourMs && r < minutes?.Count ? minutes[r] : null));
         }
     }
 
@@ -63,7 +66,7 @@ public sealed class HistoryLines
                 // A sample weighs the time until its neighbours, so a slower update rate counts for no less.
                 var rowStart = Math.Max(starts[r], fromUnixMs);
                 var rowEnd = Math.Min(ends[r], toUnixMs);
-                var span = Math.Max(1, rowEnd - rowStart) * row.Share;
+                var span = Math.Max(1, rowEnd - rowStart) * row.Share(c);
                 var middle = Math.Clamp(row.Middle, fromUnixMs, toUnixMs);
                 pointMs = Math.Max(pointMs, row.StepMs);
                 fromAverages |= sources.IsCalculated(c) && row.IsCombined;
