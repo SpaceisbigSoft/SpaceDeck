@@ -96,6 +96,118 @@ public class DeviceUpdaterTests
         Assert.Equal((0, 1), (module.Updates, total.Updates));
     }
 
+    [Fact]
+    public void ABusyChip_IsNotRead_AndBlankUntilItsLockIsFree()
+    {
+        // LHM would skip the read by itself and leave its old values: a pump speed from seconds ago that looks new.
+        var isa = new FakeLock { Free = false };
+        var updater = new DeviceUpdater(type => type == HardwareType.SuperIO ? isa : null);
+        var chip = new FakeHardware("Nuvoton", "lpc", "0") { HardwareType = HardwareType.SuperIO };
+        var second = new FakeHardware("Nuvoton 2", "lpc", "1") { HardwareType = HardwareType.SuperIO };
+        var cpu = new FakeHardware("CPU", "cpu", "0") { HardwareType = HardwareType.Cpu };
+
+        updater.Update([chip, second, cpu]);
+
+        Assert.Equal((0, 0, 1), (chip.Updates, second.Updates, cpu.Updates));
+        Assert.True(updater.HasFailed(chip) && updater.HasFailed(second));
+        Assert.False(updater.HasFailed(cpu));
+        Assert.Equal([DeviceUpdater.ChipWait, TimeSpan.Zero], isa.Waits); // both chips together wait once
+        Assert.Contains("this reading is blank", updater.TakeNotice(), StringComparison.Ordinal);
+        Assert.Null(updater.TakeNotice());
+
+        isa.Free = true;
+        chip.OnUpdate = () => Assert.Equal(1, isa.Held); // LHM reads while we hold it
+        updater.Update([chip, second, cpu]);
+        Assert.False(updater.HasFailed(chip) || updater.HasFailed(second));
+        Assert.Equal((1, 0), (chip.Updates, isa.Held));
+        Assert.Equal(DeviceUpdater.ChipWait, isa.Waits[^1]);
+    }
+
+    [Fact]
+    public void AChipKeptBusy_IsToldOnlyAfterManyMisses()
+    {
+        var isa = new FakeLock { Free = false };
+        var updater = new DeviceUpdater(_ => isa);
+        var chip = new FakeHardware("Nuvoton", "lpc", "0") { HardwareType = HardwareType.SuperIO };
+        for (var i = 0; i < DeviceUpdater.BusyShown - 1; i++)
+        {
+            updater.Update([chip]);
+        }
+
+        Assert.Null(updater.Problem);
+        updater.Update([chip]);
+        Assert.Equal("Another program (such as FanControl) keeps Nuvoton busy, so its sensors show no value. Other devices are read normally.", updater.Problem);
+
+        updater.Keep(new HashSet<IHardware>());
+        Assert.Null(updater.Problem);
+    }
+
+    [Fact]
+    public void TwoChipsBehindOneLock_CountAsOneRead_AndAnotherLockByItself()
+    {
+        var time = new ManualTimeProvider();
+        var isa = new FakeLock { Free = false };
+        var ec = new FakeLock();
+        var updater = new DeviceUpdater(type => type == HardwareType.SuperIO ? isa : ec, time);
+        IHardware[] devices =
+        [
+            new FakeHardware("Nuvoton", "lpc", "0") { HardwareType = HardwareType.SuperIO },
+            new FakeHardware("EC", "lpc", "ec") { HardwareType = HardwareType.EmbeddedController },
+            new FakeHardware("Nuvoton 2", "lpc", "1") { HardwareType = HardwareType.SuperIO },
+        ];
+
+        updater.Update(devices);
+        updater.Update(devices);
+        updater.TakeNotice(); // the first miss
+        time.Advance(ChipWaitLog.Every);
+
+        var line = updater.TakeNotice();
+        Assert.Contains("The motherboard chip, 2 reads in the last hour", line, StringComparison.Ordinal);
+        Assert.Contains("2 gave up and are blank (most in a row: 2)", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AChipWhoseReadThrows_GivesEverythingBack()
+    {
+        var isa = new FakeLock();
+        var updater = new DeviceUpdater(_ => isa);
+        var chip = new FakeHardware("Nuvoton", "lpc", "0")
+        {
+            HardwareType = HardwareType.SuperIO,
+            OnUpdate = () => isa.Held++, // LHM's own hold, which it doesn't give back when it throws
+            Failure = new IOException("bus error."),
+        };
+
+        updater.Update([chip]);
+
+        Assert.True(updater.HasFailed(chip));
+        Assert.Equal(0, isa.Held);
+    }
+
+    private sealed class FakeLock : IChipLock
+    {
+        public bool Free { get; set; } = true;
+
+        public int Held { get; set; }
+
+        public List<TimeSpan> Waits { get; } = [];
+
+        public bool TryEnter(TimeSpan wait)
+        {
+            Waits.Add(wait);
+            Held += Free ? 1 : 0;
+            return Free;
+        }
+
+        public void Exit() => Held--;
+
+        public void ExitAll() => Held = 0;
+
+        public void Dispose()
+        {
+        }
+    }
+
     private sealed class FakeHardware(string name, params string[] identifier) : IHardware
     {
         public int Updates { get; private set; }
@@ -106,7 +218,7 @@ public class DeviceUpdaterTests
 
         public Action? OnUpdate { get; set; }
 
-        public HardwareType HardwareType => HardwareType.Memory;
+        public HardwareType HardwareType { get; init; } = HardwareType.Memory;
 
         public Identifier Identifier { get; } = new(identifier);
 

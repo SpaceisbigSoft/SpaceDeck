@@ -54,6 +54,7 @@ internal sealed class ScreenMediaPlayer : IDisposable
     private readonly IScreenPlayerHost _host;
     private readonly CancellationTokenSource _stop = new();
     private readonly Thread _thread;
+    private readonly LatestReport _reports = new();
     private int _disposed;
 
     /// <param name="send">Sends one JPEG to the screen (any thread); the token ends the wait for its turn once the player is stopped.</param>
@@ -150,6 +151,7 @@ internal sealed class ScreenMediaPlayer : IDisposable
             var upright = new BgraImage(drawWidth, drawHeight);
             var turned = new BgraImage(Playback.Width, Playback.Height);
             var pacer = new FramePacer(Playback.MaxFramesPerSecond, KeepAlive);
+            var room = new FrameRoom(Playback.MaxFramesPerSecond);
             var meter = new FrameRateMeter();
             var picker = new JpegQualityPicker(Playback.Quality, ScreenFrameRules.MaxJpegBytes);
             var clock = Stopwatch.StartNew();
@@ -164,7 +166,8 @@ internal sealed class ScreenMediaPlayer : IDisposable
                     Post(() => _host.OnProblem(this, $"Skipped {skipped}", null));
                 }
 
-                if (pacer.ShouldSend(clock.Elapsed, content.Version))
+                var started = clock.Elapsed;
+                if (pacer.ShouldSend(started, content.Version))
                 {
                     ScreenCompositor.Compose(content.Picture, content.IsOpaque, upright, Playback.Fit, Playback.BackgroundRgb);
                     ScreenCompositor.Rotate(upright, Playback.Rotation, turned);
@@ -173,6 +176,12 @@ internal sealed class ScreenMediaPlayer : IDisposable
                     picker.Configure(Playback.Quality, ScreenFrameBudget.ForContent(
                         Playback.MaxFramesPerSecond, content.IsAnimated, content.NextChange - clock.Elapsed));
                     var jpeg = CoolerScreenRenderer.EncodeJpeg(ToBitmap(turned), picker);
+                    if (room.After(clock.Elapsed - started) is var most && most != pacer.MaxFramesPerSecond)
+                    {
+                        pacer = new FramePacer(most, KeepAlive);
+                        pacer.ShouldSend(started, content.Version); // this one
+                    }
+
                     if (jpeg is null)
                     {
                         Post(() => _host.OnProblem(this, "This picture doesn't fit in a 256 KiB JPEG: choose a lower picture quality.", null));
@@ -236,9 +245,10 @@ internal sealed class ScreenMediaPlayer : IDisposable
 
     private void Post(Action report)
     {
-        if (Volatile.Read(ref _disposed) == 0)
+        // One waits for the UI thread at most: a newer one replaces it.
+        if (Volatile.Read(ref _disposed) == 0 && _reports.Put(report))
         {
-            _dispatcher.BeginInvoke(DispatcherPriority.Background, report);
+            _dispatcher.BeginInvoke(DispatcherPriority.Background, _reports.Run);
         }
     }
 }
@@ -249,7 +259,44 @@ internal sealed class ScreenMediaPlayer : IDisposable
 /// </summary>
 internal static class TimerResolution
 {
-    public static IDisposable Begin() => TimeBeginPeriod(1) == 0 ? new Period() : new None();
+    private static int _isAsked;
+
+    public static IDisposable Begin()
+    {
+        if (Interlocked.Exchange(ref _isAsked, 1) == 0)
+        {
+            KeepWhileHidden();
+        }
+
+        return TimeBeginPeriod(1) == 0 ? new Period() : new None();
+    }
+
+    /// <summary>
+    /// Windows 11 may take the fine timer from a program whose windows are all hidden or minimized, which is when the cooler's
+    /// screen matters most. This says no to that; older versions don't know it and need no telling.
+    /// </summary>
+    private static void KeepWhileHidden()
+    {
+        const int ProcessPowerThrottling = 4;
+        const uint IgnoreTimerResolution = 4;
+        var state = new PowerThrottling { Version = 1, ControlMask = IgnoreTimerResolution, StateMask = 0 };
+        _ = SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, ref state, (uint)Marshal.SizeOf<PowerThrottling>());
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PowerThrottling
+    {
+        public uint Version;
+        public uint ControlMask;
+        public uint StateMask;
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetProcessInformation(IntPtr process, int kind, ref PowerThrottling state, uint size);
 
     [DllImport("winmm.dll", EntryPoint = "timeBeginPeriod")]
     private static extern uint TimeBeginPeriod(uint period);

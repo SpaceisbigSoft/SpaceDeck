@@ -250,8 +250,11 @@ public sealed class SensorCell : FrameworkElement
     {
         base.OnMouseEnter(e);
         var full = Part == SensorPart.Detail && Sensor is { } sensor ? FullDetail(sensor, GetMissing(this)) : _shown.Text;
-        ToolTip = full != _shown.Text || IsCut ? full : null;
+        ToolTip = string.Join(Environment.NewLine, new[] { full != _shown.Text || IsCut ? full : null, Hint }.OfType<string>()) is { Length: > 0 } words ? words : null;
     }
+
+    /// <summary>What a name like "PCH" means.</summary>
+    private string? Hint => Part == SensorPart.Name && Sensor is { } sensor ? SensorHints.For(sensor.OriginalName, sensor.Kind, sensor.HardwareKind) : null;
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 
@@ -397,6 +400,8 @@ public sealed class SensorCell : FrameworkElement
     private sealed class Peer(SensorCell owner) : FrameworkElementAutomationPeer(owner)
     {
         protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Text;
+
+        protected override string GetHelpTextCore() => ((SensorCell)Owner).Hint ?? base.GetHelpTextCore();
 
         protected override string GetNameCore()
         {

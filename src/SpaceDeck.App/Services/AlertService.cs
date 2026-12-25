@@ -495,7 +495,6 @@ public sealed class AlertService : IDisposable
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), sensor.Id, OneLine(sensor.Name), OneLine(sensor.GroupName), from, to, OneLine(message),
             crossed is null ? null : sensor.Kind, value, crossed?.Limit, crossed?.IsBelow == true));
         AppendToFile(entry);
-        AlertRecorded?.Invoke();
 
         RemoveActive(sensor.Id);
         var silenced = to != AlertLevel.Normal && _reminders.IsSilenced(sensor.Id);
@@ -518,6 +517,9 @@ public sealed class AlertService : IDisposable
                 _reminders.Cleared(sensor.Id);
                 break;
         }
+
+        // Only now: who listens may look at the active list too.
+        AlertRecorded?.Invoke();
 
         // Silenced, and back up from a warning without having cleared: still the same alert.
         if (!notify || silenced)

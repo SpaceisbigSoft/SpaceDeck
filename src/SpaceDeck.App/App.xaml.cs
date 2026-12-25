@@ -135,11 +135,7 @@ public partial class App : Application
         }
 
         // Skin first: converters and views resolve "Skin.*" resources as soon as they're created.
-        SkinManager.Apply(settings.Skin, settings.NewLook);
-        if (Appearance.TryParseColor(settings.AccentColor, out var accent))
-        {
-            SkinManager.SetAccent(accent);
-        }
+        ChosenLook.Start(settings);
 
         Appearance.Set(settings.UiScale, settings.ClockFormat);
 
@@ -276,10 +272,10 @@ public partial class App : Application
                 fans.Refresh();
                 return (fans.Configs.Select(c => c.Name).ToList(), fans.LastProfile);
             };
-            tray.FanProfilePicked += name =>
+            tray.FanProfilePicked += async name =>
             {
-                var result = fans.Switch(name);
-                if (result.Outcome is not (SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig))
+                var result = await fans.SwitchAsync(name);
+                if (!result.IsDone)
                 {
                     tray.Notify("Fan profile", result.Message, critical: false);
                 }

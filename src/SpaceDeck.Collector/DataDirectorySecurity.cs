@@ -70,7 +70,7 @@ internal static partial class DataDirectorySecurity
             var owner = OwnerOf(info);
             if (!IsTrusted(owner))
             {
-                return $"{directory} is owned by {owner?.Value ?? "an unknown account"}, not by SYSTEM or Administrators, so nothing in it was used or changed. Run Install-Collector.ps1 as administrator (it makes Administrators the owner) or take ownership of the folder, then restart the collector.";
+                return $"{directory} is owned by {owner?.Value ?? "an unknown account"}, not by SYSTEM or Administrators, so nothing in it was used or changed. Rename that folder as administrator (nothing in it is lost), then restart the PC: SpaceDeck makes a new one. Until then settings, logs and long history are off.";
             }
 
             // Links and foreign entries out of the way first, so the ACL change below (which propagates its inheritable

@@ -24,6 +24,9 @@ public sealed partial class AlertRuleRow : ObservableObject
     private readonly bool _fahrenheit;
     private bool _loading;
 
+    /// <summary>The rule as it was last shown or saved: what a switch goes by while a box holds no number.</summary>
+    private AlertRule _saved = new();
+
     [ObservableProperty]
     private bool _enabled;
 
@@ -61,6 +64,7 @@ public sealed partial class AlertRuleRow : ObservableObject
     {
         _loading = true;
         Error = null;
+        _saved = rule;
         IsCustom = isCustom;
         Enabled = rule.Enabled;
         WarningAbove = Show(rule.WarningAbove);
@@ -94,7 +98,28 @@ public sealed partial class AlertRuleRow : ObservableObject
         }
     }
 
-    partial void OnEnabledChanged(bool value) => Commit();
+    partial void OnEnabledChanged(bool value)
+    {
+        if (_loading || Commit())
+        {
+            return;
+        }
+
+        if (value)
+        {
+            // Not saved, so it stays off, and the switch must not say otherwise.
+            _loading = true;
+            Enabled = false;
+            _loading = false;
+            return;
+        }
+
+        // Switching off always works: with the limits that were valid last.
+        var off = _saved.Clone();
+        off.Enabled = false;
+        Save(off);
+        _owner.SetError(this, $"{Sensor.Name}: the alert is off. Limits must be numbers (or blank for none), so the last valid ones are kept.");
+    }
 
     partial void OnWarningAboveChanged(string value) => Commit();
 
@@ -104,18 +129,19 @@ public sealed partial class AlertRuleRow : ObservableObject
 
     partial void OnCriticalBelowChanged(string value) => Commit();
 
-    private void Commit()
+    /// <summary>Saves what the row shows; false when it can't be saved (the row then says why).</summary>
+    private bool Commit()
     {
         if (_loading)
         {
-            return;
+            return true;
         }
 
         if (!TryParse(WarningAbove, out var wa) || !TryParse(CriticalAbove, out var ca)
             || !TryParse(WarningBelow, out var wb) || !TryParse(CriticalBelow, out var cb))
         {
             _owner.SetError(this, $"{Sensor.Name}: limits must be numbers (or blank for none). Not saved.");
-            return;
+            return false;
         }
 
         // A rule that is off never fires, so it may keep inverted limits (e.g. saved by an older version): the user
@@ -127,11 +153,11 @@ public sealed partial class AlertRuleRow : ObservableObject
             _owner.SetError(this, Themes.LookWords.Pick(
                 $"{Sensor.Name}: the critical limit must be past the warning one (higher for ≥, lower for ≤). Not saved.",
                 $"{Sensor.Name}: “Critical from” can’t be lower than “Warns at”, and “Critical below” can’t be higher than “Warns below”. Not saved."));
-            return;
+            return false;
         }
 
         _owner.SetError(this, null);
-        _owner.Save(new AlertRule
+        Save(new AlertRule
         {
             SensorId = Sensor.Id,
             Enabled = Enabled,
@@ -140,6 +166,13 @@ public sealed partial class AlertRuleRow : ObservableObject
             WarningBelow = wb,
             CriticalBelow = cb,
         });
+        return true;
+    }
+
+    private void Save(AlertRule rule)
+    {
+        _saved = rule;
+        _owner.Save(rule);
         IsCustom = true;
     }
 
@@ -186,7 +219,10 @@ public sealed partial class AlertsViewModel : ObservableObject
     private readonly AlertService _alerts;
     private readonly SensorStore _store;
     private readonly AppSettings _settings;
+    private readonly DialogService? _dialogs;
+    private readonly SensorLinker? _linker;
     private bool _saving;
+    private bool _logWasCleared;
     private readonly Dictionary<AlertRuleRow, string> _errors = new();
 
     [ObservableProperty]
@@ -195,8 +231,11 @@ public sealed partial class AlertsViewModel : ObservableObject
     [ObservableProperty]
     private string _searchText = "";
 
-    public AlertsViewModel(AlertService alerts, SensorStore store, AppSettings settings, NtfyService phone, StatusLineService status)
+    public AlertsViewModel(AlertService alerts, SensorStore store, AppSettings settings, NtfyService phone, StatusLineService status,
+        DialogService? dialogs = null, SensorLinker? linker = null)
     {
+        _dialogs = dialogs;
+        _linker = linker;
         Status = status;
         status.PropertyChanged += (_, e) =>
         {
@@ -297,6 +336,17 @@ public sealed partial class AlertsViewModel : ObservableObject
         }
     }
 
+    /// <summary>Everything that used the missing sensor takes another one, as "Replace sensor…" on a tile does it.</summary>
+    [RelayCommand]
+    private void ReplaceMissing(MissingRule? rule)
+    {
+        if (rule is not null && _linker is not null && _dialogs?.PickReplacement(rule.SensorId) is { } id
+            && _store.SensorsById.TryGetValue(id, out var sensor) && !_store.SensorsById.ContainsKey(rule.SensorId))
+        {
+            _linker.Relink(rule.SensorId, sensor);
+        }
+    }
+
     /// <summary>The search found no sensor at all, with or without limits.</summary>
     [ObservableProperty]
     private EmptyList? _noMatches;
@@ -339,6 +389,39 @@ public sealed partial class AlertsViewModel : ObservableObject
         OnPropertyChanged(nameof(RepeatCritical));
         OnPropertyChanged(nameof(RepeatMinutes));
     }
+
+    /// <summary>The same switches as on the Fan profiles page.</summary>
+    public bool WarningSound
+    {
+        get => _settings.Automation.Alerts.WarningSound;
+        set
+        {
+            _settings.Automation.Alerts.WarningSound = value;
+            _settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
+    public bool CriticalSound
+    {
+        get => _settings.Automation.Alerts.CriticalSound;
+        set
+        {
+            _settings.Automation.Alerts.CriticalSound = value;
+            _settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Called each time the page is shown: they may have been changed on the other page.</summary>
+    internal void RefreshSounds()
+    {
+        OnPropertyChanged(nameof(WarningSound));
+        OnPropertyChanged(nameof(CriticalSound));
+    }
+
+    /// <summary>The log without an entry. After "Clear log" there may well have been alerts.</summary>
+    public string EmptyLogText => _logWasCleared ? "No alerts since the log was cleared." : "No alerts since SpaceDeck started.";
 
     public ObservableCollection<AlertRuleRow> Rows { get; } = [];
 
@@ -537,7 +620,12 @@ public sealed partial class AlertsViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void ClearLog() => _alerts.ClearLog();
+    private void ClearLog()
+    {
+        _logWasCleared = true;
+        _alerts.ClearLog();
+        OnPropertyChanged(nameof(EmptyLogText));
+    }
 
     [RelayCommand]
     private void OpenLogFile()

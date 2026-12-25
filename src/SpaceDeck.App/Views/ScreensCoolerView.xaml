@@ -44,13 +44,17 @@
                     <CheckBox Style="{DynamicResource Ui.Switch}" VerticalAlignment="Center" IsChecked="{Binding Enabled}" AutomationProperties.Name="Use this screen" />
                   </StackPanel>
                 </controls:SettingRow>
-                <controls:SettingRow Title="What it shows" Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                <controls:SettingRow Title="What it shows">
                   <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding ContentModes}" SelectedItem="{Binding ContentMode}" DisplayMemberPath="Label" />
                 </controls:SettingRow>
 
+                <Border Style="{DynamicResource Ui.SettingRow}" Visibility="{Binding ShowsMotionWarning, Converter={StaticResource VisibleWhen}}">
+                  <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding MotionNote}" />
+                </Border>
+
                 <!-- A dashboard -->
                 <StackPanel Visibility="{Binding IsDashboardMode, Converter={StaticResource VisibleWhen}}">
-                  <controls:SettingRow Title="Dashboard" Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                  <controls:SettingRow Title="Dashboard">
                     <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Dashboards}" SelectedItem="{Binding Dashboard}" DisplayMemberPath="Name" />
                   </controls:SettingRow>
                   <controls:SettingRow Title="Layout" Help="Edit it in a frame of the screen’s shape. The default has large numbers: CPU, GPU, coolant, pump."
@@ -64,72 +68,64 @@
 
                 <!-- A ready-made display -->
                 <StackPanel Visibility="{Binding IsDisplayMode, Converter={StaticResource VisibleWhen}}">
-                  <controls:SettingRow Title="Display" Help="Most show CPU and GPU, many also coolant and pump. The pictures are examples; your own readings are in the preview above."
-                                       Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}" />
-                  <views:PumpDisplayPicker Margin="0,0,0,16" IsEnabled="{Binding Enabled}" />
-                  <controls:SettingRow Title="Grows with" Help="There is no text on this display: load and warnings show only in the picture. The higher of CPU and GPU counts for “Load and temperature”."
-                                       Visibility="{Binding IsGrowingDisplay, Converter={StaticResource VisibleWhen}}"
-                                       Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                  <controls:SettingRow Title="Display" Help="Most show CPU and GPU, many also coolant and pump. The pictures are examples; your own readings are in the preview above." />
+                  <views:PumpDisplayPicker Margin="0,0,0,16" />
+                  <controls:SettingRow Title="Grows with" Help="There is no text on this display: load and warnings show in the picture, and a critical reading is written over it. The higher of CPU and GPU counts for “Load and temperature”."
+                                       Visibility="{Binding IsGrowingDisplay, Converter={StaticResource VisibleWhen}}">
                     <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Growths}" SelectedItem="{Binding GrowsWith}" DisplayMemberPath="Label" />
                   </controls:SettingRow>
-                  <controls:SettingRow Title="Motion" Help="How smoothly it moves. Fewer frames take less of the processor."
-                                       Visibility="{Binding IsMovingDisplay, Converter={StaticResource VisibleWhen}}"
-                                       Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                  <controls:SettingRow Title="Motion" Help="{Binding MotionNote}"
+                                       Visibility="{Binding IsMovingDisplay, Converter={StaticResource VisibleWhen}}">
                     <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Motions}" SelectedItem="{Binding Motion}" DisplayMemberPath="Label" />
                   </controls:SettingRow>
                   <controls:SettingRow Title="Colors" Help="Kept for each display. Warnings stay amber and critical readings red."
-                                       Visibility="{Binding Colours.HasSlots, Converter={StaticResource VisibleWhen}}"
-                                       Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}" />
-                  <StackPanel Visibility="{Binding Colours.HasSlots, Converter={StaticResource VisibleWhen}}" IsEnabled="{Binding Enabled}">
+                                       Visibility="{Binding Colours.HasSlots, Converter={StaticResource VisibleWhen}}" />
+                  <StackPanel Visibility="{Binding Colours.HasSlots, Converter={StaticResource VisibleWhen}}">
                     <views:PumpColoursView Margin="0,0,0,16" DataContext="{Binding Colours}" />
                   </StackPanel>
                 </StackPanel>
 
                 <!-- Both are drawn from the readings; a display that moves takes them every second -->
                 <StackPanel Visibility="{Binding UsesInterval, Converter={StaticResource VisibleWhen}}">
-                  <controls:SettingRow Title="Update" Help="A dashboard with an animated GIF is sent more often, up to the frames a second below."
-                                       Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                  <controls:SettingRow Title="Update" Help="A dashboard with an animated GIF is sent more often, up to the frames a second below.">
                     <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Intervals}" SelectedItem="{Binding Interval}" DisplayMemberPath="Label" />
                   </controls:SettingRow>
                 </StackPanel>
 
                 <!-- A picture, or a GIF / video -->
                 <StackPanel Visibility="{Binding IsFileMode, Converter={StaticResource VisibleWhen}}">
-                  <controls:SettingRow Title="{Binding FileText}" Help="{Binding FileHint}"
-                                       Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                  <controls:SettingRow Title="{Binding FileText}" Help="{Binding FileHint}">
                     <Button Style="{DynamicResource Ui.Button}" Content="Choose…" Command="{Binding ChooseFileCommand}" AutomationProperties.Name="Choose the file for the cooler screen" />
                   </controls:SettingRow>
                 </StackPanel>
 
                 <!-- A slideshow -->
                 <StackPanel Visibility="{Binding IsSlideshowMode, Converter={StaticResource VisibleWhen}}">
-                  <controls:SettingRow Title="{Binding FolderText}" Help="Its pictures and GIFs in name order. Files added later show from the next start."
-                                       Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                  <controls:SettingRow Title="{Binding FolderText}" Help="Its pictures and GIFs in name order. Files added later show from the next start.">
                     <Button Style="{DynamicResource Ui.Button}" Content="Choose folder…" Command="{Binding ChooseFolderCommand}" AutomationProperties.Name="Choose the slideshow folder" />
                   </controls:SettingRow>
-                  <controls:SettingRow Title="Each picture for" Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                  <controls:SettingRow Title="Each picture for">
                     <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding SlideDurations}" SelectedItem="{Binding SlideDuration}" DisplayMemberPath="Label" />
                   </controls:SettingRow>
                 </StackPanel>
 
                 <!-- How pictures fill the screen -->
                 <StackPanel Visibility="{Binding IsMediaMode, Converter={StaticResource VisibleWhen}}">
-                  <controls:SettingRow Title="Fit" Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                  <controls:SettingRow Title="Fit">
                     <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Fits}" SelectedItem="{Binding Fit}" DisplayMemberPath="Label" />
                   </controls:SettingRow>
-                  <controls:SettingRow Title="Background color" Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                  <controls:SettingRow Title="Background color">
                     <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Backgrounds}" SelectedItem="{Binding Background}" DisplayMemberPath="Label" />
                   </controls:SettingRow>
                 </StackPanel>
 
-                <controls:SettingRow Title="Most frames a second" Help="For GIFs, videos, and dashboards with a GIF."
-                                     Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                <controls:SettingRow Title="Most frames a second" Help="For GIFs, videos, and dashboards with a GIF." Visibility="{Binding UsesFrameRate, Converter={StaticResource VisibleWhen}}">
                   <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding FrameRates}" SelectedItem="{Binding MaxFrameRate}" DisplayMemberPath="Label" />
                 </controls:SettingRow>
-                <controls:SettingRow Title="Rotation" Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                <controls:SettingRow Title="Rotation">
                   <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Rotations}" SelectedItem="{Binding Rotation}" DisplayMemberPath="Label" />
                 </controls:SettingRow>
-                <controls:SettingRow Title="Picture quality (JPEG)" Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Use this screen” first.'}">
+                <controls:SettingRow Title="Picture quality (JPEG)">
                   <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Qualities}" SelectedItem="{Binding Quality}" DisplayMemberPath="Label" />
                 </controls:SettingRow>
               </StackPanel>

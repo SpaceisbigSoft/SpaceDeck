@@ -60,6 +60,7 @@ public static class HistoryGaps
         // not a row of gaps (each sample would stand alone and draw nothing).
         var before = index >= 2 ? times[index - 1] - times[index - 2] : long.MaxValue;
         var after = index + 1 < times.Count ? times[index + 1] - times[index] : long.MaxValue;
-        return step / Steps > Math.Min(before, after);
+        var beside = Math.Min(before, after);
+        return beside == long.MaxValue || step / Steps > beside; // only two samples: nothing speaks against the gap
     }
 }

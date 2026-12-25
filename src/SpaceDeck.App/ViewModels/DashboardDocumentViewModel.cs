@@ -82,6 +82,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             var name = string.IsNullOrWhiteSpace(value) ? Document.Name : value.Trim();
             if (name != Document.Name)
             {
+                SaveNudges();
                 Document.Name = name;
                 OnPropertyChanged();
                 Save($"rename dashboard to {name}", $"name {Id}");
@@ -139,12 +140,21 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
                 return;
             }
 
+            SaveNudges();
             var wasLayout = IsScreenLayout;
-            Document.Screen = value ? _screenUse?.Clone() ?? new DashboardScreen() : null;
+            _lastScreen = Document.Screen ?? _lastScreen;
+            Document.Screen = value ? (_lastScreen ?? _screenUse)?.Clone() ?? new DashboardScreen() : null;
             OnScreenChanged(rebuild: wasLayout != IsScreenLayout);
             Save(value ? "square layout on" : "square layout off");
         }
     }
+
+    /// <summary>The screen it had before the layout was switched off: switched on again it is the same, until the app closes.</summary>
+    private DashboardScreen? _lastScreen;
+
+    /// <summary>The check box for it: "Screen layout (1920 × 480)".</summary>
+    public string ScreenLayoutLabel => (Document.Screen ?? _lastScreen) is not { } screen ? "Square layout"
+        : string.Create(CultureInfo.CurrentCulture, $"{(screen.Width == screen.Height ? "Square" : "Screen")} layout ({screen.Width} × {screen.Height})");
 
     /// <summary>"Move groups to fill a wide window", for this dashboard; off = every tile stays in its place.</summary>
     public bool MoveGroups
@@ -154,6 +164,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         {
             if (value != MoveGroups)
             {
+                SaveNudges();
                 Document.MoveGroups = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(MovesGroups));
@@ -255,6 +266,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         {
             if (Document.Background is { } background && value != BackgroundFits)
             {
+                SaveNudges();
                 background.Fit = value ? ImageFit.Fit : ImageFit.Fill;
                 OnBackgroundChanged();
                 Save(value ? "fit background" : "fill background");
@@ -270,6 +282,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         {
             if (Document.Background is { } background && value != BackgroundDimmed)
             {
+                SaveNudges();
                 background.Opacity = value ? DimmedOpacity : 1;
                 OnBackgroundChanged();
                 Save(value ? "dim background" : "undim background");
@@ -288,6 +301,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     public void ApplyScreenLayout(DashboardDocument layout)
     {
         ArgumentNullException.ThrowIfNull(layout);
+        SaveNudges();
         Document.Tiles = [.. layout.Tiles];
         Document.Screen = layout.Screen?.Clone();
         OnScreenChanged(rebuild: false);
@@ -295,12 +309,13 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Save($"reset {Name}");
     }
 
-    /// <summary>Shows another version of this dashboard (undo, redo, an old layout). Not saved here.</summary>
+    /// <summary>Shows another version of this dashboard (undo, redo, an old layout), which is saved already.</summary>
     public void Load(DashboardDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
         document.Id = Id;
         Document = document;
+        SaveFailed = false;
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(MoveGroups));
         OnBackgroundChanged();
@@ -340,6 +355,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return; // the dashboard was deleted while the file was being copied
         }
 
+        SaveNudges();
         var old = Document.Background;
         Document.Background = new DashboardBackground { Path = stored, Fit = old?.Fit ?? ImageFit.Fill, Opacity = old?.Opacity ?? 1 };
         OnBackgroundChanged();
@@ -354,6 +370,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return;
         }
 
+        SaveNudges();
         Document.Background = null;
         OnBackgroundChanged();
         Save("remove background");
@@ -384,6 +401,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         OnPropertyChanged(nameof(ScreenGrid));
         OnPropertyChanged(nameof(ScreenCaption));
         OnPropertyChanged(nameof(IsMarkedScreenLayout));
+        OnPropertyChanged(nameof(ScreenLayoutLabel));
         OnPropertyChanged(nameof(MovesGroups));
         if (rebuild)
         {
@@ -410,6 +428,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return; // cancelled
         }
 
+        SaveNudges();
         var step = $"rename {NameOf(tile)}";
         tile.SyncSpec();
         tile.Spec.Title = string.IsNullOrWhiteSpace(name) || name.Trim() == tile.Title && tile.Spec.Title is null ? null : name.Trim();
@@ -422,7 +441,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     {
         ArgumentNullException.ThrowIfNull(tile);
         var label = tile.Section?.NameOf(key) ?? key;
-        var rows = tile.Spec.HiddenRows ?? new List<string>();
+        var rows = tile.Spec.HiddenRows?.ToList() ?? new List<string>();
         rows.RemoveAll(k => k == key);
         if (hidden)
         {
@@ -441,6 +460,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
 
     private void SetHiddenRows(TileViewModel tile, List<string> rows, string step)
     {
+        SaveNudges();
         tile.Spec.HiddenRows = rows.Count > 0 ? rows : null;
         if (tile.Spec.Type == WidgetType.Section)
         {
@@ -523,7 +543,8 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     private void FitRows(TileSpec before, TileSpec now, List<TileSpec> tiles)
     {
         static bool Same(List<string>? a, List<string>? b) => (a ?? []).ToHashSet(StringComparer.Ordinal).SetEquals(b ?? []);
-        if (!Same(before.HiddenRows, now.HiddenRows) || !Same(before.BigRows, now.BigRows))
+        if (!Same(before.HiddenRows, now.HiddenRows) || (before.BigRows is null) != (now.BigRows is null) // none instead of the automatic ones
+            || !Same(before.BigRows, now.BigRows))
         {
             now.RowSpan = FitSection(now);
             GridLayout.ResolveCollisions(tiles, now);
@@ -549,6 +570,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     public void ReplaceLayout(IEnumerable<TileSpec> tiles, string name)
     {
         ArgumentNullException.ThrowIfNull(tiles);
+        SaveNudges();
         var step = $"update {Name}";
         Document.Tiles = [.. tiles];
         if (!string.IsNullOrWhiteSpace(name) && name.Trim() != Document.Name)
@@ -755,6 +777,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     public void SetDevice(TileViewModel tile, string? hardwareId, bool all = false)
     {
         ArgumentNullException.ThrowIfNull(tile);
+        SaveNudges();
         foreach (var t in Tiles)
         {
             t.SyncSpec();
@@ -891,6 +914,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return;
         }
 
+        SaveNudges();
         var store = _services.Store;
         var spec = tile.Spec;
         var name = NameOf(tile);

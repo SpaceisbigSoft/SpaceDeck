@@ -131,7 +131,8 @@ internal sealed class RacewayDesign : IArtDesign
             // The trouble of a reading that isn't on this display stands here too, with a mark of its own.
             var tone = ArtPalette.ForState(alert.State, frost, ground);
             var isElsewhere = trouble != value;
-            var taken = c.Text(alert.Text, 449, 52, new(ArtFont.InterBoldItalic, 24, tone) { Anchor = ArtAnchor.End, MaxWidth = isElsewhere ? room - 36 : room });
+            var style = new ArtText(ArtFont.InterBoldItalic, 24, tone) { Anchor = ArtAnchor.End, MaxWidth = isElsewhere ? room - 36 : room };
+            var taken = c.Text(AlertWords.Fitting(alert.Text, style), 449, 52, style);
             if (isElsewhere)
             {
                 c.Mark(alert.State, 449 - taken - 36, 28, 27, tone);

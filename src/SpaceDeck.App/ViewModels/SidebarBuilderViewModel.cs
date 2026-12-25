@@ -28,10 +28,11 @@ public sealed partial class SectionOptionChoice : ObservableObject
 
     public string Label { get; }
 
-    public static ObservableCollection<SectionOptionChoice> For(SectionKind kind, IReadOnlyCollection<string>? on)
+    /// <param name="on">The rows that are on; null = the defaults of <paramref name="layout"/>.</param>
+    public static ObservableCollection<SectionOptionChoice> For(SectionKind kind, IReadOnlyCollection<string>? on, string? layout = null)
     {
         ArgumentNullException.ThrowIfNull(kind);
-        var chosen = on ?? kind.Defaults;
+        var chosen = on ?? kind.DefaultsFor(layout);
         return [.. kind.Options.Select(o => new SectionOptionChoice(o, chosen.Contains(o.Key)))];
     }
 }
@@ -50,7 +51,7 @@ public sealed partial class SectionChoice : ObservableObject
         Existing = existing;
         IsMissing = isMissing;
         IsChecked = editing ? existing is not null : candidate.Recommended;
-        Options = SectionOptionChoice.For(candidate.Kind, existing?.Rows);
+        Options = SectionOptionChoice.For(candidate.Kind, existing?.Rows, existing?.Layout);
 
         // The classic builder has no bar choices: there a section's bars are set in its editor.
         if (SkinManager.NewLook)
@@ -194,6 +195,14 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
     public IReadOnlyList<Option<int>> Widths { get; } =
         [new("Narrow (2 columns)", 2), new("Normal (3 columns)", 3), new("Wide (4 columns)", 4), new("Extra wide (6 columns)", 6)];
 
+    /// <summary>Where the sidebar stands, for one that isn't on screen yet; empty = not asked here.</summary>
+    public IReadOnlyList<MonitorInfo> MonitorList { get; init; } = [];
+
+    public MonitorInfo? Monitor { get; set; }
+
+    /// <summary>With one monitor there is nothing to choose; the classic window stays as it was.</summary>
+    public bool HasMonitorChoice => SkinManager.NewLook && MonitorList.Count > 1;
+
     /// <summary>Set when Create was pressed.</summary>
     public DashboardDocument? Result { get; private set; }
 
@@ -243,7 +252,11 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
         var spec = choice.Existing?.Clone()
             ?? new TileSpec { Type = WidgetType.Section, Section = choice.Candidate.Kind.Key, Hardware = choice.Candidate.HardwareId, HardwareName = Sections.DeviceName(choice.Candidate.HardwareId, _store.Sensors) };
         var known = choice.Options.Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
-        spec.Rows = KeptOrder.MergeKept(spec.Rows ?? [], [.. choice.Options.Where(o => o.IsChecked).Select(o => o.Key)], known.Contains);
+        List<string> on = [.. choice.Options.Where(o => o.IsChecked).Select(o => o.Key)];
+        if (choice.Existing is null || spec.Rows is not null || !choice.Candidate.Kind.DefaultsFor(spec.Layout).ToHashSet(StringComparer.Ordinal).SetEquals(on))
+        {
+            spec.Rows = KeptOrder.MergeKept(spec.Rows ?? [], on, known.Contains);
+        } // else untouched: it goes on following the defaults
 
         // An updated section keeps its bars (its bar rows and style, or an older section's kind settings, set in its
         // editor); the fan numbers are the builder's choice when the user made one.
@@ -273,7 +286,8 @@ public sealed partial class SidebarBuilderViewModel : ObservableObject
 
         if (!choice.IsMissing) // without its sensors the rows can't be counted: it keeps the height it had
         {
-            spec.RowSpan = Sections.FitRowSpan(Sections.Plan(spec, _store.Sensors, firstNames: _store.Customizations.FirstHardware), showTitle: true);
+            var plan = Sections.Plan(spec, _store.Sensors, firstNames: _store.Customizations.FirstHardware);
+            spec.RowSpan = SectionLayouts.IsPart(spec.Layout) ? Sections.FitRowSpan(plan, spec) : Sections.FitRowSpan(plan, showTitle: true);
         }
 
         return spec;

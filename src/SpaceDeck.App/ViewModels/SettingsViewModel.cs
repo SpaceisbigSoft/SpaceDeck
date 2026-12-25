@@ -27,11 +27,12 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private readonly DialogService _dialogs;
 
-    public SettingsViewModel(SensorStore store, CollectorClient client, AppSettings settings, FanProfileService fans, DialogService dialogs, GlobalHotkeyService hotkeys, RemoteSettingsViewModel remote, SidebarSettingsViewModel sidebar, CoolerScreenService coolerScreens)
+    public SettingsViewModel(SensorStore store, CollectorClient client, AppSettings settings, FanProfileService fans, DialogService dialogs, GlobalHotkeyService hotkeys, RemoteSettingsViewModel remote, SidebarSettingsViewModel sidebar, CoolerScreenService coolerScreens, CoolerRestartViewModel coolerRestart)
     {
         Remote = remote;
         Sidebar = sidebar;
         CoolerScreens = coolerScreens;
+        CoolerRestart = coolerRestart;
         _dialogs = dialogs;
         _hotkeys = hotkeys;
         ClickThroughHotkey = settings.ClickThroughHotkey;
@@ -74,6 +75,12 @@ public sealed partial class SettingsViewModel : ObservableObject
                 accent.Refresh(); // each look and skin shows an accent in its own shade
             }
         };
+        ChosenLook.Changed += () =>
+        {
+            OnPropertyChanged(nameof(SelectedSkin));
+            OnPropertyChanged(nameof(FollowsContrastTheme));
+            OnPropertyChanged(nameof(ContrastThemeNote));
+        };
         UpdateFanControlLocation();
     }
 
@@ -96,13 +103,38 @@ public sealed partial class SettingsViewModel : ObservableObject
                 return;
             }
 
-            SkinManager.Apply(value.Id, value.NewLook);
+            // Picked while High contrast stands in for the chosen look: this one is wanted in spite of the contrast theme.
+            if (ChosenLook.IsStandIn)
+            {
+                _settings.FollowContrastTheme = false;
+            }
+
             _settings.Skin = value.Id;
             _settings.NewLook = value.NewLook;
             _settings.Save();
+            ChosenLook.Show(_settings);
             OnPropertyChanged();
         }
     }
+
+    /// <summary>High contrast stands in for the look while Windows has a contrast theme on.</summary>
+    public bool FollowsContrastTheme
+    {
+        get => _settings.FollowContrastTheme ?? false;
+        set
+        {
+            _settings.FollowContrastTheme = value;
+            _settings.Save();
+            ChosenLook.Show(_settings);
+        }
+    }
+
+    /// <summary>Why the look is not the chosen one; null while Windows has no contrast theme on.</summary>
+    public string? ContrastThemeNote => !ChosenLook.IsThemeOn ? null
+        : ChosenLook.IsStandIn ? $"A contrast theme is on, so High contrast shows. Your own look, {ChosenName}, comes back afterwards."
+        : "A contrast theme is on now.";
+
+    private string ChosenName => (SkinManager.Available.FirstOrDefault(s => s.Id == _settings.Skin && s.NewLook == _settings.NewLook) ?? SkinManager.Available[0]).Name;
 
     public bool CloseToTray
     {
@@ -154,8 +186,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>A replay window has its own throwaway profile, so backups are only offered in the real one.</summary>
     public bool CanBackup => !AppMode.IsReplay;
 
+    /// <summary>Off the UI thread: the pictures and videos can be some hundred MB.</summary>
     [RelayCommand]
-    private void SaveBackup()
+    private async Task SaveBackupAsync()
     {
         var path = _dialogs.PickSaveFile("Save backup", $"SpaceDeck backup {DateTime.Now:yyyy-MM-dd}", "SpaceDeck backup (*.zip)|*.zip");
         if (path is null)
@@ -163,19 +196,21 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
+        BackupStatus = "Saving the backup…";
         try
         {
-            var files = BackupService.Create(path, _settings);
-            BackupStatus = $"Saved {Path.GetFileName(path)} ({files} files).";
+            var areSaved = _settings.TrySave(); // the newest in-memory state
+            BackupStatus = (await Task.Run(() => BackupService.Create(path, areSaved))).Text;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException
+                                       or ArgumentException) // a key that is in settings.json twice
         {
             BackupStatus = $"Couldn't save the backup: {ex.Message}";
         }
     }
 
     [RelayCommand]
-    private void RestoreBackup()
+    private async Task RestoreBackupAsync()
     {
         var path = _dialogs.PickOpenFile("Restore from backup", "SpaceDeck backup (*.zip)|*.zip|All files (*.*)|*.*");
         if (path is null)
@@ -183,29 +218,36 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
+        BackupStatus = "Checking the backup…";
         BackupInfo info;
+        string changes;
         try
         {
-            info = BackupService.Inspect(path);
+            info = await Task.Run(() => BackupService.Inspect(path));
+            changes = SpaceDeck.Core.Storage.RestoredSettings.From(info.Settings, _settings.ToJson(), info.IsFromOtherPc, NtfySettings.NewTopic).Before();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
         {
-            BackupStatus = ex.Message;
+            BackupStatus = ex.Message; // ArgumentException: a key that is in its settings twice
             return;
         }
 
+        BackupStatus = null;
         var from = info.Created is { } created ? $" from {Appearance.When(created.LocalDateTime)}" : "";
         var machine = string.IsNullOrEmpty(info.Machine) ? "" : $" ({info.Machine})";
+        var unreadable = info.UnreadableDashboards == 0 ? ""
+            : $"\n\nThis version of SpaceDeck can't show {(info.UnreadableDashboards == 1 ? "1 dashboard" : $"{info.UnreadableDashboards} dashboards")} in it.";
         if (!_dialogs.Confirm(
-                $"Restore the backup{from}{machine}?\n\nIt replaces your dashboards, alert rules, sensor names and settings ({info.Files} files). " +
-                "Your current files are kept in a \"before-restore\" folder, paired network devices stay paired, and SpaceDeck restarts."))
+                $"Restore the backup{from}{machine}?\n\nIt replaces your dashboards, alert rules, sensor names and settings ({info.Files} files). "
+                + $"Your current files are kept in a \"before-restore\" folder, {(info.IsFromOtherPc ? "" : "paired network devices stay paired, ")}and SpaceDeck restarts."
+                + (changes.Length == 0 ? "" : "\n\n" + changes) + unreadable))
         {
             return;
         }
 
         try
         {
-            BackupService.Stage(path);
+            await Task.Run(() => BackupService.Stage(path));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -331,7 +373,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             _settings.AccentColor = value?.Hex;
             _settings.Save();
-            SkinManager.SetAccent(Appearance.TryParseColor(value?.Hex, out var c) ? c : null);
+            ChosenLook.Show(_settings);
             OnPropertyChanged();
         }
     }
@@ -377,6 +419,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>Cooler screen section: a dashboard on a cooler's own LCD.</summary>
     public CoolerScreenService CoolerScreens { get; }
 
+    /// <summary>The cooler's USB connection, shown in the Cooler screen section only when the cooler has stopped answering.</summary>
+    public CoolerRestartViewModel CoolerRestart { get; }
+
     [ObservableProperty]
     private string _overlayHotkey = "";
 
@@ -390,6 +435,15 @@ public sealed partial class SettingsViewModel : ObservableObject
         _hotkeys.ApplyClickThrough(ClickThroughHotkey);
         OverlayHotkey = _settings.OverlayHotkey;
         ClickThroughHotkey = _settings.ClickThroughHotkey;
+    }
+
+    /// <summary>For leaving the boxes: applies only what was changed, so the answer to the last try stays readable.</summary>
+    internal void ApplyChangedHotkeys()
+    {
+        if (OverlayHotkey.Trim() != _settings.OverlayHotkey || ClickThroughHotkey.Trim() != _settings.ClickThroughHotkey)
+        {
+            ApplyHotkey();
+        }
     }
 
     [ObservableProperty]

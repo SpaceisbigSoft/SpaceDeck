@@ -15,7 +15,8 @@ internal interface IStabilityEventLog : IDisposable
     /// <summary>When the oldest event still in the System log was written, or null when it's empty.</summary>
     long? OldestEventUnixMs();
 
-    /// <summary>Calls <paramref name="onEvent"/> for each new event matching the query (on a thread pool thread).</summary>
+    /// <summary>Calls <paramref name="onEvent"/> for each new event matching the query (on a thread pool thread). A watch
+    /// started before ends; after <paramref name="onError"/> the watch may have ended and has to be started again.</summary>
     void Watch(string xpath, Action<RawEvent> onEvent, Action<Exception> onError);
 }
 
@@ -23,7 +24,7 @@ internal interface IStabilityEventLog : IDisposable
 internal sealed class WindowsStabilityEventLog : IStabilityEventLog
 {
     private const string LogName = "System";
-    private readonly List<EventLogWatcher> _watchers = [];
+    private volatile EventLogWatcher? _watcher;
 
     public IReadOnlyList<RawEvent> Query(string xpath, int max, bool withDescription)
     {
@@ -55,12 +56,18 @@ internal sealed class WindowsStabilityEventLog : IStabilityEventLog
     {
         ArgumentNullException.ThrowIfNull(onEvent);
         ArgumentNullException.ThrowIfNull(onError);
+        Dispose();
         var watcher = new EventLogWatcher(new EventLogQuery(LogName, PathType.LogName, xpath));
         watcher.EventRecordWritten += (_, e) =>
         {
             // Runs on a thread pool thread: anything escaping would end the service.
             try
             {
+                if (_watcher != watcher)
+                {
+                    return; // ended by us, which Windows reports as "canceled"
+                }
+
                 if (e.EventException is { } problem)
                 {
                     onError(problem);
@@ -79,27 +86,23 @@ internal sealed class WindowsStabilityEventLog : IStabilityEventLog
             }
         };
 
+        _watcher = watcher;
         try
         {
             watcher.Enabled = true;
         }
         catch
         {
-            watcher.Dispose();
+            Dispose();
             throw;
         }
-
-        _watchers.Add(watcher);
     }
 
     public void Dispose()
     {
-        foreach (var watcher in _watchers)
-        {
-            watcher.Dispose();
-        }
-
-        _watchers.Clear();
+        var watcher = _watcher;
+        _watcher = null;
+        watcher?.Dispose();
     }
 
     /// <summary>The event's message; null when its provider's message file can't be loaded.</summary>

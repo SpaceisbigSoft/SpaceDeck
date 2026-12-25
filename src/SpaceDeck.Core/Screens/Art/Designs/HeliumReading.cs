@@ -66,25 +66,27 @@ internal sealed record HeliumReading(string Label, string Slot, string Number, s
             return false;
         }
 
-        const double mark = 20, gap = 7, pad = 9;
+        const double gap = 7, pad = 9;
+        var mark = alert.State == PumpDisplayState.NoReading ? -gap : 20; // it has no sign
         var colour = ArtPalette.ForState(alert.State, ink, ground);
         var isCritical = alert.State == PumpDisplayState.Critical;
         var extra = isCritical ? 2 * pad : mark + gap;
         var style = new ArtText(ArtFont.InterBold, 18, isCritical ? ArtPalette.InkOn(colour) : colour) { MaxWidth = room - extra };
-        var width = ArtFonts.Measure(alert.Text, style) + extra;
+        var words = AlertWords.Fitting(alert.Text, style);
+        var width = ArtFonts.Measure(words, style) + extra;
         var left = anchor switch { ArtAnchor.Middle => x - (width / 2), ArtAnchor.End => x - width, _ => x };
         var pulse = m.Motion.Pulse(alert.State);
         if (isCritical)
         {
             c.Rect(left - 3, y - 22.5, width + 6, 32, colour.Alpha(0.5 * pulse), 9.5);
             c.Rect(left, y - 19.5, width, 26, colour, 7);
-            c.Text(alert.Text, left + pad, y, style);
+            c.Text(words, left + pad, y, style);
         }
         else
         {
             c.Circle(left + 10, y - 6, 13, colour.Alpha(0.3 * pulse));
             c.Mark(alert.State, left, y - 16.5, mark, colour);
-            c.Text(alert.Text, left + mark + gap, y, style);
+            c.Text(words, left + mark + gap, y, style);
         }
 
         return true;

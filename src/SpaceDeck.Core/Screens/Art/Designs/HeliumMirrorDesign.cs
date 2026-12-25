@@ -163,7 +163,7 @@ internal sealed class HeliumMirrorDesign : IArtDesign
         }
 
         var ground = p["background"];
-        var colour = ArtPalette.ForState(alert.State, Muted(p), ground);
+        var colour = ArtPalette.ForState(alert.State, p["numbers"], ground);
         var style = new ArtText(ArtFont.InterSemiBold, 18, colour) { Anchor = ArtAnchor.End, MaxWidth = 290 };
         var words = HeliumTrio.AlertText(m, style);
         if (alert.State == PumpDisplayState.Critical)

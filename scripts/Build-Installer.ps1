@@ -10,7 +10,9 @@
     Windows only (WiX builds MSIs with Windows' own installer libraries).
 
 .PARAMETER Version
-    Release version, e.g. 0.1.0 or 0.2.0-beta.1. The MSI itself uses the numeric part (0.2.0).
+    Release version, e.g. 0.3.0, or 0.2.90-beta for a beta. The MSI itself uses the numeric part only, and Windows doesn't
+    replace an installed MSI by one with the same number: 0.3.0-beta and 0.3.0 would end up installed side by side. So
+    the betas before 0.3.0 are 0.2.90-beta, 0.2.91-beta and so on: each has a number of its own, below the final one.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Installer.ps1 -Version 0.1.0
@@ -26,6 +28,10 @@ $publishDir = Join-Path $repoRoot "artifacts\publish"
 $outDir = Join-Path $repoRoot "artifacts\installer"
 $numeric = ($Version -split '[-+]')[0]
 if ($numeric -notmatch '^\d+\.\d+\.\d+$') { throw "Version must start with major.minor.build, e.g. 0.1.0 (got '$Version')." }
+if ($Version -ne $numeric -and [int]($numeric -split '\.')[2] -lt 90) {
+    throw ("A beta needs a number of its own, or it is installed beside the final version: 0.2.90-beta, 0.2.91-beta and " +
+        "so on before 0.3.0 (got '$Version').")
+}
 
 if (-not $SkipPublish) {
     & (Join-Path $PSScriptRoot "Publish-Release.ps1") -Version $Version -OutDir $publishDir

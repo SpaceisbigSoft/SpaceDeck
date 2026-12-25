@@ -19,7 +19,7 @@
     printed, and one older than MinRuntime (the latest .NET security update) stops the build.
 
 .PARAMETER Version
-    Release version, e.g. 0.1.0 or 0.2.0-beta.1. Defaults to the <Version> in Directory.Build.props.
+    Release version, e.g. 0.3.0 or 0.2.90-beta. Defaults to the <Version> in Directory.Build.props.
 
 .PARAMETER MinRuntime
     Oldest .NET runtime that may ship. Raise it with each .NET security update.
@@ -37,6 +37,8 @@ param(
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $OutDir) { $OutDir = Join-Path $repoRoot "artifacts/publish" }
+# .NET resolves a relative path from where the process started, not from PowerShell's current folder.
+if (-not [System.IO.Path]::IsPathRooted($OutDir)) { $OutDir = Join-Path (Get-Location -PSProvider FileSystem).ProviderPath $OutDir }
 $OutDir = [System.IO.Path]::GetFullPath($OutDir)
 
 $common = @(
@@ -48,12 +50,12 @@ $common = @(
     "--nologo"
 )
 if ($Version) {
-    # "0.2.0-beta.1" -> assembly/file version 0.2.0; the full text becomes the product (informational) version.
+    # "0.2.90-beta" -> assembly/file version 0.2.90; the full text becomes the product (informational) version.
     $numeric = ($Version -split '[-+]')[0]
     $common += @("-p:Version=$Version", "-p:AssemblyVersion=$numeric", "-p:FileVersion=$numeric")
 }
 
-if (Test-Path -LiteralPath $OutDir) { Remove-Item -LiteralPath $OutDir -Recurse -Force }
+& (Join-Path $PSScriptRoot "Clear-OutputFolder.ps1") -Path $OutDir # refuses a folder with files of someone else
 
 $targets = @(
     @{ Project = "src/SpaceDeck.App/SpaceDeck.App.csproj";             Dest = "App";       Exe = "SpaceDeck" },

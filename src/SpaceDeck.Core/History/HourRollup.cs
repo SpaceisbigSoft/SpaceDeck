@@ -5,6 +5,16 @@ public static class HourRollup
 {
     public const long HourMs = 3_600_000L;
 
+    /// <summary>The column of an hour file that says how many minutes of the hour had readings (since 0.3.0; no sensor's id).</summary>
+    public const string MinutesId = "spacedeck:minutes-of-hour";
+
+    /// <summary>For each row of <see cref="Build"/>: how many different minutes it is made of.</summary>
+    public static float[] MinutesPerHour(HistoryTable minutes)
+    {
+        ArgumentNullException.ThrowIfNull(minutes);
+        return [.. minutes.Times.Select(t => t / HistoryPlan.MinuteMs).Distinct().GroupBy(m => HourStart(m * HistoryPlan.MinuteMs)).OrderBy(g => g.Key).Select(g => (float)g.Count())];
+    }
+
     /// <summary>
     /// One row per hour that has minute rows, stamped with the hour's start. Lowest and highest come from the minutes'
     /// lowest and highest; the average is the mean of the minutes' averages (minutes hold about the same number of

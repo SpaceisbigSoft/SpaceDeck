@@ -42,6 +42,7 @@ public sealed class PartLookTests
                 new(Ram, "Total Memory", HardwareKind.Memory, null, "lhm"),
                 new(Board, "Nuvoton NCT6687D", HardwareKind.SuperIo, null, "lhm"),
                 new(Cooler, "Lian Li GA II LCD", HardwareKind.Cooler, null, "lianli"),
+                new(Supply, "Corsair HX1000i", HardwareKind.Psu, null, "lhm"),
             ];
             Store.ApplyCatalog(new SensorCatalog(1, [.. hardware.Where(h => sensors.Any(s => s.Hardware == h.Id))],
                 [.. sensors.Select(s => new SensorInfo(Id(s.Hardware, s.Name, s.Kind), s.Hardware, s.Name, s.Kind, "", "lhm", s.Kind == SensorKind.Voltage ? VoltageRails.InferNominal(s.Name) : null))]));
@@ -219,9 +220,9 @@ public sealed class PartLookTests
     {
         using var pc = new Pc((Cooler, "Pump", SensorKind.Fan, 2127), (Board, "Pump Fan", SensorKind.Fan, 2100), (Board, "Pump Fan", SensorKind.Control, 100));
         var header = pc[Board, "Pump Fan", SensorKind.Fan].Id;
-        Assert.Equal([("Pump", "Pump"), ("Pump Fan", "Motherboard pump")], Rows(Part("cooling")));
+        Assert.Equal([("Pump", "Cooler pump"), ("Pump Fan", "Motherboard pump")], Rows(Part("cooling")));
         var choices = new ChooseRowsViewModel(pc.Store, Part("cooling"), "Cooling");
-        Assert.Equal(["Pump", "Motherboard pump"], choices.Rows.Select(r => r.Name));
+        Assert.Equal(["Cooler pump", "Motherboard pump"], choices.Rows.Select(r => r.Name));
         choices.Rows[0].HasPeak = false;
         Assert.Null(choices.Result().Labels);
 
@@ -233,7 +234,7 @@ public sealed class PartLookTests
         pc.Store.Customizations.Set(header, new() { Name = "Loop" });
         Assert.Equal([("Pump", "Pump"), ("Loop", "Loop")], Rows(Part("cooling")));
         pc.Store.Customizations.Set(header, new() { Name = "Pump" });
-        Assert.Equal([("Pump", "Pump"), ("Pump", "Motherboard pump")], Rows(Part("cooling")));
+        Assert.Equal([("Pump", "Cooler pump"), ("Pump Fan", "Motherboard pump")], Rows(Part("cooling"))); // keys of their own: hiding one leaves the other
         Assert.Equal([null, "Board pump"], ShortNames(Part("cooling")));
 
         // A name the user gave has no short form, even this one.
@@ -274,6 +275,40 @@ public sealed class PartLookTests
         using var tile = new SectionTile(Part("cooling"), pc.Store);
         var pump = Assert.Single(tile.Part.Rows);
         Assert.Equal(("Pump", "No reading", false), (pump.Key, pump.Bar.RowText, pump.Bar.IsLive));
+    });
+
+    /// <summary>The classic look keeps that row, by the sensor's own name; its choices stay with the key.</summary>
+    [Theory]
+    [InlineData("Temperature #1", "Temperature #1")]
+    [InlineData("Coolant", "Coolant")]
+    public void InTheClassicLook_ACoolersOtherTemperature_IsNotCalledCoolant(string sensor, string label) => WpfApp.Run(false, () =>
+    {
+        using var pc = new Pc((Cpu, "CPU Package", SensorKind.Temperature, 50), (Cooler, sensor, SensorKind.Temperature, 40));
+        var spec = new TileSpec { Type = WidgetType.Section, Section = "cpu", Rows = ["coolant"] };
+        using var tile = new SectionTile(spec, pc.Store);
+        Assert.Equal([("Coolant", label)], tile.Rows.Select(r => (r.Key, r.Label)));
+    });
+
+    private const string Supply = "lhm:/psu/0";
+
+    [Fact]
+    public void ARailOnlyThePowerSupplyReports_Stays() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc((Board, "+12V", SensorKind.Voltage, 12.1f), (Board, "5VSB", SensorKind.Voltage, 5.1f),
+            (Supply, "+12V", SensorKind.Voltage, 12.2f), (Supply, "+5V", SensorKind.Voltage, 5.02f));
+        using var tile = new SectionTile(Part("voltages"), pc.Store);
+        Assert.Equal(["12.100 V", "5.100 V", "5.020 V"], tile.Part.Rows.Select(r => r.Bar.Text));
+    });
+
+    [Fact]
+    public void SticksWithDifferentLimits_AreNotWithoutOne() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc((Ram, "DIMM #1", SensorKind.Temperature, 40), (Ram, "DIMM #3", SensorKind.Temperature, 41));
+        pc[Ram, "DIMM #1", SensorKind.Temperature].Rule = new AlertRule { SensorId = "a", WarningAbove = 55 };
+        pc[Ram, "DIMM #3", SensorKind.Temperature].Rule = new AlertRule { SensorId = "b", WarningAbove = 60 };
+        using var tile = new SectionTile(Part("memory"), pc.Store);
+        Assert.Contains("own limits per stick", tile.Part.ScaleNote, StringComparison.Ordinal);
+        Assert.DoesNotContain("no limit set", tile.Part.ScaleNote, StringComparison.Ordinal);
     });
 
     [Fact]
@@ -435,7 +470,7 @@ public sealed class PartLookTests
         var spec = CoolingList();
         spec.Labels = Labels("Pump Fan");
         using var tile = new SectionTile(spec, pc.Store);
-        Assert.Equal(["Coolant", "Pump", "Pump Fan"], tile.Rows.Select(r => r.Label));
+        Assert.Equal(["Coolant", "Cooler pump", "Pump Fan"], tile.Rows.Select(r => r.Label));
 
         Assert.Null(Labels("Motherboard pump"));
         Assert.Null(Labels(" "));

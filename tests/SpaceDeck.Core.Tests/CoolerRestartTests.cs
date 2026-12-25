@@ -102,7 +102,7 @@ public class CoolerRestartTests
             Text(new(Silent(CoolerRestartBlock.ClockUnsure) with { AvailableAtUnixMs = 2 })).Body);
         Assert.Equal("The PC has just started. SpaceDeck waits 10 minutes before another restart. Available again at 10:26 PM.",
             Text(new(Silent(CoolerRestartBlock.PcJustStarted) with { AvailableAtUnixMs = 2 })).Body);
-        Assert.Contains(@"delete C:\ProgramData\SpaceDeck\cooler-usb-restarts.txt, then restart the PC.",
+        Assert.Contains(@"Free some disk space and wait a minute. If that doesn't help, delete C:\ProgramData\SpaceDeck\cooler-usb-restarts.txt, then restart the PC.",
             Text(new(Silent(CoolerRestartBlock.CannotRecord))).Body, StringComparison.Ordinal);
     }
 
@@ -174,6 +174,12 @@ public class CoolerRestartTests
         Assert.Equal(CoolerPumpAlarm.Slow, watch.Alarm);
         watch.Add(S(5), 2900);
         Assert.Equal((CoolerPumpAlarm.Slow, 940f), (watch.Alarm, watch.LowestRpm));
+
+        watch = new PumpWatch(S(0)); // and two in a row, without a recovery between them
+        watch.Add(S(1), 940);
+        Assert.Equal(CoolerPumpAlarm.None, watch.Alarm);
+        watch.Add(S(2), 940);
+        Assert.Equal(CoolerPumpAlarm.Slow, watch.Alarm);
     }
 
     [Fact]
@@ -269,7 +275,7 @@ public class CoolerRestartTests
         CoolerRestartText.Describe(input, t => t.ToUnixTimeMilliseconds() == 1 ? "10:16 PM" : "10:26 PM", unit, CultureInfo.InvariantCulture);
 
     private static CoolerRestartMessage Silent(CoolerRestartBlock block = CoolerRestartBlock.None, CoolerRestartStage stage = CoolerRestartStage.None) =>
-        new(block, stage, SilentSinceUnixMs: 1, PumpRpm: 2910, CpuCelsius: 41);
+        new(block, stage, SilentSinceUnixMs: 1, PumpRpm: 2910, CpuCelsius: 41, PumpHeader: "Pump Fan");
 
     [Fact]
     public void Text_NothingWhileTheCoolerAnswers()
@@ -283,9 +289,10 @@ public class CoolerRestartTests
     public void Text_Offered_ThenAsked() // the board's words
     {
         Assert.Equal(new CoolerRestartContent(CoolerRestartView.Offered, "No coolant reading since 10:16 PM.",
-            "The motherboard still sees the pump at 2,910 RPM.", "Restart cooler USB…", true), Text(new(Silent())));
+            "The motherboard's Pump Fan header reads 2,910 RPM.", "Restart cooler USB…", true), Text(new(Silent())));
         Assert.Equal(new CoolerRestartContent(CoolerRestartView.Asking, "Restart the cooler's USB connection?",
-            "Coolant and the cooler screen stop for a few seconds.", "Restart cooler USB", true, "Cancel"), Text(new(Silent(), IsAsking: true)));
+            "Coolant and the cooler screen stop for a few seconds. The motherboard's Pump Fan header reads 2,910 RPM. Go on only if the cooler's pump is connected to that header.",
+            "Restart cooler USB", true, "Cancel"), Text(new(Silent(), IsAsking: true)));
     }
 
     [Fact]
@@ -293,13 +300,13 @@ public class CoolerRestartTests
     {
         var slow = Silent(CoolerRestartBlock.PumpSlow) with { PumpRpm = 900 };
         var expected = new CoolerRestartContent(CoolerRestartView.Blocked, "No coolant reading since 10:16 PM.",
-            "Restarting needs the pump at 1,500 RPM or more. It is at 900.", "Restart cooler USB…");
+            "Restarting needs the motherboard's Pump Fan header at 1,500 RPM or more. It reads 900.", "Restart cooler USB…");
         Assert.Equal(expected, Text(new(slow)));
         Assert.Equal(expected, Text(new(slow, IsAsking: true)));
 
         Assert.Equal("Just restarted. Available again at 10:26 PM.", Text(new(Silent(CoolerRestartBlock.TooSoon) with { AvailableAtUnixMs = 2 })).Body);
-        Assert.Equal("Restarting needs the CPU below 70 °C. It is at 82 °C.", Text(new(Silent(CoolerRestartBlock.CpuHot) with { CpuCelsius = 82 })).Body);
-        Assert.Equal("Restarting needs the CPU below 158 °F. It is at 180 °F.",
+        Assert.Equal("Restarting needs the CPU below 70 °C. It is at 82 °C. Close programs that keep it busy and wait a moment.", Text(new(Silent(CoolerRestartBlock.CpuHot) with { CpuCelsius = 82 })).Body);
+        Assert.Equal("Restarting needs the CPU below 158 °F. It is at 180 °F. Close programs that keep it busy and wait a moment.",
             Text(new(Silent(CoolerRestartBlock.CpuHot) with { CpuCelsius = 82 }), TemperatureUnit.Fahrenheit).Body);
         Assert.Equal("not you", Text(new(Silent(), ChangesRefused: "not you")).Body);
         Assert.False(Text(new(Silent(), ChangesRefused: "not you")).CanPressPrimary);
@@ -329,7 +336,7 @@ public class CoolerRestartTests
     public void Text_Working_Answering_NoAnswer() // the board's words
     {
         var working = new CoolerRestartContent(CoolerRestartView.Working, "Restarting the cooler's USB connection…",
-            "Watching the pump while it restarts.", "Restarting…");
+            "Watching the pump header while it restarts.", "Restarting…");
         Assert.Equal(working, Text(new(Silent(CoolerRestartBlock.Running, CoolerRestartStage.Working))));
         Assert.Equal(working, Text(new(Silent(), IsSending: true)));
 
@@ -362,8 +369,57 @@ public class CoolerRestartTests
         };
         var content = Text(new(message));
         Assert.True(content.IsPumpAlarm);
-        Assert.Equal("The pump dropped to 900 RPM.", content.Title);
+        Assert.Equal("The Pump Fan header dropped to 900 RPM.", content.Title);
         Assert.True(Text(new(message with { Stage = CoolerRestartStage.AnsweringAgain, PumpAlarm = CoolerPumpAlarm.NoReading })).IsPumpAlarm);
+    }
+
+    /// <summary>Ten minutes later the restart is offered again: the question mustn't hide what the pump did.</summary>
+    [Fact]
+    public void Text_TheQuestion_StillTellsOfThePumpAlarm()
+    {
+        var message = Silent(stage: CoolerRestartStage.StillNoAnswer) with { PumpAlarm = CoolerPumpAlarm.Slow, LastRun = new CoolerRestartRun(1, 1, 0, 2910, 900) };
+        var question = Text(new(message, IsAsking: true));
+        Assert.Equal((CoolerRestartView.Asking, true), (question.View, question.IsPumpAlarm));
+        Assert.Contains("It dropped to 900 RPM during the last restart.", question.Body, StringComparison.Ordinal);
+        Assert.Contains("couldn't be read", Text(new(message with { PumpAlarm = CoolerPumpAlarm.NoReading }, IsAsking: true)).Body, StringComparison.Ordinal);
+        Assert.False(Text(new(message with { PumpAlarm = CoolerPumpAlarm.None }, IsAsking: true)).IsPumpAlarm);
+    }
+
+    /// <summary>With two pump headers the alarm belongs to the one that dropped, not to the slowest one now.</summary>
+    [Fact]
+    public void ThePumpAlarm_NamesItsOwnHeader()
+    {
+        var watch = new PumpWatch(S(0));
+        watch.Add(S(1), 900, "Water Pump");
+        watch.Add(S(2), 900, "Water Pump");
+        watch.Add(S(3), 2000, "AIO Pump");
+        Assert.Equal((CoolerPumpAlarm.Slow, "Water Pump"), (watch.Alarm, watch.Header));
+
+        var message = Silent(stage: CoolerRestartStage.StillNoAnswer) with
+        {
+            PumpHeader = "AIO Pump", PumpAlarm = watch.Alarm, LastRun = new CoolerRestartRun(1, 1, 0, 2000, 900, PumpHeader: watch.Header),
+        };
+        Assert.Equal("The Water Pump header dropped to 900 RPM.", Text(new(message)).Title);
+        Assert.Contains("AIO Pump header reads 2,910 RPM. The Water Pump header dropped to 900 RPM", Text(new(message, IsAsking: true)).Body, StringComparison.Ordinal);
+
+        watch = new PumpWatch(S(0));
+        watch.Add(S(1), 2000, "AIO Pump");
+        watch.Add(S(11), null, "Water Pump");
+        watch.Add(S(12), 2000, "AIO Pump");
+        Assert.Equal((CoolerPumpAlarm.NoReading, "Water Pump"), (watch.Alarm, watch.Header));
+    }
+
+    /// <summary>The pump may be on the CPU fan header (as some manuals say): then "it is at 0" would help nobody.</summary>
+    [Fact]
+    public void Text_AnUnusedPumpHeader_SaysWhatToDo()
+    {
+        Assert.Equal("The motherboard's Pump Fan header reads 0 RPM, so SpaceDeck can't tell whether the pump runs. If the pump is connected to another header, such as CPU Fan, "
+                + "SpaceDeck can't restart the cooler: shut the PC down fully, then start it again.",
+            Text(new(Silent(CoolerRestartBlock.PumpSlow) with { PumpRpm = 0, PumpElsewhere = "CPU Fan" })).Body);
+        Assert.StartsWith("This motherboard has no header named for a pump",
+            Text(new(Silent(CoolerRestartBlock.PumpNoReading) with { PumpRpm = null, PumpHeader = null, PumpElsewhere = "Fan #1" })).Body, StringComparison.Ordinal);
+        Assert.Equal("Restarting needs the pump speed from the motherboard, and there is no reading.",
+            Text(new(Silent(CoolerRestartBlock.PumpNoReading) with { PumpRpm = null })).Body);
     }
 
     [Fact]

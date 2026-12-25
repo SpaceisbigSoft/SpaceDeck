@@ -28,7 +28,7 @@ public enum ValueLevel
 /// </summary>
 public sealed class SensorItem : ObservableObject
 {
-    /// <summary>One hour at the default 1 s poll interval.</summary>
+    /// <summary>One hour at the default 1 s poll interval; read more often, the older samples are thinned out to an hour all the same.</summary>
     public const int HistoryCapacity = 3600;
 
     // Fallback warning/critical points for temperatures that have no alert rule (rules drive Level otherwise).
@@ -299,7 +299,7 @@ public sealed class SensorItem : ObservableObject
     public DateTimeOffset? MaxAt => LocalTime(_extremes.MaxAt);
 
     /// <summary>Recent samples for sparklines and charts (backfilled from the collector on connect).</summary>
-    public TimeSeries History { get; } = new(HistoryCapacity);
+    public TimeSeries History { get; } = new(HistoryCapacity, most: 4 * HistoryCapacity); // an hour at the shortest interval too
 
     /// <summary>Upper end of the bar/gauge scale: fixed for percentages and temperatures, grows with the session max otherwise.</summary>
     public double ScaleMaximum => _scaleMaximum;
@@ -579,10 +579,12 @@ public sealed class SensorItem : ObservableObject
     /// Continues the same sensor from an earlier catalog (a reconnect, or hardware was added), so nothing blinks or
     /// starts over. Call on a new item, after <see cref="ApplyOverride"/>.
     /// </summary>
+    /// <remarks>Not when another model has the id now (a new graphics card in the old one's slot): that one starts afresh.</remarks>
     /// <param name="keepValue">False when that catalog is older than the last one: its value is long gone.</param>
     internal void ContinueFrom(SensorItem earlier, bool keepValue)
     {
-        if (earlier.Id != Id || earlier.Kind != Kind || earlier.Unit != Unit || !SameCorrection(earlier._correction, _correction))
+        if (earlier.Id != Id || earlier.Kind != Kind || earlier.Unit != Unit || !SameCorrection(earlier._correction, _correction)
+            || !TiedHardware.IsSame(earlier.GroupName, GroupName))
         {
             return;
         }
@@ -633,18 +635,25 @@ public sealed class SensorItem : ObservableObject
     private static bool SameCorrection(SensorOverride? a, SensorOverride? b) =>
         (a is null && b is null) || (a is not null && b is not null && a.Scale == b.Scale && a.Offset == b.Offset);
 
-    private void UpdateLevel()
+    /// <summary>What <see cref="Level"/> would be for a value, by the limits as they are now. For use on any thread.</summary>
+    internal Func<float?, ValueLevel> LevelRule()
     {
-        var level = ValueLevel.Normal;
-        if (_rule is not null && (!_rule.Enabled || !_rule.HasLimits))
+        var (rule, isArmed, kind, isAdvanced, nominal) = (_rule?.Clone(), IsRuleArmed, Kind, IsAdvanced, Nominal);
+        return value => LevelOf(rule, isArmed, kind, isAdvanced, nominal, value);
+    }
+
+    private static ValueLevel LevelOf(AlertRule? rule, bool isArmed, SensorKind kind, bool isAdvanced, double? nominal, float? value)
+    {
+        if (rule is not null && (!rule.Enabled || !rule.HasLimits))
         {
             // The user switched this sensor's alert off: no warning colors either.
-            level = ValueLevel.Normal;
+            return ValueLevel.Normal;
         }
-        else if (_rule is not null)
+
+        if (rule is not null)
         {
-            level = IsRuleArmed && Value is { } v && !float.IsNaN(v)
-                ? _rule.Classify(v) switch
+            return isArmed && value is { } v && !float.IsNaN(v)
+                ? rule.Classify(v) switch
                 {
                     AlertLevel.Critical => ValueLevel.Critical,
                     AlertLevel.Warning => ValueLevel.Warning,
@@ -652,13 +661,15 @@ public sealed class SensorItem : ObservableObject
                 }
                 : ValueLevel.Normal;
         }
-        else if (Kind == SensorKind.Temperature && Value is { } t && !IsAdvanced)
+
+        if (kind == SensorKind.Temperature && value is { } t && !isAdvanced)
         {
-            level = t >= TemperatureCritical ? ValueLevel.Critical : t >= TemperatureWarning ? ValueLevel.Warning : ValueLevel.Normal;
+            return t >= TemperatureCritical ? ValueLevel.Critical : t >= TemperatureWarning ? ValueLevel.Warning : ValueLevel.Normal;
         }
-        else if (HasNominal)
+
+        if (nominal is not null)
         {
-            level = RailStatus switch
+            return VoltageRails.Evaluate(value, nominal) switch
             {
                 RailStatus.Critical => ValueLevel.Critical,
                 RailStatus.Warning => ValueLevel.Warning,
@@ -666,6 +677,12 @@ public sealed class SensorItem : ObservableObject
             };
         }
 
+        return ValueLevel.Normal;
+    }
+
+    private void UpdateLevel()
+    {
+        var level = LevelOf(_rule, IsRuleArmed, Kind, IsAdvanced, Nominal, Value);
         if (level != _level)
         {
             _level = level;
@@ -729,7 +746,13 @@ public sealed class SensorItem : ObservableObject
 
     private static (string Number, string Unit) SplitUnit(string text)
     {
+        // Not the space of "1 250 RPM": some people set that as the thousands separator in Windows.
         var space = text.IndexOf(' ', StringComparison.Ordinal);
+        while (space >= 0 && space + 1 < text.Length && char.IsAsciiDigit(text[space + 1]))
+        {
+            space = text.IndexOf(' ', space + 1);
+        }
+
         return space < 0 ? (text, "") : (text[..space], text[(space + 1)..]);
     }
 }

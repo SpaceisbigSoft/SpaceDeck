@@ -42,7 +42,7 @@
         <TextBlock Style="{DynamicResource Ui.Heading}" Text="Limits" Margin="0,32,0,8" />
         <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding LimitsHint}" />
         <TextBlock Style="{DynamicResource Ui.Caption}" Margin="0,4,0,12"
-                   Text="An alert starts once a reading stays past its limit for 3 updates, and ends only when it is clearly back for 5, so a value on the line doesn't flood you. Alerts run while SpaceDeck is open, also in the tray." />
+                   Text="An alert starts once a reading stays past its limit for 3 updates, and ends only when it is clearly back for 5, so a value on the line doesn't flood you. A reading exactly at a limit counts as past it. Alerts run while SpaceDeck is open, also in the tray." />
         <TextBox Style="{DynamicResource Ui.TextBox}" Width="420" HorizontalAlignment="Left" Margin="0,0,0,16" Tag="Search, like “nvme” or “system fan”"
                  Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search limits and sensors" />
         <TextBlock Style="{DynamicResource Ui.Label}" Text="Waiting for the sensors. Their limits will show here." Foreground="{DynamicResource Skin.TextMuted}"
@@ -92,9 +92,9 @@
                 <TextBox Grid.Column="2" Style="{DynamicResource Ui.TextBox}" Text="{Binding CriticalAbove}" Padding="6,0" Margin="0,0,8,0" VerticalAlignment="Center"
                          AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: critical from'}" />
                 <TextBox Grid.Column="3" Style="{DynamicResource Ui.TextBox}" Text="{Binding WarningBelow}" Padding="6,0" Margin="0,0,8,0" VerticalAlignment="Center"
-                         AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: warns below'}" />
+                         AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: warns at or below'}" />
                 <TextBox Grid.Column="4" Style="{DynamicResource Ui.TextBox}" Text="{Binding CriticalBelow}" Padding="6,0" Margin="0,0,8,0" VerticalAlignment="Center"
-                         AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: critical below'}" />
+                         AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: critical at or below'}" />
                 <TextBlock Grid.Column="5" Style="{DynamicResource Ui.Caption}" Text="{Binding Unit, Mode=OneWay}" VerticalAlignment="Center" />
                 <CheckBox Grid.Column="6" Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Enabled}" HorizontalAlignment="Right" VerticalAlignment="Center"
                           AutomationProperties.Name="{Binding Sensor.Name, StringFormat='Alert for {0}'}" />
@@ -107,7 +107,7 @@
                            Text="{Binding Source, Mode=OneWay}" /><Run Text="{Binding Sensor.GroupName, Mode=OneWay, StringFormat=' · {0}'}" /></TextBlock>
                 <DockPanel Margin="0,8,0,0" Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}">
                   <c:StateMark State="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
-                  <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Error}" />
+                  <TextBlock Style="{DynamicResource Ui.Label}" c:LiveRegion.Says="Polite" Text="{Binding Error}" />
                 </DockPanel>
                 </StackPanel>
               </Border>
@@ -122,6 +122,9 @@
                 <DockPanel>
                   <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Remove" VerticalAlignment="Center" Margin="12,0,0,0"
                           Command="{Binding DataContext.RemoveMissingCommand, ElementName=Root}" CommandParameter="{Binding}"
+                          AutomationProperties.HelpText="{Binding Name}" />
+                  <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Replace sensor…" VerticalAlignment="Center" Margin="12,0,0,0"
+                          Command="{Binding DataContext.ReplaceMissingCommand, ElementName=Root}" CommandParameter="{Binding}"
                           AutomationProperties.HelpText="{Binding Name}" />
                   <StackPanel VerticalAlignment="Center">
                     <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Name}" />
@@ -228,6 +231,26 @@
             </StackPanel>
           </DockPanel>
         </Border>
+        <Border Style="{DynamicResource Ui.SettingRow}">
+          <DockPanel>
+            <CheckBox DockPanel.Dock="Right" Style="{DynamicResource Ui.Switch}" IsChecked="{Binding CriticalSound}" VerticalAlignment="Center" Margin="16,0,0,0"
+                      AutomationProperties.Name="Play a sound for a critical alert" />
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Style="{DynamicResource Ui.Label}" Text="Sound for critical alerts" />
+              <TextBlock Style="{DynamicResource Ui.Caption}" Text="Also heard when a full-screen game covers the notification." Margin="0,2,0,0" />
+            </StackPanel>
+          </DockPanel>
+        </Border>
+        <Border Style="{DynamicResource Ui.SettingRow}">
+          <DockPanel>
+            <CheckBox DockPanel.Dock="Right" Style="{DynamicResource Ui.Switch}" IsChecked="{Binding WarningSound}" VerticalAlignment="Center" Margin="16,0,0,0"
+                      AutomationProperties.Name="Play a sound for a warning" />
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Style="{DynamicResource Ui.Label}" Text="Sound for warnings" />
+              <TextBlock Style="{DynamicResource Ui.Caption}" Text="Both sounds are also on the Fan profiles page." Margin="0,2,0,0" />
+            </StackPanel>
+          </DockPanel>
+        </Border>
         <TextBlock Style="{DynamicResource Ui.Heading}" Text="Quiet hours" Margin="0,32,0,8" />
         <Border Style="{DynamicResource Ui.SettingRow}">
           <DockPanel>
@@ -241,13 +264,13 @@
             </StackPanel>
             <StackPanel VerticalAlignment="Center">
               <TextBlock Style="{DynamicResource Ui.Label}" Text="Quiet hours" />
-              <TextBlock Style="{DynamicResource Ui.Caption}" Text="No notifications and no sounds." Margin="0,2,0,0" />
+              <TextBlock Style="{DynamicResource Ui.Caption}" Text="No notifications and no sounds, except for critical alerts if you allow them below." Margin="0,2,0,0" />
             </StackPanel>
           </DockPanel>
         </Border>
         <DockPanel Margin="0,0,0,12" Visibility="{Binding QuietError, Converter={StaticResource VisibleWhen}}">
           <c:StateMark State="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
-          <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding QuietError}" />
+          <TextBlock Style="{DynamicResource Ui.Label}" c:LiveRegion.Says="Polite" Text="{Binding QuietError}" />
         </DockPanel>
         <Border Style="{DynamicResource Ui.SettingRow}" IsEnabled="{Binding QuietHoursEnabled}">
           <DockPanel>
@@ -264,7 +287,7 @@
           <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Open log file" Command="{Binding OpenLogFileCommand}" Margin="8,0,0,0" />
           <TextBlock Style="{DynamicResource Ui.Heading}" Text="Log" VerticalAlignment="Center" />
         </DockPanel>
-        <TextBlock Style="{DynamicResource Ui.Label}" Text="No alerts since SpaceDeck started." Foreground="{DynamicResource Skin.TextMuted}"
+        <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding EmptyLogText}" Foreground="{DynamicResource Skin.TextMuted}"
                    Visibility="{Binding Alerts.Log.Count, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
         <ItemsControl ItemsSource="{Binding Alerts.Log}" Focusable="False">
           <ItemsControl.ItemTemplate>

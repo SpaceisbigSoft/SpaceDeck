@@ -117,6 +117,34 @@ public class StaleReadingTests
     }
 
     [Fact]
+    public void ReadingsFasterThanTheRing_StillCoverTheHour_WithTheirPeaks()
+    {
+        var series = new TimeSeries(3600, 58 * 60 * 1000);
+        for (var i = 0; i < 4 * 3600; i++) // four a second
+        {
+            series.Add(1000 + (i * 250L), i == 4000 ? 99 : i == 5000 ? -99 : i % 7);
+        }
+
+        var samples = Samples(series);
+        Assert.InRange(samples.Count, 2500, 3600);
+        Assert.True(series.LastTime - series.FirstTime >= 57 * 60 * 1000);
+        Assert.Equal(samples.OrderBy(s => s.Time), samples);
+        Assert.Equal((-99f, 99f), series.Range(0));
+        var steps = samples.Zip(samples.Skip(1), (a, b) => b.Time - a.Time).ToList();
+        Assert.All(steps.TakeLast(1100), s => Assert.Equal(250, s)); // the last minutes stay whole
+        Assert.InRange(steps.Max(), 250, 4000); // and the rest is even
+
+        // Once a second: a plain ring, also when a reading comes a little early.
+        series = new TimeSeries(3600, 58 * 60 * 1000);
+        for (var i = 0; i < 4000; i++)
+        {
+            series.Add(1000 + (i * 995L), i);
+        }
+
+        Assert.Equal((3600, 400f), (series.Count, Samples(series)[0].Value));
+    }
+
+    [Fact]
     public void Backfill_KeepsSamplesOlderAndNewerThanTheCollectors()
     {
         var series = new TimeSeries(10);

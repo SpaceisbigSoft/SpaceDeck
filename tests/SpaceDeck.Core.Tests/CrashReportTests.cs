@@ -276,6 +276,19 @@ public class CrashReportTests
         Assert.Equal("crash-" + report.Id + ".json", CrashReportJson.FileName(report.Id));
     }
 
+    [Fact]
+    public void Json_EmptyPlacesInADamagedFile_AreRepaired()
+    {
+        var report = CrashReportJson.Deserialize(
+            """{"Id":"x","ParameterNotes":[null,"note"],"Sensors":[null,{"Id":"cpu","Kind":"Temperature","Max":83}]}""");
+
+        Assert.NotNull(report);
+        Assert.Equal(["", "note"], report.ParameterNotes);
+        var sensor = Assert.Single(report.Sensors);
+        Assert.Equal(("cpu", ""), (sensor.Name, sensor.Hardware));
+        Assert.StartsWith("cpu max", CrashReports.Highlights(report, TemperatureUnit.Celsius), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("{")]

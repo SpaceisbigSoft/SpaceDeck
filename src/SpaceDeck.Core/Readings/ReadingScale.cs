@@ -51,6 +51,10 @@ public sealed record ReadingScale
     /// <summary>The words that belong to a state: both limits once it is critical.</summary>
     public string LimitTextFor(BarState state) => state == BarState.Critical ? FullLimitText : LimitText;
 
+    private SensorKind Kind { get; init; }
+
+    private TemperatureUnit Unit { get; init; }
+
     /// <summary>A reading's position on the scale (0–1); null without a reading or a scale.</summary>
     public double? PositionOf(double? value) =>
         HasScale && value is { } v && double.IsFinite(v) ? Math.Clamp((v - Minimum) / (Maximum - Minimum), 0, 1) : null;
@@ -61,7 +65,7 @@ public sealed record ReadingScale
         culture ??= CultureInfo.CurrentCulture;
         var limits = ReadingRules.LimitsOf(reading);
         var (shortText, fullText) = Words(reading, limits, unit, culture);
-        var scale = new ReadingScale { LimitText = shortText, FullLimitText = fullText };
+        var scale = new ReadingScale { LimitText = shortText, FullLimitText = fullText, Kind = reading.Kind, Unit = unit };
 
         var ownScale = reading.TileMinimum is not null || reading.TileMaximum is not null;
         if (!ownScale && reading.Nominal is { } nominal)
@@ -72,8 +76,9 @@ public sealed record ReadingScale
                 return scale;
             }
 
-            var reach = Math.Abs(nominal) * VoltageRails.CriticalTolerance;
-            var percent = (VoltageRails.CriticalTolerance * 100).ToString("0", culture);
+            var tolerance = VoltageRails.TolerancesOf(nominal).Critical;
+            var reach = Math.Abs(nominal) * tolerance;
+            var percent = (tolerance * 100).ToString("0", culture);
             return scale with
             {
                 HasScale = true,
@@ -111,8 +116,8 @@ public sealed record ReadingScale
     }
 
     /// <summary>
-    /// One scale for several readings in a graph: the one that reaches highest. When that one doesn't start at 0, it starts
-    /// at the lowest of them all, so no line is cut off. Null while one of them has no scale.
+    /// One scale for several readings in a graph: the one that reaches highest, from the lowest start of them all, so no line is
+    /// cut off. Rails of different voltages share no percentages: theirs is in volts. Null while one of them has no scale.
     /// </summary>
     public static ReadingScale? Together(IReadOnlyList<ReadingScale> scales, IFormatProvider? culture = null)
     {
@@ -125,13 +130,22 @@ public sealed record ReadingScale
         culture ??= CultureInfo.CurrentCulture;
         var top = scales.MaxBy(s => s.Maximum)!;
         var lowest = scales.Min(s => s.Minimum);
-        return !top.IsSeenRange || lowest >= top.Minimum ? top : top with
+        if (lowest >= top.Minimum)
+        {
+            return top;
+        }
+
+        string Text(double value) => top.IsSeenRange || top.MiddleText is not null ? Volts(value, culture) : End(top.Kind, value, top.Unit, culture);
+        double? Moved(double? mark) => mark is not { } m ? null : (top.Minimum + (m * (top.Maximum - top.Minimum)) - lowest) / (top.Maximum - lowest);
+        return top with
         {
             Minimum = lowest,
-            MinimumText = Volts(lowest, culture),
-            HalfText = Volts((lowest + top.Maximum) / 2, culture),
-            Mark = null, // the marks stood on the shorter scale
-            CriticalMark = null,
+            MinimumText = Text(lowest),
+            MiddleText = null,
+            HalfText = Text((lowest + top.Maximum) / 2),
+            MaximumText = Text(top.Maximum),
+            Mark = Moved(top.Mark),
+            CriticalMark = Moved(top.CriticalMark),
         };
     }
 
@@ -146,9 +160,10 @@ public sealed record ReadingScale
         }
 
         var rule = limits.Rule;
-        if (reading.Kind == SensorKind.Fan && rule is { WarningAbove: null, CriticalAbove: null, WarningBelow: null, CriticalBelow: <= StoppedRpm })
+        if (reading.Kind == SensorKind.Fan && rule is { WarningAbove: null, CriticalAbove: null, WarningBelow: null, CriticalBelow: <= StoppedRpm and var stopped })
         {
-            return ("if it stops", "if it stops");
+            // The number once it is critical: a fan at 150 RPM still turns.
+            return ("if it stops", $"if it stops (below {Limit(reading.Kind, stopped, unit, culture)})");
         }
 
         // Memory in GB or MB with the section's thresholds: those are percentages of the total.

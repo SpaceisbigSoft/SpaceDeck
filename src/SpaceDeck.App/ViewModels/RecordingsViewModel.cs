@@ -31,6 +31,12 @@ public sealed record RecordingRow(RecordingSummary Summary, string Title, string
     public string Length => RecordingService.Format(Summary.Duration) + Notes;
 
     public string Notes { get; init; } = "";
+
+    /// <summary><see cref="Highlights"/> for the new look, which also says which drive a "Temperature" is of.</summary>
+    public string NamedHighlights { get; init; } = Highlights;
+
+    /// <summary><see cref="Alerts"/> for the new look, with the sensors' names instead of only their number.</summary>
+    public string NamedAlerts { get; init; } = Alerts;
 }
 
 /// <summary>Recordings page: start/stop a session, and review, open or delete saved ones.</summary>
@@ -162,8 +168,15 @@ public sealed partial class RecordingsViewModel : ObservableObject
     [RelayCommand]
     private void OpenFolder()
     {
-        Directory.CreateDirectory(RecordingService.Directory);
-        CollectorServiceStatus.OpenUrl(RecordingService.Directory);
+        try
+        {
+            Directory.CreateDirectory(RecordingService.Directory);
+            Message = CollectorServiceStatus.OpenUrl(RecordingService.Directory) ? null : $"Couldn't open {RecordingService.Directory}.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Message = $"Couldn't open the recordings folder: {ex.Message}";
+        }
     }
 
     internal static string FormatValue(SensorKind kind, double? value, TemperatureUnit unit) =>
@@ -173,26 +186,36 @@ public sealed partial class RecordingsViewModel : ObservableObject
     {
         // Fixed limits and headroom ("Distance to TjMax"), and sensors that never changed, aren't peaks.
         var temperatures = summary.Sensors.Where(s => s.Kind == SensorKind.Temperature && s.Max is not null && TemperatureNames.IsRealTemperature(s.KnownName)).ToList();
-        var hottest = RecordingPeaks.Highest(temperatures, s => s.Min, s => s.Max, 3)
-            .Select(s => $"{s.Name} {FormatValue(s.Kind, s.Max, unit)}");
-        var highlights = string.Join(" · ", hottest);
-        var peaks = highlights.Length > 0 ? $"Peaks: {highlights}"
+        var hottest = RecordingPeaks.Highest(temperatures, s => s.Min, s => s.Max, 3);
+        string Peaks(Func<RecordingSensorStats, string> name) =>
+            hottest.Count > 0 ? $"Peaks: {string.Join(" · ", hottest.Select(s => $"{name(s)} {FormatValue(s.Kind, s.Max, unit)}"))}"
             : temperatures.Count > 0 ? "No temperature changes recorded"
             : "No temperatures recorded";
 
         var crossed = summary.Sensors.Where(s => s.WarningSeconds + s.CriticalSeconds > 0).ToList();
-        var alerts = crossed.Count == 0
+        string Alerts(string past) => crossed.Count == 0
             ? "No limits crossed"
-            : $"{crossed.Count} sensor{(crossed.Count == 1 ? "" : "s")} past limits"
+            : past
               + (crossed.Any(s => s.CriticalSeconds > 0) ? $" (critical for {RecordingService.Format(TimeSpan.FromSeconds(crossed.Max(s => s.CriticalSeconds)))})" : "");
+
+        // Which ones: the longest past a limit first.
+        var worst = crossed.OrderByDescending(s => s.CriticalSeconds).ThenByDescending(s => s.WarningSeconds).Take(crossed.Count == 3 ? 3 : 2).Select(NameOf).ToList();
+        var named = $"Past limits: {string.Join(", ", worst)}{(crossed.Count > worst.Count ? $" and {crossed.Count - worst.Count} more" : "")}";
 
         var notes = $"{(summary.Automatic ? " · automatic" : "")}{Ending(summary, crashes)}";
         var when = $"{Appearance.When(summary.Start.LocalDateTime, isKept: true)} · {RecordingService.Format(summary.Duration)}{notes}";
-        return new RecordingRow(summary, summary.Name, when, peaks, alerts, crossed.Count > 0) { Notes = notes };
+        return new RecordingRow(summary, summary.Name, when, Peaks(s => s.Name), Alerts($"{crossed.Count} sensor{(crossed.Count == 1 ? "" : "s")} past limits"), crossed.Count > 0)
+        {
+            Notes = notes, NamedHighlights = Peaks(NameOf), NamedAlerts = Alerts(named),
+        };
     }
 
+    /// <summary>The name, with the device's where it says nothing alone: every drive has a "Temperature".</summary>
+    internal static string NameOf(RecordingSensorStats sensor) =>
+        sensor.Group.Length > 0 && sensor.Name is "Temperature" or "Composite Temperature" ? $"{sensor.Group} {sensor.Name}" : sensor.Name;
+
     private static string Ending(RecordingSummary summary, IReadOnlyList<CrashReport> crashes) =>
-        !summary.InProgress ? ""
+        !summary.InProgress ? summary.Incomplete ? " · the end is missing (the disk was full or gone)" : ""
         : CrashReports.EndedInCrash(crashes, summary.End.ToUnixTimeMilliseconds()) ? " · ended by a PC crash, see Stability"
         : " · ended unexpectedly";
 }

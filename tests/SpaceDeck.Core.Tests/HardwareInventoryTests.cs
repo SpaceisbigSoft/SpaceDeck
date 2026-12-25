@@ -121,6 +121,33 @@ public sealed class HardwareInventoryTests
     }
 
     [Fact]
+    public void ABoardsOwnLightingAndAudio_AreNotCooling()
+    {
+        var devices = UsbDevices.Summarize(
+        [
+            new(@"USB\VID_0DB0&PID_D1D7\7&1&0&3", "USB Audio", null),
+            new(@"USB\VID_1462&PID_7E07\7&1&0&4", "MYSTIC LIGHT", null),
+            new(@"USB\VID_0416&PID_8041\7&1&0&2", "SLV3RX_V1.6", null),
+        ]);
+        Assert.Equal([UsbDeviceKind.Cooling, UsbDeviceKind.BoardMaker, UsbDeviceKind.BoardMaker], devices.Select(d => d.Kind));
+    }
+
+    [Fact]
+    public void ARadioAddressIsNotInTheReport_AndTheIdsStillMatch()
+    {
+        var report = ReportPrivacy.HideAddresses("""
+            {"Id":"lianli:/LianLi/wf8b9ef6232e1/f0/fan","Name":"UNI FAN TL V2 Wireless 6232e1 Fan 1","HardwareId":"lianli:/LianLi/wf8b9ef6232e1"}
+            {"Id":"lianli:/LianLi/w0123456789ab/ctl","Name":"UNI FAN SL Wireless 6789ab Control","HardwareId":"lianli:/LianLi/w0123456789ab"}
+            {"Id":"lhm:/gpu-nvidia/0/fan/1","Name":"6232e1"}
+            """);
+        Assert.Equal("""
+            {"Id":"lianli:/LianLi/w1/f0/fan","Name":"UNI FAN TL V2 Wireless #1 Fan 1","HardwareId":"lianli:/LianLi/w1"}
+            {"Id":"lianli:/LianLi/w2/ctl","Name":"UNI FAN SL Wireless #2 Control","HardwareId":"lianli:/LianLi/w2"}
+            {"Id":"lhm:/gpu-nvidia/0/fan/1","Name":"6232e1"}
+            """, report);
+    }
+
+    [Fact]
     public void NoSerialNumberReachesTheReport()
     {
         var devices = UsbDevices.Summarize([new(@"USB\VID_1B1C&PID_0C1C\SERIAL12345", "Corsair Commander Core", null)]);

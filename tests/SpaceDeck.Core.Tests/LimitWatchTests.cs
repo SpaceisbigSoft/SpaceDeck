@@ -49,6 +49,7 @@ public class LimitWatchTests
                 (float?)r.Value, false, null, _watch.Limited.Contains(r.Facts.Id)))],
             Alerts = past,
             HasUncountedMarks = _watch.HasUncounted,
+            HasFreshMarks = _watch.HasUncountedNow,
         });
     }
 
@@ -300,7 +301,7 @@ public class LimitWatchTests
             if (marks.Exists(m => m != AlertLevel.Normal))
             {
                 Assert.NotEqual("All within limits", report.Header.Text);
-                Assert.DoesNotContain("none past", report.Line.Text, StringComparison.Ordinal);
+                Assert.DoesNotContain(", none ", report.Line.Text, StringComparison.Ordinal);
             }
 
             if (past.Count >= 4 && past.TakeLast(4).Distinct().Count() == 1 && readings.All(r => LimitWatch.LevelOf(r) == _lastLevels.GetValueOrDefault(r.Facts.Id).Level && second - _lastLevels[r.Facts.Id].Since >= 3))

@@ -409,6 +409,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         HistoryMarkKind.Critical => "Critical",
         HistoryMarkKind.Warning => "Warning",
         HistoryMarkKind.Crash => "Crash",
+        HistoryMarkKind.FanProfile => "Fan profile",
         _ => "Recording",
     };
 
@@ -522,8 +523,13 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         return taken;
     }
 
+    /// <summary>Where the upright lines of the marks are, for the gaps behind the words.</summary>
+    private readonly List<double> _markLines = [];
+
     private void DrawMarkLines(DrawingContext dc, Layout layout)
     {
+        _markLines.Clear();
+
         // A year can hold thousands of alerts, many on the same pixel: each line once.
         var drawn = new HashSet<(HistoryMarkKind Kind, double From, double To)>();
         foreach (var group in _marks.Select(m => m.Group))
@@ -537,6 +543,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
                     continue;
                 }
 
+                _markLines.Add(from);
                 var pen = PenOf(BrushOf(mark.Kind), Hair);
                 dc.DrawLine(pen, new Point(from, StripHeight - 2), new Point(from, layout.Plot.Bottom));
                 if (mark.ToUnixMs is { } end && At(end) is var to && to - from >= 3)
@@ -546,6 +553,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
                     dc.DrawLine(PenOf(BrushOf(mark.Kind), 2 * Hair), new Point(from, y), new Point(to, y));
                     if (mark.Kind == HistoryMarkKind.Recording)
                     {
+                        _markLines.Add(to);
                         dc.DrawLine(pen, new Point(to, y), new Point(to, layout.Plot.Bottom));
                     }
                 }
@@ -581,16 +589,23 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         // The points first: a limit's words are as clear elsewhere at their line.
         foreach (var (index, point, x, y) in peaks)
         {
-            var value = ValueText(RangeLineData.SpreadOf(point).High);
-            var text = Text($"{value}{Averages(index)} {PeakTime(Data[index], point, layout.Clock)}", LabelBrush);
-            text.SetForegroundBrush(TextBrush, 0, value.Length);
-            text.SetFontWeight(FontWeights.SemiBold, 0, value.Length);
-            var key = Data[index].Line.SensorId;
-            if (placer.PlacePeak(x, y, text.Width + (2 * Side), text.Height, Kept(key)) is { } place)
+            var value = PeakValueText(RangeLineData.SpreadOf(point).High);
+            var time = PeakTime(Data[index], point, layout.Clock);
+
+            // With several lines it says whose it is, where there is room for that.
+            foreach (var name in Data.Length > 1 ? (string[])[ShortName(Lines![index].Name) + " ", ""] : [""])
             {
-                _places[key] = place.Index;
-                DrawLeader(dc, place, BrushOf(index));
-                DrawOnPage(dc, layout, text, new Point(place.Box.Left + Side, place.Box.Top), !place.CoversReadings);
+                var text = Text($"{name}{value}{Averages(index)} {time}", LabelBrush);
+                text.SetForegroundBrush(TextBrush, name.Length, value.Length);
+                text.SetFontWeight(FontWeights.SemiBold, name.Length, value.Length);
+                var key = (Data[index].Line.SensorId, name.Length > 0);
+                if (placer.PlacePeak(x, y, text.Width + (2 * Side), text.Height, Kept(key)) is { } place)
+                {
+                    _places[key] = place.Index;
+                    DrawLeader(dc, place, BrushOf(index));
+                    DrawOnPage(dc, layout, text, new Point(place.Box.Left + Side, place.Box.Top), !place.CoversReadings);
+                    break;
+                }
             }
         }
 
@@ -636,8 +651,8 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     }
 
     /// <summary>
-    /// A text with a thin edge in the page's color around its letters, and a gap in a line of the grid behind it: in High
-    /// contrast that line is white and struck the words out. Never a filled box, and neither where the text had to go on a
+    /// A text with a thin edge in the page's color around its letters, and a gap in a line of the grid or of a mark behind it:
+    /// in High contrast that line is white and struck the words out. Never a filled box, and neither where the text had to go on a
     /// sensor's line: a hidden reading is worse than a line behind letters.
     /// </summary>
     private void DrawOnPage(DrawingContext dc, Layout layout, FormattedText text, Point at, bool hasEdge)
@@ -648,6 +663,11 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
             foreach (var y in layout.Scale.Ticks.Select(t => Snap(layout.Y(t.Value))).Where(y => y > at.Y && y < at.Y + text.Height))
             {
                 dc.DrawRectangle((Brush)GetValue(GroundProperty), null, new Rect(at.X - 2, y - 1.5, width + 4, 3));
+            }
+
+            foreach (var x in _markLines.Where(x => x > at.X - 2 && x < at.X + width + 2))
+            {
+                dc.DrawRectangle((Brush)GetValue(GroundProperty), null, new Rect(x - 1.5, at.Y, 3, text.Height));
             }
 
             dc.DrawGeometry(null, PenOf((Brush)GetValue(GroundProperty), 3), text.BuildGeometry(at));
@@ -767,6 +787,12 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
 
     private string ValueText(double value) => RangeChartGeometry.ValueText(Kind, value, TemperatureUnit, isFine: ZoomsScale);
 
+    /// <summary>With a tenth, as in the table below the charts: 98 here and 98.5 there look like two readings.</summary>
+    private string PeakValueText(double value) => RangeChartGeometry.ValueText(Kind, value, TemperatureUnit, isFine: true);
+
+    /// <summary>Long enough to tell sensors apart, short enough to stand beside a point.</summary>
+    private static string ShortName(string name) => name.Length <= 24 ? name : name[..22].TrimEnd() + "…";
+
     private string Averages(int index) => Lines![index].IsOfAverages ? " average" : "";
 
     /// <summary>For screen readers: each line's name, lowest and highest.</summary>
@@ -775,7 +801,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         var clock = Clock;
         return string.Join(" ", Data.Select((data, i) => data.Extremes(FromUnixMs, ToUnixMs) is not { } e
             ? $"{Lines![i].Name}: no reading."
-            : $"{Lines![i].Name}: lowest{Averages(i)} {ValueText(RangeLineData.SpreadOf(e.Lowest).Low)}, highest{Averages(i)} {ValueText(RangeLineData.SpreadOf(e.Highest).High)} at {PeakTime(data, e.Highest, clock)}."));
+            : $"{Lines![i].Name}: lowest{Averages(i)} {PeakValueText(RangeLineData.SpreadOf(e.Lowest).Low)}, highest{Averages(i)} {PeakValueText(RangeLineData.SpreadOf(e.Highest).High)} at {PeakTime(data, e.Highest, clock)}."));
     }
 
     /// <summary>For screen readers: what the readout says.</summary>
@@ -797,7 +823,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         }
 
         _pointer = at;
-        _isReadByKeyboard = false;
+        TakeFromKeyboard();
         if (!_isDragging && (at.X < layout.Plot.Left - 4 || at.X > layout.Plot.Right + 4))
         {
             LeavePointer();
@@ -821,6 +847,19 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         }
 
         SetCurrentValue(HoverUnixMsProperty, (long?)time);
+    }
+
+    /// <summary>The pointer reads now. A piece picked with the keys goes: the readout would name it over another time's values.</summary>
+    internal void TakeFromKeyboard()
+    {
+        if (_isReadByKeyboard)
+        {
+            _isReadByKeyboard = false;
+            if (!_isDragging)
+            {
+                ClearSelection();
+            }
+        }
     }
 
     protected override void OnMouseLeave(MouseEventArgs e)
@@ -1068,6 +1107,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     {
         HistoryMarkKind.Critical => (Brush)GetValue(CriticalProperty),
         HistoryMarkKind.Warning => (Brush)GetValue(WarningProperty),
+        HistoryMarkKind.FanProfile => LabelBrush,
         _ => TextBrush,
     };
 

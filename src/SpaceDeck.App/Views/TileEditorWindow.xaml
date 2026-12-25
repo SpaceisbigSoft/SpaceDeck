@@ -146,7 +146,7 @@
                       <Button Content="×" Padding="6,0" Margin="4,0,0,0" Background="Transparent" BorderThickness="0"
                               Foreground="{DynamicResource Skin.TextMuted}"
                               Command="{Binding DataContext.RemoveCommand, ElementName=Root}" CommandParameter="{Binding}"
-                              AutomationProperties.Name="Remove" />
+                              AutomationProperties.Name="{Binding Name, StringFormat='Remove {0}'}" />
                     </StackPanel>
                   </Border>
                 </DataTemplate>
@@ -162,12 +162,12 @@
               <CheckBox Content="Show title" IsChecked="{Binding ShowTitle}" />
               <TextBlock Text="Title (blank = sensor name)" Style="{StaticResource Caption}" Margin="0,10,0,4"
                          Visibility="{Binding ShowTitle, Converter={StaticResource VisibleWhen}}" />
-              <TextBox Text="{Binding TitleText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5"
+              <TextBox AutomationProperties.Name="Title" Text="{Binding TitleText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5"
                        Visibility="{Binding ShowTitle, Converter={StaticResource VisibleWhen}}" />
 
               <StackPanel Visibility="{Binding IsLabel, Converter={StaticResource VisibleWhen}}">
                 <TextBlock Text="Text" Style="{StaticResource Caption}" Margin="0,12,0,4" />
-                <TextBox Text="{Binding LabelText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="60" />
+                <TextBox AutomationProperties.Name="Text" Text="{Binding LabelText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="60" />
               </StackPanel>
 
               <StackPanel Visibility="{Binding HasTemplate, Converter={StaticResource VisibleWhen}}">
@@ -300,12 +300,12 @@
 
               <StackPanel Visibility="{Binding HasTimeWindow, Converter={StaticResource VisibleWhen}}">
                 <TextBlock Text="Time span" Style="{StaticResource Caption}" Margin="0,12,0,4" />
-                <ComboBox ItemsSource="{Binding Windows}" SelectedItem="{Binding Window}" DisplayMemberPath="Label" />
+                <ComboBox AutomationProperties.Name="Time span" ItemsSource="{Binding Windows}" SelectedItem="{Binding Window}" DisplayMemberPath="Label" />
               </StackPanel>
 
               <StackPanel Visibility="{Binding HasNumberSettings, Converter={StaticResource VisibleWhen}}">
                 <TextBlock Text="Decimals" Style="{StaticResource Caption}" Margin="0,12,0,4" />
-                <ComboBox ItemsSource="{Binding DecimalOptions}" SelectedItem="{Binding Decimals}" DisplayMemberPath="Label" />
+                <ComboBox AutomationProperties.Name="Decimals" ItemsSource="{Binding DecimalOptions}" SelectedItem="{Binding Decimals}" DisplayMemberPath="Label" />
 
                 <CheckBox Content="Show min / max" IsChecked="{Binding ShowMinMax}" Margin="0,12,0,0" />
               </StackPanel>
@@ -340,7 +340,7 @@
               </StackPanel>
 
               <TextBlock Text="{Binding ColorCaption}" Style="{StaticResource Caption}" Margin="0,12,0,4" />
-              <ComboBox ItemsSource="{Binding Bars.AccentOptions}" SelectedItem="{Binding Bars.Accent}">
+              <ComboBox AutomationProperties.Name="{Binding ColorCaption}" ItemsSource="{Binding Bars.AccentOptions}" SelectedItem="{Binding Bars.Accent}">
                 <ComboBox.ItemTemplate>
                   <DataTemplate>
                     <StackPanel Orientation="Horizontal">
@@ -359,7 +359,7 @@
             <Button DockPanel.Dock="Right" Content="Cancel" IsCancel="True" Padding="16,6" Margin="10,0,0,0" />
             <Button DockPanel.Dock="Right" Content="{Binding SaveText}" IsDefault="True" Padding="16,6"
                     Command="{Binding SaveCommand}" Style="{DynamicResource AccentButtonStyle}" />
-            <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Skin.Critical}" VerticalAlignment="Center" TextWrapping="Wrap" />
+            <TextBlock c:LiveRegion.Says="Polite" Text="{Binding Error}" Foreground="{DynamicResource Skin.Critical}" VerticalAlignment="Center" TextWrapping="Wrap" />
           </DockPanel>
         </Grid>
       </DataTemplate>

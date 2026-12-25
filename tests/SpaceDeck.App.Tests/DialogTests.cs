@@ -44,6 +44,41 @@ public sealed class DialogTests : IDisposable
         });
     });
 
+    [Fact]
+    public void AMissingInput_IsNamed_AndComesBackOrIsReplaced() => WpfApp.Run(true, () =>
+    {
+        SensorInfo Info(string id, string name) => new(id, "lhm:/h", name, SensorKind.Power, "W", "lhm", null);
+        using var client = new CollectorClient("SpaceDeck.App.Tests.None");
+        var store = new SensorStore(client, new AppSettings(), new SensorCustomizationService());
+        void Present(int version, params SensorInfo[] sensors) =>
+            store.ApplyCatalog(new SensorCatalog(version, [new HardwareInfo("lhm:/h", "RTX 3060 Ti", HardwareKind.Gpu, null, "lhm")], sensors));
+        Present(1, Info("lhm:/a", "A"), Info("lhm:/b", "B"), Info("lhm:/c", "C"));
+        Present(2, Info("lhm:/a", "A"), Info("lhm:/c", "C"));
+
+        var sum = new SpaceDeck.Core.Calculated.CalculatedSensor { Name = "Sum", Inputs = ["lhm:/a", "lhm:/b"], Kind = SensorKind.Power };
+        using var model = new CalculatedSensorViewModel(store, sum, _ => "lhm:/c");
+        Assert.Equal("B (RTX 3060 Ti)", Assert.Single(model.Missing).Name);
+        using (var errors = new BindingErrors())
+        {
+            Show(new CalculatedSensorWindow(model), window => Assert.NotNull(Button(window, "Replace…")));
+            errors.AssertNone();
+        }
+
+        // It comes back while the window is open: still an input when it is saved.
+        Present(3, Info("lhm:/a", "A"), Info("lhm:/b", "B"), Info("lhm:/c", "C"));
+        Assert.Empty(model.Missing);
+        Assert.Equal(["lhm:/a", "lhm:/b"], model.Chosen.Select(c => c.Id));
+        Assert.Same(store.SensorsById["lhm:/a"], model.Chosen[0]);
+        model.SaveCommand.Execute(null);
+        Assert.Equal(["lhm:/a", "lhm:/b"], model.Result!.Inputs);
+
+        Present(4, Info("lhm:/a", "A"), Info("lhm:/c", "C"));
+        model.ReplaceMissingCommand.Execute(Assert.Single(model.Missing));
+        Assert.Empty(model.Missing);
+        model.SaveCommand.Execute(null);
+        Assert.Equal(["lhm:/a", "lhm:/c"], model.Result!.Inputs);
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

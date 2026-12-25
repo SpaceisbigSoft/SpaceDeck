@@ -22,8 +22,9 @@ JPEG's, as the payload of 0x0E SendJpeg (`docs/registers/lianli-galahad2-screen-
 
 **Failsafe:** the cooler keeps the last frame for good (dev PC, 0x7395 fw 1.6, 2026-12-24: five minutes and more), so old
 numbers would look current. Every stage only ever passes *new* frames on and never repeats an old one. When the app stops
-drawing (closed, crashed, the screen turned off in Settings), the collector sends one black picture 20 s after the last
-frame (`ScreenRest`); when the collector stops, it sends it at once and closes the pipe about 0.3 s later. Only screens
+drawing (closed, crashed, the screen turned off in Settings), the collector sends a black picture 20 s after the last
+frame (`ScreenRest`), and once more 20 s later, because the plugin may just be in its 15 s pause after a slow frame; one that
+couldn't be written to the plugin stays due. When the collector stops, it sends one at once and closes the pipe about 0.3 s after it was written. Only screens
 that got a frame from this collector are turned black. Not covered: FanControl closed or a collector that is killed while
 the app is closed too (nothing is left that could send). When the readings
 stop while a dashboard or a ready-made display is on, the app (for a dashboard in the new look only; the classic look goes on with dashes) sends one last new frame

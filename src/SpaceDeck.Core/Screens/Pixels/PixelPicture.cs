@@ -17,16 +17,18 @@ public sealed class PixelPicture : IDisposable
     private readonly byte[] _turned;
     private PixelPalette? _palette;
     private double _last = double.NaN;
+    private PumpDisplayState _mark = PumpDisplayState.Normal;
 
     /// <param name="width">Of the upright picture.</param>
     /// <param name="threads">The calling thread and so many more less one.</param>
     /// <param name="budget">Milliseconds of one core per frame, see <see cref="PixelGovernor"/>.</param>
-    public PixelPicture(IPixelDesign design, int width, int height, int threads = 1, double budget = PixelGovernor.DefaultBudget)
+    /// <param name="framesPerSecond">The most frames a second that are wanted: with fewer, each may be finer.</param>
+    public PixelPicture(IPixelDesign design, int width, int height, int threads = 1, double budget = PixelGovernor.DefaultBudget, int framesPerSecond = 30)
     {
         ArgumentNullException.ThrowIfNull(design);
         _design = design;
         _renderer = new PixelRenderer(width, height, threads);
-        _governor = new PixelGovernor(budget);
+        _governor = new PixelGovernor(budget, framesPerSecond);
         _upright = new byte[width * height * 4];
         _turned = new byte[width * height * 4];
     }
@@ -40,8 +42,8 @@ public sealed class PixelPicture : IDisposable
     /// <summary>What a frame takes, in milliseconds of one core.</summary>
     public double Milliseconds => _governor.Milliseconds;
 
-    /// <summary>Without readings it has come to a stop: the next frame would be the same.</summary>
-    public bool IsAtRest => _drive.IsAtRest;
+    /// <summary>Without readings it has come to a stop: the next frame would be the same. Never with a sign on it, which may go.</summary>
+    public bool IsAtRest => _drive.IsAtRest && _mark == PumpDisplayState.Normal;
 
     /// <summary>The next frame.</summary>
     /// <param name="now">Seconds on any clock that runs evenly.</param>
@@ -52,6 +54,7 @@ public sealed class PixelPicture : IDisposable
         var seconds = double.IsNaN(_last) ? 0 : now - _last;
         _last = now;
         _drive.Advance(seconds, target);
+        _mark = target.Mark;
         return Compute(colours, _governor.Size, rotation, seconds);
     }
 
@@ -60,6 +63,7 @@ public sealed class PixelPicture : IDisposable
     public byte[] Still(PixelTarget target, ArtPalette colours, int size = 480, int rotation = 0)
     {
         _drive.Settle(target);
+        _mark = target.Mark;
         return Compute(colours, size, rotation, null);
     }
 
@@ -79,6 +83,7 @@ public sealed class PixelPicture : IDisposable
             _governor.Measured(Stopwatch.GetElapsedTime(start).TotalMilliseconds, Math.Min(size, Math.Min(_renderer.Width, _renderer.Height)), since);
         }
 
+        PixelMark.Draw(_upright, _renderer.Width, _renderer.Height, _mark);
         if (rotation == 0)
         {
             return _upright;

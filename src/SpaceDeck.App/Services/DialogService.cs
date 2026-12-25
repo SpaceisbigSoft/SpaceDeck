@@ -20,6 +20,11 @@ public sealed class DialogService
     /// <summary>Every dashboard (set by the dashboard page) — dashboard windows can switch between them.</summary>
     public Func<IReadOnlyList<DashboardDocumentViewModel>> AllDashboards { get; set; } = () => [];
 
+    /// <summary>A dashboard was changed, added, moved or deleted (raised by the dashboard page): the phone page follows.</summary>
+    public event Action? DashboardsChanged;
+
+    public void OnDashboardsChanged() => DashboardsChanged?.Invoke();
+
     /// <summary>The dashboard selected on the dashboard page (opened by the overlay hotkey when no window is open).</summary>
     public Func<DashboardDocumentViewModel?> SelectedDashboard { get; set; } = () => null;
 
@@ -88,11 +93,13 @@ public sealed class DialogService
 
     /// <summary>The "Build sidebar" checklist. Returns the layout and whether it replaces <paramref name="existing"/>; null if cancelled.</summary>
     /// <param name="existing">The sidebar dashboard to update, or null for a new one.</param>
-    public (SpaceDeck.Core.Dashboards.DashboardDocument Document, bool Replace)? BuildSidebar(int columns, SpaceDeck.Core.Dashboards.DashboardDocument? existing)
+    /// <param name="monitors">The monitors to choose from, and the sidebar's now.</param>
+    public (SpaceDeck.Core.Dashboards.DashboardDocument Document, bool Replace, MonitorInfo? Monitor)? BuildSidebar(
+        int columns, SpaceDeck.Core.Dashboards.DashboardDocument? existing, IReadOnlyList<MonitorInfo> monitors, MonitorInfo? monitor)
     {
-        var model = new SidebarBuilderViewModel(_store, columns, existing);
+        var model = new SidebarBuilderViewModel(_store, columns, existing) { MonitorList = monitors, Monitor = monitor };
         return new SidebarBuilderWindow(model) { Owner = Owner }.ShowDialog() == true && model.Result is { } doc
-            ? (doc, model.ReplaceExisting)
+            ? (doc, model.ReplaceExisting, model.Monitor)
             : null;
     }
 
@@ -109,7 +116,7 @@ public sealed class DialogService
     /// <summary>Add (<paramref name="existing"/> null) or edit a calculated sensor; saves or deletes it in the store.</summary>
     public void EditCalculatedSensor(SpaceDeck.Core.Calculated.CalculatedSensor? existing)
     {
-        using var model = new CalculatedSensorViewModel(_store, existing);
+        using var model = new CalculatedSensorViewModel(_store, existing, id => PickReplacement(id, "Pick what replaces it. Only this calculated sensor changes."));
         if (new CalculatedSensorWindow(model) { Owner = Owner }.ShowDialog() != true)
         {
             return;
@@ -154,9 +161,10 @@ public sealed class DialogService
     }
 
     /// <summary>Asks which sensor replaces a missing one. Returns its id, or null if cancelled.</summary>
-    public string? PickReplacement(string missingId)
+    /// <param name="whatMoves">What the choice changes, when that isn't everything the sensor is used in.</param>
+    public string? PickReplacement(string missingId, string? whatMoves = null)
     {
-        var window = new RelinkWindow(new RelinkViewModel(_store, missingId)) { Owner = Owner };
+        var window = new RelinkWindow(new RelinkViewModel(_store, missingId, whatMoves)) { Owner = Owner };
         return window.ShowDialog() == true ? window.Result : null;
     }
 

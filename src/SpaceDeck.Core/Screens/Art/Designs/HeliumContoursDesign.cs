@@ -326,7 +326,8 @@ internal sealed class HeliumContoursDesign : IArtDesign
 
         if (m.Alert is { } alert && !peaks.Exists(k => k.Value == Concerned(m)))
         {
-            Halo(c, alert.Text, 28, 451, new(ArtFont.InterBold, 19, ArtPalette.ForState(alert.State, numbers, ground)) { MaxWidth = 236 }, ground, 9);
+            var trouble = new ArtText(ArtFont.InterBold, 19, ArtPalette.ForState(alert.State, numbers, ground)) { MaxWidth = 236 };
+            Halo(c, AlertWords.Fitting(alert.Text, trouble), 28, 451, trouble, ground, 9);
             return;
         }
 

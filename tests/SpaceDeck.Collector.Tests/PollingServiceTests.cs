@@ -43,6 +43,7 @@ public sealed class PollingServiceTests : IDisposable
     [Fact]
     public async Task AfterAResume_NothingIsReadOrRecordedUntilTheHardwareIsAwake()
     {
+        // The chip reads 0 V for longer than the pause, as measured: neither the pause nor what follows may record it.
         long asleep = 0;
         using var service = Service(sleepClock: () => TimeSpan.FromSeconds(Interlocked.Read(ref asleep)));
         await service.StartAsync(CancellationToken.None);
@@ -51,9 +52,13 @@ public sealed class PollingServiceTests : IDisposable
         Interlocked.Exchange(ref asleep, 3600);
         await Until(() => _source.Resumes == 1);
         _source.Value = 0; // what a chip reads while it wakes up
+        var reads = _source.Updates;
         _values.Clear();
         await Until(() => _values.Count >= 3);
+        Assert.InRange(_source.Updates, reads, reads + 1); // at most the one that was running
+        await Until(() => _source.Updates >= reads + 4); // the pause is over, the chip isn't awake
         Assert.All(_values, v => Assert.Null(v.Values[0]));
+        Assert.All(_values, v => Assert.Equal(12f, v.Min[0]));
 
         _source.Value = 12;
         await Until(() => _values.Last().Values[0] is not null);
@@ -63,6 +68,35 @@ public sealed class PollingServiceTests : IDisposable
         Assert.Equal(12f, _values.Last().Min[0]);
         Assert.Equal(1, _source.Resumes);
         Assert.DoesNotContain(_values, v => v.Values[0] == 0f);
+        var history = _hub.History.Query(["fake:/board/voltage/0"], 3600, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        Assert.DoesNotContain(0f, history.Values[0].OfType<float>());
+    }
+
+    [Fact]
+    public async Task ASettingForNowOnly_IsNotSavedWithAnotherOne()
+    {
+        using var service = Service();
+        _hub.RequestConfig(new SetConfigRequest(null, true, null)); // drives, for now
+        _hub.RequestConfig(new SetConfigRequest(300, null, null, Persist: true));
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => _hub.CollectorStatus is { PollIntervalMs: 300, StorageEnabled: true } && File.Exists(ConfigPath));
+        await service.StopAsync(CancellationToken.None);
+
+        var saved = File.ReadAllText(ConfigPath);
+        Assert.Contains("300", saved, StringComparison.Ordinal);
+        Assert.DoesNotContain("StorageEnabled", saved, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnInfiniteReading_IsNoReading()
+    {
+        using var service = Service();
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => _values.Count >= 2);
+        _source.Value = float.PositiveInfinity;
+        await Until(() => _values.Last().Values[0] is null);
+        await service.StopAsync(CancellationToken.None);
+        Assert.Equal(12f, _values.Last().Max[0]);
     }
 
     [Fact]
@@ -365,6 +399,10 @@ public sealed class PollingServiceTests : IDisposable
 
         public int Resumes => Volatile.Read(ref _resumes);
 
+        public int Updates => Volatile.Read(ref _updates);
+
+        private int _updates;
+
         /// <summary>Set by a test; closing the source (a reopen) clears it, as a new LhmSource starts without.</summary>
         public bool WantsReopen { get => _wantsReopen; set => _wantsReopen = value; }
 
@@ -394,6 +432,7 @@ public sealed class PollingServiceTests : IDisposable
         public void Update()
         {
             Thread.Sleep(Delay);
+            Interlocked.Increment(ref _updates);
             _read = _value;
             _min = Math.Min(_min, _read);
         }

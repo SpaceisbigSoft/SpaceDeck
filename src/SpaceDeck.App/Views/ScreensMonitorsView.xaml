@@ -17,6 +17,11 @@
           <Button x:Name="OpenButton" Style="{DynamicResource Ui.Button}" Content="Open a dashboard…" Click="OpenButton_Click" />
         </controls:SettingRow>
 
+        <controls:SettingRow Title="New dashboard for a small screen" Status="{Binding Status}"
+                             Help="For a monitor of 1920 × 480 or 480 × 1920 pixels. In its own window it fills one.">
+          <Button Style="{DynamicResource Ui.Button}" Content="New dashboard…" Command="{Binding NewForSmallScreenCommand}" />
+        </controls:SettingRow>
+
         <Border Style="{DynamicResource NewPages.BlockTitle}"><TextBlock Text="Dashboard windows" Style="{DynamicResource Ui.Heading}" /></Border>
         <Border Style="{DynamicResource Ui.SettingRow}" Visibility="{Binding HasNoWindows, Converter={StaticResource VisibleWhen}}">
           <TextBlock Text="No dashboard has had its own window yet." Style="{DynamicResource Ui.Caption}" />

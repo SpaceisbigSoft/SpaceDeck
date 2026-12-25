@@ -95,7 +95,7 @@ public static class UsbDevices
             : null;
     }
 
-    /// <summary>The report's devices: one per vendor/product id, cooling makers first, then by name.</summary>
+    /// <summary>The report's devices: one per vendor/product id, cooling makers first, then board makers, then by name.</summary>
     public static IReadOnlyList<UsbDevice> Summarize(IEnumerable<UsbDeviceNode> nodes)
     {
         ArgumentNullException.ThrowIfNull(nodes);

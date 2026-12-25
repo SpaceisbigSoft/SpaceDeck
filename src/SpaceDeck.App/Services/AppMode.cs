@@ -1,4 +1,6 @@
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using SpaceDeck.Core.Protocol;
 
 namespace SpaceDeck.App.Services;
@@ -50,7 +52,38 @@ public static class AppMode
             // Trimmed of dots and spaces: a recording named "...sdrec" would otherwise give the profile folder "..",
             // which is the real settings folder.
             var safe = new string(name.Select(c => invalid.Contains(c) ? '_' : c).ToArray()).Trim(' ', '.');
-            AppSettings.UseDirectory(Path.Combine(AppSettings.DefaultDirectory, "replay-profiles", safe.Length > 0 ? safe : "replay"));
+            AppSettings.UseDirectory(ProfileFolder(Path.Combine(AppSettings.DefaultDirectory, "replay-profiles"), safe.Length > 0 ? safe : "replay", ReplayFile));
         }
+    }
+
+    /// <summary>
+    /// The profile folder of a recording: its name, and for another recording of the same name also a mark made from its path.
+    /// The first one, also a profile from before 0.3.0, keeps the plain name.
+    /// </summary>
+    internal static string ProfileFolder(string root, string name, string recording)
+    {
+        var plain = Path.Combine(root, name);
+        var owner = Path.Combine(plain, "recording.txt");
+        try
+        {
+            if (!File.Exists(owner))
+            {
+                Directory.CreateDirectory(plain);
+                File.WriteAllText(owner, recording);
+                return plain;
+            }
+
+            if (string.Equals(File.ReadAllText(owner).Trim(), recording, StringComparison.OrdinalIgnoreCase))
+            {
+                return plain;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Can't tell whose it is: one of its own is safe.
+        }
+
+        var mark = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(recording.ToUpperInvariant())))[..8];
+        return $"{plain} {mark}";
     }
 }

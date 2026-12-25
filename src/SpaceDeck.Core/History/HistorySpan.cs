@@ -115,9 +115,10 @@ public readonly record struct HistorySpan(long FromUnixMs, long ToUnixMs)
             local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
             if (zone.IsInvalidTime(local))
             {
-                local = local.AddHours(1); // the hour that summer time skips
+                return LocalTimes.ToUnixMs(local, zone); // left out in spring: as at the start
             }
 
+            // Of a time that comes twice in autumn the second one, so that the whole hour is in it.
             return new DateTimeOffset(local, zone.GetUtcOffset(local)).ToUnixTimeMilliseconds();
         }
     }

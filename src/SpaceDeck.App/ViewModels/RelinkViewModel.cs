@@ -18,11 +18,13 @@ public sealed partial class RelinkViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowsOthers))]
     private string _searchText = "";
 
-    public RelinkViewModel(SensorStore store, string missingId)
+    /// <param name="whatMoves">What the choice changes, when that isn't everything (<see cref="WhatMoves"/>).</param>
+    public RelinkViewModel(SensorStore store, string missingId, string? whatMoves = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         _store = store;
         MissingId = missingId;
+        WhatMoves = whatMoves ?? WhatMoves;
         var known = store.Customizations.Known(missingId);
         MissingDescription = known is not null ? $"{known.Name} — {known.Hardware}" : missingId;
         if (store.SensorsById.TryGetValue(missingId, out var taker))
@@ -63,7 +65,8 @@ public sealed partial class RelinkViewModel : ObservableObject
 
     /// <summary>What changes with the choice, said before it is made (<see cref="SensorLinker"/>).</summary>
     public string WhatMoves { get; } =
-        "Pick what replaces it. Every tile, chart, automatic switching rule and calculated sensor that used it switches to the new one. "
+        "Pick what replaces it. Every tile and chart that used it switches to the new one. So does every automatic switching rule and "
+        + "calculated sensor, if it is the same kind of reading. "
         + "Its alert limits, name and correction go along only to the same reading on the same kind of hardware.";
 
     public ObservableCollection<SensorItem> Suggestions { get; } = [];

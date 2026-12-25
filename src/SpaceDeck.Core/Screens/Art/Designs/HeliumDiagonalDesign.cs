@@ -137,7 +137,8 @@ internal sealed class HeliumDiagonalDesign : IArtDesign
                 c.Rect(-half, -20, 2 * half, 40, fill, 20);
                 c.Stroke(ArtPath.RoundRect(-half, -20, 2 * half, 40, 20), isCritical ? rim.Lighter(0.18) : rim, state == PumpDisplayState.Normal ? 1.8 : 2.6);
                 var ink = isCritical ? ArtPalette.InkOn(fill) : state == PumpDisplayState.Warning ? rim : p.Readable(p["numbers"], ground);
-                c.Text(words, 0, 6.8, new(ArtFont.InterBold, 19, ink) { Anchor = ArtAnchor.Middle, MaxWidth = 232 });
+                var style = new ArtText(ArtFont.InterBold, 19, ink) { Anchor = ArtAnchor.Middle, MaxWidth = 232 };
+                c.Text(AlertWords.Fitting(words, style), 0, 6.8, style);
             }
             else if (coolant is not null || hasTimeInPill)
             {
@@ -163,11 +164,14 @@ internal sealed class HeliumDiagonalDesign : IArtDesign
             void Wing(double x, string text, string number, PumpDisplayState state)
             {
                 var hasMark = state is PumpDisplayState.Warning or PumpDisplayState.Critical;
-                var width = c.Runs(x + (hasMark ? 12 : 0), 6, ArtAnchor.Middle, 130, new(text + " ", name), new(number, value));
+                var width = c.Runs(x + (hasMark ? 12 : 0), 6, ArtAnchor.Middle, 140, new(text + " ", name), new(number, value));
                 if (hasMark)
                 {
                     c.Circle(x - (width / 2) - 4, 0, 13, ground);
-                    c.Mark(state, x - (width / 2) - 13, -9, 18, ArtPalette.ForState(state, white, ground));
+                    using (c.Transform(ArtMatrix.Translate(x - (width / 2) - 4, 0).Around(ArtMatrix.Rotate(45)))) // upright: a turned × is a +
+                    {
+                        c.Mark(state, -9, -9, 18, ArtPalette.ForState(state, white, ground));
+                    }
                 }
             }
 
@@ -180,7 +184,7 @@ internal sealed class HeliumDiagonalDesign : IArtDesign
             var hasRight = true;
             if (words is not null && coolant is { HasValue: true })
             {
-                Wing(204, "COOLANT", coolant.Number + coolant.Unit, coolant.State);
+                Wing(209, "COOLANT", coolant.Number + coolant.Unit, coolant.State);
             }
             else if (m.Fans is { } fans)
             {

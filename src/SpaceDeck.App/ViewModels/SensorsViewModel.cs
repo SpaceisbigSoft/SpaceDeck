@@ -158,9 +158,9 @@ public sealed partial class SensorsViewModel : ObservableObject
 
     private async Task ResetAsync(IReadOnlyList<string>? ids)
     {
-        _store.ResetCalculatedMinMax(ids); // app-side, works without the collector
         if (!_store.SupportsMinMaxReset)
         {
+            _store.ResetCalculatedMinMax(ids); // app-side, works without the collector
             ResetMessage = "Resetting min/max needs the updated collector: rebuild and restart it.";
             return;
         }

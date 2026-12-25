@@ -24,6 +24,9 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     private float? _pump = 2910;
     private float? _cpu = 41;
     private bool _mayChange = true;
+    private bool _board;
+    private bool _frozen;
+    private float _volts;
 
     public CoolerUsbRestarterTests()
     {
@@ -77,9 +80,16 @@ public sealed class CoolerUsbRestarterTests : IDisposable
         for (var i = 0; i < seconds; i++)
         {
             _clock.Advance(TimeSpan.FromSeconds(1));
-            _hub.PublishValues(new ValuesMessage(1, ++_sequence, 0, [_pump, _cpu], [null, null], [null, null]));
+            _hub.PublishValues(Poll());
             _restarter.Tick();
         }
+    }
+
+    private ValuesMessage Poll()
+    {
+        _volts = _frozen ? _volts : 1.2f + (++_sequence % 5 * 0.008f);
+        float?[] values = _board ? [_pump, _cpu, 1480, _volts, 12.1f, 5.04f, 3.36f, 1.05f, 1.8f] : [_pump, _cpu];
+        return new ValuesMessage(1, ++_sequence, 0, values, new float?[values.Length], new float?[values.Length]);
     }
 
     /// <summary>A cooler that hung five minutes ago, and a pump that was watched for long enough.</summary>
@@ -108,6 +118,43 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     {
         using var hub = Create(); // publishes in its constructor
         Assert.Equal(new CoolerRestartMessage(CoolerRestartBlock.NoCooler), State);
+    }
+
+    [Fact]
+    public void ARepeatedPumpSpeed_IsNoReading()
+    {
+        Hang();
+        _hub.IsRepeating = true; // a hardware read is late: the poll shows the last speed again
+        Run(3);
+        Assert.Equal(CoolerRestartBlock.None, State.Block); // one late read is no gap
+        Run(2);
+        Assert.Equal(CoolerRestartBlock.PumpNoReading, State.Block);
+        Press();
+        Assert.Empty(_usb.Asked);
+
+        _hub.IsRepeating = false;
+        Run(5);
+        Assert.Equal(CoolerRestartBlock.PumpNotSteady, State.Block);
+        Run(10);
+        Assert.Equal(CoolerRestartBlock.None, State.Block);
+    }
+
+    [Fact]
+    public void DuringARestart_RepeatedPumpSpeedsDontHideThatNothingIsRead()
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        Run(2);
+
+        _hub.IsRepeating = true;
+        Run(8);
+        Assert.Equal(CoolerPumpAlarm.None, State.PumpAlarm);
+        Run(3);
+        Assert.Equal(CoolerPumpAlarm.NoReading, State.PumpAlarm);
+
+        WindowsAnswers(0);
+        Assert.Single(_usb.Asked); // and nothing more is asked of Windows
     }
 
     [Fact]
@@ -670,6 +717,190 @@ public sealed class CoolerUsbRestarterTests : IDisposable
         Assert.True(next.CanRecord);
     }
 
+    /// <summary>With an earlier restart in the file, it is only over once that file can be written again.</summary>
+    [Fact]
+    public void AFailedWriteAtThePress_StaysBlockedWhileItFails()
+    {
+        OneRestart();
+        Run(700);
+        Hang();
+        Directory.CreateDirectory(LogFile + ".tmp");
+        Press();
+        Run(130);
+        Hang();
+        Assert.Equal(CoolerRestartBlock.CannotRecord, State.Block);
+        Directory.Delete(LogFile + ".tmp");
+        Run(61);
+        Hang();
+        Assert.Equal(CoolerRestartBlock.None, State.Block);
+        Assert.Single(_usb.Asked);
+    }
+
+    [Fact]
+    public void ACoolerThatFailsAgainAtOnce_CanBeRestartedAfterTenMinutes()
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        WindowsAnswers(0);
+        Cooler(PluginDeviceState.Ok, 0, coolant: 28);
+        Run(1);
+        Hang();
+        Run(600);
+        Hang();
+        Assert.Equal((CoolerRestartStage.StillNoAnswer, CoolerRestartBlock.None), (State.Stage, State.Block));
+        var offered = CoolerRestartText.Describe(new CoolerRestartInput(State), t => "");
+        Assert.Equal((CoolerRestartText.AskButton, true), (offered.PrimaryText, offered.CanPressPrimary));
+        Press();
+        WaitUntilAsked(2);
+    }
+
+    /// <summary>After a minute the disk has room again, and nobody has to restart the service.</summary>
+    [Fact]
+    public void AFailedWriteAtThePress_IsTriedAgain()
+    {
+        Hang();
+        Directory.CreateDirectory(LogFile + ".tmp");
+        Press();
+        Assert.Equal(CoolerRestartBlock.CannotRecord, State.Block);
+        Directory.Delete(LogFile + ".tmp");
+        Run(61);
+        Assert.Equal(CoolerRestartBlock.None, State.Block);
+        Assert.False(File.Exists(LogFile)); // a file without a restart would count as damaged
+        Press();
+        WaitUntilAsked(1);
+    }
+
+    /// <summary>The whole chip, so that a board that only repeats itself can be told from a steady pump.</summary>
+    private void WholeBoard()
+    {
+        _board = true;
+        _hub.PublishCatalog(new SensorCatalog(1,
+            [new HardwareInfo("chip", "NCT6687D", HardwareKind.SuperIo, null, "lhm"), new HardwareInfo("cpu", "CPU", HardwareKind.Cpu, null, "lhm")],
+            [
+                new SensorInfo("pump", "chip", "Pump Fan", SensorKind.Fan, "RPM", "lhm", null),
+                new SensorInfo("package", "cpu", "CPU Package", SensorKind.Temperature, "°C", "lhm", null),
+                new SensorInfo("cpufan", "chip", "CPU Fan", SensorKind.Fan, "RPM", "lhm", null),
+                .. Enumerable.Range(1, 6).Select(i => new SensorInfo($"v{i}", "chip", $"Voltage #{i}", SensorKind.Voltage, "V", "lhm", null)),
+            ]));
+    }
+
+    [Fact]
+    public void ABoardThatRepeatsOldValues_IsNoPumpReading_UntilItHasBeenReadForTenSeconds()
+    {
+        WholeBoard();
+        Hang();
+        Assert.Equal((CoolerRestartBlock.None, "Pump Fan"), (State.Block, State.PumpHeader)); // a steady pump, and voltages that move
+
+        _frozen = true;
+        Run(6);
+        Press();
+        Assert.Equal(CoolerRestartBlock.PumpNoReading, State.Block);
+        _frozen = false;
+        Run(5);
+        Press();
+        Assert.Equal(CoolerRestartBlock.PumpNotSteady, State.Block);
+        Assert.Empty(_usb.Asked);
+        Run(10);
+        Press();
+        WaitUntilAsked(1);
+    }
+
+    [Fact]
+    public void ABoardThatRepeatsOldValues_DuringARestart_IsAnAlarm()
+    {
+        WholeBoard();
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        _frozen = true;
+        Run(12);
+        Assert.Equal(CoolerPumpAlarm.None, State.PumpAlarm);
+        Run(5);
+        Assert.Equal(CoolerPumpAlarm.NoReading, State.PumpAlarm);
+    }
+
+    [Fact]
+    public void AnUnusedPumpHeader_NamesTheOneThatTurns()
+    {
+        WholeBoard();
+        _pump = 0;
+        Hang();
+        Assert.Equal((CoolerRestartBlock.PumpSlow, 0, "Pump Fan", "CPU Fan"), (State.Block, State.PumpRpm, State.PumpHeader, State.PumpElsewhere));
+
+        _pump = 2910;
+        Run(1);
+        _pump = 0; // now it is a pump that stopped
+        Run(6);
+        Assert.Equal((CoolerRestartBlock.PumpSlow, null), (State.Block, State.PumpElsewhere));
+    }
+
+    [Theory]
+    [InlineData(0, CoolerRestartStage.Working)] // the cooler gets its minute now
+    [InlineData(5, CoolerRestartStage.WindowsRefused)]
+    public void ALateAnswerOfWindows_IsTaken_AndThePumpWatchedForAMinuteMore(int exitCode, CoolerRestartStage stage)
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        Run(150);
+        Assert.Equal((CoolerRestartStage.StillNoAnswer, null), (State.Stage, State.LastRun!.ExitCode));
+        WindowsAnswers(exitCode);
+        Assert.Equal(stage, State.Stage);
+        Run(50);
+        _pump = 900; // Windows had only just stopped or started the device
+        Run(2);
+        Assert.Equal(CoolerPumpAlarm.Slow, State.PumpAlarm);
+        Assert.Single(_usb.Asked);
+    }
+
+    [Fact]
+    public void AnAnswerThatNeverComes_EndsTheWatchAfterTenMinutes()
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        Run(670);
+        _pump = 900;
+        Run(5);
+        Assert.Equal(CoolerPumpAlarm.None, State.PumpAlarm);
+    }
+
+    [Theory]
+    [InlineData(PluginDeviceState.NotAnswering)]
+    [InlineData(PluginDeviceState.Missing)]
+    public void ACoolerThatFailsAgainAtOnce_IsNoSuccess_AndThePumpStaysWatched(PluginDeviceState state)
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        WindowsAnswers(0);
+        Cooler(PluginDeviceState.Ok, 0, coolant: 28);
+        Run(1);
+        Assert.Equal(CoolerRestartStage.AnsweringAgain, State.Stage);
+        Cooler(state, 5);
+        Run(1);
+        Assert.Equal(CoolerRestartStage.StillNoAnswer, State.Stage);
+        _pump = 900;
+        Run(2);
+        Assert.Equal(CoolerPumpAlarm.Slow, State.PumpAlarm);
+    }
+
+    [Fact]
+    public void ACoolerThatIsUnpluggedAfterTheMinute_EndsTheSuccess()
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        WindowsAnswers(0);
+        Cooler(PluginDeviceState.Ok, 0, coolant: 28);
+        Run(65);
+        Assert.Equal(CoolerRestartStage.AnsweringAgain, State.Stage);
+        Cooler(PluginDeviceState.Missing, 5);
+        Run(1);
+        Assert.Equal(CoolerRestartStage.None, State.Stage);
+    }
+
     [Fact]
     public void APumpThatDrops_IsAnAlarm_ThatStays()
     {
@@ -714,6 +945,17 @@ public sealed class CoolerUsbRestarterTests : IDisposable
         Press();
         Assert.Equal(CoolerRestartBlock.CannotRecord, State.Block);
         Assert.Empty(_usb.Asked);
+    }
+
+    [Fact]
+    public void TheCommand_IsWindowsOwn_ForOneCoolerOnly()
+    {
+        var command = WindowsCoolerUsb.Command(Device);
+        Assert.Equal(Path.Combine(Environment.SystemDirectory, "pnputil.exe"), command.FileName);
+        Assert.Equal(["/restart-device", Device], command.ArgumentList);
+        Assert.False(command.UseShellExecute);
+        Assert.Throws<ArgumentException>(() => WindowsCoolerUsb.Command(@"USB\VID_0416&PID_8041\1"));
+        Assert.Throws<ArgumentException>(() => WindowsCoolerUsb.Command(Device + "*"));
     }
 
     [Fact]

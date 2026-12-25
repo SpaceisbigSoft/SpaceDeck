@@ -5,7 +5,8 @@ namespace SpaceDeck.Core.Storage;
 
 /// <summary>
 /// Lets a file with a number too big for its type (1e999 reads as infinity) be saved again: JSON has no infinity, so
-/// writing one would throw. Written as "not set" instead, or as 0 where a number has to be.
+/// writing one would throw. Read and written as "not set" instead; where a number has to be, written as 0 (what reads it
+/// decides what an endless one means: a size goes back to normal).
 /// </summary>
 public static class FiniteNumbers
 {
@@ -28,7 +29,7 @@ public static class FiniteNumbers
     private sealed class OptionalDoubles : JsonConverter<double?>
     {
         public override double? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-            reader.TokenType == JsonTokenType.Null ? null : reader.GetDouble();
+            reader.TokenType != JsonTokenType.Null && reader.GetDouble() is var number && double.IsFinite(number) ? number : null;
 
         public override void Write(Utf8JsonWriter writer, double? value, JsonSerializerOptions options)
         {

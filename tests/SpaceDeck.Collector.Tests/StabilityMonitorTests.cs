@@ -1,5 +1,6 @@
 using System.Diagnostics.Eventing.Reader;
 using System.Globalization;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using SpaceDeck.Collector.Polling;
 using SpaceDeck.Collector.Stability;
@@ -52,9 +53,9 @@ public sealed class StabilityMonitorTests : IDisposable
         </Event>
         """;
 
-    private FakeLog CrashLog()
+    private FakeLog CrashLog(long? oldest = null)
     {
-        var log = new FakeLog { Oldest = _now - (40L * 86_400_000) };
+        var log = new FakeLog { Oldest = oldest ?? _now - (40L * 86_400_000) };
         log.Add(StabilityEvents.KernelPowerProvider, 41, Event(StabilityEvents.KernelPowerProvider, 41, 1, _logged, 500,
             "<Data Name=\"BugcheckCode\">292</Data><Data Name=\"BugcheckParameter1\">0x0</Data><Data Name=\"BugcheckParameter2\">0xffff</Data>"
             + "<Data Name=\"BugcheckParameter3\">0xbe000000</Data><Data Name=\"BugcheckParameter4\">0x800400</Data><Data Name=\"PowerButtonTimestamp\">0</Data>"));
@@ -245,9 +246,209 @@ public sealed class StabilityMonitorTests : IDisposable
         Assert.Equal(2, hub.Stability.WheaThisBoot);
     }
 
+    private string Note(long time, long record) => Event(StabilityEvents.WheaProvider, 3, 4, time, record, "<Data Name=\"Length\">254</Data>");
+
+    [Fact]
+    public void HarmlessWheaNotes_ArentCounted_AndAreNamedInTheLog()
+    {
+        var hub = new SensorHub(10, 1000);
+        var log = CrashLog();
+        log.Add(StabilityEvents.WheaProvider, null, Note(_logged + 2_000, 505));
+        var lines = new Lines();
+        using var monitor = new StabilityMonitor(hub, log, Reports, [], lines, new FixedTime(_now), bootUnixMs: _logged - 20_000);
+        monitor.Initialize();
+
+        log.Raise(Note(_now - 500, 601));
+        log.Raise(Event(StabilityEvents.WheaProvider, 19, 3, _now - 400, 602, "<Data Name=\"ErrorSource\">1</Data><Data Name=\"ApicId\">4</Data>"));
+        monitor.PublishIfChanged();
+
+        Assert.Equal(3, hub.Stability!.WheaInLogbook); // the two of CrashLog and the live one
+        Assert.DoesNotContain(hub.Stability.RecentWhea, e => e.EventId == 3);
+        Assert.Equal(1, Assert.Single(hub.Stability.CrashReports).WheaNearby);
+        Assert.Contains(lines.Text, l => l.Contains("event 3: 1", StringComparison.Ordinal));
+        Assert.Contains(lines.Text, l => l.Contains("event 3, level 4, record 601", StringComparison.Ordinal));
+        Assert.Contains(lines.Text, l => l.Contains("event 19, level 3, record 602", StringComparison.Ordinal) && l.Contains("APIC ID 4", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AFinishedReportThatCountedNotes_IsCorrected()
+    {
+        var file = SavedReport(r => r with { WheaNearby = 3 }); // an older version counted two notes
+        var hub = new SensorHub(10, 1000);
+        using var monitor = Monitor(hub, CrashLog(), []);
+
+        monitor.Initialize();
+
+        var report = Assert.Single(hub.Stability!.CrashReports);
+        Assert.Equal(1, report.WheaNearby);
+        Assert.Single(report.Sensors);
+        Assert.Equal(1, CrashReportJson.Deserialize(File.ReadAllText(file))!.WheaNearby);
+    }
+
+    [Fact]
+    public void AFinishedReport_StaysAsItIs_WhenTheLogNoLongerReachesBack()
+    {
+        SavedReport(r => r with { WheaNearby = 3 });
+        var hub = new SensorHub(10, 1000);
+        var log = CrashLog(oldest: _logged - 60_000);
+        using var monitor = Monitor(hub, log, []);
+
+        monitor.Initialize();
+
+        Assert.Equal(3, Assert.Single(hub.Stability!.CrashReports).WheaNearby);
+    }
+
+    /// <summary>Has the monitor write the crash's report, changes it and returns its file.</summary>
+    private string SavedReport(Func<SpaceDeck.Core.Protocol.CrashReport, SpaceDeck.Core.Protocol.CrashReport> change)
+    {
+        using (var first = Monitor(new SensorHub(10, 1000), CrashLog(), RecordBeforeCrash()))
+        {
+            first.Initialize();
+        }
+
+        var file = Assert.Single(Directory.GetFiles(Reports, "crash-*.json"));
+        File.WriteAllText(file, CrashReportJson.Serialize(change(CrashReportJson.Deserialize(File.ReadAllText(file))!)));
+        return file;
+    }
+
+    [Fact]
+    public void ALockedReport_IsntWrittenOver_AndIsReadLater()
+    {
+        var file = SavedReport(r => r);
+        var other = Path.Combine(Reports, "crash-20200101-000000-1.json"); // read before or after the locked one
+        File.WriteAllText(other, CrashReportJson.Serialize(CrashReportJson.Deserialize(File.ReadAllText(file))! with { Id = "20200101-000000-1", LoggedUnixMs = 1 }));
+        var hub = new SensorHub(10, 1000);
+        using var monitor = Monitor(hub, CrashLog(), []); // its recorder files are gone
+
+        using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            monitor.Initialize();
+        }
+
+        Assert.Equal(2, hub.Stability!.CrashReports.Length); // the other one was read all the same
+        Assert.Single(CrashReportJson.Deserialize(File.ReadAllText(file))!.Sensors);
+
+        monitor.Rescan(); // as one minute after the start
+        monitor.PublishIfChanged();
+        Assert.All(hub.Stability.CrashReports, r => Assert.Single(r.Sensors));
+    }
+
+    [Fact]
+    public void AReportThatCouldntBeSaved_IsSavedLater()
+    {
+        var file = SavedReport(r => r);
+        File.Delete(file);
+        Directory.CreateDirectory(file); // nothing can be written there
+        using var monitor = Monitor(new SensorHub(10, 1000), CrashLog(), []);
+        monitor.Initialize();
+        Assert.False(File.Exists(file));
+
+        Directory.Delete(file);
+        monitor.Recheck();
+
+        Assert.True(File.Exists(file));
+    }
+
+    [Fact]
+    public void AWatchThatEnds_IsStartedAgain_AndTheGapIsRead()
+    {
+        var hub = new SensorHub(10, 1000);
+        var log = CrashLog();
+        using var monitor = Monitor(hub, log, []);
+        monitor.Initialize();
+
+        log.EndWatch(new InvalidOperationException("The event log service stopped."));
+        monitor.PublishIfChanged();
+        Assert.NotNull(hub.Stability!.Problem);
+        log.Add(StabilityEvents.WheaProvider, null, Event(StabilityEvents.WheaProvider, 19, 3, _now - 2_000, 700, "")); // nobody watches
+        monitor.Recheck();
+        log.Raise(Event(StabilityEvents.WheaProvider, 19, 3, _now - 1_000, 701, ""));
+        monitor.PublishIfChanged();
+
+        Assert.Null(hub.Stability.Problem);
+        Assert.Equal(4, hub.Stability.WheaInLogbook);
+    }
+
+    [Fact]
+    public void AWatchThatEndsWhileItStarts_IsStillAProblem()
+    {
+        var hub = new SensorHub(10, 1000);
+        var log = CrashLog();
+        log.EndAtStart = new InvalidOperationException("The event log service stopped.");
+        using var monitor = Monitor(hub, log, []);
+        monitor.Initialize();
+        Assert.NotNull(hub.Stability!.Problem);
+
+        log.EndAtStart = null;
+        monitor.Recheck();
+        monitor.PublishIfChanged();
+        Assert.Null(hub.Stability.Problem);
+    }
+
+    [Fact]
+    public void AReportMadeWhileTheErrorsCouldntBeRead_CountsThemLater()
+    {
+        var hub = new SensorHub(10, 1000);
+        var log = CrashLog();
+        log.WheaFailure = new InvalidOperationException("Busy.");
+        using var monitor = Monitor(hub, log, RecordBeforeCrash());
+        monitor.Initialize();
+        Assert.Equal(0, Assert.Single(hub.Stability!.CrashReports).WheaNearby);
+
+        log.WheaFailure = null;
+        monitor.Rescan();
+        monitor.PublishIfChanged();
+
+        Assert.Equal(1, Assert.Single(hub.Stability.CrashReports).WheaNearby);
+    }
+
+    [Fact]
+    public async Task AWatchEndedByAStop_IsntLogged()
+    {
+        var log = CrashLog();
+        var lines = new Lines();
+        using var monitor = new StabilityMonitor(new SensorHub(10, 1000), log, Reports, [], lines, new FixedTime(_now), bootUnixMs: _logged - 20_000);
+        monitor.Initialize();
+
+        await monitor.StopAsync(CancellationToken.None);
+        log.EndWatch(new OperationCanceledException());
+
+        Assert.DoesNotContain(lines.Text, l => l.Contains("watch failed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Counts_AgeOnAQuietPc()
+    {
+        var hub = new SensorHub(10, 1000);
+        var time = new FixedTime(_now);
+        using var monitor = new StabilityMonitor(hub, CrashLog(), Reports, [], NullLogger<StabilityMonitor>.Instance, time, bootUnixMs: _logged - 20_000);
+        monitor.Initialize();
+        Assert.Equal(2, hub.Stability!.WheaInLogbook);
+
+        time.UnixMs += 28L * 86_400_000; // the one from 3 days before the crash is over 30 days old now
+        monitor.PublishIfChanged();
+
+        Assert.Equal(1, hub.Stability.WheaInLogbook);
+    }
+
     private sealed class FixedTime(long unixMs) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => DateTimeOffset.FromUnixTimeMilliseconds(unixMs);
+        public long UnixMs { get; set; } = unixMs;
+
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.FromUnixTimeMilliseconds(UnixMs);
+    }
+
+    private sealed class Lines : ILogger<StabilityMonitor>
+    {
+        public List<string> Text { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Text.Add(formatter(state, exception));
     }
 
     /// <summary>Answers a query with the events of its provider (and id, when the query names one).</summary>
@@ -255,20 +456,39 @@ public sealed class StabilityMonitorTests : IDisposable
     {
         private readonly List<(string Provider, int? Id, string Xml)> _events = [];
         private Action<RawEvent>? _watch;
+        private Action<Exception>? _watchFailed;
 
         public long? Oldest { get; init; }
 
         public Exception? Failure { get; set; }
 
+        /// <summary>Only reading the past WHEA events fails.</summary>
+        public Exception? WheaFailure { get; set; }
+
+        /// <summary>The watch ends with this before <see cref="Watch"/> returns.</summary>
+        public Exception? EndAtStart { get; set; }
+
         public void Add(string provider, int? id, string xml) => _events.Add((provider, id, xml));
 
         public void Raise(string xml) => _watch?.Invoke(new RawEvent(xml, null));
+
+        /// <summary>The watch ends with an error: no more events until a new one starts.</summary>
+        public void EndWatch(Exception error)
+        {
+            _watch = null;
+            _watchFailed?.Invoke(error);
+        }
 
         public IReadOnlyList<RawEvent> Query(string xpath, int max, bool withDescription)
         {
             if (Failure is not null)
             {
                 throw Failure;
+            }
+
+            if (WheaFailure is not null && xpath.Contains(StabilityEvents.WheaProvider, StringComparison.Ordinal))
+            {
+                throw WheaFailure;
             }
 
             return [.. _events
@@ -288,6 +508,11 @@ public sealed class StabilityMonitorTests : IDisposable
             }
 
             _watch = onEvent;
+            _watchFailed = onError;
+            if (EndAtStart is not null)
+            {
+                EndWatch(EndAtStart);
+            }
         }
 
         public void Dispose()

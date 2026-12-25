@@ -46,7 +46,7 @@ internal sealed class RangeChartOverlay : FrameworkElement
     protected override void OnRender(DrawingContext drawingContext) => _draw(drawingContext);
 }
 
-/// <summary>The symbol of a crash, an alert or a recording: the same on a chart, in the lane of recordings and in the list below.</summary>
+/// <summary>The symbol of a crash, an alert, a recording or a switch of the fan profile: the same on a chart, in the lane of recordings and in the list below.</summary>
 public sealed class HistoryMarkSign : FrameworkElement
 {
     /// <summary>The symbols are drawn for this size.</summary>
@@ -86,13 +86,20 @@ public sealed class HistoryMarkSign : FrameworkElement
         }
 
         dc.PushTransform(new MatrixTransform(size / Grid, 0, 0, size / Grid, topLeft.X, topLeft.Y));
-        var pen = new Pen(brush, kind == HistoryMarkKind.Crash ? 2.5 : 1.5);
+        var pen = new Pen(brush, kind == HistoryMarkKind.Crash ? 2.5 : kind == HistoryMarkKind.FanProfile ? 2 : 1.5);
         pen.Freeze();
         if (kind == HistoryMarkKind.Crash)
         {
             // A cross.
             dc.DrawLine(pen, new Point(1.5, 1.5), new Point(10.5, 10.5));
             dc.DrawLine(pen, new Point(10.5, 1.5), new Point(1.5, 10.5));
+        }
+        else if (kind == HistoryMarkKind.FanProfile)
+        {
+            // The three blades of a fan.
+            dc.DrawLine(pen, new Point(6, 6), new Point(6, 1));
+            dc.DrawLine(pen, new Point(6, 6), new Point(10.5, 9));
+            dc.DrawLine(pen, new Point(6, 6), new Point(1.5, 9));
         }
         else
         {

@@ -212,4 +212,18 @@ public sealed class ClosestToLimitTests
         Assert.Equal(StatusSeverity.Waiting, WarningTexts.Calm(new(StatusSeverity.Waiting, "Waiting for sensors.")).Severity);
         Assert.Null(WarningTexts.Calm(new(StatusSeverity.Calm, "All good.", new(StatusActionKind.ShowAll, "Show all"))).Action);
     }
+
+    [Fact]
+    public void OnePastItsLimit_IsNamedBeforeOneThatIsOnlyNear()
+    {
+        LimitReading[] Drives(double one, double two) =>
+        [
+            Temperature("one", one, 85, HardwareKind.Storage, "Temperature", part: "one"),
+            Temperature("two", two, 85, HardwareKind.Storage, "Temperature", part: "two"),
+        ];
+        Assert.Equal(["one"], Ids(Drives(84, 83)));
+        var entry = Assert.Single(_list.Update(Drives(84, 85.5)));
+        Assert.Equal(("two", BarState.Warning), (entry.Facts.Id, entry.State));
+        Assert.Equal(["two"], Ids(Drives(84, 84.5))); // back, and about as near: it stays
+    }
 }

@@ -106,6 +106,69 @@ public partial class NewLookFilesTests
         Assert.NotEqual(c["Skin.Accent"], c["Skin.Warning"]);
     }
 
+    /// <summary>High contrast: normal data must not be yellow beside orange warnings.</summary>
+    [Fact]
+    public void HighContrast_KeepsDataFarFromWarnings()
+    {
+        var c = New("HighContrast");
+        foreach (var key in (string[])["Skin.Fill", "Skin.Line", "Skin.Line.Second", .. Enumerable.Range(0, 6).Select(i => $"Skin.Series.{i}")])
+        {
+            Apart("HighContrast", c, 28, key, "Skin.Warning", "Skin.Critical");
+            Assert.NotEqual(c["Skin.Accent"], c[key]);
+        }
+
+        // Six lines of one chart.
+        Apart("HighContrast", c, 19, "Skin.Line", [.. new[] { 1, 3, 4, 5 }.Select(i => $"Skin.Series.{i}"), "Skin.Line.Second"]);
+    }
+
+    /// <summary>The hint in an empty box ("Search sensors") turns to TextMuted on the hover background, where TextFaint is too weak in most skins.</summary>
+    [Theory]
+    [MemberData(nameof(Skins))]
+    public void ABoxsHint_IsReadableUnderTheMouse(string skin)
+    {
+        var box = StylePattern("Ui.TextBox").Match(File.ReadAllText(Path.Combine(Themes, "NewLookControls.xaml"))).Value;
+        var hint = Regex.Match(box, """IsMouseOver" Value="True">\s*<Setter TargetName="Hint" Property="Foreground" Value="\{DynamicResource (Skin\.\w+)\}""").Groups[1].Value;
+        Assert.NotEqual("", hint);
+        Contrast(skin, New(skin), 4.5, ["Skin.Hover"], [hint]);
+    }
+
+    /// <summary>The highlight that the arrow keys move in a drop-down list has a ring: its background is as good as invisible (1.1:1).</summary>
+    [Theory]
+    [MemberData(nameof(Skins))]
+    public void TheHighlightInADropDownList_CanBeSeen(string skin)
+    {
+        var item = StylePattern("Ui.ComboBoxItem").Match(File.ReadAllText(Path.Combine(Themes, "NewLookControls.xaml"))).Value;
+        var ring = Regex.Match(item, """x:Name="Ring"[^>]*Stroke="\{DynamicResource (Skin\.\w+)\}" StrokeThickness="2\x22""").Groups[1].Value;
+        Assert.NotEqual("", ring);
+        Assert.Matches("""IsHighlighted" Value="True">\s*<Setter TargetName="Ring" Property="Visibility" Value="Visible""", item);
+        Contrast(skin, New(skin), 3, ["Skin.Background", "Skin.Hover"], [ring]);
+    }
+
+    /// <summary>Frosted glass with a white window behind it, where the tint is all that text has.</summary>
+    [Fact]
+    public void FrostedGlass_IsReadableOverAWhiteWindow()
+    {
+        var c = New("FrostedGlass");
+        var ground = SkinFilesTests.Over(c["Skin.Overlay.Background"], (255, 255, 255, 255));
+        var card = SkinFilesTests.Over(c["Skin.Card.Background"], ground);
+        Assert.All((string[])["Skin.Text", "Skin.TextMuted", "Skin.Warning"], key => Assert.True(SkinFilesTests.ContrastOn(c[key], card) >= 4.5, key));
+        Assert.True(SkinFilesTests.ContrastOn(c["Skin.Critical"], ground) >= 4.5);
+    }
+
+    /// <summary>The status line keeps its height, so nothing moves under it: two lines of every skin's text must fit.</summary>
+    [Theory]
+    [MemberData(nameof(Skins))]
+    public void TwoLinesFitInTheStatusLine(string skin)
+    {
+        const double lineSpacing = 1.33; // Segoe UI, the tallest of the fonts used
+        var shell = File.ReadAllText(Path.Combine(Themes, "..", "Views", "MainShell.xaml"));
+        var height = double.Parse(Regex.Match(shell, """<Border Height="(\d+)" Margin="32,8,32,8\x22""").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var size = Regex.Match(ReadNew(skin), """Skin\.Size\.Body">(\d+)""") is { Success: true } own ? own : Regex.Match(SkinFilesTests.Read(skin), """Skin\.Size\.Body">(\d+)""");
+        Assert.True(2 * lineSpacing * int.Parse(size.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) <= height);
+    }
+
+    private static Regex StylePattern(string key) => new($"<Style x:Key=\"{Regex.Escape(key)}\".*?\n  </Style>", RegexOptions.Singleline);
+
     [Fact]
     public void FullLoadColoursAreTheAgreedOnes()
     {

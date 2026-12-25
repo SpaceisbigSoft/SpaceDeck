@@ -65,6 +65,17 @@ public sealed class ExtremeTimesTests
     }
 
     [Fact]
+    public void AResetThatKeepsTheLowest_AsksForItsTimeAgain()
+    {
+        var times = new ExtremeTimes();
+        times.Update(40, 40, 40, 1000);
+        times.Update(60, 40, 60, 2000);
+        Assert.True(times.Update(50, 40, 50, 3000)); // the 40 came again after the reset, in a frame that was skipped
+        Assert.Equal((null, 3000), (times.MinAt, times.MaxAt));
+        Assert.False(times.Update(50, 40, 50, 4000)); // told once
+    }
+
+    [Fact]
     public void NoRangeNoTimes_AndACorrectionKeepsThem()
     {
         var times = new ExtremeTimes();
@@ -79,5 +90,16 @@ public sealed class ExtremeTimesTests
         times.Update(-20, -20, -10, 4000);
         Assert.Equal((3000, 2000), (times.MinAt, times.MaxAt));
         Assert.Equal((2000, 3000), (copy.MinAt, copy.MaxAt));
+    }
+
+    [Fact]
+    public void ATimeLostByAReset_IsLookedUpOnce()
+    {
+        var times = new ExtremeTimes();
+        times.Update(40, 40, 40, 1000);
+        times.Update(60, 40, 60, 2000);
+        Assert.True(times.Update(45, 40, 50, 3000)); // the lowest stays, but since when?
+        Assert.Null(times.MinAt);
+        Assert.False(times.Update(46, 40, 50, 4000));
     }
 }

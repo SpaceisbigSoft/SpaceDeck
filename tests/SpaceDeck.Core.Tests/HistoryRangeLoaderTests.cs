@@ -181,6 +181,51 @@ public sealed class HistoryRangeLoaderTests
         Assert.Equal(Hour, data.PointMs);
     }
 
+    [Theory]
+    [InlineData(20)] // from the hours
+    [InlineData(3)] // from the minutes
+    public async Task ARangeThatEndsAtMidnight_DoesNotHaveTheNextDaysPeak(int daysAgo)
+    {
+        var midnight = Now / Day * Day - (daysAgo * Day);
+        var collector = new Collector();
+        collector.Sensors["a"] = t => t >= midnight ? 90 : t >= midnight - Hour ? 60 : 40;
+        var line = (await Load(collector, midnight - Day, midnight)).Lines[0];
+        Assert.Equal(60, line.Highest!.Value.High);
+        Assert.Equal(90, (await Load(collector, midnight - Day, midnight + 1)).Lines[0].Highest!.Value.High);
+        Assert.Equal(90, Assert.Single((await Load(collector, midnight, midnight)).Lines[0].Points).High); // a moment has its hour
+    }
+
+    [Fact]
+    public async Task AnHourWithOneMinute_CountsForAMinute()
+    {
+        var from = (Now / Hour * Hour) - (30 * Day);
+        HistoryResponse Answer(int[]? minutes) => new(1, [from, from + Hour], ["a"], [[90, 30]], RowMs: Hour, RowMinutes: minutes);
+        async Task<float> Average(int[]? minutes) =>
+            (await new HistoryRangeLoader((_, _) => Task.FromResult(Answer(minutes))).LoadAsync([new("a")], from, from + (2 * Hour), 600, Year, Now))!.Lines[0].Average;
+        Assert.Equal(31, await Average([1, 59]), 0.01);
+        Assert.Equal(60, await Average([0, 0])); // not known
+        Assert.Equal(60, await Average(null));
+    }
+
+    [Fact]
+    public async Task ALoneHour_IsAnHour_WhenTheCollectorSaysSo()
+    {
+        var from = (Now / Hour * Hour) - (30 * Day);
+        using var writer = new StringWriter { NewLine = "\n" };
+        await HistoryCsv.WriteAsync((_, _) => Task.FromResult(new HistoryResponse(1, [from], ["a"], [[40]], RowMs: Hour)), [new("a")], from, from + 1, writer, _ => "t", _ => "v");
+        Assert.Equal("t,v,1 h average\n", writer.ToString());
+        Assert.Equal(HistoryPlan.MinuteMs, HistoryRangeLoader.StepOf(new HistoryResponse(1, [from], ["a"], [[40]])));
+    }
+
+    [Fact]
+    public async Task TwoSamplesWithASleepBetween_AreNotJoined()
+    {
+        long[] times = [Now - (40 * Minute), Now - (10 * Minute)];
+        var loader = new HistoryRangeLoader((_, _) => Task.FromResult(new HistoryResponse(1, times, ["a"], [[40, 50]])));
+        var data = await loader.LoadAsync([new("a")], Now - Hour, Now, 600, Year, Now);
+        Assert.Single(data!.Lines[0].Points, p => p.IsGap);
+    }
+
     [Fact]
     public async Task TheAverageCountsTime_NotSamples()
     {

@@ -20,7 +20,9 @@
     <File Path="scripts/Build-Installer.ps1" />
     <File Path="scripts/Get-ReleaseNotes.ps1" />
     <File Path="scripts/Invoke-Tests.ps1" />
+    <File Path="scripts/Clear-OutputFolder.ps1" />
     <File Path="scripts/Test-ReleaseExists.ps1" />
+    <File Path="scripts/Test-ReleaseReady.ps1" />
     <File Path="scripts/Uninstall-Collector.ps1" />
   </Folder>
   <Folder Name="/tools/">

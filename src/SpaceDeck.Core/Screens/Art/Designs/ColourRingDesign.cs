@@ -24,6 +24,9 @@ internal sealed class ColourRingDesign : IArtDesign
     private const double BarHeight = 14;
     private const double StripeStep = 28;
 
+    /// <summary>A coolant's critical limit is at half its scale: red up to the end would look like an alarm on a good day.</summary>
+    private const double LongestZone = 0.15;
+
     private static readonly ArtPath Track = Arc(0, 1);
     private static readonly ArtPath Stripes = MakeStripes();
 
@@ -171,8 +174,8 @@ internal sealed class ColourRingDesign : IArtDesign
         c.Mark(row.State, Left + name + 8, baseline - 22, 24, ArtPalette.ForState(row.State, p["bars"], ground));
 
         // The value stands left of its "/ 3,620 RPM", however wide that is.
-        var end = row.HasScale ? $"/ {row.MaximumText} {row.Unit}" : row.Unit;
-        var valueRight = Right - Gap - Write(c, end, Right, baseline, 26, ArtFont.InterSemiBold, p.Readable(p.Follow("#9BB0CA", "numbers"), ground, 4.5), ArtAnchor.End);
+        var unit = row.HasScale ? $"/ {row.MaximumText} {row.Unit}" : row.Unit;
+        var valueRight = Right - Gap - Write(c, unit, Right, baseline, 26, ArtFont.InterSemiBold, p.Readable(p.Follow("#9BB0CA", "numbers"), ground, 4.5), ArtAnchor.End);
         Write(c, row.Number, valueRight, baseline, 40, ArtFont.InterBold, p["numbers"], ArtAnchor.End, valueRight - (Left + name + 32 + Gap));
         if (!row.HasScale)
         {
@@ -181,8 +184,9 @@ internal sealed class ColourRingDesign : IArtDesign
 
         var top = baseline + 11;
         c.Rect(Left, top, Width, BarHeight, p["track"]);
-        foreach (var (from, to, colour) in Zones(row, ground))
+        foreach (var (from, end, colour) in Zones(row, ground))
         {
+            var to = Math.Min(end, from + LongestZone);
             c.Rect(Left + (Width * from), top, Width * (to - from), BarHeight, ground.Mix(colour, 0.4));
             c.Rect(Left + (Width * from), top, Width * (to - from), 5, colour);
             c.Rect(Left + (Width * from) - 1.5, top, 3, BarHeight, ground);

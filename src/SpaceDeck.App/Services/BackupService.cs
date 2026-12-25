@@ -19,10 +19,10 @@ namespace SpaceDeck.App.Services;
 /// </summary>
 /// <remarks>
 /// <para>Secrets stay on this PC: paired network-dashboard devices, the pairing PIN, and the ntfy topic and access
-/// token are left out of backups and never taken from one, and a restore keeps the current ones (the ntfy token only
-/// while the restored ntfy server is still this PC's server; without a topic here, a new one is made). Settings that decide what SpaceDeck runs or links to
-/// (FanControl's location, the update feed) are this PC's too: a restore keeps the current values, so a backup from
-/// someone else can't point FanControl's location at another program.</para>
+/// token are left out of backups and never taken from one, and a restore keeps the current ones. With another ntfy server
+/// in the backup, phone alerts come back switched off, under a new topic. Settings that decide what SpaceDeck runs or links
+/// to (FanControl's location, the update feed) are this PC's too, so a backup from someone else can't point FanControl's
+/// location at another program (<see cref="RestoredSettings"/>).</para>
 /// <para>A backup is untrusted input: only known JSON file names (no folders but <c>dashboards/</c>) and media copies
 /// named by their content's hash (<c>screens/</c>, the hash checked), at most <see cref="MaxEntries"/> files, and sizes
 /// checked while decompressing, not just from the zip's own headers.</para>
@@ -43,6 +43,12 @@ public sealed partial class BackupService
     private const string CollectorEntry = "collector/collector.json";
     private const string PendingFile = "restore-pending.zip";
     private const string CollectorRestoreFile = "collector-restore.json";
+
+    /// <summary>
+    /// While a restore is under way: the name of the folder in before-restore that got this PC's settings. After a power cut
+    /// they are read there; any other folder may hold older ones, with devices that aren't paired any more.
+    /// </summary>
+    private const string PutAsideFile = "restore-pending.txt";
     private const long MaxEntryBytes = 20L * 1024 * 1024;
     private const long MaxTotalBytes = 100L * 1024 * 1024;
     private const int MaxEntries = 2000;
@@ -56,12 +62,6 @@ public sealed partial class BackupService
     /// <summary>All pictures, GIFs and videos of a backup together (smaller ones first when there are more).</summary>
     private const long MaxMediaTotalBytes = 256L * 1024 * 1024;
 
-    /// <summary>Top-level settings.json keys a restore never takes from the backup (see the remarks).</summary>
-    private static readonly string[] MachineLocalKeys = ["FanControlExePath", "UpdateFeedUrl", "FansSeenSpinning"];
-
-    /// <summary>Network dashboard settings that grant access: always this PC's own, never the backup's.</summary>
-    private static readonly string[] RemoteAccessKeys = ["Devices", "Pin", "DataWithoutPairing", "AllowControl"];
-
     /// <summary>The files in the settings folder itself that are part of the setup; any other is the user's own (a copy of settings.json would hold secrets).</summary>
     private static readonly string[] SetupNames = ["settings.json", "sensors.json"];
 
@@ -72,6 +72,9 @@ public sealed partial class BackupService
     /// <summary>1 from a Hello of a collector with settings (v2+) until the first collector status after it.</summary>
     private int _awaitingStatus;
 
+    /// <summary>When the restored collector settings have arrived, and their file can go.</summary>
+    private readonly PendingDelivery _collectorRestore = new();
+
     public BackupService(CollectorClient client)
     {
         ArgumentNullException.ThrowIfNull(client);
@@ -80,12 +83,19 @@ public sealed partial class BackupService
         // After a restore, hand the backed-up collector settings to the collector once it's reachable. Its first
         // status after Hello says whether it takes changes from this app at all (ChangesRefused).
         client.HelloReceived += hello =>
+        {
+            _collectorRestore.Connected();
             Volatile.Write(ref _awaitingStatus, hello.ProtocolVersion >= ProtocolInfo.SettingsVersion ? 1 : 0);
+        };
         client.CollectorStatusReceived += status =>
         {
             if (Interlocked.Exchange(ref _awaitingStatus, 0) == 1)
             {
-                _ = ApplyCollectorRestoreAsync(status.ChangesRefused);
+                _ = ApplyCollectorRestoreAsync(status.ChangesRefused, _collectorRestore.Connection);
+            }
+            else if (_collectorRestore.Reported())
+            {
+                TryDelete(Path.Combine(AppSettings.Directory, CollectorRestoreFile));
             }
         };
     }
@@ -110,20 +120,32 @@ public sealed partial class BackupService
         SafeJsonNameShape().IsMatch(name) && !ReservedDeviceName().IsMatch(name.Split('.')[0].TrimEnd(' '));
 
     /// <summary>
-    /// Writes a backup of the current setup to <paramref name="path"/>. Returns how many files it holds. A backup already
-    /// there is replaced only by one that can be restored.
+    /// Writes a backup of the current setup to <paramref name="path"/>. A backup already there is replaced only by one that
+    /// can be restored and lacks nothing; else the new one gets a name of its own (<see cref="BackupReport"/>).
     /// </summary>
     /// <exception cref="InvalidDataException">The setup can't be backed up as it is; the message says why.</exception>
-    public static int Create(string path, AppSettings settings)
+    public static BackupReport Create(string path, AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        settings.Save(); // the newest in-memory state
+        return Create(path, settings.TrySave());
+    }
+
+    /// <summary>The same off the UI thread, with the settings saved before (<see cref="AppSettings.TrySave"/>).</summary>
+    /// <param name="settingsAreSaved">False: settings.json couldn't be written, so it lacks the latest changes.</param>
+    public static BackupReport Create(string path, bool settingsAreSaved)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
         var dir = AppSettings.Directory;
         var count = 0;
-        var temp = path + ".tmp";
+        var leftOut = new List<string>();
+        if (!settingsAreSaved)
+        {
+            leftOut.Add("your latest settings (settings.json couldn't be saved)");
+        }
+
+        var temp = $"{path}.{Guid.NewGuid().ToString("N")[..8]}.tmp"; // its own: any other file there isn't SpaceDeck's to replace
         try
         {
-            TryDelete(temp); // from a backup that was cut off: creating the zip would fail on it
             using (var zip = ZipFile.Open(temp, ZipArchiveMode.Create))
             {
                 Write(zip, ManifestEntry, JsonSerializer.Serialize(new
@@ -136,39 +158,36 @@ public sealed partial class BackupService
                 }, Indented));
 
                 var texts = new List<string>();
-                foreach (var file in SetupFiles(dir))
+                foreach (var file in SetupFiles(dir, leftOut))
                 {
                     var name = Path.GetRelativePath(dir, file).Replace('\\', '/');
-                    var text = File.ReadAllText(file);
                     if (name.Equals("settings.json", StringComparison.OrdinalIgnoreCase))
                     {
-                        text = WithoutSecrets(text);
+                        var text = WithoutSecrets(File.ReadAllText(file));
+                        Write(zip, name, text);
+                        texts.Add(text);
+                        count++;
                     }
-                    else if (!IsJson(text))
+                    else if (ReadForBackup(file, name, leftOut) is { } text)
                     {
-                        continue; // a damaged dashboard (the notice bar named it): with it, the whole backup would be refused later
+                        Write(zip, name, text);
+                        texts.Add(text);
+                        count++;
                     }
-
-                    Write(zip, name, text);
-                    texts.Add(text);
-                    count++;
                 }
 
-                foreach (var file in MediaToBackUp(dir, texts))
+                foreach (var file in MediaToBackUp(dir, texts, leftOut))
                 {
-                    var content = File.ReadAllBytes(file);
-                    if (!SpaceDeck.Core.Screens.MediaFiles.IsStoredNameOf(Path.GetFileName(file), content))
+                    if (ReadMediaForBackup(file, texts, leftOut) is { } content)
                     {
-                        continue; // damaged: with it, the whole backup would be refused later
+                        // Already compressed (PNG, JPEG, GIF, video): stored as they are.
+                        using var entry = zip.CreateEntry(MediaFolder + "/" + Path.GetFileName(file), CompressionLevel.NoCompression).Open();
+                        entry.Write(content);
+                        count++;
                     }
-
-                    // Already compressed (PNG, JPEG, GIF, video): stored as they are.
-                    using var entry = zip.CreateEntry(MediaFolder + "/" + Path.GetFileName(file), CompressionLevel.NoCompression).Open();
-                    entry.Write(content);
-                    count++;
                 }
 
-                if (ReadCollectorConfig() is { } collector)
+                if (ReadCollectorConfig(leftOut) is { } collector)
                 {
                     Write(zip, CollectorEntry, collector);
                 }
@@ -183,14 +202,97 @@ public sealed partial class BackupService
                 throw new InvalidDataException($"It couldn't be restored later, so it wasn't kept, and an earlier backup was not replaced. {ex.Message}", ex);
             }
 
-            File.Move(temp, path, overwrite: true);
+            var target = BackupReport.PathFor(path, leftOut.Count == 0, File.Exists);
+            File.Move(temp, target, overwrite: true);
+            return new BackupReport(Path.GetFileName(target), count, leftOut, target == path ? null : Path.GetFileName(path));
         }
         finally
         {
             TryDelete(temp); // only left over when something failed
         }
+    }
 
-        return count;
+    /// <summary>
+    /// The sensor names or a dashboard; null, and named in <paramref name="leftOut"/>, when it can't be read: with it in the
+    /// backup, the whole backup would be refused later.
+    /// </summary>
+    private static string? ReadForBackup(string file, string name, List<string> leftOut)
+    {
+        var fileName = Path.GetFileName(file);
+        string text;
+        try
+        {
+            text = File.ReadAllText(file);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null; // deleted a moment ago
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            leftOut.Add($"{fileName} (another program is using it)");
+            return null;
+        }
+
+        if (!name.StartsWith("dashboards/", StringComparison.Ordinal))
+        {
+            if (IsJson(text))
+            {
+                return text;
+            }
+
+            leftOut.Add($"your sensor names ({fileName} is damaged)");
+            return null;
+        }
+
+        if (LoadDashboard(text) is not { } dashboard)
+        {
+            leftOut.Add($"the dashboard file {fileName} (it can't be read)");
+            return null;
+        }
+
+        using var json = JsonDocument.Parse(text);
+        if (TilesIn(json.RootElement) > SpaceDeck.Core.Dashboards.DashboardRepository.MaxTiles)
+        {
+            leftOut.Add($"the dashboard \"{dashboard.Name}\" (more than {SpaceDeck.Core.Dashboards.DashboardRepository.MaxTiles} tiles)");
+            return null;
+        }
+
+        return text;
+    }
+
+    private static byte[]? ReadMediaForBackup(string file, List<string> texts, List<string> leftOut)
+    {
+        var name = Path.GetFileName(file);
+        try
+        {
+            var content = File.ReadAllBytes(file);
+            if (SpaceDeck.Core.Screens.MediaFiles.IsStoredNameOf(name, content))
+            {
+                return content;
+            }
+
+            leftOut.Add($"{BackupReport.NameOfMedia(name, texts)} (its file is damaged)"); // the whole backup would be refused later
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            leftOut.Add($"{BackupReport.NameOfMedia(name, texts)} (its file can't be opened)");
+        }
+
+        return null;
+    }
+
+    /// <summary>The dashboard as this version shows it; null when it can't.</summary>
+    private static SpaceDeck.Core.Dashboards.DashboardDocument? LoadDashboard(string text)
+    {
+        try
+        {
+            return SpaceDeck.Core.Dashboards.DashboardRepository.Deserialize(text);
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -202,6 +304,7 @@ public sealed partial class BackupService
         var info = Inspect(path);
         Directory.CreateDirectory(AppSettings.Directory);
         var pending = Path.Combine(AppSettings.Directory, PendingFile);
+        File.Delete(Path.Combine(AppSettings.Directory, PutAsideFile)); // of an earlier restore: not this one's
         File.Copy(path, pending, overwrite: true);
         File.SetAttributes(pending, FileAttributes.Normal); // from a write-protected backup it couldn't be deleted afterwards
         return info;
@@ -234,7 +337,8 @@ public sealed partial class BackupService
             long total = 0;
             long mediaTotal = 0;
             var files = 0;
-            var hasSettings = false;
+            var unreadable = 0;
+            string? settings = null;
             foreach (var entry in zip.Entries)
             {
                 if (entry.FullName.EndsWith('/'))
@@ -278,23 +382,27 @@ public sealed partial class BackupService
                     // Every file must be valid JSON, and a dashboard may hold no more tiles than an imported one keeps
                     // (restored dashboards are loaded as they are).
                     if (entry.FullName.StartsWith("dashboards/", StringComparison.Ordinal)
-                        && json.RootElement.ValueKind == JsonValueKind.Object
-                        && CountOf(json.RootElement, "tiles") + CountOf(json.RootElement, "unreadTiles") > SpaceDeck.Core.Dashboards.DashboardRepository.MaxTiles)
+                        && TilesIn(json.RootElement) > SpaceDeck.Core.Dashboards.DashboardRepository.MaxTiles)
                     {
                         throw new InvalidDataException($"A dashboard in the backup ({entry.FullName}) has more than {SpaceDeck.Core.Dashboards.DashboardRepository.MaxTiles} tiles; it won't be restored.");
                     }
                 }
 
                 CheckReadable(entry.FullName, text);
+                if (entry.FullName.StartsWith("dashboards/", StringComparison.Ordinal) && LoadDashboard(text) is null)
+                {
+                    unreadable++; // no reason to refuse the rest: its file is restored as it is
+                }
+
                 if (entry.FullName != ManifestEntry)
                 {
                     files++;
                 }
 
-                hasSettings |= entry.FullName.Equals("settings.json", StringComparison.OrdinalIgnoreCase);
+                settings = entry.FullName.Equals("settings.json", StringComparison.OrdinalIgnoreCase) ? text : settings;
             }
 
-            if (!hasSettings)
+            if (settings is null)
             {
                 throw new InvalidDataException("The backup has no settings.json.");
             }
@@ -302,13 +410,16 @@ public sealed partial class BackupService
             DateTimeOffset? created = root.TryGetProperty("created", out var c) && c.TryGetDateTimeOffset(out var when) ? when : null;
             var app = root.TryGetProperty("app", out var a) ? a.GetString() : null;
             var machine = root.TryGetProperty("machine", out var m) ? m.GetString() : null;
-            return new BackupInfo(created, app, machine, files);
+            return new BackupInfo(created, app, machine, files, unreadable, settings);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
         {
             throw new InvalidDataException($"The backup is damaged: {ex.Message}", ex);
         }
     }
+
+    private static int TilesIn(JsonElement dashboard) =>
+        dashboard.ValueKind == JsonValueKind.Object ? CountOf(dashboard, "tiles") + CountOf(dashboard, "unreadTiles") : 0;
 
     private static int CountOf(JsonElement dashboard, string list) =>
         dashboard.TryGetProperty(list, out var items) && items.ValueKind == JsonValueKind.Array ? items.GetArrayLength() : 0;
@@ -323,7 +434,7 @@ public sealed partial class BackupService
         {
             if (entry.Equals("settings.json", StringComparison.OrdinalIgnoreCase))
             {
-                _ = AppSettings.Parse(text);
+                _ = AppSettings.Parse(text) ?? throw new JsonException("Empty.");
             }
             else if (entry.Equals("sensors.json", StringComparison.OrdinalIgnoreCase))
             {
@@ -365,16 +476,23 @@ public sealed partial class BackupService
             return null;
         }
 
+        var note = Path.Combine(dir, PutAsideFile);
         var keep = Path.Combine(dir, SpaceDeck.Core.Dashboards.LayoutCopy.BeforeRestoreFolder, DateTime.Now.ToString("yyyy-MM-dd HHmmss", CultureInfo.InvariantCulture));
+        string? putAside = null;
         var moved = new List<(string From, string To)>();
         var written = new List<string>();
         try
         {
-            Inspect(pending); // still valid?
-            // Not there: a power cut stopped this restore after it had put them aside. Their secrets are still this PC's.
-            var currentFile = Path.Combine(dir, "settings.json");
-            currentFile = File.Exists(currentFile) ? currentFile : SettingsPutAside(dir);
-            var currentSettings = currentFile is null ? null : File.ReadAllText(currentFile);
+            // A power cut stopped this restore after it had put this PC's settings aside: a settings.json that is there now
+            // is the backup's.
+            putAside = SettingsPutAside(dir, note);
+            var info = Inspect(pending); // still valid?
+            var currentFile = putAside ?? Path.Combine(dir, "settings.json");
+            var currentSettings = File.Exists(currentFile) ? File.ReadAllText(currentFile) : null;
+            if (putAside is null && currentSettings is not null)
+            {
+                SafeJsonFile.WriteAtomic(note, Path.GetFileName(keep));
+            }
 
             // Keep the current setup aside (moved, so files the backup doesn't have don't linger).
             foreach (var file in SetupFiles(dir).ToList())
@@ -403,7 +521,7 @@ public sealed partial class BackupService
 
             var mediaFolder = Path.Combine(dir, MediaFolder);
             var networkPaths = 0;
-            var newTopic = false;
+            var toDo = "";
             using (var zip = ZipFile.OpenRead(pending))
             {
                 // Pictures first, so the settings and dashboards can be pointed at them.
@@ -432,7 +550,7 @@ public sealed partial class BackupService
                     {
                         var collectorFile = Path.Combine(dir, CollectorRestoreFile);
                         written.Add(collectorFile);
-                        File.WriteAllText(collectorFile, text);
+                        SafeJsonFile.WriteAtomic(collectorFile, text);
                         continue;
                     }
 
@@ -443,8 +561,9 @@ public sealed partial class BackupService
 
                     if (entry.FullName.Equals("settings.json", StringComparison.OrdinalIgnoreCase))
                     {
-                        text = WithSecretsFrom(text, currentSettings);
-                        newTopic = PhoneAlertsNeedNewTopic(text, currentSettings);
+                        var settings = RestoredSettings.From(text, currentSettings, info.IsFromOtherPc, NtfySettings.NewTopic);
+                        text = settings.Json;
+                        toDo = settings.After();
                     }
 
                     text = WithLocalMediaPaths(text, mediaFolder);
@@ -463,8 +582,9 @@ public sealed partial class BackupService
             }
 
             File.Delete(pending);
-            var restored = $"Restored your setup from the backup. Your previous files are in {keep}."
-                + (newTopic ? " Phone alerts have a new topic on this PC: subscribe to it in the ntfy app to get them." : "");
+            TryDelete(note);
+            var restored = $"Restored your setup from the backup. Your previous files are in {(putAside is null ? keep : Path.GetDirectoryName(putAside))}."
+                + (toDo.Length == 0 ? "" : " " + toDo);
             return networkPaths == 0
                 ? restored
                 : $"{restored} {networkPaths} picture, video or folder location(s) in it were on another computer and were left out: choose them again.";
@@ -481,39 +601,71 @@ public sealed partial class BackupService
                 TryDelete(path);
             }
 
+            // After a power cut this PC's files are in the folder of the first try: those go back, and what the first try had
+            // written in their place stays in this one's folder.
+            var original = Path.GetDirectoryName(putAside);
+            var stuck = new List<string>();
+            var stuckIn = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (from, to) in moved)
             {
+                if (original is not null && File.Exists(Path.Combine(original, Path.GetRelativePath(dir, from))))
+                {
+                    continue;
+                }
+
                 try
                 {
                     File.Move(to, from, overwrite: true);
                 }
                 catch (Exception undo) when (undo is IOException or UnauthorizedAccessException)
                 {
-                    // Still in before-restore for manual recovery.
+                    stuck.Add(Path.GetFileName(from)); // still in before-restore
+                    stuckIn.Add(keep);
                 }
             }
 
-            try
+            if (original is not null)
             {
-                File.Delete(pending);
-            }
-            catch (Exception del) when (del is IOException or UnauthorizedAccessException)
-            {
-                // Tried; the next start reports again.
+                foreach (var file in Directory.GetFiles(original, "*", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        var target = Path.Combine(dir, Path.GetRelativePath(original, file));
+                        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                        File.Copy(file, target, overwrite: true);
+                    }
+                    catch (Exception undo) when (undo is IOException or UnauthorizedAccessException)
+                    {
+                        stuck.Add(Path.GetFileName(file));
+                        stuckIn.Add(original);
+                    }
+                }
             }
 
-            return $"Couldn't restore the backup: {ex.Message} Nothing was changed.";
+            TryDelete(pending); // else the next start tries and reports again…
+            if (!File.Exists(pending) || !stuck.Contains("settings.json", StringComparer.OrdinalIgnoreCase))
+            {
+                TryDelete(note); // …and has to know then where this PC's settings are
+            }
+
+            return $"Couldn't restore the backup: {ex.Message} "
+                + (stuck.Count > 0 ? $"These files couldn't be put back: {string.Join(", ", stuck)}. They are in {string.Join(" and ", stuckIn)}. Close SpaceDeck and copy them to {dir}."
+                    : original is not null ? $"Your files from before it were put back; a copy is in {original}."
+                    : "Nothing was changed.");
         }
     }
 
-    /// <summary>The newest settings.json that a restore put aside; null without one.</summary>
-    private static string? SettingsPutAside(string dir)
+    /// <summary>This PC's settings.json where a cut-off restore put it (<see cref="PutAsideFile"/>); null without one.</summary>
+    private static string? SettingsPutAside(string dir, string note)
     {
-        var folder = Path.Combine(dir, SpaceDeck.Core.Dashboards.LayoutCopy.BeforeRestoreFolder);
-        return !Directory.Exists(folder) ? null : Directory.EnumerateDirectories(folder)
-            .Select(d => Path.Combine(d, "settings.json"))
-            .Where(File.Exists)
-            .MaxBy(f => Path.GetFileName(Path.GetDirectoryName(f)), StringComparer.Ordinal); // named by date and time
+        if (!File.Exists(note))
+        {
+            return null;
+        }
+
+        var folder = File.ReadAllText(note).Trim();
+        var file = Path.Combine(dir, SpaceDeck.Core.Dashboards.LayoutCopy.BeforeRestoreFolder, folder, "settings.json");
+        return folder.Length > 0 && folder == Path.GetFileName(folder) && File.Exists(file) ? file : null;
     }
 
     /// <summary>Starts a new SpaceDeck that waits for this one to exit (then applies the staged restore).</summary>
@@ -548,7 +700,7 @@ public sealed partial class BackupService
     /// Sends restored collector settings (poll interval, sensor groups) and saves them on the collector side; or, when
     /// the collector takes no changes from this app (<paramref name="refused"/>), tells the user and drops them.
     /// </summary>
-    private async Task ApplyCollectorRestoreAsync(string? refused)
+    private async Task ApplyCollectorRestoreAsync(string? refused, int connection)
     {
         var path = Path.Combine(AppSettings.Directory, CollectorRestoreFile);
         if (!File.Exists(path))
@@ -570,6 +722,11 @@ public sealed partial class BackupService
                 Persist: true);
             if (request.PollIntervalMs is not null || request.StorageEnabled is not null || request.NetworkEnabled is not null || request.ControllersEnabled is not null)
             {
+                if (!_collectorRestore.Begin(connection))
+                {
+                    return; // the connection is gone: the next one says for itself whether it takes changes
+                }
+
                 if (refused is not null)
                 {
                     File.Delete(path);
@@ -579,12 +736,20 @@ public sealed partial class BackupService
                 }
 
                 await _client.SetConfigAsync(request).ConfigureAwait(false);
+                if (_collectorRestore.End(connection, isSent: true))
+                {
+                    TryDelete(path);
+                }
+
+                return; // else the service's next status deletes the file
             }
 
             File.Delete(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException)
         {
+            _collectorRestore.End(connection, isSent: false);
+
             // Not connected after all: try again on the next connection. A damaged file (also a key that is in it twice) is dropped.
             if (ex is JsonException or ArgumentException)
             {
@@ -610,7 +775,8 @@ public sealed partial class BackupService
     }
 
     /// <summary>settings.json, sensors.json and dashboards\*.json.</summary>
-    private static IEnumerable<string> SetupFiles(string dir)
+    /// <param name="leftOut">Gets the dashboard files whose name a backup can't hold.</param>
+    private static IEnumerable<string> SetupFiles(string dir, List<string>? leftOut = null)
     {
         if (!Directory.Exists(dir))
         {
@@ -633,6 +799,10 @@ public sealed partial class BackupService
                 if (IsSafeJsonName(Path.GetFileName(file)))
                 {
                     yield return file;
+                }
+                else
+                {
+                    leftOut?.Add($"the dashboard file {Path.GetFileName(file)} (rename it with plain letters and digits)");
                 }
             }
         }
@@ -660,9 +830,10 @@ public sealed partial class BackupService
 
     /// <summary>
     /// The copies in <c>screens\</c> the setup uses (named in <paramref name="setupTexts"/>: settings or a dashboard),
-    /// smallest first while they fit in <see cref="MaxMediaTotalBytes"/>. One over <see cref="MaxMediaBytes"/> stays out.
+    /// smallest first while they fit in <see cref="MaxMediaTotalBytes"/>. One over <see cref="MaxMediaBytes"/> stays out;
+    /// those that do are named in <paramref name="leftOut"/>.
     /// </summary>
-    private static List<string> MediaToBackUp(string dir, List<string> setupTexts)
+    private static List<string> MediaToBackUp(string dir, List<string> setupTexts, List<string> leftOut)
     {
         var chosen = new List<string>();
         var folder = Path.Combine(dir, MediaFolder);
@@ -673,15 +844,18 @@ public sealed partial class BackupService
 
         long total = 0;
         var used = new DirectoryInfo(folder).EnumerateFiles()
-            .Where(f => SpaceDeck.Core.Screens.MediaFiles.IsStoredName(f.Name) && f.Length <= MaxMediaBytes
+            .Where(f => SpaceDeck.Core.Screens.MediaFiles.IsStoredName(f.Name)
                         && setupTexts.Exists(t => t.Contains(f.Name, StringComparison.OrdinalIgnoreCase)))
             .OrderBy(f => f.Length)
             .ThenBy(f => f.Name, StringComparer.Ordinal);
         foreach (var file in used)
         {
-            if (total + file.Length > MaxMediaTotalBytes)
+            var isTooLarge = file.Length > MaxMediaBytes;
+            if (isTooLarge || total + file.Length > MaxMediaTotalBytes)
             {
-                break;
+                leftOut.Add($"{BackupReport.NameOfMedia(file.Name, setupTexts)} ({Math.Ceiling(file.Length / (1024d * 1024)):0} MB, "
+                    + (isTooLarge ? $"more than {MaxMediaBytes / (1024 * 1024)} MB)" : $"over {MaxMediaTotalBytes / (1024 * 1024)} MB with the others)"));
+                continue;
             }
 
             total += file.Length;
@@ -787,12 +961,12 @@ public sealed partial class BackupService
         catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
         {
             // Valid JSON (checked), just not one JsonNode takes, e.g. a duplicate key: restored as it is. Loading a
-            // dashboard checks its paths again; settings.json was already read this way (WithSecretsFrom).
+            // dashboard checks its paths again; settings.json was already read this way (RestoredSettings).
             return json;
         }
     }
 
-    private static string? ReadCollectorConfig()
+    private static string? ReadCollectorConfig(List<string> leftOut)
     {
         var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SpaceDeck", "collector.json");
         try
@@ -810,7 +984,8 @@ public sealed partial class BackupService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            return null; // optional
+            leftOut.Add("the background service's settings (their file can't be read)");
+            return null;
         }
     }
 
@@ -836,121 +1011,6 @@ public sealed partial class BackupService
 
         return root.ToJsonString(Indented);
     }
-
-    /// <summary>Restored settings, with this PC's paired devices, PIN and ntfy token carried over, and its ntfy topic or a new one.</summary>
-    internal static string WithSecretsFrom(string restoredJson, string? currentJson)
-    {
-        if (JsonNode.Parse(restoredJson) is not JsonObject restored)
-        {
-            throw new InvalidDataException("The backup's settings.json isn't a settings file.");
-        }
-
-        JsonObject? current = null;
-        try
-        {
-            current = currentJson is null ? null : JsonNode.Parse(currentJson) as JsonObject;
-        }
-        catch (JsonException)
-        {
-            // Current settings unreadable: nothing to carry over.
-        }
-
-        // Secrets never come from the backup, whether or not this PC has any yet (a fresh install is the usual time to
-        // restore): a crafted backup's paired devices or PIN would let its author use the network dashboard, and its
-        // "data without pairing" would let anyone on the network read this PC's sensors.
-        if (restored["Remote"] is JsonObject restoredRemote)
-        {
-            foreach (var key in RemoteAccessKeys)
-            {
-                restoredRemote.Remove(key);
-            }
-        }
-
-        if (restored["Ntfy"] is JsonObject restoredNtfy)
-        {
-            restoredNtfy.Remove("AccessToken");
-
-            // Someone else's topic would send this PC's alerts to them. A new one is written down now, or every start
-            // before the first save would make another.
-            restoredNtfy["Topic"] = TopicOf(current) ?? NtfySettings.NewTopic();
-        }
-        else if (TopicOf(current) is { } topic)
-        {
-            restored["Ntfy"] = new JsonObject { ["Topic"] = topic };
-        }
-
-        if (current?["Remote"] is JsonObject currentRemote)
-        {
-            if (restored["Remote"] is not JsonObject remote)
-            {
-                remote = new JsonObject();
-                restored["Remote"] = remote;
-            }
-
-            foreach (var key in RemoteAccessKeys)
-            {
-                if (currentRemote[key] is { } value)
-                {
-                    remote[key] = value.DeepClone();
-                }
-            }
-        }
-
-        // This PC's ntfy token goes only to this PC's ntfy server: with another server from the backup it would be sent
-        // there with the next alert, so it is dropped (the user enters it again for the new server).
-        if (current?["Ntfy"] is JsonObject currentNtfy && currentNtfy["AccessToken"] is { } token
-            && SameServer(restored["Ntfy"] as JsonObject, currentNtfy))
-        {
-            if (restored["Ntfy"] is not JsonObject ntfy)
-            {
-                ntfy = new JsonObject();
-                restored["Ntfy"] = ntfy;
-            }
-
-            ntfy["AccessToken"] = token.DeepClone();
-        }
-
-        foreach (var key in MachineLocalKeys)
-        {
-            restored.Remove(key);
-            if (current?[key] is { } value)
-            {
-                restored[key] = value.DeepClone();
-            }
-        }
-
-        // The restored setup is already set up: don't show the first-run checklist again.
-        restored["SetupCompleted"] = true;
-        return restored.ToJsonString(Indented);
-
-        // A missing Server means the default one (that's what loading the settings does).
-        static bool SameServer(JsonObject? a, JsonObject b) =>
-            string.Equals(ServerOf(a), ServerOf(b), StringComparison.OrdinalIgnoreCase);
-
-        static string ServerOf(JsonObject? section) =>
-            (section?["Server"] is JsonValue node && node.TryGetValue<string>(out var url) ? url : NtfySettings.DefaultServer)
-                .Trim().TrimEnd('/');
-    }
-
-    /// <summary>The restored setup sends alerts to a phone, but not under a topic the phone can know yet (a new PC).</summary>
-    internal static bool PhoneAlertsNeedNewTopic(string restoredJson, string? currentJson)
-    {
-        try
-        {
-            return JsonNode.Parse(restoredJson)?["Ntfy"] is JsonObject ntfy
-                && ntfy["Enabled"] is JsonValue enabled && enabled.TryGetValue<bool>(out var on) && on
-                && (currentJson is null || TopicOf(JsonNode.Parse(currentJson) as JsonObject) is null);
-        }
-        catch (JsonException)
-        {
-            return true; // the current settings are unreadable: their topic is gone too
-        }
-    }
-
-    private static string? TopicOf(JsonObject? settings) =>
-        settings?["Ntfy"] is JsonObject ntfy && ntfy["Topic"] is JsonValue value && value.TryGetValue<string>(out var topic) && !string.IsNullOrWhiteSpace(topic)
-            ? topic
-            : null;
 
     private static void Write(ZipArchive zip, string name, string text)
     {
@@ -1015,4 +1075,10 @@ public sealed partial class BackupService
 }
 
 /// <summary>What a backup holds, for the confirmation message.</summary>
-public sealed record BackupInfo(DateTimeOffset? Created, string? AppVersion, string? Machine, int Files);
+/// <param name="UnreadableDashboards">How many dashboards in it this version can't show; their files are restored as they are.</param>
+/// <param name="Settings">Its settings.json.</param>
+public sealed record BackupInfo(DateTimeOffset? Created, string? AppVersion, string? Machine, int Files, int UnreadableDashboards, string Settings)
+{
+    /// <summary>Made on another PC, or it doesn't say on which.</summary>
+    public bool IsFromOtherPc => !string.Equals(Machine, Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+}

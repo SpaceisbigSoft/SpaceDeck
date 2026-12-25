@@ -12,8 +12,20 @@ internal static class AlertWords
         }
 
         // The words name every reading but the main one.
-        return m.Readings.Others.FirstOrDefault(o => o.State == alert.State && alert.Text.Contains(o.Name, StringComparison.Ordinal))
+        return m.Readings.Others.FirstOrDefault(o => o.State == alert.State && alert.Text.Contains(o.Name, StringComparison.OrdinalIgnoreCase))
             ?? (m.Main.State == alert.State ? m.Main : m.Readings.Others.FirstOrDefault(o => o.State == alert.State));
+    }
+
+    /// <summary>
+    /// The words as they fit: where they would get too small to read from a chair, "Critical: " gives way, as the red and the octagon
+    /// say that too.
+    /// </summary>
+    public static string Fitting(string text, ArtText style)
+    {
+        const string critical = "Critical: ";
+        return text.StartsWith(critical, StringComparison.Ordinal) && ArtFonts.SizeOf(text, style) < 17.95
+            ? char.ToUpperInvariant(text[critical.Length]) + text[(critical.Length + 1)..]
+            : text;
     }
 
     /// <summary>Broken at the space nearest to the middle, never between a number and its unit. The second line may be empty.</summary>

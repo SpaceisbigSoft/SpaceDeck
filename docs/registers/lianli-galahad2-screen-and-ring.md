@@ -54,22 +54,23 @@ Sources: lian-li-linux `hydroshift_lcd/protocol.rs` (`build_lcd_packet`, B_HEADE
   the screen; quality 85 fixed it. SpaceDeck caps animated frames at 72 KiB (its own budget, not a cooler limit).
 - **Persistent on the dev PC (0x7395 fw 1.6, 2026-12-24):** the last frame stayed on for five minutes and more after the
   frames stopped, with the plugin still polling status (0x81). So SpaceDeck sends a black picture itself
-  (`docs/SCREEN-PIPE.md`, Failsafe). ll-control saw the opposite; whether the polling makes the difference isn't tested:
-  the screen goes back to its built-in display ("LocalUI") about 20 s after the last frame,
-  whatever the LCD mode. A static image must be re-sent at least every ~15 s.
+  (`docs/SCREEN-PIPE.md`, Failsafe). ll-control's notes say the opposite: that the screen goes back to its built-in
+  display ("LocalUI") about 20 s after the last frame, whatever the LCD mode, so that a still picture must be sent again
+  every ~15 s. That was never seen here. Whether the polling makes the difference isn't tested; what the screen does after
+  FanControl closes isn't measured either.
 - No LCDControl (0x0C) "Application" mode is needed first on fw 1.6.
 - A write that fails part-way leaves the cooler's transfer state unknown; the next complete frame recovers it, unless
   the cooler's USB side has hung (next point).
 - **USB hangs on the dev PC (0x7395 fw 1.6, 2026-12-24):** four within 18 hours of moving pictures at 24–30 frames a
-  second (01:32, 03:09, 09:47, 19:20). A write fails with error 31, then every write times out until Windows restarts
+  second (01:32, 03:09, 09:47, 19:20) with plugin 2.0.180, and a fifth at 22:40 with 2.0.183. A write fails with error 31, then every write times out until Windows restarts
   the USB device. None in 4.4 days at about 0.5 frames a second. An earlier hang (2026-12-18) has no frame data. The
   cause is not proven.
 - **Pacing since plugin 2.0.183:** a status request (0x81) goes out behind each frame, and the next frame waits up to
   100 ms for its answer; one missing answer pauses frames for 1 s. Measured on the dev PC (2026-12-24): the answer came
   32 ms after the frame on average at 1 frame a second, and 27 ms (49 ms at most) at 28.6. How much of that is the
   cooler's normal reply delay is not measured. Inference, not documented: the cooler takes packets in order, so its
-  answer means it has read the frame. Whether this prevents the hangs is open: a 24-hour test has run since
-  2026-12-24 20:10.
+  answer means it has read the frame. It doesn't prevent the hangs: the test begun
+  2026-12-24 20:10 ended with the one at 22:40.
 
 Sources: ll-control `galahad2-lcdv2.md` §SendJpeg (live captures 2026-04-25, 0x7395 fw 1.6); lian-li-linux
 `controller.rs` `send_jpeg` (report 0x02); CaseHUD (kewe87) `internal/panel/hydroshift.go` (same command; report 0x03 on

@@ -604,6 +604,13 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
                 continue;
             }
 
+            if (source.Source == FanMisreads.StatusSource)
+            {
+                // Odd readings the collector left out in the last hour: worth knowing, nothing wrong with what is shown.
+                yield return new DiagnosticCheck("Fan speeds", DiagnosticState.Info, source.Message ?? source.Status.ToString());
+                continue;
+            }
+
             if (source.Source == RestartLoopSourceName)
             {
                 // The collector keeps stopping unexpectedly: sent as an error, shown as one.
@@ -873,6 +880,6 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
                 s.Nominal,
             }),
         };
-        return JsonSerializer.Serialize(report, ReportOptions);
+        return Core.Inventory.ReportPrivacy.HideAddresses(JsonSerializer.Serialize(report, ReportOptions));
     }
 }

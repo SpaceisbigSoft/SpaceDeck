@@ -22,6 +22,10 @@
         </ComboBox.GroupStyle>
       </ComboBox>
     </controls:SettingRow>
+    <controls:SettingRow Key="contrast" Title="High contrast with a Windows contrast theme" Status="{Binding Settings.ContrastThemeNote}"
+                         Help="While a contrast theme is on in Windows, SpaceDeck shows its High contrast look, and afterwards your own again.">
+      <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Settings.FollowsContrastTheme}" />
+    </controls:SettingRow>
     <controls:SettingRow Key="accent" Title="Accent color" Help="For buttons, switches and marks.">
       <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Settings.Accents}" SelectedItem="{Binding Settings.Accent}" TextSearch.TextPath="Name">
         <ComboBox.ItemTemplate>
