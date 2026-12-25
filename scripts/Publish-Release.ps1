@@ -37,6 +37,8 @@ param(
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $OutDir) { $OutDir = Join-Path $repoRoot "artifacts/publish" }
+# .NET resolves a relative path from where the process started, not from PowerShell's current folder.
+if (-not [System.IO.Path]::IsPathRooted($OutDir)) { $OutDir = Join-Path (Get-Location -PSProvider FileSystem).ProviderPath $OutDir }
 $OutDir = [System.IO.Path]::GetFullPath($OutDir)
 
 $common = @(

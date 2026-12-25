@@ -53,29 +53,38 @@ In the new look:
 - **A status line on every page** says that all is well, or what is wrong, since when, and has a button for it. The
   sidebar can show a short one (Screens → Sidebar; off at first).
 - Dashboards say since when their lows and peaks count, with a Reset button.
-- **Restart cooler USB**, for a Lian Li GA II LCD that has stopped answering. It happens only when you press it and
-  confirm, and only while the pump header reads at least 1,500 RPM and the CPU is below 70 °C, at most once in 10 minutes and 10
-  times in 24 hours; otherwise it says why not. If it doesn't help, shut the PC down.
 - "Limit…" on every sensor in the Sensors tables, and "Move groups to fill a wide window" for each dashboard.
 
 In both looks:
-- **44 displays for the cooler screen.** They stand still unless you turn on "Motion", which is experimental (see the known
-  problem above). Pick one under Cooler screen and adjust its colors there; each display
+- **Restart cooler USB**, for a Lian Li GA II LCD that has stopped answering: under Screens, Cooler screen, in the classic
+  look with "Fix…" in the notice bar. It happens only when you press it and confirm, and only while the motherboard's
+  pump header reads at least 1,500 RPM and the CPU is below 70 °C, at most once in 10 minutes and 10 times in 24 hours;
+  otherwise it says why not. It names the header it reads: go on only if the cooler's pump is connected there. If it
+  doesn't help, shut the PC down.
+- **44 displays for the cooler screen**, sorted by what they show. They stand still unless you turn on "Motion", which is
+  experimental (see the known problem above). Pick one under Cooler screen and adjust its colors there; each display
   keeps its own.
   - 32 show readings, most of them CPU and GPU, many also coolant and pump, from racing gauges to seventies ribbons.
     They say when a limit is passed or the readings stop.
   - 12 have no text at all: stars, a jellyfish, a volcano, northern lights and others that grow and get wilder with load.
-    "Grows with" picks what drives them. Warnings show only in the picture.
-  - "Motion" is Off at first; Light and Smooth (up to 30 frames a second) are experimental. Moving displays get a little less sharp by themselves when the
-    processor is needed elsewhere.
+    "Grows with" picks what drives them. A critical reading is written over the picture.
+  - "Motion" is Off at first, or Light or Smooth (up to 30 frames a second). Moving displays take at most about a quarter
+    of one processor core.
 - **Two new tiles.** "Closest to limit" shows which readings are nearest to their warning. "Warnings" shows what is
   wrong now, with buttons for the graph, the limit and silencing.
 - **Undo and redo** while you edit dashboards (Ctrl+Z, Ctrl+Y). The new look also has buttons for it.
 - **Restore my old layout…** brings back the dashboards and the sidebar from before the first start of 0.3.0. Today's
   are copied to a folder first.
 
-<!-- LEAD: add the lines of the other packages here and under Changed and Fixed (their reports are in
-/home/claude/fix/*.md), then delete this note. -->
+- **Phone page:** a QR code of the address on the Phone tab, and what to check if the page doesn't open.
+- **Other programs can pair for sensor data only.** Their key opens no dashboards and no fan profiles.
+- **Diagnostics says more:** when the processor temperature, the motherboard's sensors or memory temperatures are missing,
+  when PawnIO is outdated, and which fans send odd signals.
+- The cooler's screen and (new look) the sidebar can be set up before you turn them on.
+- Screens, Other monitors (new look): "New dashboard" for a small screen, shown there at once if it is connected.
+
+<!-- LEAD: done for chip, crash, automation, cooler, tiles, phone, restart and service. Still to add here and under Changed
+and Fixed: backup, misc and the later packages (/home/claude/fix/*.md). Then delete this note. -->
 
 ### Changed
 In both looks:
@@ -89,8 +98,14 @@ In both looks:
 - **Backups leave out the topic of your phone alerts.** On a new PC, subscribe to the new topic.
 - Replacing a missing sensor suggests only the same kind of reading on the same kind of hardware. Alert limits move only
   between those. The list to choose from has core 2 before core 10.
-- Uninstalling also removes the "start with Windows" entry. The installer no longer asks for a restart after PawnIO is
-  installed, and says so when the PC has an Arm processor, which SpaceDeck can't read.
+- **Fan rules that lose their sensor:** one that cools more stays on, one that quiets the fans ends. The rule says so
+  and offers "Replace sensor…".
+- GIFs and videos on the cooler's screen are marked experimental, as the USB connection can hang after some hours.
+- GIFs rest while their window is hidden or minimized, or when Windows' animations are off.
+- Removing a paired phone asks first and works at once. The Phone page says that the connection isn't encrypted, and points
+  it out when Windows calls the network public.
+- Uninstalling also removes the "start with Windows" entry. The installer no longer asks for a restart when PawnIO is
+  missing, and refuses PCs with an Arm processor, whose sensors SpaceDeck can't read.
 - The privacy note names what it left out: crash reports, who can read the history, the ntfy token, the plugin's files and
   its connection for OpenRGB. It also says how to delete everything.
 - The plugin's zip has the full list of what to check after installing it, its license and the name of its original author.
@@ -118,6 +133,32 @@ In the new look only:
 ### Fixed
 - **The cooler's screen no longer keeps old numbers.** It used to freeze on the last picture when SpaceDeck was closed or
   stopped. Now it turns black: after about 20 seconds, or at once when SpaceDeck's background service stops.
+- **Motherboard fans, pump, voltages and temperatures no longer repeat old numbers** while another program, such as
+  FanControl, keeps the sensor chip busy. They are blank for a moment instead.
+- A device that hangs no longer stops the graphics card, cooler, history and alerts. After 10 seconds SpaceDeck names it.
+- **Peak and Low** no longer keep odd fan speeds, or the zeros and jumps right after sleep, and they go on through "Restart
+  sensors".
+- Graphics readings go blank after 3 seconds without an answer, not 12. A graphics card that is missing beside built-in
+  graphics is looked for again.
+- **Stability no longer counts harmless Windows notes as hardware errors.** Crash reports of the last 30 days that counted
+  them are corrected. While Windows' log can't be read, it no longer counts "hours clean".
+- Crash reports are not lost when a file is in use or a save fails, and keep the minutes before the crash.
+- **Switching a fan profile no longer freezes SpaceDeck** while Windows asks for permission. If FanControl doesn't answer
+  within 30 seconds, SpaceDeck says so.
+- SpaceDeck's own profile switch no longer pauses the rules as if you had made it.
+- Setting the PC's clock no longer stretches the pauses of rules or makes the processor's watts stand still.
+- A fan's full speed comes from the FanControl profile in use.
+- A dashboard, picture or video on the cooler comes back by itself after an error, and a video no longer races after sleep.
+- Dashboards and long lists scroll with the keyboard: Tab to them, then arrow keys, Page Up and Page Down.
+- Tile editor: limits stay right in °F when you change the sensor, a wrong number in a box you can't see no longer stops
+  Save, and it fits small screens and large text.
+- Charts of several voltages show every line, and voltage scales mark the 5 % limit.
+- Two pumps are called "Cooler pump" and "Motherboard pump", and in the classic look a cooler's other temperature is no
+  longer called "Coolant".
+- The phone page follows changes to dashboards and the fan profile at once, uses the PC's decimal sign and works better
+  with screen readers. It no longer puts its key in an address or receives the paths of your pictures.
+- One program can no longer use up every connection to the background service, and Windows restarts the service if a part
+  of it fails.
 - History keeps a sensor's last hour when the sensor goes away, for example after a crash. Hours that lost one in the
   past week are filled in.
 - Charts just past 24 hours no longer start empty, and they leave a gap where the PC was off.
@@ -127,7 +168,6 @@ In the new look only:
 - A settings file that is locked or damaged together with its copy no longer counts as a first start.
 - Going back to 0.2.3 and forward again keeps new tiles and small-screen layouts.
 - Two recordings started in the same second no longer overwrite each other.
-- The phone page shows changed dashboards after a lost connection.
 - A recording's details are a table again.
 - The sensor list for a calculated sensor is readable in dark looks, and its first row no longer looks chosen.
 - A dashboard on the cooler screen takes on a new skin at once, background included.

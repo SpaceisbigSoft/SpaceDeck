@@ -41,6 +41,8 @@ function Remove-Folder([string]$Path) {
 }
 
 # Checked before anything is removed: a mistyped -InstallDir must not delete a folder that isn't the collector's.
+# .NET resolves a relative path from where the process started, not from PowerShell's current folder.
+if (-not [System.IO.Path]::IsPathRooted($InstallDir)) { $InstallDir = Join-Path (Get-Location -PSProvider FileSystem).ProviderPath $InstallDir }
 $InstallDir = [System.IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
 if (Test-Path -LiteralPath $InstallDir) {
     $keep = @($env:SystemDrive, $env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $env:USERPROFILE) |

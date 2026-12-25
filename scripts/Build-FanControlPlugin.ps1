@@ -106,8 +106,11 @@ foreach ($file in "THIRD-PARTY-NOTICES.txt", "SPACEDECK.md") { Copy-Item -Litera
     "4. Look at the fan and pump speeds: they must all turn."
     ""
     "KNOWN PROBLEM"
-    "Moving pictures on the cooler's screen can hang its USB connection. The pump goes on, but the screen and the coolant"
-    "reading stop. In SpaceDeck, Screens, Cooler screen, 'Restart cooler USB' brings it back; or shut the PC down."
+    "Moving pictures on the cooler's screen can hang its USB connection. The screen freezes and the coolant reading is"
+    "gone. The pump went on in every hang seen so far, but check it: IF THE PUMP DOESN'T TURN, SHUT THE PC DOWN AT ONCE."
+    "SpaceDeck 0.3.0 and later offers 'Restart cooler USB' (Screens, Cooler screen; in the classic look 'Fix...' in the"
+    "notice bar). It worked in three real hangs. It refuses while the motherboard's pump header reads less than 1,500 RPM"
+    "or the CPU is hot. If it refuses or doesn't help, shut the PC down."
     ""
     "Screen ring in OpenRGB: Settings -> SDK Client, add 127.0.0.1 port 6743, check Save Connection."
 ) | Set-Content -LiteralPath (Join-Path $staging "READ ME.txt") -Encoding utf8

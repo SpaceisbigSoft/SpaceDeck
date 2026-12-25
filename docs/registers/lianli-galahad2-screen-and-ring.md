@@ -69,8 +69,8 @@ Sources: lian-li-linux `hydroshift_lcd/protocol.rs` (`build_lcd_packet`, B_HEADE
   100 ms for its answer; one missing answer pauses frames for 1 s. Measured on the dev PC (2026-12-24): the answer came
   32 ms after the frame on average at 1 frame a second, and 27 ms (49 ms at most) at 28.6. How much of that is the
   cooler's normal reply delay is not measured. Inference, not documented: the cooler takes packets in order, so its
-  answer means it has read the frame. Whether this prevents the hangs is open: a 24-hour test has run since
-  2026-12-24 20:10.
+  answer means it has read the frame. It doesn't prevent the hangs: the test begun
+  2026-12-24 20:10 ended with the one at 22:40.
 
 Sources: ll-control `galahad2-lcdv2.md` §SendJpeg (live captures 2026-04-25, 0x7395 fw 1.6); lian-li-linux
 `controller.rs` `send_jpeg` (report 0x02); CaseHUD (kewe87) `internal/panel/hydroshift.go` (same command; report 0x03 on

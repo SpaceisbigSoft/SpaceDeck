@@ -9,7 +9,7 @@
        the app are written and history is collected: after the upgrade and after uninstalling they must still be there.
     2. Installs -Msi, then checks: one SpaceDeck entry in Apps at the new version, the SpaceDeckCollector service
        Running, its pipe answering, and %ProgramData%\SpaceDeck locked down (Users may only read).
-    3. Uninstalls, then checks: the service, the Apps entry and C:\Program Files\SpaceDeck are gone, and
+    3. Uninstalls, then checks: the "start with Windows" entry, the service, the Apps entry and C:\Program Files\SpaceDeck are gone, and
        %ProgramData%\SpaceDeck (settings, history, logs) is still there.
     Sensors aren't checked: a runner or VM has no PawnIO and little hardware to read. The installer doesn't need PawnIO
     (without it, only the finish page's text changes).
@@ -150,11 +150,18 @@ function Assert-UserData([hashtable]$Data, [string]$When) {
         if ($null -eq $file) { throw "$When, the history file $name is gone." }
         if ($file.Length -lt $Data.History[$name]) { throw "$When, the history file $name has become shorter." }
     }
-    Write-Host "$When, settings and history are still there."
+    Write-Host "$When, the settings are still there ($($Data.History.Count) history files checked too)."
 }
 
 $Msi = (Resolve-Path -LiteralPath $Msi).Path
 $userData = $null
+# The app's "start with Windows" entry (AppLifetime.cs): an upgrade keeps it, an uninstall takes it away.
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+function Test-StartupEntry { $null -ne (Get-ItemProperty -LiteralPath $runKey -Name SpaceDeck -ErrorAction SilentlyContinue) }
+if (-not (Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey -Force | Out-Null }
+if (-not (Test-StartupEntry)) {
+    New-ItemProperty -LiteralPath $runKey -Name SpaceDeck -Value "`"$installDir\SpaceDeck.exe`" --tray" | Out-Null
+}
 $version = Get-MsiVersion $Msi
 try {
     if ($PreviousMsi) {
@@ -168,12 +175,14 @@ try {
         Invoke-Msiexec '/i' $Msi 'install.log'
     }
     Assert-Installed $version
+    if (-not (Test-StartupEntry)) { throw 'Installing took away the "start with Windows" entry.' }
     if ($userData) { Assert-UserData $userData 'After the upgrade' }
 
     Invoke-Msiexec '/x' $Msi 'uninstall.log'
     Wait-Until "The $serviceName service is still there after uninstalling" 30 {
         $null -eq (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)
     }
+    if (Test-StartupEntry) { throw 'The "start with Windows" entry is still there after uninstalling.' }
     if ((Get-UninstallEntries).Count -ne 0) { throw 'SpaceDeck is still listed in Apps after uninstalling.' }
     if (Test-Path -LiteralPath $installDir) {
         $left = @(Get-ChildItem -LiteralPath $installDir -Recurse -Force -File | ForEach-Object { $_.FullName })
