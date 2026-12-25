@@ -659,6 +659,17 @@ public sealed partial class DashboardViewModel : ObservableObject
             return;
         }
 
+        ResetSelected();
+    }
+
+    /// <summary>What "Reset to default layout" does once it is confirmed.</summary>
+    internal void ResetSelected()
+    {
+        if (Selected is null)
+        {
+            return;
+        }
+
         if (Selected.Document.Screen is { } screen)
         {
             // Made for a small screen: the starter for that screen, not a desktop's tiles.
