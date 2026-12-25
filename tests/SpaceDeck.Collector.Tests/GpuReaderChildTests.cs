@@ -137,6 +137,57 @@ public sealed class GpuReaderChildTests : IDisposable
     }
 
     [Fact]
+    public void FrozenValues_StayBlank_HoweverOftenTheReaderIsStartedAgain()
+    {
+        const string restarted = "read the same GPU values";
+        Open(TestChild.Reader.Frozen);
+        PollUntil(() => _readings[1].Value == 97);
+        PollUntil(() =>
+        {
+            _time.Advance(TimeSpan.FromSeconds(5));
+            return _readings[1].Value is null && _log.Has(restarted);
+        });
+
+        // On to the next restart, 10 minutes later, and past it. Time moves only while the reader answers.
+        PollUntil(() =>
+        {
+            Assert.All(_readings, r => Assert.Null(r.Value));
+            if (_source.StatusMessage?.Contains("stopped changing", StringComparison.Ordinal) != true)
+            {
+                return false;
+            }
+
+            _time.Advance(TimeSpan.FromSeconds(5));
+            return _log.Count(restarted) >= 2;
+        });
+        Assert.Equal(0, _policy.RecentCrashes);
+    }
+
+    [Fact]
+    public void AReaderThatWontEnd_IsRememberedUntilItIsGone()
+    {
+        using var child = Process.Start(new ProcessStartInfo(TestChild.ExePath)
+        {
+            Environment = { [TestChild.ReaderVariable] = nameof(TestChild.Reader.Answers) },
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+        })!;
+        var stuck = new StuckReaders();
+        for (var i = 0; i < StuckReaders.Max; i++)
+        {
+            Assert.False(stuck.IsFull);
+            stuck.Add(child.Id);
+        }
+
+        Assert.True(stuck.IsFull);
+        child.Kill();
+        child.WaitForExit();
+        Assert.True(SpinWait.SpinUntil(() => !stuck.IsFull, TimeSpan.FromSeconds(10)));
+        stuck.Add(child.Id); // gone already: nothing to remember
+        Assert.False(stuck.IsFull);
+    }
+
+    [Fact]
     public void ASensorThatAppearsLater_IsAdded_AndTheOthersKeepTheirPlace()
     {
         Open(TestChild.Reader.Grows);
@@ -214,6 +265,14 @@ public sealed class GpuReaderChildTests : IDisposable
             lock (_lines)
             {
                 return _lines.Exists(l => l.Contains(part, StringComparison.Ordinal));
+            }
+        }
+
+        public int Count(string part)
+        {
+            lock (_lines)
+            {
+                return _lines.Count(l => l.Contains(part, StringComparison.Ordinal));
             }
         }
 

@@ -168,6 +168,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
         // cooler, history, alerts) must not hang with it.
         var resumes = _resumes;
         var before = _turn?.Last;
+        var waitsForOld = _turn is { IsOver: false }; // the old read has hung for long already: no use in waiting for it here
         _opening = true;
         _readingStarted = _awakeSince = _time.GetTimestamp();
         _reading = Run(() =>
@@ -186,10 +187,18 @@ internal sealed partial class HardwareThreadSource : ISensorSource
 
             return Snapshot(null, null, null, resumes);
         });
-        if (Task.WaitAny([_reading], _openWait) != 0)
+        if (Task.WaitAny([_reading], waitsForOld ? TimeSpan.Zero : _openWait) != 0)
         {
             LookIfAnswering();
-            LogOpenLate(_logger, _openWait.TotalSeconds);
+            if (waitsForOld)
+            {
+                LogOpenAfterOld(_logger, _turn?.Device ?? "unknown device");
+            }
+            else
+            {
+                LogOpenLate(_logger, _openWait.TotalSeconds);
+            }
+
             return;
         }
 
@@ -483,6 +492,9 @@ internal sealed partial class HardwareThreadSource : ISensorSource
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Opening the hardware hasn't finished after {Seconds} s; the other sources go on, and its sensors are added once it has.")]
     private static partial void LogOpenLate(ILogger logger, double seconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The hardware is opened again once the old read returns ({Device}); the other sources go on until then.")]
+    private static partial void LogOpenAfterOld(ILogger logger, string device);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Hardware read returned after {Seconds} s in {Step}.")]
     private static partial void LogReadDone(ILogger logger, long seconds, string step);

@@ -184,6 +184,139 @@ public class DeviceUpdaterTests
         Assert.Equal(0, isa.Held);
     }
 
+    [Fact]
+    public void AnAmdCpuWhoseTemperaturesWerentWritten_IsBlank_AndItsLockIsFreeWhileItIsRead()
+    {
+        var pci = new FakeLock();
+        var updater = new DeviceUpdater(type => type == HardwareType.Cpu ? pci : null);
+        var tctl = new FakeSensor(SensorType.Temperature);
+        var ccd = new FakeSensor(SensorType.Temperature);
+        var cpu = new FakeHardware("Ryzen", "amdcpu", "0") { HardwareType = HardwareType.Cpu, Sensors = [tctl, ccd, new FakeSensor(SensorType.Load)] };
+        var written = true;
+        cpu.OnUpdate = () =>
+        {
+            Assert.Equal(0, pci.Held); // FanControl waits only 10 ms for it
+            if (written)
+            {
+                tctl.Write(60);
+            }
+        };
+
+        updater.Update([cpu]);
+        updater.Update([cpu]); // the same value again is a reading too
+        Assert.False(updater.HasFailed(cpu));
+
+        written = false; // another program had the bus: LHM kept the old ones
+        for (var i = 0; i < DeviceUpdater.BusyShown; i++)
+        {
+            Assert.Null(updater.Problem);
+            updater.Update([cpu]);
+            Assert.True(updater.HasFailed(cpu));
+        }
+
+        Assert.StartsWith("Another program (such as FanControl) keeps Ryzen busy", updater.Problem, StringComparison.Ordinal);
+
+        written = true;
+        updater.Update([cpu]);
+        Assert.False(updater.HasFailed(cpu));
+        Assert.Null(updater.Problem);
+
+        var reads = cpu.Updates;
+        pci.Free = false;
+        updater.Update([cpu]);
+        Assert.Equal(reads, cpu.Updates);
+        Assert.True(updater.HasFailed(cpu));
+        Assert.Contains("held the processor's sensors for over", updater.TakeNotice(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAmdCpuWithoutTemperatures_AndAnIntelOne_AreNeverTakenForOld()
+    {
+        var amd = new FakeHardware("Ryzen", "amdcpu", "0") { HardwareType = HardwareType.Cpu, Sensors = [new FakeSensor(SensorType.Load)] };
+        var old = new FakeSensor(SensorType.Temperature);
+        old.Write(50);
+        var intel = new FakeHardware("Core", "intelcpu", "0") { HardwareType = HardwareType.Cpu, Sensors = [old] };
+
+        _updater.Update([amd, intel]);
+
+        Assert.False(_updater.HasFailed(amd) || _updater.HasFailed(intel));
+        Assert.Equal(50, old.Min);
+    }
+
+    /// <summary>What <see cref="DeviceUpdater"/> relies on to tell an old temperature from a new one, in LibreHardwareMonitor's own class.</summary>
+    [Fact]
+    public void LhmSetsTheMinimumAgain_WheneverItWritesASensor()
+    {
+        var lhm = typeof(Computer).Assembly;
+        var hardware = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(lhm.GetType("LibreHardwareMonitor.Hardware.Cpu.GenericCpu", throwOnError: true)!);
+        var settings = lhm.GetTypes().First(t => t.Name == "Settings" && typeof(ISettings).IsAssignableFrom(t));
+        var type = lhm.GetType("LibreHardwareMonitor.Hardware.Sensor", throwOnError: true)!;
+        hardware.GetType().BaseType!.GetField("_identifier", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            ?.SetValue(hardware, new Identifier("amdcpu", "0"));
+        var constructor = type.GetConstructors().Single(c => c.GetParameters().Length == 5);
+        var sensor = (ISensor)constructor.Invoke(["Core (Tctl/Tdie)", 0, SensorType.Temperature, hardware, Activator.CreateInstance(settings, nonPublic: true)]);
+        void Write(float value) => type.GetProperty(nameof(ISensor.Value))!.SetValue(sensor, value);
+
+        Write(60);
+        sensor.ResetMin();
+        Assert.Equal((60f, null), (sensor.Value, sensor.Min));
+        Write(60);
+        Assert.Equal(60f, sensor.Min);
+    }
+
+    private sealed class FakeSensor(SensorType type) : ISensor
+    {
+        public void Write(float value)
+        {
+            Value = value;
+            Min = Min < value ? Min : value;
+        }
+
+        public SensorType SensorType => type;
+
+        public float? Value { get; private set; }
+
+        public float? Min { get; private set; }
+
+        public float? Max => null;
+
+        public void ResetMin() => Min = null;
+
+        public void ResetMax()
+        {
+        }
+
+        public void ClearValues()
+        {
+        }
+
+        public IControl Control => null!;
+
+        public IHardware Hardware => null!;
+
+        public Identifier Identifier => new("fake");
+
+        public int Index => 0;
+
+        public bool IsDefaultHidden => false;
+
+        public string Name { get; set; } = "";
+
+        public IReadOnlyList<IParameter> Parameters => [];
+
+        public IEnumerable<SensorValue> Values => [];
+
+        public TimeSpan ValuesTimeWindow { get; set; }
+
+        public void Accept(IVisitor visitor)
+        {
+        }
+
+        public void Traverse(IVisitor visitor)
+        {
+        }
+    }
+
     private sealed class FakeLock : IChipLock
     {
         public bool Free { get; set; } = true;
@@ -226,7 +359,7 @@ public class DeviceUpdaterTests
 
         public IHardware Parent => null!;
 
-        public ISensor[] Sensors => [];
+        public ISensor[] Sensors { get; init; } = [];
 
         public IHardware[] SubHardware { get; init; } = [];
 

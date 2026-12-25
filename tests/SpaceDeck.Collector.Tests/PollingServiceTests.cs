@@ -88,6 +88,52 @@ public sealed class PollingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SettingsChangesWithoutAPause_DontMakeItReadMoreOften()
+    {
+        using var service = Service();
+        _hub.RequestConfig(new SetConfigRequest(5000, null, null));
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => !_values.IsEmpty);
+
+        var before = _source.Updates;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (watch.Elapsed < TimeSpan.FromSeconds(1.5))
+        {
+            _hub.RequestConfig(new SetConfigRequest(4000, null, null));
+            await Task.Delay(1);
+        }
+
+        var reads = _source.Updates - before;
+        var most = (watch.ElapsedMilliseconds / CollectorOptions.MinPollIntervalMs) + 2;
+        await service.StopAsync(CancellationToken.None);
+        Assert.InRange(reads, 1, most); // 1: they are applied soon, not after the interval
+        Assert.Equal(4000, _hub.CollectorStatus?.PollIntervalMs);
+    }
+
+    [Fact]
+    public async Task AFailedService_EndsTheCollector_ButNotInARestartLoop()
+    {
+        using var failed = new FailingService();
+        await failed.StartAsync(CancellationToken.None);
+        await Until(() => failed.ExecuteTask!.IsFaulted);
+        using var looping = Service(restartLoop: 4);
+        using var fine = Service(); // also what a loop that is over looks like
+
+        Assert.Null(FailedServices.FindToRestartFor([failed, looping]));
+        Assert.Equal(nameof(FailingService), FailedServices.FindToRestartFor([failed, fine])?.Name);
+        Assert.Null(FailedServices.FindToRestartFor([fine]));
+    }
+
+    private sealed class FailingService : BackgroundService
+    {
+        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        {
+            await Task.Yield();
+            throw new InvalidOperationException("odd");
+        }
+    }
+
+    [Fact]
     public void SettingsChanges_ToSaveAndForNow_StayApart_HoweverMany()
     {
         for (var i = 0; i < 100; i++)

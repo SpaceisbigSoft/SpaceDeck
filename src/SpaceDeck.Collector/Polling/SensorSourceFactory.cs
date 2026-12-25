@@ -32,6 +32,7 @@ public sealed partial class DefaultSensorSourceFactory(PluginBridgeSource? plugi
 {
     private readonly ILoggerFactory _loggerFactory = loggerFactory ?? NullLoggerFactory.Instance;
     private readonly HardwareTurn _hardwareTurn = new();
+    private readonly StuckReaders _stuckReaders = new();
     private readonly string _gpuHostPath = gpuHostPath ?? Path.Combine(AppContext.BaseDirectory, GpuHostProtocol.ExeName);
 
     public IReadOnlyList<ISensorSource> Create(CollectorOptions options)
@@ -72,7 +73,7 @@ public sealed partial class DefaultSensorSourceFactory(PluginBridgeSource? plugi
 
         if (gpuReader == GpuReaderMode.SeparateProcess)
         {
-            sources.Add(new GpuHostSource(_gpuHostPath, _loggerFactory.CreateLogger<GpuHostSource>()));
+            sources.Add(new GpuHostSource(_gpuHostPath, _loggerFactory.CreateLogger<GpuHostSource>(), stuck: _stuckReaders));
         }
 
         if (pluginBridge is not null)

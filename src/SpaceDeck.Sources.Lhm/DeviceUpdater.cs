@@ -13,6 +13,10 @@ namespace SpaceDeck.Sources.Lhm;
 /// without it LHM would skip the read and leave the old values. When the lock can't be had, the chip reads blank for that poll:
 /// a gap is honest, an old pump speed is not. <see cref="ChipWait"/> outlasts one fan set by FanControl, and Windows hands the
 /// lock to the one who waits, so only a program that holds it on and on costs readings.</para>
+/// <para>An AMD processor is read behind such a lock too, but it isn't held here meanwhile: that read visits every core and can
+/// take seconds on a busy PC, while other programs (FanControl's own LibreHardwareMonitor) wait only 10 ms and then go on with
+/// an old processor temperature. So the lock is only waited for, and whether LHM got it is seen from its sensors
+/// (<see cref="KeptOldTemperatures"/>).</para>
 /// <para>One thread, except <see cref="CurrentDevice"/>.</para>
 /// </remarks>
 /// <param name="lockOf">The lock for a kind of device; null (or returning null) reads without one.</param>
@@ -141,11 +145,26 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
             return;
         }
 
+        var misses = _busy.GetValueOrDefault(hw);
         _busy.Remove(hw);
         try
         {
-            hw.Update();
-            chip?.Exit();
+            if (IsAmdCpu(hw))
+            {
+                chip?.Exit();
+                ForgetMinimums(hw);
+                hw.Update();
+                if (KeptOldTemperatures(hw))
+                {
+                    _busy[hw] = misses + 1;
+                }
+            }
+            else
+            {
+                hw.Update();
+                chip?.Exit();
+            }
+
             _failures.Remove(hw);
         }
         catch (Exception ex)
@@ -162,6 +181,26 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
         NoteIfSlow(hw, started);
     }
 
+    /// <summary>LHM reads its temperatures and power only while it has the PCI bus lock, and keeps the old values without a word when it doesn't get it.</summary>
+    internal static bool IsAmdCpu(IHardware hw) =>
+        hw.HardwareType == HardwareType.Cpu && hw.Identifier?.ToString().StartsWith("/amdcpu", StringComparison.Ordinal) == true;
+
+    /// <summary>LHM sets a sensor's lowest value again whenever it writes the sensor: the mark for <see cref="KeptOldTemperatures"/>. SpaceDeck keeps its own lowest values.</summary>
+    private static void ForgetMinimums(IHardware hw)
+    {
+        foreach (var sensor in hw.Sensors.Where(s => s.SensorType == SensorType.Temperature))
+        {
+            sensor.ResetMin();
+        }
+    }
+
+    /// <summary>True when the last read wrote none of the temperatures that hold a value: they are from an earlier read.</summary>
+    private static bool KeptOldTemperatures(IHardware hw)
+    {
+        var temperatures = hw.Sensors.Where(s => s.SensorType == SensorType.Temperature && s.Value is { } v && float.IsFinite(v)).ToList();
+        return temperatures.Count > 0 && temperatures.TrueForAll(s => s.Min is null);
+    }
+
     /// <summary>Waits for the chip's lock, but not again in this update once another program kept it for the whole wait.</summary>
     private bool TryEnter(IChipLock chip, HardwareType type)
     {
@@ -174,7 +213,12 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
         var entered = _entered[type] = chip.TryEnter(ChipWait);
         if (!_waits.TryGetValue(type, out var log))
         {
-            _waits[type] = log = new ChipWaitLog(time ?? TimeProvider.System, type == HardwareType.EmbeddedController ? "embedded controller" : "motherboard chip");
+            _waits[type] = log = new ChipWaitLog(time ?? TimeProvider.System, type switch
+            {
+                HardwareType.EmbeddedController => "embedded controller",
+                HardwareType.Cpu => "processor's sensors",
+                _ => "motherboard chip",
+            });
         }
 
         log.Add(entered, Stopwatch.GetElapsedTime(started));
