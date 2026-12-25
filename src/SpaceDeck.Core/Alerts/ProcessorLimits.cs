@@ -8,11 +8,12 @@ namespace SpaceDeck.Core.Alerts;
 /// <code>
 /// Zen 2   Ryzen 5 3600, Ryzen 9 3950X               95 °C
 /// Zen 3   Ryzen 9 5950X                             90 °C
+///         Ryzen 7 5700 (graphics switched off)      95 °C
 ///         Ryzen 7 5700X3D, 5800X3D                  90 °C
 ///         Ryzen 5 5600G (with graphics)             95 °C
 /// Zen 4   Ryzen 7 7800X3D, Ryzen 9 7950X3D          89 °C
 /// Zen 5   Ryzen 9 9950X                             95 °C
-///         Ryzen 7 9800X3D, Ryzen 9 9950X3D          95 °C
+///         Ryzen 7 9800X3D, Ryzen 9 9900X3D, 9950X3D 95 °C
 /// </code>
 /// The other models of such a row are taken to be alike. A processor holds itself at that temperature by slowing down, so a
 /// limit above it is never reached by a chip that does so well.
@@ -67,6 +68,7 @@ public static partial class ProcessorLimits
             ('3', "" or "X" or "XT") => (95, true),
             ('5', "X3D") => (90, true),
             ('5', "G" or "GE" or "GT") => (95, true),
+            ('5', "") when number == "5700" => (95, true), // like the 5700G
             ('5', "") when number is "5100" or "5500" => null, // the chip of the models with graphics, sold without: not looked up
             ('5', "" or "X" or "XT" or "T" or "F" or "E") => (90, false),
             ('7', "X3D") => (89, true),

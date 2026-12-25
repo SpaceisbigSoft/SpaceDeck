@@ -163,7 +163,7 @@ public sealed record ReadingScale
         if (reading.Kind == SensorKind.Fan && rule is { WarningAbove: null, CriticalAbove: null, WarningBelow: null, CriticalBelow: <= StoppedRpm and var stopped })
         {
             // The number once it is critical: a fan at 150 RPM still turns.
-            return ("if it stops", $"if it stops (below {Limit(reading.Kind, stopped, unit, culture)})");
+            return ("if it stops", stopped < 1 ? "if it stops" : $"if it stops ({Limit(reading.Kind, stopped, unit, culture)} or less)");
         }
 
         // Memory in GB or MB with the section's thresholds: those are percentages of the total.
