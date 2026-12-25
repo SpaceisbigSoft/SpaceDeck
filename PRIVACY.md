@@ -28,8 +28,8 @@ turn on one of the optional features below, and each of those only talks to the 
   monitors' names (so that windows find their monitor again; no serial numbers), folder paths (which often include your
   Windows user name) and the address of your ntfy server. Look at what is in it before you send one to someone.
 - Backups leave out paired network-dashboard devices, the pairing PIN, the ntfy topic and access token, recordings, past
-  alerts, stored history and slideshow folders. Restoring one from another PC leaves everything that uses the network off
-  until you turn it on, except phone alerts to the server this PC uses already. Backups made with 0.2.3 or older still contain the ntfy topic: anyone who knows it can read your
+  alerts, stored history and slideshow folders. Restoring one from another PC doesn't turn on the network dashboard or the
+  update check here, nor phone alerts to a server this PC doesn't use yet. Backups made with 0.2.3 or older still contain the ntfy topic: anyone who knows it can read your
   phone alerts on a public server.
 
 ## Optional features that use the network (all off by default)
