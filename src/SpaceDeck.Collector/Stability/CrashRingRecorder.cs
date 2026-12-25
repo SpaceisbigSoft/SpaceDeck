@@ -29,6 +29,9 @@ public sealed class CrashRingRecorder : IDisposable
     /// <summary>Samples closer together than this are skipped (fast poll intervals would only shorten the window).</summary>
     private const long MinSpacingMs = 900;
 
+    /// <summary>Samples a file must hold to push out <see cref="PreviousName"/>: two quick changes must not lose the minutes before.</summary>
+    internal const int MinSamplesToKeep = 30;
+
     private const string CurrentName = "current.sdr";
     private const string PreviousName = "previous.sdr";
 
@@ -45,6 +48,8 @@ public sealed class CrashRingRecorder : IDisposable
     private readonly Timer? _timer;
     private Layout? _fileLayout;
     private FileStream? _stream;
+
+    /// <summary>Samples written to <see cref="CurrentName"/>; also right after a write error closed it.</summary>
     private long _nextSlot;
     private bool _disposed;
 
@@ -74,6 +79,9 @@ public sealed class CrashRingRecorder : IDisposable
     /// <summary>The last write problem, or null while writing works.</summary>
     public string? LastError { get; private set; }
 
+    /// <summary>Makes the next write fail (tests).</summary>
+    internal bool FailNextWrite { get; set; }
+
     /// <summary>The catalog changed: samples from now on use its recorded sensors.</summary>
     public void SetSensors(SensorCatalog catalog)
     {
@@ -94,7 +102,11 @@ public sealed class CrashRingRecorder : IDisposable
         var layout = new Layout(catalog.Sensors.Count, [.. indices], CrashRing.Header(sensors, Slots));
         lock (_pendingLock)
         {
-            _layout = sensors.Count == 0 ? null : layout;
+            // The same sensors again (a plugin that reconnected): the file goes on.
+            if (_layout is not { } old || !old.SameAs(layout) || sensors.Count == 0)
+            {
+                _layout = sensors.Count == 0 ? null : layout;
+            }
         }
     }
 
@@ -193,8 +205,8 @@ public sealed class CrashRingRecorder : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException or NotSupportedException or ArgumentException)
         {
-            // Disk full, folder gone…: drop the file and start a new one with the next samples. (A timer callback that
-            // throws would end the service.)
+            // Disk full, folder gone…: close the file and start a new one with the next samples; what it holds is kept as
+            // previous.sdr. (A timer callback that throws would end the service.)
             LastError = ex.Message;
             CloseFile();
         }
@@ -269,13 +281,16 @@ public sealed class CrashRingRecorder : IDisposable
 
     private void StartFile(Layout layout)
     {
-        // A file of an earlier layout in this run becomes previous.sdr; one closed after a write error is started over.
-        var keepAsPrevious = _fileLayout is not null;
+        // A file of an earlier layout in this run, or one closed after a write error, becomes previous.sdr, unless it holds
+        // next to nothing and would push out a fuller one.
+        var samples = _nextSlot;
+        _nextSlot = 0; // whatever fails below: the next try starts over
         CloseFile();
         var current = Path.Combine(_directory, CurrentName);
-        if (keepAsPrevious && File.Exists(current))
+        var previous = Path.Combine(_directory, PreviousName);
+        if (samples > 0 && File.Exists(current) && (samples >= MinSamplesToKeep || !File.Exists(previous)))
         {
-            File.Move(current, Path.Combine(_directory, PreviousName), overwrite: true);
+            File.Move(current, previous, overwrite: true);
         }
 
         // Written through, unbuffered: each slot reaches the disk when written, not when Windows' cache gets to it.
@@ -284,7 +299,6 @@ public sealed class CrashRingRecorder : IDisposable
         _stream.SetLength(layout.Header.Length + ((long)Slots * layout.SlotSize)); // zeros: empty slots
         _stream.Flush(flushToDisk: true);
         _fileLayout = layout;
-        _nextSlot = 0;
     }
 
     private void WriteSlot(Layout layout, long time, float[] values)
@@ -292,6 +306,12 @@ public sealed class CrashRingRecorder : IDisposable
         if (_stream is not { } stream)
         {
             return; // StartFile always opens one first
+        }
+
+        if (FailNextWrite)
+        {
+            FailNextWrite = false;
+            throw new IOException("Test.");
         }
 
         var slot = new byte[layout.SlotSize];
@@ -326,5 +346,8 @@ public sealed class CrashRingRecorder : IDisposable
         public byte[] Header { get; } = header;
 
         public int SlotSize { get; } = CrashRing.SlotSize(indices.Length);
+
+        public bool SameAs(Layout other) =>
+            CatalogCount == other.CatalogCount && Indices.AsSpan().SequenceEqual(other.Indices) && Header.AsSpan().SequenceEqual(other.Header);
     }
 }

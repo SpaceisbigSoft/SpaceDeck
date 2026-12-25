@@ -73,6 +73,61 @@ public sealed class CrashRingRecorderTests : IDisposable
         Assert.Equal(new[] { T0 + 1000 }, ReadFile(next.LastRunFiles[1]).Rows.Select(r => r.TimeUnixMs));
     }
 
+    private static void Fill(CrashRingRecorder recorder, long from, int samples, params float?[] values)
+    {
+        for (var i = 0; i < samples; i++)
+        {
+            recorder.Append(from + (i * 1000L), values);
+        }
+
+        recorder.Flush();
+    }
+
+    [Fact]
+    public void TwoQuickCatalogChanges_DontPushOutTheMinutesBefore()
+    {
+        using var recorder = new CrashRingRecorder(_dir, startTimer: false);
+        recorder.SetSensors(Catalog(1, ("temp", SensorKind.Temperature)));
+        Fill(recorder, T0, 100, 50f);
+        recorder.SetSensors(Catalog(2, ("temp", SensorKind.Temperature), ("fan", SensorKind.Fan)));
+        Fill(recorder, T0 + 100_000, 3, 50f, 900f);
+        recorder.SetSensors(Catalog(3, ("temp", SensorKind.Temperature)));
+        Fill(recorder, T0 + 103_000, 3, 50f);
+
+        Assert.Equal(100, ReadFile(Path.Combine(_dir, "previous.sdr")).Rows.Count);
+        Assert.Equal(3, ReadFile(Path.Combine(_dir, "current.sdr")).Rows.Count);
+    }
+
+    [Fact]
+    public void ACatalogWithTheSameRecordedSensors_GoesOnInTheSameFile()
+    {
+        using var recorder = new CrashRingRecorder(_dir, startTimer: false);
+        recorder.SetSensors(Catalog(1, ("temp", SensorKind.Temperature)));
+        Fill(recorder, T0, 40, 50f);
+        recorder.SetSensors(Catalog(2, ("temp", SensorKind.Temperature)));
+        Fill(recorder, T0 + 40_000, 40, 50f);
+
+        Assert.False(File.Exists(Path.Combine(_dir, "previous.sdr")));
+        Assert.Equal(80, ReadFile(Path.Combine(_dir, "current.sdr")).Rows.Count);
+    }
+
+    [Fact]
+    public void AfterAWriteError_TheMinutesBeforeAreKept()
+    {
+        using var recorder = new CrashRingRecorder(_dir, startTimer: false);
+        recorder.SetSensors(Catalog(1, ("temp", SensorKind.Temperature)));
+        Fill(recorder, T0, 600, 50f);
+        recorder.FailNextWrite = true;
+        Fill(recorder, T0 + 600_000, 1, 50f);
+        Assert.NotNull(recorder.LastError);
+
+        Fill(recorder, T0 + 601_000, 1, 50f);
+
+        Assert.Null(recorder.LastError);
+        Assert.Equal(600, ReadFile(Path.Combine(_dir, "previous.sdr")).Rows.Count);
+        Assert.Single(ReadFile(Path.Combine(_dir, "current.sdr")).Rows);
+    }
+
     [Fact]
     public void TheTwoRunsBeforeTheLast_AreKeptToo()
     {
