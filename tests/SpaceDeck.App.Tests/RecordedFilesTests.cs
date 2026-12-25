@@ -267,7 +267,17 @@ public sealed class RecordedFilesTests : IDisposable
         Assert.Equal(["Loud"], byHand);
         Assert.Equal("Loud", fans.LastProfile);
 
-        Assert.Equal(Integrations.FanControl.SwitchOutcome.Failed, fans.Switch("Gone").Outcome);
+        var gone = fans.SwitchAsync("Gone");
+        while (!gone.IsCompleted && Environment.TickCount64 < limit)
+        {
+            var frame = new DispatcherFrame();
+            var wait = new DispatcherTimer(TimeSpan.FromMilliseconds(20), DispatcherPriority.Background, (_, _) => frame.Continue = false, Dispatcher.CurrentDispatcher);
+            Dispatcher.PushFrame(frame);
+            wait.Stop();
+        }
+
+        Assert.True(gone.IsCompleted);
+        Assert.Equal(Integrations.FanControl.SwitchOutcome.Failed, gone.Result.Outcome);
         Assert.Equal("Loud", fans.LastProfile);
         Assert.Single(switched);
     });
