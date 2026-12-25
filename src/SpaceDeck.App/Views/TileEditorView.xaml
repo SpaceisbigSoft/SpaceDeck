@@ -294,7 +294,7 @@
                 <TextBox Text="{Binding CriticalText, UpdateSourceTrigger=PropertyChanged}" Style="{DynamicResource Ui.TextBox}" AutomationProperties.Name="{Binding CriticalFromLabel}" />
               </StackPanel>
             </Grid>
-            <TextBlock Text="Only for this tile. Empty: the sensor’s own limits, from the Alerts page." Style="{DynamicResource Ui.Caption}" Margin="0,4,0,0" />
+            <TextBlock Text="Colors this tile only and sends no notification. For that, set the limit on the Alerts page. Empty: the sensor’s own limits from there." Style="{DynamicResource Ui.Caption}" Margin="0,4,0,0" />
           </StackPanel>
 
           <!-- A section's bar colour stands with its other bar choices. -->

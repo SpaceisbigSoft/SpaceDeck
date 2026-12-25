@@ -32,14 +32,14 @@
       <TextBlock Grid.Row="3" Style="{DynamicResource Ui.Label}" Text="Critical below" VerticalAlignment="Center" />
       <TextBox x:Name="First" Grid.Column="1" Style="{DynamicResource Ui.TextBox}" Text="{Binding WarningAbove}" VerticalAlignment="Center" AutomationProperties.Name="Warns at" />
       <TextBox Grid.Row="1" Grid.Column="1" Style="{DynamicResource Ui.TextBox}" Text="{Binding CriticalAbove}" VerticalAlignment="Center" AutomationProperties.Name="Critical from" />
-      <TextBox Grid.Row="2" Grid.Column="1" Style="{DynamicResource Ui.TextBox}" Text="{Binding WarningBelow}" VerticalAlignment="Center" AutomationProperties.Name="Warns below" />
-      <TextBox Grid.Row="3" Grid.Column="1" Style="{DynamicResource Ui.TextBox}" Text="{Binding CriticalBelow}" VerticalAlignment="Center" AutomationProperties.Name="Critical below" />
+      <TextBox Grid.Row="2" Grid.Column="1" Style="{DynamicResource Ui.TextBox}" Text="{Binding WarningBelow}" VerticalAlignment="Center" AutomationProperties.Name="Warns at or below" />
+      <TextBox Grid.Row="3" Grid.Column="1" Style="{DynamicResource Ui.TextBox}" Text="{Binding CriticalBelow}" VerticalAlignment="Center" AutomationProperties.Name="Critical at or below" />
       <TextBlock Grid.Column="2" Style="{DynamicResource Ui.Caption}" Text="{Binding Unit, Mode=OneWay}" Margin="8,0,0,0" VerticalAlignment="Center" />
       <TextBlock Grid.Row="1" Grid.Column="2" Style="{DynamicResource Ui.Caption}" Text="{Binding Unit, Mode=OneWay}" Margin="8,0,0,0" VerticalAlignment="Center" />
       <TextBlock Grid.Row="2" Grid.Column="2" Style="{DynamicResource Ui.Caption}" Text="{Binding Unit, Mode=OneWay}" Margin="8,0,0,0" VerticalAlignment="Center" />
       <TextBlock Grid.Row="3" Grid.Column="2" Style="{DynamicResource Ui.Caption}" Text="{Binding Unit, Mode=OneWay}" Margin="8,0,0,0" VerticalAlignment="Center" />
     </Grid>
-    <TextBlock Style="{DynamicResource Ui.Caption}" Text="Empty = no limit. A change is saved as soon as you leave its box." Margin="0,4,0,12" />
+    <TextBlock Style="{DynamicResource Ui.Caption}" Text="Empty = no limit. A reading exactly at a limit counts as past it. A change is saved as soon as you leave its box." Margin="0,4,0,12" />
 
     <CheckBox Style="{DynamicResource Ui.Switch}" Content="Alert for this sensor" IsChecked="{Binding Enabled}" />
     <DockPanel Margin="0,12,0,0" Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}">
