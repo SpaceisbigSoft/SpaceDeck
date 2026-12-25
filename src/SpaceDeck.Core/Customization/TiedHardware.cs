@@ -11,22 +11,21 @@ public static partial class TiedHardware
     /// <summary>The id to show now, or null when that device is gone (never another one's id).</summary>
     /// <param name="name">The device's name when it was chosen or first seen; null when unknown (then the id alone counts).</param>
     /// <param name="present">Every device there is now.</param>
-    public static string? Resolve(string id, string? name, IEnumerable<(string Id, string Name)> present)
+    /// <param name="firstNames">What an id was first seen as. When the id is gone, a device of the same model whose id used to
+    /// be another model's has moved there; one that always had its id is a twin, not this one.</param>
+    public static string? Resolve(string id, string? name, IEnumerable<(string Id, string Name)> present, Func<string, string?>? firstNames = null)
     {
         ArgumentNullException.ThrowIfNull(present);
         var all = present.ToList();
-        if (all.All(p => p.Id != id))
-        {
-            return null;
-        }
-
+        var isGone = all.All(p => p.Id != id);
         if (all.Any(p => p.Id == id && IsSame(name, p.Name)))
         {
             return id;
         }
 
         // The ids changed places (two cards found in another order): follow the name, unless two share it.
-        return all.Where(p => IsRealName(p.Name) && IsSame(name, p.Name)).Select(p => p.Id).Distinct().ToList() is [var moved] ? moved : null;
+        return IsRealName(name) && all.Where(p => IsRealName(p.Name) && IsSame(name, p.Name)).Select(p => p.Id).Distinct().ToList() is [var moved]
+            && (!isGone || !IsSame(firstNames?.Invoke(moved), name)) ? moved : null;
     }
 
     /// <summary>

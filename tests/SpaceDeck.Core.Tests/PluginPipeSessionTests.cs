@@ -69,6 +69,18 @@ public class PluginPipeSessionTests
         Assert.Equal("", hello.PluginVersion);
     }
 
+    [Fact]
+    public void ASecondHello_NeedsItsOwnCatalog()
+    {
+        var session = new PluginPipeSession();
+        Send(session, Hello);
+        Assert.False(Send(session, """{"t":"catalog","hardware":[{"id":"h","name":"H"}],"sensors":[{"id":"s","hardware":"h","name":"S","kind":"fan"}]}""").IsError);
+        Assert.False(Send(session, """{"t":"values","values":[1]}""").IsError);
+        Send(session, Hello);
+        Assert.Null(session.Catalog);
+        Assert.True(Send(session, """{"t":"values","values":[1]}""").IsError);
+    }
+
     [Theory]
     [InlineData("""{"t":"hello","v":2}""")]
     [InlineData("""{"t":"hello","v":0}""")]

@@ -22,11 +22,12 @@ public sealed class ExtremeTimes
     /// <summary>For the item that continues this sensor in a new catalog.</summary>
     public ExtremeTimes Copy() => (ExtremeTimes)MemberwiseClone();
 
-    /// <summary>Takes in an update. True when a minimum or maximum is new and its time isn't known (<see cref="Fill"/> may know).</summary>
+    /// <summary>Takes in an update. True when the time of a minimum or maximum just became unknown (<see cref="Fill"/> may know).</summary>
     public bool Update(float? value, float? min, float? max, long nowMs)
     {
         min = Usable(min);
         max = Usable(max);
+        var (hadMinAt, hadMaxAt) = (MinAt is not null, MaxAt is not null);
         var recent = nowMs >= _lastMs && nowMs - _lastMs <= RecentMs;
         if (min > _min || max < _max || (_restart && min is not null && min == max))
         {
@@ -41,7 +42,7 @@ public sealed class ExtremeTimes
         MinAt = TimeOf(value, min, newMin, MinAt, recent, nowMs);
         MaxAt = TimeOf(value, max, newMax, MaxAt, recent, nowMs);
         (_min, _max, _lastMs) = (min, max, nowMs);
-        return (newMin && min is not null && MinAt is null) || (newMax && max is not null && MaxAt is null);
+        return ((newMin || hadMinAt) && min is not null && MinAt is null) || ((newMax || hadMaxAt) && max is not null && MaxAt is null);
     }
 
     /// <summary>

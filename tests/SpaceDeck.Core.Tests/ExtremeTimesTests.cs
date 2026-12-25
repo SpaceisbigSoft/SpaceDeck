@@ -65,6 +65,17 @@ public sealed class ExtremeTimesTests
     }
 
     [Fact]
+    public void AResetThatKeepsTheLowest_AsksForItsTimeAgain()
+    {
+        var times = new ExtremeTimes();
+        times.Update(40, 40, 40, 1000);
+        times.Update(60, 40, 60, 2000);
+        Assert.True(times.Update(50, 40, 50, 3000)); // the 40 came again after the reset, in a frame that was skipped
+        Assert.Equal((null, 3000), (times.MinAt, times.MaxAt));
+        Assert.False(times.Update(50, 40, 50, 4000)); // told once
+    }
+
+    [Fact]
     public void NoRangeNoTimes_AndACorrectionKeepsThem()
     {
         var times = new ExtremeTimes();

@@ -47,19 +47,14 @@ public sealed class RedetectSchedule
     /// </summary>
     public bool IsDue(TimeSpan sinceOpen, bool missing)
     {
-        if (IsFinished)
-        {
-            return false;
-        }
-
         if (!missing)
         {
-            _seen = true;
+            _seen = true; // also after the last look: found by it, it is looked for after every wake
             _next = _delays.Length;
             return false;
         }
 
-        if (sinceOpen < _delays[_next])
+        if (IsFinished || sinceOpen < _delays[_next])
         {
             return false;
         }

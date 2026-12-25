@@ -39,6 +39,7 @@ public static class PipeServerIdentity
     private const uint TokenQuery = 0x0008;
     private const int TokenElevationClass = 20;
     private const int ErrorAccessDenied = 5;
+    private const int ErrorServiceDoesNotExist = 1060;
     private const uint ScManagerConnect = 0x0001;
     private const uint ServiceQueryStatus = 0x0004;
     private const int ScStatusProcessInfo = 0;
@@ -71,7 +72,13 @@ public static class PipeServerIdentity
             return false;
         }
 
-        if (RunningServiceProcessId() is { } servicePid)
+        if (!TryGetServiceProcessId(out var runningPid))
+        {
+            problem = NotCollectorMessage + $" (process {serverPid}; Windows didn't say whether the collector service runs)";
+            return false;
+        }
+
+        if (runningPid is { } servicePid)
         {
             problem = servicePid == serverPid
                 ? null
@@ -165,13 +172,17 @@ public static class PipeServerIdentity
         return false;
     }
 
-    /// <summary>The service's process id while it has one (running, starting or stopping); null if stopped, missing or unreadable.</summary>
-    private static uint? RunningServiceProcessId()
+    /// <summary>
+    /// The service's process id while it has one (running, starting or stopping); null if it is stopped or not installed. False
+    /// when that couldn't be found out, which must not pass for "stopped".
+    /// </summary>
+    private static bool TryGetServiceProcessId(out uint? processId)
     {
+        processId = null;
         var manager = OpenSCManager(null, null, ScManagerConnect);
         if (manager == IntPtr.Zero)
         {
-            return null;
+            return false;
         }
 
         try
@@ -179,7 +190,7 @@ public static class PipeServerIdentity
             var service = OpenService(manager, ServiceName, ServiceQueryStatus);
             if (service == IntPtr.Zero)
             {
-                return null;
+                return Marshal.GetLastPInvokeError() == ErrorServiceDoesNotExist;
             }
 
             try
@@ -187,12 +198,13 @@ public static class PipeServerIdentity
                 var status = new byte[ServiceStatusProcessSize];
                 if (!QueryServiceStatusEx(service, ScStatusProcessInfo, status, status.Length, out _))
                 {
-                    return null;
+                    return false;
                 }
 
                 var state = BinaryPrimitives.ReadUInt32LittleEndian(status.AsSpan(CurrentStateOffset));
                 var pid = BinaryPrimitives.ReadUInt32LittleEndian(status.AsSpan(ProcessIdOffset));
-                return state != ServiceStopped && pid != 0 ? pid : null;
+                processId = state != ServiceStopped && pid != 0 ? pid : null;
+                return true;
             }
             finally
             {
