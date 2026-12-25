@@ -33,7 +33,7 @@
             <c:ValueBar Grid.Column="1" VerticalAlignment="Center" Maximum="100" Thickness="{DynamicResource Skin.BarThickness}"
                         Value="{Binding Duty.Value, Converter={StaticResource ToDouble}, FallbackValue=NaN}"
                         Track="{DynamicResource Skin.Track}" Fill="{DynamicResource Skin.Fill}"
-                        Visibility="{Binding Duty, Converter={StaticResource VisibleWhen}}" />
+                        Visibility="{Binding Duty.Value, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}" />
           </Grid>
         </DataTemplate>
       </p:SensorTable.ExtraTemplate>

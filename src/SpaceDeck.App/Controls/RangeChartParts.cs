@@ -9,7 +9,7 @@ namespace SpaceDeck.App.Controls;
 /// <summary>One line on a <see cref="RangeChart"/>.</summary>
 /// <param name="ColourIndex">The sensor's place in the page's own list: its colour and dashes, the same in every chart.</param>
 /// <param name="IsOfAverages">Its lowest and highest are of averages (a calculated sensor over a longer range): the words say so.</param>
-public sealed record RangeChartLine(HistoryLine Line, string Name, int ColourIndex, bool IsOfAverages = false);
+public sealed record RangeChartLine(HistoryLine Line, string Name, int ColourIndex, bool IsOfAverages = false, bool IsStopped = false);
 
 /// <summary>A dashed line at an alert limit.</summary>
 /// <param name="Value">In the sensor's base unit (°C).</param>

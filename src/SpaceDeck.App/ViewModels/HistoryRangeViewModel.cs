@@ -256,6 +256,9 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
                     OnPropertyChanged(nameof(TemperatureUnit));
                     ShowLines();
                     break;
+                case nameof(SensorStore.IsStale):
+                    ShowLines(); // faint while all readings are stopped, also when nothing can be loaded
+                    break;
                 case nameof(SensorStore.ConnectionState) or nameof(SensorStore.SupportsLongHistory):
                     _ = LoadAsync(quiet: true);
                     break;
@@ -631,10 +634,11 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
 
     private void ShowLines()
     {
+        var endsNow = _view.Fixed?.EndsAt(Now) != false; // a line that ends in the past doesn't look live anyway
         for (var i = 0; i < _groups.Count; i++)
         {
             var sensors = _groups[i].Places.Select(p => (Place: p, Sensor: _sensors[p])).ToList();
-            Charts[i].Lines = [.. sensors.Select(s => new RangeChartLine(LineOf(s.Sensor), s.Sensor.Name, s.Place))];
+            Charts[i].Lines = [.. sensors.Select(s => new RangeChartLine(LineOf(s.Sensor), s.Sensor.Name, s.Place, IsStopped: endsNow && s.Sensor.History.IsStopped))];
             Charts[i].Limits = [.. LimitsOf([.. sensors.Select(s => s.Sensor)])];
         }
 

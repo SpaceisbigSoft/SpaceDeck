@@ -191,6 +191,12 @@
           </DockPanel>
         </StackPanel>
 
+        <!-- Chosen sensors that aren't there, a removed graphics card's: they stay chosen. -->
+        <WrapPanel Margin="4,4,0,0" Visibility="{Binding History.NotFoundText, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding History.NotFoundText}" VerticalAlignment="Center" Margin="0,0,12,4" />
+          <Button Style="{DynamicResource Ui.Button.Small}" Content="Replace sensor…" Command="{Binding History.ReplaceMissingCommand}" Margin="0,0,0,4" />
+        </WrapPanel>
+
         <!-- The sensors: which line is whose, and the numbers of the time shown. The headings carry the widest texts, unseen, so
              that every row and skin has the same columns and a new reading moves nothing. -->
         <StackPanel Grid.IsSharedSizeScope="True" Margin="0,8,0,0" Visibility="{Binding Rows.Count, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}">

@@ -16,7 +16,7 @@ namespace SpaceDeck.App.Controls;
 /// <summary>What a <see cref="SensorCell"/> shows of its sensor.</summary>
 public enum SensorPart
 {
-    /// <summary>The name, with the mark of a warning or critical reading.</summary>
+    /// <summary>The name, with the mark of a warning or critical reading, or of one that is lost.</summary>
     Name,
 
     /// <summary>The small line under the name: what is wrong, the type, what has no column, renamed or hidden.</summary>
@@ -265,7 +265,7 @@ public sealed class SensorCell : FrameworkElement
     {
         BarState.Critical => AlertLevel.Critical,
         BarState.Warning => AlertLevel.Warning,
-        _ => AlertLevel.Normal,
+        _ => ReadingStates.IsLostProblem(sensor) ? AlertLevel.Warning : AlertLevel.Normal,
     };
 
     /// <summary>The line under the name with nothing shortened.</summary>
@@ -332,6 +332,12 @@ public sealed class SensorCell : FrameworkElement
             _heardDuty.PropertyChanged -= OnReading;
         }
 
+        ReadingStates.LostChanged -= OnLostChanged;
+        if (on && Part == SensorPart.Name)
+        {
+            ReadingStates.LostChanged += OnLostChanged;
+        }
+
         _heard = on ? Sensor : null;
         _heardDuty = Part is SensorPart.Duty or SensorPart.Detail ? _heard?.Duty : null;
         if (_heard is not null)
@@ -363,7 +369,7 @@ public sealed class SensorCell : FrameworkElement
             nameof(SensorItem.DisplayMax) => Part == SensorPart.Highest,
             nameof(SensorItem.DeviationText) => Part is SensorPart.Deviation or SensorPart.Detail,
             nameof(SensorItem.Rule) or nameof(SensorItem.Level) or nameof(SensorItem.Kind) => Part is SensorPart.Limit or SensorPart.Name or SensorPart.Detail,
-            nameof(SensorItem.State) => Part is SensorPart.Now or SensorPart.Detail or SensorPart.Duty,
+            nameof(SensorItem.State) => Part is SensorPart.Now or SensorPart.Name or SensorPart.Detail or SensorPart.Duty,
             nameof(SensorItem.Name) or nameof(SensorItem.IsHidden) or nameof(SensorItem.CustomizationNote) => Part is SensorPart.Name or SensorPart.Detail,
             _ => false,
         };
@@ -372,6 +378,13 @@ public sealed class SensorCell : FrameworkElement
             return;
         }
 
+        ShowNew();
+    }
+
+    private void OnLostChanged() => ShowNew();
+
+    private void ShowNew()
+    {
         if (IsVisible)
         {
             Refresh();

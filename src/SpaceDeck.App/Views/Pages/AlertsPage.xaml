@@ -85,7 +85,7 @@
                   <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Sensor.Name}" />
                   <TextBlock Style="{DynamicResource Ui.Caption}" Margin="0,2,0,0"
                              Visibility="{Binding IsNarrow, ElementName=Root, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}"><Run Text="{Binding Source, Mode=OneWay}" /><Run
-                             Text="{Binding Sensor.GroupName, Mode=OneWay, StringFormat=' · {0}'}" /></TextBlock>
+                             Text="{Binding Sensor.GroupHeading, Mode=OneWay, StringFormat=' · {0}'}" /></TextBlock>
                 </StackPanel>
                 <TextBox Grid.Column="1" Style="{DynamicResource Ui.TextBox}" Text="{Binding WarningAbove}" Padding="6,0" Margin="0,0,8,0" VerticalAlignment="Center"
                          AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: warns at'}" />
@@ -104,7 +104,7 @@
                 </Grid>
                 <!-- Little width: below the whole row, or a long device name breaks into five lines in the first column. -->
                 <TextBlock Style="{DynamicResource Ui.Caption}" Visibility="{Binding IsNarrow, ElementName=Root, Converter={StaticResource VisibleWhen}}"><Run
-                           Text="{Binding Source, Mode=OneWay}" /><Run Text="{Binding Sensor.GroupName, Mode=OneWay, StringFormat=' · {0}'}" /></TextBlock>
+                           Text="{Binding Source, Mode=OneWay}" /><Run Text="{Binding Sensor.GroupHeading, Mode=OneWay, StringFormat=' · {0}'}" /></TextBlock>
                 <DockPanel Margin="0,8,0,0" Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}">
                   <c:StateMark State="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
                   <TextBlock Style="{DynamicResource Ui.Label}" c:LiveRegion.Says="Polite" Text="{Binding Error}" />
@@ -154,7 +154,7 @@
                   </Grid.ColumnDefinitions>
                   <StackPanel Margin="0,0,12,0">
                     <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Name}" />
-                    <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding GroupName}" />
+                    <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding GroupHeading}" />
                   </StackPanel>
                   <c:SensorCell Grid.Column="1" Sensor="{Binding}" Part="Now" />
                 </Grid>
@@ -306,7 +306,7 @@
                   <TextBlock Grid.Column="2" Style="{DynamicResource Ui.Label}" Text="{Binding LevelText, Mode=OneWay}" />
                   <StackPanel Grid.Column="3" Margin="0,0,12,0">
                     <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding SensorName}" />
-                    <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding GroupName}" />
+                    <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding GroupHeading}" />
                   </StackPanel>
                   <TextBlock Grid.Column="4" Style="{DynamicResource Ui.Label}" Text="{Binding Message}" />
                 </Grid>

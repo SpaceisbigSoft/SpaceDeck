@@ -122,6 +122,13 @@ public partial class NewLookFilesTests
         Apart("HighContrast", c, 19, "Skin.Line", [.. new[] { 1, 2, 3, 4, 5 }.Select(i => $"Skin.Series.{i}"), "Skin.Line.Second"]);
     }
 
+    /// <summary>Six lines in one chart: the last one was a second grey, dashed like the other.</summary>
+    [Theory]
+    [InlineData("Monochrome")]
+    [InlineData("MonochromeDark")]
+    public void TheSixthLine_HasAColourOfItsOwn(string skin) => Apart(skin, New(skin), 20, "Skin.Series.4",
+        "Skin.Line", "Skin.Line.Second", "Skin.Series.1", "Skin.Series.2", "Skin.Series.3", "Skin.Series.5", "Skin.Warning", "Skin.Critical", "Skin.FullLoad.Quiet");
+
     /// <summary>The hint in an empty box ("Search sensors") turns to TextMuted on the hover background, where TextFaint is too weak in most skins.</summary>
     [Theory]
     [MemberData(nameof(Skins))]

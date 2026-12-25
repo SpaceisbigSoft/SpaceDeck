@@ -273,6 +273,7 @@ public class PagesTests
         string Say(SensorPart part) => SensorCell.Describe(sensor, part, MissingColumns.None).Text;
 
         Assert.Equal("no limit set", SensorCell.Describe(app.Store.SensorsById["lhm:/cpu/1"], SensorPart.Limit, MissingColumns.None).Text);
+        ReadingStates.Attach(app.Store);
         app.Store.ShowSettling(false);
         for (var i = 0; i < 3; i++)
         {
@@ -280,6 +281,7 @@ public class PagesTests
         }
 
         Assert.Equal("No reading", Say(SensorPart.Now));
+        Assert.Equal(AlertLevel.Warning, SensorCell.Describe(sensor, SensorPart.Name, MissingColumns.None).Level); // a processor is always there
         Assert.StartsWith("Temperature · since ", Say(SensorPart.Detail), StringComparison.Ordinal);
         Assert.StartsWith("No reading since ", SensorCell.FullDetail(sensor, MissingColumns.None), StringComparison.Ordinal); // the tooltip
         Assert.Equal("90.0", Say(SensorPart.Highest));
@@ -570,6 +572,25 @@ public class PagesTests
         range.ShowPickedCommand.Execute(null);
         Assert.False(range.IsPicking);
         Assert.Equal((0, 3600), (range.ChosenSeconds, app.Settings.HistoryRangeSeconds));
+    });
+
+    /// <summary>A graphics card was taken out: its sensors stay chosen, and the page says which ones aren't there.</summary>
+    [Fact]
+    public void ChosenSensorsThatAreGone_AreNamed() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Store.Customizations.Set("lhm:/gpu/0", new SensorOverride { Name = "My card" });
+        app.Settings.HistorySensors = ["lhm:/gpu/0", "lhm:/cpu/0", "lhm:/gpu/1", "calc:deleted"];
+        app.Fill();
+        app.Store.ShowSettling(true);
+        Assert.Null(app.History.NotFoundText);
+        app.Store.ShowSettling(false);
+        Assert.Equal("Not found: My card, a sensor", app.History.NotFoundText);
+        Assert.Equal(["lhm:/cpu/0"], app.History.Legend.Select(e => e.Sensor.Id));
+        app.History.ToggleCommand.Execute(app.Store.SensorsById["lhm:/lpc/fan/0"]);
+        Assert.Contains("lhm:/gpu/1", app.Settings.HistorySensors);
+        app.History.ClearCommand.Execute(null);
+        Assert.Null(app.History.NotFoundText);
     });
 
     [Fact]

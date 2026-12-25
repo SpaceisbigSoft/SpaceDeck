@@ -438,14 +438,16 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         dc.PushClip(new RectangleGeometry(new Rect(layout.Plot.Left, layout.Plot.Top - 2, layout.Plot.Width, layout.Plot.Height + 4)));
         if (active < Data.Length)
         {
-            dc.PushOpacity(BandOpacity);
+            dc.PushOpacity(BandOpacity * OpacityOf(active));
             dc.DrawGeometry(BrushOf(active), null, drawn.Band(active));
             dc.Pop();
         }
 
         for (var i = Data.Length - 1; i >= 0; i--)
         {
+            dc.PushOpacity(OpacityOf(i));
             dc.DrawGeometry(null, PenOfLine(i), drawn.Line(i)); // the first on top
+            dc.Pop();
         }
 
         dc.Pop();
@@ -1120,6 +1122,8 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         // A limit that several sensors share is one line.
         return (Limits ?? []).Where(l => double.IsFinite(l.Value) && (l.SensorId is null || l.SensorId == active)).DistinctBy(l => (l.Value, l.IsCritical, l.Text));
     }
+
+    private double OpacityOf(int index) => Lines![index].IsStopped ? TrendGraph.StoppedOpacity : 1;
 
     private Pen PenOfLine(int index) => PenOf(BrushOf(index), LineThickness, DashFor(Lines![index].ColourIndex));
 

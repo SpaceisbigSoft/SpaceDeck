@@ -162,7 +162,11 @@ public sealed class PartViewTests : IDisposable
         using var hot = new ReadingBar(store.SensorsById[Id("GPU Core", SensorKind.Temperature)], spec, store.Display);
         Assert.Equal(("60 °C", "100", "warns 85", null, "", false), (hot.ValueText, hot.WidestNumber, hot.ScaleText, hot.ScaleToolTip, hot.WordsText, hot.IsLost));
         using var spot = new ReadingBar(store.SensorsById[Id("GPU Hot Spot", SensorKind.Temperature)], spec, store.Display);
+        Assert.False(spot.IsLost); // a card may be switched off to save power
+        store.SourceStatuses = [new("gpu", SourceStatus.Error, "The driver stopped answering.")];
         Assert.True(spot.IsLost);
+        store.SourceStatuses = [];
+        Assert.False(spot.IsLost);
         Assert.StartsWith("No reading since", spot.WordsText, StringComparison.Ordinal);
         using var power = new ReadingBar(store.SensorsById[Id("GPU Package", SensorKind.Power)], spec, store.Display);
         Assert.Equal("95 W", power.ValueText);

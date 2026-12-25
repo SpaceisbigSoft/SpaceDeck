@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
+using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
@@ -37,6 +38,7 @@ public sealed partial class HistoryViewModel : ObservableObject
     private readonly SensorStore _store;
     private readonly AppSettings _settings;
     private readonly DialogService _dialogs;
+    private readonly SensorLinker _linker;
     private readonly DispatcherTimer _longRefresh;
     private Dictionary<string, LongSeries> _longSeries = new(StringComparer.Ordinal);
     private int _loadedSeconds;
@@ -74,6 +76,10 @@ public sealed partial class HistoryViewModel : ObservableObject
     [ObservableProperty]
     private bool _isFull;
 
+    /// <summary>"Not found: GPU Core, GPU Hot Spot": chosen sensors that aren't there; null without any, or while they are waited for.</summary>
+    [ObservableProperty]
+    private string? _notFoundText;
+
     /// <summary>What the list of sensors says when the search finds none; null while there are rows.</summary>
     [ObservableProperty]
     private EmptyList? _emptyPicker;
@@ -89,6 +95,7 @@ public sealed partial class HistoryViewModel : ObservableObject
         _longRefresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         _longRefresh.Tick += (_, _) => _ = LoadLongAsync();
         ArgumentNullException.ThrowIfNull(linker);
+        _linker = linker;
         linker.Relinked += (_, _) => Restore(); // settings.HistorySensors was rewritten
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(settings);
@@ -107,6 +114,10 @@ public sealed partial class HistoryViewModel : ObservableObject
             if (e.PropertyName == nameof(SensorStore.SupportsLongHistory) && IsLongWindow)
             {
                 _ = LoadLongAsync();
+            }
+            else if (e.PropertyName == nameof(SensorStore.IsSettling))
+            {
+                UpdateNotFound();
             }
         };
         Themes.SkinManager.SkinChanged += RebuildSeries; // series colors come from the skin
@@ -499,6 +510,29 @@ public sealed partial class HistoryViewModel : ObservableObject
         _settings.HistorySensors = []; // everything, also sensors that are missing right now
         _settings.HistoryIsEmpty = true;
         _settings.Save();
+        UpdateNotFound();
+    }
+
+    /// <summary>The chosen sensors that aren't there. Not a calculated one: it is only gone when the user deleted it.</summary>
+    private List<string> MissingIds() => _store.IsSettling || _store.Sensors.Count == 0 ? []
+        : [.. _settings.HistorySensors.Where(id => !_store.SensorsById.ContainsKey(id) && !CalculatedSensor.IsCalculated(id))];
+
+    private void UpdateNotFound()
+    {
+        var names = MissingIds().Select(id =>
+            _store.Customizations.Get(id)?.Name ?? (_store.Customizations.Known(id) is { } known ? known.FirstName ?? known.Name : null) ?? "a sensor").Distinct().ToList();
+        NotFoundText = names.Count == 0 ? null : "Not found: " + string.Join(", ", names);
+    }
+
+    /// <summary>Everything that used the first missing sensor takes another one, as "Replace sensor…" on a tile does it.</summary>
+    [RelayCommand]
+    private void ReplaceMissing()
+    {
+        if (MissingIds().FirstOrDefault() is { } missing && _dialogs.PickReplacement(missing) is { } id
+            && _store.SensorsById.TryGetValue(id, out var sensor) && !_store.SensorsById.ContainsKey(missing))
+        {
+            _linker.Relink(missing, sensor);
+        }
     }
 
     /// <summary>A load still under way no longer counts (its answer or error belongs to another chart).</summary>
@@ -556,6 +590,7 @@ public sealed partial class HistoryViewModel : ObservableObject
         ShowSensors();
         Picker.Refresh();
         UpdateEmptyPicker();
+        UpdateNotFound();
         if (IsLongWindow)
         {
             _ = LoadLongAsync();

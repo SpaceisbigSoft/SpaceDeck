@@ -75,7 +75,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
     [ObservableProperty]
     private string _limitText = "";
 
-    /// <summary>Only the first limit, where both don't fit.</summary>
+    /// <summary>Only one limit, where both don't fit: the first, or the critical one once it is critical.</summary>
     [ObservableProperty]
     private string _shortLimitText = "";
 
@@ -151,6 +151,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         }
 
         ReadingStates.FullLoadChanged += OnFullLoadChanged;
+        ReadingStates.LostChanged += Refresh;
         Refresh();
     }
 
@@ -191,6 +192,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         }
 
         ReadingStates.FullLoadChanged -= OnFullLoadChanged;
+        ReadingStates.LostChanged -= Refresh;
     }
 
     private void OnSensorChanged(object? sender, PropertyChangedEventArgs e)
@@ -253,8 +255,6 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         {
             _scale = scale;
             IsDeviation = scale is { HasScale: true, MiddleText: not null };
-            // Among the rails' scales around their nominal value a bar that ends at the highest seen says nothing.
-            HasRuler = scale.HasScale && !IsDeviation && _tile?.Type != WidgetType.Rails;
             Minimum = scale.HasScale ? scale.Minimum : double.NaN;
             Maximum = scale.HasScale ? scale.Maximum : double.NaN;
             Mark = scale.Mark ?? double.NaN;
@@ -262,8 +262,12 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
             HalfText = scale.HalfText;
             MiddleText = scale.MiddleText ?? "";
             MaximumText = scale.MaximumText;
-            ShortLimitText = scale.LimitText;
         }
+
+        // Among the rails' scales around their nominal value a bar that ends at the highest seen says nothing, nor does any of a
+        // fan that stands still.
+        HasRuler = scale.HasScale && !IsDeviation && _tile?.Type != WidgetType.Rails && state.Kind != ReadingStateKind.StoppedFan;
+        ShortLimitText = scale.ShortLimitTextFor(bar);
 
         PeakPosition = scale.PositionOf(_sensor.Max) ?? double.NaN;
 

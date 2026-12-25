@@ -146,7 +146,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
         _rows = store.Sensors.GroupBy(s => s.Id).ToDictionary(g => g.Key, g => new SensorPickRow(g.First()));
         Rows = [.. store.Sensors.Select(s => _rows[s.Id])];
         var view = new ListCollectionView(Rows);
-        view.GroupDescriptions.Add(new PropertyGroupDescription("Sensor.GroupName"));
+        view.GroupDescriptions.Add(new PropertyGroupDescription("Sensor.GroupHeading"));
         view.Filter = Matches;
         View = view;
 

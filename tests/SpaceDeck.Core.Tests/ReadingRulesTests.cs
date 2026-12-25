@@ -137,6 +137,7 @@ public sealed class ReadingRulesTests
         var tile = CpuTemperature() with { TileWarning = 60 };
         Assert.Equal(BarState.Warning, ReadingRules.Decide(tile, 96, false).State);
         Assert.Equal("warns at 60", ReadingScale.Of(tile, culture: Us).LimitTextFor(BarState.Critical));
+        Assert.Equal("warns at 60", ReadingScale.Of(tile, culture: Us).ShortLimitTextFor(BarState.Critical));
     }
 
     [Fact]
@@ -170,6 +171,7 @@ public sealed class ReadingRulesTests
         Assert.Equal(1, c.PositionOf(120));
         Assert.Equal("warns at 85", c.LimitTextFor(BarState.Warning));
         Assert.Equal("warns at 85, critical from 95", c.LimitTextFor(BarState.Critical));
+        Assert.Equal(("warns at 85", "critical from 95"), (c.ShortLimitTextFor(BarState.Warning), c.ShortLimitTextFor(BarState.Critical)));
 
         var f = ReadingScale.Of(CpuTemperature(), TemperatureUnit.Fahrenheit, Us);
         Assert.Equal(("32", "212"), (f.MinimumText, f.MaximumText));
