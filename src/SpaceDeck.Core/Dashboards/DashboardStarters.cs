@@ -329,7 +329,7 @@ public static class DashboardStarters
             rows.Add(("pump", new PartReading("Pump", SensorKind.Fan)));
         }
 
-        rows.AddRange(chosen.Fans.Select(i => ("fans", new PartReading(fans[i].Name, SensorKind.Fan))));
+        rows.AddRange(chosen.Fans.Select(i => ("fans", new PartReading(CoolingParts.FanKey(fans[i].Name, fans[i].OriginalName, fans[i].HardwareKind, chosen.Pump is not null), SensorKind.Fan))));
         return rows.Count == 0 ? null : new Part("cooling", "cooling", rows);
     }
 

@@ -177,6 +177,10 @@ public sealed partial class ChooseRowsViewModel : ObservableObject
     /// the lists are written, not without them.
     /// </summary>
     private readonly List<string> _later = [];
+
+    /// <summary>Those of them a saved list had: one that isn't in it was unchecked there, and stays so.</summary>
+    private List<string> Later(List<string>? saved) => _isReset || saved is null ? _later : [.. _later.Where(saved.Contains)];
+
     private bool _isReset;
     private bool _busy;
 
@@ -289,7 +293,7 @@ public sealed partial class ChooseRowsViewModel : ObservableObject
             var kept = Kept(saved, later);
             return !_isReset && Rows.All(r => now(r) == on(_loaded[r.Automatic])) ? saved?.ToList()
                 : kept.Count == 0 && Rows.All(r => !defaults.TryGetValue(r.Automatic, out var f) || now(r) == on(f)) ? null
-                : [.. Rows.Where(now).Select(r => r.Automatic).Concat(kept).Concat(later ?? []).Order(StringComparer.Ordinal)];
+                : [.. Rows.Where(now).Select(r => r.Automatic).Concat(kept).Concat(later is null ? [] : Later(saved)).Order(StringComparer.Ordinal)];
         }
     }
 
@@ -335,10 +339,10 @@ public sealed partial class ChooseRowsViewModel : ObservableObject
 
         // From now on the rows decide, not the kinds of an older section.
         SectionRowChoices.DropKinds(spec);
-        spec.BarRows = [.. Rows.Where(r => r.IsBar).Select(r => r.Automatic).Concat(kept).Concat(_later).Order(StringComparer.Ordinal)];
+        spec.BarRows = [.. Rows.Where(r => r.IsBar).Select(r => r.Automatic).Concat(kept).Concat(Later(_original.BarRows)).Order(StringComparer.Ordinal)];
 
         // Never null: in a group that means every bar has its number.
-        spec.BarNumberRows = [.. Rows.Where(r => r.IsBar && r.HasNumber).Select(r => r.Automatic).Concat(Kept(_original.BarNumberRows, _later)).Concat(_later).Order(StringComparer.Ordinal)];
+        spec.BarNumberRows = [.. Rows.Where(r => r.IsBar && r.HasNumber).Select(r => r.Automatic).Concat(Kept(_original.BarNumberRows, _later)).Concat(Later(_original.BarNumberRows)).Order(StringComparer.Ordinal)];
     }
 
     private void SetOrder(TileSpec spec)

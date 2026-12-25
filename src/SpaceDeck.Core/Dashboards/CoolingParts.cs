@@ -1,3 +1,6 @@
+using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Status;
+
 namespace SpaceDeck.Core.Dashboards;
 
 /// <summary>A fan or pump as <see cref="CoolingParts.Choose"/> needs to know it.</summary>
@@ -24,6 +27,19 @@ public static class CoolingParts
         ArgumentNullException.ThrowIfNull(name);
         return CoolantWords.Any(w => name.Contains(w, StringComparison.OrdinalIgnoreCase));
     }
+
+    /// <summary>The key of the pump's own row.</summary>
+    public const string PumpKey = "Pump";
+
+    /// <summary>
+    /// The key a fan's row is saved by: its name. One that is called "Pump" as well, beside the pump's row, goes by the
+    /// hardware's name, or the two would share their choices.
+    /// </summary>
+    /// <param name="hasPumpRow">The section shows the pump in a row of its own.</param>
+    public static string FanKey(string name, string originalName, HardwareKind hardware, bool hasPumpRow) =>
+        !hasPumpRow || name != PumpKey ? name
+        : originalName != PumpKey ? originalName
+        : StatusNames.Pump(hardware) ?? name;
 
     /// <summary>
     /// The pump (the cooler's before a header of that name) and the driven fans. Empty headers are left out; a cooler's own

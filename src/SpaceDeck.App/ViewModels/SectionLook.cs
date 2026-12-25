@@ -141,7 +141,7 @@ public sealed class SectionLookRow : ObservableObject
         {
             cell.PropertyChanged += (_, e) =>
             {
-                if (e.PropertyName == nameof(SectionCell.State))
+                if (e.PropertyName is nameof(SectionCell.State) or nameof(SectionCell.IsLost))
                 {
                     OnPropertyChanged(nameof(Mark));
                 }
@@ -170,8 +170,8 @@ public sealed class SectionLookRow : ObservableObject
     /// <summary>The number at the right edge (also a bar's).</summary>
     public SectionCell? Last { get; }
 
-    /// <summary>The symbol: the worst state of the row's readings.</summary>
-    public BarState Mark => Cells.Select(c => c.State.State).Where(s => s is BarState.Warning or BarState.Critical).DefaultIfEmpty(BarState.Normal).Max();
+    /// <summary>The symbol: the worst state of the row's readings. One that stopped although its device is always there is a problem too.</summary>
+    public BarState Mark => Cells.Select(c => c.IsLost && c.State.State < BarState.Warning ? BarState.Warning : c.State.State).Where(s => s is BarState.Warning or BarState.Critical).DefaultIfEmpty(BarState.Normal).Max();
 
     internal IReadOnlyList<SectionCell> Cells { get; } = [];
 }
@@ -211,6 +211,10 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasBar))]
     private bool _isStopped;
+
+    /// <summary>The reading stopped, and not because the device may be asleep or away (a drive, a network adapter, a graphics card).</summary>
+    [ObservableProperty]
+    private bool _isLost;
 
     [ObservableProperty]
     private Brush? _line;
@@ -269,9 +273,16 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
     public bool HasBar => _value.IsBar && !IsStopped && (ShowsNumber || !IsInWords);
 
     /// <summary>With the highest reading since it was last reset; the row itself has no room for it.</summary>
-    public string ToolTip => Sensor.Max is { } max && float.IsFinite(max)
-        ? $"{_value.ToolTip}{Environment.NewLine}Peak {ReadingText.Tile(Sensor.Kind, max, isRail: Sensor.HasNominal, temperatureUnit: _store.Display.TemperatureUnit)}"
-        : _value.ToolTip;
+    public string ToolTip => string.Join(Environment.NewLine, new[]
+    {
+        _value.ToolTip,
+
+        // The row shows full load by the bar's color alone.
+        State.State == BarState.FullLoad ? ReadingStates.WordsOf(State.State, Sensor, ReadingStates.FactsOf(Sensor, _spec, Total())) : "",
+        _isCore && Sensor.Kind == SensorKind.Clock ? "The clock at this moment. It changes many times a second." : "",
+        Sensor.Max is { } max && float.IsFinite(max)
+            ? $"Peak {ReadingText.Tile(Sensor.Kind, max, isRail: Sensor.HasNominal, temperatureUnit: _store.Display.TemperatureUnit)}" : "",
+    }.Where(t => t.Length > 0));
 
     public void Dispose()
     {
@@ -310,6 +321,8 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
         var isMarked = State.State is BarState.Warning or BarState.Critical;
         var hasValue = Sensor.Value is { } v && float.IsFinite(v);
         IsStopped = hasValue && Sensor.State.Kind == ReadingStateKind.StoppedFan;
+        IsLost = !_store.IsStale && Sensor.State.Kind == ReadingStateKind.NoReading
+            && Sensor.HardwareKind is HardwareKind.Cooler or HardwareKind.Cpu or HardwareKind.Memory or HardwareKind.Motherboard or HardwareKind.SuperIo or HardwareKind.EmbeddedController;
         IsInWords = !_store.IsStale && (IsStopped || (!hasValue && !Sensor.State.HasValue));
         Text = IsInWords ? Sensor.State.ShortText : !hasValue ? SectionText.Dash : NumberText();
         ShortText = !IsInWords && Sensor.Kind == SensorKind.Clock ? SectionText.ShortClock(Sensor.Value) : Text;
