@@ -94,7 +94,7 @@ Every check must hold at the moment of the press; a missing reading counts as a 
    least 1,500 rpm now and did for the last 10 s, without a gap. Never the cooler's own pump reading.
 4. The hottest CPU temperature is below 70 °C.
 5. The client may change things ([Permissions](#permissions)).
-6. No restart is under way, the last one was at least 10 minutes ago, and there were at most two in the last 24 hours. Restarts
+6. No restart is under way, the last one was at least 10 minutes ago, and there were at most nine in the last 24 hours. Restarts
    are written to `%ProgramData%\SpaceDeck\cooler-usb-restarts.txt` before they start (in one step, so a full disk can't
    empty the file), so this holds across service and PC restarts. When that can't be written, or the file holds anything but
    those times, there is no restart (to allow it again, delete the file and restart the service; the log and the app name it).
@@ -103,7 +103,7 @@ Every check must hold at the moment of the press; a missing reading counts as a 
    the PC started, and a clock that is set only moves the times shown. The file's last line, `looked <clock> <time since the
    start>`, tells the next service how far the clock was moved meanwhile. After a start of the PC only the clock can say how
    long it was off, so after any earlier restart 10 minutes must also have passed since the start (`PcJustStarted`), and a
-   recorded time the clock contradicts (it is later than now) counts as the moment the PC started. If that is why three count
+   recorded time the clock contradicts (it is later than now) counts as the moment the PC started. If that is why ten count
    within 24 hours, `Block` is `ClockUnsure` instead of `TooManyToday`; it ends at the latest after a day of the PC being on.
    A clock put forward while the PC is off can't be noticed: then the limit per day may end early, the 10 minutes still hold.
 

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using SpaceDeck.Collector.Plugins;
 using SpaceDeck.Collector.Polling;
+using SpaceDeck.Core.Cooling;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.PluginPipe;
 using SpaceDeck.Core.Protocol;
@@ -515,9 +516,9 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     }
 
     [Fact]
-    public void ThreeADay_HoldWithAClockThatIsSet_AndEndAfterADay()
+    public void TenADay_HoldWithAClockThatIsSet_AndEndAfterADay()
     {
-        for (var i = 1; i <= 3; i++)
+        for (var i = 1; i <= CoolerRestartRules.PerDay; i++)
         {
             OneRestart(i);
             Run(600);
@@ -534,7 +535,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
         RestartService();
         Hang();
         Assert.Equal(CoolerRestartBlock.TooManyToday, State.Block);
-        Assert.InRange((DateTimeOffset.FromUnixTimeMilliseconds(State.AvailableAtUnixMs!.Value) - _clock.GetUtcNow()).TotalHours, 23, 24);
+        Assert.InRange((DateTimeOffset.FromUnixTimeMilliseconds(State.AvailableAtUnixMs!.Value) - _clock.GetUtcNow()).TotalHours, 20, 24);
         _clock.Advance(TimeSpan.FromHours(24));
         Hang();
         Assert.Equal(CoolerRestartBlock.None, State.Block);

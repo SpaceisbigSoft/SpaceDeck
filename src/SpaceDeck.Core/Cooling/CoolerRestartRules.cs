@@ -44,8 +44,12 @@ public static class CoolerRestartRules
 
     public static readonly TimeSpan MinInterval = TimeSpan.FromMinutes(10);
 
-    /// <summary>Restarts allowed in any 24 hours.</summary>
-    public const int PerDay = 3;
+    /// <summary>
+    /// Restarts allowed in any 24 hours: a stop for a cooler that is really broken, not for one that hangs now and then. It was
+    /// 3, and on 2026-12-24 a fourth hang within 18 hours left the coolant unread although each restart had helped and the pump
+    /// had never dropped below 2,000 rpm.
+    /// </summary>
+    public const int PerDay = 10;
 
     public static readonly TimeSpan Day = TimeSpan.FromHours(24);
 

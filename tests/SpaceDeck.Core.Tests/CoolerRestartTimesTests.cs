@@ -105,16 +105,18 @@ public class CoolerRestartTimesTests
     }
 
     [Fact]
-    public void TheLastThreeAreKept()
+    public void OnlyADaysWorthIsKept()
     {
         var times = One();
-        for (var i = 1; i <= 4; i++)
+        for (var i = 1; i <= CoolerRestartRules.PerDay + 2; i++)
         {
             times.Look(Wall + (i * Hour), (3 + i) * Hour);
             times.Add();
         }
 
-        Assert.Equal([Wall + (2 * Hour), Wall + (3 * Hour), Wall + (4 * Hour)], Reopened(times) is var r && r.Look(Wall + (5 * Hour), 8 * Hour) is false ? r.Restarts : []);
+        var last = Enumerable.Range(3, CoolerRestartRules.PerDay).Select(i => Wall + (i * Hour));
+        var next = CoolerRestartRules.PerDay + 3;
+        Assert.Equal(last, Reopened(times) is var r && r.Look(Wall + (next * Hour), (3 + next) * Hour) is false ? r.Restarts : []);
     }
 
     [Theory]

@@ -66,11 +66,15 @@ public class CoolerRestartTests
     }
 
     [Fact]
-    public void ThreeInADay()
+    public void AFourthHangInADay_CanBeRestarted() =>
+        Assert.Equal(CoolerRestartBlock.None, Block(Fine with { RestartsUnixMs = [Now - (18 * 60 * Minute), Now - (16 * 60 * Minute), Now - (8 * 60 * Minute)] }));
+
+    [Fact]
+    public void TenInADay()
     {
-        long[] three = [Now - (23 * 60 * Minute), Now - (5 * 60 * Minute), Now - (60 * Minute)];
-        Assert.Equal(new CoolerRestartDecision(CoolerRestartBlock.TooManyToday, Now + (60 * Minute)), CoolerRestartRules.Decide(Fine with { RestartsUnixMs = three }));
-        Assert.Equal(CoolerRestartBlock.None, Block(Fine with { RestartsUnixMs = [Now - (24 * 60 * Minute), .. three[1..]] }));
+        long[] ten = [Now - (23 * 60 * Minute), .. Enumerable.Range(1, CoolerRestartRules.PerDay - 1).Reverse().Select(h => Now - (h * 60 * Minute))];
+        Assert.Equal(new CoolerRestartDecision(CoolerRestartBlock.TooManyToday, Now + (60 * Minute)), CoolerRestartRules.Decide(Fine with { RestartsUnixMs = ten }));
+        Assert.Equal(CoolerRestartBlock.None, Block(Fine with { RestartsUnixMs = [Now - (24 * 60 * Minute), .. ten[1..]] }));
     }
 
     [Fact]
@@ -87,12 +91,12 @@ public class CoolerRestartTests
         Assert.Equal(CoolerRestartBlock.None, Block(facts with { RestartsUnixMs = [] })); // nothing to wait for
     }
 
-    /// <summary>Three times the clock contradicts: refused for a day of the PC being on, and it says what to do.</summary>
+    /// <summary>A day's worth of times the clock contradicts: refused for a day of the PC being on, and it says what to do.</summary>
     [Fact]
     public void AnUnsureClock_SaysWhatToDo()
     {
         var started = Now - (60 * Minute);
-        var decision = CoolerRestartRules.Decide(Fine with { UptimeMs = 60 * Minute, RestartsUnixMs = [started, started, started] });
+        var decision = CoolerRestartRules.Decide(Fine with { UptimeMs = 60 * Minute, RestartsUnixMs = [.. Enumerable.Repeat(started, CoolerRestartRules.PerDay)] });
         Assert.Equal(new CoolerRestartDecision(CoolerRestartBlock.ClockUnsure, started + (24 * 60 * Minute)), decision);
         Assert.Equal("The PC's clock was changed, so SpaceDeck can't tell how often it restarted the cooler in the last 24 hours. Check the date and time in Windows and leave the PC on. Available again at 10:26 PM.",
             Text(new(Silent(CoolerRestartBlock.ClockUnsure) with { AvailableAtUnixMs = 2 })).Body);

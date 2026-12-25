@@ -40,8 +40,8 @@ In the new look:
   sidebar can show a short one (Screens → Sidebar; off at first).
 - Dashboards say since when their lows and peaks count, with a Reset button.
 - **Restart cooler USB**, for a Lian Li GA II LCD that has stopped answering. It happens only when you press it and
-  confirm, and only while the pump header reads at least 1,500 RPM and the CPU is below 70 °C; otherwise it says why
-  not. If it doesn't help, shut the PC down.
+  confirm, and only while the pump header reads at least 1,500 RPM and the CPU is below 70 °C, at most once in 10 minutes and 10
+  times in 24 hours; otherwise it says why not. If it doesn't help, shut the PC down.
 - "Limit…" on every sensor in the Sensors tables, and "Move groups to fill a wide window" for each dashboard.
 
 In both looks:
