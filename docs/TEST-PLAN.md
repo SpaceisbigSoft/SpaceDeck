@@ -313,7 +313,8 @@ files are).
       10. "Monitoring stopped" and reminders give the date when it wasn't today.
       11. Sidebar builder: "Fan numbers as" starts with the first section's choice, also without a GPU or motherboard
           section.
-      12. The cooler restart isn't there; the notice bar is.
+      12. The cooler restart isn't there while the cooler answers. When it has stopped, the notice bar has "Fix…", which opens
+          Settings at the panel in the Cooler screen section; Tab reaches its button.
       13. Settings: the color swatches beside the accents follow a change of the skin at once.
       14. Tile editor: two more kinds, "Closest to limit" and "Warnings".
       15. Coolant only from a sensor named for it; "load per core" is the core's busiest thread.
@@ -418,7 +419,7 @@ this order; stop at the first surprise. If the pump stops at any step, shut the 
 - [ ] **Unplugged cooler:** only with the PC shut down first: start once with the cooler's USB cable unplugged. The
       button is unavailable or absent. Shut down, plug it back in.
 - [ ] **The button** can only be tried when the cooler hangs by itself; don't provoke it and don't loosen the checks.
-      Check the text and pump speed, press, read the question, press Cancel; nothing happens. Then press and confirm.
+      Check the text, the header's name and its speed, press, read the question, press Cancel; nothing happens. Then press and confirm.
       Expected: "Restarting…", then "The cooler is answering again." within about a minute, and the pump's lowest speed
       in the log. A second press within 10 minutes isn't possible, also after `Restart-Service SpaceDeckCollector`.
       (Restarting the service within 2 minutes of the press shows "Restarting…" again while it watches the pump; the log

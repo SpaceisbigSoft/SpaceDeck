@@ -59,6 +59,15 @@ internal sealed class WindowsCoolerUsb : ICoolerUsb
 
     public async Task<int> RestartAsync(string instanceId)
     {
+        // Never killed: ended half-way, it could leave the cooler stopped.
+        using var process = Process.Start(Command(instanceId)) ?? throw new InvalidOperationException("pnputil didn't start.");
+        await process.WaitForExitAsync().ConfigureAwait(false);
+        return process.ExitCode;
+    }
+
+    /// <summary>What is run, for this device and no other.</summary>
+    internal static ProcessStartInfo Command(string instanceId)
+    {
         if (!CoolerUsbDevice.IsCooler(instanceId))
         {
             throw new ArgumentException("Not a supported cooler.", nameof(instanceId)); // the last line of defence
@@ -73,11 +82,7 @@ internal sealed class WindowsCoolerUsb : ICoolerUsb
         };
         start.ArgumentList.Add("/restart-device");
         start.ArgumentList.Add(instanceId);
-
-        // Never killed: ended half-way, it could leave the cooler stopped.
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("pnputil didn't start.");
-        await process.WaitForExitAsync().ConfigureAwait(false);
-        return process.ExitCode;
+        return start;
     }
 
     private const uint DigcfPresent = 0x00000002;

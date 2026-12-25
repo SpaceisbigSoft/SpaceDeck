@@ -1,0 +1,71 @@
+using SpaceDeck.Core.Model;
+
+namespace SpaceDeck.Core.Cooling;
+
+/// <summary>
+/// What the motherboard's pump headers read, poll by poll. Only a header's name says "pump": the cooler's pump may be on another
+/// one (some manuals say CPU fan), and a case fan on this one. So it also gives the header's name, for the user to compare, and
+/// says when the pump seems to be somewhere else. Not thread-safe.
+/// </summary>
+public sealed class PumpHeaders
+{
+    private readonly FrozenBoardWatch _frozen = new();
+    private readonly HashSet<string> _turned = new(StringComparer.Ordinal); // by sensor id: a new catalog doesn't forget it
+    private IReadOnlyList<SensorInfo> _sensors = [];
+    private int[] _pumps = [];
+    private int[] _others = [];
+
+    /// <summary>The lowest speed of the pump headers; null when one can't be read, there is none, or the board only repeats old values.</summary>
+    public float? Rpm { get; private set; }
+
+    /// <summary>The header <see cref="Rpm"/> is from; null when the board has none named for a pump.</summary>
+    public string? Name { get; private set; }
+
+    /// <summary>
+    /// Another header of the board that turns, when there is no pump header or it has read 0 rpm all along: the pump may be
+    /// there. Null otherwise, also for a pump header that turned before and stands still now.
+    /// </summary>
+    public string? Elsewhere { get; private set; }
+
+    public void SetSensors(SensorCatalog catalog)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        _sensors = catalog.Sensors;
+        _pumps = CoolerRestartSensors.PumpHeaders(catalog);
+
+        // The likeliest place first: another pump header, the CPU's, then any.
+        _others = [.. CoolerRestartSensors.BoardFans(catalog)
+            .OrderBy(i => _pumps.Contains(i) ? 0 : _sensors[i].Name.Contains("CPU", StringComparison.OrdinalIgnoreCase) ? 1 : 2)];
+        _frozen.SetSensors(catalog, _pumps);
+        Name = _pumps.Length > 0 ? _sensors[_pumps[0]].Name : null;
+        Rpm = null;
+        Elsewhere = null;
+    }
+
+    /// <summary>Takes a poll's values.</summary>
+    public void Look(IReadOnlyList<float?> values, TimeSpan now)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var frozen = _frozen.Look(values, now);
+        var lowest = CoolerRestartSensors.Lowest(values, _pumps);
+        foreach (var i in _pumps.Where(Turns))
+        {
+            _turned.Add(_sensors[i].Id);
+        }
+
+        var at = lowest is null ? -1 : Array.Find(_pumps, i => values[i] == lowest);
+        if (_pumps.Length > 0)
+        {
+            Name = _sensors[at < 0 ? _pumps[0] : at].Name;
+        }
+
+        Rpm = frozen ? null : lowest;
+        var seemsUnused = _pumps.Length == 0 || (at >= 0 && !Turns(at) && !_turned.Contains(_sensors[at].Id));
+        Elsewhere = seemsUnused && _others.Where(i => i != at && Turns(i)).Select(i => (int?)i).FirstOrDefault() is { } other ? _sensors[other].Name : null;
+
+        bool Turns(int i) => i < values.Count && values[i] >= 1;
+    }
+
+    /// <summary>A poll whose values can't be read: from another catalog than the one that is known.</summary>
+    public void Miss() => Rpm = null;
+}

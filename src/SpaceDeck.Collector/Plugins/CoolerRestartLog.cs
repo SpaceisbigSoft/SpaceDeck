@@ -13,11 +13,11 @@ internal sealed class CoolerRestartLog
 {
     internal const string FileName = "cooler-usb-restarts.txt";
 
-    /// <summary>How soon a clock change that couldn't be written down is tried again.</summary>
+    /// <summary>How soon it is tried again after something couldn't be written down.</summary>
     private const long WriteAgainMs = 60_000;
 
     private readonly string? _path;
-    private bool _canRecord;
+    private readonly bool _canRecord;
     private CoolerRestartTimes _times = new();
     private long _uptimeMs;
     private long? _unwrittenSinceMs;
@@ -71,7 +71,8 @@ internal sealed class CoolerRestartLog
         var isDue = _times.Look(wallUnixMs, uptimeMs) || uptimeMs - _unwrittenSinceMs >= WriteAgainMs;
         if (isDue && _canRecord)
         {
-            _unwrittenSinceMs = TryWrite(_times) ? null : uptimeMs;
+            // Without a restart there is nothing to write (a file without one would count as damaged): the next press finds out.
+            _unwrittenSinceMs = _times.IsEmpty || TryWrite(_times) ? null : uptimeMs;
         }
     }
 
@@ -87,7 +88,7 @@ internal sealed class CoolerRestartLog
         times.Add();
         if (!TryWrite(times))
         {
-            _canRecord = false;
+            _unwrittenSinceMs = _uptimeMs; // a disk that was full for a moment: looked at again like a clock change
             return false;
         }
 

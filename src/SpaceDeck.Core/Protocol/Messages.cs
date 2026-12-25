@@ -152,6 +152,9 @@ public sealed record RestartCoolerUsbRequest([property: Key(0)] long? SentUnixMs
 /// <see cref="CoolerRestartBlock.PcJustStarted"/>, <see cref="CoolerRestartBlock.ClockUnsure"/>).</param>
 /// <param name="PumpAlarm">What the pump did since the last restart started.</param>
 /// <param name="CoolantCelsius">The coolant, once the cooler answers again.</param>
+/// <param name="PumpHeader">The name of the header <paramref name="PumpRpm"/> is from; null when the board has none named for a
+/// pump, or nothing to decide. Whether the cooler's pump is on it isn't known: say what the header reads, not what the pump does.</param>
+/// <param name="PumpElsewhere">Another header that turns, when the pump header has read 0 rpm all along or there is none; else null.</param>
 [MessagePackObject]
 public sealed record CoolerRestartMessage(
     [property: Key(0)] CoolerRestartBlock Block,
@@ -162,7 +165,9 @@ public sealed record CoolerRestartMessage(
     [property: Key(5)] long? AvailableAtUnixMs = null,
     [property: Key(6)] CoolerPumpAlarm PumpAlarm = CoolerPumpAlarm.None,
     [property: Key(7)] float? CoolantCelsius = null,
-    [property: Key(8)] CoolerRestartRun? LastRun = null) : IProtocolMessage;
+    [property: Key(8)] CoolerRestartRun? LastRun = null,
+    [property: Key(9)] string? PumpHeader = null,
+    [property: Key(10)] string? PumpElsewhere = null) : IProtocolMessage;
 
 /// <param name="Attempts">How often Windows was asked (again only when it refused).</param>
 /// <param name="ExitCode">Windows' last answer (0 = restarted); null while it hasn't given one.</param>

@@ -12,6 +12,7 @@ public sealed class CoolerRestartViewModelTests : IDisposable
 {
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "SpaceDeck.App.Tests." + Guid.NewGuid().ToString("N"));
     private readonly string _previous = AppSettings.Directory;
+    private readonly Clock _clock = new();
     private readonly CollectorClient _client = new("SpaceDeck.App.Tests.None");
     private readonly SensorStore _store;
     private readonly CoolerRestartViewModel _model;
@@ -20,7 +21,7 @@ public sealed class CoolerRestartViewModelTests : IDisposable
     {
         AppSettings.UseDirectory(_folder); // nothing may touch the real settings
         _store = new SensorStore(_client, new AppSettings(), new SensorCustomizationService());
-        _model = new CoolerRestartViewModel(_store);
+        _model = new CoolerRestartViewModel(_store, _clock);
         _store.ConnectionState = ConnectionState.Connected;
     }
 
@@ -86,10 +87,34 @@ public sealed class CoolerRestartViewModelTests : IDisposable
         _store.CollectorStatus = Status();
         _store.CoolerRestart = Silent();
         await _model.PrimaryCommand.ExecuteAsync(null);
+        _clock.Ticks += TimeSpan.FromSeconds(1).Ticks;
         await _model.PrimaryCommand.ExecuteAsync(null); // the client has no pipe
 
         Assert.Equal(CoolerRestartView.Offered, _model.View);
         Assert.Equal("Couldn't reach SpaceDeck's background service.", _model.Content.Body);
+    }
+
+    /// <summary>However it is pressed: a double click, a held Enter, or Tab and Enter right after.</summary>
+    [Fact]
+    public async Task ASecondPressAtOnce_DoesntConfirm()
+    {
+        _store.CollectorStatus = Status();
+        _store.CoolerRestart = Silent();
+        await _model.PrimaryCommand.ExecuteAsync(null);
+        _clock.Ticks += TimeSpan.FromMilliseconds(600).Ticks;
+        await _model.PrimaryCommand.ExecuteAsync(null);
+        Assert.Equal(CoolerRestartView.Asking, _model.View);
+    }
+
+    [Fact]
+    public void ThePanelIsAskedForOnce()
+    {
+        var asked = 0;
+        _model.PanelRequested += () => asked++;
+        _model.RequestPanel();
+        Assert.Equal(1, asked);
+        Assert.True(_model.TakePanelRequest());
+        Assert.False(_model.TakePanelRequest());
     }
 
     [Fact]
@@ -120,5 +145,14 @@ public sealed class CoolerRestartViewModelTests : IDisposable
 
         _store.ConnectionState = ConnectionState.Disconnected;
         Assert.False(_model.IsVisible);
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        public long Ticks { get; set; } = 1;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => Ticks;
     }
 }

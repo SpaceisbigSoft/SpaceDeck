@@ -10,7 +10,7 @@ namespace SpaceDeck.Core.Cooling;
 /// <param name="SilentFor">How long the cooler hasn't answered.</param>
 /// <param name="IsSupported">The plugin lists it with a screen, which it does for USB products 0416:7391 and 7395 only.</param>
 /// <param name="UsbDevices">Present USB devices that are exactly such a cooler.</param>
-/// <param name="Pump">The motherboard's pump header.</param>
+/// <param name="Pump">The motherboard's pump header (<see cref="PumpHeaders"/>).</param>
 /// <param name="CpuCelsius">The hottest CPU reading; null without one.</param>
 /// <param name="Running">A restart is under way, or Windows hasn't finished an earlier one.</param>
 /// <param name="RestartsUnixMs">Restarts so far (<see cref="CoolerRestartRules.PerDay"/> at most count).</param>
@@ -145,11 +145,14 @@ public static class CoolerRestartSensors
 {
     /// <summary>
     /// The motherboard's pump headers, as indexes into the catalog's sensors. Never the cooler's own pump speed: that one
-    /// stops together with the cooler. A board with several must have them all turning (the lowest counts).
+    /// stops together with the cooler. Whether the cooler's pump is on one of them only the user can tell, so the question before a
+    /// restart names the header. A board with several must have them all turning (the lowest counts).
     /// </summary>
-    public static int[] PumpHeaders(SensorCatalog catalog) => Find(catalog, SensorKind.Fan,
-        kind => kind is HardwareKind.Motherboard or HardwareKind.SuperIo or HardwareKind.EmbeddedController,
+    public static int[] PumpHeaders(SensorCatalog catalog) => Find(catalog, SensorKind.Fan, IsBoard,
         name => name.Contains("Pump", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>All of the motherboard's fan and pump headers.</summary>
+    public static int[] BoardFans(SensorCatalog catalog) => Find(catalog, SensorKind.Fan, IsBoard, _ => true);
 
     /// <summary>The CPU's temperatures, without the ones that count down to its limit.</summary>
     public static int[] CpuTemperatures(SensorCatalog catalog) => Find(catalog, SensorKind.Temperature,
@@ -191,6 +194,8 @@ public static class CoolerRestartSensors
 
         return highest;
     }
+
+    private static bool IsBoard(HardwareKind kind) => kind is HardwareKind.Motherboard or HardwareKind.SuperIo or HardwareKind.EmbeddedController;
 
     private static int[] Find(SensorCatalog catalog, SensorKind kind, Func<HardwareKind, bool> hardware, Func<string, bool> name)
     {
