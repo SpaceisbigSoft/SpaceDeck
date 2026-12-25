@@ -260,8 +260,8 @@ public sealed class AppSettings
         {
             // What somebody has already told Windows need not be looked for again here.
             loaded.UiScale = Core.Accessibility.WindowsAids.FirstScale(ChosenLook.WindowsTextSize());
+            loaded.Skin = Core.Accessibility.WindowsAids.FirstSkin(Themes.SkinManager.WindowsUsesLightTheme());
         }
-
 
         loaded._file = file;
         if (mustSave)

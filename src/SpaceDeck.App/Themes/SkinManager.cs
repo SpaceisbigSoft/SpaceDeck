@@ -70,7 +70,7 @@ public static class SkinManager
     /// <summary>Every skin in the new look, then the same ones as they were before 0.3.</summary>
     public static IReadOnlyList<SkinChoice> Available { get; } =
     [
-        .. Skins.Select(s => new SkinChoice(s.Id, s.Name, s.Id == DefaultSkin ? "Dark ink on a light background (default)" : s.Description, NewLook: true)),
+        .. Skins.Select(s => new SkinChoice(s.Id, s.Name, s.Id == DefaultSkin ? "Dark ink on a light background" : s.Description, NewLook: true)),
         .. Skins.Select(s => new SkinChoice(s.Id, s.Name + ", classic", s.Id == DefaultSkin ? "Ink on paper, one accent" : s.Description, NewLook: false)),
     ];
 
@@ -356,7 +356,7 @@ public static class SkinManager
     }
 
     /// <summary>Windows "app mode" (Settings → Personalization → Colors). Light if it can't be read.</summary>
-    private static bool WindowsUsesLightTheme()
+    internal static bool WindowsUsesLightTheme()
     {
         try
         {

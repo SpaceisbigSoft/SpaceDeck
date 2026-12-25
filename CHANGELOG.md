@@ -136,7 +136,7 @@ In both looks:
 - The setup checklist (Diagnostics, or Settings → Troubleshooting in the new look) says that readings have
   stopped, since when, and what to do. It says "Everything is set up" only when the processor temperature and the motherboard are
   really read, lists all versions, and offers a daily check for new ones.
-- A new installation takes over Windows' text size (up to 125 %).
+- A new installation starts light or dark, as Windows is set, and takes over Windows' text size (up to 125 %).
 - The fan profile choice "Keep the previous profile" is now "Go back to the previous profile", which is what it does.
 - Dates read the same everywhere, in the order Windows uses: "Dec 17" in the US, "17 Dec" in Britain.
 - Past alerts are kept for a year. The CSV export says on every row whether it is a reading or an average.
