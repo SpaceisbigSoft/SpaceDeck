@@ -1761,7 +1761,9 @@ internal sealed class Parts
         var constructor = type.GetConstructors().MaxBy(c => c.GetParameters().Length) ?? throw new InvalidOperationException($"{type.Name} can't be made: no public constructor.");
         try
         {
-            return _made[type] = constructor.Invoke([.. constructor.GetParameters().Select(p => Resolve(p.ParameterType))]);
+            return _made[type] = constructor.Invoke([.. constructor.GetParameters().Select(p =>
+                p.HasDefaultValue && p.ParameterType.Assembly != typeof(SensorStore).Assembly ? p.DefaultValue : Resolve(p.ParameterType)) // a clock for tests: not one of the app's services
+            ]);
         }
         catch (TargetInvocationException ex) when (ex.InnerException is { } inner)
         {
