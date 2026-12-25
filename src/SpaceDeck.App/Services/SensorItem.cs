@@ -31,9 +31,6 @@ public sealed class SensorItem : ObservableObject
     /// <summary>One hour at the default 1 s poll interval; read more often, the older samples are thinned out to an hour all the same.</summary>
     public const int HistoryCapacity = 3600;
 
-    /// <summary>A little under the hour: readings that come a few milliseconds early aren't "more often".</summary>
-    private const long HistoryKeepMs = 58 * 60 * 1000;
-
     // Fallback warning/critical points for temperatures that have no alert rule (rules drive Level otherwise).
     private const float TemperatureWarning = 80f;
     private const float TemperatureCritical = 90f;
@@ -302,7 +299,7 @@ public sealed class SensorItem : ObservableObject
     public DateTimeOffset? MaxAt => LocalTime(_extremes.MaxAt);
 
     /// <summary>Recent samples for sparklines and charts (backfilled from the collector on connect).</summary>
-    public TimeSeries History { get; } = new(HistoryCapacity, HistoryKeepMs);
+    public TimeSeries History { get; } = new(HistoryCapacity, most: 4 * HistoryCapacity); // an hour at the shortest interval too
 
     /// <summary>Upper end of the bar/gauge scale: fixed for percentages and temperatures, grows with the session max otherwise.</summary>
     public double ScaleMaximum => _scaleMaximum;

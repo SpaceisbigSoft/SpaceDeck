@@ -128,7 +128,8 @@ public sealed partial class TileViewModel
             : i == 1 ? "Skin.Line.Second"
             : $"Skin.Series.{ChartColours[i % ChartColours.Length]}"),
         IsDashed: i % 2 == 1,
-        r.Name))];
+        r.Name,
+        v => r.Bar.Format(v)))];
 
     private IReadOnlyList<TrendLine>? _trendLines;
 

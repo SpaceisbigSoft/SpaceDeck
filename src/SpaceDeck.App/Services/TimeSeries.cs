@@ -1,7 +1,7 @@
 namespace SpaceDeck.App.Services;
 
 /// <summary>
-/// A sensor's recent history: a fixed-size ring of (timestamp, value) samples, the older ones thinned out where that is asked for. Missing values are NaN; so are
+/// A sensor's recent history: a fixed-size ring of (timestamp, value) samples. Missing values are NaN; so are
 /// non-finite readings (±Infinity), so charts never get infinite coordinates.
 /// Lives on the UI thread; <see cref="Changed"/> tells sparklines and charts to redraw.
 /// </summary>
@@ -10,26 +10,22 @@ public sealed class TimeSeries
     /// <summary>A sample this much older than the newest one means time went backwards, not a late frame.</summary>
     private const long ClockJumpBackMs = 5 * 60 * 1000;
 
-    /// <summary>Thinning out leaves this much at the end as it was read, and two samples for every such step before: an hour fits well.</summary>
-    private const long WholeMs = 5 * 60 * 1000;
-    private const long ThinnedStepMs = 4000;
+    /// <summary>What a series that may grow holds at least: the longest time a graph of live readings shows.</summary>
+    private const long HoldsMs = 3600 * 1000;
 
-    private readonly long _keepMs;
-    private readonly long[] _times;
-    private readonly float[] _values;
+    private readonly int _most;
+    private long[] _times;
+    private float[] _values;
     private int _head;
     private int _count;
 
-    /// <param name="keepMs">
-    /// When the ring is full before it spans this long (readings come faster than once a second), the older samples are thinned
-    /// out instead of dropping the oldest samples, so a one-hour graph covers an hour. 0 = always drop the oldest.
-    /// </param>
-    public TimeSeries(int capacity, long keepMs = 0)
+    /// <param name="most">With a short update interval it grows up to this, until it holds an hour; 0 = it never grows.</param>
+    public TimeSeries(int capacity, int most = 0)
     {
-        _keepMs = keepMs;
         ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 2);
         _times = new long[capacity];
         _values = new float[capacity];
+        _most = Math.Max(capacity, most);
     }
 
     public int Count => _count;
@@ -153,8 +149,8 @@ public sealed class TimeSeries
             Push(t, v);
         }
 
-        // Keep the newest samples that fit, or all of them thinned out (Push).
-        var start = _keepMs > 0 ? 0 : Math.Max(0, available - _times.Length);
+        // Keep the newest samples that fit.
+        var start = Math.Max(0, available - _most);
         for (var i = start; i < available; i++)
         {
             Push(times[i], Sanitize(values[i]));
@@ -229,9 +225,9 @@ public sealed class TimeSeries
 
     private void Push(long time, float value)
     {
-        if (_count == _times.Length && time - FirstTime < _keepMs)
+        if (_count == _times.Length && _count < _most && time - FirstTime < HoldsMs)
         {
-            ThinOut();
+            Grow();
         }
 
         _times[_head] = time;
@@ -240,59 +236,13 @@ public sealed class TimeSeries
         _count = Math.Min(_count + 1, _times.Length);
     }
 
-    /// <summary>
-    /// All but the last minutes: of each few seconds the lowest and the highest sample stay, in their order, so no peak goes
-    /// missing. The times that stay don't depend on the values: sensors read together keep samples at the same times.
-    /// </summary>
-    private void ThinOut()
+    private void Grow()
     {
-        var times = new long[_count];
-        var values = new float[_count];
-        var read = 0;
-        ForEach((t, v) => (times[read], values[read++]) = (t, v));
-
-        var whole = times[^1] - WholeMs;
-        _head = 0;
-        _count = 0;
-        for (var i = 0; i < times.Length;)
-        {
-            var end = i + 1;
-            while (end < times.Length && times[end] < whole && times[end] / ThinnedStepMs == times[i] / ThinnedStepMs)
-            {
-                end++;
-            }
-
-            if (end - i <= 2)
-            {
-                Push(times[i], values[i]); // thinned out before, or read slowly
-                i++;
-                continue;
-            }
-
-            var half = (end - i) / 2;
-            var (first, second) = Extremes(values.AsSpan(i, end - i), half);
-            Push(times[i], first);
-            Push(times[i + half], second);
-            i = end;
-        }
-    }
-
-    private static (float First, float Second) Extremes(ReadOnlySpan<float> samples, int half)
-    {
-        int low = 0, high = 0;
-        for (var i = 0; i < samples.Length; i++)
-        {
-            if (float.IsNaN(samples[i]))
-            {
-                // A pause stays one, in its half.
-                return i < half ? (float.NaN, samples[half]) : (samples[0], float.NaN);
-            }
-
-            low = samples[i] < samples[low] ? i : low;
-            high = samples[i] > samples[high] ? i : high;
-        }
-
-        return low < high ? (samples[low], samples[high]) : (samples[high], samples[low]);
+        var size = Math.Min(_most, _times.Length * 2);
+        var (times, values) = (new long[size], new float[size]);
+        var next = 0;
+        ForEach((t, v) => (times[next], values[next++]) = (t, v));
+        (_times, _values, _head) = (times, values, next % size);
     }
 
     private static float Sanitize(float? value) => value is { } v && float.IsFinite(v) ? v : float.NaN;

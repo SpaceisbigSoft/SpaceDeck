@@ -57,6 +57,9 @@ public sealed class AppSettings
     /// <summary>Sensor ids picked on the History page.</summary>
     public List<string> HistorySensors { get; set; } = [];
 
+    /// <summary>The user took every sensor off the History page: it stays empty instead of getting the usual ones again.</summary>
+    public bool HistoryIsEmpty { get; set; }
+
     public int HistoryWindowSeconds { get; set; } = 300;
 
     /// <summary>The same for the new look's page, which has longer ranges too; 0 = as <see cref="HistoryWindowSeconds"/>.</summary>
