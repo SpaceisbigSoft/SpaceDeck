@@ -115,7 +115,7 @@ public class StatusPickerTests
         Check(input with { Alerts = [HotSpot()] }, StatusSeverity.Warning,
             "No coolant reading since 10:16 PM. The motherboard’s Pump Fan header reads 2,910 RPM. Also 1 alert.", "Fix…", "1 warning, 1 missing");
         Check(input with { Alerts = [HotSpot(), Package()] }, StatusSeverity.Critical,
-            "CPU package is 97 °C, critical from 95. Since 9:12 PM. 2 more problems.", "Show all", "1 critical, 1 warning, 1 missing");
+            "CPU package is 97 °C, critical from 95. Since 9:12 PM. There is also no coolant reading. 1 more problem.", "Show all", "1 critical, 1 warning, 1 missing");
     }
 
     /// <summary>"Fix…" only where the panel has something to offer.</summary>
@@ -415,6 +415,22 @@ public class StatusPickerTests
         Assert.Equal(StatusSeverity.Calm, StatusPicker.Pick(Input() with { Alerts = [stopped] }).Line.Severity);
     }
 
+    /// <summary>A hot processor and a silent cooler belong together: the line names both.</summary>
+    [Fact]
+    public void ACriticalTemperature_WithoutACoolantReading_NamesBoth()
+    {
+        var input = Input() with { Sensors = [.. Many(3), .. LostCooler(At(21, 20))], Alerts = [Package(), HotSpot()] };
+        Check(input, StatusSeverity.Critical,
+            "CPU package is 97 °C, critical from 95. Since 9:12 PM. There is also no coolant reading. 1 more problem.", "Show all", "1 critical, 1 warning, 1 missing");
+        Check(input with { Alerts = [Package()] }, StatusSeverity.Critical,
+            "CPU package is 97 °C, critical from 95. Since 9:12 PM. There is also no coolant reading.", "Show all", "1 critical, 1 missing");
+
+        // The coolant has a limit of its own, so its silence is an alert.
+        var coolant = Cooler("Coolant", SensorKind.Temperature, At(21, 20));
+        var alert = new StatusAlert(coolant.Id, "coolant", SensorKind.Temperature, AlertLevel.Warning, null, null, At(21, 20), IsLost: true, LastReading: At(21, 20));
+        Assert.Contains(" There is also no coolant reading.", StatusPicker.Pick(Input() with { Sensors = [.. Many(3), coolant], Alerts = [Package(), alert] }).Line.Text, StringComparison.Ordinal);
+    }
+
     /// <summary>"Show all" leads here: what the line counts must be in the list, with its button.</summary>
     [Fact]
     public void ShowAll_ListsEveryProblemWithItsButton()
@@ -428,7 +444,7 @@ public class StatusPickerTests
         };
         var report = StatusPicker.Pick(input);
 
-        Assert.Equal(("CPU package is 97 °C, critical from 95. Since 9:12 PM. 3 more problems.", "Show all"), (report.Line.Text, report.Line.Action?.Text));
+        Assert.Equal(("CPU package is 97 °C, critical from 95. Since 9:12 PM. There is also no coolant reading. 2 more problems.", "Show all"), (report.Line.Text, report.Line.Action?.Text));
         Assert.Equal(
             [
                 (StatusSeverity.Critical, "CPU package is 97 °C, critical from 95.", "Silence until it clears"),
