@@ -26,14 +26,15 @@ public sealed class SeenRangeTests
     [InlineData(1.248, 1.252)]
     [InlineData(null, 1.250)] // from settings older than the lowest
     [InlineData(1.250, null)]
-    public void ARailThatHardlyChanges_StaysNearTheMiddle(double? lowest, double? highest)
+    public void ARailThatHardlyChanges_StillEndsAtItsHighest_AndStaysNearlyFull(double? lowest, double? highest)
     {
         var range = SeenRange.Of(lowest, highest)!.Value;
 
         Assert.True(range.IsWidened);
+        Assert.Equal(range.Highest, range.End);
         Assert.Equal(range.Highest * SeenRange.LeastSpan, range.End - range.Start, 6);
-        Assert.InRange(range.ShareOf(1.248), 0.4, 0.6);
-        Assert.InRange(range.ShareOf(1.252), 0.4, 0.6);
+        Assert.Equal(1, range.ShareOf(range.Highest));
+        Assert.InRange(range.ShareOf(1.248), 0.9, 1);
     }
 
     [Fact]
@@ -61,33 +62,6 @@ public sealed class SeenRangeTests
 
         lowest["vcore"] = 0; // edited by hand
         Assert.True(HighestSeen.Lower(lowest, "vcore", 0.9f, 100));
-    }
-
-    [Fact]
-    public void ALowLevel_CountsOnlyOnceItWasHeld()
-    {
-        var level = new SustainedLevel(TimeSpan.FromSeconds(5), isLowest: true);
-        var held = new List<float>();
-        void Read(int second, float value)
-        {
-            if (level.Add("vcore", second * 1000, value, 100) is { } h)
-            {
-                held.Add(h);
-            }
-        }
-
-        for (var t = 0; t <= 20; t++)
-        {
-            Read(t, t == 10 ? 0.3f : 1.2f); // one wrong reading
-        }
-
-        Assert.Equal(1.2f, held.Min());
-        for (var t = 21; t <= 27; t++)
-        {
-            Read(t, 0.75f);
-        }
-
-        Assert.Equal(0.75f, held.Min());
     }
 
     [Fact]

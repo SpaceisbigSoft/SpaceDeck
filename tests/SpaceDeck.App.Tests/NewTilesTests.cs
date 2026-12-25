@@ -215,6 +215,31 @@ public sealed class NewTilesTests : IDisposable
 
         BarPeakScale.Reset([vcore]);
         Assert.Equal((0, 1), (settings.BarLows.Count, settings.BarPeaks.Count));
+
+        // Every reading counts at once, so the bar ends at the peak shown beside it.
+        foreach (var reading in new[] { 1.268f, 1.266f, 1.268f })
+        {
+            Read(vcore, reading, 64);
+            BarPeakScale.Observe(_store.SensorsById[vcore]);
+        }
+
+        Assert.Equal((1.266f, 1.268f, 1), (settings.BarLows[vcore], settings.BarPeaks[vcore], volts.Fraction));
+        Assert.Contains($"to {Local(1.268)} V, the highest seen; lowest seen: {Local(1.266)} V)", volts.ToolTip, StringComparison.Ordinal);
+        Read(vcore, 1.302f, 65);
+        BarPeakScale.Observe(_store.SensorsById[vcore]);
+        Read(vcore, 1.052f, 66);
+        BarPeakScale.Observe(_store.SensorsById[vcore]);
+        Assert.Equal((1.052f, 1.302f), (settings.BarLows[vcore], settings.BarPeaks[vcore]));
+
+        // What came while the app was closed: the collector's lowest and highest.
+        _store.SensorsById[vcore].Update(1.25f, 1.042f, 1.34f, 67_000);
+        BarPeakScale.Observe(_store.SensorsById[vcore]);
+        Assert.Equal((1.042f, 1.34f), (settings.BarLows[vcore], settings.BarPeaks[vcore]));
+
+        // A clock still has to hold it.
+        Read(clock, 6000, 64);
+        BarPeakScale.Observe(_store.SensorsById[clock]);
+        Assert.Equal(5400, settings.BarPeaks[clock]);
     });
 
     /// <summary>The number on a cooler screen asks for itself.</summary>

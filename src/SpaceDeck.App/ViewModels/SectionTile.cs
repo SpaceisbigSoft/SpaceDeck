@@ -1311,7 +1311,7 @@ public sealed class SectionTile : ObservableObject, IDisposable
     public IReadOnlyList<string> LearnedSensorIds() =>
         [.. Rows.SelectMany(r => r.Values).OfType<SectionValue>().Where(v => v.HasLearnedMaximum).Select(v => v.Reading.Sensor.Id).Distinct()];
 
-    /// <summary>Forgets the learned 100 % of these sensors; the bars learn it again from the next held readings.</summary>
+    /// <summary>Forgets the learned 100 % of these sensors; the bars learn it again from the next held readings (a voltage from the lowest and highest since the service started).</summary>
     public void ResetLearnedMaximums(IReadOnlyList<string> sensorIds)
     {
         ArgumentNullException.ThrowIfNull(sensorIds);

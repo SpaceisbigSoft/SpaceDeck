@@ -8,7 +8,8 @@ namespace SpaceDeck.App.Services;
 /// and then): fans FanControl hasn't calibrated (<see cref="FanScale"/>), power bars (<see cref="PowerScale"/>) and the
 /// other section bars without a fixed top (<see cref="BarPeakScale"/>). Only a level held for
 /// <see cref="SustainedLevel.DefaultHold"/> counts (<see cref="SustainedLevel"/>), so a one-sample glitch can't become
-/// the 100 %. A voltage's lowest reading is learned the same way, from above. The collector's own min/max (since it started) is not used: it keeps single glitches too.
+/// the 100 %. A voltage counts every reading, for its lowest one too: a processor's changes many times a second, so its peaks
+/// never last, and the bar must end at the peak shown beside it (owner, 2026-12-24). The collector's own min/max (since it started) is used for voltages only: it keeps single glitches too.
 /// </summary>
 public sealed class HighestSeenScale
 {
@@ -25,7 +26,7 @@ public sealed class HighestSeenScale
     private readonly Func<AppSettings, Dictionary<string, float>> _map;
     private readonly Func<SensorKind, float> _limit;
     private readonly bool _isLowest;
-    private readonly SustainedLevel _held;
+    private readonly SustainedLevel _held = new();
     private AppSettings? _settings;
 
     /// <param name="map">The settings map holding the highest reading per sensor id.</param>
@@ -45,13 +46,12 @@ public sealed class HighestSeenScale
         _map = map;
         _limit = limit;
         _isLowest = isLowest;
-        _held = new SustainedLevel(SustainedLevel.DefaultHold, isLowest);
     }
 
     /// <summary>Call once at startup.</summary>
     public void Initialize(AppSettings settings) => _settings = settings;
 
-    /// <summary>The highest (or lowest) reading learned for this sensor; null until a level has held long enough to learn.</summary>
+    /// <summary>The highest (or lowest) reading learned for this sensor; null until a level has held long enough to learn (a voltage: until its first reading).</summary>
     public float? LevelFor(SensorItem sensor)
     {
         ArgumentNullException.ThrowIfNull(sensor);
@@ -63,8 +63,8 @@ public sealed class HighestSeenScale
     }
 
     /// <summary>
-    /// Remembers a new highest (or lowest) level for the sensor once its reading has held there for a few seconds (zero, negative,
-    /// NaN and glitches are ignored).
+    /// Remembers a new highest (or lowest) level for the sensor once its reading has held there for a few seconds, a voltage's at
+    /// once (zero, negative, NaN and glitches are ignored).
     /// </summary>
     public void Observe(SensorItem sensor)
     {
@@ -84,7 +84,8 @@ public sealed class HighestSeenScale
         lock (Gate)
         {
             var limit = _limit(sensor.Kind);
-            if (_held.Add(sensor.Id, Environment.TickCount64, value, limit) is { } held
+            var level = sensor.Kind == SensorKind.Voltage ? value : _held.Add(sensor.Id, Environment.TickCount64, value, limit);
+            if (level is { } held
                 && (_isLowest ? HighestSeen.Lower(_map(settings), sensor.Id, held, limit) : HighestSeen.Raise(_map(settings), sensor.Id, held, limit)))
             {
                 _dirty = true;

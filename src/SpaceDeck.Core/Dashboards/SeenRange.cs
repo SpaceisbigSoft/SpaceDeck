@@ -7,12 +7,13 @@ namespace SpaceDeck.Core.Dashboards;
 /// <param name="Lowest">The lowest reading seen.</param>
 /// <param name="Highest">The highest reading seen.</param>
 /// <param name="Start">Where the bar starts.</param>
-/// <param name="End">Where the bar ends.</param>
+/// <param name="End">Where the bar ends: always at the highest reading (owner, 2026-12-24).</param>
 public readonly record struct SeenRange(double Lowest, double Highest, double Start, double End)
 {
     /// <summary>
     /// The bar covers at least this share of the highest reading (65 mV for a Vcore of 1.3 V, 0.6 V for 12 V): a rail that
-    /// only jitters, or one seen for a few seconds, stays near the middle instead of jumping from end to end.
+    /// only jitters, or one seen for a few seconds, stays nearly full instead of jumping from end to end. Only the start
+    /// moves for it.
     /// </summary>
     public const double LeastSpan = 0.05;
 
@@ -23,8 +24,8 @@ public readonly record struct SeenRange(double Lowest, double Highest, double St
     public bool IsWidened => Start < Lowest;
 
     /// <summary>
-    /// The range between two learned levels; one alone counts as both. Null when neither is known. A voltage that never
-    /// rests can hold its "highest" level below its "lowest" one, so the two are put in order.
+    /// The range between the two; one alone counts as both. Null when neither is known. Settings from before 2026-12-24 can
+    /// hold a "highest" below the "lowest" (levels that had to last were learned then), so the two are put in order.
     /// </summary>
     public static SeenRange? Of(double? lowest, double? highest)
     {
@@ -34,14 +35,7 @@ public readonly record struct SeenRange(double Lowest, double Highest, double St
         }
 
         var (low, high) = a <= b ? (a, b) : (b, a);
-        var least = high * LeastSpan;
-        if (high - low >= least)
-        {
-            return new(low, high, low, high);
-        }
-
-        var middle = (low + high) / 2;
-        return new(low, high, middle - (least / 2), middle + (least / 2));
+        return new(low, high, Math.Min(low, high * (1 - LeastSpan)), high);
     }
 
     /// <summary>A reading's share of the bar, from <see cref="LeastShare"/> to 1; 0 at 0 V (switched off), NaN without a reading.</summary>

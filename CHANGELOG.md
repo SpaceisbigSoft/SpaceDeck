@@ -61,7 +61,8 @@ In both looks:
 
 ### Changed
 In both looks:
-- **A voltage's bar runs from its lowest to its highest reading** instead of from 0, so a Vcore bar moves.
+- **A voltage's bar runs from its lowest to its highest reading** instead of from 0, so a Vcore bar moves. Every
+  reading counts, so the bar ends at the peak.
 - **Memory sticks** use the limits they report, else 55 °C (warning) and 85 °C (critical).
 - **Windows return to their monitor** after it was off or unplugged, and after a restart, unless you moved them
   meanwhile. They keep their size between monitors with different scaling.

@@ -41,6 +41,10 @@ public static class BarPeakScale
         if (sensor.Kind == SensorKind.Voltage)
         {
             Lows.Observe(sensor, sensor.Value >= LeastVolts ? sensor.Value : null);
+
+            // The collector's own too: they hold what came while the app was closed, and "Peak" beside the bar shows them.
+            Seen.Observe(sensor, sensor.Max);
+            Lows.Observe(sensor, sensor.Min >= LeastVolts ? sensor.Min : null);
         }
     }
 
