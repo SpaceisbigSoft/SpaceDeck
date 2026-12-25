@@ -32,12 +32,14 @@ public static class CrashReportJson
         {
             var report = JsonSerializer.Deserialize<CrashReport>(json, Options);
 
-            // Arrays a damaged or hand-edited file may leave out: never null for the app.
+            // What a damaged or hand-edited file may leave out: never null for the app.
             return report is null || string.IsNullOrEmpty(report.Id) ? null : report with
             {
                 BugCheckParameters = report.BugCheckParameters ?? [0, 0, 0, 0],
-                ParameterNotes = report.ParameterNotes ?? ["", "", "", ""],
-                Sensors = report.Sensors ?? [],
+                ParameterNotes = report.ParameterNotes is { } notes ? [.. notes.Select(n => n ?? "")] : ["", "", "", ""],
+                Sensors = report.Sensors is { } sensors
+                    ? [.. sensors.Where(s => s is not null).Select(s => s with { Id = s.Id ?? "", Name = s.Name ?? s.Id ?? "", Hardware = s.Hardware ?? "" })]
+                    : [],
                 Cause = report.Cause ?? "",
             };
         }
