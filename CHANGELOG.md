@@ -13,6 +13,11 @@ To get the new look, choose any entry without "classic" under Settings → Displ
 with it.
 
 Good to know before you update:
+- **Coolant now has limits from the start, in every look: warning at 45 °C, critical at 50 °C.** If your loop runs warmer, you
+  will see a warning after the update, and your alert fan profile switches on, if you use one. Your own limits stay. Change
+  them on the Alerts page.
+- **The first time you close the window, SpaceDeck asks once** whether to keep running in the tray, for alerts, sidebar and phone, or
+  to end. You can change that in Settings.
 - **Memory sticks now have temperature limits, in every look.** A hot stick gets a color, can notify you, and can switch
   to your alert fan profile, if you use those. If you don't want that, turn its limits off on the Alerts page.
 - Update the app and the background service together; the installer does both. With an older service, History goes back
@@ -65,9 +70,10 @@ In both looks:
   experimental (see the known problem above). Pick one under Cooler screen and adjust its colors there; each display
   keeps its own.
   - 32 show readings, most of them CPU and GPU, many also coolant and pump, from racing gauges to seventies ribbons.
-    They say when a limit is passed or the readings stop.
+    They say when a limit is passed, the readings stop, or the cooler gives no coolant or pump reading.
   - 12 have no text at all: stars, a jellyfish, a volcano, northern lights and others that grow and get wilder with load.
-    "Grows with" picks what drives them. A critical reading is written over the picture.
+    "Grows with" picks what drives them. A sign on the picture shows a warning or a missing cooler reading, and a critical
+    reading is written over it.
   - "Motion" is Off at first, or Light or Smooth (up to 30 frames a second). Moving displays take at most about a quarter
     of one processor core.
 - **Two new tiles.** "Closest to limit" shows which readings are nearest to their warning. "Warnings" shows what is
@@ -75,7 +81,6 @@ In both looks:
 - **Undo and redo** while you edit dashboards (Ctrl+Z, Ctrl+Y). The new look also has buttons for it.
 - **Restore my old layout…** brings back the dashboards and the sidebar from before the first start of 0.3.0. Today's
   are copied to a folder first.
-
 - **Phone page:** a QR code of the address on the Phone tab, and what to check if the page doesn't open.
 - **Other programs can pair for sensor data only.** Their key opens no dashboards and no fan profiles.
 - **Diagnostics says more:** when the processor temperature, the motherboard's sensors or memory temperatures are missing,
@@ -83,25 +88,40 @@ In both looks:
 - The cooler's screen and (new look) the sidebar can be set up before you turn them on.
 - Screens, Other monitors (new look): "New dashboard" for a small screen, shown there at once if it is connected.
 
-<!-- LEAD: done for chip, crash, automation, cooler, tiles, phone, restart and service. Still to add here and under Changed
-and Fixed: backup, misc and the later packages (/home/claude/fix/*.md). Then delete this note. -->
+- **Easier on eyes and ears:** screen readers hear warnings, errors and results such as "Saved". With a Windows contrast theme
+  on, SpaceDeck shows its High contrast look and your own again afterwards; classic looks do so only with a dark contrast
+  theme. Switch it under Settings, Look.
+- Sensor names such as PCH, CPU Socket and GPU Hot Spot have an explanation as tooltip.
+- Alerts page: a switch for each sound, and "Replace sensor…" for limits of a missing sensor.
+- The recordings list (new look) says which sensors went past their limits.
+- History (new look): "Add fans", marks for fan profile switches, and sensor names at the peaks.
 
 ### Changed
 In both looks:
 - **A voltage's bar runs from its lowest to its highest reading** instead of from 0, so a Vcore bar moves. Every
   reading counts, so the bar ends at the peak.
-- **Memory sticks** use the limits they report, else 55 °C (warning) and 85 °C (critical).
+- **Memory sticks** use the limits they report, else 55 °C (warning) and 85 °C (critical). Each stick can be left out on the
+  Alerts page.
+- **AMD Ryzen limits follow the model.** Ryzen 3000, 5000 and X3D desktop processors warn near the temperature where they slow
+  down (a 7800X3D at 88 °C). All others keep 100 and 105 °C.
+- Hard disks warn at 55 °C instead of 60, and are critical at 60 °C.
 - **Windows return to their monitor** after it was off or unplugged, and after a restart, unless you moved them
   meanwhile. They keep their size between monitors with different scaling.
 - **A graphics card or processor that is gone** says "Not found" and lets you choose another one, instead of showing a
   different card's readings under its name.
 - **Backups leave out the topic of your phone alerts.** On a new PC, subscribe to the new topic.
+- **A backup from another PC no longer turns on by itself** the network dashboard, automatic fan profiles, the update check, or
+  phone alerts to another server. SpaceDeck lists what stayed off.
+- Saving a backup names what could not be included, and an incomplete one never replaces an earlier one.
+- A calculated total (A + B) shows no value while one of its sensors has no reading, instead of a lower total. Its window names
+  the missing ones, with "Replace…" and "Remove".
+- The hardware report no longer has the radio addresses of wireless fans.
 - Replacing a missing sensor suggests only the same kind of reading on the same kind of hardware. Alert limits move only
   between those. The list to choose from has core 2 before core 10.
 - **Fan rules that lose their sensor:** one that cools more stays on, one that quiets the fans ends. The rule says so
   and offers "Replace sensor…".
 - GIFs and videos on the cooler's screen are marked experimental, as the USB connection can hang after some hours.
-- GIFs rest while their window is hidden or minimized, or when Windows' animations are off.
+- GIFs rest while their window is hidden or minimized.
 - Removing a paired phone asks first and works at once. The Phone page says that the connection isn't encrypted, and points
   it out when Windows calls the network public.
 - Uninstalling also removes the "start with Windows" entry. The installer no longer asks for a restart when PawnIO is
@@ -110,7 +130,10 @@ In both looks:
   its connection for OpenRGB. It also says how to delete everything.
 - The plugin's zip has the full list of what to check after installing it, its license and the name of its original author.
 - The setup checklist (Diagnostics, or Settings → Troubleshooting in the new look) says that readings have
-  stopped, since when, and what to do.
+  stopped, since when, and what to do. It says "Everything is set up" only when the processor temperature and the motherboard are
+  really read, lists all versions, and offers a daily check for new ones.
+- A new installation takes over Windows' text size (up to 125 %).
+- GIFs on dashboards stand still when animations are off in Windows.
 - The fan profile choice "Keep the previous profile" is now "Go back to the previous profile", which is what it does.
 - Dates read the same everywhere, in the order Windows uses: "Dec 17" in the US, "17 Dec" in Britain.
 - Texts are in American spelling throughout ("color", "license").
@@ -127,6 +150,7 @@ In the new look only:
 - Temperature bars all run from 0 to 100 °C, or further if a limit is higher, so they can be compared.
 - Coolant is shown only from a sensor named for it, and "Load per core" shows each core's busiest thread.
 - When readings stop, their graphs turn faint.
+- A changed shortcut applies when you leave its box.
 - Quiet hours and time rules follow your 12- or 24-hour clock.
 - The phone page follows the look you chose on the PC.
 
@@ -161,6 +185,20 @@ In the new look only:
   of it fails.
 - History keeps a sensor's last hour when the sensor goes away, for example after a crash. Hours that lost one in the
   past week are filled in.
+- **A wrong date on the PC no longer makes SpaceDeck delete stored history.** After a longer break, old files go a few days
+  later.
+- **Recordings no longer miss readings** while the window is busy, and a slow disk no longer makes the window stutter. One that
+  couldn't be written to the end says so, and a replay file cut off by a crash opens up to there.
+- If SpaceDeck started before PawnIO was installed, the first dashboard adds the missing readings by itself, unless you
+  changed it.
+- If Windows stops drawing SpaceDeck, it saves and restarts itself. Its window never opens larger than the screen.
+- If a restore is cut off and then fails, your own files are put back.
+- A dashboard file you copied by hand is kept as it is.
+- A new graphics card no longer continues the old one's graphs, and "Reset peaks" also resets a processor core's load.
+- Classic CSV exports include calculated sensors.
+- Frosted glass is readable over white windows, and lists, tabs and tables show clearly where the arrow keys are.
+- In High contrast, yellow readings no longer stand beside orange warnings: readings are white.
+- Long release notes are no longer cut off in the classic look.
 - Charts just past 24 hours no longer start empty, and they leave a gap where the PC was off.
 - Critical alerts no longer come late after a warning.
 - After waking up, or when the hardware can't be read, old values no longer look new.

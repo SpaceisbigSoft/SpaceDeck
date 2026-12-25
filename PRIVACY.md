@@ -8,7 +8,7 @@ turn on one of the optional features below, and each of those only talks to the 
 - Sensor readings, history and recordings: `%ProgramData%\SpaceDeck` (collector: settings, logs, history, crash reports,
   the times of cooler restarts) and
   `%AppData%\SpaceDeck` (app: settings, dashboards, alert rules, sensor names, recordings, replay profiles, the
-  alerts of the last year, logs).
+  alerts of the last year, switches of the fan profile, logs).
 - **Other people with an account on this PC can read** the history, crash reports and logs in `%ProgramData%\SpaceDeck`
   (not change them), and the live readings. `%AppData%\SpaceDeck` belongs to your own account.
 - **Crash reports:** after a blue screen or a sudden restart SpaceDeck saves the readings of the minutes before, the stop
@@ -28,7 +28,8 @@ turn on one of the optional features below, and each of those only talks to the 
   monitors' names (so that windows find their monitor again; no serial numbers), folder paths (which often include your
   Windows user name) and the address of your ntfy server. Look at what is in it before you send one to someone.
 - Backups leave out paired network-dashboard devices, the pairing PIN, the ntfy topic and access token, recordings, past
-  alerts, stored history and slideshow folders. Backups made with 0.2.3 or older still contain the ntfy topic: anyone who knows it can read your
+  alerts, stored history and slideshow folders. Restoring one from another PC doesn't turn on the network dashboard or the
+  update check here, nor phone alerts to a server this PC doesn't use yet. Backups made with 0.2.3 or older still contain the ntfy topic: anyone who knows it can read your
   phone alerts on a public server.
 
 ## Optional features that use the network (all off by default)

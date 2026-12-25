@@ -36,7 +36,7 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
 - **Screen-edge sidebar:** dock a compact dashboard to the edge of any monitor, [Sidebar Diagnostics](https://github.com/ArcadeRenegade/SidebarDiagnostics) style. It fits
   itself to the screen height and hides during fullscreen games.
 - **All sensors in one place:** search, rename, hide or correct any sensor, and add calculated sensors (e.g. CPU + GPU power).
-- **Alerts:** sensible limits out of the box, Windows notifications, sounds, quiet hours, and optional phone alerts via
+- **Alerts:** limits out of the box (coolant 45 °C warning and 50 °C critical, AMD Ryzen by model; change any of them), Windows notifications, sounds, quiet hours, and optional phone alerts via
   [ntfy](https://ntfy.sh).
 - **History:** the background collector keeps every reading for 24 hours, minutes for 7 days and hours for a year, even
   while the app is closed. The new look shows any time from a minute to a year, one chart for each unit, with alerts,
@@ -105,6 +105,9 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
 **Requirements:** Windows 10 (2004 or later) or Windows 11 on a real PC with an Intel or AMD processor (x64). Windows on
 Arm isn't supported, and virtual machines expose few or no sensors.
 
+**Closing the window:** the first time, SpaceDeck asks whether to keep running in the tray or to end. Alerts, sidebar, phone page
+and cooler screen go on only while it runs. Change it in Settings → Start-up and tray (classic look: Settings → Window & tray).
+
 **What's new:** see [CHANGELOG.md](CHANGELOG.md) or the [Releases](../../releases) page.
 
 **Updating:** SpaceDeck can check for new versions (Settings → About and updates, in the classic look About → Updates;
@@ -137,7 +140,7 @@ So the ready-made displays stand still at first, and moving ones are marked expe
 - **Restart cooler USB** (Screens → Cooler screen; in the classic look "Fix…" in the notice bar while the cooler
   doesn't answer) asks Windows to restart its USB connection. It worked in
   three real hangs. It happens only when you press it, and only while the motherboard header named "Pump" reads at least
-  1,500 RPM, so the cooler's pump cable has to be plugged in there.
+  1,500 RPM. The question names that header: go on only if the cooler's pump cable is plugged in there.
 - If that doesn't help, shut the PC down. If the pump doesn't turn, shut it down at once.
 - If it happens again, plug the cooler's USB cable straight into a USB 2.0 header on the motherboard, without a hub or
   splitter.
@@ -192,7 +195,8 @@ by default, and only while the network dashboard is on):
   Invoke-RestMethod -Method Post -ContentType application/json -Body '{"pin":"123456","name":"Home Assistant","for":"data"}' http://192.168.1.20:8187/api/pair
   ```
 
-  It answers with a token, and the program appears under *Paired devices*, where *Remove* revokes it. Home Assistant: enter the
+  It answers with a token that opens only these two addresses (`"for":"data"`; it can't show dashboards or switch fan
+  profiles), and the program appears under *Paired devices*, where *Remove* revokes it. Home Assistant: enter the
   token as the **password** (any user name). Prometheus: `authorization: { credentials: <token> }` (bearer), or
   `basic_auth` with the token as the password.
 - **Allow without pairing** (classic: *Allow these without pairing*) is for programs that can send neither. Then anyone
