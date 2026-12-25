@@ -180,4 +180,28 @@ public sealed class PeakLearningTests
     [InlineData("lhm:/lpc/nct6687d/0/temperature/1", null)]
     public void ControlIdFor_SameChipAndIndex(string fan, string? control) =>
         Assert.Equal(control, FullSpeedLearner.ControlIdFor(fan));
+
+    [Fact]
+    public void Held_NotAcrossAGap()
+    {
+        var level = new SustainedLevel();
+        level.Add("f", 1_000, 1500, 30_000);
+        level.Add("f", 60_000, 1500, 30_000); // asleep in between
+        Assert.Null(level.Add("f", 120_000, 1500, 30_000));
+
+        var slow = new SustainedLevel();
+        slow.Add("f", 5_000, 1500, 30_000);
+        slow.Add("f", 10_000, 1500, 30_000);
+        Assert.Equal(1500, slow.Add("f", 15_000, 1500, 30_000)); // the slowest update rate
+    }
+
+    [Fact]
+    public void Held_BarsThatAskOneAfterTheOther_AreOneReading()
+    {
+        var level = new SustainedLevel();
+        level.Add("f", 1_000, 1500, 30_000);
+        level.Add("f", 1_004, 1500, 30_000);
+        level.Add("f", 1_009, 1500, 30_000);
+        Assert.Null(level.Add("f", 6_020, 1500, 30_000)); // two readings, not four
+    }
 }
