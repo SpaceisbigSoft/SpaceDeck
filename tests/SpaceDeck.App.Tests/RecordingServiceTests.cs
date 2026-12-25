@@ -68,7 +68,7 @@ public sealed class RecordingServiceTests : IDisposable
     });
 
     [Fact]
-    public void TheList_NamesWhatWentPastItsLimits_InTheNewLook()
+    public void TheList_NamesWhatWentPastItsLimits_InTheNewLook() => WpfApp.Run(true, () =>
     {
         RecordingSensorStats Of(string name, string group, double warning) => new(name, name, group, SensorKind.Temperature, "°C", 30, 40, 70, warning, 0);
         string Alerts(params RecordingSensorStats[] sensors)
@@ -82,14 +82,13 @@ public sealed class RecordingServiceTests : IDisposable
             File.WriteAllText(saved.SummaryPath, System.Text.Json.JsonSerializer.Serialize(saved));
             var row = Assert.Single(new RecordingsViewModel(recorder, store, new DialogService(store, new AppSettings(), new FanProfileService(new AppSettings()))).Items);
             recorder.Delete(saved);
-            return $"{row.Highlights} | {row.Alerts}";
+            return $"{row.NamedHighlights} | {row.NamedAlerts} | {row.Highlights} | {row.Alerts}";
         }
 
-        RecordingSensorStats[] three = [Of("Temperature", "Samsung 990", 5), Of("CPU Package", "CPU", 60), Of("GPU Core", "GPU", 1), Of("Hot Spot", "GPU", 2)];
-        WpfApp.Run(true, () => Assert.EndsWith("| Past limits: CPU Package, Samsung 990 Temperature and 2 more", Alerts(three), StringComparison.Ordinal));
-        WpfApp.Run(true, () => Assert.Equal("Peaks: Samsung 990 Temperature 70.0 °C | Past limits: Samsung 990 Temperature", Alerts(three[0])));
-        WpfApp.Run(() => Assert.Equal("Peaks: Temperature 70.0 °C | 1 sensor past limits", Alerts(three[0])));
-    }
+        RecordingSensorStats[] four = [Of("Temperature", "Samsung 990", 5), Of("CPU Package", "CPU", 60), Of("GPU Core", "GPU", 1), Of("Hot Spot", "GPU", 2)];
+        Assert.Contains("| Past limits: CPU Package, Samsung 990 Temperature and 2 more |", Alerts(four), StringComparison.Ordinal);
+        Assert.Equal("Peaks: Samsung 990 Temperature 70.0 °C | Past limits: Samsung 990 Temperature | Peaks: Temperature 70.0 °C | 1 sensor past limits", Alerts(four[0]));
+    });
 
     [Fact]
     public async Task ACollectorThatTakesNothing_IsLeftForANewConnection()
