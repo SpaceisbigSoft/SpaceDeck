@@ -15,7 +15,7 @@
         <ColumnDefinition Width="*" MaxWidth="960" />
       </Grid.ColumnDefinitions>
       <StackPanel>
-        <controls:SettingRow Title="Serve on the home network" Help="Needed for everything below. It is the same switch as on the Phone tab; nothing is reachable from the internet."
+        <controls:SettingRow Title="Serve on the home network" Help="Needed for everything below. It is the same switch as on the Phone tab; nothing is reachable from the internet. The connection isn’t encrypted: use it only in your home network."
                              Status="{Binding Remote.Server.Status, Converter={StaticResource BesideSwitch}}">
           <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Remote.Enabled}" />
         </controls:SettingRow>

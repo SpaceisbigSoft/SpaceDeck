@@ -67,6 +67,13 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     private DateTime _lastSwitchUtc; // UI thread only
     private WebApplication? _app;
 
+    /// <summary>Counts what <see cref="Reload"/> is for. Every frame carries it: a page that missed a reload sees it there. UI thread only.</summary>
+    private long _revision;
+
+    internal long Revision => _revision;
+
+    private bool _reloadQueued; // UI thread only
+
     /// <summary>The extra port that serves only /data.json and /metrics while running; 0 = none.</summary>
     private volatile int _dataPort;
 
@@ -82,6 +89,10 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _pairingLocked;
 
+    /// <summary>Running, and Windows calls every network this PC is on now public (a café, a hotel, or a home set so).</summary>
+    [ObservableProperty]
+    private bool _isOnPublicNetwork;
+
     public RemoteServer(AppSettings settings, SensorStore store, FanProfileService fans, DialogService dialogs, StatusLineService status)
     {
         _settings = settings;
@@ -92,6 +103,9 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         _dispatcher = Dispatcher.CurrentDispatcher;
         store.ValuesApplied += OnValues;
         store.CatalogApplied += Reload;
+        store.CustomizationApplied += _ => Reload(); // a new name, or a hidden sensor
+        dialogs.DashboardsChanged += Reload;
+        fans.ProfileSwitched += OnProfileSwitched;
         store.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(SensorStore.IsStale) && store.IsStale)
@@ -101,6 +115,10 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
             else if (e.PropertyName == nameof(SensorStore.IsSettling) && !store.IsSettling)
             {
                 Reload(); // what is still missing now says "Not found" instead of "Waiting"
+            }
+            else if (e.PropertyName == nameof(SensorStore.TemperatureUnit))
+            {
+                Reload(); // the charts' axis
             }
         };
         status.PropertyChanged += (_, e) =>
@@ -120,7 +138,10 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     /// <summary>Raised when the paired devices change (Settings refreshes its list).</summary>
     public event Action? DevicesChanged;
 
-    /// <summary>"http://192.168.1.20:8187" for every local IPv4 address (what to type on the Steam Deck / phone).</summary>
+    /// <summary>
+    /// "http://192.168.1.20:8187" for every local IPv4 address (what to type on the Steam Deck / phone). First the one that
+    /// most likely works: a home-network address on an adapter with a router, not one of a VPN or a virtual machine.
+    /// </summary>
     public IReadOnlyList<string> Addresses
     {
         get
@@ -131,9 +152,11 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
                 [
                     .. NetworkInterface.GetAllNetworkInterfaces()
                         .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
-                        .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+                        .Select(n => (n.NetworkInterfaceType, Ip: n.GetIPProperties()))
+                        .SelectMany(n => n.Ip.UnicastAddresses.Select(a => (a.Address, Rank: Rank(a.Address, HasRouter(n.Ip), n.NetworkInterfaceType))))
                         .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address)
                                     && !a.Address.ToString().StartsWith("169.254.", StringComparison.Ordinal))
+                        .OrderBy(a => a.Rank)
                         .Select(a => $"http://{a.Address}:{Settings.Port}"),
                 ];
             }
@@ -143,6 +166,13 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
             }
         }
     }
+
+    private static bool HasRouter(IPInterfaceProperties ip) =>
+        ip.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
+
+    /// <summary>Lower = more likely the address another device at home can open.</summary>
+    internal static int Rank(IPAddress address, bool hasRouter, NetworkInterfaceType type) =>
+        (IsLocalNetwork(address) ? 0 : 4) + (hasRouter ? 0 : 2) + (type is NetworkInterfaceType.Tunnel or NetworkInterfaceType.Ppp ? 1 : 0);
 
     /// <summary>Starts or stops the server to match the settings (call after changing them). Calls are serialized.</summary>
     public async Task ApplyAsync()
@@ -190,6 +220,8 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
                 _app = app;
                 IsRunning = true;
                 Status = RunningStatus;
+                NetworkChange.NetworkAddressChanged += OnNetworkChanged;
+                _ = CheckNetworkAsync();
             }
             catch (Exception ex) when (ex is IOException or SocketException or InvalidOperationException or UnauthorizedAccessException)
             {
@@ -236,11 +268,38 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Unpairs a device and ends its open connections.</summary>
-    public void Forget(RemoteDevice device)
+    /// <summary>Another Wi-Fi, a cable: the addresses are different, and perhaps the place. On a thread of its own.</summary>
+    private void OnNetworkChanged(object? sender, EventArgs e) => _ = _dispatcher.BeginInvoke(() =>
+    {
+        OnPropertyChanged(nameof(Addresses));
+        _ = CheckNetworkAsync();
+    });
+
+    private async Task CheckNetworkAsync()
+    {
+        var isPublic = await Task.Run(NetworkPlace.IsPublic); // Windows can take a moment to answer
+        IsOnPublicNetwork = isPublic && IsRunning;
+    }
+
+    /// <summary>Asks, then unpairs the device.</summary>
+    public void AskAndForget(RemoteDevice device)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        if (!_dialogs.Confirm($"Remove \"{device.Name}\"? To connect again it needs the PIN."))
+        {
+            return;
+        }
+
+        if (!Forget(device))
+        {
+            _dialogs.ShowError($"\"{device.Name}\" can't connect any more, but that couldn't be saved. If it is in the list again after the next start of SpaceDeck, remove it once more.");
+        }
+    }
+
+    /// <summary>Unpairs a device and ends its open connections, at once. False when that couldn't be saved.</summary>
+    internal bool Forget(RemoteDevice device)
     {
         Settings.Devices.Remove(device);
-        _settings.Save();
         RefreshDevices();
         lock (_clientsLock)
         {
@@ -250,12 +309,15 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
             }
         }
 
+        var isSaved = _settings.TrySave();
         DevicesChanged?.Invoke();
+        return isSaved;
     }
 
     /// <summary>App exit: stop the server off the UI thread (handlers never wait for it) with a short deadline.</summary>
     public void Dispose()
     {
+        NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
         CloseClients();
         if (_app is not { } app)
         {
@@ -280,6 +342,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
 
     private async Task StopCoreAsync()
     {
+        NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
         CloseClients();
         if (_app is { } app)
         {
@@ -300,6 +363,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         }
 
         IsRunning = false;
+        IsOnPublicNetwork = false;
     }
 
     // ── Routes ──────────────────────────────────────────────────────────
@@ -432,7 +496,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         await stream.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
     }
 
-    private async Task PairAsync(HttpContext ctx)
+    internal async Task PairAsync(HttpContext ctx)
     {
         // JSON only: a cross-site form or no-cors fetch can't send it, so other web pages can't burn PIN attempts.
         if (!ctx.Request.HasJsonContentType())
@@ -491,7 +555,14 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
                     return false;
                 }
 
-                Settings.Devices.Add(new RemoteDevice { Name = name, TokenHash = RemoteTokens.Hash(token), Paired = DateTimeOffset.Now, LastSeen = DateTimeOffset.Now });
+                Settings.Devices.Add(new RemoteDevice
+                {
+                    Name = name,
+                    TokenHash = RemoteTokens.Hash(token),
+                    Paired = DateTimeOffset.Now,
+                    LastSeen = DateTimeOffset.Now,
+                    DataOnly = string.Equals(request.For, "data", StringComparison.Ordinal),
+                });
                 Settings.Pin = RemoteSettings.NewPin(); // one PIN, one device
                 _settings.Save();
                 ResetPairingLimits();
@@ -514,10 +585,10 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
 
     /// <summary>
     /// Runs <paramref name="handler"/> only for a paired device: token in the Authorization header (or ?token= for
-    /// the event stream, which browsers can't give headers). Its hash is checked against the stored hashes
+    /// the event stream, as the page of 0.2 and older sends it). Its hash is checked against the stored hashes
     /// (<see cref="RemoteTokens"/>) in a snapshot, without the UI thread.
     /// </summary>
-    private async Task Authorized(HttpContext ctx, Func<HttpContext, RemoteDevice, Task> handler, bool allowQueryToken = false)
+    internal async Task Authorized(HttpContext ctx, Func<HttpContext, RemoteDevice, Task> handler, bool allowQueryToken = false)
     {
         var header = ctx.Request.Headers.Authorization.ToString();
         var token = header.StartsWith("Bearer ", StringComparison.Ordinal) ? header[7..]
@@ -526,6 +597,12 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         if (DeviceFor(token) is not { } device)
         {
             ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
+
+        if (device.DataOnly)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden; // a program's token: /data.json and /metrics only
             return;
         }
 
@@ -624,7 +701,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
                     _fans.Refresh();
                 }
 
-                return RemoteSnapshot.State(_store, _dialogs.AllDashboards(), _fans, Settings, _statusLine.Line, Themes.SkinManager.NewLook);
+                return RemoteSnapshot.State(_store, _dialogs.AllDashboards(), _fans, Settings, _statusLine.Line, Themes.SkinManager.NewLook, _revision);
             },
             DispatcherPriority.Normal,
             ctx.RequestAborted);
@@ -650,6 +727,13 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted, stopping);
         lock (_clientsLock)
         {
+            // Removed since its token was checked: Forget has closed the streams it saw, and this one wasn't among them.
+            if (!_devices.Any(d => ReferenceEquals(d, device)))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+
             if (_clients.Count >= MaxStreams)
             {
                 ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
@@ -743,15 +827,34 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     {
         if (ClientCount > 0)
         {
-            Broadcast($"event: values\ndata: {RemoteSnapshot.Values(_store, timestamp, _dialogs.AllDashboards(), _statusLine.Line, Themes.SkinManager.NewLook)}\n\n");
+            Broadcast($"event: values\ndata: {RemoteSnapshot.Values(_store, timestamp, _dialogs.AllDashboards(), _statusLine.Line, Themes.SkinManager.NewLook, _revision, _fans.LastProfile)}\n\n");
         }
     }
 
-    private void Reload()
+    /// <summary>Tells the pages to fetch everything again: the dashboards, names or settings they show are different now.</summary>
+    public void Reload()
+    {
+        _revision++;
+        if (_reloadQueued || ClientCount == 0)
+        {
+            return;
+        }
+
+        // Once for changes that come together (undo saves several dashboards), and after all of them.
+        _reloadQueued = true;
+        _ = _dispatcher.BeginInvoke(() =>
+        {
+            _reloadQueued = false;
+            Broadcast("event: reload\ndata: {}\n\n");
+        });
+    }
+
+    /// <summary>At once, also while no readings come; the frames carry it too, for a change nobody announced.</summary>
+    private void OnProfileSwitched(string name)
     {
         if (ClientCount > 0)
         {
-            Broadcast("event: reload\ndata: {}\n\n");
+            Broadcast($"event: profile\ndata: {JsonSerializer.Serialize(new { name })}\n\n");
         }
     }
 
@@ -794,7 +897,8 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
 
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
-    private sealed record PairRequest(string? Pin, string? Name);
+    /// <param name="For">"data" for a program: its token opens only /data.json and /metrics.</param>
+    private sealed record PairRequest(string? Pin, string? Name, string? For = null);
 
     private sealed record ProfileRequest(string? Name);
 }

@@ -332,7 +332,8 @@ public sealed class AppSettings
     /// </summary>
     public void Save() => TrySave();
 
-    private bool TrySave()
+    /// <summary><see cref="Save"/>, and whether it worked (the notice bar says when not).</summary>
+    internal bool TrySave()
     {
         lock (SaveLock)
         {
@@ -604,6 +605,10 @@ public sealed class RemoteDevice
     public DateTimeOffset Paired { get; set; }
 
     public DateTimeOffset? LastSeen { get; set; }
+
+    /// <summary>Paired as a program ("for": "data"): only <c>/data.json</c> and <c>/metrics</c>, not the dashboards or fan profiles.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DataOnly { get; set; }
 
     /// <inheritdoc cref="AppSettings.OtherKeys"/>
     [JsonExtensionData]

@@ -20,6 +20,11 @@ public sealed class DialogService
     /// <summary>Every dashboard (set by the dashboard page) — dashboard windows can switch between them.</summary>
     public Func<IReadOnlyList<DashboardDocumentViewModel>> AllDashboards { get; set; } = () => [];
 
+    /// <summary>A dashboard was changed, added, moved or deleted (raised by the dashboard page): the phone page follows.</summary>
+    public event Action? DashboardsChanged;
+
+    public void OnDashboardsChanged() => DashboardsChanged?.Invoke();
+
     /// <summary>The dashboard selected on the dashboard page (opened by the overlay hotkey when no window is open).</summary>
     public Func<DashboardDocumentViewModel?> SelectedDashboard { get; set; } = () => null;
 
