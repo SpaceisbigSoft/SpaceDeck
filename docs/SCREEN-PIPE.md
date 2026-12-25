@@ -132,10 +132,18 @@ it has no screen for is ignored (logged once).
   5 s without sending.
 - Sends it on that cooler's worker thread, between the status polls, as 0x0E in 1013-byte B packets, at most
   30 frames a second per cooler on average and at most one per worker tick: a token bucket of 3, refilled at 30 a
-  second, so jittered frames at up to 30 a second are all sent at once; a frame without a token waits for a later
+  second, so jittered frames at up to 30 a second need not wait for a token; a frame without one waits for a later
   tick, replaced by any newer one. The status poll
   stays at most every 500 ms however often frames wake the worker. A failed write costs the frame and is logged; fan
-  and pump control never wait on a screen frame for more than one transfer.
+  and pump control never wait on a screen frame for more than one transfer and, since 2.0.183, the wait below.
+- **Waits for the cooler between frames (since plugin 2.0.183):** it sends a status request (0x81) behind each frame and
+  waits up to 100 ms for the answer before the next frame; one missing answer pauses frames for 1 s. A frame that
+  arrives meanwhile stays in the slot, replaced by any newer one. The cooler sends nothing back for 0x0E itself (dev PC,
+  0x7395 fw 1.6, 2026-12-24). Measured there: answers 32 ms after the frame on average at 1 frame a second, 27 ms (49 ms
+  at most) at 28.6.
+  Why: that day the cooler's USB side hung four times within 18 hours of moving pictures at 24–30 frames a second, and
+  only a restart of the USB device by Windows brought it back. The cause is not proven, and whether the wait prevents it
+  is open (24-hour test since 2026-12-24 20:10). Details: `docs/registers/lianli-galahad2-screen-and-ring.md`, 0x0E.
 - Once a minute while frames are sent, `plugin.log` has one line per cooler: frames sent, frames dropped before
   sending (replaced or expired), the average and longest time to write one frame, and the average frame size.
 - Never repeats a frame, never sends anything to the screen without a frame, and sends nothing to the screen when
