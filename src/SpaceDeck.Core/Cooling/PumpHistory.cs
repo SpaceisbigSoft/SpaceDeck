@@ -59,7 +59,7 @@ public sealed class PumpHistory
 /// <param name="opensBy">
 /// Set when the service has just started: it can't read anything until its hardware is open. Readings count as missing from
 /// <paramref name="startedAt"/> or from <see cref="Opened"/>, whichever is later, but no later than this; and as it can't know
-/// what it missed, a pump that reads normally again ends that alarm.
+/// what it missed, a pump that reads normally again ends that alarm. <see cref="Interrupted"/> does the same later on.
 /// </param>
 public sealed class PumpWatch(TimeSpan startedAt, TimeSpan? opensBy = null)
 {
@@ -74,20 +74,29 @@ public sealed class PumpWatch(TimeSpan startedAt, TimeSpan? opensBy = null)
     /// <summary>One reading could be a misread here too.</summary>
     public const int GoodReadings = 2;
 
+    private readonly TimeSpan _startedAt = startedAt;
     private TimeSpan _lastReadingAt = opensBy ?? startedAt;
     private bool _isOpen = opensBy is null;
+    private TimeSpan _seenAt = startedAt; // the last sign of the header, or the end of a sleep
+    private bool _isExcused; // interrupted, and not read normally again since
     private int _low;
     private int _good;
     private string? _lowestHeader;
     private string? _missingHeader;
 
-    /// <summary>When the first speed came; null before that.</summary>
+    /// <summary>When the first speed came, since the last <see cref="Interrupted"/> if there was one; null before that.</summary>
     public TimeSpan? FirstReadingAt { get; private set; }
 
     public float? LowestRpm { get; private set; }
 
-    /// <summary>The worst seen so far; it stays (a pump that recovers was still in trouble), except as told for opensBy.</summary>
+    /// <summary>Readings couldn't come for a while (<see cref="Interrupted"/>, or the service's start).</summary>
+    public bool WasInterrupted { get; private set; } = opensBy is not null;
+
+    /// <summary>The worst seen so far; it stays (a pump that recovers was still in trouble), unless <see cref="MayEnd"/>.</summary>
     public CoolerPumpAlarm Alarm { get; private set; }
+
+    /// <summary>The alarm is only that readings didn't come back after an interruption: a pump that reads normally ends it.</summary>
+    public bool MayEnd { get; private set; }
 
     /// <summary>The header the alarm is about; without one that of <see cref="LowestRpm"/>.</summary>
     public string? Header => Alarm == CoolerPumpAlarm.NoReading ? _missingHeader ?? _lowestHeader : _lowestHeader;
@@ -104,8 +113,7 @@ public sealed class PumpWatch(TimeSpan startedAt, TimeSpan? opensBy = null)
         }
 
         FirstReadingAt ??= at;
-        _isOpen = true;
-        _lastReadingAt = at;
+        Seen(at);
         if (!(LowestRpm <= v))
         {
             (LowestRpm, _lowestHeader) = (v, header);
@@ -113,14 +121,49 @@ public sealed class PumpWatch(TimeSpan startedAt, TimeSpan? opensBy = null)
 
         if (v < AlarmRpm && ++_low >= AlarmReadings)
         {
-            Alarm = CoolerPumpAlarm.Slow;
+            (Alarm, MayEnd) = (CoolerPumpAlarm.Slow, false);
         }
 
         _good = v < AlarmRpm ? 0 : _good + 1;
-        if (opensBy is not null && Alarm == CoolerPumpAlarm.NoReading && _good >= GoodReadings)
+        if (_good >= GoodReadings)
         {
-            Alarm = CoolerPumpAlarm.None;
+            _isExcused = false;
+            if (MayEnd)
+            {
+                (Alarm, MayEnd) = (CoolerPumpAlarm.None, false);
+            }
         }
+    }
+
+    /// <summary>The header was read, but its speed isn't sure yet: neither a good nor a low reading, and no missing one.</summary>
+    public void HeldBack(TimeSpan at)
+    {
+        _good = 0;
+        Seen(at);
+    }
+
+    /// <summary>
+    /// The sensors are being opened again, or the PC slept: that no readings come says nothing about the pump. They count as
+    /// missing from <see cref="Opened"/>, but no later than <paramref name="limit"/> after the header was last read, so that
+    /// opening again and again never hides a pump that is gone. An alarm that is there already stays.
+    /// </summary>
+    /// <param name="slept">The PC slept: until now nothing could be read, however long that was.</param>
+    public void Interrupted(TimeSpan at, TimeSpan limit, bool slept = false)
+    {
+        _seenAt = slept && at > _seenAt ? at : _seenAt;
+        _lastReadingAt = _seenAt + limit > _lastReadingAt ? _seenAt + limit : _lastReadingAt;
+        _isOpen = false;
+        _isExcused = true;
+        _good = 0;
+        FirstReadingAt = null;
+        WasInterrupted = true;
+    }
+
+    private void Seen(TimeSpan at)
+    {
+        _isOpen = true;
+        _lastReadingAt = at;
+        _seenAt = at;
     }
 
     /// <summary>The hardware is open (it delivers other readings): from now on the pump's is expected.</summary>
@@ -129,7 +172,7 @@ public sealed class PumpWatch(TimeSpan startedAt, TimeSpan? opensBy = null)
         if (!_isOpen)
         {
             _isOpen = true;
-            var expected = at > startedAt ? at : startedAt;
+            var expected = at > _startedAt ? at : _startedAt;
             _lastReadingAt = expected < _lastReadingAt ? expected : _lastReadingAt;
         }
     }
@@ -139,7 +182,7 @@ public sealed class PumpWatch(TimeSpan startedAt, TimeSpan? opensBy = null)
     {
         if (Alarm == CoolerPumpAlarm.None && now - _lastReadingAt >= BlindAfter)
         {
-            Alarm = CoolerPumpAlarm.NoReading;
+            (Alarm, MayEnd) = (CoolerPumpAlarm.NoReading, opensBy is not null || _isExcused);
         }
     }
 }

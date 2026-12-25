@@ -65,6 +65,12 @@ public interface ISensorSource : IDisposable
     /// </summary>
     bool IsRepeating => false;
 
+    /// <summary>
+    /// When the read behind the values of the last <see cref="Read"/> began (a timestamp of <see cref="TimeProvider.System"/>);
+    /// null when it ran in the same poll. A read on its own thread can be handed out most of an interval after it ended.
+    /// </summary>
+    long? ReadAt => null;
+
     /// <summary>The PC just woke up: time spent asleep must not count as a device or process not answering.</summary>
     void OnResumed()
     {

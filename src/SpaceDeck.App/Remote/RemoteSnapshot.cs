@@ -312,32 +312,46 @@ internal static class RemoteSnapshot
         }
     }
 
-    /// <summary>The last <paramref name="seconds"/> of each sensor's live history: id → [[t…], [v…]].</summary>
-    public static string History(SensorStore store, IEnumerable<string> ids, int seconds)
+    /// <summary>
+    /// The last <paramref name="seconds"/> of each sensor's live history, copied: on the UI thread, and <see cref="History"/>
+    /// writes it on any other (an hour of many sensors takes too long there).
+    /// </summary>
+    public static IReadOnlyList<HistorySamples> Samples(SensorStore store, IEnumerable<string> ids, int seconds)
     {
         var since = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - (Math.Clamp(seconds, 10, 3600) * 1000L);
+        var result = new List<HistorySamples>();
+        foreach (var id in ids.Distinct(StringComparer.Ordinal).Take(64))
+        {
+            if (!store.SensorsById.TryGetValue(id, out var sensor))
+            {
+                continue;
+            }
+
+            var times = new List<long>();
+            var values = new List<float>();
+            sensor.History.ForEach((t, v) =>
+            {
+                if (t >= since)
+                {
+                    times.Add(t);
+                    values.Add(v);
+                }
+            });
+            result.Add(new HistorySamples(id, times, values));
+        }
+
+        return result;
+    }
+
+    /// <summary>What the page gets of <see cref="Samples"/>: id → [[t…], [v…]]. Any thread.</summary>
+    public static string History(IReadOnlyList<HistorySamples> samples)
+    {
         using var buffer = new MemoryStream();
         using (var w = new Utf8JsonWriter(buffer))
         {
             w.WriteStartObject();
-            foreach (var id in ids.Distinct(StringComparer.Ordinal).Take(64))
+            foreach (var (id, times, values) in samples)
             {
-                if (!store.SensorsById.TryGetValue(id, out var sensor))
-                {
-                    continue;
-                }
-
-                var times = new List<long>();
-                var values = new List<float>();
-                sensor.History.ForEach((t, v) =>
-                {
-                    if (t >= since)
-                    {
-                        times.Add(t);
-                        values.Add(v);
-                    }
-                });
-
                 w.WriteStartArray(id);
                 w.WriteStartArray();
                 foreach (var t in times)
@@ -553,3 +567,6 @@ internal static class RemoteSnapshot
             ? $"rgba({c.R},{c.G},{c.B},{(c.A / 255.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)})"
             : "gray";
 }
+
+/// <summary>One sensor's samples, oldest first; a missing one is NaN.</summary>
+internal sealed record HistorySamples(string Id, IReadOnlyList<long> Times, IReadOnlyList<float> Values);

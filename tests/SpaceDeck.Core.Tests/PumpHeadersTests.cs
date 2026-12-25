@@ -30,6 +30,19 @@ public class PumpHeadersTests
         return watch;
     }
 
+    [Fact]
+    public void ASpeedThatIsHeldBack_IsNoSpeed()
+    {
+        var headers = new PumpHeaders();
+        headers.SetSensors(Board);
+        headers.Look(Values(), S(0), i => i == 1); // another fan
+        Assert.Equal((2910f, false), (headers.Rpm, headers.IsHeldBack));
+        headers.Look(Values(), S(1), i => i == 0);
+        Assert.Equal((null, true, "Pump Fan"), (headers.Rpm, headers.IsHeldBack, headers.Name));
+        headers.Look(Values(pump: null), S(2), i => i == 0); // not even an old speed
+        Assert.Equal((null, false), (headers.Rpm, headers.IsHeldBack));
+    }
+
     // ---- A board that repeats itself -----------------------------------------------------------------------------------
 
     [Fact]

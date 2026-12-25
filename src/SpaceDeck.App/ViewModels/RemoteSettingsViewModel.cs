@@ -334,7 +334,7 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
     private void RefreshDevices()
     {
         Devices.Clear();
-        foreach (var d in _settings.Remote.Devices.OrderByDescending(d => d.LastSeen ?? d.Paired))
+        foreach (var d in _settings.Remote.AllPaired.OrderByDescending(d => d.LastSeen ?? d.Paired))
         {
             var seen = d.LastSeen is { } s ? $"last seen {Appearance.When(s.LocalDateTime, isKept: true)}" : $"paired {Appearance.When(d.Paired.LocalDateTime, isKept: true)}";
             Devices.Add(new RemoteDeviceRow(d, d.Name, d.DataOnly ? $"{seen}, sensor data only" : seen));

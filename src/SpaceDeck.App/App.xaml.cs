@@ -133,6 +133,10 @@ public partial class App : Application
             settings.NewLook &= settings.SetupCompleted; // a replay's first start isn't a new install: as before
             settings.SetupCompleted = true; // a replay has nothing to set up
         }
+        else
+        {
+            AppLifetime.KeepStartWithWindows(settings);
+        }
 
         // Skin first: converters and views resolve "Skin.*" resources as soon as they're created.
         ChosenLook.Start(settings);

@@ -106,6 +106,36 @@ public static partial class PastAlerts
     }
 
     /// <summary>
+    /// The events of the log that came after <paramref name="last"/>, which is in the log too. Found by what it says: the log has
+    /// only the clock of the time zone the PC was in.
+    /// </summary>
+    /// <param name="last">Null = none was kept: all of them.</param>
+    public static IEnumerable<PastAlertEvent> After(PastAlertEvent? last, IReadOnlyList<PastAlertEvent> log)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        if (last is null)
+        {
+            return log;
+        }
+
+        var found = -1;
+        var nearest = MostZonesApartMs;
+        for (var i = 0; i < log.Count; i++)
+        {
+            var apart = Math.Abs(log[i].AtUnixMs - last.AtUnixMs);
+            if (apart <= nearest && log[i].To == last.To && log[i].Name == last.Name.TrimEnd() && log[i].Group == last.Group && log[i].Message == last.Message.Trim())
+            {
+                (found, nearest) = (i, apart);
+            }
+        }
+
+        return found >= 0 ? log.Skip(found + 1) : log.Where(e => e.AtUnixMs > last.AtUnixMs); // not in the log any more, or never
+    }
+
+    /// <summary>From UTC−12 to UTC+14.</summary>
+    private const long MostZonesApartMs = 26 * 3_600_000;
+
+    /// <summary>
     /// The alerts these events make up, by their start. <paramref name="events"/> in the order they were written: a clock that
     /// was set back in between must not swap an alert's start and end.
     /// </summary>

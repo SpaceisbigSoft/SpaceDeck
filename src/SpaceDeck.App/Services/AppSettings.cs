@@ -109,6 +109,18 @@ public sealed class AppSettings
     /// </summary>
     public bool CloseAnswered { get; set; }
 
+    /// <summary>
+    /// The choice behind Windows' own "start with Windows" entry, which an uninstall removes: after installing again the entry is put
+    /// back (<see cref="AppLifetime.KeepStartWithWindows"/>). Null = never seen on.
+    /// </summary>
+    public bool? StartWithWindows { get; set; }
+
+    /// <summary>
+    /// An update brought limits that this user hasn't been told of (<see cref="AlertService.NewLimitsText"/>). Null in settings from
+    /// before 0.3.0, which <see cref="Load"/> takes for true; a new installation has false.
+    /// </summary>
+    public bool? NewLimitsPending { get; set; }
+
     /// <summary>Minimizing hides SpaceDeck to the tray instead of the taskbar.</summary>
     public bool MinimizeToTray { get; set; }
 
@@ -227,11 +239,11 @@ public sealed class AppSettings
     public static AppSettings Load()
     {
         var file = new SafeJsonFile(FilePath);
-        var tokensHashed = false;
+        var mustSave = false;
         var loaded = file.Load(json =>
         {
             var parsed = Parse(json);
-            tokensHashed = parsed is not null && Normalize(parsed);
+            mustSave = parsed is not null && Normalize(parsed);
             return parsed;
         });
         if (file.Problem("your settings") is { } problem)
@@ -242,7 +254,8 @@ public sealed class AppSettings
         // No file at all = first run.
         var firstRun = file.State == StoredFileState.Missing;
         // FollowContrastTheme set: ChosenLook then has nothing to decide, and writes no defaults over a file that couldn't be read.
-        loaded ??= new AppSettings { SetupCompleted = !firstRun, NewLook = firstRun, PeakLearning = CurrentPeakLearning, FollowContrastTheme = true };
+        loaded ??= new AppSettings { SetupCompleted = !firstRun, NewLook = firstRun, PeakLearning = CurrentPeakLearning, FollowContrastTheme = true, NewLimitsPending = false };
+        loaded.NewLimitsPending ??= true;
         if (firstRun && !AppMode.IsReplay)
         {
             // What somebody has already told Windows need not be looked for again here.
@@ -251,9 +264,9 @@ public sealed class AppSettings
 
 
         loaded._file = file;
-        if (tokensHashed)
+        if (mustSave)
         {
-            // The plain tokens leave the file now, not at the next unrelated save.
+            // The plain tokens leave the file now, not at the next unrelated save; so do programs' keys among the devices.
             if (loaded.TrySave()) // else the copy may be the only good one
             {
                 TryDelete(file.CopyPath); // …and the copy of the old file that save just made
@@ -280,7 +293,7 @@ public sealed class AppSettings
         return settings;
     }
 
-    /// <summary>Repairs missing and out-of-range values. True if plain device tokens were hashed (the file should be saved).</summary>
+    /// <summary>Repairs missing and out-of-range values. True if plain device tokens were hashed or keys moved (the file should be saved).</summary>
     private static bool Normalize(AppSettings loaded)
     {
         loaded.HistorySensors = [.. (loaded.HistorySensors ?? []).Where(id => id is not null)]; // hand-edited "null"
@@ -335,6 +348,11 @@ public sealed class AppSettings
         loaded.Remote.Devices = [.. (loaded.Remote.Devices ?? []).Where(d => d is not null)];
         var tokensHashed = HashPlainTokens(loaded.Remote.Devices);
         loaded.Remote.Devices = [.. loaded.Remote.Devices.Where(d => RemoteTokens.IsHash(d.TokenHash))];
+        var programsMoved = loaded.Remote.Devices.Exists(d => d.DataOnly); // written so by builds of 0.3.0 before its release
+        loaded.Remote.Programs = [.. (loaded.Remote.Programs ?? []).Where(d => d is not null && RemoteTokens.IsHash(d.TokenHash)),
+            .. loaded.Remote.Devices.Where(d => d.DataOnly)];
+        loaded.Remote.Devices.RemoveAll(d => d.DataOnly);
+        loaded.Remote.Programs.ForEach(d => d.DataOnly = true); // whatever a hand edit says: the list decides
         if (loaded.Remote.Pin is not { Length: 6 } pin || !pin.All(char.IsAsciiDigit))
         {
             loaded.Remote.Pin = RemoteSettings.NewPin(); // hand-edited: an empty or short PIN must never pair
@@ -346,7 +364,7 @@ public sealed class AppSettings
         loaded.QuietFrom ??= "23:00";
         loaded.QuietTo ??= "07:00";
         loaded.CoolerScreens = CoolerScreenSettings.Clean(loaded.CoolerScreens);
-        return tokensHashed;
+        return tokensHashed || programsMoved;
     }
 
     /// <summary>
@@ -597,7 +615,18 @@ public sealed class RemoteSettings
     /// <summary>Shown in SpaceDeck; typed on a new device to pair it.</summary>
     public string Pin { get; set; } = NewPin();
 
+    /// <summary>Browsers: they may open the dashboards, and with <see cref="AllowControl"/> switch the fan profile.</summary>
     public List<RemoteDevice> Devices { get; set; } = [];
+
+    /// <summary>
+    /// Paired programs (<see cref="RemoteDevice.DataOnly"/>). Apart from <see cref="Devices"/>, as 0.2.3 doesn't know the difference
+    /// and would open everything to them.
+    /// </summary>
+    public List<RemoteDevice> Programs { get; set; } = [];
+
+    /// <summary>Everything that is paired.</summary>
+    [JsonIgnore]
+    public IEnumerable<RemoteDevice> AllPaired => Devices.Concat(Programs);
 
     public static string NewPin() =>
         System.Security.Cryptography.RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
@@ -629,7 +658,7 @@ public sealed class RemoteDevice
 
     public DateTimeOffset? LastSeen { get; set; }
 
-    /// <summary>Paired as a program ("for": "data"): only <c>/data.json</c> and <c>/metrics</c>, not the dashboards or fan profiles.</summary>
+    /// <summary>Paired as a program ("for": "data"): only <c>/data.json</c> and <c>/metrics</c>, not the dashboards or fan profiles. Then it is one of <see cref="RemoteSettings.Programs"/>.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool DataOnly { get; set; }
 

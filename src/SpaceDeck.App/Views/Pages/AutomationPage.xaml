@@ -95,7 +95,7 @@
                       <TextBlock Text="&#xE70D;" FontFamily="{StaticResource IconFont}" />
                     </Button>
                     <Button Style="{DynamicResource Ui.Button.Small}" Content="Replace sensor…" Margin="8,0,0,0" AutomationProperties.Name="{Binding Title, Mode=OneWay, StringFormat='Replace the sensor of {0}'}"
-                            Visibility="{Binding IsSensorGone, Converter={StaticResource VisibleWhen}}"
+                            Visibility="{Binding CanReplace, Converter={StaticResource VisibleWhen}}"
                             Command="{Binding DataContext.ReplaceSensorCommand, ElementName=Root}" CommandParameter="{Binding}" />
                     <Button Style="{DynamicResource Ui.Button.Small}" Content="Edit…" Margin="8,0,0,0" AutomationProperties.Name="{Binding Title, Mode=OneWay, StringFormat='Edit {0}'}"
                             Command="{Binding DataContext.EditRuleCommand, ElementName=Root}" CommandParameter="{Binding}" />

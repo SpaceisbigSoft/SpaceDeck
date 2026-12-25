@@ -284,11 +284,11 @@ public sealed partial class AutomationService : ObservableObject
             : null;
         if (rule is null)
         {
-            _recorder.AutomaticStoppedByUser = false; // the rule ended: next time it may record again
+            _recorder.RuleEnded(); // next time it may record again
             _lastRecordError = null;
         }
 
-        if (rule is not null && !_recorder.IsRecording && !_recorder.AutomaticStoppedByUser)
+        if (rule is not null && !_recorder.IsRecording && _recorder.MayStartAutomatically)
         {
             // Retried every check (e.g. "no sensors yet" clears once connected), but each distinct failure is logged once.
             var name = AutomationEngine.DisplayName(rule);

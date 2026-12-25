@@ -206,6 +206,8 @@ public static class CoolerRestartText
                 + $" Check the date and time in Windows and leave the PC on.{available}",
             CoolerRestartBlock.CannotRecord => "SpaceDeck can't read or save when it last restarted the cooler, so it won't do it now."
                 + @" Free some disk space and wait a minute. If that doesn't help, delete C:\ProgramData\SpaceDeck\cooler-usb-restarts.txt, then restart the PC.",
+            CoolerRestartBlock.CannotReadTimes => "SpaceDeck can't read when it last restarted the cooler, so it won't do it now."
+                + " It keeps trying to read that. If this stays, restart the PC.",
             _ => "The cooler can't be restarted right now.", // a reason only a newer collector knows
         };
     }

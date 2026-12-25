@@ -26,6 +26,9 @@ internal sealed class ChipLock : IChipLock
     /// <summary>Embedded controllers (LHM's <c>Mutexes.WaitEc</c>).</summary>
     public const string EmbeddedController = @"Global\Access_EC";
 
+    /// <summary>AMD processors' temperatures and power (LHM's <c>Mutexes.WaitPciBus</c>).</summary>
+    public const string PciBus = @"Global\Access_PCI";
+
     private readonly Mutex _mutex;
 
     private ChipLock(Mutex mutex) => _mutex = mutex;

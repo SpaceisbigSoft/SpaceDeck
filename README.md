@@ -120,6 +120,10 @@ and cooler screen go on only while it runs. Change it in Settings → Start-up a
 **Updating:** SpaceDeck can check for new versions (Settings → About and updates, in the classic look About → Updates;
 off by default). Installing a new MSI over the old one keeps all settings and history, and your look: the new look of
 0.3.0 is an entry in the Look list. The app and the background service belong together; the MSI updates both.
+It closes SpaceDeck for everybody who is signed in to the PC; the others start it again themselves.
+
+**Going back to an older version:** uninstall SpaceDeck first; your settings stay. Uninstalling ends the start with Windows:
+0.2.3 and older need it turned on again, 0.3.0 and newer do that themselves.
 
 ### Uninstalling, and removing everything
 

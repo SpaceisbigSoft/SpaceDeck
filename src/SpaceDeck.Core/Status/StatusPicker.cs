@@ -139,6 +139,11 @@ public static class StatusPicker
             return new(StatusSeverity.Waiting, $"Waiting for {List(awaited)}.{filling}");
         }
 
+        if (input.NewLimits is { } news)
+        {
+            return new(StatusSeverity.Info, news + also, new(StatusActionKind.ShowLimits, "Show limits"));
+        }
+
         if ((missing ?? problems.FirstOrDefault()) is { } information)
         {
             return new(StatusSeverity.Info, information.Text + filling, information.Action);
@@ -229,6 +234,10 @@ public static class StatusPicker
         if (!input.IsSettling)
         {
             problems.AddRange(lost.Select(g => new Problem(g.Severity, Sentence(g, input), ActionFor(g, input), g.First.HardwareId)));
+
+            // Information, as with "Not found": but nobody would notice that a warning can't come any more.
+            problems.AddRange(input.Blocked.Select(b => new Problem(StatusSeverity.Info, $"{b.Name} has no value, so its limits and rules don’t work. {b.Why}",
+                b.IsNotFound ? new(StatusActionKind.ReplaceInput, "Replace…", b.SensorId) : null, b.SensorId)));
         }
 
         problems.AddRange(SourceProblems(input, lost));
@@ -322,6 +331,11 @@ public static class StatusPicker
         if (notFound.Count > 0)
         {
             return new(StatusSeverity.Info, notFound.Count == 1 ? $"Not found: {notFound[0]}" : $"{notFound.Count} not found");
+        }
+
+        if (!input.IsSettling && input.Blocked.Count > 0)
+        {
+            return new(StatusSeverity.Info, input.Blocked.Count == 1 ? $"{input.Blocked[0].Name}: no value" : $"{input.Blocked.Count} without a value");
         }
 
         if (silent.Count > 0)

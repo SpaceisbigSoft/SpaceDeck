@@ -88,6 +88,52 @@ public sealed class PollingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SettingsChangesWithoutAPause_DontMakeItReadMoreOften()
+    {
+        using var service = Service();
+        _hub.RequestConfig(new SetConfigRequest(5000, null, null));
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => !_values.IsEmpty);
+
+        var before = _source.Updates;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (watch.Elapsed < TimeSpan.FromSeconds(1.5))
+        {
+            _hub.RequestConfig(new SetConfigRequest(4000, null, null));
+            await Task.Delay(1);
+        }
+
+        var reads = _source.Updates - before;
+        var most = (watch.ElapsedMilliseconds / CollectorOptions.MinPollIntervalMs) + 2;
+        await service.StopAsync(CancellationToken.None);
+        Assert.InRange(reads, 1, most); // 1: they are applied soon, not after the interval
+        Assert.Equal(4000, _hub.CollectorStatus?.PollIntervalMs);
+    }
+
+    [Fact]
+    public async Task AFailedService_EndsTheCollector_ButNotInARestartLoop()
+    {
+        using var failed = new FailingService();
+        await failed.StartAsync(CancellationToken.None);
+        await Until(() => failed.ExecuteTask!.IsFaulted);
+        using var looping = Service(restartLoop: 4);
+        using var fine = Service(); // also what a loop that is over looks like
+
+        Assert.Null(FailedServices.FindToRestartFor([failed, looping]));
+        Assert.Equal(nameof(FailingService), FailedServices.FindToRestartFor([failed, fine])?.Name);
+        Assert.Null(FailedServices.FindToRestartFor([fine]));
+    }
+
+    private sealed class FailingService : BackgroundService
+    {
+        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        {
+            await Task.Yield();
+            throw new InvalidOperationException("odd");
+        }
+    }
+
+    [Fact]
     public void SettingsChanges_ToSaveAndForNow_StayApart_HoweverMany()
     {
         for (var i = 0; i < 100; i++)
@@ -102,6 +148,28 @@ public sealed class PollingServiceTests : IDisposable
         Assert.Equal(new SetConfigRequest(399, null, null), _hub.TakeConfigRequest());
         Assert.Null(_hub.TakeConfigRequest());
         Assert.False(_hub.HasPendingConfig);
+    }
+
+    /// <summary>What the cooler restart asks of a poll: how old its values are, and when the sources go.</summary>
+    [Fact]
+    public async Task ThePoll_SaysWhenItRead_AndWhenTheSourcesClose()
+    {
+        var closing = 0;
+        _hub.SourcesClosing += () => Interlocked.Increment(ref closing);
+        var ages = new ConcurrentQueue<TimeSpan>();
+        _hub.ValuesPublished += _ => ages.Enqueue(System.Diagnostics.Stopwatch.GetElapsedTime(_hub.ReadAt!.Value));
+        _source.Delay = TimeSpan.FromMilliseconds(100);
+        using var service = Service();
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => ages.Count >= 2);
+        Assert.All(ages, a => Assert.True(a >= TimeSpan.FromMilliseconds(90), $"{a}")); // from before the read, not after it
+
+        _source.ReadAt = 5;
+        await Until(() => _hub.ReadAt == 5);
+        Assert.Equal(0, Volatile.Read(ref closing));
+        _hub.RequestRestartSensors();
+        await Until(() => Volatile.Read(ref closing) == 1);
+        await service.StopAsync(CancellationToken.None);
     }
 
     [Fact]
@@ -413,6 +481,8 @@ public sealed class PollingServiceTests : IDisposable
         public float Value { get => _value; set => _value = value; }
 
         public TimeSpan Delay { get; set; }
+
+        public long? ReadAt { get; set; }
 
         public int Resumes => Volatile.Read(ref _resumes);
 

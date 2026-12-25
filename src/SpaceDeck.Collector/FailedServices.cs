@@ -21,6 +21,17 @@ internal static partial class FailedServices
         return null;
     }
 
+    /// <summary>
+    /// The failed service to end the collector for, so that Windows starts it again; null for none. Not in a restart loop: then it
+    /// is what keeps failing. Asked when the host stops, not at the start: a loop is over after a while, and weeks later a
+    /// service that fails once must not leave the collector off.
+    /// </summary>
+    public static (string Name, Exception Error)? FindToRestartFor(IEnumerable<IHostedService> services)
+    {
+        var all = services.ToList();
+        return all.OfType<Polling.PollingService>().Any(p => p.IsInRestartLoop) ? null : Find(all);
+    }
+
     [LoggerMessage(Level = LogLevel.Critical, Message = "{Service} ended with an error; the collector ends so that Windows starts it again.")]
     public static partial void LogFailed(ILogger logger, Exception ex, string service);
 }

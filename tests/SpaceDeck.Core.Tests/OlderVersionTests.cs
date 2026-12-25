@@ -58,7 +58,27 @@ public sealed class OlderVersionTests : IDisposable
         Assert.All(file["tiles"]!.AsArray(), t => Assert.Contains((string)t!["type"]!, KindsOf023));
         Assert.Null(file["screen"]);
         Assert.Equal(1920, (int)file["monitor"]!["width"]!);
-        Assert.Equal(Enum.GetNames<WidgetType>().Except(KindsOf023), file["unreadTiles"]!.AsArray().Select(t => (string)t!["type"]!));
+        Assert.Equal([.. Enum.GetNames<WidgetType>().Except(KindsOf023), "Section"], file["unreadTiles"]!.AsArray().Select(t => (string)t!["type"]!).OrderBy(t => t == "Section"));
+    }
+
+    /// <summary>0.2.3 shows a section it doesn't know as the processor.</summary>
+    [Theory]
+    [InlineData("cooling", 1)]
+    [InlineData("voltages", 1)]
+    [InlineData("cpu", 2)]
+    public void ASectionOnlyThisVersionKnows_IsSetAside(string section, int left)
+    {
+        var doc = new DashboardDocument
+        {
+            Id = "a",
+            Name = "A",
+            Tiles = [new TileSpec { Type = WidgetType.Section, Section = section, ColSpan = 3, RowSpan = 6 }, new TileSpec { Type = WidgetType.Clock, Row = 6, ColSpan = 3, RowSpan = 2 }],
+        };
+        SectionBars.Normalize(doc.Tiles[0]);
+        Assert.Equal(left, Saved(doc)["tiles"]!.AsArray().Count);
+        var back = Assert.Single(new DashboardRepository(_dir).LoadAll());
+        Assert.Equal((section, null), (back.Tiles[0].Section, back.UnreadTiles)); // first again
+        Assert.Equal(DashboardRepository.Serialize(doc), DashboardRepository.Serialize(back));
     }
 
     [Fact]

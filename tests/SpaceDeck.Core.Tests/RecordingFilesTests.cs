@@ -29,6 +29,34 @@ public sealed class RecordingFilesTests : IDisposable
     public void OnlyTheCsvNamedAsTheSummary_IsItsOwn(string summary, string csv, bool expected) =>
         Assert.Equal(expected, RecordingFiles.IsOwnCsv(Path.Combine(_dir, summary), csv));
 
+    /// <summary>On a full disk closing the file fails too: that must neither end the app nor leave the file.</summary>
+    [Fact]
+    public void ACsvThatCannotBeWritten_IsTakenBack()
+    {
+        var (csv, _) = RecordingFiles.Create(_dir, "Full");
+        var writer = new StreamWriter(new FullDisk(csv));
+        writer.Write("Time");
+        Assert.Throws<IOException>(writer.Flush);
+
+        RecordingFiles.Discard(writer, csv);
+        Assert.Empty(Directory.GetFiles(_dir));
+    }
+
+    private sealed class FullDisk(Stream file) : MemoryStream
+    {
+        public override void Write(byte[] buffer, int offset, int count) => throw new IOException("Full");
+
+        public override void Write(ReadOnlySpan<byte> buffer) => throw new IOException("Full");
+
+        public override void Flush() => throw new IOException("Full");
+
+        protected override void Dispose(bool disposing)
+        {
+            file.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
     private (string Csv, string Summary) Create(string name)
     {
         var (csv, summary) = RecordingFiles.Create(_dir, name);

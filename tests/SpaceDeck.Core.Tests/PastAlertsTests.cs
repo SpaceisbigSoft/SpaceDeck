@@ -113,7 +113,7 @@ public sealed class PastAlertsTests : IDisposable
         var now = Utc("2026-12-23 12:00");
         var file = new PastAlertFile(path, log, Eastern);
         file.Append(Event(now - 1000, AlertLevel.Normal, AlertLevel.Warning));
-        File.AppendAllText(log, "2026-12-23 07:00:00  Warning         CPU (Intel)  96.0 °C\r\n"); // the log goes on beside it
+        File.AppendAllText(log, "2026-12-23 06:59:59  Warning         CPU Package (CPU)  97.0 °C\r\n"); // the log goes on beside it
         Assert.Equal([null, null, "a"], file.Read(now).Select(e => e.SensorId));
 
         // A line cut off by a crash costs only itself.
@@ -127,6 +127,30 @@ public sealed class PastAlertsTests : IDisposable
         file.Append(Event(now + (400 * Day), AlertLevel.Normal, AlertLevel.Warning));
         Assert.Single(file.Read(now + (400 * Day)));
         Assert.Single(File.ReadAllLines(path));
+    }
+
+    /// <summary>0.2.3, used again for a while, writes only the log.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(9)] // meanwhile the PC flew east: the log's clock times were another zone's
+    public void WhatOnlyTheLogGotSince_IsTakenOver_Once(int hoursEast)
+    {
+        var (path, log) = (Path.Combine(_folder, "alert-history.jsonl"), Path.Combine(_folder, "alerts.log"));
+        File.WriteAllText(log, "2026-12-19 10:00:00  Warning         CPU Package (CPU)  97.0 °C\n2026-12-20 10:00:00  Warning         CPU Package (CPU)  97.0 °C\n");
+        var zone = TimeZoneInfo.CreateCustomTimeZone("east", Eastern.BaseUtcOffset + TimeSpan.FromHours(hoursEast), "east", "east");
+        var now = Utc("2026-12-25 12:00");
+        Assert.Equal(2, new PastAlertFile(path, log, Eastern).Read(now).Count);
+        Assert.Equal(2, new PastAlertFile(path, log, zone).Read(now).Count); // nothing twice
+
+        File.AppendAllText(log, "2026-12-22 10:00:00  Critical        GPU Core (RTX)  90.0 °C (limit 88.0 °C)\n");
+        var file = new PastAlertFile(path, log, zone);
+        file.Append(Event(now, AlertLevel.Normal, AlertLevel.Warning));
+        Assert.Equal(["CPU Package", "CPU Package", "GPU Core", "CPU Package"], file.Read(now).Select(e => e.Name));
+        Assert.Equal(4, File.ReadAllLines(path).Length);
+
+        // The log started over meanwhile: by the time alone.
+        File.WriteAllText(log, "2026-12-24 01:00:00  Warning         GPU Core (RTX)  81.0 °C\n2026-12-25 23:00:00  Warning         GPU Core (RTX)  82.0 °C\n");
+        Assert.Equal("82.0 °C", new PastAlertFile(path, log, Eastern).Read(now + Day).Skip(4).Single().Message);
     }
 
     [Fact]

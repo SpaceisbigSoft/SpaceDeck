@@ -305,6 +305,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         try
         {
             DashboardDocumentViewModel? show = null;
+            var returned = new List<DashboardDocumentViewModel>();
             foreach (var change in changes)
             {
                 if (change.After is null)
@@ -319,6 +320,7 @@ public sealed partial class DashboardViewModel : ObservableObject
                     dashboard = NewViewModel(doc);
                     Dashboards.Add(dashboard);
                     show = dashboard;
+                    returned.Add(dashboard);
                 }
                 else
                 {
@@ -348,6 +350,11 @@ public sealed partial class DashboardViewModel : ObservableObject
                 _services.Dialogs.CloseDashboardWindow(dashboard);
                 Dashboards.Remove(dashboard);
                 dashboard.Dispose();
+            }
+
+            foreach (var dashboard in returned)
+            {
+                _services.Dialogs.ReturnDashboardWindow(dashboard);
             }
 
             OnPropertyChanged(nameof(IsWaiting));

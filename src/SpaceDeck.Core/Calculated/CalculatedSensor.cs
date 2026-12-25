@@ -88,6 +88,9 @@ public sealed class CalculatedSensor
         return result is { } r ? (r * factor) + offset : null;
     }
 
+    /// <summary>Without any one input there is no result; the other operations go on with the inputs they have.</summary>
+    public bool NeedsAll => Operation is CalcOperation.Sum or CalcOperation.Difference;
+
     public double? Evaluate(IReadOnlyList<double?> values) => Evaluate(Operation, values, Factor, Offset);
 
     /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>

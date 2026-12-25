@@ -15,8 +15,14 @@ public sealed class PumpHeaders
     private int[] _pumps = [];
     private int[] _others = [];
 
-    /// <summary>The lowest speed of the pump headers; null when one can't be read, there is none, or the board only repeats old values.</summary>
+    /// <summary>
+    /// The lowest speed of the pump headers; null when one can't be read, there is none, the board only repeats old values, or
+    /// <see cref="IsHeldBack"/>.
+    /// </summary>
     public float? Rpm { get; private set; }
+
+    /// <summary>All headers were read, but one just jumped and that has to be confirmed: its speed now isn't known.</summary>
+    public bool IsHeldBack { get; private set; }
 
     /// <summary>The header <see cref="Rpm"/> is from, or the one that can't be read; null when the board has none named for a pump.</summary>
     public string? Name { get; private set; }
@@ -39,11 +45,13 @@ public sealed class PumpHeaders
         _frozen.SetSensors(catalog, _pumps);
         Name = _pumps.Length > 0 ? _sensors[_pumps[0]].Name : null;
         Rpm = null;
+        IsHeldBack = false;
         Elsewhere = null;
     }
 
     /// <summary>Takes a poll's values.</summary>
-    public void Look(IReadOnlyList<float?> values, TimeSpan now)
+    /// <param name="isHeldBack">Whether the value at a place in the catalog is an older one, shown while a jump waits to be confirmed.</param>
+    public void Look(IReadOnlyList<float?> values, TimeSpan now, Func<int, bool>? isHeldBack = null)
     {
         ArgumentNullException.ThrowIfNull(values);
         var frozen = _frozen.Look(values, now);
@@ -60,7 +68,8 @@ public sealed class PumpHeaders
             Name = _sensors[at >= 0 ? at : _pumps.FirstOrDefault(i => i >= values.Count || values[i] is null, _pumps[0])].Name;
         }
 
-        Rpm = frozen ? null : lowest;
+        IsHeldBack = !frozen && lowest is not null && isHeldBack is not null && _pumps.Any(isHeldBack);
+        Rpm = frozen || IsHeldBack ? null : lowest;
         var seemsUnused = _pumps.Length == 0 || (at >= 0 && !Turns(at) && !_turned.Contains(_sensors[at].Id));
         Elsewhere = seemsUnused && _others.Where(i => i != at && Turns(i)).Select(i => (int?)i).FirstOrDefault() is { } other ? _sensors[other].Name : null;
 
@@ -68,5 +77,5 @@ public sealed class PumpHeaders
     }
 
     /// <summary>A poll whose values can't be read: from another catalog than the one that is known.</summary>
-    public void Miss() => Rpm = null;
+    public void Miss() => (Rpm, IsHeldBack) = (null, false);
 }

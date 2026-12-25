@@ -25,7 +25,15 @@ public sealed partial class AutomationRuleRow : ObservableObject
 
     /// <summary>The sensor isn't there at all: another one can take its place.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanReplace))]
     private bool _isSensorGone;
+
+    /// <summary>The rule goes by a calculated sensor, and one of that sensor's inputs isn't there.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanReplace))]
+    private bool _isInputGone;
+
+    public bool CanReplace => IsSensorGone || IsInputGone;
 
     public AutomationRuleRow(AutomationRule rule, SensorStore store, Action save)
     {
@@ -69,10 +77,13 @@ public sealed partial class AutomationRuleRow : ObservableObject
 
         // Not before the first list of sensors came.
         IsSensorGone = Rule is { IsSensorRule: true, SensorId: { } id } && store.SensorsById.Count > 0 && !store.SensorsById.ContainsKey(id);
-        Problem = !Rule.Enabled || !(isWithoutReading || IsSensorGone) ? null
-            : !isActive ? "Its sensor gives no reading, so the rule can’t turn on."
+        var blocked = Rule.IsSensorRule ? BlockedSensors.Of(store, Rule.SensorId) : null;
+        IsInputGone = blocked is { IsNotFound: true };
+        Problem = !Rule.Enabled || !(isWithoutReading || IsSensorGone || blocked is not null) ? null
+            : (!isActive ? "Its sensor gives no reading, so the rule can’t turn on."
             : AutomationEngine.IsCoolingRule(Rule.Trigger, store.KindOf(Rule.SensorId ?? "")) ? "Its sensor gives no reading. The rule stays on, so the cooling doesn’t drop."
-            : "Its sensor gives no reading, so the rule is about to turn off.";
+            : "Its sensor gives no reading, so the rule is about to turn off.")
+            + (blocked is null ? "" : $" {blocked.Name}: {blocked.Reason}");
     }
 
     /// <summary>"When eldenring is running", "When CPU Package ≥ 80.0 °C for 10 s", "Every day 22:00–07:00".</summary>
@@ -297,6 +308,12 @@ public sealed partial class AutomationViewModel : ObservableObject
     [RelayCommand]
     private void ReplaceSensor(AutomationRuleRow? row)
     {
+        if (row is { IsInputGone: true } && _store.CalculatedSensors.FirstOrDefault(c => c.SensorId == row.Rule.SensorId) is { } calculated)
+        {
+            _dialogs.EditCalculatedSensor(calculated); // the rule's own sensor is fine
+            return;
+        }
+
         if (row?.Rule.SensorId is not { } missing || _linker is null || _dialogs.PickReplacement(missing) is not { } id
             || !_store.SensorsById.TryGetValue(id, out var sensor))
         {

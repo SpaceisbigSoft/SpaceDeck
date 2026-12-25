@@ -59,6 +59,33 @@ public class StatusPickerTests
         Check(Input() with { Sensors = Many(270, limits: false) }, StatusSeverity.Calm, "All 270 sensors reading.", null, "All sensors reading");
     }
 
+    /// <summary>A limit on a total without a value does nothing: never "all is well".</summary>
+    [Fact]
+    public void ACalculatedSensorWithoutItsInput_IsNamed()
+    {
+        var gone = new StatusBlocked("calc:x", "CPU + GPU power", ["GPU Power"], IsNotFound: true);
+        Check(Input() with { Blocked = [gone] }, StatusSeverity.Info,
+            "CPU + GPU power has no value, so its limits and rules don’t work. Not found: GPU Power.", "Replace…", "CPU + GPU power: no value");
+        var row = Assert.Single(StatusPicker.Pick(Input() with { Blocked = [gone] }).Alerts);
+        Assert.Equal((AlertLevel.Normal, StatusActionKind.ReplaceInput, "calc:x"), (row.Level, row.Action!.Kind, row.Action.SensorId));
+
+        Check(Input() with { Blocked = [gone with { IsNotFound = false }] }, StatusSeverity.Info,
+            "CPU + GPU power has no value, so its limits and rules don’t work. No reading: GPU Power.", null, "CPU + GPU power: no value");
+        Check(Input() with { Blocked = [gone, gone with { SensorId = "calc:y" }] }, StatusSeverity.Info,
+            "CPU + GPU power has no value, so its limits and rules don’t work. Not found: GPU Power.", "Replace…", "2 without a value");
+        Assert.Empty(StatusPicker.Pick(Input() with { Blocked = [gone], IsSettling = true }).Alerts); // still waited for
+        Assert.StartsWith("GPU hot spot is 96", StatusPicker.Pick(Input() with { Blocked = [gone], Alerts = [HotSpot()] }).Line.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NewLimits_AreSaidWhileNothingIsWrong()
+    {
+        const string text = "New limits, warning and critical: coolant 45 and 50 °C.";
+        Check(Input() with { NewLimits = text }, StatusSeverity.Info, text, "Show limits", "All within limits");
+        Assert.StartsWith("GPU hot spot", StatusPicker.Pick(Input() with { NewLimits = text, Alerts = [HotSpot()] }).Line.Text, StringComparison.Ordinal);
+        Assert.Empty(StatusPicker.Pick(Input() with { NewLimits = text }).Alerts);
+    }
+
     [Fact]
     public void Calm_NotWithoutAnySensor() =>
         Check(Input() with { Sensors = [] }, StatusSeverity.Waiting, "No sensor has delivered a reading yet.", "Show checks", "Waiting for readings");

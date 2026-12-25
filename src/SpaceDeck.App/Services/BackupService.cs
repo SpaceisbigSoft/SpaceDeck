@@ -38,7 +38,12 @@ public sealed partial class BackupService
 
     /// <summary>The format name backups had before the rename to SpaceDeck (2026-11); still restored.</summary>
     public const string LegacyFormatName = "sensordeck-backup";
-    public const int FormatVersion = 1;
+
+    /// <summary>
+    /// 2 since 0.3.0: without the topic of the phone alerts. 0.2.3 would take such a backup and give the alerts a new topic without a
+    /// word, so nothing would reach the phone; with a 2 it says that the backup is from a newer SpaceDeck. 1 is read as before.
+    /// </summary>
+    public const int FormatVersion = 2;
     private const string ManifestEntry = "manifest.json";
     private const string CollectorEntry = "collector/collector.json";
     private const string PendingFile = "restore-pending.zip";
@@ -1000,6 +1005,7 @@ public sealed partial class BackupService
         if (root["Remote"] is JsonObject remote)
         {
             remote.Remove("Devices");
+            remote.Remove("Programs");
             remote.Remove("Pin");
         }
 

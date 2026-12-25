@@ -125,8 +125,23 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
     /// <summary>The current recording was started by automation (and automation may stop it).</summary>
     public bool IsAutomatic => _current?.Automatic == true;
 
-    /// <summary>The user stopped an automatic recording: automation shouldn't start another until its rule ends.</summary>
-    public bool AutomaticStoppedByUser { get; set; }
+    private readonly AutomaticRecordingGate _gateForRules = new();
+
+    /// <summary>
+    /// Automation may start a recording: not until its rule ends after the user stopped one, and not for some minutes after
+    /// one that couldn't be written.
+    /// </summary>
+    public bool MayStartAutomatically => _gateForRules.MayStart(Environment.TickCount64);
+
+    /// <summary>No rule that records is on any more.</summary>
+    public void RuleEnded() => _gateForRules.RuleEnded();
+
+    /// <summary><see cref="Stop"/>, by the user: an automatic recording isn't started again before its rule ends.</summary>
+    public RecordingSummary? StopByUser()
+    {
+        _gateForRules.StoppedByUser(IsAutomatic);
+        return Stop();
+    }
 
     /// <summary>Raised after a recording is finished or deleted.</summary>
     public event Action? RecordingsChanged;
@@ -149,13 +164,14 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
         var title = string.IsNullOrWhiteSpace(name) ? Unnamed : name.Trim();
         var baseName = $"{start:yyyy-MM-dd HHmmss} {Safe(title)}";
         StreamWriter? writer = null;
-        FileStream csv;
+        FileStream? csv = null;
         try
         {
             System.IO.Directory.CreateDirectory(Directory);
             (csv, var summaryPath) = RecordingFiles.Create(Directory, baseName);
             writer = new StreamWriter(csv, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
             writer.WriteLine(string.Join(",", new[] { "Time" }.Concat(sensors.Select(s => HistoryExport.Escape(HistoryExport.ColumnName(s))))));
+            writer.Flush(); // a full disk says so now, not after the first reading
             _current = new RecordingSummary
             {
                 Name = title,
@@ -169,7 +185,12 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            writer?.Dispose();
+            if (csv is not null)
+            {
+                RecordingFiles.Discard(writer, csv);
+            }
+
+            _gateForRules.Failed(Environment.TickCount64);
             return $"Couldn't start recording: {ex.Message}";
         }
 
@@ -376,6 +397,7 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
 
         if (session.Problem is { } problem)
         {
+            _gateForRules.Failed(Environment.TickCount64); // or a rule would start the next one within a second
             StatusText = $"Recording stopped: {problem}";
             Stop();
             return;

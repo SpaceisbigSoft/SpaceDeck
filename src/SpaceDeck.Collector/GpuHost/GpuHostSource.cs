@@ -59,6 +59,9 @@ public sealed partial class GpuHostSource : ISensorSource
     /// <summary>Values frozen again this soon after the reader was restarted for it read blank instead of another restart.</summary>
     internal static readonly TimeSpan FrozenRestartWindow = TimeSpan.FromMinutes(10);
 
+    /// <summary>While too many old readers won't end, it is looked this often whether one did.</summary>
+    internal static readonly TimeSpan StuckRecheck = TimeSpan.FromSeconds(10);
+
     /// <summary>Standard-error lines logged per run (a crash's stack trace is a few dozen); the rest are dropped.</summary>
     private const int MaxErrorLinesPerRun = 60;
 
@@ -67,6 +70,7 @@ public sealed partial class GpuHostSource : ISensorSource
     private readonly TimeProvider _time;
     private readonly long _origin;
     private readonly ChildRestartPolicy _policy;
+    private readonly StuckReaders _stuck;
     private readonly GpuHostFeed _feed = new();
     private readonly FrozenGpuWatch _frozen = new();
 
@@ -89,6 +93,7 @@ public sealed partial class GpuHostSource : ISensorSource
     private long _awaiting;
     private TimeSpan _requestedAt;
     private TimeSpan? _restartAt;
+    private bool _stuckLogged;
     private bool _opened;
     private bool _disposed;
 
@@ -115,7 +120,8 @@ public sealed partial class GpuHostSource : ISensorSource
     /// <param name="logger">Starts, crashes, restarts and the reader's standard-error lines go here.</param>
     /// <param name="timeProvider">Clock for timeouts and the restart schedule.</param>
     /// <param name="policy">Restart delays and the give-up rule; null for the defaults.</param>
-    public GpuHostSource(string exePath, ILogger logger, TimeProvider? timeProvider = null, ChildRestartPolicy? policy = null)
+    /// <param name="stuck">Readers that wouldn't end, shared by all sources of a collector; null for this source's own.</param>
+    internal GpuHostSource(string exePath, ILogger logger, TimeProvider? timeProvider = null, ChildRestartPolicy? policy = null, StuckReaders? stuck = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(exePath);
         ArgumentNullException.ThrowIfNull(logger);
@@ -129,6 +135,7 @@ public sealed partial class GpuHostSource : ISensorSource
         _time = timeProvider ?? TimeProvider.System;
         _origin = _time.GetTimestamp();
         _policy = policy ?? new ChildRestartPolicy();
+        _stuck = stuck ?? new StuckReaders();
     }
 
     private sealed record ReaderEnd(long Run, string Problem);
@@ -220,8 +227,23 @@ public sealed partial class GpuHostSource : ISensorSource
         var frozen = _frozen.Look(_feed.Catalog, into, now);
         if (frozen.Count == 0)
         {
-            _frozenMessage = null;
+            // Kept while a new reader hasn't answered yet, but not over a card that is gone: that has its own message.
+            if (!_frozen.IsWaiting || _noGpuMessage is not null || _missing.Message is not null)
+            {
+                _frozenMessage = null;
+            }
+
             return;
+        }
+
+        // Blank from the first moment, also in the poll that asks for the restart: not a calm false number.
+        var sensors = _feed.Catalog.Sensors;
+        for (var i = 0; i < into.Length; i++)
+        {
+            if (frozen.Contains(sensors[i].HardwareId))
+            {
+                into[i] = into[i] with { Value = null };
+            }
         }
 
         if (_frozenRestartedAt is not { } at || now - at > FrozenRestartWindow)
@@ -232,16 +254,7 @@ public sealed partial class GpuHostSource : ISensorSource
             return;
         }
 
-        // Frozen again right after a new reader: the driver itself has stopped answering. Blank, not a calm false number.
-        var sensors = _feed.Catalog.Sensors;
-        for (var i = 0; i < into.Length; i++)
-        {
-            if (frozen.Contains(sensors[i].HardwareId))
-            {
-                into[i] = into[i] with { Value = null };
-            }
-        }
-
+        // Still frozen with a new reader: the driver itself has stopped answering.
         if (_frozenMessage is null)
         {
             LogFrozen(_logger);
@@ -394,6 +407,20 @@ public sealed partial class GpuHostSource : ISensorSource
 
     private void Start()
     {
+        if (_stuck.IsFull)
+        {
+            if (!_stuckLogged)
+            {
+                _stuckLogged = true;
+                LogReadersStuck(_logger, StuckReaders.Max);
+            }
+
+            _restartAt = Now() + StuckRecheck;
+            _downMessage = "The last GPU readers can't be ended (the graphics driver has probably stopped answering), so no new one is started and GPU sensors read blank. If this stays, restart the PC.";
+            return;
+        }
+
+        _stuckLogged = false;
         _run++;
         var run = _run;
         _feed.StartRun(run);
@@ -495,6 +522,10 @@ public sealed partial class GpuHostSource : ISensorSource
             if (!process.HasExited)
             {
                 process.Kill();
+                if (!process.WaitForExit(ExitWait))
+                {
+                    _stuck.Add(process.Id); // before its handle is closed: the id stays its own until then
+                }
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or IOException or NotSupportedException)
@@ -580,6 +611,9 @@ public sealed partial class GpuHostSource : ISensorSource
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "GPU values stopped changing again after the GPU reader was restarted: they read blank until they change.")]
     private static partial void LogFrozen(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} GPU readers were ended but are still there, stuck in the graphics driver: no other is started until one is gone.")]
+    private static partial void LogReadersStuck(ILogger logger, int count);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The GPU reader found no GPU, though one was there before; looking again every {Minutes} minutes.")]
     private static partial void LogGpuLost(ILogger logger, double minutes);

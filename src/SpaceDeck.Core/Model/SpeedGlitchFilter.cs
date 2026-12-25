@@ -95,6 +95,12 @@ public sealed class SpeedGlitchFilter
     public bool IsSettled(int index) =>
         !Applies(index) || _states[index] is { Held1: null, Impossible: 0, Agreed: >= SettledAfter };
 
+    /// <summary>
+    /// Whether <see cref="Filter"/> held this poll's reading back and returned an older speed (or none) in its place: fine to
+    /// show, but no proof of the speed now.
+    /// </summary>
+    public bool IsHeldBack(int index) => Applies(index) && _states[index] is { Held1: not null } or { Impossible: > 0 };
+
     /// <summary>The value to publish for this poll's <paramref name="value"/> of the sensor at <paramref name="index"/>.</summary>
     /// <param name="index">The sensor's place in the catalog.</param>
     /// <param name="value">What was read.</param>
