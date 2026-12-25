@@ -79,8 +79,9 @@ public sealed record PumpDisplayValue
     public string MaximumText { get; init; } = "";
 }
 
-/// <summary>The one passed limit that matters most now, in words.</summary>
-/// <param name="Text">"Above 85 °C limit" for the main reading, "GPU above 80 °C limit" for another, "Critical: above 95 °C".</param>
+/// <summary>The one passed limit that matters most now, in words; without one, that the cooler's own reading is missing.</summary>
+/// <param name="Text">"Above 85 °C limit" for the main reading, "GPU above 80 °C limit" for another, "Critical: above 95 °C"; "No coolant reading".</param>
+/// <param name="State">Never <see cref="PumpDisplayState.Normal"/>.</param>
 public sealed record PumpDisplayAlert(string Text, PumpDisplayState State);
 
 /// <summary>
@@ -101,7 +102,7 @@ public sealed record PumpDisplayModel
     /// <summary>Why the main number is missing: "No readings since 7:30 PM"; empty while there is one.</summary>
     public string Notice { get; init; } = "";
 
-    /// <summary>The worst passed limit, of equals the main reading's; null when none is.</summary>
+    /// <summary>The worst passed limit, of equals the main reading's; without one, a lost coolant or pump reading; null when all is well.</summary>
     public PumpDisplayAlert? Alert { get; init; }
 
     /// <summary>A PC on an ordinary day, for the small pictures in the settings.</summary>
@@ -140,8 +141,17 @@ public sealed record PumpDisplayModel
             Main = values[0],
             Others = values[1..],
             Notice = values[0].HasValue ? "" : there[0].Reading.Missing,
-            Alert = AlertOf(there[worst].Reading, values[worst], isMain: worst == 0, unit, culture),
+            Alert = AlertOf(there[worst].Reading, values[worst], isMain: worst == 0, unit, culture) ?? (values[0].HasValue ? LostOf(values) : null),
         };
+    }
+
+    /// <summary>
+    /// The cooler's own readings are the ones many displays don't show: without words such a display would look as if all were well.
+    /// </summary>
+    private static PumpDisplayAlert? LostOf(List<PumpDisplayValue> values)
+    {
+        var lost = values.Where(v => !v.HasValue && v.Part is (PumpDisplayPart.Coolant or PumpDisplayPart.Pump)).Select(v => v.Name.ToLowerInvariant()).ToList();
+        return lost.Count == 0 ? null : new($"No {string.Join(" or ", lost)} reading", PumpDisplayState.NoReading);
     }
 
     private static PumpDisplayValue ValueOf(PumpDisplayPart part, PumpDisplayReading reading, TemperatureUnit unit, IFormatProvider culture)

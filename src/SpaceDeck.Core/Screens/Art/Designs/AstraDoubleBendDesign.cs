@@ -215,6 +215,15 @@ internal sealed class AstraDoubleBendDesign : IArtDesign
         }
 
         c.Circle(x + 11, y, 11, colour);
+        if (!v.HasValue && !isMain && m.Alert is { State: PumpDisplayState.NoReading } lost)
+        {
+            var style = new ArtText(ArtFont.InterBold, 24, ink) { MaxWidth = 456 - x - 31 };
+            var (first, second) = AstraWords.TwoLines(lost.Text, style);
+            c.Text(first, x + 31, y + 1, style);
+            c.Text(second, x + 31, y + 27, style);
+            return;
+        }
+
         var end = x + 31 + c.Text(v.Name, x + 31, y + 11.5, name);
         DrawLoad(c, m, v, Math.Max(x + 109, end + 11), y, ink);
     }

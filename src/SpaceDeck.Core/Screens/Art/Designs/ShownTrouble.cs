@@ -9,6 +9,6 @@ internal static class ShownTrouble
         : m.Main.State == alert.State ? m.Main
         : m.Readings.Others.FirstOrDefault(o => o.State == alert.State);
 
-    /// <summary>"88°C", "0 RPM".</summary>
-    public static string Text(PumpDisplayValue v) => v.Unit == "RPM" ? $"{v.Number} RPM" : v.Number + v.Unit;
+    /// <summary>"88°C", "0 RPM"; "—" without a reading.</summary>
+    public static string Text(PumpDisplayValue v) => !v.HasValue ? v.Number : v.Unit == "RPM" ? $"{v.Number} RPM" : v.Number + v.Unit;
 }
