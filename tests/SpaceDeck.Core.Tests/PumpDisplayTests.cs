@@ -119,6 +119,18 @@ public class PumpDisplayTests
     }
 
     [Fact]
+    public void ALostCoolantOrPump_IsSaid_UnlessALimitIsPassed()
+    {
+        Assert.Equal(new PumpDisplayAlert("No coolant reading", PumpDisplayState.NoReading), Show(Cpu(69), Gpu(78), Coolant(null), Pump(2910)).Alert);
+        Assert.Equal("No pump reading", Show(Cpu(69), Gpu(78), Coolant(28), Pump(null)).Alert!.Text);
+        Assert.Equal("No coolant or pump reading", Show(Cpu(69), Gpu(78), Coolant(null), Pump(null)).Alert!.Text);
+        Assert.Equal("Above 85 °C limit", Show(Cpu(88), Gpu(78), Coolant(null), Pump(2910)).Alert!.Text);
+        Assert.Null(Show(Cpu(69), Gpu(null), Coolant(28), Pump(2910)).Alert); // a sleeping graphics card is nothing wrong
+        Assert.Null(Show(Cpu(69), Gpu(78), null, null).Alert); // no such sensor
+        Assert.Null(Show(Cpu(null), Gpu(78), Coolant(null), null).Alert); // the notice says it then
+    }
+
+    [Fact]
     public void Fahrenheit_ChangesTheTexts_NotThePlaces()
     {
         var model = Show(Cpu(88, 91), Gpu(78), Coolant(28), Pump(2910), unit: TemperatureUnit.Fahrenheit);

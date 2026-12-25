@@ -44,9 +44,10 @@ public class ArtTests
             return;
         }
 
-        foreach (var model in new[] { ArtModel.Warning, ArtModel.Critical, ArtModel.NoReadings })
+        foreach (var model in new[] { ArtModel.Warning, ArtModel.Critical, ArtModel.NoReadings, ArtModel.HotCoolant, ArtModel.LostCoolant })
         {
-            var words = model.Alert?.Text ?? model.Notice;
+            // Where there is little room the red and the octagon alone say "critical".
+            var words = (model.Alert?.Text ?? model.Notice).Replace("Critical: ", "", StringComparison.Ordinal);
             var texts = SvgArtCanvas.DrawOn(new SvgArtCanvas(), design, model).Texts;
             var all = string.Join(' ', texts.Select(t => t.Text)).Replace("  ", " ", StringComparison.Ordinal);
             Assert.Contains(words, all, StringComparison.OrdinalIgnoreCase);
