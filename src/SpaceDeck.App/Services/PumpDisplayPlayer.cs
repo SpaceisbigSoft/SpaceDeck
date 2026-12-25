@@ -46,7 +46,7 @@ internal sealed class PumpDisplayPlayer
     private readonly Thread _thread;
     private Input _input;
     private int _stopped;
-    private int _waitingReports;
+    private readonly LatestReport _reports = new();
     private byte[]? _copy;
 
     /// <param name="send">Sends one JPEG (any thread); the token ends the wait for its turn once the player is stopped.</param>
@@ -133,7 +133,7 @@ internal sealed class PumpDisplayPlayer
             var visual = new DrawingVisual();
             var bitmap = new RenderTargetBitmap(Playback.Width, Playback.Height, 96, 96, PixelFormats.Pbgra32);
             var (upWidth, upHeight) = ScreenGeometry.DrawSize(Playback.Width, Playback.Height, Playback.Rotation);
-            using var growing = _design.Pixel is { } pixel ? new PixelBitmap(pixel, upWidth, upHeight) : null;
+            using var growing = _design.Pixel is { } pixel ? new PixelBitmap(pixel, upWidth, upHeight, framesPerSecond) : null;
             var clock = Stopwatch.StartNew();
             var (lastReport, lastLog, lastPump) = (-ReportEvery, TimeSpan.Zero, TimeSpan.Zero);
             var (frame, sent, isDone) = (0L, -1L, false);
@@ -162,12 +162,25 @@ internal sealed class PumpDisplayPlayer
                         // It smooths the readings itself, and says how many frames a second this PC has room for.
                         grown += started - lastDrawn < LongestStep ? started - lastDrawn : LongestStep;
                         lastDrawn = started;
-                        shown = isSmooth ? growing.Next(input.Model, Playback.GrowsWith, input.Palette, grown.TotalSeconds, Playback.Rotation)
-                            : growing.Still(input.Model, Playback.GrowsWith, input.Palette, Playback.Rotation);
+                        var isCritical = PixelAlarm.Of(input.Model) is not null; // its words go over the upright picture; both are turned together
+                        var turn = isCritical ? 0 : Playback.Rotation;
+                        shown = isSmooth ? growing.Next(input.Model, Playback.GrowsWith, input.Palette, grown.TotalSeconds, turn)
+                            : growing.Still(input.Model, Playback.GrowsWith, input.Palette, turn);
+                        if (isCritical)
+                        {
+                            var picture = shown;
+                            Draw(visual, bitmap, (dc, area) =>
+                            {
+                                dc.DrawImage(picture, new Rect(area));
+                                PumpDisplayDesign.PaintAlarm(dc, area, input.Model);
+                            });
+                            shown = bitmap;
+                        }
                     }
                     else
                     {
-                        Draw(visual, bitmap, isSmooth ? animator.Next(input.Model, started.TotalSeconds) : input.Model, input.Palette);
+                        var model = isSmooth ? animator.Next(input.Model, started.TotalSeconds) : input.Model;
+                        Draw(visual, bitmap, (dc, area) => _design.Paint(dc, area, model, input.Palette, 1));
                     }
 
                     var drawn = clock.Elapsed;
@@ -189,16 +202,11 @@ internal sealed class PumpDisplayPlayer
                         isDone = isStopped && (!isSmooth || (growing?.IsAtRest ?? animator.IsAtRest));
                         var now = clock.Elapsed;
                         meter.Add(now);
-                        if (now - lastReport >= ReportEvery || isDone || (IsWatched && Volatile.Read(ref _waitingReports) == 0))
+                        if (now - lastReport >= ReportEvery || isDone || (IsWatched && !_reports.IsWaiting))
                         {
                             lastReport = now;
                             var report = new PumpDisplayFrame(Upright(shown), jpeg.Length, meter.FramesPerSecond(now), isStopped, IsResting(input));
-                            Interlocked.Increment(ref _waitingReports);
-                            Post(() =>
-                            {
-                                Interlocked.Decrement(ref _waitingReports);
-                                _onFrame(report);
-                            });
+                            Post(() => _onFrame(report));
                         }
                     }
                 }
@@ -242,7 +250,7 @@ internal sealed class PumpDisplayPlayer
     }
 
     /// <summary>Turned as the cooler needs it: one bitmap for all frames, drawn anew.</summary>
-    private void Draw(DrawingVisual visual, RenderTargetBitmap bitmap, ArtModel model, ArtPalette palette)
+    private void Draw(DrawingVisual visual, RenderTargetBitmap bitmap, Action<DrawingContext, Size> paint)
     {
         var (width, height) = ScreenGeometry.DrawSize(Playback.Width, Playback.Height, Playback.Rotation);
         using (var dc = visual.RenderOpen())
@@ -253,7 +261,7 @@ internal sealed class PumpDisplayPlayer
             var turned = new MatrixTransform(turn);
             turned.Freeze();
             dc.PushTransform(turned);
-            _design.Paint(dc, new Size(width, height), model, palette, 1);
+            paint(dc, new Size(width, height));
             dc.Pop();
         }
 
@@ -291,51 +299,22 @@ internal sealed class PumpDisplayPlayer
         }
     }
 
-    private void Post(Action report) => _dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+    /// <summary>One report waits for the UI thread at most: a newer one replaces it. Nothing after <see cref="Stop"/>, which is called there too.</summary>
+    private void Post(Action report)
     {
-        if (Volatile.Read(ref _stopped) == 0)
+        if (_reports.Put(report))
         {
-            report();
-        }
-    });
-
-    private sealed record Input(ArtModel Model, ArtPalette Palette, bool IsStopped, long Version);
-
-    /// <summary>
-    /// Fewer frames a second where drawing and encoding would keep a whole core busy: at most three quarters of its time.
-    /// </summary>
-    private sealed class FrameRoom(int most)
-    {
-        private const int Window = 30;
-
-        private readonly int[] _rates = [.. new[] { 30, 24, 20, 15, 12, 10, 8, 5 }.Where(r => r <= most)];
-
-        private double _sum;
-        private int _count;
-        private int _rate = most;
-        private bool _isWarm;
-
-        /// <summary>The frames a second there is room for, looked at every 30 frames; the first ones include the compiler's work.</summary>
-        public int After(TimeSpan frame)
-        {
-            _sum += frame.TotalSeconds;
-            if (++_count < Window)
+            _dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
             {
-                return _rate;
-            }
-
-            var each = _sum / Window;
-            (_sum, _count) = (0, 0);
-            if (_isWarm)
-            {
-                // Back up only with room to spare, so that it doesn't go to and fro.
-                _rate = _rates.FirstOrDefault(r => r * each <= (r > _rate ? 0.6 : 0.75), _rates[^1]);
-            }
-
-            _isWarm = true;
-            return _rate;
+                if (Volatile.Read(ref _stopped) == 0)
+                {
+                    _reports.Run();
+                }
+            });
         }
     }
+
+    private sealed record Input(ArtModel Model, ArtPalette Palette, bool IsStopped, long Version);
 
     /// <summary>What a minute of frames cost, for the log.</summary>
     private sealed class FrameCost

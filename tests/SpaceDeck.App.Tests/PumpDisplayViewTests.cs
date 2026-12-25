@@ -168,6 +168,39 @@ public class PumpDisplayViewTests
         }
     });
 
+    /// <summary>A GIF rests while nobody sees it; the cooler's offscreen copy goes on.</summary>
+    [Fact]
+    public void AGifNobodySees_Rests_ButNotTheCoolers() => WpfApp.Run(() =>
+    {
+        var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"spacedeck-test-{Guid.NewGuid():N}.gif");
+        var encoder = new GifBitmapEncoder();
+        foreach (var shade in new byte[] { 0, 120, 240 })
+        {
+            encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(4, 4, 96, 96, PixelFormats.Gray8, null, Enumerable.Repeat(shade, 16).ToArray(), 4)));
+        }
+
+        using (var file = System.IO.File.Create(path))
+        {
+            encoder.Save(file);
+        }
+
+        try
+        {
+            var hidden = new AnimatedImage { MediaPath = path, Visibility = Visibility.Hidden };
+            var cooler = new AnimatedImage { MediaPath = path, Visibility = Visibility.Hidden };
+            AnimatedImage.SetPlaysUnseen(cooler, true);
+            var (rests, plays) = (0, 0);
+            hidden.FrameShown += (_, _) => rests++;
+            cooler.FrameShown += (_, _) => plays++;
+            WpfApp.Show(() => new Grid { Children = { hidden, cooler } }, 100, 100, _ => Wait(() => plays >= 5));
+            Assert.InRange(rests, 0, 1); // the first picture
+        }
+        finally
+        {
+            System.IO.File.Delete(path);
+        }
+    });
+
     /// <summary>In between the wheel is the list's; at its top and bottom it goes on with the page.</summary>
     [Fact]
     public void ThePicker_HandsTheWheelToThePage_AtBothEnds() => WpfApp.Run(true, () =>
