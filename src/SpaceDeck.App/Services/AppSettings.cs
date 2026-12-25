@@ -606,6 +606,10 @@ public sealed class RemoteDevice
 
     public DateTimeOffset? LastSeen { get; set; }
 
+    /// <summary>Paired as a program ("for": "data"): only <c>/data.json</c> and <c>/metrics</c>, not the dashboards or fan profiles.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DataOnly { get; set; }
+
     /// <inheritdoc cref="AppSettings.OtherKeys"/>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? OtherKeys { get; set; }

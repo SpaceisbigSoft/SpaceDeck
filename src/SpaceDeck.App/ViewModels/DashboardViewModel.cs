@@ -59,6 +59,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         _history.Track(Capture());
         Selected = Dashboards.FirstOrDefault(d => d.Id == settings.LastDashboard) ?? Dashboards.FirstOrDefault();
         _services.Dialogs.AllDashboards = () => Dashboards;
+        Dashboards.CollectionChanged += (_, _) => _services.Dialogs.OnDashboardsChanged();
         _services.Dialogs.SelectedDashboard = () => Selected;
         store.CatalogApplied += OnCatalogApplied;
 
@@ -218,6 +219,7 @@ public sealed partial class DashboardViewModel : ObservableObject
     {
         var vm = new DashboardDocumentViewModel(doc, _services);
         vm.Saved += OnSaved;
+        vm.Saved += (_, _) => _services.Dialogs.OnDashboardsChanged();
         vm.EditRequested += d => EditRequested?.Invoke(d);
         return vm;
     }

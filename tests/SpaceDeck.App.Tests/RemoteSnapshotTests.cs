@@ -60,7 +60,8 @@ public sealed class RemoteSnapshotTests : IDisposable
     [Fact]
     public void NewLook_SendsWhatTheBarsShowAndTheStatusLine()
     {
-        using var json = JsonDocument.Parse(RemoteSnapshot.Values(_store, 1000, [_dashboard], Status, newLook: true));
+        using var json = JsonDocument.Parse(RemoteSnapshot.Values(_store, 1000, [_dashboard], Status, newLook: true, revision: 7, profile: "Quiet"));
+        Assert.Equal((7, "Quiet"), (json.RootElement.GetProperty("rev").GetInt32(), json.RootElement.GetProperty("fp").GetString()));
         Assert.Equal(["Critical", Status.Text], json.RootElement.GetProperty("st").EnumerateArray().Select(e => e.GetString()));
 
         var rows = json.RootElement.GetProperty("b").GetProperty("list").EnumerateArray().Select(r => r.EnumerateArray().ToList()).ToList();
@@ -72,10 +73,40 @@ public sealed class RemoteSnapshotTests : IDisposable
         Assert.Equal(JsonValueKind.Null, rows[1][8].ValueKind);
     }
 
+    /// <summary>The path holds the Windows user's name, and the page shows no pictures.</summary>
+    [Fact]
+    public void APicturesPath_StaysOnThePc()
+    {
+        var tile = new TileSpec { Id = "picture", Type = WidgetType.Image, Media = @"C:\Users\Bob\Pictures\cat.gif", ColSpan = 5 };
+        var sent = RemoteSnapshot.Shown(tile, _store);
+        Assert.Equal(("picture", null, 5), (sent.Id, sent.Media, sent.ColSpan));
+        Assert.NotNull(tile.Media); // the dashboard keeps it
+    }
+
+    /// <summary>"Choose rows…" shows a copy with other rows: marks by row number would stand beside other sensors.</summary>
+    [Fact]
+    public void ATileThatShowsAPreview_SendsNoBars()
+    {
+        var saved = _dashboard.Document.Tiles[0];
+        var preview = saved.Clone();
+        preview.Id = saved.Id;
+        preview.Sensors = [Cpu];
+        _dashboard.PreviewRows(saved, preview);
+        Assert.Empty(Bars());
+        _dashboard.PreviewRows(saved, null);
+        Assert.Equal(["list"], Bars());
+
+        List<string> Bars()
+        {
+            using var json = JsonDocument.Parse(RemoteSnapshot.Values(_store, 1000, [_dashboard], Status, newLook: true, revision: 0, profile: null));
+            return [.. json.RootElement.GetProperty("b").EnumerateObject().Select(p => p.Name)];
+        }
+    }
+
     [Fact]
     public void Classic_SendsNoneOfIt()
     {
-        using var json = JsonDocument.Parse(RemoteSnapshot.Values(_store, 1000, [_dashboard], Status, newLook: false));
-        Assert.Equal(["t", "v"], json.RootElement.EnumerateObject().Select(p => p.Name));
+        using var json = JsonDocument.Parse(RemoteSnapshot.Values(_store, 1000, [_dashboard], Status, newLook: false, revision: 7, profile: null));
+        Assert.Equal(["t", "rev", "fp", "v"], json.RootElement.EnumerateObject().Select(p => p.Name));
     }
 }

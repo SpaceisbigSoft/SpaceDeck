@@ -35,9 +35,9 @@ turn on one of the optional features below, and each of those only talks to the 
 
 | Feature | Where it connects | What is sent |
 |---|---|---|
-| **Network dashboard** (Screens → Phone; classic look: Settings) | Only browsers on your own home network (private addresses); requests from the internet are refused | Your dashboards and live readings, to devices you paired with the PIN |
+| **Network dashboard** (Screens → Phone; classic look: Settings) | Only browsers on your own home network (private addresses); requests from the internet are refused. The connection isn't encrypted, so use it only in your home network | Your dashboards and live readings, to devices you paired with the PIN |
 | **Sensor data for other programs** (Screens → Other programs; classic look: Settings → Network dashboard) | Same as the network dashboard | Hardware names and every sensor's live reading (`/data.json`, `/metrics`), to programs with a paired token; with "Allow without pairing" (classic: "Allow these without pairing"), to any device on your home network |
-| **Phone alerts via ntfy** (Screens → Phone; classic look: Settings) | The ntfy server you set (ntfy.sh by default) | The alert's title and text (sensor name, value, limit) to your topic. On the public server anyone who knows the topic name can read it, so the default topic is long and random |
+| **Phone alerts via ntfy** (Screens → Phone; classic look: Settings) | The ntfy server you set (ntfy.sh by default) | The alert's title and text (sensor name, value, limit) to your topic. On the public server anyone who knows the topic name can read it, so the default topic is long and random. With an `http://` server address, all of it and the access token travel unencrypted |
 | **Update check** (Settings → About and updates; classic look: About) | The release page (GitHub) | A plain request for the latest version, with "SpaceDeck/version" as the user agent; nothing about you or your PC |
 | **Download and install** (in the same place, only when you click it) | GitHub release downloads | Plain requests for the installer and its checksum file, with the same user agent; nothing about you or your PC |
 

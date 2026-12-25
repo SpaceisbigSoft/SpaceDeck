@@ -309,9 +309,13 @@
         <StackPanel>
           <TextBlock Text="Network dashboard" Style="{StaticResource SectionTitle}" />
           <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" TextTrimming="None"
-                     Text="Shows your dashboards, live, in a browser on another device on your home network: a Steam Deck (desktop-mode browser), an Android phone or tablet, another PC. Only devices you pair with the PIN can connect; nothing is reachable from the internet." />
+                     Text="Shows your dashboards, live, in a browser on another device on your home network: a Steam Deck (desktop-mode browser), an Android phone or tablet, another PC. Opening a dashboard needs the PIN; nothing is reachable from the internet. The connection isn't encrypted: use it only in your home network." />
           <CheckBox Content="Serve dashboards on the home network" IsChecked="{Binding Enabled}" Margin="0,12,0,0" />
           <TextBlock Text="{Binding Server.Status}" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" TextTrimming="None" />
+
+          <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.Warning}"
+                     Visibility="{Binding Server.IsOnPublicNetwork, Converter={StaticResource VisibleWhen}}"><Run Text="&#xE7BA; " FontFamily="{StaticResource IconFont}" /><Run
+                     Text="Windows calls this network public. Turn the phone page off outside your home network. At home, set the network to private in Windows, or its firewall may keep the other devices out." /></TextBlock>
 
           <StackPanel Visibility="{Binding Server.IsRunning, Converter={StaticResource VisibleWhen}}" Margin="0,12,0,0">
             <TextBlock Text="On the other device, open:" Foreground="{DynamicResource Skin.Text}" />

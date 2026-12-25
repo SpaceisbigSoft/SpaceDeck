@@ -490,12 +490,10 @@ public sealed partial class TileEditorViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanSave))]
     private void Save()
     {
-        // Boxes that this kind of tile doesn't show can't be corrected: what isn't a number there counts for nothing.
-        double? scaleMin = null, scaleMax = null, warning = null, critical = null;
-        if ((HasScale && (!TryNumber(ScaleMinText, LookWords.Pick("Scale minimum", "“Scale from”"), out scaleMin)
-                || !TryNumber(ScaleMaxText, LookWords.Pick("Scale maximum", "“Scale to”"), out scaleMax)))
-            || (NeedsSensors && (!TryNumber(WarningText, LookWords.Pick("Warning", "“Warns at”"), out warning)
-                || !TryNumber(CriticalText, LookWords.Pick("Critical", "“Critical from”"), out critical))))
+        if (!TryNumber(ScaleMinText, LookWords.Pick("Scale minimum", "“Scale from”"), out var scaleMin, HasScale)
+            || !TryNumber(ScaleMaxText, LookWords.Pick("Scale maximum", "“Scale to”"), out var scaleMax, HasScale)
+            || !TryNumber(WarningText, LookWords.Pick("Warning", "“Warns at”"), out var warning, HasNumberSettings)
+            || !TryNumber(CriticalText, LookWords.Pick("Critical", "“Critical from”"), out var critical, HasNumberSettings))
         {
             return;
         }
@@ -516,14 +514,14 @@ public sealed partial class TileEditorViewModel : ObservableObject
             return;
         }
 
-        if (scaleMin is { } lo && scaleMax is { } hi && hi <= lo)
+        if (HasScale && scaleMin is { } lo && scaleMax is { } hi && hi <= lo)
         {
             Error = LookWords.Pick("Scale maximum must be above the minimum.", "“Scale to” must be above “Scale from”.");
             return;
         }
 
         // Both are "at or above" limits; a critical below the warning would skip the warning color entirely.
-        if (warning is { } warn && critical is { } crit && crit < warn)
+        if (HasNumberSettings && warning is { } warn && critical is { } crit && crit < warn)
         {
             Error = LookWords.Pick("Critical must be at or above the warning value.", "“Critical from” can’t be lower than “Warns at”.");
             return;
@@ -730,7 +728,8 @@ public sealed partial class TileEditorViewModel : ObservableObject
         return SensorsViewModel.MatchesSearch(item, SearchText);
     }
 
-    private bool TryNumber(string text, string what, out double? value)
+    /// <param name="isShown">False: this kind of tile doesn't have the box, so what is wrong in it is left out and stops nothing.</param>
+    private bool TryNumber(string text, string what, out double? value, bool isShown)
     {
         value = null;
         if (string.IsNullOrWhiteSpace(text))
@@ -740,6 +739,11 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
         value = Parse(text);
         if (value is not null)
+        {
+            return true;
+        }
+
+        if (!isShown)
         {
             return true;
         }

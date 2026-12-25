@@ -1,0 +1,143 @@
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using SpaceDeck.App.Remote;
+using SpaceDeck.App.Services;
+using SpaceDeck.App.ViewModels;
+using SpaceDeck.Core.Remote;
+using SpaceDeck.Core.Storage;
+
+namespace SpaceDeck.App.Tests;
+
+/// <summary>Paired devices, what each may open, and what the phone page is told. No port is opened here.</summary>
+public sealed class RemoteDevicesTests : IDisposable
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "SpaceDeck.App.Tests." + Guid.NewGuid().ToString("N"));
+    private readonly string _previous = AppSettings.Directory;
+
+    public RemoteDevicesTests() => AppSettings.UseDirectory(_folder);
+
+    public void Dispose()
+    {
+        AppSettings.UseDirectory(_previous);
+        if (Directory.Exists(_folder))
+        {
+            Directory.Delete(_folder, recursive: true);
+        }
+    }
+
+    /// <summary>A program's key ("for": "data") opens neither the dashboards nor the fan profiles; a browser's does.</summary>
+    [Theory]
+    [InlineData("""{"pin":"123456","name":"Home Assistant","for":"data"}""", true, StatusCodes.Status403Forbidden)]
+    [InlineData("""{"pin":"123456","name":"Phone"}""", false, StatusCodes.Status200OK)]
+    public void APrograms_Key_OpensNoDashboard(string request, bool dataOnly, int status) => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        pc.Settings.Remote.Pin = "123456";
+        var pairing = Request();
+        pairing.Request.ContentType = "application/json";
+        pairing.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(request));
+        Wait(pc.Server.PairAsync(pairing));
+
+        Assert.Equal(StatusCodes.Status200OK, pairing.Response.StatusCode);
+        Assert.Equal(dataOnly, Assert.Single(pc.Settings.Remote.Devices).DataOnly);
+        Assert.NotEqual("123456", pc.Settings.Remote.Pin);
+
+        pairing.Response.Body.Position = 0;
+        using var answer = JsonDocument.Parse(pairing.Response.Body);
+        var opened = false;
+        var page = Request();
+        page.Request.Headers.Authorization = "Bearer " + answer.RootElement.GetProperty("token").GetString();
+        Wait(pc.Server.Authorized(page, (_, _) =>
+        {
+            opened = true;
+            return Task.CompletedTask;
+        }));
+        Assert.Equal((!dataOnly, status), (opened, page.Response.StatusCode));
+    });
+
+    /// <summary>Its key is worthless at once, whether or not the settings could be saved; the user hears when not.</summary>
+    [Fact]
+    public void ARemovedDevice_IsOutAtOnce() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(new RemoteDevice { Name = "Phone", TokenHash = RemoteTokens.Hash("key") });
+        var file = Path.Combine(_folder, "settings.json");
+        if (File.Exists(file))
+        {
+            File.Delete(file);
+        }
+
+        Directory.CreateDirectory(file); // a folder in the file's place: saving fails
+        Assert.False(pc.Server.Forget(pc.Settings.Remote.Devices[0]));
+        StorageNotices.Shared.Clear("save settings.json"); // the next test's notice bar is empty
+
+        var page = Request();
+        page.Request.Headers.Authorization = "Bearer key";
+        Wait(pc.Server.Authorized(page, (_, _) => throw new InvalidOperationException("opened")));
+        Assert.Equal(StatusCodes.Status401Unauthorized, page.Response.StatusCode);
+    });
+
+    /// <summary>Pages that show an older layout see it by the number in the next frame.</summary>
+    [Fact]
+    public void AChangedDashboard_RaisesTheRevision() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var before = pc.Server.Revision;
+        pc.Dialogs.OnDashboardsChanged();
+        Assert.True(pc.Server.Revision > before);
+    });
+
+    [Fact]
+    public void ThePhonesPort_CantBeTheExtraPort() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        pc.Settings.Remote.DataPort = 8085;
+        var model = new RemoteSettingsViewModel(pc.Server, new NtfyService(pc.Settings), pc.Settings) { PortText = "8085" };
+        Wait(model.ApplyPortCommand.ExecuteAsync(null));
+        Assert.Equal((RemoteSettings.DefaultPort, "8187"), (pc.Settings.Remote.Port, model.PortText));
+        Assert.StartsWith("Not saved", model.PortStatus, StringComparison.Ordinal);
+    });
+
+    private static DefaultHttpContext Request() => new() { Response = { Body = new MemoryStream() } };
+
+    private static void Wait(Task task)
+    {
+        for (var i = 0; i < 200 && !task.IsCompleted; i++)
+        {
+            WpfApp.Settle();
+            Thread.Sleep(10);
+        }
+
+        Assert.True(task.IsCompleted, "It took too long.");
+        task.GetAwaiter().GetResult();
+    }
+
+    private sealed class Pc : IDisposable
+    {
+        private readonly CollectorClient _client = new("SpaceDeck.App.Tests.None");
+
+        public Pc(params RemoteDevice[] devices)
+        {
+            Settings.Remote.Devices.AddRange(devices);
+            var store = new SensorStore(_client, Settings, new SensorCustomizationService());
+            var fans = new FanProfileService(Settings);
+            Dialogs = new DialogService(store, Settings, fans);
+            var status = (StatusLineService)RuntimeHelpers.GetUninitializedObject(typeof(StatusLineService)); // only listened to here
+            Server = new RemoteServer(Settings, store, fans, Dialogs, status);
+        }
+
+        public AppSettings Settings { get; } = new();
+
+        public DialogService Dialogs { get; }
+
+        public RemoteServer Server { get; }
+
+        public void Dispose()
+        {
+            Server.Dispose();
+            _client.Dispose();
+        }
+    }
+}
