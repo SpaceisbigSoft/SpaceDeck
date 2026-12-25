@@ -30,7 +30,7 @@ Good to know before you update:
 - **Known problem: moving pictures can hang the cooler's USB connection** (Lian Li GA II LCD). The screen freezes and the
   coolant reading is gone; the pump went on in every hang so far. It can also happen with the GIFs and videos of 0.2.x.
   There is no cure yet, so the new displays stand still at first, and moving ones are marked experimental. "Restart
-  cooler USB" brought the cooler back in three real hangs. If it doesn't, shut the PC down.
+  cooler USB" brought the cooler back in four real hangs. If it doesn't, shut the PC down.
 <!-- LEAD: when the plugin's commit is pinned, take the arrow and the comment signs off the next lines, put the number in,
 and delete this note. A version can't be published while it is here (scripts/Test-ReleaseReady.ps1).
 - **The FanControl plugin in this release is 2.0.???.** New since 0.2.3:

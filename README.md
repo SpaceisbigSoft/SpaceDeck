@@ -150,7 +150,7 @@ So the ready-made displays stand still at first, and moving ones are marked expe
 
 - **Restart cooler USB** (Screens → Cooler screen; in the classic look "Fix…" in the notice bar while the cooler
   doesn't answer) asks Windows to restart its USB connection. It worked in
-  three real hangs. It happens only when you press it, and only while the motherboard header named "Pump" reads at least
+  four real hangs. It happens only when you press it, and only while the motherboard header named "Pump" reads at least
   1,500 RPM. The question names that header: go on only if the cooler's pump cable is plugged in there.
 - If that doesn't help, shut the PC down. If the pump doesn't turn, shut it down at once.
 - If it happens again, plug the cooler's USB cable straight into a USB 2.0 header on the motherboard, without a hub or
