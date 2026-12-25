@@ -309,6 +309,7 @@ public sealed class DiskHistoryClockTests : IDisposable
         Append(again, T0 + 2000, 1000);
         Assert.Equal([T0 + 2000, T0 + Hour], again.Read(HistoryTier.Raw, ["a"], T0, T0 + Day).Times);
         Assert.Equal(T0 + 2000, again.FirstTime(HistoryTier.Raw, T0));
+        again.Dispose(); // Windows lets nobody else open a file for reading alone while it is written
         Assert.Contains(Directory.GetFiles(_dir, "raw-*.sdh"), f => File.ReadAllBytes(f).AsSpan().IndexOfAnyExcept((byte)0xFF) < 0);
     }
 
