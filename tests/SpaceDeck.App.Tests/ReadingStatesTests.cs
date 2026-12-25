@@ -96,6 +96,17 @@ public class ReadingStatesTests
     }
 
     [Fact]
+    public void Coolant_WarnsAt45_AndARyzenByItsModel()
+    {
+        var display = new DisplayOptions();
+        SensorItem Of(string name, HardwareKind kind, string hardware) => new(new SensorInfo("states/" + name, "h", name, SensorKind.Temperature, "°C", "lhm", null), hardware, kind, display);
+        var coolant = DefaultAlertRules.For(Of("Coolant", HardwareKind.Cooler, "Lian Li Galahad II LCD"));
+        Assert.Equal((45, 50), (coolant?.WarningAbove, coolant?.CriticalAbove));
+        var chip = DefaultAlertRules.For(Of("Core (Tctl/Tdie)", HardwareKind.Cpu, "AMD Ryzen 7 7800X3D"));
+        Assert.Equal((88, 94), (chip?.WarningAbove, chip?.CriticalAbove));
+    }
+
+    [Fact]
     public void PeakTimes_ComeFromTheHistoryWhenTheAppStartsLater()
     {
         var item = Item("states/peak", "CPU Package", SensorKind.Temperature, HardwareKind.Cpu);
