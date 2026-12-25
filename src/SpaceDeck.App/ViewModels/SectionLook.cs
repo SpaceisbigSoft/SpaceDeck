@@ -8,6 +8,7 @@ using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Readings;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -92,7 +93,8 @@ public sealed class SectionLook : IDisposable
     private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
     {
         // Every row says "–" while all readings are stopped, and "No reading" when only its own is.
-        if (e.PropertyName == nameof(SensorStore.IsStale))
+        // Whether a silent cooler is a problem depends on what its source says.
+        if (e.PropertyName is nameof(SensorStore.IsStale) or nameof(SensorStore.SourceStatuses))
         {
             foreach (var cell in _cells)
             {
@@ -322,7 +324,7 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
         var hasValue = Sensor.Value is { } v && float.IsFinite(v);
         IsStopped = hasValue && Sensor.State.Kind == ReadingStateKind.StoppedFan;
         IsLost = !_store.IsStale && Sensor.State.Kind == ReadingStateKind.NoReading
-            && Sensor.HardwareKind is HardwareKind.Cooler or HardwareKind.Cpu or HardwareKind.Memory or HardwareKind.Motherboard or HardwareKind.SuperIo or HardwareKind.EmbeddedController;
+            && LostReadings.IsProblem(Sensor.HardwareKind, Sensor.HardwareId, _store.SourceStatuses);
         IsInWords = !_store.IsStale && (IsStopped || (!hasValue && !Sensor.State.HasValue));
         Text = IsInWords ? Sensor.State.ShortText : !hasValue ? SectionText.Dash : NumberText();
         ShortText = !IsInWords && Sensor.Kind == SensorKind.Clock ? SectionText.ShortClock(Sensor.Value) : Text;

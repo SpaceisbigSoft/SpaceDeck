@@ -10,11 +10,10 @@ public partial class NewDashboardWindow : Window
     public NewDashboardWindow(NewDashboardViewModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
-        MaxHeight = SystemParameters.WorkArea.Height;
         DataContext = model;
         InitializeComponent();
         Appearance.Attach(this);
-        Width = Math.Min(Width * Appearance.Scale, SystemParameters.WorkArea.Width);
+        DialogRoom.Fit(this, growsWithText: true);
         SourceInitialized += (_, _) => MaxHeight = Math.Max(360, DialogRoom.Of(this).Height);
         Loaded += (_, _) =>
         {
