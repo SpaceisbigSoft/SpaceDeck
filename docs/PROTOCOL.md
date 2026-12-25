@@ -133,7 +133,9 @@ The collector (not a replay) reads Windows' System log on its own thread pool wo
 
 - **WHEA logbook.** `Microsoft-Windows-WHEA-Logger` events of the last 30 days at start (newest first, at most 2,000;
   more and `LogbookFromUnixMs` starts at the oldest one read), then live through an `EventLogWatcher`. An event seen both
-  ways counts once (by record id). Each becomes a `WheaEventInfo(TimeUnixMs, EventId, IsFatal, Component, ErrorSource,
+  ways counts once (by record id and time). Windows also logs harmless notes under this provider (event 3, a boot record,
+  at every start of some PCs): events of level 0, 4 or 5 are left out and only named in the log, unless their id is one
+  that always reports an error (17–20, 46, 47). Each becomes a `WheaEventInfo(TimeUnixMs, EventId, IsFatal, Component, ErrorSource,
   ErrorType?, Details?, RecordId)`: level 1–2 is fatal, 3 corrected; component, error source and error type come from the
   event's message where Windows gives them in English ("Reported by component: Processor Core", "Error Type: Cache
   Hierarchy Error"), else from the event id and the numeric `ErrorSource` (`WHEA_ERROR_SOURCE_TYPE`). `Details` is the
@@ -153,7 +155,8 @@ The collector (not a replay) reads Windows' System log on its own thread pool wo
   `MEMORY.DMP` written between the last reading and 30 min after the start (only for a blue screen, and never reaching
   into the crash before or after); `DumpWritten` stays null while Windows may
   still log 1001 (the report of this start is looked at again every minute for 15 minutes after the collector starts).
-  `WheaNearby` counts WHEA events from an hour before the crash to 10 min after the start (a fatal one is logged then).
+  `WheaNearby` counts WHEA events from an hour before the crash to 10 min after the start (a fatal one is logged then);
+  a finished report that counts more than the logbook has for that time (older versions counted the notes) is corrected.
   `StabilityMessage.CrashReports` carries the newest 20; older files stay on disk.
 - **Crash recorder.** `Sensors` in a report come from `%ProgramData%\SpaceDeck\crash-reports\ring`: a fixed-size ring
   (`current.sdr`, 720 slots, at most one sample a second, temperatures, power, voltages, currents, clocks, loads, fans,
@@ -161,7 +164,8 @@ The collector (not a replay) reads Windows' System log on its own thread pool wo
   survives a blue screen or power cut, which the disk history (written into the Windows file cache) doesn't. Format:
   `"SDR1"`, Int32 slots, Int32 sensors, per sensor id/name/hardware (BinaryWriter strings) and Int32 kind, then slots of
   Int64 ms + Float32 per sensor + the same Int64 again (a slot whose two times differ was cut off and is skipped). A
-  catalog change moves it to `previous.sdr`; at start both are moved to `last-run.sdr` / `last-run-previous.sdr`, and the
+  catalog change that alters the recorded sensors, or a write error, moves it to `previous.sdr` (one with fewer than 30
+  samples doesn't replace a file already there); at start both are moved to `last-run.sdr` / `last-run-previous.sdr`, and the
   two runs before that are kept as `…-2.sdr` and `…-3.sdr`, so a collector that restarts before the report is written
   doesn't lose them. A report takes the newest run that fits the crash and summarizes the 5 minutes before the last reading (last, min, max with its
   time, average per sensor, at most 400) — only when that reading is before the 41, at most 24 h before it, with no

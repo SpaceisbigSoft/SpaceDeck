@@ -27,6 +27,17 @@ public static class StabilityText
         return since;
     }
 
+    /// <summary>
+    /// Until when the "clean" figure may count: now while the log is being read, else the last time it was, and null when
+    /// that isn't known. Errors since then would be missing, so the hours must not go on.
+    /// </summary>
+    /// <param name="lastReadUnixMs">When the log was last known to be read; null when it never was.</param>
+    public static long? CleanUntilUnixMs(StabilityMessage stability, bool connected, long? lastReadUnixMs, long nowUnixMs)
+    {
+        ArgumentNullException.ThrowIfNull(stability);
+        return connected && stability.Problem is null ? nowUnixMs : lastReadUnixMs;
+    }
+
     /// <summary>True when the logbook has a WHEA error or an unexpected shutdown at all.</summary>
     public static bool HasIncidents(StabilityMessage stability)
     {
