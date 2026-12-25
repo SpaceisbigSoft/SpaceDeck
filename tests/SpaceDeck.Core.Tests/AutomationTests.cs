@@ -506,6 +506,70 @@ public class AutomationTests
         Assert.False(engine.Evaluate(settings, At(100)).ShouldSwitch);
     }
 
+    /// <summary>However late it ends, and whatever the user did meanwhile: no second try starts beside it.</summary>
+    [Fact]
+    public void ASwitchThatHangs_IsWaitedFor_AndALateAnswerCounts()
+    {
+        var settings = new AutomationSettings { Alerts = new AlertActions { CriticalProfile = "Full", RevertOnClear = false } };
+        var engine = new AutomationEngine("Quiet");
+        engine.Evaluate(settings, At(0, alert: AlertLevel.Critical));
+        engine.SwitchStarted("Full");
+        Assert.False(engine.Evaluate(settings, At(90, alert: AlertLevel.Critical)).ShouldSwitch);
+        engine.ManualSwitch("Silent", T0.AddSeconds(91), settings); // picked in FanControl
+        Assert.False(engine.Evaluate(settings, At(92, alert: AlertLevel.Critical)).ShouldSwitch);
+        engine.Evaluate(settings, At(93)); // the alert is over
+        engine.Switched("Full", T0.AddSeconds(100));
+        engine.Evaluate(settings, At(101));
+        Assert.Equal("Full", engine.Baseline);
+
+        engine = new AutomationEngine("Quiet");
+        engine.Evaluate(settings, At(0, alert: AlertLevel.Critical));
+        engine.SwitchStarted("Full");
+        engine.SwitchDropped(); // never tried
+        Assert.True(engine.Evaluate(settings, At(1, alert: AlertLevel.Critical)).ShouldSwitch);
+    }
+
+    /// <summary>The clock is set between two checks, and a switch ends or the user picks before the next one.</summary>
+    [Theory]
+    [InlineData(-3600)]
+    [InlineData(3600)]
+    public void SettingTheClockJustBeforeSomethingIsNoted_CountsOnce(double step)
+    {
+        var settings = SensorRule(TriggerKind.SensorAbove, "cpu", 80, "Max");
+        settings.HoldMinutes = 10;
+        settings.CooldownSeconds = 30;
+        settings.Rules[0].ForSeconds = 0;
+        static TimeSpan Up(double seconds) => TimeSpan.FromSeconds(1000 + seconds);
+        AutomationInputs After(double seconds) =>
+            new(T0.AddSeconds(seconds + step), new HashSet<string>(), _ => 85, AlertLevel.Normal, Uptime: Up(seconds));
+        AutomationEngine Started()
+        {
+            var engine = new AutomationEngine("Quiet");
+            engine.Evaluate(settings, At(0, cpu: 40) with { Uptime = Up(0) });
+            return engine;
+        }
+
+        var held = Started();
+        held.ManualSwitch("Silent", T0.AddSeconds(1 + step), settings, Up(1));
+        Assert.True(held.Evaluate(settings, After(599)).IsHolding);
+        Assert.False(held.Evaluate(settings, After(602)).IsHolding);
+
+        var paused = Started();
+        paused.Pause(T0.AddSeconds(1 + step), settings, Up(1));
+        Assert.True(paused.Evaluate(settings, After(599)).IsHolding);
+        Assert.False(paused.Evaluate(settings, After(602)).IsHolding);
+
+        var switched = Started();
+        switched.Switched("Quiet", T0.AddSeconds(1 + step), Up(1));
+        Assert.False(switched.Evaluate(settings, After(30)).ShouldSwitch);
+        Assert.True(switched.Evaluate(settings, After(31)).ShouldSwitch);
+
+        var failed = Started();
+        failed.SwitchFailed("Max", T0.AddSeconds(1 + step), settings, Up(1));
+        Assert.False(failed.Evaluate(settings, After(30)).ShouldSwitch);
+        Assert.True(failed.Evaluate(settings, After(31)).ShouldSwitch);
+    }
+
     [Fact]
     public void WhileASwitchIsOnItsWay_NothingElseIsAskedFor_AndALateAlertProfileIsStillKept()
     {

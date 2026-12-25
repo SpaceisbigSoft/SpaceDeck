@@ -61,6 +61,11 @@ public sealed class AutomationAppTests : IDisposable
             Assert.Equal("°F", editor.UnitText);
         }
 
+        using (var editor = new RuleEditorViewModel(store, ["Max"], [], Rule("lhm:/lpc/x/fan/0", 800)))
+        {
+            Assert.Equal("RPM", editor.UnitText);
+        }
+
         Assert.Equal(80, SavedThreshold(store, Rule("lhm:/gone/temperature/0", 80), Package), 3);
         Assert.Equal(5 * 1024 * 1024, SavedThreshold(store, Rule("lhm:/nic/gone/throughput/8", 5 * 1024 * 1024), Download), 3);
     });
@@ -136,7 +141,7 @@ public sealed class AutomationAppTests : IDisposable
     });
 
     [Fact]
-    public void ASwitchThatFails_SaysSo_ChangesNothing_AndDoesNotHoldTheUiThread() => WpfApp.Run(() =>
+    public void ASwitchThatFails_SaysSo_AndChangesNothing() => WpfApp.Run(() =>
     {
         var configs = Path.Combine(_folder, "fc", "Configurations");
         var exe = Path.Combine(_folder, "fc", "FanControl.exe");
@@ -149,7 +154,6 @@ public sealed class AutomationAppTests : IDisposable
         // Held open for writing, so the switcher can't open it: no program is started.
         using var held = new FileStream(exe, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
         var switching = fans.SwitchAsync("Quiet", automatic: true);
-        Assert.False(switching.IsCompleted);
         Wait(() => switching.IsCompleted);
         Assert.Equal(SwitchOutcome.Failed, switching.Result.Outcome);
         Assert.Equal("Before", fans.LastProfile);

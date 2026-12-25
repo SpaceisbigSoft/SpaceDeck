@@ -14,6 +14,8 @@ public enum SwitchOutcome
     Failed,
     /// <summary>Starting FanControl takes unusually long, e.g. behind an administrator prompt. It may still work later.</summary>
     NoAnswer,
+    /// <summary>Never tried: an earlier switch still hangs, or it was no longer wanted when its turn came.</summary>
+    NotStarted,
 }
 
 public sealed record SwitchResult(SwitchOutcome Outcome, string Message)
