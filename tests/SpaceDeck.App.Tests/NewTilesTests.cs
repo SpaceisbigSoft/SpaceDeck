@@ -296,7 +296,16 @@ public sealed class NewTilesTests : IDisposable
         Read(Fan, 0, 62);
         Assert.Equal((false, false), (bar.HasNotice, bar.HasRuler));
         Assert.Equal("0 RPM, stopped", bar.RowText);
-        Read(Fan, 900, 63);
+        for (var second = 63; second < 90; second++)
+        {
+            Read(Fan, null, second);
+            Assert.False(bar.HasRuler); // neither while a reading is only late nor once it counts as gone
+        }
+
+        Assert.Equal("No reading", bar.RowText);
+        Read(Fan, 900, 90);
+        Assert.True(bar.HasRuler);
+        Read(Fan, null, 91);
         Assert.True(bar.HasRuler);
     }
 

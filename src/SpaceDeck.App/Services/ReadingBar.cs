@@ -25,6 +25,9 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
     private readonly SensorItem? _otherPart;
     private ReadingScale? _scale;
 
+    /// <summary>With its last value the fan stood still; without a value that stays.</summary>
+    private bool _stoodStill;
+
     [ObservableProperty]
     private BarState _state;
 
@@ -265,8 +268,13 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         }
 
         // Among the rails' scales around their nominal value a bar that ends at the highest seen says nothing, nor does any of a
-        // fan that stands still.
-        HasRuler = scale.HasScale && !IsDeviation && _tile?.Type != WidgetType.Rails && state.Kind != ReadingStateKind.StoppedFan;
+        // fan that stands still, also once its readings stop: an empty bar would come from nowhere.
+        if (value is { } reading && float.IsFinite(reading))
+        {
+            _stoodStill = state.Kind == ReadingStateKind.StoppedFan;
+        }
+
+        HasRuler = scale.HasScale && !IsDeviation && _tile?.Type != WidgetType.Rails && !_stoodStill;
         ShortLimitText = scale.ShortLimitTextFor(bar);
 
         PeakPosition = scale.PositionOf(_sensor.Max) ?? double.NaN;
