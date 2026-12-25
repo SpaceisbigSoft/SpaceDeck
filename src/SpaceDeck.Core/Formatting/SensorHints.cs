@@ -11,7 +11,7 @@ public static class SensorHints
     {
         if (kind == SensorKind.Control)
         {
-            return "How hard the fan is driven, in percent. Its speed in RPM is a separate reading.";
+            return "How hard the fan or pump is driven, in percent. Its speed in RPM is a separate reading.";
         }
 
         if (kind == SensorKind.Voltage)

@@ -241,11 +241,11 @@ public sealed class AppSettings
 
         // No file at all = first run.
         var firstRun = file.State == StoredFileState.Missing;
-        loaded ??= new AppSettings { SetupCompleted = !firstRun, NewLook = firstRun, PeakLearning = CurrentPeakLearning };
-        if (firstRun)
+        // FollowContrastTheme set: ChosenLook then has nothing to decide, and writes no defaults over a file that couldn't be read.
+        loaded ??= new AppSettings { SetupCompleted = !firstRun, NewLook = firstRun, PeakLearning = CurrentPeakLearning, FollowContrastTheme = true };
+        if (firstRun && !AppMode.IsReplay)
         {
             // What somebody has already told Windows need not be looked for again here.
-            loaded.FollowContrastTheme = true;
             loaded.UiScale = Core.Accessibility.WindowsAids.FirstScale(ChosenLook.WindowsTextSize());
         }
 

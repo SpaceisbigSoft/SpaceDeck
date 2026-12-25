@@ -11,10 +11,13 @@ public sealed partial class SpokenChanges
     /// <summary>At least this long between two announcements of one line; what is there then is said.</summary>
     public static readonly TimeSpan Gap = TimeSpan.FromSeconds(3);
 
-    /// <summary>The same words are not said again within this time, unless the line was empty in between.</summary>
+    /// <summary>
+    /// The same words are said at most twice within this time, unless the line was empty in between: a warning that comes back
+    /// is told at once, one that flickers is not told each time.
+    /// </summary>
     public static readonly TimeSpan Repeat = TimeSpan.FromSeconds(30);
 
-    private readonly Dictionary<string, TimeSpan> _saidAt = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (TimeSpan? Before, TimeSpan Last)> _saidAt = new(StringComparer.Ordinal);
     private string _known = "";
     private TimeSpan? _lastSaid;
 
@@ -26,7 +29,7 @@ public sealed partial class SpokenChanges
     /// after this time.
     /// </summary>
     /// <param name="now">Any clock that only goes forward.</param>
-    /// <param name="isUrgent">For the answer to something the user just did: no gap.</param>
+    /// <param name="isUrgent">For the answer to something the user just did: no gap, and as often as it is the answer.</param>
     public TimeSpan? Next(string? text, TimeSpan now, bool isUrgent = false)
     {
         var words = WordsOf(text);
@@ -42,15 +45,17 @@ public sealed partial class SpokenChanges
             return null;
         }
 
-        foreach (var old in _saidAt.Where(s => now - s.Value >= Repeat).Select(s => s.Key).ToList())
+        foreach (var old in _saidAt.Where(s => now - s.Value.Last >= Repeat).Select(s => s.Key).ToList())
         {
             _saidAt.Remove(old);
         }
 
-        var due = _saidAt.TryGetValue(words, out var before) ? before + Repeat : now;
-        if (!isUrgent && _lastSaid is { } last && last + Gap > due)
+        var isKnown = _saidAt.TryGetValue(words, out var said);
+        var due = now;
+        if (!isUrgent)
         {
-            due = last + Gap;
+            due = isKnown && said.Before is { } before && before + Repeat > due ? before + Repeat : due;
+            due = _lastSaid is { } last && last + Gap > due ? last + Gap : due;
         }
 
         if (due > now)
@@ -59,14 +64,14 @@ public sealed partial class SpokenChanges
         }
 
         _known = words;
-        _saidAt[words] = now;
+        _saidAt[words] = (isKnown ? said.Last : null, now);
         _lastSaid = now;
         return TimeSpan.Zero;
     }
 
     /// <summary>
     /// The text without what ticks: readings with their unit, percentages, times. Other numbers stay, because they are part of
-    /// a name ("System Fan #1", "+12V") or a count ("2 more alerts").
+    /// a name ("System Fan #1", "+12V") or a count ("2 more alerts"); only the number of all sensors, which grows while they are found, goes.
     /// </summary>
     internal static string WordsOf(string? text) =>
         string.IsNullOrWhiteSpace(text) ? "" : SpacePattern().Replace(TickingPattern().Replace(text, " "), " ").Trim();
@@ -76,7 +81,8 @@ public sealed partial class SpokenChanges
         (?<![\w#.,])
         (?: \d{1,2}:\d{2}(?::\d{2})? (?:\s?[AP]M\b)?
           | (?:\d[\d.,]*\s(?:of|/)\s)? [-+−]?\d(?:[\d.,\u00A0\u202F’']*\d)? \s?
-            (?: °F | °C? | % | RPM\b | [GMkK]?i?B(?:/s)?\b | [GMk]?Hz\b | (?<=\s)m?[WVA]\b | m?s\b | frames\b | fps\b | sensors?\b ) )
+            (?: °F | °C? | % | RPM\b | [GMkK]?i?B(?:/s)?\b | [GMk]?Hz\b | (?<=\s)m?[WVA]\b | m?s\b | frames\b | fps\b )
+          | (?<=\bAll\s)\d[\d.,]*(?=\ssensors\b) )
         """, RegexOptions.IgnorePatternWhitespace)]
     private static partial Regex TickingPattern();
 

@@ -117,8 +117,9 @@ public partial class NewLookFilesTests
             Assert.NotEqual(c["Skin.Accent"], c[key]);
         }
 
-        // Six lines of one chart.
-        Apart("HighContrast", c, 19, "Skin.Line", [.. new[] { 1, 3, 4, 5 }.Select(i => $"Skin.Series.{i}"), "Skin.Line.Second"]);
+        // The lines of one chart; the first one is the same white by either name.
+        Assert.Equal(c["Skin.Line"], c["Skin.Series.0"]);
+        Apart("HighContrast", c, 19, "Skin.Line", [.. new[] { 1, 2, 3, 4, 5 }.Select(i => $"Skin.Series.{i}"), "Skin.Line.Second"]);
     }
 
     /// <summary>The hint in an empty box ("Search sensors") turns to TextMuted on the hover background, where TextFaint is too weak in most skins.</summary>
@@ -140,6 +141,7 @@ public partial class NewLookFilesTests
         var item = StylePattern("Ui.ComboBoxItem").Match(File.ReadAllText(Path.Combine(Themes, "NewLookControls.xaml"))).Value;
         var ring = Regex.Match(item, """x:Name="Ring"[^>]*Stroke="\{DynamicResource (Skin\.\w+)\}" StrokeThickness="2\x22""").Groups[1].Value;
         Assert.NotEqual("", ring);
+        Assert.Matches("""x:Name="Ring"[^>]*Visibility="Hidden" />""", item);
         Assert.Matches("""IsHighlighted" Value="True">\s*<Setter TargetName="Ring" Property="Visibility" Value="Visible""", item);
         Contrast(skin, New(skin), 3, ["Skin.Background", "Skin.Hover"], [ring]);
     }
@@ -152,7 +154,8 @@ public partial class NewLookFilesTests
         var ground = SkinFilesTests.Over(c["Skin.Overlay.Background"], (255, 255, 255, 255));
         var card = SkinFilesTests.Over(c["Skin.Card.Background"], ground);
         Assert.All((string[])["Skin.Text", "Skin.TextMuted", "Skin.Warning"], key => Assert.True(SkinFilesTests.ContrastOn(c[key], card) >= 4.5, key));
-        Assert.True(SkinFilesTests.ContrastOn(c["Skin.Critical"], ground) >= 4.5);
+        Assert.All((string[])["Skin.Text", "Skin.TextMuted", "Skin.Warning", "Skin.Critical"], key => Assert.True(SkinFilesTests.ContrastOn(c[key], ground) >= 4.5, key));
+        Assert.True(SkinFilesTests.ContrastOn(c["Skin.Critical"], card) >= 3); // its mark; a critical number itself is white
     }
 
     /// <summary>The status line keeps its height, so nothing moves under it: two lines of every skin's text must fit.</summary>

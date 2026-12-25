@@ -131,7 +131,9 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>Why the look is not the chosen one; null while Windows has no contrast theme on.</summary>
     public string? ContrastThemeNote => !ChosenLook.IsThemeOn ? null
-        : ChosenLook.IsStandIn ? $"A contrast theme is on, so High contrast shows. Your own look, {ChosenName}, comes back afterwards."
+        : ChosenLook.IsStandIn ? $"A contrast theme is on, so High contrast shows. Your own look, {ChosenName}, comes back afterwards{(_settings.AccentColor is null ? "" : ", with its accent color")}."
+        : FollowsContrastTheme && _settings.Skin != Core.Accessibility.WindowsAids.ContrastSkin
+            ? "A light contrast theme is on. A classic look stays as it is with one; the new looks change to High contrast."
         : "A contrast theme is on now.";
 
     private string ChosenName => (SkinManager.Available.FirstOrDefault(s => s.Id == _settings.Skin && s.NewLook == _settings.NewLook) ?? SkinManager.Available[0]).Name;
@@ -436,12 +438,17 @@ public sealed partial class SettingsViewModel : ObservableObject
         ClickThroughHotkey = _settings.ClickThroughHotkey;
     }
 
-    /// <summary>For leaving the boxes: applies only what was changed, so the answer to the last try stays readable.</summary>
+    /// <summary>For leaving the boxes: applies only the one that was changed. One that can't be used stays in its box, to be corrected.</summary>
     internal void ApplyChangedHotkeys()
     {
-        if (OverlayHotkey.Trim() != _settings.OverlayHotkey || ClickThroughHotkey.Trim() != _settings.ClickThroughHotkey)
+        if (OverlayHotkey.Trim() != _settings.OverlayHotkey && _hotkeys.Apply(OverlayHotkey))
         {
-            ApplyHotkey();
+            OverlayHotkey = _settings.OverlayHotkey;
+        }
+
+        if (ClickThroughHotkey.Trim() != _settings.ClickThroughHotkey && _hotkeys.ApplyClickThrough(ClickThroughHotkey))
+        {
+            ClickThroughHotkey = _settings.ClickThroughHotkey;
         }
     }
 
