@@ -217,7 +217,7 @@
               <DataTemplate>
                 <Grid Height="28">
                   <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="80" />
+                    <ColumnDefinition Width="92" />
                     <ColumnDefinition Width="120" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />

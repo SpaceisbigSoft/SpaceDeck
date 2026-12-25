@@ -18,14 +18,16 @@ internal static class AlertWords
 
     /// <summary>
     /// The words as they fit: where they would get too small to read from a chair, "Critical: " gives way, as the red and the octagon
-    /// say that too.
+    /// say that too: "CPU limit 95 °C", as "from" says nothing without that word.
     /// </summary>
     public static string Fitting(string text, ArtText style)
     {
         const string critical = "Critical: ";
         return text.StartsWith(critical, StringComparison.Ordinal) && ArtFonts.SizeOf(text, style) < 17.95
-            ? char.ToUpperInvariant(text[critical.Length]) + text[(critical.Length + 1)..]
+            ? Short(text[critical.Length..].Replace("from ", "limit ", StringComparison.Ordinal))
             : text;
+
+        static string Short(string words) => char.ToUpperInvariant(words[0]) + words[1..];
     }
 
     /// <summary>Broken at the space nearest to the middle, never between a number and its unit. The second line may be empty.</summary>

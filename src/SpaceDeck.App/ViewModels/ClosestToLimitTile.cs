@@ -176,7 +176,7 @@ public sealed partial class ClosestToLimitTile : ObservableObject, IDisposable
             ? ReadingText.Memory(facts.Kind, entry.Value, facts.Maximum)
             : ReadingText.Tile(facts.Kind, (float)entry.Value, null, sensor.HasNominal, _store.TemperatureUnit);
         row.LimitText = limits.LimitTextFor(entry.State);
-        row.DetailText = $"{row.ValueText} · {ShortLimitOf(facts, entry.Value, entry.State) ?? limits.ShortLimitTextFor(entry.State)}";
+        row.DetailText = $"{row.ValueText} · {ShortLimitOf(facts, entry.Value, entry.State) ?? limits.ShortLimitTextFor(entry.State).Replace("critical from ", "critical ", StringComparison.Ordinal)}"; // no room for "from"
         row.PeakText = entry.PeakText() is { Length: > 0 } reached ? $"Peak {reached}" : "";
         row.ToolTip = string.Join(Environment.NewLine, new[]
         {

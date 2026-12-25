@@ -43,9 +43,15 @@ public class DisplayStatesTests
         {
             var texts = Draw(model).Texts;
             var joined = string.Join(' ', texts.Select(t => t.Text)).Replace("  ", " ", StringComparison.Ordinal);
-            Assert.Contains(words, joined, StringComparison.OrdinalIgnoreCase);
             var alert = model.Alert!.Text; // on one line or two
-            foreach (var text in texts.Where(t => t.Text.Length > 4 && (alert.Contains(t.Text.Trim(), StringComparison.OrdinalIgnoreCase) || t.Text.Contains(words, StringComparison.OrdinalIgnoreCase))))
+            var shorter = words.Replace("from ", "limit ", StringComparison.Ordinal); // without "Critical: "
+            if (!joined.Contains(words, StringComparison.OrdinalIgnoreCase))
+            {
+                Assert.Contains(shorter, joined, StringComparison.OrdinalIgnoreCase);
+                alert = shorter;
+            }
+
+            foreach (var text in texts.Where(t => t.Text.Length > 4 && (alert.Contains(t.Text.Trim(), StringComparison.OrdinalIgnoreCase) || t.Text.Contains(words, StringComparison.OrdinalIgnoreCase) || t.Text.Contains(shorter, StringComparison.OrdinalIgnoreCase))))
             {
                 Assert.True(text.Size >= least, $"\"{text.Text}\" is only {text.Size:0.0} high");
                 Assert.True(text.Box is { X: >= -0.5, Y: >= -0.5, Right: <= 480.5, Bottom: <= 480.5 }, $"\"{text.Text}\" goes over the edge: {text.Box}");

@@ -663,7 +663,15 @@ internal sealed class Job
 
                 foreach (var tab in tabs)
                 {
-                    yield return ($"{page.Key}-{tab}", () => view.Open($"{page.Key}/{tab}"));
+                    yield return ($"{page.Key}-{tab}", () =>
+                    {
+                        view.Open($"{page.Key}/{tab}");
+                        if (page.Key == "history" && tab == "history" && _situation != "starting")
+                        {
+                            var range = parts.Resolve<HistoryViewModel>().Range; // else a picture of an empty chart
+                            Stage.Wait(() => !range.IsLoading && range.ToUnixMs > range.FromUnixMs, TimeSpan.FromSeconds(5));
+                        }
+                    });
                 }
 
                 if (page.Page is SettingsPageViewModel search && _situation == "calm")

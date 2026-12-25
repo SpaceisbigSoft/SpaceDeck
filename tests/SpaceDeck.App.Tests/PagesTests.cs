@@ -780,10 +780,13 @@ public class PagesTests
         app.Store.LastUpdate = DateTime.Now;
         Assert.Equal("Nothing needs attention.", app.Alerts.NothingRightNowText);
 
+        app.Store.SourceStatuses = [new("lianli", SourceStatus.Error, "The cooler stopped answering.")];
+        Assert.Equal("The cooler stopped answering.", app.Alerts.NothingRightNowText);
+
         app.Store.StaleText = "No data since 9:14 PM";
         app.Store.IsStale = true;
         Assert.Equal("No data since 9:14 PM.", app.Alerts.NothingRightNowText);
-        Assert.Equal(3, told);
+        Assert.Equal(4, told);
     });
 
     [Fact]

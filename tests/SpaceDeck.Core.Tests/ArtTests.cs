@@ -46,11 +46,12 @@ public class ArtTests
 
         foreach (var model in new[] { ArtModel.Warning, ArtModel.Critical, ArtModel.NoReadings, ArtModel.HotCoolant, ArtModel.LostCoolant })
         {
-            // Where there is little room the red and the octagon alone say "critical".
-            var words = (model.Alert?.Text ?? model.Notice).Replace("Critical: ", "", StringComparison.Ordinal);
+            // Where there is little room the red and the octagon alone say "critical", and then "limit" stands for "from".
+            var words = model.Alert?.Text ?? model.Notice;
+            var shorter = words.Replace("Critical: ", "", StringComparison.Ordinal).Replace("from ", "limit ", StringComparison.Ordinal);
             var texts = SvgArtCanvas.DrawOn(new SvgArtCanvas(), design, model).Texts;
             var all = string.Join(' ', texts.Select(t => t.Text)).Replace("  ", " ", StringComparison.Ordinal);
-            Assert.Contains(words, all, StringComparison.OrdinalIgnoreCase);
+            Assert.True(all.Contains(words, StringComparison.OrdinalIgnoreCase) || all.Contains(shorter, StringComparison.OrdinalIgnoreCase), $"\"{words}\" isn't in \"{all}\"");
         }
     }
 
@@ -491,4 +492,11 @@ public class ArtTests
         yield return ("stopped", stopped);
         yield return ("stopped another day", stopped with { Notice = "No readings since Dec 17, 7:30 PM" });
     }
+
+    [Theory]
+    [InlineData("Critical: CPU from 95 °C", "CPU limit 95 °C")]
+    [InlineData("Critical: from 95 °C", "Limit 95 °C")]
+    [InlineData("Critical: pump below 500 RPM", "Pump below 500 RPM")]
+    public void WordsThatLoseCritical_StillSayWhatTheNumberIs(string words, string expected) =>
+        Assert.Equal(expected, AlertWords.Fitting(words, new ArtText(ArtFont.InterBold, 18, Rgba.White) { MaxWidth = 1 }));
 }

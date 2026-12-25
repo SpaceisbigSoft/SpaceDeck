@@ -272,7 +272,7 @@ public sealed partial class AlertsViewModel : ObservableObject
             {
                 FindMissingRules(); // "Waiting" becomes "Not found"
             }
-            else if (e.PropertyName is nameof(SensorStore.IsStale) or nameof(SensorStore.StaleText) or nameof(SensorStore.LastUpdate))
+            else if (e.PropertyName is nameof(SensorStore.IsStale) or nameof(SensorStore.StaleText) or nameof(SensorStore.LastUpdate) or nameof(SensorStore.SourceStatuses))
             {
                 OnPropertyChanged(nameof(NothingRightNowText));
             }
@@ -301,6 +301,7 @@ public sealed partial class AlertsViewModel : ObservableObject
     /// <summary>The classic page's "Right now" without a row. From the store: the status line rests in that look.</summary>
     public string NothingRightNowText => _store.IsStale ? $"{_store.StaleText ?? "No data"}."
         : _store.LastUpdate is null ? "Waiting for readings."
+        : AppNotices.SourceProblem(_store.SourceStatuses, _store.Hardware) is { Status: SourceStatus.Error, Message: { Length: > 0 } problem } ? problem // as in the bar above
         : "Nothing needs attention.";
 
     /// <summary>No sensor list yet: there is nothing to set limits for (new look).</summary>
