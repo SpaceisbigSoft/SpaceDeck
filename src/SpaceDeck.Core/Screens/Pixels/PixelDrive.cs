@@ -46,14 +46,21 @@ public readonly record struct PixelTarget(double Load, double Heat, double Alarm
             PixelGrowth.GpuTemperature => (gpu, gpu),
             _ => (Higher(cpuLoad, gpuLoad) ?? hottest, hottest),
         };
-        if (load is null)
-        {
-            return None;
-        }
-
         PumpDisplayValue?[] all = [model.Cpu, model.Gpu, model.Coolant, model.Pump];
         var alarm = all.Any(v => v?.State == PumpDisplayState.Critical) ? 1 : all.Any(v => v?.State == PumpDisplayState.Warning) ? 0.5 : 0;
-        var pump = model.Pump is { HasValue: true } p ? p.HasScale ? p.Fraction : 0.6 : 0.6;
+        if (load is null)
+        {
+            // What it grows with is missing; a passed limit elsewhere must be seen all the same, so it grows with the heat meanwhile.
+            if (alarm == 0 || hottest is null)
+            {
+                return None;
+            }
+
+            (load, heat) = (hottest, hottest);
+        }
+
+        // Without a pump sensor it flows gently; a pump that stopped reporting stands still.
+        var pump = model.Pump is not { } p ? 0.6 : !p.HasValue ? 0 : p.HasScale ? p.Fraction : 0.6;
         return new(Math.Clamp(load.Value, 0, 1), heat ?? load.Value, alarm, pump);
     }
 }

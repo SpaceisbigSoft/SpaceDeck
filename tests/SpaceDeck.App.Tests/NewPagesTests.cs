@@ -262,6 +262,61 @@ public sealed class NewPagesTests : IDisposable
         pages.CoolerScreens.Dispose();
     });
 
+    [Fact]
+    public void ACoolerThatDoesntAnswer_IsNotDrawnFor() => WpfApp.Run(true, () =>
+    {
+        var pages = new Pages();
+        var screen = DrawnScreen(pages);
+
+        pages.Store.CoolerRestart = new CoolerRestartMessage(CoolerRestartBlock.SilentTooShort, SilentSinceUnixMs: 1_766_000_000_000);
+        Assert.Equal(CoolerSilence.Text, screen.Status);
+        var last = screen.Preview;
+        Thread.Sleep(2500); // longer than its interval
+        WpfApp.Settle();
+        Assert.Same(last, screen.Preview);
+
+        pages.Store.CoolerRestart = new CoolerRestartMessage(CoolerRestartBlock.Answering);
+        WaitFor(() => screen.Preview != last);
+        pages.CoolerScreens.Dispose();
+    });
+
+    [Fact]
+    public void ACoolerScreen_CanBeSetUpBeforeItIsTurnedOn_AndStandsStill() => WpfApp.Run(() =>
+    {
+        var pages = new Pages();
+        var stored = new CoolerScreenSettings();
+        var screen = new CoolerScreenViewModel(pages.CoolerScreens, stored, new ScreenTarget("lcd", "Lian Li GA II LCD", 480, 480));
+        pages.CoolerScreens.Screens.Add(screen);
+        Assert.True(pages.Screens.Show(SettingsIndex.CoolerTab));
+        var host = new ContentControl { Content = pages.Screens.SelectedTab.Page };
+        var window = Show(host, "MonochromeDark", 900);
+        SettingRow Row(string title) => Assert.Single(All<SettingRow>(host), r => r.Title == title);
+
+        screen.ContentMode = screen.ContentModes.First(m => m.Value == ScreenContentMode.Display);
+        Settle(window);
+        Assert.False(screen.Enabled);
+        Assert.Equal(ScreenMotion.Off, screen.Motion!.Value);
+        Assert.False(screen.Colours.Moves);
+        foreach (var title in new[] { "What it shows", "Display", "Motion", "Rotation" })
+        {
+            Assert.True(Row(title).IsVisible);
+            Assert.True(string.IsNullOrEmpty(Row(title).Reason));
+        }
+
+        Assert.True(All<PumpDisplayPicker>(host).Single().IsEnabled);
+        Assert.Contains("Experimental", Row("Motion").Help, StringComparison.Ordinal);
+        Assert.False(Row("Most frames a second").IsVisible);
+
+        screen.Motion = screen.Motions.First(m => m.Value == ScreenMotion.Light);
+        Assert.True(screen.Colours.Moves);
+        screen.ContentMode = screen.ContentModes.First(m => m.Value == ScreenContentMode.Animation);
+        Settle(window);
+        Assert.True(Row("Most frames a second").IsVisible);
+        Assert.True(screen.ShowsMotionWarning);
+        window.Close();
+        screen.Dispose();
+    });
+
     /// <summary>A cooler's screen that is on, after its first picture; there is no collector to send it to.</summary>
     private static CoolerScreenViewModel DrawnScreen(Pages pages)
     {

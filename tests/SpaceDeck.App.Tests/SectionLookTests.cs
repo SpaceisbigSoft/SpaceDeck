@@ -234,6 +234,26 @@ public sealed class SectionLookTests
         BindingErrors.AssertNone(WpfApp.Show(() => new ScreenNumberView { DataContext = missing }, 400, 200));
     });
 
+    /// <summary>Its symbol stood beside the title only.</summary>
+    [Fact]
+    public void ACoolerNumberWithoutATitle_StillHasItsSymbol() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var spec = new TileSpec { Type = WidgetType.BigNumber, ColSpan = 6, RowSpan = 5, ShowMinMax = false, Title = "", Sensors = [Pc.Id(Cpu, "CPU Package", SensorKind.Temperature)] };
+        using var tile = new TileViewModel(spec, pc.Store, null!, fillNumbers: true);
+        pc.Set(Cpu, "CPU Package", SensorKind.Temperature, 97);
+        Assert.False(tile.HasTitle);
+        BindingErrors.AssertNone(WpfApp.Show(() => new ScreenNumberView { DataContext = tile }, 400, 300, view =>
+        {
+            var mark = Assert.Single(Marks(view), m => m.IsVisible && m.ActualWidth > 0);
+            Assert.Equal(BarState.Critical, mark.State);
+        }));
+
+        static IEnumerable<StateMark> Marks(DependencyObject top) => Enumerable.Range(0, System.Windows.Media.VisualTreeHelper.GetChildrenCount(top))
+            .Select(i => System.Windows.Media.VisualTreeHelper.GetChild(top, i))
+            .SelectMany(c => c is StateMark mark ? [mark] : Marks(c));
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

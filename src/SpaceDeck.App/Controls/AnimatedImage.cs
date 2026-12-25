@@ -10,8 +10,8 @@ namespace SpaceDeck.App.Controls;
 
 /// <summary>
 /// A picture or GIF from a file (<see cref="MediaPath"/>), filling its box (cropped) or fitting inside it. GIFs play,
-/// looping at their own frame delays, while the element is loaded: on screen, and in the cooler screen's offscreen
-/// window, which renders whatever frame is showing. Files are decoded off the UI thread and shared (<see cref="MediaCache"/>);
+/// looping at their own frame delays, while they can be seen and Windows' animations are on; in the cooler screen's
+/// offscreen window, which renders whatever frame is showing, always (<see cref="PlaysUnseenProperty"/>). Files are decoded off the UI thread and shared (<see cref="MediaCache"/>);
 /// a missing or broken file shows nothing.
 /// </summary>
 public sealed class AnimatedImage : FrameworkElement
@@ -22,6 +22,10 @@ public sealed class AnimatedImage : FrameworkElement
     public static readonly DependencyProperty FitProperty = DependencyProperty.Register(
         nameof(Fit), typeof(ImageFit), typeof(AnimatedImage), new FrameworkPropertyMetadata(ImageFit.Fill, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    /// <summary>Set on the cooler screen's offscreen window: nobody sees it there, but the cooler shows it.</summary>
+    public static readonly DependencyProperty PlaysUnseenProperty = DependencyProperty.RegisterAttached(
+        "PlaysUnseen", typeof(bool), typeof(AnimatedImage), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
+
     /// <summary>
     /// Raised (bubbling) whenever the element shows another picture or GIF frame, so the cooler screen's offscreen
     /// renderer knows when its picture changed.
@@ -31,6 +35,9 @@ public sealed class AnimatedImage : FrameworkElement
 
     /// <summary>One clock for every animated picture, so copies of a GIF (a tile and the cooler's copy of it) play in step.</summary>
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
+
+    /// <summary>How often one that stands still looks whether it may move again (its window was minimized, or Windows' setting changed).</summary>
+    private static readonly TimeSpan LookAgain = TimeSpan.FromSeconds(1);
 
     private static readonly TimeSpan ShortestWait = TimeSpan.FromMilliseconds(10);
 
@@ -47,6 +54,19 @@ public sealed class AnimatedImage : FrameworkElement
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
         Loaded += (_, _) => Reload();
         Unloaded += (_, _) => _timer.Stop();
+        IsVisibleChanged += (_, _) => Advance();
+    }
+
+    public static bool GetPlaysUnseen(DependencyObject element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        return (bool)element.GetValue(PlaysUnseenProperty);
+    }
+
+    public static void SetPlaysUnseen(DependencyObject element, bool value)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        element.SetValue(PlaysUnseenProperty, value);
     }
 
     public string? MediaPath
@@ -115,7 +135,7 @@ public sealed class AnimatedImage : FrameworkElement
         _clip = clip;
         _composer = new GifComposer(clip);
         _bitmap = new WriteableBitmap(clip.Width, clip.Height, 96, 96, PixelFormats.Bgra32, null);
-        Show(clip.IsAnimated ? AnimationTimeline.At(clip, Clock.Elapsed).Index : 0);
+        Show(clip.IsAnimated && MayMove ? AnimationTimeline.At(clip, Clock.Elapsed).Index : 0);
         InvalidateVisual();
         if (clip.IsAnimated)
         {
@@ -123,12 +143,27 @@ public sealed class AnimatedImage : FrameworkElement
         }
     }
 
+    private bool MayMove => GetPlaysUnseen(this)
+        || (SystemParameters.ClientAreaAnimation && Window.GetWindow(this)?.WindowState != WindowState.Minimized);
+
     /// <summary>Shows the frame due now and waits for the next one.</summary>
     private void Advance()
     {
         _timer.Stop();
         if (_clip is not { IsAnimated: true } clip || _composer is null || !IsLoaded)
         {
+            return;
+        }
+
+        if (!IsVisible && !GetPlaysUnseen(this))
+        {
+            return; // IsVisibleChanged goes on
+        }
+
+        if (!MayMove)
+        {
+            _timer.Interval = LookAgain;
+            _timer.Start();
             return;
         }
 

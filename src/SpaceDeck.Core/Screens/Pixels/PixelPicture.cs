@@ -21,12 +21,13 @@ public sealed class PixelPicture : IDisposable
     /// <param name="width">Of the upright picture.</param>
     /// <param name="threads">The calling thread and so many more less one.</param>
     /// <param name="budget">Milliseconds of one core per frame, see <see cref="PixelGovernor"/>.</param>
-    public PixelPicture(IPixelDesign design, int width, int height, int threads = 1, double budget = PixelGovernor.DefaultBudget)
+    /// <param name="framesPerSecond">The most frames a second that are wanted: with fewer, each may be finer.</param>
+    public PixelPicture(IPixelDesign design, int width, int height, int threads = 1, double budget = PixelGovernor.DefaultBudget, int framesPerSecond = 30)
     {
         ArgumentNullException.ThrowIfNull(design);
         _design = design;
         _renderer = new PixelRenderer(width, height, threads);
-        _governor = new PixelGovernor(budget);
+        _governor = new PixelGovernor(budget, framesPerSecond);
         _upright = new byte[width * height * 4];
         _turned = new byte[width * height * 4];
     }

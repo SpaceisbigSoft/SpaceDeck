@@ -83,6 +83,10 @@ public sealed class FramePacer
     public static long ContentVersion(long framesShown, TimeSpan now, TimeSpan refresh) =>
         framesShown + (refresh > TimeSpan.Zero ? now.Ticks / refresh.Ticks : 0);
 
+    /// <summary>When <see cref="ContentVersion"/> changes next because of <paramref name="refresh"/> alone.</summary>
+    public static TimeSpan NextRefresh(TimeSpan now, TimeSpan refresh) =>
+        refresh > TimeSpan.Zero ? TimeSpan.FromTicks(((now.Ticks / refresh.Ticks) + 1) * refresh.Ticks) : now;
+
     /// <summary>Forgets the last frame: the next <see cref="ShouldSend"/> sends at once.</summary>
     public void Reset() => _lastSlot = null;
 
@@ -139,4 +143,98 @@ public sealed class FrameRateMeter
             _times.Dequeue();
         }
     }
+}
+
+/// <summary>
+/// Fewer frames a second where drawing them would take more than a quarter of one core: a cooler's picture must not cost a game
+/// its frames. Looked at about once a second; back up only with room to spare, so that it doesn't go to and fro.
+/// </summary>
+public sealed class FrameRoom
+{
+    /// <summary>Of one core's time.</summary>
+    public const double MostShare = 0.25;
+
+    private const double ShareToRise = 0.2;
+
+    private readonly int[] _rates;
+    private double _sum;
+    private int _count;
+    private bool _isWarm;
+
+    /// <param name="most">The frames a second wanted.</param>
+    public FrameRoom(int most)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(most);
+        FramesPerSecond = most;
+        _rates = [most, .. new[] { 30, 24, 20, 15, 12, 10, 8, 5, 3, 2, 1 }.Where(r => r < most)];
+    }
+
+    /// <summary>The frames a second there is room for now.</summary>
+    public int FramesPerSecond { get; private set; }
+
+    /// <summary>After every frame: what it took. The first ones include the compiler's work and don't count.</summary>
+    /// <returns><see cref="FramesPerSecond"/>.</returns>
+    public int After(TimeSpan frame)
+    {
+        _sum += frame.TotalSeconds;
+        if (++_count < Math.Clamp(FramesPerSecond, 3, 30))
+        {
+            return FramesPerSecond;
+        }
+
+        var each = _sum / _count;
+        (_sum, _count) = (0, 0);
+        if (_isWarm)
+        {
+            FramesPerSecond = _rates.FirstOrDefault(r => r * each <= (r > FramesPerSecond ? ShareToRise : MostShare), _rates[^1]);
+        }
+
+        _isWarm = true;
+        return FramesPerSecond;
+    }
+}
+
+/// <summary>
+/// How long to wait before a screen that failed is tried again: 10 seconds at first (Windows may just be waking up), then twice as
+/// long each time it fails again soon, 5 minutes at most.
+/// </summary>
+public sealed class RetryPause
+{
+    public static readonly TimeSpan First = TimeSpan.FromSeconds(10);
+
+    public static readonly TimeSpan Longest = TimeSpan.FromMinutes(5);
+
+    private TimeSpan? _lastFailure;
+    private TimeSpan _pause;
+
+    /// <param name="now">From any clock that only moves forward.</param>
+    public TimeSpan AfterFailure(TimeSpan now)
+    {
+        // It ran for a minute since the last try: this is a new failure, not the same one.
+        var isSame = _lastFailure is { } last && now - last < _pause + TimeSpan.FromMinutes(1);
+        _pause = isSame ? _pause * 2 < Longest ? _pause * 2 : Longest : First;
+        _lastFailure = now;
+        return _pause;
+    }
+}
+
+/// <summary>
+/// The newest report from a player's thread to the app's window: while one waits there, a newer one takes its place, so that
+/// a window that is busy finds one report later and not hundreds with a picture each. Any thread.
+/// </summary>
+public sealed class LatestReport
+{
+    private Action? _waiting;
+
+    public bool IsWaiting => Volatile.Read(ref _waiting) is not null;
+
+    /// <summary>True when none was waiting: then <see cref="Run"/> has to be asked for.</summary>
+    public bool Put(Action report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return Interlocked.Exchange(ref _waiting, report) is null;
+    }
+
+    /// <summary>On the window's thread.</summary>
+    public void Run() => Interlocked.Exchange(ref _waiting, null)?.Invoke();
 }

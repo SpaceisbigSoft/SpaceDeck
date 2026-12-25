@@ -1,8 +1,11 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using SpaceDeck.App.Services;
 using SpaceDeck.Core.Screens;
 using SpaceDeck.Core.Screens.Art;
 using SpaceDeck.Core.Screens.Pixels;
@@ -21,7 +24,7 @@ public sealed class PumpDisplayElement : FrameworkElement
     private static readonly TimeSpan FrameTime = TimeSpan.FromMilliseconds(33);
 
     public static readonly DependencyProperty DesignProperty = DependencyProperty.Register(nameof(Design), typeof(string), typeof(PumpDisplayElement),
-        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, (d, _) => ((PumpDisplayElement)d).UpdateMoving()));
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, (d, _) => ((PumpDisplayElement)d).OnDesignChanged()));
 
     public static readonly DependencyProperty ModelProperty = DependencyProperty.Register(nameof(Model), typeof(ArtModel), typeof(PumpDisplayElement),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
@@ -33,8 +36,15 @@ public sealed class PumpDisplayElement : FrameworkElement
     public static readonly DependencyProperty IsMovingProperty = DependencyProperty.Register(nameof(IsMoving), typeof(bool), typeof(PumpDisplayElement),
         new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender, (d, _) => ((PumpDisplayElement)d).UpdateMoving()));
 
+    /// <summary>What a growing display grows with.</summary>
+    public static readonly DependencyProperty GrowsWithProperty = DependencyProperty.Register(nameof(GrowsWith), typeof(PixelGrowth), typeof(PumpDisplayElement),
+        new FrameworkPropertyMetadata(PixelGrowth.LoadAndTemperature, FrameworkPropertyMetadataOptions.AffectsRender));
+
     public static readonly DependencyProperty DrawsLaterProperty = DependencyProperty.Register(nameof(DrawsLater), typeof(bool), typeof(PumpDisplayElement),
         new FrameworkPropertyMetadata(false));
+
+    /// <summary>One still picture is computed at a time: a page asks for a dozen, beside a game perhaps.</summary>
+    private static readonly SemaphoreSlim OneAtATime = new(1);
 
     private readonly Stopwatch _clock = new();
     private ArtAnimator? _animator;
@@ -45,11 +55,19 @@ public sealed class PumpDisplayElement : FrameworkElement
     private IPixelDesign? _pixelsOf;
     private bool _isAsked;
     private bool _isDue;
+    private bool _hasFailed;
+    private BitmapSource? _still;
+    private StillKey? _stillOf;
+    private StillKey? _stillAsked;
 
     public PumpDisplayElement()
     {
         IsVisibleChanged += (_, _) => UpdateMoving();
-        Unloaded += (_, _) => _frames?.Stop();
+        Unloaded += (_, _) =>
+        {
+            _frames?.Stop();
+            Release();
+        };
         Loaded += (_, _) => UpdateMoving();
     }
 
@@ -67,8 +85,11 @@ public sealed class PumpDisplayElement : FrameworkElement
         set => SetValue(ModelProperty, value);
     }
 
-    /// <summary>What a growing display grows with.</summary>
-    public PixelGrowth GrowsWith { get; set; }
+    public PixelGrowth GrowsWith
+    {
+        get => (PixelGrowth)GetValue(GrowsWithProperty);
+        set => SetValue(GrowsWithProperty, value);
+    }
 
     public IReadOnlyDictionary<string, string>? Colours
     {
@@ -83,7 +104,10 @@ public sealed class PumpDisplayElement : FrameworkElement
         set => SetValue(IsMovingProperty, value);
     }
 
-    /// <summary>Its first picture may wait until the app has nothing else to do: for a page with thirty of them. Until then only its ground.</summary>
+    /// <summary>
+    /// Its first picture may wait until the app has nothing else to do: for a page with thirty of them. Until then only its ground.
+    /// The still picture of a growing one is computed beside the window's thread then.
+    /// </summary>
     public bool DrawsLater
     {
         get => (bool)GetValue(DrawsLaterProperty);
@@ -114,11 +138,18 @@ public sealed class PumpDisplayElement : FrameworkElement
 
         var design = PumpDisplays.Find(Design);
         var model = Model ?? ArtModel.Example;
+        if (DrawsLater && design.Pixel is { } still && !(_frames is { IsEnabled: true } && _grown is not null && _pixelsOf == still))
+        {
+            DrawStill(drawingContext, still, model);
+            return;
+        }
+
         if (_frames is { IsEnabled: true } && design.Pixel is { } pixel)
         {
             if (_grown is not null && _pixelsOf == pixel)
             {
                 drawingContext.DrawImage(_grown, new Rect(RenderSize));
+                PumpDisplayDesign.PaintAlarm(drawingContext, RenderSize, model);
                 return;
             }
         }
@@ -128,6 +159,78 @@ public sealed class PumpDisplayElement : FrameworkElement
         }
 
         design.Paint(drawingContext, RenderSize, model, new ArtPalette(design.Colours, Colours), VisualTreeHelper.GetDpi(this).PixelsPerDip);
+    }
+
+    /// <summary>The picture there is, and a new one asked for when it no longer fits.</summary>
+    private void DrawStill(DrawingContext dc, IPixelDesign pixel, ArtModel model)
+    {
+        if (RenderSize.Width < 1 || RenderSize.Height < 1)
+        {
+            return;
+        }
+
+        if (_still is not null && _stillOf?.Pixel == pixel)
+        {
+            dc.DrawImage(_still, new Rect(RenderSize));
+            PumpDisplayDesign.PaintAlarm(dc, RenderSize, model);
+        }
+        else
+        {
+            dc.DrawRectangle(Brushes.Black, null, new Rect(RenderSize));
+        }
+
+        var key = new StillKey(pixel, model, Colours, GrowsWith, RenderSize, VisualTreeHelper.GetDpi(this).PixelsPerDip * PumpDisplayDesign.StillFineness);
+        if (key != _stillOf && _stillAsked is null) // while one is being computed, the next is asked for when it is there
+        {
+            _stillAsked = key;
+            _ = ComputeStillAsync(key);
+        }
+    }
+
+    private async Task ComputeStillAsync(StillKey key)
+    {
+        BitmapSource? made = null;
+        try
+        {
+            using var pixels = PixelBitmap.For(key.Pixel, key.Area, key.Pixels);
+            var palette = new ArtPalette(key.Pixel.Colours, key.Colours);
+            await OneAtATime.WaitAsync();
+            byte[] picture;
+            try
+            {
+                picture = await Task.Run(() => pixels.StillPixels(key.Model, key.Growth, palette));
+            }
+            finally
+            {
+                OneAtATime.Release();
+            }
+
+            made = pixels.Picture(picture);
+        }
+        catch (Exception ex)
+        {
+            Log(ex); // the ground stays; not asked for again until something changes
+        }
+
+        (_still, _stillOf, _stillAsked) = (made, key, null);
+        InvalidateVisual();
+    }
+
+    /// <summary>What a still picture was computed from.</summary>
+    private sealed record StillKey(IPixelDesign Pixel, ArtModel Model, IReadOnlyDictionary<string, string>? Colours, PixelGrowth Growth, Size Area, double Pixels);
+
+    private static void Log(Exception ex) => LogFiles.Append(Path.Combine(AppSettings.Directory, "app-errors.log"),
+        string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  Picture of a cooler display: {ex}{Environment.NewLine}"));
+
+    /// <summary>The renderer keeps megabytes; one that computes a frame is let go when that is done.</summary>
+    private void Release()
+    {
+        if (!_isGrowing)
+        {
+            _pixels?.Dispose();
+        }
+
+        (_pixels, _pixelsOf, _grown) = (null, null, null);
     }
 
     private void OnFrame()
@@ -152,8 +255,8 @@ public sealed class PumpDisplayElement : FrameworkElement
         var (model, palette, growth, now) = (Model ?? ArtModel.Example, new ArtPalette(pixel.Colours, Colours), GrowsWith, _clock.Elapsed.TotalSeconds);
         if (_pixelsOf != pixel)
         {
-            _pixels?.Dispose();
-            (_pixels, _pixelsOf, _grown) = (new PixelBitmap(pixel, (int)Units, (int)Units), pixel, null);
+            Release();
+            (_pixels, _pixelsOf) = (new PixelBitmap(pixel, (int)Units, (int)Units), pixel);
         }
 
         var pixels = _pixels!;
@@ -165,24 +268,42 @@ public sealed class PumpDisplayElement : FrameworkElement
             {
                 picture = pixels.NextPixels(model, growth, palette, now);
             }
-            finally
+            catch (Exception ex)
             {
-                Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
-                {
-                    _isGrowing = false;
-                    if (picture is not null && _pixels == pixels)
-                    {
-                        _grown = pixels.Picture(picture);
-                        InvalidateVisual();
-                    }
-                });
+                Log(ex);
             }
+
+            Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+            {
+                _isGrowing = false;
+                if (_pixels != pixels)
+                {
+                    pixels.Dispose(); // the page went away, or shows another display
+                }
+                else if (picture is not null)
+                {
+                    _grown = pixels.Picture(picture);
+                    _frames!.Interval = TimeSpan.FromSeconds(1.0 / pixels.FramesPerSecond); // as many as this PC has room for
+                    InvalidateVisual();
+                }
+                else
+                {
+                    _hasFailed = true; // it would fail again at every frame
+                    UpdateMoving();
+                }
+            });
         });
+    }
+
+    private void OnDesignChanged()
+    {
+        _hasFailed = false;
+        UpdateMoving();
     }
 
     private void UpdateMoving()
     {
-        if (IsMoving && IsVisible && SystemParameters.ClientAreaAnimation && PumpDisplays.Find(Design).IsMoving)
+        if (IsMoving && !_hasFailed && IsVisible && SystemParameters.ClientAreaAnimation && PumpDisplays.Find(Design).IsMoving)
         {
             if (_frames is null)
             {
@@ -191,6 +312,7 @@ public sealed class PumpDisplayElement : FrameworkElement
                 _frames.Tick += (_, _) => OnFrame();
             }
 
+            _frames.Interval = FrameTime;
             _clock.Start();
             _frames.Start();
         }
