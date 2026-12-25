@@ -40,27 +40,26 @@ public static class StatusPicker
         // Counted is what has a mark on screen; one that is back within its limit has none.
         var alerts = all.Where(a => !a.IsHeld).ToList();
         var back = all.Where(a => a.IsHeld).ToList();
-        var badge = Badge(alerts);
 
         // Without readings everything else on screen is old: one sentence, nothing counted.
         if (NoReadings(input) is { } none)
         {
             var isListed = none.Line.Severity != StatusSeverity.Critical || all.Exists(a => a.IsMonitoring);
-            return new(none.Line, none.Header, badge, Rows(input, alerts, back, isListed ? [] : [new(none.Line.Severity, none.Line.Text, none.Line.Action, "readings")]));
+            return new(none.Line, none.Header, Badge(alerts), Rows(input, alerts, back, isListed ? [] : [new(none.Line.Severity, none.Line.Text, none.Line.Action, "readings")]));
         }
 
         if (input.Replay is { } replay)
         {
             return new(
                 new(StatusSeverity.Info, $"Replay of {replay}: recorded readings, not this PC."),
-                new(StatusSeverity.Info, "Replay, not this PC"), badge, Rows(input, alerts, back, []));
+                new(StatusSeverity.Info, "Replay, not this PC"), Badge(alerts), Rows(input, alerts, back, []));
         }
 
         alerts.RemoveAll(a => a.IsMonitoring); // the readings are back; it clears within seconds
         var lost = Lost(input, alerts);
         var problems = Problems(input, lost);
         var listed = input.IsSettling || NotFound(input) is not { } missing ? problems : [.. problems, missing];
-        return new(Line(input, alerts, back, lost, problems), Header(input, alerts, back, lost), badge, Rows(input, alerts, back, listed));
+        return new(Line(input, alerts, back, lost, problems), Header(input, alerts, back, lost), Badge(alerts), Rows(input, alerts, back, listed));
     }
 
     /// <summary>Everything that is wrong, each with its button: the line and the header count nothing that isn't here.</summary>
@@ -91,11 +90,17 @@ public static class StatusPicker
         if (firstAlert is not null && (firstAlert.Level == AlertLevel.Critical || bad.Count == 0))
         {
             var others = alerts.Count - 1 + bad.Count;
+
+            // A hot processor whose cooler has gone silent: the one tells what to do about the other, so it isn't just counted.
+            var silent = firstAlert.Level == AlertLevel.Critical && !input.IsSettling && IsProcessorHeat(firstAlert, input)
+                ? lost.Find(g => g.IsCooler && g.Coolant is not null && g.Severity == StatusSeverity.Warning) : null;
+            var cooler = silent is null ? "" : $" No {silent.Label} reading{(silent.Since is { } last ? $" since {When(last, input)}" : "")}.";
+            others -= silent is null ? 0 : 1;
             var more = others == 0 ? "" : bad.Count == 0 ? $" {Count(others, "more alert")}." : $" {Count(others, "more problem")}.";
             return new(
                 firstAlert.Level == AlertLevel.Critical ? StatusSeverity.Critical : StatusSeverity.Warning,
-                Sentence(firstAlert, input) + (firstAlert.IsLost ? "" : $" Since {When(firstAlert.Since, input)}.") + more,
-                others == 0 ? LooksAt(firstAlert, input) : new(StatusActionKind.ShowAll, "Show all"));
+                Sentence(firstAlert, input) + (firstAlert.IsLost ? "" : $" Since {When(firstAlert.Since, input)}.") + cooler + more,
+                others == 0 ? (silent is null ? null : ActionFor(silent, input)) ?? LooksAt(firstAlert, input) : new(StatusActionKind.ShowAll, "Show all"));
         }
 
         if (bad.Count > 0)
@@ -162,12 +167,26 @@ public static class StatusPicker
             return new(StatusSeverity.Waiting, "No sensor has delivered a reading yet.", ShowChecks);
         }
 
-        // "None past a limit" would claim too much when nothing has one.
+        // "None past a limit" would claim too much where some have none, and more so when nothing has one.
         var sensors = input.Sensors.Count == 1 ? "1 sensor" : $"All {input.Sensors.Count.ToString("N0", input.Culture)} sensors";
-        return new(StatusSeverity.Calm, SaysWithinLimits(input) ? $"{sensors} reading, none past a limit." : $"{sensors} reading.");
+        return new(StatusSeverity.Calm, $"{sensors} reading{WithinLimits(input)}.");
 
         StatusLine Back(StatusAlert alert, string also) => new(StatusSeverity.Info, $"{Sentence(alert, input)} {WhyListed(alert)}{also}", ShowGraph(alert.SensorId));
     }
+
+    /// <summary>", none past a limit"; where not every sensor has one, how many do.</summary>
+    private static string WithinLimits(StatusInput input)
+    {
+        var limited = input.Sensors.Count(s => s.HasLimit);
+        return !SaysWithinLimits(input) ? ""
+            : limited == input.Sensors.Count ? ", none past a limit"
+            : limited == 1 ? ", the one with a limit is within it"
+            : $", none of the {limited.ToString("N0", input.Culture)} with a limit is past it";
+    }
+
+    /// <summary>A temperature of the processor itself.</summary>
+    private static bool IsProcessorHeat(StatusAlert alert, StatusInput input) =>
+        alert.Kind == SensorKind.Temperature && input.Sensors.Any(s => s.Id == alert.SensorId && s.HardwareKind == HardwareKind.Cpu);
 
     /// <summary>Some reading has a limit, and none was marked in the last minute, however shortly.</summary>
     private static bool SaysWithinLimits(StatusInput input) => !input.HasUncountedMarks && input.Sensors.Any(s => s.HasLimit);
@@ -290,7 +309,7 @@ public static class StatusPicker
         }
 
         // Not "All within limits" beside a line that says what was past one a moment ago.
-        return back.Count > 0 ? new(StatusSeverity.Info, "Back within limits")
+        return back.Count > 0 && !input.HasFreshMarks ? new(StatusSeverity.Info, "Back within limits")
             : input.Sensors.Count == 0 ? new(StatusSeverity.Waiting, "Waiting for readings")
             : new(StatusSeverity.Calm, SaysWithinLimits(input) ? "All within limits" : "All sensors reading");
     }
@@ -574,9 +593,7 @@ public static class StatusPicker
     /// <summary>Only the plugin's cooler can be repaired from here, and "Fix…" must never lead to a page without a repair.</summary>
     private static bool CanFix(StatusSensor sensor, StatusInput input) => IsOfPlugin(sensor) && HasRestartPanel(input);
 
-    private static bool HasRestartPanel(StatusInput input) => input.CoolerRestart is { } message
-        ? CoolerRestartText.LeadsSomewhere(message)
-        : input.Sources.Any(CoolerRestartText.SaysCoolerIsSilent);
+    private static bool HasRestartPanel(StatusInput input) => CoolerRestartText.HasPanel(input.CoolerRestart, input.Sources);
 
     private static StatusAction ShowChecks { get; } = new(StatusActionKind.ShowChecks, "Show checks");
 

@@ -11,8 +11,8 @@
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <style>
   :root {
-    --bg: #111; --surface: #1a1a1a; --text: #f5f5f4; --muted: #a8a29e; --faint: #57534e; --accent: #c2410c; --on-accent: #fff;
-    --track: #2a2a2a; --rule: #333; --grid: #222; --ok: #16a34a; --warning: #d97706; --critical: #dc2626; --full-load: #2563eb;
+    --bg: #111; --surface: #1a1a1a; --text: #f5f5f4; --muted: #a8a29e; --faint: #78716c; --accent: #c2410c; --on-accent: #fff;
+    --track: #2a2a2a; --rule: #333; --grid: #222; --ok: #16a34a; --warning: #d97706; --critical: #f87171; --full-load: #2563eb;
     --card-bg: transparent; --card-border: #333; --card-border-width: 1px 0 0 0; --radius: 0px;
     --font-display: "Segoe UI", system-ui, sans-serif; --font-body: "Segoe UI", system-ui, sans-serif; --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
   }
@@ -101,6 +101,7 @@
   .val.off, .section-val.off { color: var(--muted); font-weight: 400; }
   .lined { border-bottom: 2px solid transparent; } .lined.s1 { border-color: var(--full-load); } .lined.s2 { border-color: var(--warning); } .lined.s3 { border-color: var(--critical); }
   .section-val .sym { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; }
+  @media (prefers-reduced-motion: reduce) { .bar > i { transition: none; } }
   @media (max-width: 640px) {
     header { padding: 8px 10px 0; } main { padding: 10px; }
     .brand { flex: 1; }
@@ -115,8 +116,8 @@
   <nav class="tabs" id="tabs"></nav>
   <div class="right">
     <select id="profile" hidden aria-label="Fan profile"></select>
-    <span class="dot" id="dot" title="Connecting"></span>
-    <button class="btn" id="fs" title="Full screen">⛶</button>
+    <span class="dot" id="dot" role="img" title="Connecting" aria-label="Connecting"></span>
+    <button class="btn" id="fs" title="Full screen" aria-label="Full screen">⛶</button>
   </div>
 </header>
 <div id="note" role="status" hidden></div>
@@ -138,7 +139,8 @@ let state = null, values = {}, bars = {}, history = {}, updaters = [], stream = 
 const MAX_POINTS = 3600;
 let startRun = 0;                    // only the newest start() may go on
 let ended = false;                   // the readings stopped: curves are old (false again with the next frame)
-let live = false, lastFrameAt = 0;   // readings are coming in; when the last came (this device's clock)
+let lastFrameAt = 0;                 // when the last readings came, or the stream was opened (this device's clock)
+let askedRev;                        // the newest layout a frame named that this page has asked for
 
 // ── Pairing ──────────────────────────────────────────────────────────
 function guessName() {
@@ -151,17 +153,19 @@ function guessName() {
 
 function showPairing(message) {
   if (stream) { stream.close(); stream = null; }
-  startRun++; state = null; live = ended = false; updaters = [];
+  startRun++; state = null; ended = false; updaters = [];
+  document.documentElement.removeAttribute("style"); // this page's own colors: a skin's red can be hard to read as text
+  document.querySelector('meta[name="theme-color"]').content = "#111111";
   $("#bar").hidden = true; $("#note").hidden = true; $("#status").hidden = true;
   const main = $("#main"); main.replaceChildren();
   const box = el("form", "center");
   box.append(el("h1", null, "Connect to SpaceDeck"),
              el("p", null, newMenu() ? "Enter the PIN shown in SpaceDeck on the PC, under Screens, Phone." : "Enter the PIN shown in SpaceDeck → Settings → Network dashboard."));
-  const pin = el("input"); pin.inputMode = "numeric"; pin.autocomplete = "one-time-code"; pin.maxLength = 6; pin.placeholder = "000000";
+  const pin = el("input"); pin.inputMode = "numeric"; pin.autocomplete = "one-time-code"; pin.maxLength = 6; pin.placeholder = "000000"; pin.setAttribute("aria-label", "PIN");
   const name = el("input"); name.value = guessName(); name.style.fontSize = "16px"; name.style.letterSpacing = "0"; name.setAttribute("aria-label", "Device name");
-  const err = el("div", "err", message || "");
+  const err = el("div", "err", message || ""); err.setAttribute("role", "alert"); // read out when it changes
   const go = el("button", "btn accent", "Connect"); go.type = "submit";
-  box.append(pin, name, err, go);
+  box.append(pin, name, err, go, el("p", null, "The connection isn’t encrypted. Use it only in your home network."));
   box.onsubmit = async (e) => {
     e.preventDefault();
     err.textContent = "";
@@ -199,7 +203,8 @@ async function start() {
     return;
   }
   if (run !== startRun) return;
-  state = next; updaters = []; // the old tiles may show sensors the new state lacks
+  state = next; askedRev = state.rev; updaters = []; // the old tiles may show sensors the new state lacks
+  ended = !!state.since;
   clockOffset = (state.serverNowMs || Date.now()) - Date.now();
   applySkin(state.skin);
   $("#bar").hidden = false;
@@ -218,9 +223,13 @@ async function start() {
 function openStream() {
   if (stream) stream.close();
   let lost = false;
-  stream = new EventSource("/api/stream?token=" + encodeURIComponent(token));
-  stream.addEventListener("values", (e) => {
-    const frame = JSON.parse(e.data);
+  lastFrameAt = Date.now(); // the watch below starts now: the first frame may never come
+  stream = listen("/api/stream", { values: (frame) => {
+    // The dashboards were changed: these bars belong to another layout. An older SpaceDeck sends no "rev".
+    if (frame.rev !== undefined && frame.rev !== state.rev) {
+      if (frame.rev > state.rev && frame.rev !== askedRev) { askedRev = frame.rev; start(); }
+      return;
+    }
     values = frame.v; bars = frame.b || {}; latest = frame.t;
     for (const id in history) {
       const h = history[id], x = values[id];
@@ -231,24 +240,57 @@ function openStream() {
     if (frame.st) showStatus(frame.st[0], frame.st[1]);
     if (frame.since) showNoData(frame.since, frame.st);
     else {
-      live = true; ended = false; lastFrameAt = Date.now();
+      ended = false; lastFrameAt = Date.now();
       $("#note").hidden = true; dot(true, "Live");
       for (const u of updaters) u();
     }
-  });
-  stream.addEventListener("reload", () => start());
+    showProfile(frame.fp);
+  },
+  profile: (p) => showProfile(p.name),
+  reload: () => start(),
   // Back after a lost connection: the dashboards may have changed meanwhile, and nobody told this page. start() opens a
   // new stream, which begins with lost = false, so this happens once.
-  stream.addEventListener("open", () => { if (lost) { lost = false; start(); } });
-  stream.onerror = () => {
+  open: () => { if (lost) { lost = false; start(); } },
+  error: () => {
     lost = true;
     dot(false, "Not connected");
     // Paired still? (401 sends us back to pairing.)
     api("/api/state").catch(() => {});
-  };
+  } });
 }
 
-function dot(on, title) { const d = $("#dot"); d.classList.toggle("live", on); d.title = title; }
+// Server-Sent Events by hand: an EventSource can't send the key in a header, only in the address, where it ends up in logs.
+// Comes back by itself 3 seconds after the connection was lost. on: a function per event, and open and error.
+function listen(path, on) {
+  const stop = new AbortController(), stopped = () => stop.signal.aborted;
+  const tell = (name, data) => { try { on[name]?.(data); } catch (e) { console.error(e); } }; // a tile's fault doesn't end the stream
+  const run = async () => {
+    while (!stopped()) {
+      try {
+        const r = await fetch(path, { headers: { Authorization: "Bearer " + token }, cache: "no-store", signal: stop.signal });
+        if (!r.ok) throw new Error("status " + r.status);
+        tell("open");
+        const reader = r.body.getReader(), decoder = new TextDecoder(); let rest = "";
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done || stopped()) break;
+          const messages = (rest + decoder.decode(value, { stream: true })).split("\n\n"); rest = messages.pop();
+          for (const m of messages) {
+            const field = (name) => m.split("\n").find(l => l.startsWith(name + ": "))?.slice(name.length + 2), name = field("event");
+            if (name && !stopped()) tell(name, JSON.parse(field("data") || "{}"));
+          }
+        }
+      } catch { /* below */ }
+      if (stopped()) return;
+      tell("error");
+      await new Promise(next => setTimeout(next, 3000));
+    }
+  };
+  run();
+  return { close: () => stop.abort() };
+}
+
+function dot(on, title) { const d = $("#dot"); d.classList.toggle("live", on); d.title = title; d.setAttribute("aria-label", title); }
 
 const hour12 = () => state.clock === "12" ? true : state.clock === "24" ? false : undefined;
 
@@ -265,7 +307,7 @@ function when(at) {
 // The readings stopped (SpaceDeck says so, or nothing reaches this device): no value may look current.
 // status: SpaceDeck's own sentence about it (new look); without one nothing reaches this device any more.
 function showNoData(since, status) {
-  live = false; ended = true;
+  ended = true;
   for (const id in bars) for (const b of bars[id]) {
     b[0] = 0; b[1] = null; b[7] = ""; // state, position, words for the state
     if (b[8] !== "Not found") b[8] = b[9] = null; // "0 RPM, stopped" is old too
@@ -291,7 +333,8 @@ setInterval(() => {
   const now = Date.now(), limit = Math.max(8000, 4 * (state?.pollMs || 1000));
   if (now - lastCheck > 5000) lastFrameAt = Math.max(lastFrameAt, now - limit + 5000);
   lastCheck = now;
-  if (state && live && now - lastFrameAt > limit) showNoData(latest);
+  // Without sensors there is nothing to wait for: start() asks again by itself.
+  if (state && stream && !ended && Object.keys(state.sensors).length && now - lastFrameAt > limit) showNoData(latest || state.serverNowMs || now);
 }, 1000);
 
 async function loadHistory(run) {
@@ -361,17 +404,27 @@ function renderTabs() {
 function renderProfiles() {
   const sel = $("#profile");
   sel.hidden = !state.controls || !state.profiles.length;
-  sel.replaceChildren(el("option", null, "Fan profile…"));
+  const none = el("option", null, "Fan profile…"); none.value = "";
+  sel.replaceChildren(none);
   for (const p of state.profiles) { const o = el("option", null, p); o.value = p; o.selected = p === state.profile; sel.append(o); }
   sel.onchange = () => switchProfile(sel.value);
 }
 
+// The active profile, whoever switched it: the PC, a rule or another phone. An older SpaceDeck doesn't send it.
+function showProfile(name) {
+  if (name === undefined || !state || name === state.profile) return;
+  state.profile = name;
+  if (name && !state.profiles.includes(name)) { start(); return; } // saved in FanControl since
+  renderProfiles();
+  for (const b of document.querySelectorAll(".profiles .btn")) b.classList.toggle("on", b.textContent === name);
+}
+
 async function switchProfile(name) {
-  if (!name) return;
+  if (!name) { renderProfiles(); return; }
   try { const r = await api("/api/profile", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
-        if (r.ok) { state.profile = name; render(); }
-        renderProfiles(); } // a refused switch (429 too soon, 409 FanControl failed) snaps the picker back
+        if (r.ok) showProfile(name); }
   catch { /* shown by the dot */ }
+  if (state) renderProfiles(); // a switch that was refused (429 too soon, 409 FanControl failed) or never arrived snaps the picker back
 }
 
 $("#fs").onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); };
@@ -420,7 +473,10 @@ function render() {
 const S = (id) => state.sensors[id];
 const V = (id) => values[id];
 const text = (id) => V(id)?.[1] ?? "—";
-const split = (t) => { const i = t.indexOf(" "); return i < 0 ? [t, ""] : [t.slice(0, i), t.slice(i + 1)]; };
+// The last space: some number formats have one in the number ("1 250 RPM"). No unit has.
+const split = (t) => { const i = t.lastIndexOf(" "); return i < 0 ? [t, ""] : [t.slice(0, i), t.slice(i + 1)]; };
+// Numbers this page writes itself, with the PC's decimal sign like all the others.
+const fixed = (v, digits) => v.toFixed(digits).replace(".", state?.dec || ".");
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 function level(spec, id) {
@@ -501,7 +557,8 @@ function head(node, t, i, title) {
   const h = el("div", "head"), slot = el("span"), word = el("span", "word");
   slot.style.display = "flex";
   h.append(el("div", "title", title), slot, word); node.append(h);
-  updaters.push(() => { const r = B(t, i); setSymbol(slot, r[STATE]); word.textContent = r[WORD] || ""; });
+  updaters.push(() => { const r = B(t, i); setSymbol(slot, r[STATE]); word.textContent = r[WORD] || "";
+                        h.style.display = title || r[STATE] >= 2 ? "" : "none"; }); // a tile without a title still shows a warning
 }
 
 // The reading, or the words in its place ("Not found"); a stopped sensor shows a dash and says why below.
@@ -523,7 +580,7 @@ function newTile(t, title, ids) {
   };
   switch (t.type) {
     case "BigNumber": case "Bar": {
-      if (title) head(node, t, 0, title);
+      head(node, t, 0, title);
       const line = el("div", "main"), peaks = el("div", "peaks"), hero = el("div", "hero"), num = el("span"), unit = el("span", "unit");
       const size = t.type === "Bar" ? 26 : t.rowSpan >= 5 ? 64 : t.rowSpan === 4 ? 52 : 34;
       hero.append(num, unit); line.append(peaks, hero); node.append(line, scaleBar(t, 0, true));
@@ -541,7 +598,7 @@ function newTile(t, title, ids) {
       return node;
     }
     case "Gauge": {
-      if (title) head(node, t, 0, title);
+      head(node, t, 0, title);
       const s = svg("svg", { viewBox: "0 0 100 86" }), r0 = 40, angle = (f) => Math.PI * (0.75 + f * 1.5);
       const p = (f, r) => `${50 + r * Math.cos(angle(f))} ${50 + r * Math.sin(angle(f))}`;
       const arc = (f) => f <= 0.0005 ? "" : `M ${p(0, r0)} A ${r0} ${r0} 0 ${f > 2 / 3 ? 1 : 0} 1 ${p(f, r0)}`;
@@ -561,7 +618,7 @@ function newTile(t, title, ids) {
       return node;
     }
     case "Sparkline": {
-      if (title) head(node, t, 0, title);
+      head(node, t, 0, title);
       const v = el("div", "hero"); v.style.fontSize = (t.rowSpan >= 6 ? 52 : 26) + "px";
       const s = svg("svg", { preserveAspectRatio: "none" }), says = el("div", "says"); node.append(v, s, says);
       updaters.push(() => { const r = B(t, 0); v.textContent = valueOf(t, 0, id); drawSmall(s, id, t.windowSeconds || 300, r);
@@ -667,8 +724,10 @@ function tile(t, extra) {
     case "Rails": rows(node, ids, (x) => {
       const nom = S(x).nom, v = V(x)?.[0];
       if (nom == null || v == null || nom === 0) return { sub: "", frac: 0, col: "var(--text)" };
-      const dev = (v - nom) / Math.abs(nom); const a = Math.abs(dev);
-      return { sub: (dev >= 0 ? "+" : "") + (dev * 100).toFixed(1) + " %", frac: Math.min(1, a / 0.1), col: a > 0.08 ? "var(--critical)" : a > 0.05 ? "var(--warning)" : "var(--ok)" };
+      // The PC's limits (VoltageRails.Evaluate): a CMOS battery only has a lowest value, and −12 V may be further off.
+      if (Math.abs(nom - 3) < 0.001) return { sub: "", frac: 0, col: v < 2.6 ? "var(--critical)" : v < 2.8 ? "var(--warning)" : "var(--ok)" };
+      const dev = (v - nom) / Math.abs(nom), a = Math.abs(dev), [warning, critical] = nom < 0 ? [0.10, 0.15] : [0.05, 0.08];
+      return { sub: (dev >= 0 ? "+" : "") + fixed(dev * 100, 1) + " %", frac: Math.min(1, a / 0.1), col: a > critical ? "var(--critical)" : a > warning ? "var(--warning)" : "var(--ok)" };
     }); break;
     case "Fans": rows(node, ids, (x) => { const duty = extra?.[x]; return { sub: duty ? text(duty) : "", frac: fraction({}, x), col: color(t, x) }; }); break;
     case "List": rows(node, ids, (x) => ({ sub: "", frac: fraction(t, x), col: color(t, x) })); break;
@@ -704,7 +763,7 @@ function tile(t, extra) {
         for (const [cid, label] of g.cells) {
           const c = el("div", "cell"), b = el("b"), sm = el("small", null, label); c.append(b, sm); c.title = S(cid)?.n || cid; c.dataset.i = coreIndex++; cells.append(c);
           updaters.push(() => { const x = V(cid); const v = x?.[0];
-            b.textContent = v == null ? "–" : S(cid).k === "Clock" ? (v / 1000).toFixed(1) : S(cid).k === "Temperature" ? split(text(cid))[0].split(/[.,]/)[0] + "°" : Math.round(v);
+            b.textContent = v == null ? "–" : S(cid).k === "Clock" ? fixed(v / 1000, 1) : S(cid).k === "Temperature" ? split(text(cid))[0].split(/[.,]/)[0] + "°" : Math.round(v);
             const f = v == null ? 0 : Math.max(0, Math.min(1, (v - extra.low) / Math.max(1e-6, extra.high - extra.low)));
             if (state.newLook) { // the processor's own limits, as on the PC; "!" so that colour isn't alone
               const s = B(t, c.dataset.i)[STATE]; sm.textContent = s >= 2 ? label + " !" : label;
@@ -809,7 +868,7 @@ function drawLines(s, ids, windowSeconds, colors, axes) {
   if (axes) for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3, y = Y(v);
     s.append(svg("line", { x1: left, x2: w, y1: y, y2: y, stroke: "var(--grid)", "stroke-width": 1 }));
     const lab = svg("text", { x: left - 4, y: y + 3, "text-anchor": "end", "font-size": 10, fill: "var(--muted)", "font-family": "var(--font-mono)" });
-    lab.textContent = Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1); s.append(lab); }
+    lab.textContent = fixed(v, Math.abs(v) >= 100 ? 0 : 1); s.append(lab); }
   ids.forEach((id, n) => { const hs = history[id]; if (!hs) return; let d = "", pen = false;
     hs.t.forEach((t, i) => { const v = shown(id, hs.v[i]); if (t < since || v == null) { pen = false; return; } d += (pen ? "L" : "M") + X(t).toFixed(1) + " " + Y(v).toFixed(1) + " "; pen = true; });
     s.append(svg("path", { d, fill: "none", stroke: colors[n], "stroke-width": 1.6, "stroke-linejoin": "round", opacity: faint(id) })); });
@@ -821,7 +880,7 @@ function mix(a, b, t) {
   return `rgba(${m(0)},${m(1)},${m(2)},${x.length > 3 || y.length > 3 ? m(3) : 1})`;
 }
 
-setInterval(() => { if (state && !document.hidden) start(); }, 5 * 60 * 1000); // pick up dashboard edits
+setInterval(() => { if (state && !document.hidden) start(); }, 5 * 60 * 1000); // in case a message was missed
 start();
 </script>
 </body>

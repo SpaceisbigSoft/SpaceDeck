@@ -17,7 +17,7 @@ internal static class DuoReadings
 
     /// <summary>The passed limit belongs to a reading that neither half shows, so the words need a sign of their own.</summary>
     public static bool IsAlertElsewhere(ArtModel m) =>
-        m.Alert is not null && !m.Main.IsTrouble && Second(m) is not { Value.IsTrouble: true };
+        m.Alert is { State: not PumpDisplayState.NoReading } && !m.Main.IsTrouble && Second(m) is not { Value.IsTrouble: true };
 
     /// <summary>A value on a scale from 0 to 1, kept inside it.</summary>
     public static double On(double value, double from, double to) => Math.Clamp((value - from) / (to - from), 0, 1);

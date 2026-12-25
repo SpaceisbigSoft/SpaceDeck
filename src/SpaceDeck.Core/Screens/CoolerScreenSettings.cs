@@ -98,8 +98,11 @@ public sealed class CoolerScreenSettings
     /// <summary>The id of the ready-made display chosen. The app shows the first one for null or an id it doesn't know.</summary>
     public string? DisplayId { get; set; }
 
-    /// <summary>How the ready-made display moves; the first two (colour ring, grey ring) stand still.</summary>
-    public ScreenMotion Motion { get; set; } = ScreenMotion.Smooth;
+    /// <summary>
+    /// How the ready-made display moves. Off until the user chooses otherwise: this cooler's USB side can hang after hours of
+    /// moving pictures (docs/SCREEN-PIPE.md). A file that already says something keeps it.
+    /// </summary>
+    public ScreenMotion Motion { get; set; } = ScreenMotion.Off;
 
     /// <summary>What a growing display (<see cref="IPixelDesign"/>) grows with.</summary>
     public PixelGrowth GrowsWith { get; set; } = PixelGrowth.LoadAndTemperature;
@@ -164,7 +167,7 @@ public sealed class CoolerScreenSettings
         Rotation = NormalizeRotation(Rotation);
         Content = Enum.IsDefined(Content) ? Content : ScreenContentMode.Dashboard;
         DisplayId = string.IsNullOrWhiteSpace(DisplayId) ? null : DisplayId.Trim();
-        Motion = Enum.IsDefined(Motion) ? Motion : ScreenMotion.Smooth;
+        Motion = Enum.IsDefined(Motion) ? Motion : ScreenMotion.Off;
         GrowsWith = Enum.IsDefined(GrowsWith) ? GrowsWith : PixelGrowth.LoadAndTemperature;
         DisplayColours = CleanColours(DisplayColours);
         MediaPath = string.IsNullOrWhiteSpace(MediaPath) ? null : MediaPath.Trim();

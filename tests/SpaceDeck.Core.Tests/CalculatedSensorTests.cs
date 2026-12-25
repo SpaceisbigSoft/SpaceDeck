@@ -18,10 +18,12 @@ public class CalculatedSensorTests
         Assert.Equal(25.0, CalculatedSensor.Evaluate(CalcOperation.Sum, [10.0, 2.0], factor: 2, offset: 1));
 
     [Fact]
-    public void Evaluate_SkipsMissingInputs_ExceptForDifference()
+    public void Evaluate_SkipsMissingInputs_ExceptForDifferenceAndSum()
     {
         Assert.Equal(15.0, CalculatedSensor.Evaluate(CalcOperation.Average, [10.0, null, 20.0, double.NaN]));
         Assert.Null(CalculatedSensor.Evaluate(CalcOperation.Difference, [10.0, null]));
+        Assert.Null(CalculatedSensor.Evaluate(CalcOperation.Sum, [150.0, null])); // CPU + GPU power isn't 150 W because the card is silent
+        Assert.Null(CalculatedSensor.Evaluate(CalcOperation.Sum, [150.0, double.NaN]));
         Assert.Null(CalculatedSensor.Evaluate(CalcOperation.Sum, [null, null]));
         Assert.Null(CalculatedSensor.Evaluate(CalcOperation.Sum, []));
     }

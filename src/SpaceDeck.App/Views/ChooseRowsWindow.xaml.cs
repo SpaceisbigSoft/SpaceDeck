@@ -18,9 +18,9 @@ public partial class ChooseRowsWindow : Window
         DataContext = model;
         InitializeComponent();
         Services.Appearance.Attach(this);
-        var room = SystemParameters.WorkArea;
-        Width = Math.Min(Width * Services.Appearance.Scale, room.Width);
-        MaxHeight = Math.Min(760 * Services.Appearance.Scale, room.Height - 16);
+        MaxHeight = 760 * Services.Appearance.Scale;
+        Services.DialogRoom.Fit(this, growsWithText: true);
+        SourceInitialized += (_, _) => MaxHeight = Math.Min(MaxHeight, Services.DialogRoom.Of(this).Height - 16);
     }
 
     private void Up_Click(object sender, RoutedEventArgs e) => Move(sender, up: true);

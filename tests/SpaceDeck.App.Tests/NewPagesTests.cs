@@ -192,6 +192,30 @@ public sealed class NewPagesTests : IDisposable
     });
 
     [Fact]
+    public void TheClassicSettings_ShowThePanelOnlyForASilentCooler() => WpfApp.Run(() =>
+    {
+        var pages = new Pages();
+        pages.Store.ConnectionState = ConnectionState.Connected;
+        pages.Store.CollectorStatus = new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", null);
+        pages.Store.CoolerRestart = new CoolerRestartMessage(CoolerRestartBlock.Answering);
+        var settings = pages.Settings.Settings;
+        SettingsView? view = null;
+        var errors = WpfApp.Show(() => view = new SettingsView { DataContext = settings }, 900, 700, _ =>
+        {
+            Assert.False(view!.RestartPanel.IsVisible);
+            Assert.Equal(0, view.RestartPanel.ActualHeight); // takes no room: the page is as it was
+
+            pages.Store.CoolerRestart = new CoolerRestartMessage(CoolerRestartBlock.None, SilentSinceUnixMs: 1_766_000_000_000, PumpRpm: 2910, PumpHeader: "Pump Fan");
+            settings.CoolerRestart.RequestPanel();
+            WpfApp.Settle();
+            Assert.True(view.RestartPanel.ActualHeight > 0);
+            Assert.Equal(CoolerRestartText.AskButton, view.RestartPanel.PrimaryButton.Content);
+            Assert.False(settings.CoolerRestart.TakePanelRequest()); // the panel took it
+        });
+        Assert.DoesNotContain(errors, e => e.Contains("CoolerRestart", StringComparison.Ordinal));
+    });
+
+    [Fact]
     public void ThePageWithoutAScreen_WaitsForItAtFirst() => WpfApp.Run(() =>
     {
         var pages = new Pages();
@@ -262,6 +286,61 @@ public sealed class NewPagesTests : IDisposable
         pages.CoolerScreens.Dispose();
     });
 
+    [Fact]
+    public void ACoolerThatDoesntAnswer_IsNotDrawnFor() => WpfApp.Run(true, () =>
+    {
+        var pages = new Pages();
+        var screen = DrawnScreen(pages);
+
+        pages.Store.CoolerRestart = new CoolerRestartMessage(CoolerRestartBlock.SilentTooShort, SilentSinceUnixMs: 1_766_000_000_000);
+        Assert.Equal(CoolerSilence.Text, screen.Status);
+        var last = screen.Preview;
+        Thread.Sleep(2500); // longer than its interval
+        WpfApp.Settle();
+        Assert.Same(last, screen.Preview);
+
+        pages.Store.CoolerRestart = new CoolerRestartMessage(CoolerRestartBlock.Answering);
+        WaitFor(() => screen.Preview != last);
+        pages.CoolerScreens.Dispose();
+    });
+
+    [Fact]
+    public void ACoolerScreen_CanBeSetUpBeforeItIsTurnedOn_AndStandsStill() => WpfApp.Run(() =>
+    {
+        var pages = new Pages();
+        var stored = new CoolerScreenSettings();
+        var screen = new CoolerScreenViewModel(pages.CoolerScreens, stored, new ScreenTarget("lcd", "Lian Li GA II LCD", 480, 480));
+        pages.CoolerScreens.Screens.Add(screen);
+        Assert.True(pages.Screens.Show(SettingsIndex.CoolerTab));
+        var host = new ContentControl { Content = pages.Screens.SelectedTab.Page };
+        var window = Show(host, "MonochromeDark", 900);
+        SettingRow Row(string title) => Assert.Single(All<SettingRow>(host), r => r.Title == title);
+
+        screen.ContentMode = screen.ContentModes.First(m => m.Value == ScreenContentMode.Display);
+        Settle(window);
+        Assert.False(screen.Enabled);
+        Assert.Equal(ScreenMotion.Off, screen.Motion!.Value);
+        Assert.False(screen.Colours.Moves);
+        foreach (var title in new[] { "What it shows", "Display", "Motion", "Rotation" })
+        {
+            Assert.True(Row(title).IsVisible);
+            Assert.True(string.IsNullOrEmpty(Row(title).Reason));
+        }
+
+        Assert.True(All<PumpDisplayPicker>(host).Single().IsEnabled);
+        Assert.Contains("Experimental", Row("Motion").Help, StringComparison.Ordinal);
+        Assert.False(Row("Most frames a second").IsVisible);
+
+        screen.Motion = screen.Motions.First(m => m.Value == ScreenMotion.Light);
+        Assert.True(screen.Colours.Moves);
+        screen.ContentMode = screen.ContentModes.First(m => m.Value == ScreenContentMode.Animation);
+        Settle(window);
+        Assert.True(Row("Most frames a second").IsVisible);
+        Assert.True(screen.ShowsMotionWarning);
+        window.Close();
+        screen.Dispose();
+    });
+
     /// <summary>A cooler's screen that is on, after its first picture; there is no collector to send it to.</summary>
     private static CoolerScreenViewModel DrawnScreen(Pages pages)
     {
@@ -314,9 +393,10 @@ public sealed class NewPagesTests : IDisposable
             var remote = new RemoteSettingsViewModel(new RemoteServer(settings, Store, fans, dialogs, status), phone, settings);
             var sidebar = new SidebarSettingsViewModel(new SidebarService(settings, dashboards, Store, status), dashboards, dialogs);
             CoolerScreens = new CoolerScreenService(Store, dashboards, settings, dialogs);
-            Screens = new ScreensPageViewModel(sidebar, CoolerScreens, new CoolerRestartViewModel(Store), remote, dialogs, dashboards);
+            var restart = new CoolerRestartViewModel(Store);
+            Screens = new ScreensPageViewModel(sidebar, CoolerScreens, restart, remote, dialogs, dashboards);
             Settings = new SettingsPageViewModel(
-                new SettingsViewModel(Store, client, settings, fans, dialogs, new GlobalHotkeyService(settings, dialogs), remote, sidebar, CoolerScreens),
+                new SettingsViewModel(Store, client, settings, fans, dialogs, new GlobalHotkeyService(settings, dialogs), remote, sidebar, CoolerScreens, restart),
                 new DiagnosticsViewModel(Store, fans, settings, dialogs, new ReplayRecorder(client)),
                 new AboutViewModel(Store, settings, new UpdateService(settings, tray)),
                 dashboards);

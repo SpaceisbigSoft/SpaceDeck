@@ -84,17 +84,9 @@ public sealed class DashboardRepository
             }
             else
             {
-                // A hand-copied file like "Main copy.json": move it to a proper id so saves and deletes find it.
+                // A hand-copied file like "Main copy.json": it gets a proper id as its name, and stays as it is inside.
                 doc.Id = DashboardDocument.NewId();
-                try
-                {
-                    Save(doc);
-                    File.Delete(path);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
+                _files[doc.Id] = file.State == StoredFileState.Loaded && TryRename(path, PathFor(doc.Id)) ? new SafeJsonFile(PathFor(doc.Id)) : file;
             }
 
             result.Add(doc);
@@ -107,6 +99,88 @@ public sealed class DashboardRepository
             _ => $"{problems[0]} {problems.Count - 1} more dashboard file(s) had a problem too.",
         };
         return [.. result.OrderBy(d => d.Order).ThenBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase)];
+    }
+
+    /// <summary>False when it couldn't be renamed: then it is shown, saved and deleted under the name it has.</summary>
+    private static bool TryRename(string path, string target)
+    {
+        try
+        {
+            File.Move(path, target);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (File.Exists(path + ".bak"))
+            {
+                File.Move(path + ".bak", target + ".bak");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Never read without its dashboard.
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Makes the files what <paramref name="changes"/> says, all of them or none: everything is saved before anything is
+    /// deleted, and when one fails, the ones before it are put back.
+    /// </summary>
+    /// <exception cref="IOException">Disk full, a locked file…: nothing has changed, or the message names what couldn't be put back.</exception>
+    /// <exception cref="UnauthorizedAccessException">No permission: nothing has changed.</exception>
+    public void Apply(IReadOnlyList<LayoutChange> changes)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        var done = new Stack<LayoutChange>();
+        try
+        {
+            foreach (var change in changes.OrderBy(c => c.After is null))
+            {
+                Carry(change);
+                done.Push(change);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            var stuck = new List<string>();
+            foreach (var change in done)
+            {
+                try
+                {
+                    Carry(change.Reversed());
+                }
+                catch (Exception undo) when (undo is IOException or UnauthorizedAccessException)
+                {
+                    stuck.Add($"\"{FromSnapshot((change.Before ?? change.After)!).Name}\""); // the others still go back
+                }
+            }
+
+            if (stuck.Count > 0)
+            {
+                throw new IOException($"{ex.Message} These dashboards are different on the disk from what you see until they are saved again: {string.Join(", ", stuck)}.", ex);
+            }
+
+            throw;
+        }
+
+        void Carry(LayoutChange change)
+        {
+            if (change.After is null)
+            {
+                Delete(change.Id);
+                return;
+            }
+
+            var doc = FromSnapshot(change.After);
+            doc.Id = change.Id;
+            Save(doc);
+        }
     }
 
     /// <summary>Writes the dashboard, keeping the version before it as a copy (<see cref="SafeJsonFile"/>).</summary>
@@ -132,13 +206,19 @@ public sealed class DashboardRepository
 
     public void Delete(string id)
     {
-        if (IsValidId(id) && File.Exists(PathFor(id)))
+        if (!IsValidId(id))
         {
-            File.Delete(PathFor(id));
+            return;
+        }
+
+        var path = _files.TryGetValue(id, out var file) ? file.FilePath : PathFor(id);
+        if (File.Exists(path))
+        {
+            File.Delete(path);
             _files.Remove(id);
             try
             {
-                File.Delete(PathFor(id) + ".bak");
+                File.Delete(path + ".bak");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -186,6 +266,7 @@ public sealed class DashboardRepository
         doc.Tiles = [.. doc.Tiles.Take(MaxTiles)];
         doc.UnreadTiles = doc.UnreadTiles?.Take(MaxTiles).ToList();
         doc.Id = DashboardDocument.NewId();
+        doc.MadeAs = null; // somebody chose this one: it stays as it is
         return doc;
     }
 
@@ -278,6 +359,7 @@ public sealed class DashboardRepository
         foreach (var tile in doc.Tiles)
         {
             tile.Sensors = [.. (tile.Sensors ?? []).Where(s => !string.IsNullOrEmpty(s))];
+            DropNulls(tile);
             tile.Id = string.IsNullOrEmpty(tile.Id) ? DashboardDocument.NewId() : tile.Id;
             tile.WindowSeconds = Math.Clamp(tile.WindowSeconds, 30, 3600);
             tile.Decimals = tile.Decimals is { } d ? Math.Clamp(d, 0, 4) : null;
@@ -419,6 +501,23 @@ public sealed class DashboardRepository
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             return null;
+        }
+    }
+
+    /// <summary>A null among the row names (a hand-made or damaged file) would throw later, while the section is built.</summary>
+    private static void DropNulls(TileSpec tile)
+    {
+        foreach (var keys in new[] { tile.Rows, tile.HiddenRows, tile.BarRows, tile.BarNumberRows, tile.BigRows, tile.PeakRows, tile.RowOrder, tile.Bars, tile.BarNumbers })
+        {
+            keys?.RemoveAll(k => k is null);
+        }
+
+        foreach (var names in new[] { tile.Labels, tile.SensorDevices })
+        {
+            foreach (var key in names?.Where(p => p.Value is null).Select(p => p.Key).ToList() ?? [])
+            {
+                names!.Remove(key);
+            }
         }
     }
 

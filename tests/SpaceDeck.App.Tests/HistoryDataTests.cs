@@ -110,4 +110,65 @@ public sealed class HistoryDataTests : IDisposable
         load = Wait(new HistoryLoader(store).LoadAsync([store.SensorsById["lhm:/a"]], 0, 1000));
         Assert.Equal(("Not connected to the collector.", null), (load?.Problem, load?.Limit));
     });
+
+    [Fact]
+    public void ALiveSeries_HoldsAnHour_AlsoAtAShortInterval()
+    {
+        var series = new TimeSeries(SensorItem.HistoryCapacity, most: 4 * SensorItem.HistoryCapacity);
+        for (var i = 0; i < 20_000; i++)
+        {
+            series.Add(1_000_000 + (i * 250L), i);
+        }
+
+        Assert.Equal(4 * SensorItem.HistoryCapacity, series.Count);
+        Assert.InRange(series.LastTime - series.FirstTime, 3_599_000, 3_600_000);
+        var next = 20_000 - series.Count;
+        series.ForEach((_, v) => Assert.Equal(next++, v));
+
+        // Once a second it needs no more than before.
+        var slow = new TimeSeries(100, most: 400);
+        for (var i = 0; i < 1000; i++)
+        {
+            slow.Add(1_000_000 + (i * 60_000L), i);
+        }
+
+        Assert.Equal(100, slow.Count);
+        slow.Backfill([.. Enumerable.Range(0, 300).Select(i => 1_000L * i)], new float?[300]);
+        Assert.InRange(slow.Count, 100, 400);
+    }
+
+    [Theory]
+    [InlineData("=1+1", "'=1+1")]
+    [InlineData("@SUM(A1)", "'@SUM(A1)")]
+    [InlineData("+cmd,x", "\"'+cmd,x\"")]
+    [InlineData("+12V [V] (Board)", "+12V [V] (Board)")]
+    [InlineData("-5V", "-5V")]
+    [InlineData("CPU", "CPU")]
+    public void ACsvHeading_IsNeverAFormula(string name, string cell) => Assert.Equal(cell, HistoryExport.Escape(name));
+
+    [Fact]
+    public void ASmallGraph_SaysItsTime_AndEveryLineItsReadings() => WpfApp.Run(() =>
+    {
+        Assert.Equal(300, Controls.TrendGraph.RoundSeconds(299_000, 300));
+        Assert.Equal(180, Controls.TrendGraph.RoundSeconds(187_000, 300));
+        Assert.Equal(45, Controls.TrendGraph.RoundSeconds(45_000, 300));
+
+        // One that stopped long ago with a high reading, and one that goes on.
+        var (gone, live) = (new TimeSeries(10), new TimeSeries(10));
+        gone.Add(1_000, 900);
+        gone.IsStopped = true;
+        live.Add(10_000_000, 20);
+        live.Add(10_010_000, 30);
+        var graph = new Controls.TrendGraph
+        {
+            Lines =
+            [
+                new(gone, System.Windows.Media.Brushes.Black, false, "Old"),
+                new(live, System.Windows.Media.Brushes.Black, false, "CPU", v => FormattableString.Invariant($"{v} W")),
+            ],
+            ShowsTimes = true,
+        };
+        Assert.Equal("Old: no reading. CPU: now 30 W, lowest 20 W, highest 30 W.", graph.Summary());
+        BindingErrors.AssertNone(WpfApp.Show(() => graph, 300, 140));
+    });
 }

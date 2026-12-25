@@ -103,6 +103,12 @@ public sealed class DashboardDocument
     /// </summary>
     public bool? MoveGroups { get; set; }
 
+    /// <summary>
+    /// Set on a dashboard SpaceDeck made by itself: what it looked like then (<see cref="AutomaticLayout"/>). While it still
+    /// looks like that, it may be completed when more sensors arrive. Null = the user's own, or from before 0.3.0.
+    /// </summary>
+    public string? MadeAs { get; set; }
+
     /// <summary>Replaces a sensor id in every tile. Returns true if anything changed.</summary>
     public bool ReplaceSensor(string oldId, string newId)
     {

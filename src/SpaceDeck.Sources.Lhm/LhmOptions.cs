@@ -34,4 +34,10 @@ public sealed record LhmOptions
     /// reads them). The other groups follow their own settings, so turn them off.
     /// </summary>
     public bool GpusOnly { get; init; }
+
+    /// <summary>File that remembers how many memory modules had a temperature (<see cref="MemoryModulesSeen"/>); null for none.</summary>
+    public string? MemoryModulesFile { get; init; }
+
+    /// <summary>Something the user should know about how this source was set up, added to its status message; null for nothing.</summary>
+    public string? Note { get; init; }
 }

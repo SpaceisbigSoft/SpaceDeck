@@ -95,7 +95,8 @@ public sealed class AlertTracker
 
     private int _warningRun;
     private int _criticalRun;
-    private int _clearCount;
+    private int _warningClears;
+    private int _criticalClears;
 
     public AlertTracker(string sensorId)
     {
@@ -126,7 +127,8 @@ public sealed class AlertTracker
             // No reading: neither raise nor clear.
             _warningRun = 0;
             _criticalRun = 0;
-            _clearCount = 0;
+            _warningClears = 0;
+            _criticalClears = 0;
             return null;
         }
 
@@ -136,7 +138,8 @@ public sealed class AlertTracker
         _criticalRun = now >= AlertLevel.Critical ? _criticalRun + 1 : 0;
         if (now > Level)
         {
-            _clearCount = 0;
+            _warningClears = 0;
+            _criticalClears = 0;
             if (_criticalRun >= RaiseSamples && Level < AlertLevel.Critical)
             {
                 return Move(AlertLevel.Critical, v, timestampUnixMs);
@@ -151,26 +154,24 @@ public sealed class AlertTracker
         }
 
         var loose = rule.Classify(v, Hysteresis);
-        if (loose < Level)
+
+        // Each level by itself: four readings back at warning and one below that end the critical level, not the warning.
+        _criticalClears = loose < AlertLevel.Critical ? _criticalClears + 1 : 0;
+        _warningClears = loose < AlertLevel.Warning ? _warningClears + 1 : 0;
+        if (Level != AlertLevel.Normal && _warningClears >= ClearSamples)
         {
-            if (++_clearCount >= ClearSamples)
-            {
-                return Move(loose, v, timestampUnixMs);
-            }
-        }
-        else
-        {
-            _clearCount = 0;
+            return Move(AlertLevel.Normal, v, timestampUnixMs);
         }
 
-        return null;
+        return Level == AlertLevel.Critical && _criticalClears >= ClearSamples ? Move(AlertLevel.Warning, v, timestampUnixMs) : null;
     }
 
     private AlertTransition? Reset(double value, long timestampUnixMs)
     {
         _warningRun = 0;
         _criticalRun = 0;
-        _clearCount = 0;
+        _warningClears = 0;
+        _criticalClears = 0;
         return Level == AlertLevel.Normal ? null : Move(AlertLevel.Normal, value, timestampUnixMs);
     }
 
@@ -178,7 +179,6 @@ public sealed class AlertTracker
     {
         var transition = new AlertTransition(SensorId, Level, to, value, timestampUnixMs);
         Level = to;
-        _clearCount = 0;
 
         // The runs go on: critical readings that also raised the warning count towards critical. On the way down they are 0 already.
         return transition;

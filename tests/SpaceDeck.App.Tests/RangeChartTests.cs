@@ -121,6 +121,18 @@ public sealed class RangeChartTests
     }));
 
     [Fact]
+    public void ThePointer_DropsWhatTheKeysPicked() => WpfApp.Run(() => WpfApp.Show(Make, 900, 220, view =>
+    {
+        var chart = (RangeChart)view;
+        chart.Press(Key.Home, ModifierKeys.None);
+        chart.Press(Key.Right, ModifierKeys.Shift);
+        Assert.Contains(" to ", chart.ReadoutText()[..chart.ReadoutText().IndexOf(". A ", StringComparison.Ordinal)], StringComparison.Ordinal);
+        chart.TakeFromKeyboard();
+        Assert.DoesNotContain(" to ", chart.ReadoutText()[..chart.ReadoutText().IndexOf(". A ", StringComparison.Ordinal)], StringComparison.Ordinal);
+        Assert.False(chart.Press(Key.Enter, ModifierKeys.None)); // nothing to zoom to
+    }));
+
+    [Fact]
     public void Readout_IsSharedBetweenCharts() => WpfApp.Run(() =>
     {
         // Bound to one property, as on the page; here a slider's tag stands in for the view model.
@@ -168,7 +180,7 @@ public sealed class RangeChartTests
     {
         AutomationProperties.SetName(view, "Temperatures");
         var name = UIElementAutomationPeer.CreatePeerForElement(view).GetName();
-        Assert.StartsWith("Temperatures. A: lowest 38 °C, highest 91 °C at ", name, StringComparison.Ordinal);
+        Assert.StartsWith("Temperatures. A: lowest 38.0 °C, highest 91.0 °C at ", name, StringComparison.Ordinal);
         Assert.Contains("B: lowest", name, StringComparison.Ordinal);
     }));
 

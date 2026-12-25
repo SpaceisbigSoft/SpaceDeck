@@ -188,12 +188,13 @@ public sealed partial class SidebarSettingsViewModel : ObservableObject
             && current.Document.Tiles.All(t => t.Type is WidgetType.Section or WidgetType.Clock)
             ? current
             : null;
-        if (_dialogs.BuildSidebar(S.Columns, existing?.Document) is not { } built)
+        RefreshMonitors();
+        if (_dialogs.BuildSidebar(S.Columns, existing?.Document, MonitorList, Monitor) is not { } built)
         {
             return;
         }
 
-        var (doc, replace) = built;
+        var (doc, replace, monitor) = built;
         DashboardDocumentViewModel dashboard;
         if (replace && existing is not null)
         {
@@ -211,6 +212,10 @@ public sealed partial class SidebarSettingsViewModel : ObservableObject
             s.DashboardId = dashboard.Id;
             s.Columns = Math.Clamp(columns, 2, 6);
             s.Enabled = true;
+            if (monitor is not null && monitor.DeviceName != Monitors.FindFor(s).DeviceName)
+            {
+                s.ChooseMonitor(monitor.DeviceName);
+            }
         });
         Status = replace && existing is not null
             ? $"Updated \"{dashboard.Name}\"."

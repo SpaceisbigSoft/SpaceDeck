@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using SpaceDeck.App.ViewModels;
 
 namespace SpaceDeck.App.Views.Pages;
 
@@ -15,6 +16,7 @@ public partial class AlertsPage : UserControl
     {
         InitializeComponent();
         SizeChanged += (_, e) => IsNarrow = e.NewSize.Width < RoomForDevice;
+        IsVisibleChanged += (_, _) => (DataContext as AlertsViewModel)?.RefreshSounds();
     }
 
     /// <summary>The device stands below the whole row of limits.</summary>

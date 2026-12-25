@@ -142,7 +142,7 @@ public sealed partial class ReplayRecorder : ObservableObject, IDisposable
                 return;
             }
 
-            stoppedPath = Write(w => w.WriteValues(values.TimestampUnixMs, values.Values));
+            stoppedPath = Write(w => w.WriteValues(values.TimestampUnixMs, values.Values, Environment.TickCount64));
             if (stoppedPath is null && _writer is not null && TimeSpan.FromMilliseconds(_writer.DurationMs) >= MaxDuration)
             {
                 stoppedPath = StopLocked()?.Item1;

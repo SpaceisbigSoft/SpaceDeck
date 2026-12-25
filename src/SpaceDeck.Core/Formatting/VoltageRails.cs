@@ -16,6 +16,9 @@ public static partial class VoltageRails
     /// <summary>Beyond this deviation a rail is critical rather than a warning.</summary>
     public const double CriticalTolerance = 0.08;
 
+    /// <summary>How far from nominal a rail warns and is critical. ATX allows −12 V twice as much as the others.</summary>
+    public static (double Warning, double Critical) TolerancesOf(double nominal) => nominal < 0 ? (0.10, 0.15) : (AtxTolerance, CriticalTolerance);
+
     /// <summary>CMOS battery: below this it's worth replacing soon; below the critical level, settings may be lost.</summary>
     public const double BatteryWarningVolts = 2.8;
     public const double BatteryCriticalVolts = 2.6;
@@ -92,18 +95,17 @@ public static partial class VoltageRails
 
         if (IsBattery(n))
         {
-            return v >= BatteryWarningVolts ? RailStatus.Ok
-                : v >= BatteryCriticalVolts ? RailStatus.Warning
+            return v > BatteryWarningVolts ? RailStatus.Ok
+                : v > BatteryCriticalVolts ? RailStatus.Warning
                 : RailStatus.Critical;
         }
 
-        // -12V has a looser ±10% ATX tolerance.
-        var tolerance = n < 0 ? 0.10 : AtxTolerance;
-        var critical = n < 0 ? 0.15 : CriticalTolerance;
-        var deviation = Math.Abs(Deviation(v, n));
+        // Rounded, as 11.4 V is a hair less in a reading's precision; and at the limit counts as past it, as for alerts.
+        var (tolerance, critical) = TolerancesOf(n);
+        var deviation = Math.Round(Math.Abs(Deviation(v, n)), 6);
 
-        return deviation <= tolerance ? RailStatus.Ok
-            : deviation <= critical ? RailStatus.Warning
+        return deviation < tolerance ? RailStatus.Ok
+            : deviation < critical ? RailStatus.Warning
             : RailStatus.Critical;
     }
 
@@ -115,8 +117,9 @@ public static partial class VoltageRails
             return new AlertRule { SensorId = sensorId, WarningBelow = BatteryWarningVolts, CriticalBelow = BatteryCriticalVolts };
         }
 
-        var warning = Math.Abs(nominal) * (nominal < 0 ? 0.10 : AtxTolerance);
-        var critical = Math.Abs(nominal) * (nominal < 0 ? 0.15 : CriticalTolerance);
+        var (warning, critical) = TolerancesOf(nominal);
+        warning *= Math.Abs(nominal);
+        critical *= Math.Abs(nominal);
         return new AlertRule
         {
             SensorId = sensorId,

@@ -284,17 +284,23 @@ public static partial class CoreMap
         var cores = parsed
             .GroupBy(x => x.Core)
             .Select(g => (Core: g.Key, P: twoThreads.Contains(g.Key),
-                          Clock: Pick(g, SensorKind.Clock), Temp: Pick(g, SensorKind.Temperature), Load: PickLoad(g)))
-            .Where(c => c.Clock is not null || c.Temp is not null || c.Load is not null)
+                          Clock: Pick(g, SensorKind.Clock), Temp: Pick(g, SensorKind.Temperature), Load: PickLoad(g),
+                          IsCore: g.Any(x => x.Sensor.Kind is SensorKind.Clock or SensorKind.Temperature or SensorKind.Load)))
+            .Where(c => c.IsCore)
             .OrderByDescending(c => c.P)
             .ThenBy(c => c.Core)
             .ToList();
 
         var hybrid = cores.Any(c => c.P) && cores.Any(c => !c.P);
-        int p = 0, e = 0;
+        int p = 0, e = 0, all = 0;
         foreach (var c in cores)
         {
-            var label = !hybrid ? $"Core {result.Count + 1}" : c.P ? $"P-Core {++p}" : $"E-Core {++e}";
+            var label = !hybrid ? $"Core {++all}" : c.P ? $"P-Core {++p}" : $"E-Core {++e}";
+            if (c.Clock is null && c.Temp is null && c.Load is null)
+            {
+                continue; // hidden: the others keep their numbers, which their names and choices go by
+            }
+
             result.Add(new CoreReadings(label, c.Clock, c.Temp, c.Load));
         }
 

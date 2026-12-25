@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.NetworkInformation;
 using SpaceDeck.App.Remote;
 
 namespace SpaceDeck.App.Tests;
@@ -16,6 +17,38 @@ public class RemoteServerTests
         Assert.Same(page, RemoteServer.PageFor(page, newLook: false));
         Assert.Contains("<html lang=\"en\" data-look=\"new\">", RemoteServer.PageFor(page, newLook: true), StringComparison.Ordinal);
     }
+
+    /// <summary>In an address the key ends up in logs and histories; a header doesn't.</summary>
+    [Fact]
+    public void ThePage_NeverPutsItsKeyInAnAddress()
+    {
+        using var stream = typeof(RemoteServer).Assembly.GetManifestResourceStream("SpaceDeck.Web.index.html")!;
+        using var reader = new System.IO.StreamReader(stream);
+        Assert.DoesNotContain("token=", reader.ReadToEnd(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheHomeAddress_ComesBeforeVpnsAndVirtualMachines()
+    {
+        int[] ranks =
+        [
+            RemoteServer.Rank(IPAddress.Parse("192.168.1.20"), hasRouter: true, NetworkInterfaceType.Wireless80211),
+            RemoteServer.Rank(IPAddress.Parse("10.8.0.2"), hasRouter: true, NetworkInterfaceType.Tunnel),
+            RemoteServer.Rank(IPAddress.Parse("172.20.0.1"), hasRouter: false, NetworkInterfaceType.Ethernet), // a virtual switch
+            RemoteServer.Rank(IPAddress.Parse("100.64.3.4"), hasRouter: true, NetworkInterfaceType.Ethernet), // refused by the page anyway
+        ];
+        Assert.Equal(ranks.Order(), ranks);
+        Assert.Equal(ranks.Length, ranks.Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData(new int[0], false)] // Windows doesn't say
+    [InlineData(new[] { 0 }, true)]
+    [InlineData(new[] { 0, 0 }, true)]
+    [InlineData(new[] { 0, 1 }, false)] // a virtual machine's network beside the one at home
+    [InlineData(new[] { 2 }, false)]
+    public void APublicPlace_IsOneWithoutAPrivateNetwork(int[] categories, bool expected) =>
+        Assert.Equal(expected, NetworkPlace.AllPublic(categories));
 
     [Theory]
     [InlineData("127.0.0.1")]

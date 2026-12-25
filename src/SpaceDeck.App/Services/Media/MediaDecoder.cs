@@ -228,6 +228,9 @@ internal static class MediaCache
 {
     private const int Capacity = 12;
 
+    /// <summary>All clips together: one GIF may take 96 MB alone.</summary>
+    private const long MostBytes = 192L * 1024 * 1024;
+
     private static readonly Lock Gate = new();
 
     /// <summary>Least recently used first.</summary>
@@ -256,15 +259,22 @@ internal static class MediaCache
             }
 
             var load = Task.Run(() => Decode(path, stamp, length));
-            Entries.Add(new Entry(path, stamp, length, load));
-            if (Entries.Count > Capacity)
+            _ = load.ContinueWith(_ =>
             {
-                Entries.RemoveAt(0);
-            }
-
+                lock (Gate)
+                {
+                    Trim(); // only now is it known how large it is
+                }
+            }, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+            Entries.Add(new Entry(path, stamp, length, load));
+            Trim();
             return load;
         }
     }
+
+    /// <summary>Under <see cref="Gate"/>.</summary>
+    private static void Trim() => Entries.RemoveRange(0, AnimationTimeline.ClipsToDrop(
+        [.. Entries.Select(e => e.Load.IsCompletedSuccessfully ? e.Load.Result.PixelBytes : 0)], Capacity, MostBytes));
 
     /// <summary>
     /// Whether the picture or GIF at <paramref name="path"/> animates: what its last decode found (false when it couldn't

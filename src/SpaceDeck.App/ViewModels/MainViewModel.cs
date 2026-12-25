@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Cooling;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Navigation;
 using SpaceDeck.Core.Protocol;
@@ -30,6 +31,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly AlertService _alerts;
     private readonly AutomationService _automation;
     private readonly RecordingService _recorder;
+    private readonly CoolerRestartViewModel _coolerRestart;
     private Action? _bannerAction;
 
     /// <summary>The collector or sensor-source problem there is, or null; its rank decides what it goes before.</summary>
@@ -73,6 +75,9 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private bool _fanControlAvailable;
 
+    /// <summary>What closing the window does; the question at the first close answers there, so an open Settings page follows.</summary>
+    public SettingsViewModel TraySettings { get; }
+
     public MainViewModel(
         SensorStore store,
         AppSettings settings,
@@ -105,6 +110,8 @@ public sealed partial class MainViewModel : ObservableObject
         _fans = fans;
         _alerts = alerts.Alerts;
         _automation = automation.Automation;
+        _coolerRestart = settingsPage.CoolerRestart;
+        TraySettings = settingsPage;
 
         NavItems =
         [
@@ -178,7 +185,12 @@ public sealed partial class MainViewModel : ObservableObject
         _suppressProfileSwitch = true;
         try
         {
-            SelectedFanProfile = FanProfiles.FirstOrDefault(p => p.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? SelectedFanProfile;
+            if (!FanProfiles.Contains(name, StringComparer.OrdinalIgnoreCase))
+            {
+                FillFanProfiles(); // saved in FanControl since the list was read
+            }
+
+            SelectedFanProfile = FanProfiles.FirstOrDefault(p => p.Equals(name, StringComparison.OrdinalIgnoreCase));
             FanProfileStatus = $"FanControl: {name}";
             FanProfileProblem = null;
         }
@@ -304,18 +316,28 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        var result = _fans.Switch(value);
-        FanProfileStatus = result.Outcome switch
-        {
-            SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig => $"FanControl: {_fans.LastProfile ?? value}",
-            _ => result.Message,
-        };
-        FanProfileProblem = result.Outcome is SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig ? null : result.Message;
+        _ = SwitchFanProfileAsync(value);
+    }
 
-        if (result.Outcome is not (SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig))
+    private async Task SwitchFanProfileAsync(string name)
+    {
+        var result = await _fans.SwitchAsync(name);
+        FanProfileStatus = result.IsDone ? $"FanControl: {_fans.LastProfile ?? name}" : result.Message;
+        FanProfileProblem = result.IsDone ? null : result.Message;
+
+        if (!result.IsDone)
         {
             // Back to the profile in use, once the picker has finished its own update; the reason stays in the status.
             _ = System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(ShowCurrentProfile);
+        }
+    }
+
+    private void FillFanProfiles()
+    {
+        FanProfiles.Clear();
+        foreach (var config in _fans.Configs)
+        {
+            FanProfiles.Add(config.Name);
         }
     }
 
@@ -341,11 +363,7 @@ public sealed partial class MainViewModel : ObservableObject
             _fans.Refresh();
             // LastProfile follows FanControl's own record when it has one (a profile picked in FanControl itself).
             var current = _fans.LastProfile ?? SelectedFanProfile;
-            FanProfiles.Clear();
-            foreach (var config in _fans.Configs)
-            {
-                FanProfiles.Add(config.Name);
-            }
+            FillFanProfiles();
 
             FanControlAvailable = _fans.Install is not null && !AppMode.IsReplay;
             SelectedFanProfile = current is not null && FanProfiles.Contains(current) ? current : null;
@@ -368,7 +386,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void OnStorePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(SensorStore.ConnectionState) or nameof(SensorStore.SourceStatuses) or nameof(SensorStore.CollectorProtocolVersion)
-            or nameof(SensorStore.ConnectionProblem))
+            or nameof(SensorStore.ConnectionProblem) or nameof(SensorStore.CoolerRestart))
         {
             UpdateBanner();
             UpdateConnectionText();
@@ -474,10 +492,21 @@ public sealed partial class MainViewModel : ObservableObject
                 SetBanner(problem.Message ?? "The PawnIO driver isn't installed, so motherboard and CPU sensors are missing.", "Get PawnIO", () => CollectorServiceStatus.OpenUrl(PawnIoUrl), isError: true, SystemNoticeRank.Error);
                 break;
             default:
-                SetBanner(problem.Message ?? $"Sensor source '{problem.Source}': {problem.Status}.", null, null, isError: problem.Status == SourceStatus.Error,
+                // A cooler that stopped answering can be repaired in Settings, but only while the panel has something to offer.
+                var canFix = problem is { Source: "lianli", Status: SourceStatus.Error }
+                    && CoolerRestartText.HasPanel(_store.CoolerRestart, _store.SourceStatuses);
+                SetBanner(problem.Message ?? $"Sensor source '{problem.Source}': {problem.Status}.", canFix ? "Fix…" : null, canFix ? ShowCoolerRestart : null,
+                    isError: problem.Status == SourceStatus.Error,
                     problem.Status == SourceStatus.Error ? SystemNoticeRank.Error : SystemNoticeRank.Info);
                 break;
         }
+    }
+
+    /// <summary>The classic look's way to the panel that restarts the cooler's USB connection (the new look: <see cref="StatusActionKind.Fix"/>).</summary>
+    private void ShowCoolerRestart()
+    {
+        Open("settings");
+        _coolerRestart.RequestPanel();
     }
 
     private void SetBanner(string text, string? actionText, Action? action, bool isError, SystemNoticeRank rank = SystemNoticeRank.NoReadings)

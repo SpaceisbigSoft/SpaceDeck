@@ -9,8 +9,11 @@ public sealed record ReleaseAsset(string Name, Uri Url, long Size);
 /// <summary>A published release from the update feed.</summary>
 public sealed record ReleaseInfo(Version Version, string Tag, string Title, string Notes, string Url, IReadOnlyList<ReleaseAsset> Assets)
 {
-    /// <summary>The installer (<c>SpaceDeck-&lt;version&gt;-x64.msi</c>), when the release has one with a safe name and address.</summary>
-    public ReleaseAsset? Installer => Assets.FirstOrDefault(a => UpdateDownloadPolicy.IsInstallerName(a.Name));
+    /// <summary>
+    /// The installer (<c>SpaceDeck-&lt;version&gt;-x64.msi</c>), when the release has one with a safe name and address, for this
+    /// version: an older one left among the files must not be installed as the new one.
+    /// </summary>
+    public ReleaseAsset? Installer => Assets.FirstOrDefault(a => UpdateDownloadPolicy.InstallerVersion(a.Name) == Version);
 
     /// <summary>The checksum file (<c>SHA256SUMS.txt</c>) that the installer download is checked against.</summary>
     public ReleaseAsset? Checksums => Assets.FirstOrDefault(a => a.Name.Equals(UpdateDownloadPolicy.ChecksumFileName, StringComparison.OrdinalIgnoreCase));
@@ -74,7 +77,7 @@ public static partial class ReleaseFeed
                     continue;
                 }
 
-                var size = item.TryGetProperty("size", out var s) && s.TryGetInt64(out var n) && n > 0 ? n : 0;
+                var size = item.TryGetProperty("size", out var s) && s.ValueKind == JsonValueKind.Number && s.TryGetInt64(out var n) && n > 0 ? n : 0;
                 assets.Add(new ReleaseAsset(assetName, assetUrl, size));
             }
         }
@@ -201,6 +204,18 @@ public static partial class UpdateDownloadPolicy
 
     /// <summary>"SpaceDeck-0.2.0-x64.msi": a plain file name the updater can save without any path in it.</summary>
     public static bool IsInstallerName(string name) => InstallerNameRegex().IsMatch(name);
+
+    /// <summary>The version in a finished release's installer name; null for anything else, a test version (0.3.0-beta.1) included.</summary>
+    public static Version? InstallerVersion(string name)
+    {
+        if (!IsInstallerName(name))
+        {
+            return null;
+        }
+
+        var version = name["SpaceDeck-".Length..^"-x64.msi".Length];
+        return Version.TryParse(version, out _) ? ReleaseFeed.ParseVersion(version) : null;
+    }
 
     [GeneratedRegex(@"^SpaceDeck-[0-9A-Za-z.\-]{1,40}-x64\.msi$", RegexOptions.CultureInvariant)]
     private static partial Regex InstallerNameRegex();

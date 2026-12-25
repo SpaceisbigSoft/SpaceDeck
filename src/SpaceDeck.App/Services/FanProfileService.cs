@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows.Threading;
+using SpaceDeck.Core.Automation;
 using SpaceDeck.Integrations.FanControl;
 
 namespace SpaceDeck.App.Services;
@@ -20,8 +21,14 @@ public sealed class FanProfileService : IDisposable
     private FileSystemWatcher? _watcher;
     private string? _watchedDirectory;
 
-    /// <summary>The loaded config FanControl named when this service last took it in; a different one is a new choice.</summary>
-    private string? _lastActive;
+    /// <summary>Tells a switch SpaceDeck made from one the user made in FanControl.</summary>
+    private readonly LoadedProfile _loaded = new();
+
+    /// <summary>
+    /// Starting FanControl can take as long as an administrator prompt stays open: never on the UI thread, one after the
+    /// other, and with an answer after half a minute.
+    /// </summary>
+    private readonly OneAtATime _switches = new(TimeSpan.FromSeconds(30));
 
     public FanProfileService(AppSettings settings)
     {
@@ -70,21 +77,22 @@ public sealed class FanProfileService : IDisposable
         var directory = Install is null || AppMode.IsReplay ? null : FanControlConfigs.ConfigurationsDirectory(Install);
         if (ReadActiveConfig() is { } active)
         {
-            if (_watcher is not null && string.Equals(directory, _watchedDirectory, StringComparison.OrdinalIgnoreCase)
-                && !active.Equals(_lastActive, StringComparison.OrdinalIgnoreCase)
-                && !active.Equals(_settings.LastFanProfile, StringComparison.OrdinalIgnoreCase))
+            var isFollowing = _watcher is not null && string.Equals(directory, _watchedDirectory, StringComparison.OrdinalIgnoreCase);
+            switch (_loaded.Judge(active, LastProfile, isFollowing, Environment.TickCount64))
             {
-                // Picked in FanControl a moment ago: OnCacheChanged takes it in and tells automation and the pickers.
-                // Adopted quietly here, it would find nothing new and automation wouldn't hold off.
-                if (!_cacheChanged.IsEnabled)
-                {
-                    _cacheChanged.Start();
-                }
-            }
-            else
-            {
-                // Quietly adopt what FanControl has loaded (no events: callers are mid-refresh of their own lists).
-                Adopt(active);
+                case LoadedVerdict.UserChoice:
+                    // Picked in FanControl a moment ago: OnCacheChanged takes it in and tells automation and the pickers.
+                    // Adopted quietly here, it would find nothing new and automation wouldn't hold off.
+                    if (!_cacheChanged.IsEnabled)
+                    {
+                        _cacheChanged.Start();
+                    }
+
+                    break;
+                case LoadedVerdict.Adopt:
+                    // Quietly adopt what FanControl has loaded (no events: callers are mid-refresh of their own lists).
+                    Adopt(active);
+                    break;
             }
         }
 
@@ -112,7 +120,7 @@ public sealed class FanProfileService : IDisposable
     /// <summary>Stores the config FanControl has loaded. False if it was already the last profile.</summary>
     private bool Adopt(string active)
     {
-        _lastActive = active;
+        _loaded.Took(active);
         if (active.Equals(_settings.LastFanProfile, StringComparison.OrdinalIgnoreCase))
         {
             return false;
@@ -126,14 +134,13 @@ public sealed class FanProfileService : IDisposable
     /// <summary>Watches FanControl's CACHE file in <paramref name="directory"/> (null stops watching).</summary>
     private void Watch(string? directory)
     {
-        if (string.Equals(directory, _watchedDirectory, StringComparison.OrdinalIgnoreCase))
+        if (_watcher is not null && string.Equals(directory, _watchedDirectory, StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
 
-        _watcher?.Dispose();
-        _watcher = null;
-        _watchedDirectory = directory;
+        // Tried again at every refresh until it works: the folder may come later.
+        StopWatching();
         if (directory is null || !Directory.Exists(directory))
         {
             return;
@@ -149,13 +156,28 @@ public sealed class FanProfileService : IDisposable
             watcher.Changed += changed;
             watcher.Created += changed;
             watcher.Renamed += (_, _) => _dispatcher.InvokeAsync(RestartCacheTimer);
+            watcher.Error += (_, _) => _dispatcher.InvokeAsync(() =>
+            {
+                if (ReferenceEquals(_watcher, watcher))
+                {
+                    StopWatching(); // the folder is gone, or changes were lost: the next refresh starts over
+                }
+            });
             watcher.EnableRaisingEvents = true;
             _watcher = watcher;
+            _watchedDirectory = directory;
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException)
         {
             // No live updates; the picker still re-reads CACHE whenever it opens.
         }
+    }
+
+    private void StopWatching()
+    {
+        _watcher?.Dispose();
+        _watcher = null;
+        _watchedDirectory = null;
     }
 
     private void RestartCacheTimer()
@@ -165,8 +187,8 @@ public sealed class FanProfileService : IDisposable
     }
 
     /// <summary>
-    /// CACHE changed. A switch SpaceDeck made already set <see cref="LastProfile"/>, so only a profile picked in
-    /// FanControl itself gets here; it counts as the user's choice (automation holds off, like the picker).
+    /// CACHE changed. A profile picked in FanControl itself counts as the user's choice (automation holds off, like the
+    /// picker); one SpaceDeck switched to doesn't.
     /// </summary>
     private void OnCacheChanged(object? sender, EventArgs e)
     {
@@ -183,17 +205,32 @@ public sealed class FanProfileService : IDisposable
             }
         }
 
-        if (ReadActiveConfig() is not { } active || !Adopt(active))
+        if (ReadActiveConfig() is not { } active)
+        {
+            return;
+        }
+
+        var verdict = _loaded.Judge(active, LastProfile, isFollowing: true, Environment.TickCount64);
+        if (verdict == LoadedVerdict.Ignore || !Adopt(active))
         {
             return;
         }
 
         ProfileSwitched?.Invoke(active);
-        ManuallySwitched?.Invoke(active);
+        if (verdict == LoadedVerdict.UserChoice)
+        {
+            ManuallySwitched?.Invoke(active);
+        }
     }
 
+    /// <summary>
+    /// Asks FanControl to load a config, without making the UI wait. Call on the UI thread; several calls are carried out
+    /// in order.
+    /// </summary>
     /// <param name="automatic">True when automation switches (doesn't count as the user's choice).</param>
-    public SwitchResult Switch(string name, bool automatic = false)
+    /// <param name="isWanted">Asked when its turn has come, behind another switch; null = always.</param>
+    /// <param name="late">Told how it went in the end, whenever the answer was <see cref="SwitchOutcome.NoAnswer"/>.</param>
+    public async Task<SwitchResult> SwitchAsync(string name, bool automatic = false, Func<bool>? isWanted = null, Action<SwitchResult>? late = null)
     {
         if (AppMode.IsReplay)
         {
@@ -205,30 +242,71 @@ public sealed class FanProfileService : IDisposable
             Refresh();
         }
 
-        if (Install is null)
+        if (Install is not { } install)
         {
             return new SwitchResult(SwitchOutcome.Failed, Themes.LookWords.Of("FanControl wasn't found. Set its location in Settings."));
         }
 
-        var config = Configs.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-            ?? FanControlConfigs.Find(Install, name);
-        if (config is null)
-        {
-            return new SwitchResult(SwitchOutcome.Failed, Themes.LookWords.Pick($"FanControl config '{name}' wasn't found.", $"The fan profile “{name}” isn’t in FanControl any more."));
-        }
+        var known = Configs.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var notFound = Themes.LookWords.Pick($"FanControl config '{name}' wasn't found.", $"The fan profile “{name}” isn’t in FanControl any more.");
+        var noAnswer = Themes.LookWords.Pick(
+            "FanControl hasn't answered. Windows may be asking for administrator permission.",
+            "FanControl hasn’t answered. Windows may be asking for permission to start it.");
 
-        var result = FanControlSwitcher.Switch(Install, config);
-        if (result.Outcome is SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig)
-        {
-            _settings.LastFanProfile = config.Name;
-            _settings.Save();
-            ProfileSwitched?.Invoke(config.Name);
-            if (!automatic)
+        // Said before it starts: FanControl may write its record before this hears back, also after "no answer".
+        var expected = _loaded.Expect(name);
+        var (result, config) = await _switches.RunAsync(
+            Run,
+            noAnswer: (new SwitchResult(SwitchOutcome.NoAnswer, noAnswer), null),
+            notStarted: (new SwitchResult(SwitchOutcome.NotStarted, noAnswer), null),
+            late: ended =>
             {
-                ManuallySwitched?.Invoke(config.Name);
-            }
+                TakeIn(ended.Result, ended.Config, expected, automatic);
+                late?.Invoke(ended.Result);
+            },
+            isWanted).ConfigureAwait(true);
+        if (result.Outcome != SwitchOutcome.NoAnswer)
+        {
+            TakeIn(result, config, expected, automatic);
         }
 
         return result;
+
+        (SwitchResult Result, FanControlConfig? Config) Run()
+        {
+            try
+            {
+                var config = known ?? FanControlConfigs.Find(install, name);
+                return (config is null ? new SwitchResult(SwitchOutcome.Failed, notFound) : FanControlSwitcher.Switch(install, config), config);
+            }
+            catch (SystemException ex) // whatever it is, automation waits for an answer
+            {
+                return (new SwitchResult(SwitchOutcome.Failed, $"Couldn't run FanControl: {ex.Message}"), null);
+            }
+        }
+    }
+
+    /// <summary>A switch ended: stores one that worked and tells everyone.</summary>
+    private void TakeIn(SwitchResult result, FanControlConfig? config, LoadedProfile.OwnSwitch expected, bool automatic)
+    {
+        if (!result.IsDone || config is null)
+        {
+            _loaded.Forget(expected);
+            return;
+        }
+
+        _loaded.Landed(expected, Environment.TickCount64);
+        if (!Configs.Any(c => c.Name.Equals(config.Name, StringComparison.OrdinalIgnoreCase)))
+        {
+            Configs = [.. Configs.Append(config).OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)]; // saved in FanControl since the last look
+        }
+
+        _settings.LastFanProfile = config.Name;
+        _settings.Save();
+        ProfileSwitched?.Invoke(config.Name);
+        if (!automatic)
+        {
+            ManuallySwitched?.Invoke(config.Name);
+        }
     }
 }

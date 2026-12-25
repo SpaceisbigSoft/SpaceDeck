@@ -34,7 +34,7 @@
       <Button Style="{DynamicResource Ui.Button.Small}" Content="Reset lowest and highest" Command="{Binding ResetAllMinMaxCommand}" Margin="0,0,12,8"
               ToolTip="For every sensor. One sensor: the button with the three dots in its row." />
       <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding ExtremesSinceText, Converter={StaticResource PlainWords}}" VerticalAlignment="Center" Margin="0,0,12,8" />
-      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding ResetMessage, Converter={StaticResource PlainWords}}" Foreground="{DynamicResource Skin.Text}" VerticalAlignment="Center" Margin="0,0,0,8"
+      <TextBlock Style="{DynamicResource Ui.Caption}" c:LiveRegion.Says="Polite" Text="{Binding ResetMessage, Converter={StaticResource PlainWords}}" Foreground="{DynamicResource Skin.Text}" VerticalAlignment="Center" Margin="0,0,0,8"
                  Visibility="{Binding ResetMessage, Converter={StaticResource VisibleWhen}}" />
     </WrapPanel>
 

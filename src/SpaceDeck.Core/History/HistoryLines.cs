@@ -6,16 +6,19 @@ public sealed class HistoryLines
     private readonly List<Row> _rows = [];
 
     /// <summary>One stored row: its middle, and the lowest, average and highest per sensor.</summary>
-    private readonly record struct Row(long Middle, long StepMs, bool IsCombined, float[] Values, float[] Low, float[] High);
+    /// <param name="Share">How much of its time had readings: an hour with one minute of them counts for a minute in an average.</param>
+    private readonly record struct Row(long Middle, long StepMs, bool IsCombined, float[] Values, float[] Low, float[] High, double Share);
 
     /// <param name="stepMs">The time one row stands for, from its timestamp on; 0 = a sample.</param>
     /// <param name="isCombined">A row can stand for several samples.</param>
-    public void Add(HistoryTable table, long stepMs, bool isCombined)
+    /// <param name="minutes">With hourly rows: how many minutes of each had readings; 0 or null = not known, so all of them.</param>
+    public void Add(HistoryTable table, long stepMs, bool isCombined, int[]? minutes = null)
     {
         ArgumentNullException.ThrowIfNull(table);
         for (var r = 0; r < table.Count; r++)
         {
-            _rows.Add(new Row(table.Times[r] + (stepMs / 2), stepMs, isCombined, table.Values[r], table.Min?[r] ?? table.Values[r], table.Max?[r] ?? table.Values[r]));
+            var share = stepMs == HourRollup.HourMs && r < minutes?.Length && minutes[r] is > 0 and < 60 ? minutes[r] / 60.0 : 1;
+            _rows.Add(new Row(table.Times[r] + (stepMs / 2), stepMs, isCombined, table.Values[r], table.Min?[r] ?? table.Values[r], table.Max?[r] ?? table.Values[r], share));
         }
     }
 
@@ -51,7 +54,7 @@ public sealed class HistoryLines
                 var value = row.Values[c];
                 var isInside = row.StepMs == 0
                     ? row.Middle >= fromUnixMs && row.Middle <= toUnixMs
-                    : ends[r] > fromUnixMs && starts[r] <= toUnixMs;
+                    : ends[r] > fromUnixMs && (starts[r] < toUnixMs || toUnixMs <= fromUnixMs);
                 if (float.IsNaN(value) || !isInside)
                 {
                     continue;
@@ -60,14 +63,14 @@ public sealed class HistoryLines
                 // A sample weighs the time until its neighbours, so a slower update rate counts for no less.
                 var rowStart = Math.Max(starts[r], fromUnixMs);
                 var rowEnd = Math.Min(ends[r], toUnixMs);
-                var span = Math.Max(1, rowEnd - rowStart);
+                var span = Math.Max(1, rowEnd - rowStart) * row.Share;
                 var middle = Math.Clamp(row.Middle, fromUnixMs, toUnixMs);
                 pointMs = Math.Max(pointMs, row.StepMs);
                 fromAverages |= sources.IsCalculated(c) && row.IsCombined;
                 var point = new HistoryPoint(middle, value, row.Low[c], row.High[c]);
                 highest = highest is null || point.High > highest.Value.High ? point : highest;
                 lowest = lowest is null || point.Low < lowest.Value.Low ? point : lowest;
-                total += value * (double)span;
+                total += value * span;
                 time += span;
 
                 var next = (middle - fromUnixMs) / width;
@@ -84,7 +87,7 @@ public sealed class HistoryLines
                     (cell, start, sum, weight, low, high) = (next, rowStart, 0, 0, row.Low[c], row.High[c]);
                 }
 
-                sum += value * (double)span;
+                sum += value * span;
                 weight += span;
                 low = Math.Min(low, row.Low[c]);
                 high = Math.Max(high, row.High[c]);
@@ -114,6 +117,9 @@ public sealed class HistoryLines
         }
     }
 
+    /// <summary>Between two samples of the slowest update rate, or two points an older collector made of a week's.</summary>
+    private const long LongestInterval = 3 * HistoryPlan.MinuteMs;
+
     /// <summary>
     /// From when until when each row counts. A minute or hour is its own; a sample reaches halfway to its neighbours, but
     /// not across a stretch without samples. Also the usual step between samples (0 = no samples).
@@ -124,6 +130,12 @@ public sealed class HistoryLines
         var ends = new long[rows.Length];
         long[] samples = [.. rows.Where(r => r.StepMs == 0).Select(r => r.Middle)];
         var usual = HistoryGaps.UsualStep(samples);
+        if (samples.Length == 2)
+        {
+            // The one step there is isn't "usual" when the PC slept in between: no interval is that long.
+            usual = Math.Min(usual, LongestInterval);
+        }
+
         var half = Math.Max(1, usual) / 2;
         var s = 0;
         for (var r = 0; r < rows.Length; r++)

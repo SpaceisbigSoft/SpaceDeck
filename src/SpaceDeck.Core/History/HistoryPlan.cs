@@ -75,11 +75,14 @@ public static class HistoryPlan
         return result;
     }
 
-    /// <summary>Whole steps: a short range long ago still gets the minute or hour it lies in.</summary>
+    /// <summary>
+    /// Whole steps: a short range long ago still gets the minute or hour it lies in. One that ends with a step doesn't get
+    /// the next: midnight belongs to the day after, and so would its highest reading.
+    /// </summary>
     private static void Add(List<HistoryStretch> result, long from, long to, long step, long now)
     {
         var start = Floor(from, step);
-        var end = Floor(to, step) + step;
+        var end = Math.Max(Floor(to - 1, step), start) + step;
         if (end > now + 1 && end - step > start)
         {
             end -= step; // not over yet: nothing is stored for it, and the collector would cut the request to less than a point per row

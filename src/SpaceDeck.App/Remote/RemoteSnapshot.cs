@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -28,7 +29,7 @@ internal static class RemoteSnapshot
         Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
     };
 
-    public static string State(SensorStore store, IReadOnlyList<DashboardDocumentViewModel> dashboards, FanProfileService fans, RemoteSettings remote, Core.Status.StatusLine status, bool newLook)
+    public static string State(SensorStore store, IReadOnlyList<DashboardDocumentViewModel> dashboards, FanProfileService fans, RemoteSettings remote, Core.Status.StatusLine status, bool newLook, long revision)
     {
         using var buffer = new MemoryStream();
         using (var w = new Utf8JsonWriter(buffer))
@@ -39,8 +40,10 @@ internal static class RemoteSnapshot
             w.WriteNumber("serverNowMs", now);
             w.WriteNumber("bootMs", now - Environment.TickCount64);
             w.WriteNumber("pollMs", store.PollIntervalMs);
+            w.WriteNumber("rev", revision);
             WriteSince(w, store);
             w.WriteBoolean("controls", remote.AllowControl);
+            w.WriteString("dec", CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator); // for the few numbers the page writes itself
             w.WriteString("clock", Appearance.ClockFormat);
             w.WriteBoolean("newLook", newLook);
             WriteStatus(w, status, newLook);
@@ -107,10 +110,17 @@ internal static class RemoteSnapshot
 
     /// <summary>
     /// The tile with the sensors it shows now, "" for one whose device is gone: the page goes by the ids alone, and a text
-    /// tile by their places.
+    /// tile by their places. Without the picture's path on this PC, which the page has no use for.
     /// </summary>
-    private static TileSpec Shown(TileSpec tile, SensorStore store)
+    internal static TileSpec Shown(TileSpec tile, SensorStore store)
     {
+        if (tile.Media is not null)
+        {
+            var id = tile.Id;
+            tile = tile.Clone();
+            (tile.Id, tile.Media) = (id, null);
+        }
+
         if (TileSpec.NeedsNoSensor(tile.Type))
         {
             return tile;
@@ -169,15 +179,17 @@ internal static class RemoteSnapshot
 
     /// <summary>
     /// One frame per reading: id → [value, text, level, min text, max text]. One more without values when the readings stop.
-    /// In the new look also "st", the status line, and "b", per tile what its bars show (<see cref="WriteBars"/>).
+    /// "rev" is the state's revision the frame belongs to, "fp" the active fan profile. In the new look also "st", the status line, and "b", per tile what its bars show (<see cref="WriteBars"/>).
     /// </summary>
-    public static string Values(SensorStore store, long timestampUnixMs, IReadOnlyList<DashboardDocumentViewModel> dashboards, Core.Status.StatusLine status, bool newLook)
+    public static string Values(SensorStore store, long timestampUnixMs, IReadOnlyList<DashboardDocumentViewModel> dashboards, Core.Status.StatusLine status, bool newLook, long revision, string? profile)
     {
         using var buffer = new MemoryStream();
         using (var w = new Utf8JsonWriter(buffer))
         {
             w.WriteStartObject();
             w.WriteNumber("t", timestampUnixMs);
+            w.WriteNumber("rev", revision);
+            w.WriteString("fp", profile);
             WriteSince(w, store);
             w.WriteStartObject("v");
             foreach (var s in store.Sensors.Concat(store.CoreLoadItems))
@@ -204,9 +216,16 @@ internal static class RemoteSnapshot
             if (newLook)
             {
                 w.WriteStartObject("b");
-                foreach (var tile in dashboards.SelectMany(d => d.Tiles))
+                foreach (var dashboard in dashboards)
                 {
-                    WriteBars(w, tile, store);
+                    foreach (var tile in dashboard.Tiles)
+                    {
+                        // While "Choose rows…" is open the tile shows rows the page doesn't have: no marks rather than another row's.
+                        if (dashboard.Document.Tiles.Contains(tile.Spec))
+                        {
+                            WriteBars(w, tile, store);
+                        }
+                    }
                 }
 
                 w.WriteEndObject();
@@ -246,7 +265,14 @@ internal static class RemoteSnapshot
                 var sum = total is not null && total.All(t => t.Value is not null) ? total.Sum(t => (double)t.Value!.Value) : (double?)null;
                 var facts = ReadingStates.FactsOf(sensor, tile.Spec, sum);
                 var state = ReadingStates.StateOf(sensor, facts).State;
-                WriteRow(w, state, ReadingStates.ScaleOf(facts, store.Display), sensor.Value,
+                var scale = ReadingStates.ScaleOf(facts, store.Display);
+                var position = scale.HasScale ? scale.PositionOf(sensor.Value) : null;
+                if (position is { } share && sensor.Kind == SensorKind.Fan && tile.Spec.ScaleMax is null)
+                {
+                    position = FanScale.ShownShare(sensor, share); // full a little earlier, as on the PC (ReadingBar)
+                }
+
+                WriteRow(w, state, scale, position,
                     store.IsStale ? null : sensor.State, ReadingStates.WordsOf(state, sensor, facts)); // all stopped: one line at the top says it, the tiles only a dash
             }
 
@@ -256,12 +282,12 @@ internal static class RemoteSnapshot
         w.WriteEndArray();
     }
 
-    private static void WriteRow(Utf8JsonWriter w, Core.Readings.BarState state, Core.Readings.ReadingScale? scale, float? value, ReadingState? says, string stateWords)
+    private static void WriteRow(Utf8JsonWriter w, Core.Readings.BarState state, Core.Readings.ReadingScale? scale, double? position, ReadingState? says, string stateWords)
     {
         var isShown = scale is { HasScale: true };
         var words = says is null or { Kind: ReadingStateKind.Live } ? null : says;
         w.WriteNumberValue((int)state);
-        NumberValue(w, isShown ? scale!.PositionOf(value) : null);
+        NumberValue(w, position);
         NumberValue(w, isShown ? scale!.Mark : null);
         w.WriteStringValue(scale?.MinimumText);
         w.WriteStringValue(scale?.MaximumText);

@@ -10,10 +10,8 @@ namespace SpaceDeck.App.Views;
 /// <summary>The panel that restarts the cooler's USB connection.</summary>
 public partial class CoolerRestartPanel : UserControl
 {
-    /// <summary>The confirming button stands where the asking one was: a double click or a held Enter must not press both.</summary>
-    private static readonly TimeSpan ConfirmPause = TimeSpan.FromMilliseconds(700);
-
-    private readonly DispatcherTimer _confirmPause = new() { Interval = ConfirmPause };
+    /// <summary>The view model refuses the press this long; the button also takes no click, so it doesn't look pressed.</summary>
+    private readonly DispatcherTimer _confirmPause = new() { Interval = CoolerRestartViewModel.ConfirmPause };
     private CoolerRestartViewModel? _model;
 
     public CoolerRestartPanel()
@@ -37,6 +35,7 @@ public partial class CoolerRestartPanel : UserControl
         if (_model is not null)
         {
             _model.PropertyChanged -= OnModelChanged;
+            _model.PanelRequested -= ShowIfWanted;
         }
 
         EndConfirmPause();
@@ -44,8 +43,19 @@ public partial class CoolerRestartPanel : UserControl
         if (_model is not null)
         {
             _model.PropertyChanged += OnModelChanged;
+            _model.PanelRequested += ShowIfWanted;
+            ShowIfWanted(); // asked for before this panel was there
         }
     }
+
+    // After the layout: the page may just have come up.
+    private void ShowIfWanted() => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+    {
+        if (_model?.TakePanelRequest() == true)
+        {
+            Show();
+        }
+    });
 
     private void OnModelChanged(object? sender, PropertyChangedEventArgs e)
     {

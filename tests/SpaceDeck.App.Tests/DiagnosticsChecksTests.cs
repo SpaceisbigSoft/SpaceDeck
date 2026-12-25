@@ -53,6 +53,75 @@ public sealed class DiagnosticsChecksTests : IDisposable
         Assert.DoesNotContain(page.Checks, c => c.Detail == "Reading hardware normally.");
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WithoutAProcessorTemperature_NotEverythingIsSetUp(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        var settings = new AppSettings();
+        var store = new SensorStore(_client, settings, new SensorCustomizationService());
+        using var fans = new FanProfileService(settings);
+        var page = Make(store, settings, fans);
+        store.ApplyCatalog(new SensorCatalog(1,
+            [new HardwareInfo("cpu", "Core i9", HardwareKind.Cpu, null, "lhm"), new HardwareInfo("chip", "Nuvoton", HardwareKind.SuperIo, null, "lhm")],
+            [
+                new SensorInfo("cpu/t", "cpu", "CPU Package", SensorKind.Temperature, "°C", "lhm", null),
+                new SensorInfo("chip/f", "chip", "Fan #1", SensorKind.Fan, "RPM", "lhm", null),
+            ]));
+        store.LastUpdate = DateTime.Now;
+        page.Refresh();
+        Assert.StartsWith("SpaceDeck works, but it can", Summary(page), StringComparison.Ordinal);
+        Assert.Equal(DiagnosticState.Warning, page.Checks.Single(c => c.Title == "Processor temperature").State); // listed, but nothing is read
+
+        store.SensorsById["chip/f"].Update(float.NaN, float.NaN, float.NaN, 1);
+        page.Refresh();
+        Assert.NotEqual(DiagnosticState.Ok, page.Checks.Single(c => c.Title == "Motherboard fans and voltages").State);
+
+        store.SensorsById["cpu/t"].Update(50, 40, 60, 1);
+        store.SensorsById["chip/f"].Update(0, 0, 0, 1); // a fan that stands still is read as well
+        page.Refresh();
+        Assert.Equal(DiagnosticState.Ok, page.Checks.Single(c => c.Title == "Processor temperature").State);
+        Assert.Equal(DiagnosticState.Ok, page.Checks.Single(c => c.Title == "Motherboard fans and voltages").State);
+        Assert.DoesNotContain("read", Summary(page), StringComparison.Ordinal);
+
+        store.SourceStatuses = [new SourceStatusEntry("lhm", SourceStatus.Ok, "One memory module is missing.")];
+        page.Refresh();
+        Assert.Contains(page.Checks, c => c is { State: DiagnosticState.Info, Detail: "One memory module is missing." });
+        Assert.NotEqual("Everything is set up.", Summary(page));
+    });
+
+    // Without the driver or the service on the PC of the tests an earlier line is a problem: look past it.
+    private static string Summary(DiagnosticsViewModel page)
+    {
+        foreach (var check in page.Checks.Where(c => c.State == DiagnosticState.Error).ToList())
+        {
+            page.Checks.Remove(check);
+        }
+
+        return page.Summary;
+    }
+
+    [Fact]
+    public void NewVersions_AreLookedForOnlyWhenAsked_AndTheVersionsAreInOneLine() => WpfApp.Run(true, () =>
+    {
+        var settings = new AppSettings { UpdateFeedUrl = "http://not.used" }; // refused before anything is sent
+        var store = new SensorStore(_client, settings, new SensorCustomizationService());
+        using var fans = new FanProfileService(settings);
+        var updates = new UpdateService(settings, null!);
+        var page = new DiagnosticsViewModel(store, fans, settings, new DialogService(store, settings, fans), new ReplayRecorder(_client), updates: updates);
+        var about = new AboutViewModel(store, settings, updates);
+        page.Refresh();
+        var line = page.Checks.Single(c => c.Title == "New versions");
+        Assert.Equal((DiagnosticState.Info, false), (line.State, settings.UpdateCheckEnabled));
+
+        line.Action!.Execute(null);
+        page.Refresh();
+        Assert.True(settings.UpdateCheckEnabled && about.UpdateCheckEnabled);
+        Assert.False(page.Checks.Single(c => c.Title == "New versions").HasAction);
+        updates.ChecksDaily = false;
+        Assert.Contains($"SpaceDeck {DiagnosticsViewModel.AppVersion} · ", page.Checks.Single(c => c.Title == "Versions").Detail, StringComparison.Ordinal);
+    });
+
     [Fact]
     public void ConnectingAtAStart_IsANote_UntilItTakesTooLong() => WpfApp.Run(true, () =>
     {
@@ -77,7 +146,7 @@ public sealed class DiagnosticsChecksTests : IDisposable
     [Theory]
     [InlineData(true, true, true)]
     [InlineData(true, false, false)]
-    [InlineData(false, true, false)] // the classic page stays as it was
+    [InlineData(false, true, true)] // the conflict is the same there; only the way to the switch is missing
     public void UsbControllersBesideFanControl_AreAWarningWithItsSwitch(bool newLook, bool controllers, bool expected) => WpfApp.Run(newLook, () =>
     {
         var fanControl = Path.Combine(_folder, "FanControl");
@@ -97,6 +166,13 @@ public sealed class DiagnosticsChecksTests : IDisposable
         if (check is not null)
         {
             Assert.Equal(DiagnosticState.Warning, check.State);
+            Assert.EndsWith("Readings that come through SpaceDeck's Lian Li plugin stay.", check.Detail, StringComparison.Ordinal);
+            Assert.Equal(newLook, check.HasAction);
+            if (!newLook)
+            {
+                return;
+            }
+
             var asked = 0;
             checks.ControllersSwitchWanted += () => asked++;
             check.Action!.Execute(null);

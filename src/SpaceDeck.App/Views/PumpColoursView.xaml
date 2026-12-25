@@ -157,9 +157,13 @@
               Value="{Binding Shift}" AutomationProperties.Name="Shift all colors" />
       <Button Style="{DynamicResource Ui.Button.Small}" Margin="0,12,0,0" HorizontalAlignment="Left" Content="All back to original" Command="{Binding BackAllCommand}" />
     </StackPanel>
-    <Border Grid.Column="1" Margin="24,0,0,0" VerticalAlignment="Top" BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="1">
-      <controls:PumpDisplayElement Width="220" Height="220" Design="{Binding Choice.Id}" Colours="{Binding Choice.Colours}" IsMoving="True" AutomationProperties.Name="Example of the display" />
-    </Border>
+    <StackPanel Grid.Column="1" Margin="24,0,0,0">
+      <Border BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="1">
+        <controls:PumpDisplayElement Width="220" Height="220" Design="{Binding Choice.Id}" Colours="{Binding Choice.Colours}" GrowsWith="{Binding GrowsWith}" IsMoving="{Binding Moves}" DrawsLater="True"
+                                     AutomationProperties.Name="Example of the display" />
+      </Border>
+      <TextBlock Style="{StaticResource SmallText}" Text="Example, not your readings" Margin="0,6,0,0" Foreground="{DynamicResource Skin.TextFaint}" />
+    </StackPanel>
 
     <!-- One chooser for all rows; its color is the row's (OnSwatch). -->
     <Popup x:Name="Chooser" StaysOpen="False" AllowsTransparency="True" Placement="Bottom" VerticalOffset="4" Opened="OnOpened" Closed="OnClosed" KeyDown="OnChooserKey">

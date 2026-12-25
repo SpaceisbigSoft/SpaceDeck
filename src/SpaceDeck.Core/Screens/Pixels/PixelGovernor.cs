@@ -3,7 +3,8 @@ namespace SpaceDeck.Core.Screens.Pixels;
 /// <summary>
 /// Keeps the pictures cheap beside a game: measures every frame and picks the inner size, and only when the smallest is still
 /// too much, fewer frames a second. Down after half a second over the budget; up only when the larger size would
-/// clearly fit for ten seconds, and longer each time that turned out wrong, so that the picture never flickers between two sizes.
+/// clearly fit for ten seconds, then to the largest that does, and longer each time that turned out wrong (a minute at most), so that
+/// the picture never flickers between two sizes.
 /// </summary>
 public sealed class PixelGovernor
 {
@@ -13,12 +14,14 @@ public sealed class PixelGovernor
     private const int Window = 15;
     private const double RoomToRise = 0.8;
     private const double FirstPatience = 10;
-    private const double LongestPatience = 300;
+    private const double LongestPatience = 60;
+    private const double ForgivenAfter = 120;
 
     private static readonly (int Size, int Fps)[] Steps = [(480, 30), (360, 30), (320, 30), (240, 30), (240, 24), (240, 20), (240, 15), (240, 12), (240, 10)];
 
     private readonly double[] _costs = new double[Window]; // milliseconds per million inner pixels
     private readonly double _budget;
+    private readonly int _most;
     private int _count;
     private int _step = 2;
     private double _over;
@@ -28,17 +31,20 @@ public sealed class PixelGovernor
     private bool _isWarm;
 
     /// <param name="budget">Milliseconds of one core a frame may take, at 30 frames a second; with fewer frames each may take longer.</param>
-    public PixelGovernor(double budget = DefaultBudget)
+    /// <param name="framesPerSecond">The most frames a second that are wanted.</param>
+    public PixelGovernor(double budget = DefaultBudget, int framesPerSecond = 30)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(budget);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(framesPerSecond);
         _budget = budget;
+        _most = framesPerSecond;
     }
 
     /// <summary>The inner size to compute now, by the shorter side.</summary>
     public int Size => Steps[_step].Size;
 
     /// <summary>The most frames a second now.</summary>
-    public int FramesPerSecond => Steps[_step].Fps;
+    public int FramesPerSecond => Math.Min(Steps[_step].Fps, _most);
 
     /// <summary>What a frame takes now, in milliseconds of one core; 0 before the first one.</summary>
     public double Milliseconds => _count == 0 ? 0 : Cost() * Size * Size / 1e6;
@@ -79,9 +85,9 @@ public sealed class PixelGovernor
         }
         else if (_fits > _patience)
         {
-            (_step, _over, _fits, _sinceRise) = (_step - 1, 0, 0, 0);
+            (_step, _over, _fits, _sinceRise) = (Best(RoomToRise), 0, 0, 0); // not step by step: after a game that took minutes
         }
-        else if (_sinceRise is > 600 and < double.PositiveInfinity)
+        else if (_sinceRise is > ForgivenAfter and < double.PositiveInfinity)
         {
             (_patience, _sinceRise) = (FirstPatience, double.PositiveInfinity);
         }
@@ -101,7 +107,7 @@ public sealed class PixelGovernor
         return Steps.Length - 1;
     }
 
-    private double Share(int step) => Cost() * Steps[step].Size * Steps[step].Size / 1e6 * Steps[step].Fps / (_budget * 30);
+    private double Share(int step) => Cost() * Steps[step].Size * Steps[step].Size / 1e6 * Math.Min(Steps[step].Fps, _most) / (_budget * 30);
 
     /// <summary>The middle one of the last frames: a frame the game interrupted doesn't count.</summary>
     private double Cost()

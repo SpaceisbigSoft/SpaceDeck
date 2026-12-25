@@ -37,7 +37,7 @@ Union keys and field keys are wire format: **append only, never renumber.** Bump
 | 1 | `CatalogMessage(Catalog)` | server → client | After Hello, and whenever hardware is added or removed. |
 | 2 | `ValuesMessage(CatalogVersion, Sequence, TimestampUnixMs, Values[], Min[], Max[])` | server → client | Every poll. Arrays are in catalog order. |
 | 3 | `HistoryRequest(RequestId, SensorIds[], WindowSeconds, FromUnixMs?, ToUnixMs?, MaxPoints)` | client → server | Any time. Up to 512 ids. Without From/To/MaxPoints (v1/v2): the last `WindowSeconds` (≤ 86,400) from memory. With them (v3): any range — memory if it reaches back that far, else disk: every sample, per-minute or hourly rows, no finer than the points need and chosen by what still exists at `FromUnixMs`; `MaxPoints` > 0 averages into ≤ that many points (max 5000), one kind of row for the whole range, with a point without readings where the PC was off. `MaxPoints` 0 gives hourly rows where nothing finer exists, then minute rows, then every sample, one kind per answer (follow `NextFromUnixMs`). A range covers at most 366 days (an earlier `FromUnixMs` is raised); chart requests read at most 32 million values from disk before averaging (per-minute or hourly rows are used when it would be more). |
-| 4 | `HistoryResponse(RequestId, TimestampsUnixMs[], SensorIds[], Values[][], Min[][]?, Max[][]?, NextFromUnixMs?)` | server → client | Reply to a HistoryRequest. `Values[i]` is parallel to `TimestampsUnixMs`; unknown ids get all-null series. Min/Max are set when points summarize several samples. Answers are capped at 1,000,000 values; `NextFromUnixMs` then says where to ask again. |
+| 4 | `HistoryResponse(RequestId, TimestampsUnixMs[], SensorIds[], Values[][], Min[][]?, Max[][]?, NextFromUnixMs?, RowMs?, RowMinutes[]?)` | server → client | Reply to a HistoryRequest. `Values[i]` is parallel to `TimestampsUnixMs`; unknown ids get all-null series. Min/Max are set when points summarize several samples. Answers are capped at 1,000,000 values; `NextFromUnixMs` then says where to ask again. Since 0.3.0: `RowMs` is what one row stands for (0 = a sample, 60,000, 3,600,000; null = stored rows were combined), and `RowMinutes`, with hourly rows, how many minutes of each hour had readings (0 = not known). |
 | 5 | `SetConfigRequest(PollIntervalMs?, StorageEnabled?, NetworkEnabled?, ControllersEnabled?, Persist)` | client → server | Null fields are left unchanged. Interval clamped to 250–5000 ms. Toggling storage/network/controllers reopens the sources and produces a new catalog (at most once every 5 s; later changes wait for the next slot). `Persist = true` also writes the values into the `Collector` section of `collector.json` (other keys kept) so they survive a restart. |
 | 6 | `SourceStatusMessage(Sources[])` | server → client | After Hello, and whenever a source's status or message changes. |
 | 7 | `CollectorStatusMessage(PollIntervalMs, StorageEnabled, NetworkEnabled, ControllersEnabled, HistorySeconds, IsService, IsElevated, ConfigPath, ConfigError?, StartedUnixMs, MinMaxResetUnixMs?, DiskHistory, ChangesRefused?, CanRestartSensors, HourlyHistory)` | server → client | After Hello, after every applied `SetConfigRequest` and after a min/max reset. `ConfigError` is set when saving `collector.json` failed, and in the answer to a refused request (see [Permissions](#permissions)). `ChangesRefused` (key 12) is per client: null when this client may change settings, reset min/max, send cooler screen pictures and restart the sensors, otherwise why not, in words for the user. `CanRestartSensors` (key 13) is true from a collector that takes `RestartSensorsRequest`. `HourlyHistory` (key 14) is true from a collector that also answers history requests from its hourly files (up to a year). *(v2; `StartedUnixMs`, `MinMaxResetUnixMs`, `DiskHistory` v3; `ChangesRefused` appended in 0.2, `CanRestartSensors` in 0.2.3, `HourlyHistory` in 0.3.0, within v4)* |
@@ -46,14 +46,14 @@ Union keys and field keys are wire format: **append only, never renumber.** Bump
 | 10 | `StabilityMessage(BootUnixMs, LogbookFromUnixMs, WheaThisBoot, WheaInLogbook, LastWheaUnixMs?, LastUnexpectedShutdownUnixMs?, WheaPerDay[], RecentWhea[], CrashReports[], Problem?, Scanning)` | server → client | The stability logbook and crash reports ([below](#stability-logbook-and-crash-reports)). After the catalog when the collector has one (first with `Scanning = true` while it reads the System log), then whenever it changes, at most every 5 s. Never sent by a replay collector. *(appended in 0.2 within v4)* |
 | 11 | `RestartSensorsRequest()` | client → server | "Restart sensors": the collector closes and reopens its hardware sources (LibreHardwareMonitor, the GPU reader with a fresh restart count, the plugin bridge keeps its feed), as after a sensor-group change, without restarting the service. Requests arriving before the reopen count once; reopens happen at most every 5 s. Only from a client that may change things ([Permissions](#permissions)); a refused one is answered like a refused `SetConfigRequest`, an accepted one isn't answered (the new catalog and status follow). Send it only when `CollectorStatusMessage.CanRestartSensors` is true. *(appended in 0.2.3 within v4)* |
 | 12 | `RestartCoolerUsbRequest(SentUnixMs?)` | client → server | The user pressed "Restart cooler USB" ([below](#restarting-the-coolers-usb-connection)). It names no device: the collector finds the cooler itself. `SentUnixMs` is when the user pressed: without it, or more than 3 s from the collector's time, the press is refused. Only on a press, never automatically; only to a collector that has sent key 13; only from a client that may change things ([Permissions](#permissions)), and a refused one is answered like a refused `SetConfigRequest`. Otherwise the answer is a fresh key 13. *(appended in 0.3.0 within v4)* |
-| 13 | `CoolerRestartMessage(Block, Stage, SilentSinceUnixMs?, PumpRpm?, CpuCelsius?, AvailableAtUnixMs?, PumpAlarm, CoolantCelsius?, LastRun?)` | server → client | Whether the cooler's USB connection may be restarted now (`Block`: 0 = yes, else the reason) and how the last restart went (`Stage`: 0 none, 1 working, 2 the cooler answers again, 3 still no answer, 4 Windows refused). `LastRun` is `CoolerRestartRun(StartedUnixMs, Attempts, ExitCode?, PumpBeforeRpm?, PumpLowestRpm?, StoppedBy)` (`StoppedBy`: the check that kept the collector from another try after Windows refused, as a `Block` value; 0 = none). After Hello, before the statuses, and when it changes (changed numbers alone at most every 5 s, and none while the cooler answers). Never sent by a replay collector. *(appended in 0.3.0 within v4)* |
+| 13 | `CoolerRestartMessage(Block, Stage, SilentSinceUnixMs?, PumpRpm?, CpuCelsius?, AvailableAtUnixMs?, PumpAlarm, CoolantCelsius?, LastRun?, PumpHeader?, PumpElsewhere?)` | server → client | Whether the cooler's USB connection may be restarted now (`Block`: 0 = yes, else the reason) and how the last restart went (`Stage`: 0 none, 1 working, 2 the cooler answers again, 3 still no answer, 4 Windows refused). `LastRun` is `CoolerRestartRun(StartedUnixMs, Attempts, ExitCode?, PumpBeforeRpm?, PumpLowestRpm?, StoppedBy, PumpHeader?)` (`StoppedBy`: the check that kept the collector from another try after Windows refused, as a `Block` value; 0 = none). `PumpHeader` names the header `PumpRpm` is from, `PumpElsewhere` another one that turns while that one has read 0 rpm all along or there is none. After Hello, before the statuses, and when it changes (changed numbers alone at most every 5 s, and none while the cooler answers). Never sent by a replay collector. *(appended in 0.3.0 within v4)* |
 
 **Versions:** v1 = keys 0–6. v2 adds key 7 and the `ControllersEnabled`/`Persist` fields on key 5. v3 adds key 8 and the long-history fields. v4 adds key 9 and `HardwareInfo.Screen`. `CollectorStatusMessage.ChangesRefused` (key 12) was appended later without a version bump, as it changes nothing for either side: older clients skip the extra field, and an older collector never sends it (null, as when allowed) and takes changes from everyone. `StabilityMessage` (key 10) was likewise added without a bump: it only goes from the collector to clients and asks nothing of them, an older client reads it as `UnknownMessage` and skips it, and an older collector simply never sends it (the app's Stability page then says the collector hasn't sent a logbook). A bump would only make the app warn about an older collector that is otherwise fully compatible. `RestartSensorsRequest` (key 11, client → server) and `CollectorStatusMessage.CanRestartSensors` (key 13) were added the same way in 0.2.3: an older collector never sends the flag (false), so the app hides "Restart sensors" and never sends the request to it (one that got it anyway reads it as `UnknownMessage` and skips it); an older app skips the flag and never sends the request. Keys 12 and 13 (0.3.0) likewise: an older collector never sends `CoolerRestartMessage`, so the app shows the button unavailable ("Update SpaceDeck's background service first.") and never sends the request; an older app skips the message. `CollectorStatusMessage.HourlyHistory` (key 14, 0.3.0) likewise: collectors wrote the hourly files since 0.2.3 but answered from them only later, also after the first builds called 0.3.0, so the version doesn't tell; without the flag the app asks for no more than 7 days and says so. An enum value a client doesn't know (a newer collector's reason) means "not possible now". The app compares `HelloMessage.ProtocolVersion` with its own and warns on the Diagnostics page. Since v3, `FrameCodec.ReadAsync` returns `UnknownMessage` for a frame it can't decode (unknown union key from a newer peer) and readers skip it, so mismatched versions no longer drop the connection. (A v2 app still can't read v3-only messages, but the server never sends key 8.)
 
-**How far back a collector answers** (0.3.0): only by its version, as no field says it. From `HelloMessage.ServerVersion`
-0.3.0 on, history requests also read the hourly files, so a range may start 366 days ago; an older collector answers such a
-range with minute rows only (7 days), without an error. The app then asks for what the collector has and says so
-(`HistoryReach`). A development build of 0.3.0 from before the hourly rows can't be told apart.
+**How far back a collector answers** (0.3.0): `CollectorStatusMessage.HourlyHistory` says it. When true, history requests
+also read the hourly files, so a range may start 366 days ago. A collector without it answers such a range with minute rows
+only (7 days), without an error; the app then asks for what the collector has and says so (`HistoryReach`). The version in
+`HelloMessage` doesn't tell: the first development builds called 0.3.0 had no hourly answers.
 
 ## Disk history (v3)
 
@@ -91,13 +91,17 @@ Every check must hold at the moment of the press; a missing reading counts as a 
    Windows lists exactly one such USB device (`USB\VID_0416&PID_7395\…` or `…7391\…`, the whole device, not an interface).
 2. The plugin's `health` line has said `notAnswering` for at least 2 minutes (and isn't older than 75 s).
 3. The motherboard's pump header (a fan sensor of the board with "Pump" in its name; the lowest if there are several) reads at
-   least 1,500 rpm now and did for the last 10 s, without a gap. Never the cooler's own pump reading.
+   least 1,500 rpm now and did for the last 10 s, without a gap. Never the cooler's own pump reading. When every value of that
+   header's chip has stayed the same to the last bit for 5 s and three readings (`FrozenBoardWatch`; another program holding the
+   chip causes that), the speed is an old one and counts as missing, here and for the watch below.
+   Only the header's name says "pump": the cooler's pump may be connected to another header, and a case fan to this one. So all
+   words name the header, and the question before a restart asks the user to go on only if the cooler's pump is on it.
 4. The hottest CPU temperature is below 70 °C.
 5. The client may change things ([Permissions](#permissions)).
 6. No restart is under way, the last one was at least 10 minutes ago, and there were at most nine in the last 24 hours. Restarts
    are written to `%ProgramData%\SpaceDeck\cooler-usb-restarts.txt` before they start (in one step, so a full disk can't
    empty the file), so this holds across service and PC restarts. When that can't be written, or the file holds anything but
-   those times, there is no restart (to allow it again, delete the file and restart the service; the log and the app name it).
+   those times, there is no restart (a failed write is tried again after a minute; to allow it again, delete the file and restart the service; the log and the app name it).
 
    The limits don't follow the PC's clock (`CoolerRestartTimes`). While the PC runs, a restart's age grows by the time since
    the PC started, and a clock that is set only moves the times shown. The file's last line, `looked <clock> <time since the
@@ -115,9 +119,10 @@ If Windows refuses (exit code other than 0, usually a program holding the cooler
 5 s apart. Right before each further try all six checks must hold again (in the sixth, the press's own entry doesn't count), for
 the same device and the same client. If the cooler answers by then, there is no further try and the restart ends as "answers
 again" once a coolant reading arrives; if any other check fails, it ends as "Windows refused" with the check in `StoppedBy`. Windows gets 30 s;
-after that the collector stops waiting but doesn't end `pnputil`, which could leave the cooler stopped. The cooler then has 60 s to
+after that the collector stops waiting but doesn't end `pnputil`, which could leave the cooler stopped. Its answer is still
+taken when it comes within 10 minutes, but a refusal then leads to no further try. The cooler then has 60 s to
 answer (plugin state `ok` and a coolant reading). The pump header is watched on every poll from the press until 60 s after
-Windows is done: two readings below 1,000 rpm, or none for 10 s, set `PumpAlarm` and end further tries. The log has each step
+Windows is done, also when that is late: two readings below 1,000 rpm, or none for 10 s, set `PumpAlarm` and end further tries. The log has each step
 and the lowest speed, without the device's serial number.
 
 If the service ends during a restart, `pnputil` goes on by itself. A service that starts less than 2 minutes after a recorded
@@ -133,7 +138,9 @@ The collector (not a replay) reads Windows' System log on its own thread pool wo
 
 - **WHEA logbook.** `Microsoft-Windows-WHEA-Logger` events of the last 30 days at start (newest first, at most 2,000;
   more and `LogbookFromUnixMs` starts at the oldest one read), then live through an `EventLogWatcher`. An event seen both
-  ways counts once (by record id). Each becomes a `WheaEventInfo(TimeUnixMs, EventId, IsFatal, Component, ErrorSource,
+  ways counts once (by record id and time). Windows also logs harmless notes under this provider (event 3, a boot record,
+  at every start of some PCs): events of level 0, 4 or 5 are left out and only named in the log, unless their id is one
+  that always reports an error (17–20, 46, 47). Each becomes a `WheaEventInfo(TimeUnixMs, EventId, IsFatal, Component, ErrorSource,
   ErrorType?, Details?, RecordId)`: level 1–2 is fatal, 3 corrected; component, error source and error type come from the
   event's message where Windows gives them in English ("Reported by component: Processor Core", "Error Type: Cache
   Hierarchy Error"), else from the event id and the numeric `ErrorSource` (`WHEA_ERROR_SOURCE_TYPE`). `Details` is the
@@ -153,7 +160,8 @@ The collector (not a replay) reads Windows' System log on its own thread pool wo
   `MEMORY.DMP` written between the last reading and 30 min after the start (only for a blue screen, and never reaching
   into the crash before or after); `DumpWritten` stays null while Windows may
   still log 1001 (the report of this start is looked at again every minute for 15 minutes after the collector starts).
-  `WheaNearby` counts WHEA events from an hour before the crash to 10 min after the start (a fatal one is logged then).
+  `WheaNearby` counts WHEA events from an hour before the crash to 10 min after the start (a fatal one is logged then);
+  a finished report whose count differs from the logbook's for that time (older versions counted the notes) is corrected.
   `StabilityMessage.CrashReports` carries the newest 20; older files stay on disk.
 - **Crash recorder.** `Sensors` in a report come from `%ProgramData%\SpaceDeck\crash-reports\ring`: a fixed-size ring
   (`current.sdr`, 720 slots, at most one sample a second, temperatures, power, voltages, currents, clocks, loads, fans,
@@ -161,7 +169,8 @@ The collector (not a replay) reads Windows' System log on its own thread pool wo
   survives a blue screen or power cut, which the disk history (written into the Windows file cache) doesn't. Format:
   `"SDR1"`, Int32 slots, Int32 sensors, per sensor id/name/hardware (BinaryWriter strings) and Int32 kind, then slots of
   Int64 ms + Float32 per sensor + the same Int64 again (a slot whose two times differ was cut off and is skipped). A
-  catalog change moves it to `previous.sdr`; at start both are moved to `last-run.sdr` / `last-run-previous.sdr`, and the
+  catalog change that alters the recorded sensors, or a write error, moves it to `previous.sdr` (one with fewer than 30
+  samples doesn't replace a file already there); at start both are moved to `last-run.sdr` / `last-run-previous.sdr`, and the
   two runs before that are kept as `…-2.sdr` and `…-3.sdr`, so a collector that restarts before the report is written
   doesn't lose them. A report takes the newest run that fits the crash and summarizes the 5 minutes before the last reading (last, min, max with its
   time, average per sensor, at most 400) — only when that reading is before the 41, at most 24 h before it, with no
@@ -243,15 +252,17 @@ Optional file `%ProgramData%\SpaceDeck\collector.json`:
 The command line overrides `collector.json`. `ReplayFile` and `ParentProcessId` are read from the command line only;
 the same keys in `collector.json` are ignored, so the file can't put the service into replay mode. The app's Diagnostics (new look: Settings → Troubleshooting) → *Open replay…* starts
 `SpaceDeck.exe --replay <file>`, which runs its own collector with `--replay <file> --pipe SpaceDeck-replay-<pid> --parent-pid <pid>`
-and keeps its settings in `%AppData%\SpaceDeck\replay-profiles\<file name>`.
+and keeps its settings in `%AppData%\SpaceDeck\replay-profiles\<file name>` (another recording of the same name gets a folder with a mark of its own).
 
 ## Slow, stuck and interrupted polls
 
 LibreHardwareMonitor (`lhm`) is read on its own thread, one device after another, so one slow device holds up the
 other `lhm` devices but not the poll: the GPU reader, the cooler, history and clients go on every interval. A poll waits
 up to 1 s for an `lhm` read it started itself; while a read an earlier poll started is still running, a poll doesn't
-wait for it and goes on with the last values. A read still running after 3 s makes the `lhm` values null until it
-returns, and no new one starts before then. A restart of the sensors (a group change, "Restart sensors") waits while
+wait for it and goes on with the last values (which the pump check of `RestartCoolerUsbRequest` doesn't count). A read still
+running after 2 s makes the `lhm` values null until it returns, and no new one starts before then; after 10 s the `lhm`
+status is `Error` with the device's name. Opening is waited for 30 s; then the poll goes on without the `lhm` sensors, and
+they are added once it returns. The hardware thread runs at a raised priority, so a busy core doesn't hold it up. A restart of the sensors (a group change, "Restart sensors") waits while
 an `lhm` read runs, up to 60 s; closing then waits at most 5 s more and leaves a hung read to finish on its own. The
 collector's log says which device:
 
@@ -260,9 +271,18 @@ collector's log says which device:
   20 ms and devices under 200 ms are left out. At most 20 lines an hour, then one with the number left out.
 - `Poll stuck for 30 s in lhm.update (DIMM #1).` while a poll step hasn't returned (at 5 s, 30 s, then every 10 min), and
   `Poll running again after …` when it has.
-- `Hardware read stuck for 2 s in lhm.update (Intel Core i9-14900K); … Thread: Ready, CPU 812 ms, priority 8, cores 0x20
+- `Hardware read stuck for 2 s in lhm.update (Intel Core i9-14900K); … Thread: Ready, CPU 812 ms, priority 10, cores 0x20
   (group 0).` when an `lhm` read runs over 2 s (then every 10 min), with Windows' state of the reading thread (`Ready`:
   waiting for a core; `Wait (…)`: a driver or lock) and the cores it may run on; `Hardware read returned after …` when it has.
+
+A motherboard chip is read while the collector holds the lock other programs take for it
+(`Global\Access_ISABUS.HTP.Method`, for embedded controllers `Global\Access_EC`), waiting up to 250 ms for it. When
+another program (FanControl, setting several fans) keeps it longer, the chip's values are null for that poll, never the old
+ones; ten times in a row and the `lhm` status says so. The log has the first such miss, and once an hour how many reads
+waited over 10 ms and how many gave up.
+
+With status `Ok` the `lhm` message can say what this PC's sensors lack: no processor temperature, no motherboard chip, memory
+modules that an earlier start still had (kept in `memory-modules.txt` in the data folder), a PawnIO older than 2.1.
 
 A device whose read fails is blank until it works again, is logged once, and is named in the `lhm` status after three
 failures in a row; the others are read as usual. After sleep or hibernation nothing is read for 5 s and `Values` are

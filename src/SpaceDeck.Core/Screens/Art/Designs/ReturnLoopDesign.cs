@@ -171,7 +171,7 @@ internal sealed class ReturnLoopDesign : IArtDesign
     {
         var isCritical = alert.State == PumpDisplayState.Critical;
         var pulse = m.Motion.Pulse(alert.State);
-        var plate = isCritical ? Loud(alert.State).Darker(0.13 * pulse) : Loud(alert.State).Lighter(0.09 * pulse);
+        var plate = alert.State == PumpDisplayState.NoReading ? ink : isCritical ? Loud(alert.State).Darker(0.13 * pulse) : Loud(alert.State).Lighter(0.09 * pulse);
         var words = isCritical ? Rgba.White : ArtPalette.InkOn(plate);
         if (isCritical)
         {
@@ -180,10 +180,12 @@ internal sealed class ReturnLoopDesign : IArtDesign
 
         c.Rect(24, 176, 246, 88, plate, 14);
         c.Mark(alert.State, 34, 187, 38, words);
-        c.Runs(81, 222, ArtAnchor.Start, 180,
+        var left = reading.IsTrouble ? 81 : 36; // room for the sign
+        c.Runs(left, 222, ArtAnchor.Start, 261 - left,
             new(reading.Name.ToUpperInvariant(), new(ArtFont.InterExtraBold, 31, words) { Spacing = -0.8 }),
             new(ShownTrouble.Text(reading), new(ArtFont.InterBlack, 44, words) { Spacing = -1.5 }, Dx: 8));
-        c.Text(alert.Text, 36, 251, new(ArtFont.InterBold, 20, words) { MaxWidth = 224 });
+        var small = new ArtText(ArtFont.InterBold, 20, words) { MaxWidth = 224 };
+        c.Text(AlertWords.Fitting(alert.Text, small), 36, 251, small);
         c.Text(m.FullTime, 26, 299, new(ArtFont.InterBlack, 27, ink) { MaxWidth = 200 });
     }
 

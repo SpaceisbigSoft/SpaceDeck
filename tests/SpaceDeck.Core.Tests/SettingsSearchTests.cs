@@ -106,6 +106,7 @@ public partial class SettingsSearchTests
             "CanRestartSensors", // RestartSensorsReason, likewise
             "AppVersionText", // AppVersion
             "Sidebar", "CoolerScreens", // the sections themselves: tabs of the Screens page
+            "CoolerRestart", "IsVisible", // the CoolerRestartPanel, which ScreensCoolerView has too
         ];
         string[] pages =
         [

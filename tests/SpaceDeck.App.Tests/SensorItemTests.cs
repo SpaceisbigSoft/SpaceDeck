@@ -27,6 +27,33 @@ public class SensorItemTests
     });
 
     [Fact]
+    public void ASpaceBetweenThousands_IsPartOfTheNumber() => WpfApp.Run(() =>
+    {
+        var culture = (System.Globalization.CultureInfo)System.Globalization.CultureInfo.GetCultureInfo("en-US").Clone();
+        culture.NumberFormat.NumberGroupSeparator = " ";
+        System.Globalization.CultureInfo.CurrentCulture = culture; // WpfApp.Run sets it back
+        var pump = Pump();
+        pump.Update(1250, 0, 1250, 2_000);
+        Assert.Equal(("1 250", "RPM"), (pump.DisplayNumber, pump.DisplayUnit));
+    });
+
+    [Fact]
+    public void AnotherModelWithTheOldId_StartsAfresh()
+    {
+        SensorItem Card(string name) => new(new SensorInfo("lhm:/gpu-nvidia/0/temperature/0", "lhm:/gpu-nvidia/0", "GPU Core", SensorKind.Temperature, "°C", "lhm", null), name, HardwareKind.Gpu, new DisplayOptions());
+        var old = Card("NVIDIA GeForce RTX 3060 Ti");
+        old.Update(70, 30, 80, 1_000);
+
+        var same = Card("NVIDIA GeForce RTX 3060 Ti");
+        same.ContinueFrom(old, keepValue: true);
+        Assert.Equal((70f, 1), (same.Value, same.History.Count));
+
+        var other = Card("NVIDIA GeForce RTX 5070");
+        other.ContinueFrom(old, keepValue: true);
+        Assert.Equal((null, null, 0), (other.Value, other.Max, other.History.Count));
+    }
+
+    [Fact]
     public void AnEmptyHeader_IsNotArmed()
     {
         var pump = Pump();

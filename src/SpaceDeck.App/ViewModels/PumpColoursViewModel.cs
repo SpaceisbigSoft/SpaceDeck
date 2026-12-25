@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Controls;
 using SpaceDeck.Core.Screens.Art;
+using SpaceDeck.Core.Screens.Pixels;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -150,6 +151,13 @@ public sealed partial class PumpColoursViewModel : ObservableObject
     private readonly Action<string, string?> _changed;
     private string[] _unturned;
     private double _shift;
+
+    /// <summary>The example moves only when the cooler's display does.</summary>
+    [ObservableProperty]
+    private bool _moves;
+
+    [ObservableProperty]
+    private PixelGrowth _growsWith;
 
     /// <param name="changed">Colour id and its new "#RRGGBB"; null = the design's own again.</param>
     public PumpColoursViewModel(PumpDisplayChoice choice, Action<string, string?> changed)

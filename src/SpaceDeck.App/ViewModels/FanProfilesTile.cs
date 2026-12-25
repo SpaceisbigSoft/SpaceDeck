@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
-using SpaceDeck.Integrations.FanControl;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -45,15 +44,7 @@ public sealed partial class FanProfilesTile : ObservableObject, IDisposable
     /// <summary>Takes over the service's list. Buttons whose profile is still there stay, with their keyboard focus.</summary>
     public void Reload()
     {
-        if (!Choices.Select(c => c.Name).SequenceEqual(_service.Configs.Select(c => c.Name), StringComparer.Ordinal))
-        {
-            Choices.Clear();
-            foreach (var config in _service.Configs)
-            {
-                Choices.Add(new FanProfileChoice(config.Name, isCurrent: false));
-            }
-        }
-
+        FillChoices();
         if (_service.LastProfile is { } current)
         {
             OnSwitched(current);
@@ -62,22 +53,40 @@ public sealed partial class FanProfilesTile : ObservableObject, IDisposable
         Status = _service.Install is null ? "FanControl not found" : Choices.Count == 0 ? Themes.LookWords.Of("No saved FanControl configs") : null;
     }
 
+    private void FillChoices()
+    {
+        if (!Choices.Select(c => c.Name).SequenceEqual(_service.Configs.Select(c => c.Name), StringComparer.Ordinal))
+        {
+            Choices.Clear();
+            foreach (var config in _service.Configs)
+            {
+                Choices.Add(new FanProfileChoice(config.Name, isCurrent: false));
+            }
+        }
+    }
+
     public ObservableCollection<FanProfileChoice> Choices { get; } = [];
 
-    [RelayCommand]
-    private void Switch(FanProfileChoice? choice)
+    // Concurrent: the buttons stay on (and keep the keyboard focus) while FanControl is asked; the service keeps the order.
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private async Task SwitchAsync(FanProfileChoice? choice)
     {
         if (choice is null)
         {
             return;
         }
 
-        var result = _service.Switch(choice.Name);
-        Status = result.Outcome is SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig ? null : result.Message;
+        var result = await _service.SwitchAsync(choice.Name);
+        Status = result.IsDone ? null : result.Message;
     }
 
     private void OnSwitched(string name)
     {
+        if (!Choices.Any(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            FillChoices(); // a profile saved in FanControl since the list was read
+        }
+
         foreach (var choice in Choices)
         {
             choice.IsCurrent = string.Equals(choice.Name, name, StringComparison.OrdinalIgnoreCase);

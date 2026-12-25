@@ -23,8 +23,12 @@ public sealed class DiskHistoryTests : IDisposable
     private const long Hour = 3_600_000;
     private const long Day = 86_400_000;
 
-    private DiskHistory Create(int rawHours = 24, int minuteDays = 7, long maxBytes = 1L << 30, int hourDays = 366) =>
-        new(new DiskHistoryOptions { Directory = _dir, RawHours = rawHours, MinuteDays = minuteDays, MaxBytes = maxBytes, HourDays = hourDays });
+    /// <param name="running">Milliseconds that only run forward, by the sample's time; null = a clock that is right and never stops.</param>
+    private DiskHistory Create(int rawHours = 24, int minuteDays = 7, long maxBytes = 1L << 30, int hourDays = 366, Func<long, long>? running = null) =>
+        new(new DiskHistoryOptions
+        {
+            Directory = _dir, RawHours = rawHours, MinuteDays = minuteDays, MaxBytes = maxBytes, HourDays = hourDays, RunningMs = running ?? (t => t),
+        });
 
     /// <summary>A folder as 0.2.2 left it: no hour files.</summary>
     private void DeleteHourFiles()
@@ -301,8 +305,12 @@ public sealed class DiskHistoryTests : IDisposable
         disk.Append(T0 - (70 * Day) + Hour, [1]);
         Assert.Single(disk.Files(HistoryTier.Hour));
 
+        // After such a pause the date has to prove itself: not at once, but on the third day with readings.
         disk.Append(T0, [1]);
-        Assert.Empty(disk.Files(HistoryTier.Hour));
+        Assert.Single(disk.Files(HistoryTier.Hour));
+        disk.Append(T0 + Day, [1]);
+        disk.Append(T0 + (2 * Day), [1]);
+        Assert.DoesNotContain(disk.Files(HistoryTier.Hour), f => f.End < T0 - (30 * Day));
     }
 
     [Fact]
@@ -505,7 +513,14 @@ public sealed class DiskHistoryTests : IDisposable
 
             var hours = disk.Read(HistoryTier.Hour, ["a"], 0, T0 + (4 * Day));
             Assert.Equal(new[] { 0f, 1f, 2f }, hours.Values.Select(r => r[0]));
-            Assert.Single(disk.Files(HistoryTier.Minute)); // and then they go: only today's is left
+
+            // And then they go, once the days after the pause confirm the date.
+            for (var h = 3; h <= 50; h++)
+            {
+                disk.Append(now + (h * Hour), [9]);
+            }
+
+            Assert.All(disk.Files(HistoryTier.Minute), f => Assert.True(f.End > now));
         }
     }
 
@@ -642,5 +657,5 @@ public sealed class DiskHistoryTests : IDisposable
     }
 
     [Fact]
-    public void Hash_IsStable() => Assert.Equal(DiskHistory.Hash(["a", "b"]), DiskHistory.Hash(["a", "b"]));
+    public void Hash_IsStable() => Assert.Equal("36e65dea", DiskHistory.Hash(["a", "b"])); // the names of files on disk have it
 }

@@ -148,7 +148,7 @@ public static class SensorMatcher
     }
 
     /// <summary>Kind from an LHM id's type segment ("/…/temperature/0"), when the sensor was never seen.</summary>
-    internal static SensorKind? KindFromId(string id)
+    public static SensorKind? KindFromId(string id)
     {
         var parts = id.Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length < 2)

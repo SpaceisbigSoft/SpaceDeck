@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Interop;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.ViewModels;
+using SpaceDeck.App.Views;
 using SpaceDeck.Core.Layout;
 
 namespace SpaceDeck.App;
@@ -17,6 +19,14 @@ public partial class MainWindow : Window
     private readonly TrayService _tray;
     private readonly WindowReturn _return;
     private WindowState _lastShownState = WindowState.Normal;
+
+    private const int WmSysCommand = 0x0112;
+    private const int ScClose = 0xF060;
+
+    /// <summary>Somebody closed the window: its button, Alt+F4, its menu or the taskbar. An installer only sends WM_CLOSE.</summary>
+    private bool _closedByUser;
+
+    private bool _isAsking;
 
     public MainWindow(MainViewModel viewModel, AppSettings settings, TrayService tray)
     {
@@ -65,17 +75,93 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (!AppLifetime.IsExiting && _settings.CloseToTray)
+        ArgumentNullException.ThrowIfNull(e);
+        var byUser = _closedByUser;
+        _closedByUser = false;
+        switch (WindowClosing.Decide(AppLifetime.IsExiting || AppLifetime.IsInstallerOpening, _settings.CloseToTray, _settings.CloseAnswered, byUser, IsVisible, AppMode.IsReplay))
         {
-            // Keep running in the tray (alerts keep working). Exit from the tray menu.
-            e.Cancel = true;
-            HideToTray();
-            return;
+            case CloseAction.Tray:
+                // Keep running in the tray (alerts keep working). Exit from the tray menu.
+                e.Cancel = true;
+                HideToTray();
+                return;
+            case CloseAction.Ask:
+                // Not in here: whatever ends SpaceDeck while the question is open must find a window that isn't closing already.
+                e.Cancel = true;
+                Dispatcher.BeginInvoke(AskAboutClosing);
+                return;
         }
 
         RememberPlacement();
         AppLifetime.IsExiting = true;
         base.OnClosing(e);
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(OnMessage);
+    }
+
+    private IntPtr OnMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (message == WmSysCommand && (wParam.ToInt64() & 0xFFF0) == ScClose)
+        {
+            _closedByUser = true; // Windows sends WM_CLOSE next
+        }
+
+        return IntPtr.Zero;
+    }
+
+    /// <summary>Goes on in the tray or ends, as answered; without an answer the window stays open and the next close asks again.</summary>
+    private void AskAboutClosing()
+    {
+        if (_isAsking || AppLifetime.IsExiting)
+        {
+            return;
+        }
+
+        if (WindowState == WindowState.Minimized)
+        {
+            RestoreFromTray(); // closed from the taskbar: the question belongs to a window that can be seen
+        }
+
+        var question = new CloseQuestionWindow(offerStart: !AppLifetime.StartsWithWindows) { Owner = this };
+        _isAsking = true;
+        try
+        {
+            question.ShowDialog();
+        }
+        finally
+        {
+            _isAsking = false;
+        }
+
+        if (AppLifetime.IsExiting || question.KeepRunning is not { } keepRunning)
+        {
+            return;
+        }
+
+        var settings = _viewModel.TraySettings;
+        settings.CloseToTray = keepRunning;
+        if (question.StartWithWindows)
+        {
+            settings.StartWithWindows = true;
+            if (settings.StartupStatus is { } problem)
+            {
+                MessageBox.Show(this, problem, "SpaceDeck", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        if (keepRunning)
+        {
+            HideToTray();
+        }
+        else
+        {
+            AppLifetime.IsExiting = true;
+            Close();
+        }
     }
 
     /// <summary>Shows the window again from the tray, as it was (maximized stays maximized).</summary>

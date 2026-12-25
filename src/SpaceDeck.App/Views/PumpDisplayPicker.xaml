@@ -31,7 +31,7 @@
        CanContentScroll: a list's own style says True, which its ScrollViewer takes over. It would then scroll by whole groups, and the
        end of one higher than the list could not be reached. -->
   <ListBox x:Name="List" ItemsSource="{Binding Source={StaticResource ByGroup}}" SelectedItem="{Binding Display}" IsSynchronizedWithCurrentItem="False"
-           MaxHeight="430" ScrollViewer.CanContentScroll="False" PreviewMouseWheel="OnWheel" IsVisibleChanged="OnVisible" AutomationProperties.Name="Cooler screen display">
+           MaxHeight="560" ScrollViewer.CanContentScroll="False" PreviewMouseWheel="OnWheel" IsVisibleChanged="OnVisible" AutomationProperties.Name="Cooler screen display">
     <ListBox.Template>
       <ControlTemplate TargetType="ListBox">
         <Border BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="1" CornerRadius="4">
@@ -56,7 +56,7 @@
                 <ControlTemplate TargetType="GroupItem">
                   <StackPanel>
                     <TextBlock Style="{StaticResource GroupText}" Text="{Binding Name}" Margin="6,14,0,4" FontWeight="SemiBold" Foreground="{DynamicResource Skin.Text}" AutomationProperties.HeadingLevel="Level3" />
-                    <TextBlock Text="No text on these displays: warnings show only in the picture." Margin="6,0,0,4" TextWrapping="Wrap" Foreground="{DynamicResource Skin.TextFaint}">
+                    <TextBlock Text="No text on these displays: a sign on the picture shows a warning or a missing cooler reading." Margin="6,0,0,4" TextWrapping="Wrap" Foreground="{DynamicResource Skin.TextFaint}">
                       <TextBlock.Style>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource SmallText}">
                           <Setter Property="Visibility" Value="Collapsed" />

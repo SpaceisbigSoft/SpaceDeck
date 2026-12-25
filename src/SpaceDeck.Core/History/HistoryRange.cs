@@ -43,6 +43,9 @@ public enum HistoryMarkKind
 
     /// <summary>A recording the user made.</summary>
     Recording,
+
+    /// <summary>Another fan profile was chosen, by the user or by a rule.</summary>
+    FanProfile,
 }
 
 /// <summary>Something that happened at a time or over a span, marked on the charts.</summary>

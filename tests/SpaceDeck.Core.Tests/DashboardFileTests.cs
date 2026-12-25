@@ -95,6 +95,64 @@ public sealed class DashboardFileTests : IDisposable
         Assert.ThrowsAny<JsonException>(() => DashboardRepository.Deserialize(json));
 
     [Fact]
+    public void AHandCopiedFile_IsRenamed_NotRewritten()
+    {
+        const string text = """{ "name": "By hand",   "tiles": [ { "type": "Clock", "windowSeconds": 5 } ] }"""; // a value every save would change
+        File.WriteAllText(Path.Combine(_dir, "Main copy.json"), text);
+        var doc = Assert.Single(new DashboardRepository(_dir).LoadAll());
+        Assert.Equal(text, File.ReadAllText(Assert.Single(Directory.GetFiles(_dir))));
+        Assert.Equal(doc.Id, Assert.Single(new DashboardRepository(_dir).LoadAll()).Id);
+    }
+
+    [Fact]
+    public void AHandCopiedFileWithADamagedVersion_IsShown_AndSavedUnderItsOwnName()
+    {
+        // Read from its copy, so it isn't renamed now (as one that can't be renamed at all).
+        var path = Path.Combine(_dir, "Main copy.json");
+        File.WriteAllText(path, "{ nope");
+        File.WriteAllText(path + ".bak", """{ "name": "By hand" }""");
+        var repo = new DashboardRepository(_dir);
+        var doc = Assert.Single(repo.LoadAll());
+        doc.Name = "Changed";
+        repo.Save(doc);
+        Assert.Equal("Changed", DashboardRepository.Deserialize(File.ReadAllText(Assert.Single(Directory.GetFiles(_dir, "*.json"))))!.Name);
+        repo.Delete(doc.Id);
+        Assert.Empty(Directory.GetFiles(_dir, "*.json"));
+    }
+
+    [Fact]
+    public void Apply_SavesFirst_AndAFailureChangesNothing()
+    {
+        var repo = new DashboardRepository(_dir);
+        string Text(string id, string name) => DashboardRepository.Serialize(new DashboardDocument { Id = id, Name = name });
+        repo.Apply([new("a", null, Text("a", "A")), new("b", null, Text("b", "B"))]);
+        Assert.Equal(["A", "B"], repo.LoadAll().Select(d => d.Name));
+
+        var changes = new LayoutChange[] { new("b", Text("b", "B"), null), new("a", Text("a", "A"), Text("a", "A2")), new("c", null, Text("c", "C")) };
+        Directory.CreateDirectory(Path.Combine(_dir, "c.json.tmp")); // "c" can't be written
+        Assert.ThrowsAny<Exception>(() => repo.Apply(changes));
+        Assert.Equal(["A", "B"], repo.LoadAll().Select(d => d.Name));
+
+        Directory.Delete(Path.Combine(_dir, "c.json.tmp"));
+        repo.Apply(changes);
+        Assert.Equal(["A2", "C"], repo.LoadAll().Select(d => d.Name));
+    }
+
+    [Fact]
+    public void NullsAmongTheRowNames_AreDropped()
+    {
+        var tile = Assert.Single(DashboardRepository.Deserialize("""
+            { "tiles": [ { "type": "Section", "section": "cpu", "rowOrder": [ "Load", null ], "hiddenRows": [ null ], "bigRows": [], "labels": { "Load": null, "Power": "W" } } ] }
+            """)!.Tiles);
+        Assert.Equal(["Load"], tile.RowOrder);
+        Assert.Empty(tile.HiddenRows!);
+        Assert.Empty(tile.BigRows!); // none, which isn't the automatic ones
+        Assert.Equal(["Power"], tile.Labels!.Keys);
+        Assert.Null(tile.PeakRows);
+        Assert.Equal(["Load", "Power"], SectionRowOrder.Sort(["Power", "Load"], r => r, _ => false, tile.RowOrder));
+    }
+
+    [Fact]
     public void Import_TakesTheReadableTiles_AndRefusesAFileWithNone()
     {
         var path = Path.Combine(_dir, "shared.json");
@@ -130,6 +188,8 @@ public sealed class DashboardFileTests : IDisposable
         Assert.All(Enum.GetNames<WidgetType>(), name => Assert.Contains($"\"{name}\"", saved, StringComparison.Ordinal));
 
         var again = DashboardRepository.Deserialize(DashboardRepository.Serialize(doc))!;
+        Assert.Equal(doc.MadeAs, again.MadeAs); // in its own file, but not in a copy or import: those are the user's
+        Assert.Null(again.Clone(doc.Name).MadeAs);
         Assert.Equal(saved, WithoutIds(again.Clone(doc.Name)));
         var path = Path.Combine(_dir, "out.json");
         DashboardRepository.Export(again, path);
@@ -142,6 +202,7 @@ public sealed class DashboardFileTests : IDisposable
     private static string WithoutIds(DashboardDocument doc)
     {
         doc.Id = "x";
+        doc.MadeAs = null; // belongs to the one dashboard, as its id does
         foreach (var tile in doc.Tiles)
         {
             tile.Id = "x";

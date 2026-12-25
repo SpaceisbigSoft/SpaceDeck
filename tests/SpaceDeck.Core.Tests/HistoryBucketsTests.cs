@@ -118,6 +118,23 @@ public class HistoryBucketsTests
     }
 
     [Fact]
+    public void MergeSameTimes_OfThree_IsTheirMean_InAnyOrder()
+    {
+        foreach (var order in new float[][] { [1, 2, 9], [9, 1, 2], [2, 9, 1] })
+        {
+            var table = new HistoryTable(2, withRange: true);
+            foreach (var value in order)
+            {
+                table.Add(60, [value, value == 9 ? float.NaN : value]);
+            }
+
+            table.MergeSameTimes();
+            Assert.Equal(new[] { 4f, 1.5f }, Assert.Single(table.Values));
+            Assert.Equal((1f, 9f), (table.Min![0][0], table.Max![0][0]));
+        }
+    }
+
+    [Fact]
     public void MergeSameTimes_Empty()
     {
         var table = new HistoryTable(1, withRange: true);

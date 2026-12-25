@@ -71,6 +71,28 @@ public sealed class HonestStatusTests : IDisposable
     });
 
     [Theory]
+    [InlineData(NewCard, true)]
+    [InlineData("lhm:/gpu-amd/0/fan/0", false)]
+    public void Relink_ChangesRulesAndCalculations_OnlyToTheSameKindOfReading(string replacement, bool goesAlong) => WpfApp.Run(() =>
+    {
+        var settings = new AppSettings();
+        settings.Automation.Rules.Add(new Core.Automation.AutomationRule { SensorId = MissingCard, Threshold = 80 });
+        settings.CalculatedSensors.Add(new Core.Calculated.CalculatedSensor { Id = "x", Inputs = [Cpu, MissingCard] });
+        settings.HistorySensors.Add(MissingCard);
+        var customizations = new SensorCustomizationService();
+        customizations.RecordKnown([new SensorItem(Temperature(MissingCard, "lhm:/gpu-nvidia/0", "GPU Core"), "RTX 3060 Ti", HardwareKind.Gpu, new DisplayOptions())]);
+        var store = Store(settings, customizations, Temperature(NewCard, "lhm:/gpu-amd/0", "GPU Core"),
+            new SensorInfo("lhm:/gpu-amd/0/fan/0", "lhm:/gpu-amd/0", "GPU Fan", SensorKind.Fan, "RPM", "lhm", null));
+
+        new SensorLinker(customizations, settings).Relink(MissingCard, store.SensorsById[replacement]);
+
+        var expected = goesAlong ? replacement : MissingCard;
+        Assert.Equal(expected, settings.Automation.Rules[0].SensorId);
+        Assert.Equal([Cpu, expected], settings.CalculatedSensors[0].Inputs);
+        Assert.Equal([replacement], settings.HistorySensors); // a chart may show anything
+    });
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void TheReplaceWindow_ListsOtherHardwareApart(bool newLook) => WpfApp.Run(newLook, () =>

@@ -16,9 +16,17 @@ public static class HistoryExport
         return $"{sensor.Name}{unit} ({sensor.GroupName})";
     }
 
+    /// <summary>
+    /// A text cell. One that a spreadsheet would take for a formula gets an apostrophe; "+12V" and "-5V" are none.
+    /// </summary>
     public static string Escape(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
+        if (text.Length > 0 && (text[0] is '=' or '@' or '\t' or '\r' || (text[0] is '+' or '-' && !(text.Length > 1 && char.IsAsciiDigit(text[1])))))
+        {
+            text = "'" + text;
+        }
+
         return text.IndexOfAny([',', '"', '\n', '\r']) >= 0 ? $"\"{text.Replace("\"", "\"\"", StringComparison.Ordinal)}\"" : text;
     }
 
@@ -46,12 +54,12 @@ public static class HistoryExport
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(sensors);
-        var partial = path + ".partial";
+        var partial = $"{path}.{Guid.NewGuid().ToString("N")[..8]}.partial"; // never a file of the user's
         try
         {
             IReadOnlyList<HistorySource> sources = store is null ? [.. sensors.Select(s => new HistorySource(s.Id, s.CorrectRaw))] : HistoryLoader.SourcesOf(store, sensors);
             int rows;
-            await using (var writer = new StreamWriter(partial, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true)))
+            await using (var writer = new StreamWriter(new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true)))
             {
                 await writer.WriteLineAsync(string.Join(",", new[] { "Time" }.Concat(sensors.Select(s => Escape(ColumnName(s)))).Append(HistoryCsv.RowHeader))).ConfigureAwait(false);
                 rows = await HistoryCsv.WriteAsync(

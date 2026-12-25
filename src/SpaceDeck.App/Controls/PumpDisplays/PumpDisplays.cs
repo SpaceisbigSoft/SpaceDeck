@@ -10,9 +10,12 @@ namespace SpaceDeck.App.Controls;
 public sealed class PumpDisplayDesign
 {
     /// <summary>The heading over the displays that are only a picture.</summary>
-    public const string GrowingGroup = "Growing (no text)";
+    public const string GrowingGroup = PumpDisplayUses.Growing;
 
-    internal PumpDisplayDesign(IArtDesign art) => (Id, Name, Group, Colours, Art) = (art.Id, art.Name, art.Group, art.Colours, art);
+    /// <summary>How many pixels a small still picture of a growing one has for each on the screen: Windows may show it a little larger.</summary>
+    internal const double StillFineness = 1.5;
+
+    internal PumpDisplayDesign(IArtDesign art) => (Id, Name, Group, Colours, Art) = (art.Id, art.Name, PumpDisplayUses.Of(art.Id), art.Colours, art);
 
     internal PumpDisplayDesign(IPixelDesign pixel) => (Id, Name, Group, Colours, Pixel) = (pixel.Id, pixel.Name, GrowingGroup, pixel.Colours, pixel);
 
@@ -50,8 +53,8 @@ public sealed class PumpDisplayDesign
 
         if (Pixel is not null)
         {
-            // Half as fine again as asked: the settings show their small pictures a little larger where Windows does.
-            PixelBitmap.Paint(dc, Pixel, area, model, palette, pixelsPerDip * 1.5);
+            PixelBitmap.Paint(dc, Pixel, area, model, palette, pixelsPerDip * StillFineness);
+            PaintAlarm(dc, area, model);
             return;
         }
 
@@ -71,6 +74,22 @@ public sealed class PumpDisplayDesign
         dc.Pop();
     }
 
+    /// <summary>Over a growing display's picture: the reading past its critical limit, in words. Nothing at other times.</summary>
+    internal static void PaintAlarm(DrawingContext dc, Size area, ArtModel model)
+    {
+        var scale = Math.Min(area.Width, area.Height) / PumpDisplayModel.Units;
+        if (scale <= 0 || PixelAlarm.Of(model) is null)
+        {
+            return;
+        }
+
+        var place = new MatrixTransform(scale, 0, 0, scale, (area.Width - (PumpDisplayModel.Units * scale)) / 2, (area.Height - (PumpDisplayModel.Units * scale)) / 2);
+        place.Freeze();
+        dc.PushTransform(place);
+        PixelAlarm.Draw(new WpfArtCanvas(dc, 1), model);
+        dc.Pop();
+    }
+
     private static readonly Geometry Screen = MakeScreen();
 
     private static RectangleGeometry MakeScreen()
@@ -82,14 +101,14 @@ public sealed class PumpDisplayDesign
 }
 
 /// <summary>
-/// The ready-made displays there are: every <see cref="IArtDesign"/> by group, SpaceDeck's own two first, then the growing ones.
+/// The ready-made displays there are: by what they show (<see cref="PumpDisplayUses"/>), SpaceDeck's own two first, the growing ones last.
 /// Another one is a class in SpaceDeck.Core's Screens/Art/Designs (or an <see cref="IPixelDesign"/> in Screens/Pixels/Designs), nothing else.
 /// </summary>
 public static class PumpDisplays
 {
     public static IReadOnlyList<PumpDisplayDesign> All { get; } =
     [
-        .. ArtDesigns.All.Select(a => new PumpDisplayDesign(a)),
+        .. ArtDesigns.All.Select(a => new PumpDisplayDesign(a)).OrderBy(d => PumpDisplayUses.PlaceOf(d.Group)),
         .. PixelDesigns.All.Select(p => new PumpDisplayDesign(p)),
     ];
 

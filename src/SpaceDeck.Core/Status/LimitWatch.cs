@@ -53,6 +53,9 @@ public sealed class LimitWatch
     /// <summary>Something is marked on screen, or was a moment ago, that isn't counted.</summary>
     public bool HasUncounted => _uncountedAt is not null;
 
+    /// <summary>The same for this moment alone: the reading named as back within its limit may be the one from a moment ago.</summary>
+    public bool HasUncountedNow { get; private set; }
+
     /// <summary>Call with every reading.</summary>
     /// <param name="readings">Every place that shows a reading; a sensor may come several times, with other limits.</param>
     public IReadOnlyList<StatusAlert> Update(
@@ -118,6 +121,7 @@ public sealed class LimitWatch
             }
         }
 
+        HasUncountedNow = isUncounted;
         _uncountedAt = isUncounted ? now : _uncountedAt is { } at && now >= at && now - at < Quiet ? at : null;
 
         // Without a reading there is no mark to go by: the alert stands as it is.

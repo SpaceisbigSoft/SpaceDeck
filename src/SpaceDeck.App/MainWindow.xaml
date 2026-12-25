@@ -56,7 +56,7 @@
                      Text="{Binding Store.LastUpdate, Converter={StaticResource TimeText}, ConverterParameter=seconds}" />
         </StackPanel>
 
-        <ListBox ItemsSource="{Binding NavItems}" SelectedItem="{Binding SelectedNav}"
+        <ListBox AutomationProperties.Name="Pages" ItemsSource="{Binding NavItems}" SelectedItem="{Binding SelectedNav}"
                  ItemContainerStyle="{StaticResource NavItemStyle}"
                  Background="Transparent" BorderThickness="0" Padding="0"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -159,7 +159,7 @@
           <TextBlock Text="{Binding BannerSeverity, Converter={StaticResource StatusGlyph}}" FontFamily="{StaticResource IconFont}"
                      FontSize="16" VerticalAlignment="Center" Margin="0,0,12,0"
                      Foreground="{Binding BannerSeverity, Converter={StaticResource StatusToBrush}}" />
-          <TextBlock Text="{Binding BannerText}" TextWrapping="Wrap" VerticalAlignment="Center" Style="{StaticResource Body}" />
+          <TextBlock controls:LiveRegion.Says="Polite" Text="{Binding BannerText}" TextWrapping="Wrap" VerticalAlignment="Center" Style="{StaticResource Body}" />
         </DockPanel>
       </Border>
 
