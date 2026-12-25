@@ -55,7 +55,7 @@ public sealed class DashboardFrameTests
             }
 
             var fans = new FanProfileService(Settings);
-            Dashboards = new DashboardViewModel(Store, fans, repository, new DialogService(Store, Settings, fans), Settings, new SensorLinker(customizations, Settings));
+            Dashboards = new DashboardViewModel(Store, fans, repository, Dialogs = new DialogService(Store, Settings, fans), Settings, new SensorLinker(customizations, Settings));
         }
 
         public AppSettings Settings { get; } = new();
@@ -63,6 +63,8 @@ public sealed class DashboardFrameTests
         public SensorStore Store { get; }
 
         public DashboardViewModel Dashboards { get; }
+
+        public DialogService Dialogs { get; }
 
         public void Dispose()
         {
@@ -150,6 +152,72 @@ public sealed class DashboardFrameTests
         WpfApp.Settle();
         window.Close();
         errors.AssertNone();
+    });
+
+    [Fact]
+    public void AMinimizedWindow_ComesBack_AsItWas() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(Document(Tile(WidgetType.Clock, 0)));
+        var dashboard = pc.Dashboards.Dashboards[0];
+        pc.Dialogs.OpenDashboardWindow(dashboard);
+        var window = Application.Current.Windows.OfType<DashboardWindow>().Single(w => ReferenceEquals(w.Home, dashboard));
+        try
+        {
+            window.WindowState = WindowState.Maximized;
+            WpfApp.Settle();
+            window.WindowState = WindowState.Minimized;
+            WpfApp.Settle();
+            Assert.False(window.IsOnScreen);
+            pc.Dialogs.ToggleDashboardWindows(); // minimized counts as hidden
+            Assert.Equal((true, WindowState.Maximized), (window.IsOnScreen, window.WindowState));
+            pc.Dialogs.ToggleDashboardWindows();
+            Assert.False(window.IsVisible);
+
+            pc.Dialogs.ToggleDashboardWindows();
+            window.WindowState = WindowState.Minimized;
+            WpfApp.Settle();
+            pc.Dialogs.OpenDashboardWindow(dashboard);
+            Assert.True(window.IsOnScreen);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    /// <summary>Redo of "add" goes the way of undoing "delete", without its question.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADashboardThatComesBack_HasItsWindowAgain(bool isOpen) => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(Document(Tile(WidgetType.Clock, 0)));
+        pc.Dashboards.AddStarter(Document(Tile(WidgetType.Clock, 0)));
+        var added = pc.Dashboards.Selected!;
+        pc.Dialogs.OpenDashboardWindow(added);
+        var state = pc.Settings.DashboardWindows[added.Id];
+        state.RotateSeconds = 60;
+        DashboardWindow? Window() => Application.Current.Windows.OfType<DashboardWindow>().SingleOrDefault(w => w.Home.Id == added.Id);
+        if (!isOpen)
+        {
+            Window()!.Close();
+        }
+
+        try
+        {
+            pc.Dashboards.UndoCommand.Execute(null);
+            Assert.Null(Window());
+            Assert.Empty(pc.Settings.DashboardWindows);
+
+            pc.Dashboards.RedoCommand.Execute(null);
+            Assert.Same(state, pc.Settings.DashboardWindows[added.Id]);
+            Assert.Equal((isOpen, isOpen), (Window() is not null, state.Open));
+            Assert.Equal(isOpen, Assert.Single(pc.Dialogs.DashboardWindowList()).IsOpen);
+        }
+        finally
+        {
+            Window()?.Close();
+        }
     });
 
     /// <summary>"Doesn't fit — hide some rows" is for rows that are there, not for the room kept while waiting for them.</summary>

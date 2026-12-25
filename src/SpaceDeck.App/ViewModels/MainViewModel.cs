@@ -263,8 +263,7 @@ public sealed partial class MainViewModel : ObservableObject
                 StorageNotices.Shared.Dismiss();
                 break;
             case StatusActionKind.StopRecording:
-                _recorder.AutomaticStoppedByUser = _recorder.IsAutomatic; // or its rule would start another at once
-                _recorder.Stop();
+                _recorder.StopByUser(); // or its rule would start another at once
                 break;
             case StatusActionKind.Silence when action.SensorId is { } id:
                 _alerts.Silence(id);

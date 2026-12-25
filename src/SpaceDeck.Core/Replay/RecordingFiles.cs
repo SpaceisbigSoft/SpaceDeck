@@ -39,6 +39,26 @@ public static class RecordingFiles
     }
 
     /// <summary>
+    /// Takes back a CSV that <see cref="Create"/> made and whose first line couldn't be written. Never throws: on a full disk
+    /// closing the file tries to write once more and fails again.
+    /// </summary>
+    public static void Discard(TextWriter? writer, FileStream csv)
+    {
+        ArgumentNullException.ThrowIfNull(csv);
+        foreach (var close in new Action[] { () => writer?.Dispose(), csv.Dispose, () => File.Delete(csv.Name) })
+        {
+            try
+            {
+                close();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Closed all the same; a file that can't be deleted stays, and has no summary, so the list doesn't show it.
+            }
+        }
+    }
+
+    /// <summary>
     /// Whether <paramref name="csvFile"/>, the CSV a summary names, is that recording's own. A summary changed by hand can
     /// name another recording's.
     /// </summary>
