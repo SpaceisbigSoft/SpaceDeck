@@ -338,19 +338,16 @@ public sealed class HistoryRangeLoaderTests
         var older = loader.LoadAsync([new("a")], Now - Day, Now, 600, Year, Now);
         if (inParts)
         {
-            answers[0].Answer.SetResult(new HistoryResponse(0, [Now - 2000], ["a"], [[99f]], NextFromUnixMs: Now - 1500));
-            while (answers.Count < 2)
-            {
-                await Task.Delay(1);
-            }
+            answers[0].Answer.SetResult(new HistoryResponse(0, [Now - (2 * Hour)], ["a"], [[99f]], NextFromUnixMs: Now - Hour));
+            Assert.True(SpinWait.SpinUntil(() => answers.Count == 2, TimeSpan.FromSeconds(10)));
         }
 
         var newer = loader.LoadAsync([new("b")], Now - Hour, Now, 600, Year, Now);
         answers[^1].Answer.SetResult(new HistoryResponse(0, [Now - 1000], ["b"], [[5f]]));
         answers[^2].Answer.SetResult(new HistoryResponse(0, [Now - 1000], ["a"], [[99f]]));
 
-        Assert.Null(await older);
-        var line = Assert.Single((await newer)!.Lines);
+        Assert.Null(await older.WaitAsync(TimeSpan.FromSeconds(10)));
+        var line = Assert.Single((await newer.WaitAsync(TimeSpan.FromSeconds(10)))!.Lines);
         Assert.Equal(("b", 5f), (line.SensorId, line.Average));
     }
 

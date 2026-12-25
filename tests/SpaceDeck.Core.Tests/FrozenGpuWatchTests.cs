@@ -136,7 +136,8 @@ public class FrozenGpuWatchTests
             Assert.Equal(t < 60 ? [] : [stopped], watch.Look(catalog, Values(values), S(t)));
         }
 
-        Assert.Empty(watch.Look(catalog with { Version = 2 }, Values(45, 1800, 120.5f, 30, 71, 2505, 281.1f, 98), S(61))); // another list: from the start
+        // Another list: the one that stopped still has nothing new, the live one starts over.
+        Assert.Equal([stopped], watch.Look(catalog with { Version = 2 }, Values(45, 1800, 120.5f, 30, 71, 2505, 281.1f, 98), S(61)));
     }
 
     [Fact]
