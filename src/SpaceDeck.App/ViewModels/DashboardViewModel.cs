@@ -34,10 +34,6 @@ public sealed partial class DashboardViewModel : ObservableObject
     [ObservableProperty]
     private bool _showLayoutSaved;
 
-    /// <summary>What <see cref="ShowLayoutSaved"/> says beside its Undo.</summary>
-    [ObservableProperty]
-    private string _layoutSavedText = "Layout saved.";
-
     public DashboardViewModel(SensorStore store, FanProfileService fanProfiles, DashboardRepository repository, DialogService dialogs, AppSettings settings, SensorLinker linker)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -148,7 +144,6 @@ public sealed partial class DashboardViewModel : ObservableObject
         {
             ShowLayoutSaved = _history.HasEditChanges && !Dashboards.Any(d => d.SaveFailed);
             _history.EndEdit();
-            LayoutSavedText = "Layout saved.";
             foreach (var dashboard in Dashboards)
             {
                 Complete(dashboard); // sensors may have arrived meanwhile
@@ -197,8 +192,6 @@ public sealed partial class DashboardViewModel : ObservableObject
         {
             _history.Record("discard changes", Capture());
             IsEditing = false;
-            LayoutSavedText = "Changes discarded.";
-            ShowLayoutSaved = !Dashboards.Any(d => d.SaveFailed);
         }
 
         OnHistoryChanged();
@@ -248,7 +241,6 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
         else if (_history.Record(step, Capture(), repeatKey))
         {
-            LayoutSavedText = "Layout saved.";
             ShowLayoutSaved = !IsEditing && !Dashboards.Any(d => d.SaveFailed);
         }
 
@@ -659,29 +651,13 @@ public sealed partial class DashboardViewModel : ObservableObject
             return;
         }
 
-        ResetSelected();
-    }
-
-    /// <summary>What "Reset to default layout" does once it is confirmed.</summary>
-    internal void ResetSelected()
-    {
-        if (Selected is null)
-        {
-            return;
-        }
-
-        if (Selected.Document.Screen is { } screen)
-        {
-            // Made for a small screen: the starter for that screen, not a desktop's tiles.
-            Selected.ApplyScreenLayout(!screen.IsMonitor
-                ? DefaultDashboard.CreateCoolerScreen(_services.Store.Sensors, null, screen.Width, screen.Height)
-                : DefaultDashboard.CreateStarter(screen.Width > screen.Height ? DashboardStarter.WideScreen : DashboardStarter.TallScreen, _services.Store.Sensors).Document);
-            return;
-        }
-
         Selected.Document.Tiles = DefaultDashboard.Create(_services.Store.Sensors).Tiles;
-        AutomaticLayout.Mark(Selected.Document);
         Selected.Rebuild();
+        if (Selected.EffectiveScreen is null)
+        {
+            AutomaticLayout.Mark(Selected.Document); // as SpaceDeck makes it again: completed later like the first one
+        }
+
         Selected.Save($"reset {Selected.Name}");
     }
 

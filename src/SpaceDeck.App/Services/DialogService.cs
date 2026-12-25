@@ -80,8 +80,6 @@ public sealed class DialogService
     public TileSpec? EditTile(TileSpec? existing)
     {
         var window = new TileEditorWindow(new TileEditorViewModel(_store, existing, () => PickOpenFile("Picture or GIF", MediaFiles.PictureFilter))) { Owner = Owner };
-        var room = Appearance.RoomFor(window).Height; // a small monitor in the case: its buttons must be on it
-        (window.MinHeight, window.MaxHeight) = (Math.Min(window.MinHeight, room), room);
         return window.ShowDialog() == true ? window.Result : null;
     }
 
