@@ -4,6 +4,7 @@ using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Calculated;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
@@ -456,6 +457,10 @@ public sealed partial class SensorStore : ObservableObject
 
     /// <summary>Sensors by their stable collector id (dashboards reference sensors this way).</summary>
     public IReadOnlyDictionary<string, SensorItem> SensorsById => _byId;
+
+    /// <summary>What a sensor measures, also one that is gone; null when that can't be told.</summary>
+    public SensorKind? KindOf(string id) =>
+        _byId.TryGetValue(id, out var sensor) ? sensor.Kind : _customizations.Known(id)?.Kind ?? SensorMatcher.KindFromId(id);
 
     public TemperatureUnit TemperatureUnit
     {

@@ -716,8 +716,8 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         }
 
         var name = request.Name.Trim();
-        var result = await _dispatcher.InvokeAsync<Integrations.FanControl.SwitchResult?>(
-            () =>
+        var result = await await _dispatcher.InvokeAsync<Task<Integrations.FanControl.SwitchResult?>>(
+            async () =>
             {
                 // A paired device must not be able to flood the PC with FanControl starts / UAC prompts.
                 var now = DateTime.UtcNow;
@@ -727,12 +727,12 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
                 }
 
                 _lastSwitchUtc = now;
-                return _fans.Switch(name);
+                return await _fans.SwitchAsync(name);
             },
             DispatcherPriority.Normal,
             ctx.RequestAborted);
         ctx.Response.StatusCode = result is null ? StatusCodes.Status429TooManyRequests
-            : result.Outcome is Integrations.FanControl.SwitchOutcome.Sent or Integrations.FanControl.SwitchOutcome.StartedWithConfig
+            : result.IsDone
                 ? StatusCodes.Status204NoContent
                 : StatusCodes.Status409Conflict;
     }

@@ -94,6 +94,9 @@
                             Command="{Binding DataContext.MoveDownCommand, ElementName=Root}" CommandParameter="{Binding}">
                       <TextBlock Text="&#xE70D;" FontFamily="{StaticResource IconFont}" />
                     </Button>
+                    <Button Style="{DynamicResource Ui.Button.Small}" Content="Replace sensor…" Margin="8,0,0,0" AutomationProperties.Name="{Binding Title, Mode=OneWay, StringFormat='Replace the sensor of {0}'}"
+                            Visibility="{Binding IsSensorGone, Converter={StaticResource VisibleWhen}}"
+                            Command="{Binding DataContext.ReplaceSensorCommand, ElementName=Root}" CommandParameter="{Binding}" />
                     <Button Style="{DynamicResource Ui.Button.Small}" Content="Edit…" Margin="8,0,0,0" AutomationProperties.Name="{Binding Title, Mode=OneWay, StringFormat='Edit {0}'}"
                             Command="{Binding DataContext.EditRuleCommand, ElementName=Root}" CommandParameter="{Binding}" />
                     <Button Style="{DynamicResource Ui.Button.Small}" Content="Delete…" Margin="8,0,0,0" AutomationProperties.Name="{Binding Title, Mode=OneWay, StringFormat='Delete {0}'}"
@@ -103,6 +106,10 @@
                     <TextBlock Style="{DynamicResource Ui.Label}"><Run Text="{Binding Title, Mode=OneWay}" /><Run Text=" → " Foreground="{DynamicResource Skin.TextMuted}" /><Run
                                Text="{Binding Profile, Mode=OneWay}" FontWeight="{DynamicResource Skin.Weight.Strong}" /></TextBlock>
                     <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Summary}" Margin="0,2,0,0" />
+                    <DockPanel Margin="0,2,0,0" Visibility="{Binding Problem, Converter={StaticResource VisibleWhen}}">
+                      <c:StateMark State="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
+                      <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Problem}" />
+                    </DockPanel>
                     <!-- In words, and its line is always there: nothing moves when a rule starts to apply. -->
                     <TextBlock Margin="0,2,0,0" FontSize="{DynamicResource Skin.Size.Small}">
                       <TextBlock.Style>
@@ -132,7 +139,7 @@
 
         <TextBlock Style="{DynamicResource Ui.Heading}" Text="While an alert is active" Margin="0,32,0,8" />
         <TextBlock Style="{DynamicResource Ui.Caption}" Margin="0,0,0,12"
-                   Text="Alerts come from the limits on the Alerts page. Only temperature, fan and pump alerts switch the profile: at once, before any rule and also during a pause. Quiet hours silence the sounds." />
+                   Text="Alerts come from the limits on the Alerts page. Only temperature, fan and pump alerts switch the profile: at once, before any rule and also during a pause. During quiet hours only critical alerts play a sound, and only if the Alerts page allows it." />
         <Border Style="{DynamicResource Ui.SettingRow}">
           <DockPanel>
             <c:StateMark DockPanel.Dock="Left" State="Warning" VerticalAlignment="Center" Margin="0,0,12,0" />

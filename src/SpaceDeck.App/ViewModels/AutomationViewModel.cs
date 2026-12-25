@@ -19,6 +19,14 @@ public sealed partial class AutomationRuleRow : ObservableObject
     [ObservableProperty]
     private string _summary = "";
 
+    /// <summary>What a missing sensor does to the rule; null while there is nothing to say.</summary>
+    [ObservableProperty]
+    private string? _problem;
+
+    /// <summary>The sensor isn't there at all: another one can take its place.</summary>
+    [ObservableProperty]
+    private bool _isSensorGone;
+
     public AutomationRuleRow(AutomationRule rule, SensorStore store, Action save)
     {
         Rule = rule;
@@ -53,6 +61,20 @@ public sealed partial class AutomationRuleRow : ObservableObject
         OnPropertyChanged(nameof(Profile));
     }
 
+    /// <summary>After every check of the rules.</summary>
+    public void Update(bool isActive, bool isWithoutReading, SensorStore store)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        IsActive = isActive;
+
+        // Not before the first list of sensors came.
+        IsSensorGone = Rule is { IsSensorRule: true, SensorId: { } id } && store.SensorsById.Count > 0 && !store.SensorsById.ContainsKey(id);
+        Problem = !Rule.Enabled || !(isWithoutReading || IsSensorGone) ? null
+            : !isActive ? "Its sensor gives no reading, so the rule can’t turn on."
+            : AutomationEngine.IsCoolingRule(Rule.Trigger, store.KindOf(Rule.SensorId ?? "")) ? "Its sensor gives no reading. The rule stays on, so the cooling doesn’t drop."
+            : "Its sensor gives no reading, so the rule is about to turn off.";
+    }
+
     /// <summary>"When eldenring is running", "When CPU Package ≥ 80.0 °C for 10 s", "Every day 22:00–07:00".</summary>
     public static string Describe(AutomationRule rule, SensorStore store)
     {
@@ -68,7 +90,13 @@ public sealed partial class AutomationRuleRow : ObservableObject
                 var sign = rule.Trigger == TriggerKind.SensorAbove ? "≥" : "≤";
                 if (rule.SensorId is null || !store.SensorsById.TryGetValue(rule.SensorId, out var sensor))
                 {
-                    return $"When a missing sensor {sign} {rule.Threshold.ToString("0.##", CultureInfo.CurrentCulture)}";
+                    // Its name and unit as they were when it was last there.
+                    var known = rule.SensorId is { } id ? store.Customizations.Known(id) : null;
+                    var name = known is null ? "a missing sensor" : $"{known.Name} (missing, {known.Hardware})";
+                    var value = rule.SensorId is { } missing && store.KindOf(missing) is { } kind
+                        ? UnitFormatter.Format(kind, (float)rule.Threshold, store.TemperatureUnit)
+                        : rule.Threshold.ToString("0.##", CultureInfo.CurrentCulture);
+                    return $"When {name} {sign} {value}";
                 }
 
                 var threshold = UnitFormatter.Format(sensor.Kind, (float)rule.Threshold, store.TemperatureUnit);
@@ -88,6 +116,7 @@ public sealed partial class AutomationViewModel : ObservableObject
     private readonly FanProfileService _fans;
     private readonly SensorStore _store;
     private readonly DialogService _dialogs;
+    private readonly SensorLinker? _linker;
     private bool _loading;
 
     [ObservableProperty]
@@ -102,7 +131,7 @@ public sealed partial class AutomationViewModel : ObservableObject
     [ObservableProperty]
     private string? _message;
 
-    public AutomationViewModel(AutomationService automation, FanProfileService fans, SensorStore store, DialogService dialogs)
+    public AutomationViewModel(AutomationService automation, FanProfileService fans, SensorStore store, DialogService dialogs, SensorLinker? linker = null)
     {
         ArgumentNullException.ThrowIfNull(automation);
         ArgumentNullException.ThrowIfNull(store);
@@ -110,6 +139,12 @@ public sealed partial class AutomationViewModel : ObservableObject
         _fans = fans;
         _store = store;
         _dialogs = dialogs;
+        _linker = linker;
+        if (linker is not null)
+        {
+            linker.Relinked += (_, _) => RefreshSummaries();
+        }
+
         automation.Evaluated += UpdateActive;
         store.CatalogApplied += RefreshSummaries;
         store.PropertyChanged += (_, e) =>
@@ -256,6 +291,26 @@ public sealed partial class AutomationViewModel : ObservableObject
         }
     }
 
+    /// <summary>Puts another sensor in the place of one that is gone, here and everywhere else it was used.</summary>
+    [RelayCommand]
+    private void ReplaceSensor(AutomationRuleRow? row)
+    {
+        if (row?.Rule.SensorId is not { } missing || _linker is null || _dialogs.PickReplacement(missing) is not { } id
+            || !_store.SensorsById.TryGetValue(id, out var sensor))
+        {
+            return;
+        }
+
+        if (_store.KindOf(missing) != sensor.Kind)
+        {
+            Message = $"{sensor.Name} may measure something else, so the rule’s value may not fit it. Edit the rule to choose it with a new value.";
+            return;
+        }
+
+        Message = null;
+        _linker.Relink(missing, sensor);
+    }
+
     [RelayCommand]
     private void DeleteRule(AutomationRuleRow? row)
     {
@@ -312,14 +367,15 @@ public sealed partial class AutomationViewModel : ObservableObject
         {
             row.Refresh(_store);
         }
+
+        UpdateActive(); // whether a sensor is there
     }
 
     private void UpdateActive()
     {
-        var active = _automation.ActiveRules;
         foreach (var row in Rules)
         {
-            row.IsActive = active.Contains(row.Rule.Id);
+            row.Update(_automation.ActiveRules.Contains(row.Rule.Id), _automation.RulesWithoutReading.Contains(row.Rule.Id), _store);
         }
     }
 

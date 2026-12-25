@@ -12,9 +12,15 @@ public enum SwitchOutcome
     /// <summary>The user cancelled the Windows administrator (UAC) prompt.</summary>
     ElevationCancelled,
     Failed,
+    /// <summary>Starting FanControl takes unusually long, e.g. behind an administrator prompt. It may still work later.</summary>
+    NoAnswer,
 }
 
-public sealed record SwitchResult(SwitchOutcome Outcome, string Message);
+public sealed record SwitchResult(SwitchOutcome Outcome, string Message)
+{
+    /// <summary>FanControl was given the config.</summary>
+    public bool IsDone => Outcome is SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig;
+}
 
 /// <summary>
 /// Switches FanControl's configuration by running <c>FanControl.exe -c &lt;config&gt;.json</c>.

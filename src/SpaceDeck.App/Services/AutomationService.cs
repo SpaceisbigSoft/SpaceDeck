@@ -18,7 +18,7 @@ namespace SpaceDeck.App.Services;
 /// </summary>
 public sealed partial class AutomationService : ObservableObject
 {
-    private static readonly TimeSpan ProcessPollInterval = TimeSpan.FromSeconds(3);
+    private const long ProcessPollMs = 3_000;
     private static readonly IReadOnlySet<string> NoProcesses = new HashSet<string>();
 
     private readonly AppSettings _settings;
@@ -29,16 +29,17 @@ public sealed partial class AutomationService : ObservableObject
     private readonly AutomationEngine _engine;
     private readonly DispatcherTimer _timer;
     private IReadOnlySet<string> _processes = NoProcesses;
-    private DateTime _lastProcessPoll = DateTime.MinValue;
+    private long? _lastProcessPoll; // Environment.TickCount64: goes on evenly when the clock is set
     private bool _processPollRunning;
     private string? _lastFailure;
     private bool _ticking;
     private HashSet<string> _loggedActive = new(StringComparer.Ordinal);
+    private HashSet<string> _loggedWithoutReading = new(StringComparer.Ordinal);
     private bool _loggedHolding;
     private string? _lastRecordError;
 
-    /// <summary>When readings for the current catalog last arrived (UTC); MinValue after a new catalog, until they do.</summary>
-    private DateTime _lastValuesUtc = DateTime.MinValue;
+    /// <summary>When readings for the current catalog last arrived (Environment.TickCount64); null after a new catalog, until they do.</summary>
+    private long? _lastValues;
 
     [ObservableProperty]
     private string _statusText = "";
@@ -72,9 +73,15 @@ public sealed partial class AutomationService : ObservableObject
             // Not from inside FanProfileService.Switch (and the picker's binding update): check again afterwards.
             dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(Tick));
         };
+        fans.AutomaticSwitchLanded += name =>
+        {
+            _engine.Switched(name, DateTimeOffset.Now);
+            _lastFailure = null;
+            Log($"FanControl took {name} after all");
+        };
         alerts.AlertRaised += PlayAlertSound;
-        store.ValuesApplied += _ => _lastValuesUtc = DateTime.UtcNow;
-        store.CatalogApplied += () => _lastValuesUtc = DateTime.MinValue; // a (re)connect or new hardware: wait for its readings
+        store.ValuesApplied += _ => _lastValues = Environment.TickCount64;
+        store.CatalogApplied += () => _lastValues = null; // a (re)connect or new hardware: wait for its readings
 
         _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
         _timer.Tick += (_, _) => Tick();
@@ -88,6 +95,9 @@ public sealed partial class AutomationService : ObservableObject
     /// <summary>Ids of rules whose condition holds right now.</summary>
     public IReadOnlySet<string> ActiveRules => _engine.ActiveRules;
 
+    /// <summary>Ids of sensor rules in use whose own sensor has given no reading for a while.</summary>
+    public IReadOnlySet<string> RulesWithoutReading => _engine.RulesWithoutReading;
+
     /// <summary>Raised after every check (the Automation page refreshes its "active" marks).</summary>
     public event Action? Evaluated;
 
@@ -99,7 +109,7 @@ public sealed partial class AutomationService : ObservableObject
             try
             {
                 _processes = ListProcesses();
-                _lastProcessPoll = DateTime.UtcNow;
+                _lastProcessPoll = Environment.TickCount64;
             }
             catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
             {
@@ -177,41 +187,21 @@ public sealed partial class AutomationService : ObservableObject
 
         // Live readings: connected, and some arrived lately (a few poll intervals; none come while the collector
         // restarts or the PC sleeps). Without them sensor rules keep their last state (see AutomationInputs).
-        var staleAfter = TimeSpan.FromMilliseconds(Math.Max(5_000, 3 * _store.PollIntervalMs));
-        var sensorData = connected && !_store.IsStale && DateTime.UtcNow - _lastValuesUtc < staleAfter;
+        var sensorData = connected && !_store.IsStale
+            && _lastValues is { } last && Environment.TickCount64 - last < Math.Max(5_000, 3 * _store.PollIntervalMs);
         var input = new AutomationInputs(
             now,
             _processes,
             id => sensorData && _store.SensorsById.TryGetValue(id, out var sensor) ? (double?)sensor.Value : null, // no stale readings
             _alerts.HighestLevel,
-            sensorData);
+            sensorData,
+            TimeSpan.FromMilliseconds(Environment.TickCount64),
+            _store.KindOf);
 
         var status = _engine.Evaluate(Settings, input);
         if (status.ShouldSwitch && status.Target is { } target)
         {
-            var result = _fans.Switch(target, automatic: true);
-            if (result.Outcome is SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig)
-            {
-                _engine.Switched(target, now);
-                _lastFailure = null;
-                LastSwitchText = $"Switched to {target} at {now.LocalDateTime:t} — {status.Reason}";
-                Log($"Switched to {target} ({status.Reason})");
-            }
-            else if (result.Outcome == SwitchOutcome.ElevationCancelled)
-            {
-                // Don't ask again every cool-down: pause until the user picks a profile or resumes.
-                _engine.Pause(now, Settings);
-                _lastFailure = $"Paused: the administrator prompt for switching to {target} was canceled. {Themes.LookWords.Pick("Click Resume rules to try again.", "Press Resume to try again.")}";
-                Log(_lastFailure);
-            }
-            else
-            {
-                _engine.SwitchFailed(target, now, Settings);
-                _lastFailure = $"Couldn't switch to {target}: {result.Message}";
-                Log(_lastFailure);
-            }
-
-            status = status with { IsHolding = _engine.HoldUntil is { } h && now < h };
+            _ = SwitchToAsync(target, status.Reason);
         }
         else if (string.Equals(status.Target, _engine.Applied, StringComparison.OrdinalIgnoreCase))
         {
@@ -219,12 +209,45 @@ public sealed partial class AutomationService : ObservableObject
         }
 
         SaveEngineState();
+        status = status with { IsHolding = _engine.HoldUntil is { } h && now < h };
         LogChanges(status);
         UpdateRecording();
         IsHolding = status.IsHolding;
         var profile = _engine.Applied is { } p ? $"Using {p}" : "No profile chosen yet";
         StatusText = _lastFailure ?? $"{profile} · {status.Reason}";
         Evaluated?.Invoke();
+    }
+
+    /// <summary>Switches in the background and tells the engine how it went, then looks again.</summary>
+    private async Task SwitchToAsync(string target, string reason)
+    {
+        _engine.SwitchStarted(target);
+        var result = await _fans.SwitchAsync(target, automatic: true).ConfigureAwait(true);
+        var now = DateTimeOffset.Now;
+        if (result.IsDone)
+        {
+            _engine.Switched(target, now);
+            _lastFailure = null;
+            LastSwitchText = $"Switched to {target} at {now.LocalDateTime:t} — {reason}";
+            Log($"Switched to {target} ({reason})");
+        }
+        else if (result.Outcome == SwitchOutcome.ElevationCancelled)
+        {
+            // Don't ask again every cool-down: pause until the user picks a profile or resumes. An alert ignores the
+            // pause, so it waits like after any failure; otherwise it would ask again every second.
+            _engine.SwitchFailed(target, now, Settings);
+            _engine.Pause(now, Settings);
+            _lastFailure = $"Paused: the administrator prompt for switching to {target} was canceled. {Themes.LookWords.Pick("Click Resume rules to try again.", "Press Resume to try again.")}";
+            Log(_lastFailure);
+        }
+        else
+        {
+            _engine.SwitchFailed(target, now, Settings);
+            _lastFailure = $"Couldn't switch to {target}: {result.Message}";
+            Log(_lastFailure);
+        }
+
+        Tick();
     }
 
     /// <summary>Records while a rule with "record" is active; stops only recordings automation started.</summary>
@@ -273,8 +296,15 @@ public sealed partial class AutomationService : ObservableObject
             {
                 Log($"Rule \"{AutomationEngine.DisplayName(rule)}\" is now {(on ? "on" : "off")}");
             }
+
+            var isMissing = _engine.RulesWithoutReading.Contains(rule.Id);
+            if (isMissing != _loggedWithoutReading.Contains(rule.Id))
+            {
+                Log($"The sensor of rule \"{AutomationEngine.DisplayName(rule)}\" {(isMissing ? "gives no reading" : "gives readings again")}");
+            }
         }
 
+        _loggedWithoutReading = [.. _engine.RulesWithoutReading];
         _loggedActive = [.. active];
         if (_loggedHolding && !status.IsHolding)
         {
@@ -312,13 +342,13 @@ public sealed partial class AutomationService : ObservableObject
             return;
         }
 
-        if (_processPollRunning || DateTime.UtcNow - _lastProcessPoll < ProcessPollInterval)
+        if (_processPollRunning || (_lastProcessPoll is { } polled && Environment.TickCount64 - polled < ProcessPollMs))
         {
             return;
         }
 
         _processPollRunning = true;
-        _lastProcessPoll = DateTime.UtcNow;
+        _lastProcessPoll = Environment.TickCount64;
         _ = PollProcessesAsync();
     }
 
