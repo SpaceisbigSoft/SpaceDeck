@@ -10,6 +10,8 @@ namespace SpaceDeck.Core.Tests;
 
 public sealed class RecordingSessionTests
 {
+    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(1);
+
     private static SensorCatalog Catalog(int version, params string[] ids) =>
         new(version, [], [.. ids.Select(id => new SensorInfo(id, "h", id, SensorKind.Power, "W", "lhm", null))]);
 
@@ -18,8 +20,8 @@ public sealed class RecordingSessionTests
     private static string Line(long time, IReadOnlyList<float?> values) =>
         string.Join(',', values.Select(v => v?.ToString(CultureInfo.InvariantCulture) ?? "-").Prepend(time.ToString(CultureInfo.InvariantCulture)));
 
-    private static RecordingSession Start(TextWriter writer, RecordingRules? rules = null, Action<RecordingProgress>? save = null, TimeSpan? every = null, params string[] ids) =>
-        new(ids, rules ?? RecordingRules.None, writer, Line, () => { }, save ?? (_ => { }), every ?? TimeSpan.FromHours(1));
+    private static RecordingSession Start(TextWriter writer, RecordingRules? rules = null, Action<RecordingProgress, bool>? save = null, TimeSpan? every = null, params string[] ids) =>
+        new(ids, rules ?? RecordingRules.None, writer, Line, () => { }, save ?? ((_, _) => { }), every ?? TimeSpan.FromHours(1));
 
     private static string[] Rows(StringWriter writer) => writer.ToString().Split(writer.NewLine, StringSplitOptions.RemoveEmptyEntries);
 
@@ -28,7 +30,7 @@ public sealed class RecordingSessionTests
     {
         using var writer = new StringWriter();
         using var disk = new ManualResetEventSlim();
-        var session = Start(writer, save: _ => disk.Wait(), ids: ["a"]); // the thread hangs in its first save
+        var session = Start(writer, save: (_, _) => disk.Wait(), ids: ["a"]); // the thread hangs in its first save
         session.Add(Catalog(1, "a"));
         for (var i = 1; i <= 500; i++)
         {
@@ -36,7 +38,7 @@ public sealed class RecordingSessionTests
         }
 
         disk.Set();
-        var result = session.Finish();
+        var result = session.Finish(Patience);
         Assert.Equal(Enumerable.Range(1, 500).Select(i => FormattableString.Invariant($"{i * 1000},{i}")), Rows(writer));
         Assert.Equal((500, null), (result.Samples, result.Problem));
         Assert.Equal(new RecordedRange(1, 250.5, 500, 0, 0), result.Sensors[0]);
@@ -55,7 +57,7 @@ public sealed class RecordingSessionTests
         session.Add(Values(2, 2000, 7, 3));
         session.Add(Catalog(3)); // a collector that just started
         session.Add(Values(3, 3000));
-        session.Finish();
+        session.Finish(Patience);
         Assert.Equal(["1000,1,2", "2000,-,3"], Rows(writer));
     }
 
@@ -73,49 +75,64 @@ public sealed class RecordingSessionTests
         session.Add(Values(1, 2000, 10, 1));
         session.Add(Values(1, 5000, 20, 1));
         session.Add(Values(1, 60_000, 20, null)); // too long a pause to count
-        var result = session.Finish();
+        var result = session.Finish(Patience);
         Assert.Equal(["1000,10,12", "2000,20,22", "5000,40,42", "60000,40,-"], Rows(writer));
         Assert.Equal((1d, 3d), (result.Sensors[0].WarningSeconds, result.Sensors[0].CriticalSeconds));
     }
 
+    /// <summary>With the writer the app uses, which would take rows into its buffer that never reach the file.</summary>
     [Fact]
     public void AFullDisk_EndsIt_AndTheLostRowIsNotCounted()
     {
-        using var writer = new FullDisk(rows: 2);
+        using var file = new FullDisk(room: 20);
+        using var writer = new StreamWriter(file) { NewLine = "\n" };
         var session = Start(writer, ids: ["a"]);
         session.Add(Catalog(1, "a"));
         session.Add(Values(1, 1000, 1));
         session.Add(Values(1, 2000, 2));
         session.Add(Values(1, 3000, 99));
         session.Add(Values(1, 4000, 99));
-        var result = session.Finish();
+        var result = session.Finish(Patience);
         Assert.Equal((2, "disk full", 2d), (result.Samples, result.Problem, result.Sensors[0].Max));
         Assert.Equal("disk full", session.Problem);
+    }
+
+    [Fact]
+    public void ADiskThatDoesNotAnswer_IsNotWaitedForForever()
+    {
+        using var writer = new StringWriter();
+        using var disk = new ManualResetEventSlim();
+        var session = Start(writer, save: (_, _) => disk.Wait(), ids: ["a"]);
+        var result = session.Finish(TimeSpan.FromMilliseconds(50));
+        disk.Set();
+        Assert.Equal((0, "the disk doesn't answer", 1), (result.Samples, result.Problem, result.Sensors.Count));
+        Assert.Null(session.Finish(Patience).Problem);
     }
 
     [Fact]
     public void TheSummary_IsSavedAtOnce_AndWhileItRuns()
     {
         using var writer = new StringWriter();
-        var saved = new List<int>();
-        var session = Start(writer, save: p => saved.Add(p.Samples), every: TimeSpan.Zero, ids: ["a"]);
+        var saved = new List<(int, bool)>();
+        var session = Start(writer, save: (p, isFinal) => saved.Add((p.Samples, isFinal)), every: TimeSpan.Zero, ids: ["a"]);
         session.Add(Catalog(1, "a"));
         session.Add(Values(1, 1000, 1));
         session.Add(Values(1, 2000, 2));
-        session.Finish();
-        Assert.Equal([0, 1, 2], saved);
+        session.Finish(Patience);
+        Assert.Equal([(0, false), (1, false), (2, false), (2, true)], saved);
     }
 
-    private sealed class FullDisk(int rows) : StringWriter(CultureInfo.InvariantCulture)
+    private sealed class FullDisk(int room) : MemoryStream
     {
-        private int _rows;
-
-        public override void WriteLine(string? value)
+        // The span overload comes here too, in a class made from MemoryStream.
+        public override void Write(byte[] buffer, int offset, int count)
         {
-            if (_rows++ >= rows)
+            if (Length + count > room)
             {
                 throw new IOException("disk full");
             }
+
+            base.Write(buffer, offset, count);
         }
     }
 }

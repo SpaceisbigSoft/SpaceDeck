@@ -92,6 +92,23 @@ public sealed class HonestStatusTests : IDisposable
         Assert.Equal([replacement], settings.HistorySensors); // a chart may show anything
     });
 
+    [Fact]
+    public void Relink_NeverMakesATotalCountASensorTwice() => WpfApp.Run(() =>
+    {
+        var settings = new AppSettings();
+        settings.CalculatedSensors.Add(new Core.Calculated.CalculatedSensor { Id = "x", Inputs = [NewCard, MissingCard], Kind = SensorKind.Temperature });
+        settings.CalculatedSensors.Add(new Core.Calculated.CalculatedSensor { Id = "y", Inputs = [Cpu, MissingCard], Kind = SensorKind.Temperature });
+        var customizations = new SensorCustomizationService();
+        var store = Store(settings, customizations, Temperature(Cpu, "lhm:/intelcpu/0", "CPU Package"), Temperature(NewCard, "lhm:/gpu-amd/0", "GPU Core"));
+        var linker = new SensorLinker(customizations, settings);
+
+        linker.Relink(MissingCard, store.SensorsById["calc:x"]);
+        Assert.Equal([Cpu, MissingCard], settings.CalculatedSensors[1].Inputs); // no calculated input: it could count itself
+        linker.Relink(MissingCard, store.SensorsById[NewCard]);
+        Assert.Equal([NewCard, MissingCard], settings.CalculatedSensors[0].Inputs);
+        Assert.Equal([Cpu, NewCard], settings.CalculatedSensors[1].Inputs);
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

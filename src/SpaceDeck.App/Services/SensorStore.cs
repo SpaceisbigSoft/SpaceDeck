@@ -349,10 +349,10 @@ public sealed partial class SensorStore : ObservableObject
         }
 
         sensorIds = WithThreads(sensorIds);
-        ResetCalculatedMinMax(sensorIds);
         try
         {
             await _client.ResetMinMaxAsync(sensorIds);
+            ResetCalculatedMinMax(sensorIds);
             foreach (var item in AllItems.Where(i => sensorIds is null || sensorIds.Contains(i.Id)))
             {
                 item.RestartExtremeTimes();
