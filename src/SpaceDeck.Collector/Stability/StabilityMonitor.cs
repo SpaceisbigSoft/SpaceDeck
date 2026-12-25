@@ -2,6 +2,7 @@ using System.Diagnostics.Eventing.Reader;
 using SpaceDeck.Collector.Polling;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Stability;
+using SpaceDeck.Core.Storage;
 
 namespace SpaceDeck.Collector.Stability;
 
@@ -38,7 +39,11 @@ internal sealed partial class StabilityMonitor : BackgroundService
     /// <summary>How long after the collector starts a report of this start waits for Windows to log its dump.</summary>
     internal static readonly TimeSpan DumpWait = TimeSpan.FromMinutes(15);
 
+    /// <summary>How often whatever is still open (a dump, a failed read or save, an ended watch) is tried again.</summary>
     private static readonly TimeSpan RescanInterval = TimeSpan.FromMinutes(1);
+
+    /// <summary>How often the logbook is sent at least: events older than 30 days leave it on a quiet PC too.</summary>
+    private static readonly TimeSpan AgeInterval = TimeSpan.FromDays(1);
 
     /// <summary>
     /// When the log is read again after the collector's start, whatever the first read found: right after a boot the
@@ -73,12 +78,23 @@ internal sealed partial class StabilityMonitor : BackgroundService
 
     /// <summary>What can't be read from the System log, per kind of read; a later read that works takes its entry out.</summary>
     private readonly Dictionary<string, string> _problems = new(StringComparer.Ordinal);
-    private bool _watching;
+
+    /// <summary>Reports whose file is there but couldn't be opened: never written over. Used by the monitor's loop only.</summary>
+    private readonly HashSet<string> _unread = new(StringComparer.Ordinal);
+
+    /// <summary>Reports that couldn't be saved yet. Used by the monitor's loop only.</summary>
+    private readonly HashSet<string> _unsaved = new(StringComparer.Ordinal);
+    private volatile bool _watching;
+    private volatile bool _stopping;
+    private bool _wheaRead;
+    private bool _notesLogged;
     private bool _scanning = true;
     private bool _dirty = true;
+    private long _publishedUnixMs;
     private bool _awaitingDump;
     private string? _ringErrorLogged;
     private int _liveLogged;
+    private int _liveNotesLogged;
 
     /// <param name="reportDirectory">Where reports are saved; null keeps them in memory only (the data folder isn't safe to
     /// write to).</param>
@@ -122,10 +138,10 @@ internal sealed partial class StabilityMonitor : BackgroundService
                         scansDone++;
                         Rescan();
                     }
-                    else if (_awaitingDump && Now() >= nextRescan)
+                    else if (Now() >= nextRescan)
                     {
                         nextRescan = Now() + (long)RescanInterval.TotalMilliseconds;
-                        ScanCrashes();
+                        Recheck();
                     }
 
                     CheckRecorder();
@@ -149,8 +165,15 @@ internal sealed partial class StabilityMonitor : BackgroundService
         }
     }
 
+    public override Task StopAsync(CancellationToken cancellationToken)
+    {
+        _stopping = true; // Windows ends the watch with an error when the collector stops: not a problem to log
+        return base.StopAsync(cancellationToken);
+    }
+
     public override void Dispose()
     {
+        _stopping = true;
         _log.Dispose();
         base.Dispose();
     }
@@ -183,12 +206,8 @@ internal sealed partial class StabilityMonitor : BackgroundService
             wheaFailed = _problems.ContainsKey("whea");
         }
 
-        if (!_watching)
-        {
-            StartWatching();
-        }
-
-        if (wheaFailed)
+        // A watch started again missed what was logged in between: the past events are read again too.
+        if ((!_watching && StartWatching()) || wheaFailed)
         {
             ScanWhea();
         }
@@ -196,15 +215,47 @@ internal sealed partial class StabilityMonitor : BackgroundService
         ScanCrashes();
     }
 
-    private void StartWatching()
+    /// <summary>Tries again what is still open: an ended watch, a read or a save that failed, a dump Windows is still saving.</summary>
+    internal void Recheck()
+    {
+        bool failed;
+        lock (_lock)
+        {
+            failed = _problems.Count > 0;
+        }
+
+        if (failed || !_watching)
+        {
+            Rescan();
+        }
+        else if (_awaitingDump)
+        {
+            ScanCrashes();
+        }
+
+        RetryReports();
+    }
+
+    private bool StartWatching()
     {
         try
         {
-            _log.Watch(StabilityEvents.LiveQuery(StabilityEvents.WheaProvider), OnLiveEvent, ex => LogOnce("watch", ex));
-            _watching = true;
+            _watching = true; // before the watch: it can fail at once
+            _log.Watch(StabilityEvents.LiveQuery(StabilityEvents.WheaProvider), OnLiveEvent, OnWatchFailed);
             Works("watch");
+            return true;
         }
         catch (Exception ex) when (IsLogProblem(ex))
+        {
+            OnWatchFailed(ex);
+            return false;
+        }
+    }
+
+    private void OnWatchFailed(Exception ex)
+    {
+        _watching = false; // started again at the next check
+        if (!_stopping)
         {
             LogOnce("watch", ex);
         }
@@ -218,15 +269,25 @@ internal sealed partial class StabilityMonitor : BackgroundService
             var oldest = _log.OldestEventUnixMs();
             var raw = _log.Query(StabilityEvents.Query(StabilityEvents.WheaProvider, null, WheaLogbook.DaysKept), MaxWheaRead, withDescription: true);
             var now = Now();
+            var notes = new SortedDictionary<int, int>(); // event id, how many
             lock (_lock)
             {
                 long? oldestRead = null;
                 foreach (var e in raw)
                 {
-                    if (StabilityEvents.Whea(SystemEvent.Parse(e.Xml), e.Description) is { } whea)
+                    if (SystemEvent.Parse(e.Xml) is not { } parsed)
+                    {
+                        continue;
+                    }
+
+                    oldestRead = oldestRead is { } r ? Math.Min(r, parsed.TimeUnixMs) : parsed.TimeUnixMs;
+                    if (StabilityEvents.Whea(parsed, e.Description) is { } whea)
                     {
                         _whea.Add(whea, now);
-                        oldestRead = oldestRead is { } r ? Math.Min(r, whea.TimeUnixMs) : whea.TimeUnixMs;
+                    }
+                    else if (StabilityEvents.IsWheaNote(parsed))
+                    {
+                        notes[parsed.EventId] = notes.GetValueOrDefault(parsed.EventId) + 1;
                     }
                 }
 
@@ -242,7 +303,14 @@ internal sealed partial class StabilityMonitor : BackgroundService
                     _logbookFromUnixMs = t;
                 }
 
+                _wheaRead = true;
                 _dirty = true;
+            }
+
+            if (notes.Count > 0 && !_notesLogged)
+            {
+                _notesLogged = true;
+                LogWheaNotes(_logger, notes.Values.Sum(), string.Join(", ", notes.Select(n => $"event {n.Key}: {n.Value}")));
             }
 
             Works("whea");
@@ -256,8 +324,18 @@ internal sealed partial class StabilityMonitor : BackgroundService
     private void OnLiveEvent(RawEvent raw)
     {
         Works("watch");
-        if (StabilityEvents.Whea(SystemEvent.Parse(raw.Xml), raw.Description) is not { } whea)
+        if (SystemEvent.Parse(raw.Xml) is not { } parsed)
         {
+            return;
+        }
+
+        if (StabilityEvents.Whea(parsed, raw.Description) is not { } whea)
+        {
+            if (StabilityEvents.IsWheaNote(parsed) && Interlocked.Increment(ref _liveNotesLogged) <= MaxLiveLogged)
+            {
+                LogWheaNote(_logger, parsed.EventId, parsed.Level, parsed.RecordId);
+            }
+
             return;
         }
 
@@ -272,7 +350,8 @@ internal sealed partial class StabilityMonitor : BackgroundService
         // A storm of corrected errors (a flaky PCIe link) can log thousands: the first few per run are enough in the log.
         if (Interlocked.Increment(ref _liveLogged) <= MaxLiveLogged)
         {
-            LogWhea(_logger, whea.IsFatal ? "Fatal" : "Corrected", whea.Component, whea.ErrorSource, whea.ErrorType ?? "-");
+            LogWhea(_logger, whea.IsFatal ? "Fatal" : "Corrected", parsed.EventId, parsed.Level, parsed.RecordId,
+                whea.Component, whea.ErrorSource, whea.ErrorType ?? "-", whea.Details ?? "-");
         }
     }
 
@@ -313,6 +392,7 @@ internal sealed partial class StabilityMonitor : BackgroundService
                     _reports.TryGetValue(id, out existing);
                 }
 
+                existing ??= ReadSaved(id);
                 var (bugCheck, dirtyShutdown) = records[i];
 
                 // Complete, unless Windows logged a stop code after all for what looked like a power cut.
@@ -323,6 +403,7 @@ internal sealed partial class StabilityMonitor : BackgroundService
                         dumpsUsed.Add(used);
                     }
 
+                    CorrectWheaNearby(existing);
                     continue;
                 }
 
@@ -345,17 +426,11 @@ internal sealed partial class StabilityMonitor : BackgroundService
                 int wheaNearby;
                 lock (_lock)
                 {
-                    var reference = sensors.LastReadingUnixMs ?? logged;
-                    wheaNearby = _whea.CountBetween(reference - 3_600_000L, logged + (long)BootSlack.TotalMilliseconds);
+                    wheaNearby = _whea.CountBetween(WheaFrom(sensors.LastReadingUnixMs, logged), logged + (long)BootSlack.TotalMilliseconds);
                 }
 
                 var report = CrashReports.Build(kp, bugCheck, dirtyShutdown, sensors, dump, wheaNearby, now);
-                Save(report);
-                lock (_lock)
-                {
-                    _reports[report.Id] = report;
-                    _dirty = true;
-                }
+                Keep(report);
 
                 if (existing is null)
                 {
@@ -377,6 +452,44 @@ internal sealed partial class StabilityMonitor : BackgroundService
         catch (Exception ex) when (IsLogProblem(ex))
         {
             LogOnce("crash", ex);
+        }
+    }
+
+    /// <summary>From when hardware errors count as near a crash: an hour before the last sign of life.</summary>
+    private static long WheaFrom(long? lastReadingUnixMs, long loggedUnixMs) => (lastReadingUnixMs ?? loggedUnixMs) - 3_600_000L;
+
+    /// <summary>
+    /// Up to 0.2.x a report counted Windows' harmless notes as hardware errors. A finished report that counts more errors
+    /// than the logbook has for that time is corrected, as long as the logbook still reaches back that far.
+    /// </summary>
+    private void CorrectWheaNearby(CrashReport report)
+    {
+        var from = WheaFrom(report.LastReadingUnixMs, report.LoggedUnixMs);
+        int count;
+        lock (_lock)
+        {
+            if (!_wheaRead || from < _logbookFromUnixMs)
+            {
+                return;
+            }
+
+            count = _whea.CountBetween(from, report.LoggedUnixMs + (long)BootSlack.TotalMilliseconds);
+        }
+
+        if (count < report.WheaNearby)
+        {
+            Keep(report with { WheaNearby = count, CreatedUnixMs = Now() }); // the app rebuilds a row when this time changes
+        }
+    }
+
+    /// <summary>Saves a report and puts it in the logbook.</summary>
+    private void Keep(CrashReport report)
+    {
+        Save(report);
+        lock (_lock)
+        {
+            _reports[report.Id] = report;
+            _dirty = true;
         }
     }
 
@@ -534,18 +647,7 @@ internal sealed partial class StabilityMonitor : BackgroundService
             Directory.CreateDirectory(_reportDirectory);
             foreach (var file in new DirectoryInfo(_reportDirectory).EnumerateFiles("crash-*.json"))
             {
-                if (file.Length > CrashReportJson.MaxFileBytes)
-                {
-                    continue;
-                }
-
-                if (CrashReportJson.Deserialize(File.ReadAllText(file.FullName)) is { } report)
-                {
-                    lock (_lock)
-                    {
-                        _reports[report.Id] = report;
-                    }
-                }
+                ReadSaved(Path.GetFileNameWithoutExtension(file.Name)["crash-".Length..]);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -554,24 +656,94 @@ internal sealed partial class StabilityMonitor : BackgroundService
         }
     }
 
-    /// <summary>Writes a report (to a temporary file first, so a crash meanwhile never leaves half a report).</summary>
-    private void Save(CrashReport report)
+    /// <summary>
+    /// Reads one saved report into the logbook. Null when there is none, when it's damaged, or when its file can't be opened
+    /// now; the last is remembered (<see cref="_unread"/>), so nothing is written over it before it was read.
+    /// </summary>
+    private CrashReport? ReadSaved(string id)
     {
         if (_reportDirectory is null)
+        {
+            return null;
+        }
+
+        CrashReport? report = null;
+        try
+        {
+            var file = new FileInfo(Path.Combine(_reportDirectory, CrashReportJson.FileName(id)));
+            if (file.Exists && file.Length <= CrashReportJson.MaxFileBytes)
+            {
+                report = CrashReportJson.Deserialize(File.ReadAllText(file.FullName));
+            }
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // Deleted meanwhile.
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _unread.Add(id);
+            LogOnce("reports-read", ex);
+            return null;
+        }
+
+        _unread.Remove(id);
+        if (report is not null)
+        {
+            lock (_lock)
+            {
+                _reports[report.Id] = report;
+                _dirty = true;
+            }
+        }
+
+        return report;
+    }
+
+    /// <summary>Reads the reports that couldn't be opened before, and saves those that couldn't be saved.</summary>
+    private void RetryReports()
+    {
+        foreach (var id in _unread.ToList())
+        {
+            // The saved one wins over what was put together without it; when it turns out damaged, it's replaced.
+            if (ReadSaved(id) is null && !_unread.Contains(id))
+            {
+                _unsaved.Add(id);
+            }
+        }
+
+        foreach (var id in _unsaved.ToList())
+        {
+            CrashReport? report;
+            lock (_lock)
+            {
+                _reports.TryGetValue(id, out report);
+            }
+
+            _unsaved.Remove(id);
+            if (report is not null)
+            {
+                Save(report);
+            }
+        }
+    }
+
+    /// <summary>Writes a report; one that can't be written is tried again (<see cref="RetryReports"/>).</summary>
+    private void Save(CrashReport report)
+    {
+        if (_reportDirectory is null || _unread.Contains(report.Id))
         {
             return;
         }
 
         try
         {
-            Directory.CreateDirectory(_reportDirectory);
-            var path = Path.Combine(_reportDirectory, CrashReportJson.FileName(report.Id));
-            var temp = path + ".tmp";
-            File.WriteAllText(temp, CrashReportJson.Serialize(report));
-            File.Move(temp, path, overwrite: true);
+            SafeJsonFile.WriteAtomic(Path.Combine(_reportDirectory, CrashReportJson.FileName(report.Id)), CrashReportJson.Serialize(report));
+            _unsaved.Remove(report.Id);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            _unsaved.Add(report.Id);
             LogOnce("reports-write", ex);
         }
     }
@@ -594,13 +766,14 @@ internal sealed partial class StabilityMonitor : BackgroundService
         StabilityMessage message;
         lock (_lock)
         {
-            if (!_dirty)
+            var now = Now();
+            if (!_dirty && now - _publishedUnixMs < (long)AgeInterval.TotalMilliseconds)
             {
                 return;
             }
 
             _dirty = false;
-            var now = Now();
+            _publishedUnixMs = now;
             _whea.Prune(now);
             _logbookFromUnixMs = Math.Max(_logbookFromUnixMs, WheaLogbook.Cutoff(now));
             message = new StabilityMessage(
@@ -663,8 +836,14 @@ internal sealed partial class StabilityMonitor : BackgroundService
     [LoggerMessage(Level = LogLevel.Warning, Message = "Crash report {Id}: {Cause} ({Sensors} sensors from before the crash).")]
     private static partial void LogCrashReport(ILogger logger, string id, string cause, int sensors);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "WHEA {Severity} hardware error: {Component}, {Source}, {Type}.")]
-    private static partial void LogWhea(ILogger logger, string severity, string component, string source, string type);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "WHEA {Severity} hardware error (event {EventId}, level {Level}, record {RecordId}): {Component}, {Source}, {Type}, {Details}.")]
+    private static partial void LogWhea(ILogger logger, string severity, int eventId, int level, long recordId, string component, string source, string type, string details);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "WHEA note, not an error (event {EventId}, level {Level}, record {RecordId}): not counted.")]
+    private static partial void LogWheaNote(ILogger logger, int eventId, int level, long recordId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Stability logbook: {Count} WHEA notes in the System log aren't errors and aren't counted ({Events}).")]
+    private static partial void LogWheaNotes(ILogger logger, int count, string events);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Crash recorder can't write: {Error}")]
     private static partial void LogRecorderFailed(ILogger logger, string error);

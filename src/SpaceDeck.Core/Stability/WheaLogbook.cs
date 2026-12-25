@@ -15,14 +15,19 @@ public sealed class WheaLogbook
     /// <summary>Newest events kept in full.</summary>
     public const int MaxRecent = 200;
 
-    /// <summary>Record ids remembered for spotting duplicates; past this the memory starts over (the overlap is long gone).</summary>
+    /// <summary>Events remembered for spotting duplicates; past this the older half is forgotten (the overlap is long gone).</summary>
     private const int MaxRememberedIds = 100_000;
 
     private readonly TimeZoneInfo _timeZone;
-    private readonly HashSet<long> _seen = [];
+
+    /// <summary>Record id and time: the ids start over when the user clears the log.</summary>
+    private readonly HashSet<(long RecordId, long TimeUnixMs)> _seen = [];
     private readonly SortedDictionary<DateOnly, (int Corrected, int Fatal)> _perDay = new();
     private readonly List<WheaEventInfo> _recent = [];
+
+    /// <summary>Every event's time in order, and the fatal ones' alone.</summary>
     private readonly List<long> _times = [];
+    private readonly List<long> _fatalTimes = [];
 
     /// <param name="timeZone">For the per-day counts (tests pass a fixed one); the machine's own by default.</param>
     public WheaLogbook(long bootUnixMs, TimeZoneInfo? timeZone = null)
@@ -34,7 +39,7 @@ public sealed class WheaLogbook
     public long BootUnixMs { get; }
 
     /// <summary>Events since Windows started.</summary>
-    public int ThisBoot { get; private set; }
+    public int ThisBoot => _times.Count - LowerBound(_times, BootUnixMs);
 
     /// <summary>Events in the logbook (the last <see cref="DaysKept"/> days).</summary>
     public int Total => _times.Count;
@@ -54,10 +59,12 @@ public sealed class WheaLogbook
         {
             if (_seen.Count >= MaxRememberedIds)
             {
+                var newerHalf = _seen.Order(ByTime).Skip(_seen.Count / 2).ToList();
                 _seen.Clear();
+                _seen.UnionWith(newerHalf);
             }
 
-            if (!_seen.Add(e.RecordId))
+            if (!_seen.Add((e.RecordId, e.TimeUnixMs)))
             {
                 return false;
             }
@@ -66,12 +73,12 @@ public sealed class WheaLogbook
         var day = Day(e.TimeUnixMs);
         var (corrected, fatal) = _perDay.GetValueOrDefault(day);
         _perDay[day] = e.IsFatal ? (corrected, fatal + 1) : (corrected + 1, fatal);
-        if (e.TimeUnixMs >= BootUnixMs)
+        InsertSorted(_times, e.TimeUnixMs);
+        if (e.IsFatal)
         {
-            ThisBoot++;
+            InsertSorted(_fatalTimes, e.TimeUnixMs);
         }
 
-        InsertSorted(_times, e.TimeUnixMs);
         var at = _recent.FindIndex(r => r.TimeUnixMs < e.TimeUnixMs);
         _recent.Insert(at < 0 ? _recent.Count : at, e); // newest first
         if (_recent.Count > MaxRecent)
@@ -86,13 +93,29 @@ public sealed class WheaLogbook
     public void Prune(long nowUnixMs)
     {
         var cutoff = Cutoff(nowUnixMs);
-        var old = _times.FindIndex(t => t >= cutoff);
-        _times.RemoveRange(0, old < 0 ? _times.Count : old);
+        var old = LowerBound(_times, cutoff);
+        if (old == 0)
+        {
+            return;
+        }
+
+        _times.RemoveRange(0, old);
+        _fatalTimes.RemoveRange(0, LowerBound(_fatalTimes, cutoff));
         _recent.RemoveAll(r => r.TimeUnixMs < cutoff);
+        _seen.RemoveWhere(s => s.TimeUnixMs < cutoff);
+
+        // The oldest day left is counted again: only a part of it may still be in the logbook.
         var firstDay = Day(cutoff);
-        foreach (var day in _perDay.Keys.Where(d => d < firstDay).ToList())
+        foreach (var day in _perDay.Keys.Where(d => d <= firstDay).ToList())
         {
             _perDay.Remove(day);
+        }
+
+        var all = _times.TakeWhile(t => Day(t) == firstDay).Count();
+        if (all > 0)
+        {
+            var fatal = _fatalTimes.TakeWhile(t => Day(t) == firstDay).Count();
+            _perDay[firstDay] = (all - fatal, fatal);
         }
     }
 
@@ -112,6 +135,9 @@ public sealed class WheaLogbook
     }
 
     public static long Cutoff(long nowUnixMs) => nowUnixMs - (DaysKept * 86_400_000L);
+
+    private static readonly Comparer<(long RecordId, long TimeUnixMs)> ByTime =
+        Comparer<(long RecordId, long TimeUnixMs)>.Create((a, b) => a.TimeUnixMs.CompareTo(b.TimeUnixMs));
 
     private DateOnly Day(long unixMs) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTimeOffset.FromUnixTimeMilliseconds(unixMs).UtcDateTime, _timeZone));
