@@ -32,7 +32,7 @@
         <TextBlock>
           <TextBlock.Style>
             <Style TargetType="TextBlock">
-              <Setter Property="Text" Value="Record in detail" />
+              <Setter Property="Text" Value="Start recording" />
               <Style.Triggers>
                 <DataTrigger Binding="{Binding History.Recordings.Recorder.IsRecording}" Value="True">
                   <Setter Property="Text" Value="Stop and save" />
@@ -44,9 +44,9 @@
       </Button>
       <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding History.Recordings.Recorder.StatusText}" VerticalAlignment="Center" Margin="0,0,12,8"
                  Visibility="{Binding History.Recordings.Recorder.StatusText, Converter={StaticResource VisibleWhen}}" />
-      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding History.Recordings.Message}" VerticalAlignment="Center" Margin="0,0,12,8"
+      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding History.Recordings.Message}" c:LiveRegion.Says="Polite" VerticalAlignment="Center" Margin="0,0,12,8"
                  Visibility="{Binding History.Recordings.Message, Converter={StaticResource VisibleWhen}}" />
-      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding ExportStatus}" VerticalAlignment="Center" Margin="0,0,0,8"
+      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding ExportStatus}" c:LiveRegion.Says="Polite" VerticalAlignment="Center" Margin="0,0,0,8"
                  Visibility="{Binding ExportStatus, Converter={StaticResource VisibleWhen}}" />
     </WrapPanel>
 
@@ -382,7 +382,7 @@
                        Text="{Binding PickToTime, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="To, time" />
               <DockPanel Grid.Row="2" Grid.ColumnSpan="3" Margin="0,12,0,0">
                 <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Filled}" Content="Show" Command="{Binding ShowPickedCommand}" Margin="12,0,0,0" VerticalAlignment="Top" />
-                <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding PickProblem}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive" />
+                <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding PickProblem}" VerticalAlignment="Center" c:LiveRegion.Says="Assertive" />
               </DockPanel>
             </Grid>
           </Border>

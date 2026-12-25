@@ -44,7 +44,7 @@
     <CheckBox Style="{DynamicResource Ui.Switch}" Content="Alert for this sensor" IsChecked="{Binding Enabled}" />
     <DockPanel Margin="0,12,0,0" Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}">
       <c:StateMark State="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
-      <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Error}" />
+      <TextBlock Style="{DynamicResource Ui.Label}" c:LiveRegion.Says="Polite" Text="{Binding Error}" />
     </DockPanel>
 
     <DockPanel Margin="0,20,0,0" LastChildFill="False">

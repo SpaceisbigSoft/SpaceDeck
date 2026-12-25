@@ -29,7 +29,7 @@
             <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding MonitorList}" SelectedItem="{Binding Monitor}" DisplayMemberPath="Label"
                       AutomationProperties.Name="Monitor" />
             <Button Style="{DynamicResource Ui.Button}" Margin="8,0,0,0" Content="Refresh" Command="{Binding RefreshMonitorsCommand}"
-                    ToolTip="Look for monitors again" AutomationProperties.Name="Look for monitors again" />
+                    ToolTip="Look for monitors again" AutomationProperties.Name="Refresh the list of monitors" />
           </StackPanel>
         </controls:SettingRow>
         <controls:SettingRow Title="Edge"

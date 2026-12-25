@@ -85,7 +85,7 @@
     <StackPanel Grid.Row="2" Orientation="Horizontal" VerticalAlignment="Center"
                 Visibility="{Binding ShowLayoutSaved, Converter={StaticResource VisibleWhen}}">
       <TextBlock Text="Layout saved." VerticalAlignment="Center" FontSize="{DynamicResource Skin.Size.Body}" Foreground="{DynamicResource Skin.TextMuted}"
-                 AutomationProperties.LiveSetting="Polite" />
+                 c:LiveRegion.Says="Polite" />
       <Button Content="Undo" Command="{Binding UndoCommand}" Style="{DynamicResource Ui.Button.Small}" Margin="12,0,0,0"
               ToolTip="{Binding UndoText}" AutomationProperties.Name="{Binding UndoText}" />
     </StackPanel>

@@ -43,7 +43,7 @@
       <StackPanel DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Center">
         <TextBlock Text="Double-click a sensor to rename, hide or correct it" HorizontalAlignment="Right"
                    Style="{StaticResource Caption}" Foreground="{DynamicResource Skin.TextFaint}" />
-        <TextBlock Text="{Binding ResetMessage}" HorizontalAlignment="Right" Style="{StaticResource Caption}" Foreground="{DynamicResource Skin.Warning}"
+        <TextBlock c:LiveRegion.Says="Polite" Text="{Binding ResetMessage}" HorizontalAlignment="Right" Style="{StaticResource Caption}" Foreground="{DynamicResource Skin.Warning}"
                    Visibility="{Binding ResetMessage, Converter={StaticResource VisibleWhen}}" />
         <TextBlock Text="{Binding Store.MinMaxSinceText}" HorizontalAlignment="Right" Style="{StaticResource Caption}" Foreground="{DynamicResource Skin.TextFaint}"
                    Visibility="{Binding Store.MinMaxSinceText, Converter={StaticResource VisibleWhen}}" />

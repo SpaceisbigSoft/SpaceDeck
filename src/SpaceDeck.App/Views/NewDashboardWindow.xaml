@@ -74,7 +74,7 @@
                Margin="0,4,0,0" AutomationProperties.LabeledBy="{Binding ElementName=NameLabel}" AutomationProperties.HelpText="{Binding NameHint}" />
       <!-- Its line is always kept, so the choices don't move while typing. -->
       <TextBlock Text="{Binding NameHint}" Style="{DynamicResource Ui.Caption}" MinHeight="18" Margin="0,4,0,4" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                 AutomationProperties.LiveSetting="Polite" />
+                 c:LiveRegion.Says="Polite" />
     </StackPanel>
 
     <ListBox x:Name="ChoiceList" Grid.Row="1" ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected}" SelectionMode="Single" KeyboardNavigation.TabNavigation="Once"

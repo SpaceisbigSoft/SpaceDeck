@@ -45,7 +45,7 @@
 
     <DataTemplate x:Key="Header.Classic">
       <TextBlock Text="{Binding Store.StaleText}" Style="{StaticResource Caption}" Margin="0,4,16,0"
-                 Visibility="{Binding Store.StaleText, Converter={StaticResource VisibleWhen}}" AutomationProperties.LiveSetting="Polite" />
+                 Visibility="{Binding Store.StaleText, Converter={StaticResource VisibleWhen}}" c:LiveRegion.Says="Polite" />
     </DataTemplate>
 
     <!-- Always there and always 20 px high: a state never moves the rows under it. -->
@@ -63,7 +63,7 @@
                    Visibility="{Binding IsCalm, Converter={StaticResource VisibleWhen}}" />
         <c:StateMark Size="12" DockPanel.Dock="Left" State="{Binding Mark}" VerticalAlignment="Center" Margin="0,0,7,0"
                      Visibility="{Binding IsProblem, Converter={StaticResource VisibleWhen}}" />
-        <TextBlock Text="{Binding Text}" ToolTip="{Binding Text}" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite">
+        <TextBlock Text="{Binding Text}" ToolTip="{Binding Text}" TextTrimming="CharacterEllipsis" c:LiveRegion.Says="Polite">
           <TextBlock.Style>
             <Style TargetType="TextBlock" BasedOn="{StaticResource HeaderText}">
               <Style.Triggers>

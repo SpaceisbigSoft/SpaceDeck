@@ -1,6 +1,7 @@
 <UserControl x:Class="SpaceDeck.App.Views.AutomationView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:SpaceDeck.App.Controls"
              x:Name="Root">
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel MaxWidth="900" HorizontalAlignment="Left" Margin="0,0,18,0">
@@ -16,7 +17,7 @@
           </DockPanel>
           <CheckBox Content="Switch FanControl configs automatically using the rules below" IsChecked="{Binding Enabled}" Margin="0,12,0,0" />
           <TextBlock Text="{Binding Automation.StatusText}" Foreground="{DynamicResource Skin.Text}" Margin="0,12,0,0" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding Message}" Style="{StaticResource Caption}" Margin="0,4,0,0"
+          <TextBlock c:LiveRegion.Says="Polite" Text="{Binding Message}" Style="{StaticResource Caption}" Margin="0,4,0,0"
                      Visibility="{Binding Message, Converter={StaticResource VisibleWhen}}" />
           <TextBlock Text="{Binding Automation.LastSwitchText}" Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Visibility="{Binding Automation.LastSwitchText, Converter={StaticResource VisibleWhen}}" />
@@ -105,18 +106,18 @@
                     <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
                       <!-- Icon font on the inner TextBlock only: on the Button the tooltip would inherit it (boxes). -->
                       <Button ToolTip="Move up" Padding="8,5" Margin="0,0,4,0"
-                              AutomationProperties.Name="Move up"
+                              AutomationProperties.Name="{Binding Title, StringFormat='Move up {0}'}"
                               Command="{Binding DataContext.MoveUpCommand, ElementName=Root}" CommandParameter="{Binding}">
                         <TextBlock Text="&#xE70E;" FontFamily="{StaticResource IconFont}" />
                       </Button>
                       <Button ToolTip="Move down" Padding="8,5" Margin="0,0,8,0"
-                              AutomationProperties.Name="Move down"
+                              AutomationProperties.Name="{Binding Title, StringFormat='Move down {0}'}"
                               Command="{Binding DataContext.MoveDownCommand, ElementName=Root}" CommandParameter="{Binding}">
                         <TextBlock Text="&#xE70D;" FontFamily="{StaticResource IconFont}" />
                       </Button>
-                      <Button Content="Edit" Margin="0,0,4,0"
+                      <Button Content="Edit" Margin="0,0,4,0" AutomationProperties.Name="{Binding Title, StringFormat='Edit {0}'}"
                               Command="{Binding DataContext.EditRuleCommand, ElementName=Root}" CommandParameter="{Binding}" />
-                      <Button Content="Delete"
+                      <Button Content="Delete" AutomationProperties.Name="{Binding Title, StringFormat='Delete {0}'}"
                               Command="{Binding DataContext.DeleteRuleCommand, ElementName=Root}" CommandParameter="{Binding}" />
                     </StackPanel>
                   </Grid>

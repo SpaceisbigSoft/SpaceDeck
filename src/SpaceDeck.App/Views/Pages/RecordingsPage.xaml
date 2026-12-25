@@ -40,7 +40,7 @@
         </DockPanel>
         <DockPanel Margin="0,8,0,0" Visibility="{Binding Message, Converter={StaticResource VisibleWhen}}">
           <c:StateMark State="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
-          <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Message}" />
+          <TextBlock Style="{DynamicResource Ui.Label}" c:LiveRegion.Says="Polite" Text="{Binding Message}" />
         </DockPanel>
 
         <DockPanel Margin="0,32,0,8">

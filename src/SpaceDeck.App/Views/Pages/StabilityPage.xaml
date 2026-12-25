@@ -164,7 +164,7 @@
         </StackPanel>
 
         <TextBlock Style="{DynamicResource Ui.Caption}" Margin="0,24,0,0"
-                   Text="Reports are kept in %ProgramData%\SpaceDeck\crash-reports as JSON. The stop code and its parameters are Windows’ own; the meanings are the usual causes, not a diagnosis. A minidump names the driver involved (WinDbg, or BlueScreenView)." />
+                   Text="Reports are kept in %ProgramData%\SpaceDeck\crash-reports as JSON. The stop code and its parameters are Windows’ own; the meanings are the usual causes, not a diagnosis. A minidump is a small file Windows saves at a blue screen; it often shows which driver was involved. WinDbg and BlueScreenView open it." />
       </StackPanel>
     </Grid>
   </ScrollViewer>
