@@ -11,7 +11,7 @@
   <!--
     A dashboard on its own, without app chrome: drag anywhere to move it (e.g. onto a second monitor),
     F11 or double-click toggles full screen, T keeps it on top, Esc closes; right-click or "Options" (new look) for the rest.
-    Read-only; edit layouts in the main window. Position and options are remembered per dashboard.
+    Tiles are moved in the main window; a right-click on one changes its rows and settings here too. Position and options are remembered per dashboard.
   -->
   <Window.ContextMenu>
     <ContextMenu>
@@ -73,9 +73,9 @@
             <DataTrigger Binding="{Binding Path=(t:SkinManager.NewLook)}" Value="True">
               <Setter Property="Visibility" Value="Visible" />
             </DataTrigger>
-            <!-- On a small monitor the buttons lie over the first line: faint until needed. -->
+            <!-- On a small monitor the buttons lie over the first line: fainter until needed. -->
             <DataTrigger Binding="{Binding EffectiveScreen.IsMonitor}" Value="True">
-              <Setter Property="Opacity" Value="0.25" />
+              <Setter Property="Opacity" Value="0.55" />
             </DataTrigger>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter Property="Opacity" Value="1" />

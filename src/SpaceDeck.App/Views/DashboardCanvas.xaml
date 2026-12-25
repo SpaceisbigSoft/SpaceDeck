@@ -689,12 +689,13 @@
                 Click="NewChrome_Click" PreviewKeyDown="NewChrome_KeyDown"
                 PreviewMouseLeftButtonDown="Move_MouseDown" PreviewMouseMove="Drag_MouseMove" PreviewMouseLeftButtonUp="Drag_MouseUp"
                 LostMouseCapture="Drag_LostCapture" />
-        <Border Width="16" Height="16" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="Transparent"
+        <!-- Larger than what it shows. -->
+        <Border Width="24" Height="24" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="Transparent"
                 Cursor="SizeNWSE" ToolTip="Drag to resize"
                 MouseLeftButtonDown="Resize_MouseDown" MouseMove="Drag_MouseMove" MouseLeftButtonUp="Drag_MouseUp"
                 LostMouseCapture="Drag_LostCapture">
           <Path Data="M 12,2 L 2,12 M 12,7 L 7,12" Stroke="{DynamicResource Skin.TextMuted}" StrokeThickness="1.2"
-                HorizontalAlignment="Center" VerticalAlignment="Center" />
+                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,2,2" />
         </Border>
         <!-- A Canvas of no height: the buttons may be wider than a narrow tile. -->
         <Canvas x:Name="Tools" Height="0" VerticalAlignment="Top" Visibility="Collapsed">
@@ -756,6 +757,7 @@
     <c:AnimatedImage x:Name="PageBackground" Grid.RowSpan="2" IsHitTestVisible="False" Visibility="Collapsed"
                      MediaPath="{Binding BackgroundPath}" Fit="{Binding BackgroundFit}" Opacity="{Binding BackgroundOpacity}" />
 
+    <c:ScrollStop AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="Arrow keys, Page Up and Page Down scroll">
     <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
       <!--
         Right margin: Fluent scrollbars overlay content; keep tiles clear of it (unscaled, so the sidebar's width math holds).
@@ -820,7 +822,20 @@
               <DataTemplate>
                 <Grid>
                   <ContentControl Content="{Binding}" ContentTemplateSelector="{StaticResource TileSelector}" Focusable="False"
-                                  IsHitTestVisible="{Binding EditMode, ElementName=Root, Converter={StaticResource Not}}" />
+                                  IsHitTestVisible="{Binding EditMode, ElementName=Root, Converter={StaticResource Not}}">
+                    <ContentControl.Style>
+                      <Style TargetType="ContentControl">
+                        <Style.Triggers>
+                          <!-- Not with the keyboard either: Enter on a fan profile's button would switch the fans. -->
+                          <DataTrigger Binding="{Binding EditMode, ElementName=Root}" Value="True">
+                            <Setter Property="KeyboardNavigation.TabNavigation" Value="None" />
+                            <Setter Property="KeyboardNavigation.ControlTabNavigation" Value="None" />
+                            <Setter Property="KeyboardNavigation.DirectionalNavigation" Value="None" />
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </ContentControl.Style>
+                  </ContentControl>
 
                   <!-- Some (not all) of a multi-sensor tile's sensors are gone: a small fix link (view mode). -->
                   <Grid>
@@ -923,6 +938,7 @@
         </Grid>
       </Border>
     </ScrollViewer>
+    </c:ScrollStop>
 
     <!-- Fit to height hit its floor (70 %; in the new look's sidebar 12 px text): the rest scrolls. Shown below the content, never over it. -->
     <TextBlock x:Name="FitHint" Grid.Row="1" Visibility="Collapsed" Style="{StaticResource Caption}" Margin="0,2,16,4"

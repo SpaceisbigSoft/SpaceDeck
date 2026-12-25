@@ -157,7 +157,13 @@ public partial class SidebarWindow : Window
         if (_settings.HideWhenFullscreen && AppBar.IsFullscreenOn(_monitorBounds))
         {
             _hiddenForFullscreen = true;
-            Dispatcher.BeginInvoke(new Action(Hide), DispatcherPriority.Background);
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            {
+                if (_hiddenForFullscreen) // the game may have closed meanwhile, and nothing would show it again
+                {
+                    Hide();
+                }
+            });
         }
     }
 
