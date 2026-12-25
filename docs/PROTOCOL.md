@@ -93,7 +93,9 @@ Every check must hold at the moment of the press; a missing reading counts as a 
 3. The motherboard's pump header (a fan sensor of the board with "Pump" in its name; the lowest if there are several) reads at
    least 1,500 rpm now and did for the last 10 s, without a gap. Never the cooler's own pump reading. When every value of that
    header's chip has stayed the same to the last bit for 5 s and three readings (`FrozenBoardWatch`; another program holding the
-   chip causes that), the speed is an old one and counts as missing, here and for the watch below.
+   chip causes that), the speed is an old one and counts as missing, here and for the watch below. A speed that just jumped
+   and waits for a second reading to confirm it (`SpeedGlitchFilter`) counts as missing here, and a reading counts from when
+   the hardware was read, not from when it is published.
    Only the header's name says "pump": the cooler's pump may be connected to another header, and a case fan to this one. So all
    words name the header, and the question before a restart asks the user to go on only if the cooler's pump is on it.
 4. The hottest CPU temperature is below 70 °C.
@@ -102,6 +104,7 @@ Every check must hold at the moment of the press; a missing reading counts as a 
    are written to `%ProgramData%\SpaceDeck\cooler-usb-restarts.txt` before they start (in one step, so a full disk can't
    empty the file), so this holds across service and PC restarts. When that can't be written, or the file holds anything but
    those times, there is no restart (a failed write is tried again after a minute; to allow it again, delete the file and restart the service; the log and the app name it).
+   A file that can't be opened at the moment is tried again every 10 s; until then `Block` is `CannotReadTimes`.
 
    The limits don't follow the PC's clock (`CoolerRestartTimes`). While the PC runs, a restart's age grows by the time since
    the PC started, and a clock that is set only moves the times shown. The file's last line, `looked <clock> <time since the
@@ -128,8 +131,11 @@ and the lowest speed, without the device's serial number.
 If the service ends during a restart, `pnputil` goes on by itself. A service that starts less than 2 minutes after a recorded
 restart shows it as under way and watches the pump and the cooler again (30 s to open the hardware, then the usual 60 s; the
 pump's 60 s count from its first reading). A missing pump speed counts once 30 s have passed and the service reads the CPU, or
-after 2 minutes at the latest; that alarm ends if the pump then reads 1,000 rpm or more twice in a row. It
-never asks Windows again, and what Windows answered is unknown. Between the two there is no pump watch.
+after 2 minutes at the latest; that alarm ends if the pump then reads 1,000 rpm or more twice in a row. The
+same holds when the sensors are opened again or the PC sleeps while the pump is watched: the time without readings is no alarm
+by itself, the 60 s start over at its next reading, and it counts as missing once the CPU has been read again for 10 s, or 10 s
+after the limit (2 minutes since its last reading; 30 s after a sleep). An alarm from before the interruption stays. The service
+never asks Windows again after its start, and what Windows answered is unknown. Between the two there is no pump watch.
 
 ### Stability logbook and crash reports
 

@@ -151,7 +151,8 @@ public sealed record RestartCoolerUsbRequest([property: Key(0)] long? SentUnixMs
 /// <see cref="CollectorStatusMessage.ChangesRefused"/>.</param>
 /// <param name="Stage">The last restart, until the cooler has answered for a while.</param>
 /// <param name="SilentSinceUnixMs">Since when the cooler hasn't answered; null while it does.</param>
-/// <param name="PumpRpm">The motherboard's pump header; null when there is no reading, or nothing to decide.</param>
+/// <param name="PumpRpm">The motherboard's pump header; null when there is no reading (also while a jump of its speed waits to be
+/// confirmed), or nothing to decide.</param>
 /// <param name="CpuCelsius">The hottest CPU reading; null as above.</param>
 /// <param name="AvailableAtUnixMs">When a time limit ends (<see cref="CoolerRestartBlock.TooSoon"/>, <see cref="CoolerRestartBlock.TooManyToday"/>,
 /// <see cref="CoolerRestartBlock.PcJustStarted"/>, <see cref="CoolerRestartBlock.ClockUnsure"/>).</param>
@@ -220,6 +221,9 @@ public enum CoolerRestartBlock
 
     /// <summary>As <see cref="TooManyToday"/>, but the PC's clock contradicts the times that were written down.</summary>
     ClockUnsure,
+
+    /// <summary>As <see cref="CannotRecord"/>, but the file with the times just can't be opened at the moment; it is tried again.</summary>
+    CannotReadTimes,
 }
 
 /// <summary>How the last restart of the cooler's USB connection went. Wire format: append only.</summary>

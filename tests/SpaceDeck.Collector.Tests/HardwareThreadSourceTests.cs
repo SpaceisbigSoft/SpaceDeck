@@ -99,6 +99,29 @@ public sealed class HardwareThreadSourceTests : IDisposable
         Assert.False(_source.IsRepeating);
     }
 
+    /// <summary>A late read that ended just after its poll is handed out by the next one, which can be 5 s later.</summary>
+    [Fact]
+    public void ALateRead_SaysWhenItBegan()
+    {
+        _source.Update();
+        Values();
+        Assert.Equal(_time.GetTimestamp(), _source.ReadAt);
+
+        _inner.Gate.Reset();
+        _inner.Next = 2;
+        var began = _time.GetTimestamp();
+        _source.Update();
+        _inner.Gate.Set();
+        Assert.True(SpinWait.SpinUntil(() => !_source.IsBusy, TimeSpan.FromSeconds(5)));
+        _time.Advance(TimeSpan.FromSeconds(2.9));
+
+        _inner.Gate.Reset(); // and the next read is late too
+        _source.Update();
+        Assert.Equal([2f], Values());
+        Assert.False(_source.IsRepeating);
+        Assert.Equal(began, _source.ReadAt);
+    }
+
     [Fact]
     public void AReadThatHangs_IsAnErrorNamingTheDevice()
     {

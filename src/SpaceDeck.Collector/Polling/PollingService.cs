@@ -148,6 +148,7 @@ public sealed partial class PollingService : BackgroundService
         _extraStatuses = extraStatuses;
         ArgumentNullException.ThrowIfNull(options);
         _hub = hub;
+        _hub.IsHeldBack = _glitches.IsHeldBack;
         _factory = factory;
         _logger = new SafeLogger(logger); // nothing on the poll thread, its crash path included, may stop at a log line
 
@@ -377,6 +378,8 @@ public sealed partial class PollingService : BackgroundService
 
     private void Tick()
     {
+        var readAt = Stopwatch.GetTimestamp();
+
         // Not read at all while the hardware wakes up: LibreHardwareMonitor would keep a 0 as the lowest value for good.
         if (!IsSettling)
         {
@@ -427,6 +430,7 @@ public sealed partial class PollingService : BackgroundService
         }
 
         _hub.IsRepeating = !IsSettling && _sources.Any(s => s.IsRepeating);
+        _hub.ReadAt = _sources.Min(s => s.ReadAt) ?? readAt;
         _hub.PublishValues(new ValuesMessage(_catalogVersion, ++_sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), values, min, max), _trace);
         LogDroppedGlitches();
         if (_hub.Disk?.TakeNotice() is { } diskNotice)
@@ -684,6 +688,7 @@ public sealed partial class PollingService : BackgroundService
 
     private void CloseSources()
     {
+        _hub.AnnounceSourcesClosing();
         foreach (var source in _sources)
         {
             try

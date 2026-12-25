@@ -51,6 +51,23 @@ public sealed class SpeedGlitchFilterTests
         Shows([1788f, 1788f, 1791f, 1788f], After(1791, 1788, 3571, 1791, 1788));
     }
 
+    /// <summary>An older speed shown in place of a reading says so: nothing may take it for the speed now.</summary>
+    [Fact]
+    public void AnOlderSpeed_IsMarked()
+    {
+        var filter = FanAndTemperature();
+        Run(filter, 0, 2910, 2910, 2910);
+        Assert.False(filter.IsHeldBack(0));
+        foreach (var (value, shown, held) in new (float?, float?, bool)[]
+            { (0, 2910, true), (0, 0, false), (2910, 0, true), (0, 0, false), (99_999, 0, true), (99_999, null, false), (null, null, false) })
+        {
+            Assert.Equal((shown, held), (filter.Filter(0, value), filter.IsHeldBack(0)));
+        }
+
+        Assert.False(filter.IsHeldBack(1)); // a temperature
+        Assert.False(filter.IsHeldBack(9));
+    }
+
     [Fact]
     public void ASingleLowReadingIsNeverShown()
     {
