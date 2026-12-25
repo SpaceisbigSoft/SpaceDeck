@@ -64,7 +64,7 @@ public sealed partial class AlertRuleRow : ObservableObject
     {
         var blocked = Enabled && HasLimits ? BlockedSensors.Of(store, Sensor.Id) : null;
         Blocked = blocked?.Reason;
-        CanReplaceInput = blocked is { IsNotFound: true };
+        CanReplaceInput = blocked is { NotFound.Count: > 0 };
     }
 
     [RelayCommand]
@@ -292,6 +292,7 @@ public sealed partial class AlertsViewModel : ObservableObject
             {
                 FindMissingRules(); // "Waiting" becomes "Not found"
                 FindBlocked();
+                OnPropertyChanged(nameof(NothingRightNowText));
             }
             else if (e.PropertyName is nameof(SensorStore.IsStale) or nameof(SensorStore.StaleText) or nameof(SensorStore.LastUpdate) or nameof(SensorStore.SourceStatuses))
             {

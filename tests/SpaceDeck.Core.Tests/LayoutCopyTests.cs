@@ -157,6 +157,28 @@ public sealed class LayoutCopyTests : IDisposable
         Assert.Null(Start(V030)); // said once
     }
 
+    /// <summary>The time of the first try is kept until it is noted that this version has started.</summary>
+    [Fact]
+    public void WithoutAMarker_ChangedFilesAreStillNotCalledOld()
+    {
+        WriteLayout("Old");
+        File.WriteAllText(Copy030 + ".partial", "");
+        Assert.NotNull(Start(V030));
+        File.Delete(Copy030 + ".partial");
+        Thread.Sleep(30); // file times are only so fine
+        WriteLayout("Changed under 0.3");
+        var marker = Path.Combine(_dir, LayoutCopy.MarkerFile);
+        Directory.CreateDirectory(marker); // in the way
+        Assert.StartsWith("There is no copy", Start(V030), StringComparison.Ordinal);
+        Assert.StartsWith("There is no copy", Start(V030), StringComparison.Ordinal);
+        Assert.Null(LayoutCopy.Find(_dir));
+
+        Directory.Delete(marker);
+        Assert.StartsWith("There is no copy", Start(V030), StringComparison.Ordinal);
+        Assert.Null(Start(V030));
+        Assert.Empty(Directory.GetDirectories(_dir, "layout copy*"));
+    }
+
     [Fact]
     public void BeforeARestore_TodaysLayoutIsKept_WholeOrNotAtAll()
     {

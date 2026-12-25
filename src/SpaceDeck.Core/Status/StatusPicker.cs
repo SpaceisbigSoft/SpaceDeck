@@ -139,9 +139,10 @@ public static class StatusPicker
             return new(StatusSeverity.Waiting, $"Waiting for {List(awaited)}.{filling}");
         }
 
-        if (input.NewLimits is { } news)
+        // Not behind what isn't found, which can stay so for months: that is named along with it. A limit that doesn't work goes first.
+        if (input.NewLimits is { } news && input.Blocked.Count == 0)
         {
-            return new(StatusSeverity.Info, news + also, new(StatusActionKind.ShowLimits, "Show limits"));
+            return new(StatusSeverity.Info, news + also + (problems.Count == 0 ? "" : " " + problems[0].Text), new(StatusActionKind.ShowLimits, "Show limits"));
         }
 
         if ((missing ?? problems.FirstOrDefault()) is { } information)
@@ -237,7 +238,7 @@ public static class StatusPicker
 
             // Information, as with "Not found": but nobody would notice that a warning can't come any more.
             problems.AddRange(input.Blocked.Select(b => new Problem(StatusSeverity.Info, $"{b.Name} has no value, so its limits and rules don’t work. {b.Why}",
-                b.IsNotFound ? new(StatusActionKind.ReplaceInput, "Replace…", b.SensorId) : null, b.SensorId)));
+                b.NotFound.Count > 0 ? new(StatusActionKind.ReplaceInput, "Replace…", b.SensorId) : null, b.SensorId)));
         }
 
         problems.AddRange(SourceProblems(input, lost));

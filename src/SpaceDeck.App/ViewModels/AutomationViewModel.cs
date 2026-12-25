@@ -78,7 +78,7 @@ public sealed partial class AutomationRuleRow : ObservableObject
         // Not before the first list of sensors came.
         IsSensorGone = Rule is { IsSensorRule: true, SensorId: { } id } && store.SensorsById.Count > 0 && !store.SensorsById.ContainsKey(id);
         var blocked = Rule.IsSensorRule ? BlockedSensors.Of(store, Rule.SensorId) : null;
-        IsInputGone = blocked is { IsNotFound: true };
+        IsInputGone = blocked is { NotFound.Count: > 0 };
         Problem = !Rule.Enabled || !(isWithoutReading || IsSensorGone || blocked is not null) ? null
             : (!isActive ? "Its sensor gives no reading, so the rule can’t turn on."
             : AutomationEngine.IsCoolingRule(Rule.Trigger, store.KindOf(Rule.SensorId ?? "")) ? "Its sensor gives no reading. The rule stays on, so the cooling doesn’t drop."

@@ -63,13 +63,13 @@ public class StatusPickerTests
     [Fact]
     public void ACalculatedSensorWithoutItsInput_IsNamed()
     {
-        var gone = new StatusBlocked("calc:x", "CPU + GPU power", ["GPU Power"], IsNotFound: true);
+        var gone = new StatusBlocked("calc:x", "CPU + GPU power", ["GPU Power"], []);
         Check(Input() with { Blocked = [gone] }, StatusSeverity.Info,
             "CPU + GPU power has no value, so its limits and rules don’t work. Not found: GPU Power.", "Replace…", "CPU + GPU power: no value");
         var row = Assert.Single(StatusPicker.Pick(Input() with { Blocked = [gone] }).Alerts);
         Assert.Equal((AlertLevel.Normal, StatusActionKind.ReplaceInput, "calc:x"), (row.Level, row.Action!.Kind, row.Action.SensorId));
 
-        Check(Input() with { Blocked = [gone with { IsNotFound = false }] }, StatusSeverity.Info,
+        Check(Input() with { Blocked = [gone with { NotFound = [], Silent = ["GPU Power"] }] }, StatusSeverity.Info,
             "CPU + GPU power has no value, so its limits and rules don’t work. No reading: GPU Power.", null, "CPU + GPU power: no value");
         Check(Input() with { Blocked = [gone, gone with { SensorId = "calc:y" }] }, StatusSeverity.Info,
             "CPU + GPU power has no value, so its limits and rules don’t work. Not found: GPU Power.", "Replace…", "2 without a value");
@@ -84,6 +84,11 @@ public class StatusPickerTests
         Check(Input() with { NewLimits = text }, StatusSeverity.Info, text, "Show limits", "All within limits");
         Assert.StartsWith("GPU hot spot", StatusPicker.Pick(Input() with { NewLimits = text, Alerts = [HotSpot()] }).Line.Text, StringComparison.Ordinal);
         Assert.Empty(StatusPicker.Pick(Input() with { NewLimits = text }).Alerts);
+
+        // A limit that doesn't work goes first; what isn't found, perhaps for good, is named along with the news.
+        var gone = new StatusBlocked("calc:x", "Total", ["GPU Power"], ["CPU Power"]);
+        Assert.EndsWith("Not found: GPU Power. No reading: CPU Power.", StatusPicker.Pick(Input() with { NewLimits = text, Blocked = [gone] }).Line.Text, StringComparison.Ordinal);
+        Assert.Equal(text + " Not found: RTX 3060 Ti.", StatusPicker.Pick(Input() with { NewLimits = text, Missing = [new StatusMissing("RTX 3060 Ti", "main")] }).Line.Text);
     }
 
     [Fact]
