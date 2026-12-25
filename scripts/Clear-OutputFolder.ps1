@@ -14,9 +14,26 @@
 param([Parameter(Mandatory = $true)][string]$Path)
 
 $ErrorActionPreference = "Stop"
+
+# Links inside go first, without being followed: Windows PowerShell 5.1's Remove-Item -Recurse follows junctions and would
+# delete files elsewhere (as in Uninstall-Collector.ps1).
+function Remove-Links([string]$Folder) {
+    foreach ($entry in @([System.IO.Directory]::GetFileSystemEntries($Folder))) {
+        $attributes = [System.IO.File]::GetAttributes($entry)
+        if ($attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            if ($attributes -band [System.IO.FileAttributes]::Directory) { [System.IO.Directory]::Delete($entry) }
+            else { [System.IO.File]::Delete($entry) }
+        } elseif ($attributes -band [System.IO.FileAttributes]::Directory) {
+            Remove-Links $entry
+        }
+    }
+}
+
 $markerName = ".spacedeck-output"
 $separator = [System.IO.Path]::DirectorySeparatorChar
 $artifacts = [System.IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $PSScriptRoot) "artifacts")) + $separator
+# .NET resolves a relative path from where the process started, not from PowerShell's current folder.
+if (-not [System.IO.Path]::IsPathRooted($Path)) { $Path = Join-Path (Get-Location -PSProvider FileSystem).ProviderPath $Path }
 $full = [System.IO.Path]::GetFullPath($Path)
 if ($full -eq [System.IO.Path]::GetPathRoot($full)) { throw "$full is a whole drive, not an output folder." }
 $full = $full.TrimEnd('\', '/')
@@ -31,6 +48,7 @@ if (Test-Path -LiteralPath $full) {
     if (-not $isEmpty -and -not $isOurs) {
         throw "$full has files in it that this script didn't make, so nothing was deleted. Choose a new or empty folder."
     }
+    Remove-Links $full
     Remove-Item -LiteralPath $full -Recurse -Force
 }
 

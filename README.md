@@ -98,8 +98,8 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
    - On a Galahad II Trinity the plugin sets the pump speed itself, and the pump keeps the last speed it was given when
      FanControl stops. Never let its curve go below 60 %.
 6. *(Optional, phone or tablet)* Turn on Screens → Phone → **Serve on the home network** (classic look: Settings →
-   Network dashboard). Open the address shown there in the browser of the other device, on the same home network, and
-   type the PIN beside it once. If the page doesn't open, allow SpaceDeck in Windows' firewall for private networks.
+   Network dashboard). On the other device, in the same home network, scan the code shown there or type the address into
+   the browser, and enter the PIN once. If the page doesn't open, allow SpaceDeck in Windows' firewall for private networks.
    "Add to Home screen" in the phone's browser menu makes it look like an app.
 
 **Requirements:** Windows 10 (2004 or later) or Windows 11 on a real PC with an Intel or AMD processor (x64). Windows on
@@ -134,7 +134,8 @@ the user who uninstalls. It leaves your data, PawnIO and the FanControl plugin. 
 
 So the ready-made displays stand still at first, and moving ones are marked experimental. If the cooler stops answering:
 
-- **Restart cooler USB** (new look, Screens → Cooler screen) asks Windows to restart its USB connection. It worked in
+- **Restart cooler USB** (Screens → Cooler screen; in the classic look "Fix…" in the notice bar while the cooler
+  doesn't answer) asks Windows to restart its USB connection. It worked in
   three real hangs. It happens only when you press it, and only while the motherboard header named "Pump" reads at least
   1,500 RPM, so the cooler's pump cable has to be plugged in there.
 - If that doesn't help, shut the PC down. If the pump doesn't turn, shut it down at once.
@@ -188,7 +189,7 @@ by default, and only while the network dashboard is on):
   browser, from any PC on the network, with the PIN shown under Screens → Phone (classic: Settings):
 
   ```powershell
-  Invoke-RestMethod -Method Post -ContentType application/json -Body '{"pin":"123456","name":"Home Assistant"}' http://192.168.1.20:8187/api/pair
+  Invoke-RestMethod -Method Post -ContentType application/json -Body '{"pin":"123456","name":"Home Assistant","for":"data"}' http://192.168.1.20:8187/api/pair
   ```
 
   It answers with a token, and the program appears under *Paired devices*, where *Remove* revokes it. Home Assistant: enter the
