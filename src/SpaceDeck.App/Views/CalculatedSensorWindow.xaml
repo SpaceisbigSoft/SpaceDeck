@@ -49,6 +49,23 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
+        <ItemsControl ItemsSource="{Binding Missing}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <DockPanel Margin="0,2">
+                <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Remove" Padding="8,2" Margin="6,0,0,0"
+                        Command="{Binding DataContext.RemoveMissingCommand, ElementName=Root}" CommandParameter="{Binding}"
+                        AutomationProperties.Name="{Binding Name, StringFormat='Remove {0}'}" />
+                <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Replace…" Padding="8,2"
+                        Command="{Binding DataContext.ReplaceMissingCommand, ElementName=Root}" CommandParameter="{Binding}"
+                        AutomationProperties.Name="{Binding Name, StringFormat='Replace {0}'}" />
+                <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}">
+                  <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  missing" Foreground="{DynamicResource Skin.TextMuted}" />
+                </TextBlock>
+              </DockPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
         <TextBlock Text="{Binding KindHint}" Style="{StaticResource Caption}" Foreground="{DynamicResource Skin.Warning}" TextWrapping="Wrap" TextTrimming="None"
                    Visibility="{Binding KindHint, Converter={StaticResource VisibleWhen}}" />
 
