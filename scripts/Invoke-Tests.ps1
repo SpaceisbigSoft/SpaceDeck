@@ -18,9 +18,9 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not [System.IO.Path]::IsPathRooted($ResultsDir)) { $ResultsDir = Join-Path $repoRoot $ResultsDir }
 
 $minimum = @{
-    "SpaceDeck.Core.Tests"      = 2190
-    "SpaceDeck.Collector.Tests" = 295
-    "SpaceDeck.App.Tests"       = 318
+    "SpaceDeck.Core.Tests"      = 3000
+    "SpaceDeck.Collector.Tests" = 445
+    "SpaceDeck.App.Tests"       = 520
 }
 
 & (Join-Path $PSScriptRoot "Clear-OutputFolder.ps1") -Path $ResultsDir # never count old results

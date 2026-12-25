@@ -13,7 +13,7 @@ build of your own). Write the result behind each step. The sections below are th
 | 5 | Real PC only: install PawnIO then | sensors within a minute, no restart; "Looks good" makes a full dashboard | |
 | 6 | Restart the PC | the service runs, the app starts as set, no alert at sign-in | |
 | 7 | New look: every page once; the same in classic | nothing cut off, no error message | |
-| 8 | Close the main window | asks once about the tray; sidebar and alerts go on | |
+| 8 | Close the main window | asks once: keep running or end; "keep" leaves sidebar and alerts on, and Settings shows the choice | |
 | 9 | Stop the service, start it with the button | dashes within 5 s, then live again | |
 | 10 | Set a CPU limit below the current temperature, put it back | one warning, status line and badge agree, then clear | |
 | 11 | History: 1 hour, 24 hours, 30 days; export | each loads in seconds; the time before the update is there | |
@@ -317,9 +317,11 @@ files are).
           Settings at the panel in the Cooler screen section; Tab reaches its button.
       13. Settings: the color swatches beside the accents follow a change of the skin at once.
       14. Tile editor: two more kinds, "Closest to limit" and "Warnings".
-      15. Coolant only from a sensor named for it; "load per core" is the core's busiest thread.
-      16. Replacing a missing sensor: the best matches are only the same kind of reading on the same kind of hardware.
-      17. "Reset peaks" on a dashboard also covers its sections and core maps.
+      15. Limits by default: coolant 45/50 °C, Ryzen by model, hard disks 55/60 °C. The first close asks once about the
+          tray. A contrast theme in Windows (a dark one) brings the High contrast look.
+      16. Coolant only from a sensor named for it; "load per core" is the core's busiest thread.
+      17. Replacing a missing sensor: the best matches are only the same kind of reading on the same kind of hardware.
+      18. "Reset peaks" on a dashboard also covers its sections and core maps.
 - [ ] **A card that works is found:** after the first start no tile of the graphics card or processor in the PC says
       "Not found".
 
