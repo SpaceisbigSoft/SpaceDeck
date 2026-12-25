@@ -733,7 +733,8 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     {
         var ids = ctx.Request.Query["ids"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries);
         var seconds = int.TryParse(ctx.Request.Query["seconds"], out var s) ? s : 300;
-        var json = await _dispatcher.InvokeAsync(() => RemoteSnapshot.History(_store, ids, seconds), DispatcherPriority.Normal, ctx.RequestAborted);
+        var samples = await _dispatcher.InvokeAsync(() => RemoteSnapshot.Samples(_store, ids, seconds), DispatcherPriority.Normal, ctx.RequestAborted);
+        var json = RemoteSnapshot.History(samples); // here, not on the UI thread
         ctx.Response.ContentType = "application/json";
         await ctx.Response.WriteAsync(json, ctx.RequestAborted);
     }

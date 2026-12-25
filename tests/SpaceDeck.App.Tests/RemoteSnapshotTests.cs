@@ -109,4 +109,23 @@ public sealed class RemoteSnapshotTests : IDisposable
         using var json = JsonDocument.Parse(RemoteSnapshot.Values(_store, 1000, [_dashboard], Status, newLook: false, revision: 7, profile: null));
         Assert.Equal(["t", "rev", "fp", "v"], json.RootElement.EnumerateObject().Select(p => p.Name));
     }
+
+    /// <summary>The samples are copied on the UI thread and written on another, while readings go on.</summary>
+    [Fact]
+    public async Task History_IsWrittenOffTheUiThreadFromACopy()
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var history = _store.SensorsById[Cpu].History;
+        history.Add(now - 90_000, 50); // before the minute asked for
+        history.Add(now - 3000, 61.5f);
+        history.Add(now - 2000, null);
+        var samples = RemoteSnapshot.Samples(_store, [Cpu, Cpu, "gone"], 60);
+        history.Add(now - 1000, 70); // too late for this answer
+
+        using var json = JsonDocument.Parse(await Task.Run(() => RemoteSnapshot.History(samples)));
+        var sensor = Assert.Single(json.RootElement.EnumerateObject());
+        Assert.Equal(Cpu, sensor.Name);
+        Assert.Equal([now - 3000, now - 2000], sensor.Value[0].EnumerateArray().Select(t => t.GetInt64()));
+        Assert.Equal((61.5, JsonValueKind.Null), (sensor.Value[1][0].GetDouble(), sensor.Value[1][1].ValueKind));
+    }
 }
