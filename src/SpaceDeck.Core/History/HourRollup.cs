@@ -11,7 +11,7 @@ public static class HourRollup
     /// <summary>The same for one sensor, where it had readings in fewer minutes than others.</summary>
     public static string MinutesIdOf(string sensorId) => $"{MinutesId}/{sensorId}";
 
-    /// <summary>For each row of <see cref="Build"/>: in how many minutes each column had a reading (one row per minute given).</summary>
+    /// <summary>For each row of <see cref="Build"/>: in how many minutes each column had a reading (a minute given twice counts once).</summary>
     public static IReadOnlyList<int[]> MinuteCounts(HistoryTable minutes)
     {
         ArgumentNullException.ThrowIfNull(minutes);
@@ -19,12 +19,13 @@ public static class HourRollup
         [
             .. Enumerable.Range(0, minutes.Count).GroupBy(r => HourStart(minutes.Times[r])).OrderBy(g => g.Key).Select(g =>
             {
+                // A clock set back brings a minute twice: it counts once.
                 var counts = new int[minutes.Columns];
-                foreach (var r in g)
+                foreach (var minute in g.GroupBy(r => minutes.Times[r] / HistoryPlan.MinuteMs))
                 {
                     for (var c = 0; c < counts.Length; c++)
                     {
-                        counts[c] += float.IsNaN(minutes.Values[r][c]) ? 0 : 1;
+                        counts[c] += minute.All(r => float.IsNaN(minutes.Values[r][c])) ? 0 : 1;
                     }
                 }
 

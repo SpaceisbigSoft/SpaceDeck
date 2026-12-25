@@ -214,7 +214,7 @@ public static partial class UpdateDownloadPolicy
         }
 
         var version = name["SpaceDeck-".Length..^"-x64.msi".Length];
-        return Version.TryParse(version, out _) ? ReleaseFeed.ParseVersion(version) : null;
+        return Version.TryParse(version, out var parsed) && parsed.Revision < 0 ? ReleaseFeed.ParseVersion(version) : null;
     }
 
     [GeneratedRegex(@"^SpaceDeck-[0-9A-Za-z.\-]{1,40}-x64\.msi$", RegexOptions.CultureInvariant)]

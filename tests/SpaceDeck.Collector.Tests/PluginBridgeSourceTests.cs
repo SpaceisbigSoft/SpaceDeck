@@ -363,9 +363,11 @@ public class PluginHealthTests
         Assert.Equal(SourceStatus.Error, _source.Status); // silence isn't a recovery
         Assert.Contains("stopped answering", _source.StatusMessage, StringComparison.Ordinal);
         Assert.Equal(0, _source.Cooler().Coolers);
+        Assert.Equal(PluginDeviceState.NotAnswering, _source.ScreenHealth());
 
         _source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.Ok));
         Assert.Equal(SourceStatus.Ok, _source.Status);
+        Assert.Equal(PluginDeviceState.Ok, _source.ScreenHealth());
     }
 
     [Fact]

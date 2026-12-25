@@ -116,7 +116,7 @@ public partial class MainWindow : Window
     /// <summary>Goes on in the tray or ends, as answered; without an answer the window stays open and the next close asks again.</summary>
     private void AskAboutClosing()
     {
-        if (_isAsking || AppLifetime.IsExiting)
+        if (_isAsking || AppLifetime.IsExiting || AppLifetime.IsInstallerOpening)
         {
             return;
         }
@@ -137,7 +137,7 @@ public partial class MainWindow : Window
             _isAsking = false;
         }
 
-        if (AppLifetime.IsExiting || question.KeepRunning is not { } keepRunning)
+        if (AppLifetime.IsExiting || AppLifetime.IsInstallerOpening || question.KeepRunning is not { } keepRunning)
         {
             return;
         }

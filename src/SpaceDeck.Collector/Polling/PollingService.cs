@@ -106,7 +106,7 @@ public sealed partial class PollingService : BackgroundService
     // Misread fan speeds of the last full hour, for Diagnostics; null when there were none.
     private string? _fanNote;
     private int _pollsThisHour;
-    private readonly Dictionary<string, int> _misreadsThisHour = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Name, int Count)> _misreadsThisHour = new(StringComparer.Ordinal);
     private long _fanNoteDueMs = Environment.TickCount64 + (long)GlitchLogEvery.TotalMilliseconds;
 
     /// <summary>Sensors whose lowest and highest are kept although they are gone, before the gone ones are let go.</summary>
@@ -809,7 +809,7 @@ public sealed partial class PollingService : BackgroundService
         {
             CountMisreads(_glitches.TakeDropped());
             _fanNoteDueMs = now + (long)GlitchLogEvery.TotalMilliseconds;
-            _fanNote = FanMisreads.Describe([.. _misreadsThisHour.Select(m => (m.Key, m.Value))], _pollsThisHour);
+            _fanNote = FanMisreads.Describe([.. _misreadsThisHour.Values], _pollsThisHour);
             _misreadsThisHour.Clear();
             _pollsThisHour = 0;
         }
@@ -835,7 +835,8 @@ public sealed partial class PollingService : BackgroundService
         foreach (var (index, count) in dropped)
         {
             var name = index < _names.Length ? _names[index] : "?";
-            _misreadsThisHour[name] = _misreadsThisHour.GetValueOrDefault(name) + count;
+            var id = index < _ids.Length ? _ids[index] : name; // two boards may both have a "Fan #1"
+            _misreadsThisHour[id] = (name, _misreadsThisHour.GetValueOrDefault(id).Count + count);
         }
 
         if (dropped.Count > 0)

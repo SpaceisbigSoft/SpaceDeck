@@ -83,4 +83,14 @@ public class HourRollupTests
     [InlineData(3_600_000, 3_600_000)]
     [InlineData(-1, -3_600_000)]
     public void HourStart_FloorsToTheHour(long time, long expected) => Assert.Equal(expected, HourRollup.HourStart(time));
+
+    [Fact]
+    public void AMinuteGivenTwice_AfterAClockSetBack_CountsOnce()
+    {
+        var minutes = new HistoryTable(2, withRange: false);
+        minutes.Add(0, [1, float.NaN]);
+        minutes.Add(60_000, [2, 5]);
+        minutes.Add(60_000, [3, float.NaN]);
+        Assert.Equal([2, 1], Assert.Single(HourRollup.MinuteCounts(minutes)));
+    }
 }

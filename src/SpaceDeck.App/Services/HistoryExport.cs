@@ -32,8 +32,10 @@ public static class HistoryExport
 
     /// <summary>"+12V [V] (Board)", "-5V", "+3.3V": one number with its unit first, and nothing that calls a program or a cell.</summary>
     private static bool IsRailName(string text) =>
-        text.Length > 1 && char.IsAsciiDigit(text[1]) && text.IndexOfAny(['|', '!', '=']) < 0
-        && text[1..].TakeWhile(c => c != ' ').All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_');
+        text.Length > 1 && char.IsAsciiDigit(text[1]) && text.IndexOfAny(['|', '!', '=', '&', '"', ';', '<', '>', '^', '*']) < 0
+        && text[1..].TakeWhile(c => c != ' ').ToArray() is var first
+        && first.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_') && char.IsAsciiLetter(first[^1]) // "+1 +HYPERLINK(…)" starts with a number too
+        && !text.Contains(" +", StringComparison.Ordinal) && !text.Contains(" -", StringComparison.Ordinal);
 
     public static string Cell(float? value) =>
         value is { } v && !float.IsNaN(v) ? v.ToString("G7", CultureInfo.InvariantCulture) : "";

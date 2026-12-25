@@ -97,7 +97,7 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
     private RecordingSession? _session;
     private RecordingSensorStats[] _sensors = [];
     private RecordingSummary? _current;
-    private volatile string? _saveProblem;
+    private SaveResult _saveResult = new();
 
     [ObservableProperty]
     private bool _isRecording;
@@ -174,7 +174,7 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
         }
 
         _sensors = [.. sensors.Select(s => new RecordingSensorStats(s.Id, s.Name, s.GroupName, s.Kind, s.Unit, null, null, null, 0, 0, s.OriginalName))];
-        _saveProblem = null;
+        var saved = _saveResult = new SaveResult(); // its own: an earlier recording's last save may still be on its way
         var line = new StringBuilder();
         var (first, columns) = (_current, _sensors);
         var session = new RecordingSession(
@@ -192,7 +192,7 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
                 return line.ToString();
             },
             () => csv.Flush(flushToDisk: true), // past Windows' own cache too: a blue screen loses what is still in it
-            (progress, isFinal) => _saveProblem = SaveSummary(Summary(first, columns, progress, inProgress: !isFinal)), // stopping says what the last one said
+            (progress, isFinal) => saved.Problem = SaveSummary(Summary(first, columns, progress, inProgress: !isFinal)), // stopping says what the last one said
             SaveEvery);
         lock (_gate)
         {
@@ -208,6 +208,18 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
         IsRecording = true;
         StatusText = $"Recording “{title}”…";
         return null;
+    }
+
+    /// <summary>Why a recording's summary was last not saved; null = it was.</summary>
+    private sealed class SaveResult
+    {
+        private volatile string? _problem;
+
+        public string? Problem
+        {
+            get => _problem;
+            set => _problem = value;
+        }
     }
 
     /// <summary>Stops and saves the summary. Returns it (null if nothing was recording).</summary>
@@ -228,9 +240,9 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
         var lostEnd = result.Problem;
         var summary = Summary(current, _sensors, result, inProgress: false);
         _current = null;
-        if (lostEnd is null && _saveProblem is { } problem)
+        if (_saveResult.Problem is { } problem)
         {
-            StatusText = $"Couldn't save the summary: {problem}";
+            StatusText = lostEnd is null ? $"Couldn't save the summary: {problem}" : $"The end of the CSV is missing ({lostEnd}), and the summary couldn't be saved: {problem}";
         }
         else if (!StatusText.StartsWith("Recording stopped", StringComparison.Ordinal))
         {

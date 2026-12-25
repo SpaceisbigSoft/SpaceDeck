@@ -428,7 +428,7 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
         dc.Pop();
 
         // Only at a current reading: after a sensor stopped, a dot on its last one would look live.
-        if (!ShowsTimes && float.IsFinite(shown[times.Count - 1]))
+        if (!ShowsTimes && line.Series is { IsStopped: false, HasEnded: false } && float.IsFinite(shown[times.Count - 1]))
         {
             dc.DrawEllipse(line.Brush, null, end, 2.75, 2.75);
         }

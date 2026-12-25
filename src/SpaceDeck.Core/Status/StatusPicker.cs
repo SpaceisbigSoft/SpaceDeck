@@ -589,7 +589,7 @@ public static class StatusPicker
         {
             // Not opened yet is part of starting.
             if (source.Status is SourceStatus.Ok or SourceStatus.NotOpened
-                || (source.Source == PluginSource && lost.Exists(g => IsOfPlugin(g.First)))
+                || (source.Source == PluginSource && input.Sensors.Any(s => s.IsLost && IsOfPlugin(s))) // also one its own alert speaks for
                 || (source.Source == GpuSource && lost.Exists(g => g.First.HardwareKind == HardwareKind.Gpu)))
             {
                 continue;

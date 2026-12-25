@@ -148,6 +148,9 @@ public sealed class HistoryDataTests : IDisposable
     [InlineData("-1+1", "'-1+1")]
     [InlineData("\n=1", "\"'\n=1\"")]
     [InlineData("CPU", "CPU")]
+    [InlineData("+1 & WEBSERVICE(x)", "'+1 & WEBSERVICE(x)")]
+    [InlineData("+1 +HYPERLINK(x)", "'+1 +HYPERLINK(x)")]
+    [InlineData("+1V +HYPERLINK(x)", "'+1V +HYPERLINK(x)")]
     public void ACsvHeading_IsNeverAFormula(string name, string cell) => Assert.Equal(cell, HistoryExport.Escape(name));
 
     [Fact]
