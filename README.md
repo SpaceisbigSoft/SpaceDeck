@@ -9,9 +9,10 @@ after a crash it shows what the sensors read in the minutes before. Alerts and a
 LibreHardwareMonitor library, which is built in, on top of the signed PawnIO driver. The only thing to install besides
 SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
 
-![The SpaceDeck dashboard in the classic look](docs/images/dashboard.png)
+![The SpaceDeck dashboard: big numbers with their limits, graphs, voltages and fans](docs/images/dashboard.png)
 
-*The pictures here show the classic look. Since 0.3.0 there is also a new one; both are in the Look list.*
+*The pictures show the new look of 0.3.0 in Monochrome dark, with example readings. The look from before is still in the Look list, as
+"classic".*
 
 > **Status: early access (0.3).** What to expect:
 > - **Tested** on one PC: an Intel desktop with an NVIDIA graphics card and a Lian Li GA II LCD cooler, Windows 11.
@@ -64,8 +65,14 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
 <p>
   <img src="docs/images/sidebar.png" alt="The screen-edge sidebar" height="420">
   &nbsp;
-  <img src="docs/images/history.png" alt="24-hour history in the classic look" height="420">
+  <img src="docs/images/history.png" alt="History: temperatures with their peaks and limits, and a table with lowest, average and highest" height="420">
 </p>
+
+![All sensors in one list, with a small graph, the lowest and highest reading and the limit](docs/images/sensors.png)
+
+![Ten of the ready-made displays for the cooler's screen](docs/images/cooler-displays.png)
+
+*Ten of the 44 displays for the cooler's screen.*
 
 ## Install
 
