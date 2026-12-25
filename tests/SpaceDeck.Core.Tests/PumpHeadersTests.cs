@@ -166,6 +166,6 @@ public class PumpHeadersTests
         headers.Look([2900, 1200, 1480], S(0));
         Assert.Equal((1200f, "Water Pump"), (headers.Rpm, headers.Name));
         headers.Look([2900, null, 1480], S(1));
-        Assert.Null(headers.Rpm); // none may be missing
+        Assert.Equal((null, "Water Pump"), (headers.Rpm, headers.Name)); // none may be missing
     }
 }
