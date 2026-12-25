@@ -81,6 +81,14 @@ public sealed class AlertService : IDisposable
         _fanMemory = new FanMemory(settings.FansSeenSpinning);
         store.CatalogApplied += Rebuild;
         store.ValuesApplied += Evaluate;
+        _seeksNewLimits = settings.NewLimitsPending == true && !AppMode.IsReplay;
+        store.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(SensorStore.IsSettling) or nameof(SensorStore.TemperatureUnit))
+            {
+                FindNewLimits();
+            }
+        };
 
         // A replay is about recorded values, not this PC: its end isn't "monitoring stopped".
         if (!AppMode.IsReplay)
@@ -136,6 +144,63 @@ public sealed class AlertService : IDisposable
     public static AlertRule? DefaultRuleFor(SensorItem sensor) => DefaultAlertRules.For(sensor);
 
     public AlertRule? EffectiveRuleFor(SensorItem sensor) => CustomRuleFor(sensor.Id) ?? DefaultRuleFor(sensor);
+
+    /// <summary>
+    /// After an update, for this session: the default limits that are new for what this PC has; null when there are none, or the
+    /// user has looked.
+    /// </summary>
+    public string? NewLimitsText { get; private set; }
+
+    public event Action? NewLimitsChanged;
+
+    private bool _seeksNewLimits;
+
+    private void FindNewLimits()
+    {
+        if (!_seeksNewLimits || _store.IsSettling || _store.Sensors.Count == 0)
+        {
+            return; // a cooler can come a few seconds later than the rest
+        }
+
+        var text = NewLimits.Text(
+            _store.Sensors.Where(s => s.Kind == SensorKind.Temperature && CustomRuleFor(s.Id) is null)
+                .Select(s => (Sensor: s, Rule: DefaultRuleFor(s)))
+                .Where(s => s.Rule is { WarningAbove: not null, CriticalAbove: not null })
+                .Select(s => new NewLimits.Reading(s.Sensor.HardwareKind, s.Sensor.GroupName, s.Sensor.OriginalName, (s.Rule!.WarningAbove!.Value, s.Rule.CriticalAbove!.Value))),
+            DefaultAlertRules.IsLaptop, _store.TemperatureUnit, CultureInfo.CurrentCulture);
+        if (text is null)
+        {
+            NewLimitsSeen(); // nothing to say, also not when a new drive is put in some day
+        }
+
+        if (text != NewLimitsText)
+        {
+            NewLimitsText = text;
+            NewLimitsChanged?.Invoke();
+        }
+    }
+
+    /// <summary>The notice is on screen: it doesn't come back at the next start.</summary>
+    public void NewLimitsSeen()
+    {
+        if (_settings.NewLimitsPending == true)
+        {
+            _settings.NewLimitsPending = false;
+            _settings.Save();
+        }
+    }
+
+    /// <summary>The user went to the limits.</summary>
+    public void CloseNewLimits()
+    {
+        NewLimitsSeen();
+        _seeksNewLimits = false;
+        if (NewLimitsText is not null)
+        {
+            NewLimitsText = null;
+            NewLimitsChanged?.Invoke();
+        }
+    }
 
     /// <summary>Saves a user rule for a sensor (replacing any earlier one) and applies it.</summary>
     public void SetCustomRule(AlertRule rule)
@@ -245,6 +310,8 @@ public sealed class AlertService : IDisposable
                 RemoveActive(id);
             }
         }
+
+        FindNewLimits();
     }
 
     private void Evaluate(long timestampUnixMs)

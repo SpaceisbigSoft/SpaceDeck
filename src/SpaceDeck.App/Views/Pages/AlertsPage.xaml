@@ -105,6 +105,13 @@
                 <!-- Little width: below the whole row, or a long device name breaks into five lines in the first column. -->
                 <TextBlock Style="{DynamicResource Ui.Caption}" Visibility="{Binding IsNarrow, ElementName=Root, Converter={StaticResource VisibleWhen}}"><Run
                            Text="{Binding Source, Mode=OneWay}" /><Run Text="{Binding Sensor.GroupHeading, Mode=OneWay, StringFormat=' · {0}'}" /></TextBlock>
+                <DockPanel Margin="0,8,0,0" Visibility="{Binding Blocked, Converter={StaticResource VisibleWhen}}">
+                  <c:StateMark DockPanel.Dock="Left" State="Info" VerticalAlignment="Center" Margin="0,0,8,0" />
+                  <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Replace…" Command="{Binding ReplaceInputCommand}"
+                          VerticalAlignment="Center" Margin="12,0,0,0" AutomationProperties.HelpText="{Binding Blocked}"
+                          Visibility="{Binding CanReplaceInput, Converter={StaticResource VisibleWhen}}" />
+                  <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Blocked, StringFormat='{}{0} These limits don’t work.'}" VerticalAlignment="Center" />
+                </DockPanel>
                 <DockPanel Margin="0,8,0,0" Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}">
                   <c:StateMark State="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
                   <TextBlock Style="{DynamicResource Ui.Label}" c:LiveRegion.Says="Polite" Text="{Binding Error}" />

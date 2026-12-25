@@ -30,6 +30,24 @@ public sealed class SafeJsonFileTests : IDisposable
 
     private FileStream Lock() => new(_path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 
+    /// <summary>Written straight over the last copy, a full disk would leave half of it.</summary>
+    [Fact]
+    public void ACopyThatCantBeWritten_LeavesTheLastOneWhole()
+    {
+        var file = Open();
+        Assert.True(file.Save("[1]"));
+        Assert.True(file.Save("[2]"));
+        Assert.Equal("[1]", File.ReadAllText(file.CopyPath));
+
+        Directory.CreateDirectory(file.CopyPath + ".tmp"); // in the way of the new copy
+        Assert.True(file.Save("[3]"));
+        Assert.Equal(("[3]", "[1]"), (File.ReadAllText(_path), File.ReadAllText(file.CopyPath)));
+        Directory.Delete(file.CopyPath + ".tmp");
+        Assert.True(file.Save("[4]"));
+        Assert.Equal("[3]", File.ReadAllText(file.CopyPath));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
+    }
+
     [Fact]
     public void NoFile_IsAFirstRun_AndCanBeSaved()
     {

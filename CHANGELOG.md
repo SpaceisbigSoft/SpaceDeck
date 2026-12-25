@@ -20,6 +20,11 @@ Good to know before you update:
   to end. You can change that in Settings.
 - **Memory sticks now have temperature limits too:** those the stick reports, else warning at 55 °C and critical at
   85 °C. You can turn them off for each stick on the Alerts page.
+- **Hard disks warn earlier, and many AMD Ryzen processors too:** hard disks at 55 °C instead of 60, critical at 60 °C;
+  Ryzen 3000, 5000 and X3D desktop processors near the temperature where they slow down (see "Changed"). After the update
+  SpaceDeck says once which limits are new on your PC.
+- **Updating closes SpaceDeck for everybody who is signed in to the PC.** The others start it again themselves.
+- **If you go back to 0.2.3:** it can't restore backups made by 0.3.0, and "start with Windows" has to be turned on again.
 - Update the app and the background service together; the installer does both. With an older service, History goes back
   only 7 days and the cooler's USB connection can't be restarted.
 - **Known problem: moving pictures can hang the cooler's USB connection** (Lian Li GA II LCD). The screen freezes and the
@@ -115,7 +120,7 @@ In both looks:
   phone alerts to another server. SpaceDeck lists what stayed off.
 - Saving a backup names what could not be included, and an incomplete one never replaces an earlier one.
 - A calculated total (A + B) shows no value while one of its sensors has no reading, instead of a lower total. Its window names
-  the missing ones, with "Replace…" and "Remove".
+  the missing ones, with "Replace…" and "Remove". Limits and fan rules on it can't work meanwhile, and say so.
 - The hardware report leaves out the addresses of wireless fans.
 - Replacing a missing sensor suggests only the same kind of reading on the same kind of hardware. Alert limits move only
   between those. The list to choose from has core 2 before core 10.
@@ -124,7 +129,7 @@ In both looks:
 - GIFs on dashboards rest while their window is hidden or minimized, and when animations are off in Windows.
 - Removing a paired phone asks first and works at once. The Phone page says that the connection isn't encrypted, and points
   it out when Windows calls the network public.
-- Uninstalling also removes the "start with Windows" entry. The installer no longer asks for a restart when PawnIO is
+- Uninstalling also removes the "start with Windows" entry; installed again, SpaceDeck puts it back. The installer no longer asks for a restart when PawnIO is
   missing, and refuses PCs with an Arm processor, whose sensors SpaceDeck can't read.
 - The privacy note is complete now, and says how to delete everything.
 - The plugin's zip has the full list of what to check after installing it, its license and the name of its original author.

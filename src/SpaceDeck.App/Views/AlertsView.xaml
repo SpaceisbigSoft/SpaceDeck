@@ -155,6 +155,11 @@
                       <TextBlock Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis">
                         <Run Text="{Binding Source, Mode=OneWay}" /><Run Text="{Binding Sensor.GroupName, Mode=OneWay, StringFormat=' · {0}'}" />
                       </TextBlock>
+                      <!-- Only while a calculated sensor has no value. -->
+                      <TextBlock Text="{Binding Blocked}" Style="{StaticResource Caption}" Foreground="{DynamicResource Skin.Warning}" TextWrapping="Wrap" TextTrimming="None"
+                                 Visibility="{Binding Blocked, Converter={StaticResource VisibleWhen}}" />
+                      <Button Content="Replace…" Command="{Binding ReplaceInputCommand}" Padding="10,3" Margin="0,4,0,0" HorizontalAlignment="Left"
+                              AutomationProperties.HelpText="{Binding Blocked}" Visibility="{Binding CanReplaceInput, Converter={StaticResource VisibleWhen}}" />
                     </StackPanel>
                     <TextBox Grid.Column="1" Text="{Binding WarningAbove}" Style="{StaticResource LimitBox}" AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: warning at or above'}" />
                     <TextBox Grid.Column="2" Text="{Binding CriticalAbove}" Style="{StaticResource LimitBox}" AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: critical at or above'}" />

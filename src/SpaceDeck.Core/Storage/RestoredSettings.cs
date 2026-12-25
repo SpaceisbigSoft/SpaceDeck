@@ -20,14 +20,17 @@ public sealed record RestoredSettings(string Json, string? PhoneServer, bool Tok
     /// <summary>The ntfy server when the settings name none.</summary>
     public const string DefaultPhoneServer = "https://ntfy.sh";
 
-    /// <summary>Settings that decide what SpaceDeck runs or links to, and what it has seen of this PC's fans.</summary>
-    private static readonly string[] MachineLocalKeys = ["FanControlExePath", "UpdateFeedUrl", "FansSeenSpinning"];
+    /// <summary>
+    /// Settings that decide what SpaceDeck runs or links to and whether it starts with Windows, what it has seen of this PC's fans,
+    /// and whether its user knows the new limits.
+    /// </summary>
+    private static readonly string[] MachineLocalKeys = ["FanControlExePath", "UpdateFeedUrl", "FansSeenSpinning", "StartWithWindows", "NewLimitsPending"];
 
     /// <summary>What was learned from the hardware: sensor ids can be the same on another PC, where the bars would be wrong.</summary>
     private static readonly string[] LearnedKeys = ["FanMaxRpm", "FanFullRpm", "PeakLearning", "PowerMaxWatts", "PowerBusyWatts", "BarPeaks", "BarLows"];
 
     /// <summary>Network dashboard settings that grant access: always this PC's own, never the backup's.</summary>
-    private static readonly string[] RemoteAccessKeys = ["Devices", "Pin", "DataWithoutPairing", "AllowControl"];
+    private static readonly string[] RemoteAccessKeys = ["Devices", "Programs", "Pin", "DataWithoutPairing", "AllowControl"];
 
     /// <summary>What a backup can switch on. One from another PC doesn't (<c>FromOtherPc</c> false), as that PC's owner decided it.</summary>
     private static readonly (string? Section, string Key, string Name, bool FromOtherPc)[] Switches =

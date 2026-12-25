@@ -179,14 +179,16 @@ public sealed class SafeJsonFile
 
         try
         {
-            if (!IsJson(File.ReadAllText(FilePath)))
+            var text = File.ReadAllText(FilePath);
+            if (!IsJson(text))
             {
                 KeepDamaged(FilePath); // damaged since it was read: the copy there is may be the last good one
                 return;
             }
 
-            // Copied, not renamed: there is never a moment without the file itself.
-            File.Copy(FilePath, CopyPath, overwrite: true);
+            // Copied, not renamed: there is never a moment without the file itself. Written beside the last copy first, so a
+            // full disk leaves that one whole.
+            WriteAtomic(CopyPath, text);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

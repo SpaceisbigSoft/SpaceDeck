@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Status;
@@ -49,6 +50,25 @@ public sealed partial class AlertRuleRow : ObservableObject
     /// <summary>Why the last change wasn't saved, or null (new look: under the row itself).</summary>
     [ObservableProperty]
     private string? _error;
+
+    /// <summary>"No value. Not found: GPU Power.": a calculated sensor that has none, so its limits do nothing; else null.</summary>
+    [ObservableProperty]
+    private string? _blocked;
+
+    /// <summary>Another sensor can take the place of the one that isn't found.</summary>
+    [ObservableProperty]
+    private bool _canReplaceInput;
+
+    /// <summary>After readings came, or the list of sensors.</summary>
+    internal void FindBlocked(SensorStore store)
+    {
+        var blocked = Enabled && HasLimits ? BlockedSensors.Of(store, Sensor.Id) : null;
+        Blocked = blocked?.Reason;
+        CanReplaceInput = blocked is { IsNotFound: true };
+    }
+
+    [RelayCommand]
+    private void ReplaceInput() => _owner.ReplaceInput(Sensor);
 
     public AlertRuleRow(AlertsViewModel owner, SensorItem sensor, AlertRule rule, bool isCustom, bool hasDefault, bool fahrenheit)
     {
@@ -271,9 +291,11 @@ public sealed partial class AlertsViewModel : ObservableObject
             else if (e.PropertyName == nameof(SensorStore.IsSettling))
             {
                 FindMissingRules(); // "Waiting" becomes "Not found"
+                FindBlocked();
             }
             else if (e.PropertyName is nameof(SensorStore.IsStale) or nameof(SensorStore.StaleText) or nameof(SensorStore.LastUpdate) or nameof(SensorStore.SourceStatuses))
             {
+                FindBlocked();
                 OnPropertyChanged(nameof(NothingRightNowText));
             }
         };
@@ -302,6 +324,7 @@ public sealed partial class AlertsViewModel : ObservableObject
     public string NothingRightNowText => _store.IsStale ? $"{_store.StaleText ?? "No data"}."
         : _store.LastUpdate is null ? "Waiting for readings."
         : AppNotices.SourceProblem(_store.SourceStatuses, _store.Hardware) is { Status: SourceStatus.Error, Message: { Length: > 0 } problem } ? problem // as in the bar above
+        : Rows.FirstOrDefault(r => r.Blocked is not null) is { } row ? $"{row.Sensor.Name}: {row.Blocked} Its limits don’t work."
         : "Nothing needs attention.";
 
     /// <summary>No sensor list yet: there is nothing to set limits for (new look).</summary>
@@ -671,10 +694,27 @@ public sealed partial class AlertsViewModel : ObservableObject
             }
         }
 
+        FindBlocked();
         OnPropertyChanged(nameof(LimitsHint));
         OnPropertyChanged(nameof(WaitsForSensors));
         FindMissingRules();
         RefreshCandidates();
+    }
+
+    private void FindBlocked()
+    {
+        foreach (var row in Rows.Where(r => CalculatedSensor.IsCalculated(r.Sensor.Id)))
+        {
+            row.FindBlocked(_store);
+        }
+    }
+
+    internal void ReplaceInput(SensorItem sensor)
+    {
+        if (_store.CalculatedSensors.FirstOrDefault(c => c.SensorId == sensor.Id) is { } calculated)
+        {
+            _dialogs?.EditCalculatedSensor(calculated);
+        }
     }
 
     private void FindMissingRules()
