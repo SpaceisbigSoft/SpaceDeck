@@ -31,6 +31,7 @@ public sealed class RemoteDevicesTests : IDisposable
     /// <summary>A program's key ("for": "data") opens neither the dashboards nor the fan profiles; a browser's does.</summary>
     [Theory]
     [InlineData("""{"pin":"123456","name":"Home Assistant","for":"data"}""", true, StatusCodes.Status403Forbidden)]
+    [InlineData("""{"pin":"123456","name":"Home Assistant","For":" DATA "}""", true, StatusCodes.Status403Forbidden)]
     [InlineData("""{"pin":"123456","name":"Phone"}""", false, StatusCodes.Status200OK)]
     public void APrograms_Key_OpensNoDashboard(string request, bool dataOnly, int status) => WpfApp.Run(true, () =>
     {
@@ -56,6 +57,24 @@ public sealed class RemoteDevicesTests : IDisposable
             return Task.CompletedTask;
         }));
         Assert.Equal((!dataOnly, status), (opened, page.Response.StatusCode));
+    });
+
+    /// <summary>A typo gets no key at all, not one for everything; the PIN stays good for the next try.</summary>
+    [Theory]
+    [InlineData("metrics", "123456")]
+    [InlineData("", "123456")]
+    [InlineData("metrics", "000000")] // the same answer: it says nothing about the PIN
+    public void AnUnknownPurpose_PairsNothing(string purpose, string pin) => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        pc.Settings.Remote.Pin = "123456";
+        var pairing = Request();
+        pairing.Request.ContentType = "application/json";
+        pairing.Request.Body = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new { pin, name = "Prometheus", @for = purpose }));
+        Wait(pc.Server.PairAsync(pairing));
+        Assert.Equal(StatusCodes.Status400BadRequest, pairing.Response.StatusCode);
+        Assert.Empty(pc.Settings.Remote.Devices);
+        Assert.Equal("123456", pc.Settings.Remote.Pin);
     });
 
     /// <summary>Its key is worthless at once, whether or not the settings could be saved; the user hears when not.</summary>

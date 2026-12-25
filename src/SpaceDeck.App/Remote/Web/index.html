@@ -154,6 +154,8 @@ function guessName() {
 function showPairing(message) {
   if (stream) { stream.close(); stream = null; }
   startRun++; state = null; ended = false; updaters = [];
+  document.documentElement.removeAttribute("style"); // this page's own colors: a skin's red can be hard to read as text
+  document.querySelector('meta[name="theme-color"]').content = "#111111";
   $("#bar").hidden = true; $("#note").hidden = true; $("#status").hidden = true;
   const main = $("#main"); main.replaceChildren();
   const box = el("form", "center");
