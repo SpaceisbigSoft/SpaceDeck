@@ -111,6 +111,14 @@ public sealed class ScreenPipeTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Relay_BeforeThePluginListedItsDevices_FramesArentCountedAsRefused()
+    {
+        _relay.Submit(new ScreenFrameRequest(HardwareId, Jpeg(480, 480)), Sender, SenderName);
+        Assert.Equal(0, _relay.Dropped);
+        Assert.Empty(_relay.StatusEntries()); // nothing to say about a cooler nobody has seen
+    }
+
+    [Fact]
     public void Relay_KeepsAtMostSixFramesAtOnce_AndOnlyTheNewest()
     {
         var time = new ManualTimeProvider();
@@ -181,7 +189,7 @@ public sealed class ScreenPipeTests : IAsyncLifetime
         relay.SetConnected(true);
         for (var i = 0; i < 149; i++)
         {
-            relay.CountSent();
+            relay.CountSent(new PendingScreenFrame("LianLi/0", [], 0));
             time.Advance(TimeSpan.FromTicks(TimeSpan.TicksPerSecond / 30));
         }
 
@@ -206,7 +214,7 @@ public sealed class ScreenPipeTests : IAsyncLifetime
     }
 
     [Fact]
-    public void Relay_TurnsAScreenBlackOnce_WhenItsFramesStop()
+    public void Relay_TurnsAScreenBlack_WhenItsFramesStop()
     {
         var time = new ManualTimeProvider();
         var relay = new ScreenRelay(_bridge, NullLogger<ScreenRelay>.Instance, time);
@@ -232,6 +240,20 @@ public sealed class ScreenPipeTests : IAsyncLifetime
         Assert.Equal(ScreenRest.Black(new ScreenInfo(480, 480)), black?.Jpeg);
         Assert.Null(ScreenFrameRules.Validate(black!.Jpeg, new ScreenInfo(480, 480)));
 
+        // Taken but never written (the connection broke): still due.
+        Assert.True(relay.IsRestPending);
+        relay.RestIdleScreens();
+        Assert.Null(relay.Mailbox.Take());
+        time.Advance(ScreenFrameRules.RestAfter);
+        relay.RestIdleScreens();
+        black = relay.Mailbox.Take();
+        relay.CountSent(Assert.IsType<PendingScreenFrame>(black));
+        Assert.False(relay.IsRestPending);
+
+        // Once more, for a plugin that was in its pause after a slow frame; then no more.
+        time.Advance(ScreenFrameRules.RestAfter);
+        relay.RestIdleScreens();
+        relay.CountSent(Assert.IsType<PendingScreenFrame>(relay.Mailbox.Take()));
         time.Advance(TimeSpan.FromMinutes(5));
         relay.RestIdleScreens();
         Assert.Null(relay.Mailbox.Take());

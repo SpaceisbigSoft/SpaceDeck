@@ -26,10 +26,10 @@ public sealed partial class ScreenPipeServer : BackgroundService
     /// <summary>A frame not taken by the client within this long ends the connection (the plugin reads all the time).</summary>
     internal static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(10);
 
-    /// <summary>How long the collector's stop waits at most for the black picture to be taken from the mailbox.</summary>
+    /// <summary>How long the collector's stop waits at most for the black picture to be written.</summary>
     private static readonly TimeSpan LastPictureLimit = TimeSpan.FromSeconds(1);
 
-    /// <summary>Then this long for its write (a few KB) and for the plugin to read it, before the pipe closes.</summary>
+    /// <summary>Then this long for the plugin to read it, before the pipe closes.</summary>
     private static readonly TimeSpan LastPictureWrite = TimeSpan.FromMilliseconds(250);
 
     private const int MaxLoggedReasons = 1000;
@@ -225,7 +225,7 @@ public sealed partial class ScreenPipeServer : BackgroundService
             if (_relay.RestAllAndStop())
             {
                 var started = _time.GetTimestamp();
-                while (_relay.Mailbox.HasWaiting && _relay.IsConnected && _time.GetElapsedTime(started) < LastPictureLimit)
+                while (_relay.IsRestPending && _relay.IsConnected && _time.GetElapsedTime(started) < LastPictureLimit)
                 {
                     await Task.Delay(20, cancellationToken).ConfigureAwait(false);
                 }
@@ -325,6 +325,13 @@ public sealed partial class ScreenPipeServer : BackgroundService
         Connection? replaced;
         lock (_gate)
         {
+            // An older connection can get here last, when its check took longer: the newest is the live FanControl.
+            if (_current is { } current && current.Id > connection.Id)
+            {
+                connection.Cancellation.Cancel();
+            }
+
+            connection.Cancellation.Token.ThrowIfCancellationRequested();
             replaced = _current;
             _current = connection;
             _relay.SetConnected(true);
@@ -432,7 +439,7 @@ public sealed partial class ScreenPipeServer : BackgroundService
                     }
                 }
 
-                _relay.CountSent();
+                _relay.CountSent(frame);
             }
         }
     }

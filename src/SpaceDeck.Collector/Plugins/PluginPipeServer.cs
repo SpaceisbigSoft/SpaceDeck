@@ -382,6 +382,13 @@ public sealed partial class PluginPipeServer : BackgroundService
         Connection? replaced = null;
         lock (_gate)
         {
+            // An older connection can get here last (its check took longer), and a replaced one can still have lines in hand.
+            if (_current is { } current && current.Id > connection.Id)
+            {
+                connection.Cancellation.Cancel();
+            }
+
+            connection.Cancellation.Token.ThrowIfCancellationRequested();
             _bridge.ApplyCatalog(connection.Id, catalog);
             if (_current != connection)
             {

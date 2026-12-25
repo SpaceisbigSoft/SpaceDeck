@@ -140,6 +140,15 @@ public class PluginPipeSessionTests
     }
 
     [Fact]
+    public void AnotherHello_NeedsItsOwnCatalog()
+    {
+        var session = Connected();
+        Assert.NotNull(session.Catalog);
+        Assert.False(Send(session, Hello).IsError);
+        Assert.Null(session.Catalog);
+    }
+
+    [Fact]
     public void UnknownType_BeforeHello_IsIgnored()
     {
         var result = Send(new PluginPipeSession(), """{"t":"ping"}""");
