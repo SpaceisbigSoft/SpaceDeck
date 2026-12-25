@@ -33,6 +33,9 @@ public sealed class SensorCustomizationService
 
     public KnownSensor? Known(string sensorId) => _data.Known.TryGetValue(sensorId, out var k) ? k : null;
 
+    /// <summary>Every sensor ever seen, by id.</summary>
+    public IReadOnlyDictionary<string, KnownSensor> KnownSensors => _data.Known;
+
     /// <summary>The name a processor or graphics card with this hardware id was first seen with; null when it never was.</summary>
     public string? FirstHardware(string hardwareId) =>
         _data.FirstHardware.TryGetValue(hardwareId, out var name) ? name : TiedHardware.NameFromSensors(_data.Known, hardwareId);
@@ -93,6 +96,39 @@ public sealed class SensorCustomizationService
             Save();
             Changed?.Invoke(null);
         }
+    }
+
+    /// <summary>Everything that goes by a sensor's id, the overrides here included.</summary>
+    public SensorSettings SettingsOf(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return new SensorSettings(settings.AlertRules, settings.Automation.Rules, settings.CalculatedSensors, settings.HistorySensors, _data.Overrides);
+    }
+
+    /// <summary>Sensor ids another device has now, with what they were before.</summary>
+    public IReadOnlyDictionary<string, SwappedSensor> Swapped => _data.Swapped;
+
+    /// <summary>What was set for this id was made for a sensor that is gone, and the user hasn't decided about it yet.</summary>
+    public bool IsMeantForAnother(string sensorId) => _data.Swapped.TryGetValue(sensorId, out var swapped) && !swapped.Settled;
+
+    /// <summary>Notices ids that another device has now. Before <see cref="RecordKnown"/>, which saves it.</summary>
+    public void RecordSwapped(IEnumerable<SensorItem> sensors, AppSettings settings) =>
+        _hardwareAdded |= SwappedSensors.Track(_data, sensors.Select(s => new SensorNow(s.Id, s.OriginalName, s.Kind, s.GroupName)), SettingsOf(settings).KeysOf);
+
+    /// <summary>The user decided what happens to these ids' settings, and it is done. Saves, also what <see cref="SettingsOf"/> moved.</summary>
+    public void Settle(IEnumerable<string> sensorIds)
+    {
+        ArgumentNullException.ThrowIfNull(sensorIds);
+        foreach (var id in sensorIds)
+        {
+            if (_data.Swapped.TryGetValue(id, out var swapped))
+            {
+                swapped.Settled = true;
+            }
+        }
+
+        Save();
+        Changed?.Invoke(null);
     }
 
     /// <summary>Remembers names/kinds of the sensors in the current catalog (saved only when something new appears).</summary>

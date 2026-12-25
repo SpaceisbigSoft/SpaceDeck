@@ -153,7 +153,7 @@ public sealed partial class AutomationViewModel : ObservableObject
         _linker = linker;
         if (linker is not null)
         {
-            linker.Relinked += (_, _) => RefreshSummaries();
+            linker.Relinked += _ => RefreshSummaries();
         }
 
         automation.Evaluated += UpdateActive;

@@ -786,22 +786,17 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         var name = NameOf(tile);
         var store = _services.Store;
         var from = DeviceOf(tile);
+        var wantsAll = hardwareId is not null && (all || CountFor(tile, hardwareId) <= 1); // else the user chose this tile alone
         List<TileSpec> specs = all && hardwareId is not null ? SetToSameDevice(tile, hardwareId) : [tile.Spec];
         foreach (var spec in specs)
         {
             if (spec.Type == WidgetType.Section)
             {
-                spec.Hardware = hardwareId;
-                spec.HardwareName = Sections.DeviceName(hardwareId, store.Sensors);
-                spec.RowSpan = FitSection(spec);
-                GridLayout.ResolveCollisions(Document.Tiles, spec);
+                SetSection(spec, hardwareId);
             }
             else if (hardwareId is not null && from is not null)
             {
-                foreach (var (id, sensor) in TileDevices.Replacements(spec, from, hardwareId, store))
-                {
-                    TileDevices.Replace(spec, id, sensor);
-                }
+                TileDevices.Replace(spec, TileDevices.Replacements(spec, from, hardwareId, store));
             }
         }
 
@@ -809,6 +804,56 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Rebuild();
         var device = Sections.DeviceName(hardwareId, store.Sensors) is { } full ? Core.Formatting.DisplayNames.Short(full) : null;
         Save(LayoutStepNames.SetDevice(name, specs.Count, device));
+        if (wantsAll && from is not null)
+        {
+            DeviceReplaced?.Invoke(from, hardwareId!);
+        }
+    }
+
+    private void SetSection(TileSpec spec, string? hardwareId)
+    {
+        spec.Hardware = hardwareId;
+        spec.HardwareName = Sections.DeviceName(hardwareId, _services.Store.Sensors);
+        spec.RowSpan = FitSection(spec);
+        GridLayout.ResolveCollisions(Document.Tiles, spec);
+    }
+
+    /// <summary>
+    /// A tile of a device that is gone was set to another one (its hardware id), and so was every other one here the user
+    /// wanted: what else used the old device can follow (<see cref="RestOfDevice"/>).
+    /// </summary>
+    public event Action<TileDevice, string>? DeviceReplaced;
+
+    /// <summary>Sets everything here that still misses the old device to the new one.</summary>
+    public void Replace(RestOfDevice rest)
+    {
+        ArgumentNullException.ThrowIfNull(rest);
+        var store = _services.Store;
+        foreach (var tile in Tiles)
+        {
+            tile.SyncSpec();
+        }
+
+        var changed = false;
+        foreach (var spec in Document.Tiles.ToList())
+        {
+            if (RestOfDevice.IsSectionOf(spec, rest.From, rest.HardwareId, store))
+            {
+                SetSection(spec, rest.HardwareId);
+                changed = true;
+            }
+            else if (rest.Sensors.Where(s => RestOfDevice.IsMissingIn(spec, s.Key, rest.From, store)).ToDictionary(StringComparer.Ordinal) is { Count: > 0 } sensors)
+            {
+                TileDevices.Replace(spec, sensors);
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            Rebuild(); // before saving, as in SetDevice
+            Save();
+        }
     }
 
     /// <summary>How many of this dashboard's tiles and sections "for all" would set to this device.</summary>
@@ -920,6 +965,11 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         var name = NameOf(tile);
         foreach (var id in spec.Sensors.Where(id => TileDevices.SensorFor(spec, id, store) is null).Distinct().ToList())
         {
+            if (!spec.Sensors.Contains(id) || TileDevices.SensorFor(spec, id, store) is not null)
+            {
+                continue; // replaced along with the one before
+            }
+
             if (_services.Dialogs.PickReplacement(id) is not { } replacement)
             {
                 continue;
@@ -941,9 +991,15 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
                     t.SyncSpec();
                 }
 
+                var from = TileDevices.Of(spec, id, store);
+                var kind = RestOfDevice.OldKindOf(id, store.Customizations);
                 TileDevices.Replace(spec, id, sensor);
                 Rebuild();
                 Save(LayoutStepNames.ReplaceSensor(name, sensor.Name));
+                if (from is not null && kind == sensor.Kind)
+                {
+                    DeviceReplaced?.Invoke(from, sensor.HardwareId);
+                }
             }
         }
     }

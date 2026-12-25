@@ -19,6 +19,9 @@ public static class LayoutStepNames
     /// <summary>In every tile that had it.</summary>
     public static string ReplaceSensor(string sensor) => $"replace sensor with {sensor}";
 
+    /// <summary>Everywhere, for all sensors of a device: "replace RTX 3060 Ti with RX 7800 XT".</summary>
+    public static string ReplaceDevice(string old, string device) => old == device ? $"replace missing sensors of {device}" : $"replace {old} with {device}";
+
     /// <param name="heading">The heading the tile shows; may be empty.</param>
     public static string OfTile(TileSpec tile, string? heading)
     {

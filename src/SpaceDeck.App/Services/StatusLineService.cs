@@ -296,6 +296,7 @@ public sealed partial class StatusLineService : ObservableObject
             IsSettling = _store.IsSettling,
             Sources = AppNotices.SourceProblems(_store.SourceStatuses, _store.Hardware),
             Storage = StorageNotices.Shared.Current,
+            Swapped = _dashboards.SwapNotice,
             ServiceAge = _store.CollectorProtocolVersion is > 0 and var version ? version.CompareTo(ProtocolInfo.Version) : 0,
             RulesPaused = _automation.IsHolding && automation.Enabled && automation.Rules.Any(r => r.Enabled),
             PausedUntil = _automation.HoldUntil is { } hold && hold != DateTimeOffset.MaxValue ? hold.LocalDateTime : null,

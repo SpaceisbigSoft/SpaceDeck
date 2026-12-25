@@ -231,6 +231,11 @@ public static class StatusPicker
             problems.Add(new(StatusSeverity.Warning, storage, new(StatusActionKind.Dismiss, "OK"), "storage"));
         }
 
+        if (input.Swapped is { } swapped)
+        {
+            problems.Add(new(StatusSeverity.Warning, swapped, new(StatusActionKind.CheckSwap, "Check…"), "swapped"));
+        }
+
         if (!input.IsSettling)
         {
             problems.AddRange(lost.Select(g => new Problem(g.Severity, Sentence(g, input), ActionFor(g, input), g.First.HardwareId)));

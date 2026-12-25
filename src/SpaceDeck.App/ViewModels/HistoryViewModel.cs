@@ -96,7 +96,7 @@ public sealed partial class HistoryViewModel : ObservableObject
         _longRefresh.Tick += (_, _) => _ = LoadLongAsync();
         ArgumentNullException.ThrowIfNull(linker);
         _linker = linker;
-        linker.Relinked += (_, _) => Restore(); // settings.HistorySensors was rewritten
+        linker.Relinked += _ => Restore(); // settings.HistorySensors was rewritten
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(settings);
         _store = store;

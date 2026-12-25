@@ -60,6 +60,9 @@ public enum StatusActionKind
 
     /// <summary>The Alerts page with its limits; the notice about new ones is over then.</summary>
     ShowLimits,
+
+    /// <summary>The list of settings that go by another reading since a card was swapped (<see cref="StatusInput.Swapped"/>).</summary>
+    CheckSwap,
 }
 
 /// <summary>A button beside a message.</summary>
@@ -259,6 +262,9 @@ public sealed record StatusInput
 
     /// <summary>A problem with the user's own files, or null.</summary>
     public string? Storage { get; init; }
+
+    /// <summary>Since a card was swapped, limits or rules go by another reading (<see cref="Customization.SwapNotice"/>); null = none.</summary>
+    public string? Swapped { get; init; }
 
     /// <summary>The background service is older (below 0) or newer (above 0) than the app.</summary>
     public int ServiceAge { get; init; }

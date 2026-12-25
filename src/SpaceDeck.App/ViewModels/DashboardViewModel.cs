@@ -74,19 +74,36 @@ public sealed partial class DashboardViewModel : ObservableObject
             }
         };
 
-        linker.Relinked += (oldId, newId) =>
+        linker.Relinked += moves =>
         {
+            if (moves.Count == 0)
+            {
+                return;
+            }
+
+            if (_busy)
+            {
+                Replace(); // part of a larger step
+                return;
+            }
+
             // One step for all dashboards. Undo brings back the tiles with the missing sensor, as they were; the alert limits,
             // the name and History stay with the new one, where nothing is lost.
-            var name = store.SensorsById.TryGetValue(newId, out var sensor) ? sensor.Name : "another";
-            AsStep(LayoutStepNames.ReplaceSensor(name), () =>
+            var name = store.SensorsById.TryGetValue(moves[0].NewId, out var sensor) ? sensor.Name : "another";
+            AsStep(LayoutStepNames.ReplaceSensor(name), Replace);
+
+            void Replace()
             {
                 foreach (var dashboard in Dashboards)
                 {
-                    dashboard.ReplaceSensor(oldId, newId);
+                    foreach (var (oldId, newId) in moves)
+                    {
+                        dashboard.ReplaceSensor(oldId, newId);
+                    }
                 }
-            });
+            }
         };
+        linker.OneReplaced += (from, sensor) => OfferRest(from, sensor.HardwareId);
 
         // Chart colors and number sizes are taken from the skin when tiles are built.
         Themes.SkinManager.SkinChanged += () =>
@@ -231,8 +248,78 @@ public sealed partial class DashboardViewModel : ObservableObject
         var vm = new DashboardDocumentViewModel(doc, _services);
         vm.Saved += OnSaved;
         vm.Saved += (_, _) => _services.Dialogs.OnDashboardsChanged();
+        vm.DeviceReplaced += OfferRest;
         vm.EditRequested += d => EditRequested?.Invoke(d);
         return vm;
+    }
+
+    /// <summary>What the user didn't want replaced: old device and new one. Asked once until SpaceDeck restarts.</summary>
+    private readonly HashSet<(string Id, string? Name, string NewId)> _restDeclined = [];
+
+    /// <summary>One sensor or tile of a device that is gone was set to another device: offers to do the same with all the others.</summary>
+    private void OfferRest(TileDevice from, string hardwareId)
+    {
+        SaveNudges(); // the list is made from the documents
+        var key = (from.Id, from.Name, hardwareId);
+        if (Find() is not { } rest || (rest.Swapped is null && _restDeclined.Contains(key)))
+        {
+            return; // settings that go by a wrong reading are never kept quiet about
+        }
+
+        Carry(rest, Find, () => _restDeclined.Add(key));
+
+        RestOfDevice? Find() => RestOfDevice.Find(from, hardwareId, _services.Store, _settings, Documents());
+    }
+
+    private List<DashboardDocument> Documents() => [.. Dashboards.Select(d => d.Document)];
+
+    /// <summary>Said until the user decides: since a card was swapped, limits or rules go by another reading. Null = nothing to say.</summary>
+    public string? SwapNotice => _services.Store.Customizations.Swapped.Values.All(s => s.Settled) ? null : FindSwapped()?.Swapped?.Text;
+
+    /// <summary>"Check…" beside <see cref="SwapNotice"/>: the list, with everything else that still uses the old card.</summary>
+    public void CheckSwap()
+    {
+        SaveNudges();
+        if (FindSwapped() is { } rest)
+        {
+            Carry(rest, FindSwapped, () => { });
+        }
+    }
+
+    private RestOfDevice? FindSwapped() => RestOfDevice.FindSwapped(_services.Store, _settings, Documents());
+
+    /// <summary>Shows the list and does what the user says.</summary>
+    /// <param name="find">Makes the same list again, to see whether it still holds.</param>
+    private void Carry(RestOfDevice rest, Func<RestOfDevice?> find, Action declined)
+    {
+        var answer = _services.Dialogs.ReplaceRest(rest);
+        if (answer != RestAnswer.Replace)
+        {
+            declined();
+            if (answer == RestAnswer.Keep)
+            {
+                _services.Store.Customizations.Settle(rest.SwappedIds);
+            }
+
+            return;
+        }
+
+        if (!rest.IsSameAs(find()))
+        {
+            _services.Dialogs.ShowError("The sensors changed while the list was open. Nothing was replaced.");
+            return;
+        }
+
+        // Tiles first: they know which device each sensor was chosen from. All one step for undo.
+        AsStep(LayoutStepNames.ReplaceDevice(rest.OldDevice, rest.NewDevice), () =>
+        {
+            foreach (var dashboard in Dashboards)
+            {
+                dashboard.Replace(rest);
+            }
+
+            _services.Linker.Relink(rest);
+        });
     }
 
     /// <summary>A dashboard's own window asks for "Edit layout"; the main window goes there.</summary>
