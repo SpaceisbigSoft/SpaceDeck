@@ -24,7 +24,7 @@ public static class UnitFormatter
             return Missing;
         }
 
-        culture ??= CultureInfo.CurrentCulture;
+        culture = Grouped(culture);
 
         return kind switch
         {
@@ -66,7 +66,7 @@ public static class UnitFormatter
             return text;
         }
 
-        culture ??= CultureInfo.CurrentCulture;
+        culture = Grouped(culture);
         var shown = temperatureUnit != TemperatureUnit.Fahrenheit ? v
             : kind == SensorKind.Temperature ? CelsiusToFahrenheit(v)
             : kind == SensorKind.TemperatureDifference ? v * 9f / 5f
@@ -74,6 +74,24 @@ public static class UnitFormatter
         var space = text.IndexOf(' ', StringComparison.Ordinal);
         var unit = space < 0 ? "" : text[space..];
         return shown.ToString("N" + Math.Clamp(d, 0, 4).ToString(CultureInfo.InvariantCulture), culture) + unit;
+    }
+
+    /// <summary>
+    /// The culture for numbers, whose thousands never have a plain space between them (Windows lets the user type one): the
+    /// first plain space in a text is where the unit begins, and a line may break there.
+    /// </summary>
+    internal static IFormatProvider Grouped(IFormatProvider? culture)
+    {
+        culture ??= CultureInfo.CurrentCulture;
+        var numbers = NumberFormatInfo.GetInstance(culture);
+        if (numbers.NumberGroupSeparator != " ")
+        {
+            return culture;
+        }
+
+        numbers = (NumberFormatInfo)numbers.Clone();
+        numbers.NumberGroupSeparator = "\u00A0";
+        return numbers;
     }
 
     private static string FormatThroughput(float bytesPerSecond, IFormatProvider culture)

@@ -43,7 +43,7 @@ public static class ReadingText
             return UnitFormatter.Missing;
         }
 
-        culture ??= CultureInfo.CurrentCulture;
+        culture = UnitFormatter.Grouped(culture);
         var perGb = kind == SensorKind.SmallData ? 1024.0 : 1;
         var all = total is { } t && double.IsFinite(t) && t > 0 ? t / perGb : (double?)null;
         u /= perGb;
