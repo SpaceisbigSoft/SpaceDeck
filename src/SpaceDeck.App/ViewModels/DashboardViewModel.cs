@@ -34,6 +34,12 @@ public sealed partial class DashboardViewModel : ObservableObject
     [ObservableProperty]
     private bool _showLayoutSaved;
 
+    /// <summary>The words before that Undo: "Layout saved.", or "Changes discarded.".</summary>
+    [ObservableProperty]
+    private string _layoutSavedText = LayoutSaved;
+
+    private const string LayoutSaved = "Layout saved.";
+
     public DashboardViewModel(SensorStore store, FanProfileService fanProfiles, DashboardRepository repository, DialogService dialogs, AppSettings settings, SensorLinker linker)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -142,6 +148,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
         else
         {
+            LayoutSavedText = LayoutSaved;
             ShowLayoutSaved = _history.HasEditChanges && !Dashboards.Any(d => d.SaveFailed);
             _history.EndEdit();
         }
@@ -186,8 +193,10 @@ public sealed partial class DashboardViewModel : ObservableObject
         SaveNudges();
         if (ApplyChanges(_history.ChangesToEditStart()))
         {
-            _history.Record("discard changes", Capture());
+            var discarded = _history.Record("discard changes", Capture());
             IsEditing = false;
+            LayoutSavedText = "Changes discarded.";
+            ShowLayoutSaved = discarded; // Ctrl+Z works only while editing
         }
 
         OnHistoryChanged();
@@ -237,6 +246,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
         else if (_history.Record(step, Capture(), repeatKey))
         {
+            LayoutSavedText = LayoutSaved;
             ShowLayoutSaved = !IsEditing && !Dashboards.Any(d => d.SaveFailed);
         }
 
@@ -246,6 +256,7 @@ public sealed partial class DashboardViewModel : ObservableObject
     /// <summary>Runs a change to the set of dashboards as one step, however many files it saves.</summary>
     private void AsStep(string step, Action change)
     {
+        SaveNudges(); // a step of its own
         _busy = true;
         try
         {
@@ -261,30 +272,22 @@ public sealed partial class DashboardViewModel : ObservableObject
 
     /// <summary>
     /// Makes the dashboards what <paramref name="changes"/> says: loads, adds and removes them, and saves. False when a
-    /// dashboard that has to go couldn't be deleted: then nothing has changed.
+    /// file couldn't be saved or deleted: then nothing has changed, and the step can be tried again.
     /// </summary>
     private bool ApplyChanges(IReadOnlyList<LayoutChange> changes)
     {
         // First what can fail.
-        var gone = changes.Where(c => c.After is null).Select(c => Dashboards.FirstOrDefault(d => d.Id == c.Id)).OfType<DashboardDocumentViewModel>().ToList();
         try
         {
-            foreach (var dashboard in gone)
-            {
-                _services.Repository.Delete(dashboard.Id);
-            }
+            _services.Repository.Apply(changes);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            foreach (var dashboard in gone)
-            {
-                dashboard.Save(); // one of several may be deleted already
-            }
-
-            _services.Dialogs.ShowError($"Couldn't delete the dashboard: {ex.Message}");
+            _services.Dialogs.ShowError($"Couldn't save the change, so nothing was changed: {ex.Message}");
             return false;
         }
 
+        var gone = changes.Where(c => c.After is null).Select(c => Dashboards.FirstOrDefault(d => d.Id == c.Id)).OfType<DashboardDocumentViewModel>().ToList();
         _busy = true;
         try
         {
@@ -308,8 +311,6 @@ public sealed partial class DashboardViewModel : ObservableObject
                 {
                     dashboard.Load(doc);
                 }
-
-                dashboard.Save();
             }
 
             // The tabs' order is stored in the dashboards.
@@ -562,6 +563,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             return;
         }
 
+        SaveNudges(); // a step of its own, and not after the file is gone
         var index = Dashboards.IndexOf(doomed);
         try
         {
@@ -614,7 +616,18 @@ public sealed partial class DashboardViewModel : ObservableObject
             return;
         }
 
-        Selected.Document.Tiles = DefaultDashboard.Create(_services.Store.Sensors).Tiles;
+        // A small screen's or a cooler's layout stays one: the desktop's tiles wouldn't fit its frame.
+        var tiles = Selected.EffectiveScreen is { } screen
+            ? DefaultDashboard.CreateStarter(DashboardStarters.For(screen), _services.Store.Sensors, screen).Document.Tiles
+            : DefaultDashboard.Create(_services.Store.Sensors).Tiles;
+        if (tiles.Count == 0)
+        {
+            _services.Dialogs.ShowError("This PC has no readings for this screen's default layout. Nothing was changed.");
+            return;
+        }
+
+        SaveNudges();
+        Selected.Document.Tiles = tiles;
         Selected.Rebuild();
         Selected.Save($"reset {Selected.Name}");
     }

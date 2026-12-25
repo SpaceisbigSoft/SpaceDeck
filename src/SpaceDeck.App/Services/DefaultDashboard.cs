@@ -150,13 +150,13 @@ public static class DefaultDashboard
         sensors.Select(s => new ScreenSensor(s.Id, s.HardwareId, s.HardwareKind, s.Kind, s.OriginalName, s.IsAdvanced)).ToList(), coolerHardwareId);
 
     /// <summary>One of the ready-made dashboards of "New dashboard" for the sensors there are (<see cref="DashboardStarters"/>).</summary>
-    public static StarterResult CreateStarter(DashboardStarter starter, IReadOnlyList<SensorItem> sensors)
+    public static StarterResult CreateStarter(DashboardStarter starter, IReadOnlyList<SensorItem> sensors, DashboardScreen? screen = null)
     {
         ArgumentNullException.ThrowIfNull(sensors);
         var facts = sensors.Select(s => new StarterSensor(s.Id, s.HardwareId, s.GroupName, s.HardwareKind, s.Kind, s.OriginalName, s.Name,
             s.IsHidden || s.IsAdvanced, Runs: s is { Kind: SensorKind.Fan, Value: > 0 },
             IsDriven: s.Duty is not null, HasTurned: s.Kind == SensorKind.Fan ? Sections.HasTurned(s) : null)).ToList();
-        var result = DashboardStarters.Create(starter, facts);
+        var result = DashboardStarters.Create(starter, facts, screen);
         foreach (var tile in result.Document.Tiles)
         {
             TileDevices.Remember(tile, sensors);

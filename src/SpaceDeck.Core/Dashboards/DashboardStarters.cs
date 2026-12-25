@@ -66,10 +66,19 @@ public static class DashboardStarters
         _ => null,
     };
 
-    public static StarterResult Create(DashboardStarter starter, IReadOnlyList<StarterSensor> sensors)
+    /// <summary>The starter that suits a screen there already is: big numbers on a cooler, parts on a monitor.</summary>
+    public static DashboardStarter For(DashboardScreen screen)
+    {
+        ArgumentNullException.ThrowIfNull(screen);
+        return !screen.IsMonitor ? DashboardStarter.SquareScreen
+            : screen.Width > screen.Height ? DashboardStarter.WideScreen : DashboardStarter.TallScreen;
+    }
+
+    /// <param name="screen">The screen to lay it out for; null = the one the starter is made for.</param>
+    public static StarterResult Create(DashboardStarter starter, IReadOnlyList<StarterSensor> sensors, DashboardScreen? screen = null)
     {
         ArgumentNullException.ThrowIfNull(sensors);
-        var doc = new DashboardDocument { Name = NameOf(starter), Screen = ScreenOf(starter) };
+        var doc = new DashboardDocument { Name = NameOf(starter), Screen = screen?.Clone() ?? ScreenOf(starter) };
         var missing = new List<string>();
         var noRoom = new List<string>();
         var result = new StarterResult(doc, missing, noRoom);
