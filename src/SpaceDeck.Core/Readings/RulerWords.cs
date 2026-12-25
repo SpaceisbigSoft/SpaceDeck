@@ -33,14 +33,15 @@ public static class RulerWords
 
     /// <summary>"2.2 % above nominal", for a voltage's scale; empty without a reading.</summary>
     /// <param name="position">The reading on the scale (0–1); 0.5 is the nominal value.</param>
-    public static string OfDeviation(double position)
+    /// <param name="nominal">That value in volts: −12 V has a longer scale.</param>
+    public static string OfDeviation(double position, double nominal = 12)
     {
         if (!double.IsFinite(position))
         {
             return "";
         }
 
-        var percent = Math.Round((position - 0.5) * 2 * VoltageRails.CriticalTolerance * 100, 1);
+        var percent = Math.Round((position - 0.5) * 2 * VoltageRails.TolerancesOf(nominal).Critical * 100, 1);
         var amount = string.Create(CultureInfo.CurrentCulture, $"{Math.Abs(percent):0.0} %");
         return percent == 0 ? "at nominal"
             : position is <= 0 or >= 1 ? $"{amount} or more {(percent > 0 ? "above" : "below")} nominal" // the scale ends there

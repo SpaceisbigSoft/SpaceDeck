@@ -142,10 +142,12 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
             _limitsFrom.PropertyChanged += OnLimitsChanged;
         }
 
-        if (ReadingStates.MemoryPartsOf(sensor) is { Total: null, Other: { } other })
+        // The scale of used memory ends at the total, or at used and free together.
+        var memory = ReadingStates.MemoryPartsOf(sensor);
+        if ((memory.Total ?? memory.Other) is { } part)
         {
-            _otherPart = other;
-            other.PropertyChanged += OnPartChanged;
+            _otherPart = part;
+            part.PropertyChanged += OnPartChanged;
         }
 
         ReadingStates.FullLoadChanged += OnFullLoadChanged;
@@ -160,6 +162,9 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
 
     /// <summary>The bar's normal colour: the tile's own, or the skin's ink.</summary>
     public Brush Fill => SkinManager.Brush(_tile?.Accent is { } accent ? $"Skin.Series.{SectionColours.NormalizeAccent(accent)}" : "Skin.Fill");
+
+    /// <summary>For <see cref="Controls.DeviationRuler.Nominal"/>.</summary>
+    public double Nominal => _sensor.Nominal ?? 12;
 
     /// <summary>A value of this sensor written as the tile writes it.</summary>
     public string Format(float? value) =>

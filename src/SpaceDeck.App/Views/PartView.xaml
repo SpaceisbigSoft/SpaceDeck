@@ -100,7 +100,7 @@
           <Grid Height="14">
             <c:PeakRuler x:Name="Ruler" Value="{Binding Bar.Position}" Mark="{Binding Bar.Mark}" Peak="{Binding Bar.PeakPosition}" State="{Binding Bar.State}"
                          Fill="{Binding Bar.Fill, Mode=OneTime}" Visibility="{Binding Bar.HasRuler, Converter={StaticResource VisibleWhen}}" />
-            <c:DeviationRuler Value="{Binding Bar.Position}" State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}"
+            <c:DeviationRuler Nominal="{Binding Bar.Nominal, Mode=OneTime}" Value="{Binding Bar.Position}" State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}"
                               Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}}" />
           </Grid>
           <c:RulerLabels MinHeight="16" Mark="{Binding Bar.Mark}">
@@ -262,7 +262,7 @@
             <Grid x:Name="Bars" Visibility="{Binding Sizes.HasBars, RelativeSource={RelativeSource AncestorType=v:PartView}, Converter={StaticResource VisibleWhen}}">
               <c:PeakRuler x:Name="Ruler" VerticalAlignment="Center" Height="14" Value="{Binding Bar.Position}" Mark="{Binding Bar.Mark}" Peak="{Binding Bar.PeakPosition}"
                            State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}" Visibility="{Binding Bar.HasRuler, Converter={StaticResource VisibleWhen}}" />
-              <c:DeviationRuler VerticalAlignment="Center" ShowsNominal="True" Value="{Binding Bar.Position}" State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}"
+              <c:DeviationRuler VerticalAlignment="Center" ShowsNominal="True" Nominal="{Binding Bar.Nominal, Mode=OneTime}" Value="{Binding Bar.Position}" State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}"
                                 Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}}" />
             </Grid>
             <Grid x:Name="Value" Grid.Column="1" Margin="6,0,0,0" MinWidth="{Binding Sizes.ValueMin, RelativeSource={RelativeSource AncestorType=v:PartView}}">
