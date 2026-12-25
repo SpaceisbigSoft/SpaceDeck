@@ -227,7 +227,12 @@ public sealed partial class GpuHostSource : ISensorSource
         var frozen = _frozen.Look(_feed.Catalog, into, now);
         if (frozen.Count == 0)
         {
-            _frozenMessage = null;
+            // Kept while a new reader hasn't answered yet, but not over a card that is gone: that has its own message.
+            if (!_frozen.IsWaiting || _noGpuMessage is not null || _missing.Message is not null)
+            {
+                _frozenMessage = null;
+            }
+
             return;
         }
 

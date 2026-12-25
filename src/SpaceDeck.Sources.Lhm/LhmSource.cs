@@ -259,14 +259,14 @@ public sealed class LhmSource : ISensorSource
         }
 
         Open();
-        _catalogDirty = _computer is not null;
+        _catalogDirty = _computer is not null; // the GPU reader sends the new catalog only when TryRefreshCatalog says so
         if (_computer is not null)
         {
             _openFailedAt = null;
         }
 
         _notice = Join(_computer is not null
-            ? $"LibreHardwareMonitor opened on try {OpenRetries.Attempts + 1}."
+            ? Join($"LibreHardwareMonitor opened on try {OpenRetries.Attempts + 1}.", _problem is null ? null : StatusMessage)
             : $"Try {OpenRetries.Attempts + 1} to open the hardware: {StatusMessage}", _notice);
     }
 
