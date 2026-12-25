@@ -161,22 +161,52 @@ public sealed class SafeJsonFile
             return false;
         }
 
-        if (_fileIsGood && File.Exists(FilePath))
-        {
-            try
-            {
-                // Copied, not renamed: there is never a moment without the file itself.
-                File.Copy(FilePath, CopyPath, overwrite: true);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // The copy is only a second safety net; the save matters more.
-            }
-        }
-
-        WriteAtomic(FilePath, text);
+        WriteAtomic(FilePath, text, KeepCopy);
         _fileIsGood = true;
         return true;
+    }
+
+    /// <summary>
+    /// Makes the file on disk the ".bak", once the new one is safely written beside it: a save that fails before that (disk
+    /// full) leaves both as they were.
+    /// </summary>
+    private void KeepCopy()
+    {
+        if (!_fileIsGood || !File.Exists(FilePath))
+        {
+            return;
+        }
+
+        try
+        {
+            if (!IsJson(File.ReadAllText(FilePath)))
+            {
+                KeepDamaged(FilePath); // damaged since it was read: the copy there is may be the last good one
+                return;
+            }
+
+            // Copied, not renamed: there is never a moment without the file itself.
+            File.Copy(FilePath, CopyPath, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The copy is only a second safety net; the save matters more.
+        }
+    }
+
+    private static bool IsJson(string text)
+    {
+        try
+        {
+            using (System.Text.Json.JsonDocument.Parse(text))
+            {
+                return true;
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -202,7 +232,10 @@ public sealed class SafeJsonFile
     /// Writes <paramref name="text"/> to a temporary file, waits until it is really on the disk, then puts it in place in
     /// one step: a crash, a full disk or a power cut leaves either the old file or the new one, never a cut-off or empty one.
     /// </summary>
-    public static void WriteAtomic(string path, string text)
+    public static void WriteAtomic(string path, string text) => WriteAtomic(path, text, null);
+
+    /// <param name="beforeReplacing">Runs when the new file is on the disk and the old one still in its place.</param>
+    private static void WriteAtomic(string path, string text, Action? beforeReplacing)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         if (Path.GetDirectoryName(path) is { Length: > 0 } directory)
@@ -219,6 +252,7 @@ public sealed class SafeJsonFile
                 stream.Flush(flushToDisk: true);
             }
 
+            beforeReplacing?.Invoke();
             for (var attempt = 1; ; attempt++)
             {
                 try
