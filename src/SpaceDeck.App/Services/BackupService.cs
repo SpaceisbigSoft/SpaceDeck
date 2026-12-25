@@ -710,19 +710,7 @@ public sealed partial class BackupService
 
         try
         {
-            var root = JsonNode.Parse(await File.ReadAllTextAsync(path).ConfigureAwait(false),
-                new JsonNodeOptions { PropertyNameCaseInsensitive = true },
-                new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
-            var section = (root as JsonObject)?["Collector"] as JsonObject;
-            var request = new SetConfigRequest(
-                Int(section?["PollIntervalMs"]),
-                Bool(section?["StorageEnabled"]),
-                Bool(section?["NetworkEnabled"]),
-                Bool(section?["ControllersEnabled"]),
-                Persist: true,
-                Bool(section?["MemoryTemperaturesEnabled"]),
-                Bool(section?["GpuEnabled"]));
-            if (request != new SetConfigRequest(null, null, null, Persist: true))
+            if (RestoredCollectorSettings.Request(await File.ReadAllTextAsync(path).ConfigureAwait(false)) is { } request)
             {
                 if (!_collectorRestore.Begin(connection))
                 {
@@ -758,10 +746,6 @@ public sealed partial class BackupService
                 TryDelete(path);
             }
         }
-
-        static int? Int(JsonNode? node) => node is JsonValue v && v.TryGetValue<int>(out var i) ? i : null;
-
-        static bool? Bool(JsonNode? node) => node is JsonValue v && v.TryGetValue<bool>(out var b) ? b : null;
     }
 
     private static void TryDelete(string path)
