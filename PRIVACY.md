@@ -5,9 +5,19 @@ turn on one of the optional features below, and each of those only talks to the 
 
 ## What stays on your PC
 
-- Sensor readings, history and recordings: `%ProgramData%\SpaceDeck` (collector: settings, logs, history) and
+- Sensor readings, history and recordings: `%ProgramData%\SpaceDeck` (collector: settings, logs, history, crash reports,
+  the times of cooler restarts) and
   `%AppData%\SpaceDeck` (app: settings, dashboards, alert rules, sensor names, recordings, replay profiles, the
   alerts of the last year, logs).
+- **Other people with an account on this PC can read** the history, crash reports and logs in `%ProgramData%\SpaceDeck`
+  (not change them), and the live readings. `%AppData%\SpaceDeck` belongs to your own account.
+- **Crash reports:** after a blue screen or a sudden restart SpaceDeck saves the readings of the minutes before, the stop
+  code and the name of Windows' own memory dump, if there is one. It doesn't copy that dump. Hardware errors come from
+  Windows' System log.
+- **Your ntfy topic and access token**, if you use them, and the phone page's PIN are in
+  `%AppData%\SpaceDeck\settings.json` as plain text. Programs you run can read them.
+- **The FanControl plugin**, if you installed it, keeps its logs, the list of Lian Li controllers it has seen and the
+  screen ring's colors in `%LocalAppData%\FanControl.LianLi`.
 - Hardware reports, diagnostics text, recordings (`.sdrec`) and backups (`.zip`) are only created when you ask, and
   saved where you choose. Nothing is uploaded. Hardware reports, diagnostics text and recordings contain sensor names
   and readings and your hardware model names, and no personal files. A hardware report also lists the hardware Windows
@@ -35,6 +45,18 @@ turn on one of the optional features below, and each of those only talks to the 
 
 - **The SpaceDeck collector** (a Windows service on the same PC), through a local named pipe.
 - **FanControl**, if installed: SpaceDeck only asks it to load one of your saved configs.
+- **SpaceDeck's FanControl plugin**, if installed: sends the Lian Li readings to the collector and gets the cooler
+  screen's pictures from it, through local named pipes.
+- **OpenRGB:** when a cooler has a screen ring, the plugin listens on `127.0.0.1`, port 6743, so that OpenRGB can set the
+  ring's lighting. Only programs on this PC can reach it, and it changes nothing but the lighting. There is no switch for
+  it yet.
+
+## Deleting everything
+
+Uninstalling keeps your data. To delete it, remove the folders `%AppData%\SpaceDeck`, `%ProgramData%\SpaceDeck` and, if
+you used the plugin, `%LocalAppData%\FanControl.LianLi`. Files you saved elsewhere (backups, reports, exports) stay where
+you put them. On a phone, delete the page's site data in the browser. Alerts already sent are on the ntfy server and in
+its app.
 
 ## Safety
 

@@ -11,8 +11,8 @@ namespace SpaceDeck.Sources.LianLi;
 public readonly record struct GalahadStatus(int FanRpm, int PumpRpm, int PayloadLength, bool CoolantValid, double? CoolantCelsius);
 
 /// <summary>
-/// The Galahad II status reply. Byte layout: <c>docs/registers/lianli-galahad2.md</c> (facts from liquidctl's capture
-/// and lian-li-linux, both MIT; no code copied).
+/// The Galahad II status reply. Byte layout: <c>docs/registers/lianli-galahad2.md</c> (facts from liquidctl's capture,
+/// GPL-3.0-or-later, and lian-li-linux, MIT; no code copied).
 /// </summary>
 public static class GalahadProtocol
 {

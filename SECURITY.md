@@ -18,7 +18,8 @@ Only the latest release gets security fixes. Update first (Settings → About an
   FanControl plugins, so anything that lets another user or process misuse it matters most.
 - `spacedeck-cli`
 - The SpaceDeck app, including its network dashboard
-- The installer (MSI) and the update check / download
+- The installer (MSI) and the update check / download. The files aren't code-signed yet; the download is checked against
+  the release's `SHA256SUMS.txt`.
 - SpaceDeck's FanControl plugin, the fork
   [SpaceisbigSoft/SpaceDeck.FanControl.LianLi](https://github.com/SpaceisbigSoft/SpaceDeck.FanControl.LianLi)
   (branch `spacedeck`)

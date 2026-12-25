@@ -17,8 +17,22 @@ Good to know before you update:
   to your alert fan profile, if you use those. If you don't want that, turn its limits off on the Alerts page.
 - Update the app and the background service together; the installer does both. With an older service, History goes back
   only 7 days and the cooler's USB connection can't be restarted.
-- The FanControl plugin is the same as in 0.2.3.
-- Not tried on a real PC yet: windows returning after sleep, and restarting the cooler's USB connection (only simulated).
+- **Known problem: moving pictures can hang the cooler's USB connection** (Lian Li GA II LCD). The screen freezes and the
+  coolant reading is gone; the pump went on in every hang so far. It can also happen with the GIFs and videos of 0.2.x.
+  The cause isn't found yet, so the new displays stand still at first, and moving ones are marked experimental. "Restart
+  cooler USB" brought the cooler back in three real hangs. If it doesn't, shut the PC down.
+<!-- LEAD: when the build is chosen, take the arrow and the comment signs off the next lines, put the number in, and delete
+this note. A version can't be published while it is here (scripts/Test-ReleaseReady.ps1).
+- **The FanControl plugin in this release is 2.0.???.** (Say here what changed in it since 0.2.3, or that it is the same.)
+-->
+- **Before you install the plugin, update FanControl to V245 or newer** (an older one then shows no sensors at all) and close
+  L-Connect. **Afterwards look at the Lian Li controls in FanControl:** they can come back switched off and without
+  their curves. Switch them on, choose the curves again, save the profile, and look at the fan and pump speeds. The
+  motherboard's pump header needs a curve with a minimum of 60 %.
+- Let radiator fans follow the higher of coolant and CPU temperature (a Mix curve with Max in FanControl). When the cooler
+  hangs, the coolant reading is gone, and a curve that uses only that no longer controls the fans.
+- Smart App Control in Windows 11 can block the installer, as it isn't code-signed yet, and has no "Run anyway".
+- Not tried on a real PC yet: windows returning after sleep.
 
 ### Added
 In the new look:
@@ -45,19 +59,23 @@ In the new look:
 - "Limit…" on every sensor in the Sensors tables, and "Move groups to fill a wide window" for each dashboard.
 
 In both looks:
-- **44 displays for the cooler screen, all in motion.** Pick one under Cooler screen and adjust its colors there; each display
+- **44 displays for the cooler screen.** They stand still unless you turn on "Motion", which is experimental (see the known
+  problem above). Pick one under Cooler screen and adjust its colors there; each display
   keeps its own.
   - 32 show readings, most of them CPU and GPU, many also coolant and pump, from racing gauges to seventies ribbons.
     They say when a limit is passed or the readings stop.
   - 12 have no text at all: stars, a jellyfish, a volcano, northern lights and others that grow and get wilder with load.
     "Grows with" picks what drives them. Warnings show only in the picture.
-  - "Motion" is Smooth (up to 30 frames a second), Light or Off. They get a little less sharp by themselves when the
+  - "Motion" is Off at first; Light and Smooth (up to 30 frames a second) are experimental. Moving displays get a little less sharp by themselves when the
     processor is needed elsewhere.
 - **Two new tiles.** "Closest to limit" shows which readings are nearest to their warning. "Warnings" shows what is
   wrong now, with buttons for the graph, the limit and silencing.
 - **Undo and redo** while you edit dashboards (Ctrl+Z, Ctrl+Y). The new look also has buttons for it.
 - **Restore my old layout…** brings back the dashboards and the sidebar from before the first start of 0.3.0. Today's
   are copied to a folder first.
+
+<!-- LEAD: add the lines of the other packages here and under Changed and Fixed (their reports are in
+/home/claude/fix/*.md), then delete this note. -->
 
 ### Changed
 In both looks:
@@ -71,6 +89,11 @@ In both looks:
 - **Backups leave out the topic of your phone alerts.** On a new PC, subscribe to the new topic.
 - Replacing a missing sensor suggests only the same kind of reading on the same kind of hardware. Alert limits move only
   between those. The list to choose from has core 2 before core 10.
+- Uninstalling also removes the "start with Windows" entry. The installer no longer asks for a restart after PawnIO is
+  installed, and says so when the PC has an Arm processor, which SpaceDeck can't read.
+- The privacy note names what it left out: crash reports, who can read the history, the ntfy token, the plugin's files and
+  its connection for OpenRGB. It also says how to delete everything.
+- The plugin's zip has the full list of what to check after installing it, its license and the name of its original author.
 - The setup checklist (Diagnostics, or Settings → Troubleshooting in the new look) says that readings have
   stopped, since when, and what to do.
 - The fan profile choice "Keep the previous profile" is now "Go back to the previous profile", which is what it does.

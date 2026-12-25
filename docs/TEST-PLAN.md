@@ -1,5 +1,32 @@
 # SpaceDeck — Phase 12 test plan
 
+## Before a release: 20 steps
+The short list for exactly the commit that is released, on Windows, with the MSI that GitHub's build made (its artifact, not a
+build of your own). Write the result behind each step. The sections below are the long form, for changes in that part.
+
+| # | Step | Expected | Result |
+|---|---|---|---|
+| 1 | GitHub's Build run of this commit | green: tests, plugin, both installer tests | |
+| 2 | `scripts/Test-ReleaseReady.ps1 -Version <v>` (PowerShell 7) | ready, and names the plugin that was tested here | |
+| 3 | Copy `%AppData%\SpaceDeck` somewhere safe, install the MSI over the last release | no error; look, dashboards, sidebar and history as before | |
+| 4 | On a PC (or Windows Sandbox) that never had SpaceDeck: install without PawnIO | the last page says that PawnIO is missing; the checklist too | |
+| 5 | Real PC only: install PawnIO then | sensors within a minute, no restart; "Looks good" makes a full dashboard | |
+| 6 | Restart the PC | the service runs, the app starts as set, no alert at sign-in | |
+| 7 | New look: every page once; the same in classic | nothing cut off, no error message | |
+| 8 | Close the main window | asks once about the tray; sidebar and alerts go on | |
+| 9 | Stop the service, start it with the button | dashes within 5 s, then live again | |
+| 10 | Set a CPU limit below the current temperature, put it back | one warning, status line and badge agree, then clear | |
+| 11 | History: 1 hour, 24 hours, 30 days; export | each loads in seconds; the time before the update is there | |
+| 12 | Edit a dashboard, undo, redo, restart | as you left it | |
+| 13 | Backup, change something, restore | the change is gone, the phone still paired | |
+| 14 | Phone: pair, watch, close SpaceDeck | live, then "No readings since…" within 10 s | |
+| 15 | Two minutes of sleep and one hibernate (a PC that may sleep) | no old number looks live, no alert, windows back in place | |
+| 16 | Monitor off and on, with a dashboard window and the sidebar on it | both return at the same size | |
+| 17 | Plugin zip of this run in FanControl: controls on, curves chosen | fans and pump turn; coolant and pump show in SpaceDeck | |
+| 18 | Cooler screen for an hour with the default settings | still display, readable, coolant reading without gaps | |
+| 19 | One day of normal use with `Soak-Monitor.ps1` (section J) | memory and handles flat | |
+| 20 | Uninstall on the PC of step 4 | program, service and start-up entry gone, data kept | |
+
 Work through the sections in order; tick each box or note what happened. Use the latest Release build
 (`dotnet build SpaceDeck.slnx -c Release`) and the installed collector service (`scripts\Install-Collector.ps1`).
 "Expected" is what should happen; anything else is a bug to report (a screenshot helps).
@@ -253,8 +280,8 @@ longer sections below are for what this list only touches.
 
 ### 1. Build and tests
 - [ ] `dotnet build SpaceDeck.slnx -c Release`: no warnings or errors. `dotnet test SpaceDeck.slnx -c Release`: all
-      pass. The App tests load the pages, tiles and tables in both looks and fail on binding errors; they have never run
-      before on Windows.
+      pass. The App tests load the pages, tiles and tables in both looks and fail on binding errors; these tests
+      run on Windows only.
 
 ### 2. Pictures of every page
 Made-up readings, no window, nothing real touched (`tools\Make-Pictures.ps1`; its head says what it does and where the
@@ -270,8 +297,8 @@ files are).
 ### 3. Classic beside 0.2.3
 - [ ] **Classic is as before:** start 0.3.0 over the 0.2.3 settings. It opens in the look you had, on the last page:
       dashboards, sidebar, edit mode (no undo buttons), dashboard menu, cooler screen and phone page look the same, at
-      960 pixels and wide. Stop the collector for a moment: "No data since…", as before; the cooler screen goes on with
-      dashes. Only these differ, all on purpose:
+      960 pixels and wide. Stop the collector for a moment: "No data since…", as before; the cooler screen turns
+      black at once (the service itself stopped; when only the readings stop, it goes on with dashes). Only these differ, all on purpose:
       1. Look list: every skin twice, "…, classic" under "As before 0.3"; Monochrome is "Monochrome light, classic".
       2. Dashboard menu: "Restore my old layout…" when there is a copy.
       3. Ctrl+Z and Ctrl+Y work while editing (nothing shows it).
