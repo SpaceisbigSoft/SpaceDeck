@@ -53,6 +53,7 @@ public sealed partial class RecordingsViewModel : ObservableObject
         _store = store;
         _dialogs = dialogs;
         recorder.RecordingsChanged += Refresh;
+        Themes.SkinManager.NewLookChanged += (_, _) => Refresh(); // the lines are worded for the look
         store.PropertyChanged += (_, e) =>
         {
             // The crash reports tell why a recording was cut off.
@@ -162,8 +163,15 @@ public sealed partial class RecordingsViewModel : ObservableObject
     [RelayCommand]
     private void OpenFolder()
     {
-        Directory.CreateDirectory(RecordingService.Directory);
-        CollectorServiceStatus.OpenUrl(RecordingService.Directory);
+        try
+        {
+            Directory.CreateDirectory(RecordingService.Directory);
+            Message = CollectorServiceStatus.OpenUrl(RecordingService.Directory) ? null : $"Couldn't open {RecordingService.Directory}.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Message = $"Couldn't open the recordings folder: {ex.Message}";
+        }
     }
 
     internal static string FormatValue(SensorKind kind, double? value, TemperatureUnit unit) =>
@@ -174,16 +182,24 @@ public sealed partial class RecordingsViewModel : ObservableObject
         // Fixed limits and headroom ("Distance to TjMax"), and sensors that never changed, aren't peaks.
         var temperatures = summary.Sensors.Where(s => s.Kind == SensorKind.Temperature && s.Max is not null && TemperatureNames.IsRealTemperature(s.KnownName)).ToList();
         var hottest = RecordingPeaks.Highest(temperatures, s => s.Min, s => s.Max, 3)
-            .Select(s => $"{s.Name} {FormatValue(s.Kind, s.Max, unit)}");
+            .Select(s => $"{(Themes.SkinManager.NewLook ? NameOf(s) : s.Name)} {FormatValue(s.Kind, s.Max, unit)}");
         var highlights = string.Join(" · ", hottest);
         var peaks = highlights.Length > 0 ? $"Peaks: {highlights}"
             : temperatures.Count > 0 ? "No temperature changes recorded"
             : "No temperatures recorded";
 
         var crossed = summary.Sensors.Where(s => s.WarningSeconds + s.CriticalSeconds > 0).ToList();
+        var past = $"{crossed.Count} sensor{(crossed.Count == 1 ? "" : "s")} past limits";
+        if (Themes.SkinManager.NewLook && crossed.Count > 0)
+        {
+            // Which ones: the longest past a limit first.
+            var worst = crossed.OrderByDescending(s => s.CriticalSeconds).ThenByDescending(s => s.WarningSeconds).Take(crossed.Count == 3 ? 3 : 2).Select(NameOf).ToList();
+            past = $"Past limits: {string.Join(", ", worst)}{(crossed.Count > worst.Count ? $" and {crossed.Count - worst.Count} more" : "")}";
+        }
+
         var alerts = crossed.Count == 0
             ? "No limits crossed"
-            : $"{crossed.Count} sensor{(crossed.Count == 1 ? "" : "s")} past limits"
+            : past
               + (crossed.Any(s => s.CriticalSeconds > 0) ? $" (critical for {RecordingService.Format(TimeSpan.FromSeconds(crossed.Max(s => s.CriticalSeconds)))})" : "");
 
         var notes = $"{(summary.Automatic ? " · automatic" : "")}{Ending(summary, crashes)}";
@@ -191,8 +207,12 @@ public sealed partial class RecordingsViewModel : ObservableObject
         return new RecordingRow(summary, summary.Name, when, peaks, alerts, crossed.Count > 0) { Notes = notes };
     }
 
+    /// <summary>The name, with the device's where it says nothing alone: every drive has a "Temperature".</summary>
+    internal static string NameOf(RecordingSensorStats sensor) =>
+        sensor.Group.Length > 0 && sensor.Name is "Temperature" or "Composite Temperature" ? $"{sensor.Group} {sensor.Name}" : sensor.Name;
+
     private static string Ending(RecordingSummary summary, IReadOnlyList<CrashReport> crashes) =>
-        !summary.InProgress ? ""
+        !summary.InProgress ? summary.Incomplete ? " · the end is missing (the disk was full or gone)" : ""
         : CrashReports.EndedInCrash(crashes, summary.End.ToUnixTimeMilliseconds()) ? " · ended by a PC crash, see Stability"
         : " · ended unexpectedly";
 }
