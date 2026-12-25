@@ -11,7 +11,7 @@
       <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Settings.MinimizeToTray}" />
     </controls:SettingRow>
     <controls:SettingRow Key="keep-running" Title="Keep running when I close the window"
-                         Help="Alerts keep working from the tray. Point at the tray icon for temperatures; right-click it to open or exit.">
+                         Help="Alerts, the sidebar, the phone page and the cooler screen go on from the tray. Point at the tray icon for temperatures; right-click it to open or exit.">
       <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Settings.CloseToTray}" />
     </controls:SettingRow>
   </StackPanel>

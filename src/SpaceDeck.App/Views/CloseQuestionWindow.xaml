@@ -1,0 +1,20 @@
+<Window x:Class="SpaceDeck.App.Views.CloseQuestionWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Close SpaceDeck" Width="520" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource Skin.Background}" Foreground="{DynamicResource Skin.Text}"
+        FontFamily="{DynamicResource Skin.Font.Body}">
+  <StackPanel Margin="24,20">
+    <TextBlock Text="Keep SpaceDeck running in the tray?" Style="{DynamicResource Ui.Heading}" />
+    <TextBlock x:Name="Explanation" Style="{DynamicResource Ui.Label}" Margin="0,10,0,0" TextWrapping="Wrap"
+               Text="In the tray, your alerts, the sidebar, the phone page and the cooler screen go on working. If you close SpaceDeck, they stop until you start it again." />
+    <CheckBox x:Name="StartBox" Content="Also start SpaceDeck with Windows, in the tray" Style="{DynamicResource Ui.CheckBox}" Margin="0,16,0,0" />
+    <TextBlock x:Name="WhereToChange" Style="{DynamicResource Ui.Caption}" Margin="0,16,0,0" TextWrapping="Wrap" />
+    <WrapPanel HorizontalAlignment="Right" Margin="0,16,0,0">
+      <Button Content="Cancel" IsCancel="True" Style="{DynamicResource Ui.Button}" Margin="0,4,0,0" />
+      <Button Content="Close SpaceDeck" Click="Close_Click" Style="{DynamicResource Ui.Button}" Margin="8,4,0,0" />
+      <Button x:Name="Keep" Content="Keep running" IsDefault="True" Click="Keep_Click" Style="{DynamicResource Ui.Button.Filled}" Margin="8,4,0,0" />
+    </WrapPanel>
+  </StackPanel>
+</Window>

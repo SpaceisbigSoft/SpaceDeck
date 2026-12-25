@@ -56,6 +56,79 @@ public sealed class NewDashboardTests
         }
     }
 
+    private static SensorCatalog WithTheDriver(int version, bool board = true) => new(version,
+        [
+            new HardwareInfo("cpu", "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm"),
+            new HardwareInfo("gpu", "NVIDIA GeForce RTX 3060 Ti", HardwareKind.Gpu, null, "lhm"),
+            new HardwareInfo("chip", "Nuvoton NCT6687D", HardwareKind.SuperIo, null, "lhm"),
+        ],
+        [
+            new SensorInfo("cpu/t", "cpu", "CPU Package", SensorKind.Temperature, "", "lhm", null),
+            new SensorInfo("gpu/t", "gpu", "GPU Core", SensorKind.Temperature, "", "lhm", null),
+            .. board
+                ? new[]
+                {
+                    new SensorInfo("cpu/p", "cpu", "CPU Package", SensorKind.Power, "W", "lhm", null),
+                    new SensorInfo("chip/v", "chip", "+12V", SensorKind.Voltage, "V", "lhm", 12f),
+                }
+                : [],
+        ]);
+
+    /// <summary>The first start came before the PawnIO driver: what it brings joins the dashboard, without a step for undo.</summary>
+    [Fact]
+    public void TheFirstDashboard_IsCompleted_WhenTheRestArrives() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var first = Assert.Single(pc.Dashboards.Dashboards);
+        Assert.DoesNotContain(first.Document.Tiles, t => t.Title == "CPU power");
+
+        pc.Store.ApplyCatalog(WithTheDriver(2));
+        Assert.Contains(first.Document.Tiles, t => t.Title == "CPU power");
+        Assert.Contains(first.Tiles, t => t.Spec.Type == WidgetType.Rails);
+        Assert.Contains(Assert.Single(pc.Repository.LoadAll()).Tiles, t => t.Type == WidgetType.Rails);
+        Assert.False(pc.Dashboards.UndoCommand.CanExecute(null));
+
+        pc.Store.ApplyCatalog(WithTheDriver(3, board: false)); // gone for a while: its tiles wait
+        Assert.Contains(first.Document.Tiles, t => t.Type == WidgetType.Rails);
+    });
+
+    [Fact]
+    public void AFirstDashboardSomebodyChanged_StaysAsItIs() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var first = Assert.Single(pc.Dashboards.Dashboards);
+        first.Name = "Mine";
+        var before = DashboardRepository.Serialize(first.Document);
+        pc.Store.ApplyCatalog(WithTheDriver(2));
+        Assert.Equal(before, DashboardRepository.Serialize(first.Document));
+    });
+
+    [Fact]
+    public void WhileTheLayoutIsEdited_NothingMoves_AndDoneCompletesIt() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var first = Assert.Single(pc.Dashboards.Dashboards);
+        pc.Dashboards.IsEditing = true;
+        pc.Store.ApplyCatalog(WithTheDriver(2));
+        Assert.DoesNotContain(first.Document.Tiles, t => t.Type == WidgetType.Rails);
+        pc.Dashboards.IsEditing = false;
+        Assert.Contains(first.Document.Tiles, t => t.Type == WidgetType.Rails);
+    });
+
+    [Fact]
+    public void DiscardedChanges_AreSaid_WithTheirUndo() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var first = Assert.Single(pc.Dashboards.Dashboards);
+        pc.Dashboards.IsEditing = true;
+        first.Name = "Mine";
+        pc.Dashboards.DiscardChangesCommand.Execute(null);
+        Assert.Equal(("Main", false, true, "Changes discarded."),
+            (first.Name, pc.Dashboards.IsEditing, pc.Dashboards.ShowLayoutSaved, pc.Dashboards.LayoutSavedText));
+        pc.Dashboards.UndoCommand.Execute(null);
+        Assert.Equal("Mine", first.Name);
+    });
+
     private static string Unique(string name) => name == "Dashboard" ? "Dashboard 2" : name;
 
     [Fact]

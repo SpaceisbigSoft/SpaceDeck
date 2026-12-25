@@ -94,6 +94,12 @@ public sealed class AppSettings
     /// <summary>The window's close button hides SpaceDeck to the tray instead of quitting.</summary>
     public bool CloseToTray { get; set; }
 
+    /// <summary>
+    /// <see cref="CloseToTray"/> was chosen, in the question at the first close or in Settings. False in settings from before
+    /// 0.3.0: whoever hasn't turned it on is asked once.
+    /// </summary>
+    public bool CloseAnswered { get; set; }
+
     /// <summary>Minimizing hides SpaceDeck to the tray instead of the taskbar.</summary>
     public bool MinimizeToTray { get; set; }
 

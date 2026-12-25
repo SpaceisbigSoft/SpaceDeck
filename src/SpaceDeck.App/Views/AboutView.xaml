@@ -57,7 +57,7 @@
             <TextBlock Text="{Binding Updates.InstallStatus}" Foreground="{DynamicResource Skin.Text}" Margin="0,8,0,0" TextWrapping="Wrap"
                        Visibility="{Binding Updates.InstallStatus, Converter={StaticResource VisibleWhen}}" />
             <TextBlock Text="{Binding Updates.Available.Notes}" Style="{StaticResource Caption}" Margin="0,8,0,0"
-                       TextWrapping="Wrap" TextTrimming="None" MaxHeight="240" />
+                       TextWrapping="Wrap" TextTrimming="None" />
           </StackPanel>
         </StackPanel>
       </Border>

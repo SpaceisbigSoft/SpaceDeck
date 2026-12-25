@@ -34,6 +34,10 @@ public sealed partial class DashboardViewModel : ObservableObject
     [ObservableProperty]
     private bool _showLayoutSaved;
 
+    /// <summary>What <see cref="ShowLayoutSaved"/> says beside its Undo.</summary>
+    [ObservableProperty]
+    private string _layoutSavedText = "Layout saved.";
+
     public DashboardViewModel(SensorStore store, FanProfileService fanProfiles, DashboardRepository repository, DialogService dialogs, AppSettings settings, SensorLinker linker)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -144,6 +148,11 @@ public sealed partial class DashboardViewModel : ObservableObject
         {
             ShowLayoutSaved = _history.HasEditChanges && !Dashboards.Any(d => d.SaveFailed);
             _history.EndEdit();
+            LayoutSavedText = "Layout saved.";
+            foreach (var dashboard in Dashboards)
+            {
+                Complete(dashboard); // sensors may have arrived meanwhile
+            }
         }
 
         OnHistoryChanged();
@@ -188,6 +197,8 @@ public sealed partial class DashboardViewModel : ObservableObject
         {
             _history.Record("discard changes", Capture());
             IsEditing = false;
+            LayoutSavedText = "Changes discarded.";
+            ShowLayoutSaved = !Dashboards.Any(d => d.SaveFailed);
         }
 
         OnHistoryChanged();
@@ -237,6 +248,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
         else if (_history.Record(step, Capture(), repeatKey))
         {
+            LayoutSavedText = "Layout saved.";
             ShowLayoutSaved = !IsEditing && !Dashboards.Any(d => d.SaveFailed);
         }
 
@@ -444,17 +456,52 @@ public sealed partial class DashboardViewModel : ObservableObject
     {
         if (Dashboards.Count == 0 && _services.Store.Sensors.Count > 0)
         {
-            var doc = DefaultDashboard.Create(_services.Store.Sensors);
-            doc.MoveGroups = MovesNewDashboards;
-            Selected = Add(doc);
+            Selected = Add(MakeAutomatically());
             _history.Track(Capture()); // not a step: there was nothing before it
             return;
         }
 
         foreach (var dashboard in Dashboards)
         {
-            dashboard.Rebuild();
+            if (!Complete(dashboard))
+            {
+                dashboard.Rebuild();
+            }
         }
+    }
+
+    /// <summary>The default dashboard for the sensors there are now, marked so that it can be completed later.</summary>
+    private DashboardDocument MakeAutomatically()
+    {
+        var doc = DefaultDashboard.Create(_services.Store.Sensors);
+        doc.MoveGroups = MovesNewDashboards;
+        AutomaticLayout.Mark(doc);
+        return doc;
+    }
+
+    /// <summary>
+    /// The first start can come before the PawnIO driver is installed: a dashboard made then has no motherboard and no
+    /// processor power. It gets the rest when that arrives, unless somebody has changed it or is about to. No step for undo.
+    /// </summary>
+    private bool Complete(DashboardDocumentViewModel dashboard)
+    {
+        if (IsEditing || dashboard.HasUnsavedNudges || System.Windows.Interop.ComponentDispatcher.IsThreadModal
+            || !AutomaticLayout.IsUntouched(dashboard.Document))
+        {
+            return false;
+        }
+
+        var made = DefaultDashboard.Create(_services.Store.Sensors);
+        if (!AutomaticLayout.ShouldComplete(dashboard.Document, made))
+        {
+            return false;
+        }
+
+        dashboard.Document.Tiles = made.Tiles;
+        AutomaticLayout.Mark(dashboard.Document);
+        dashboard.Rebuild();
+        dashboard.Save();
+        return true;
     }
 
     /// <summary>Reopens the dashboard windows that were open when the app last exited (e.g. on a second monitor).</summary>
@@ -582,9 +629,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             if (Dashboards.Count == 0)
             {
                 // Never leave the page empty: start over from the detected hardware.
-                var doc = DefaultDashboard.Create(_services.Store.Sensors);
-                doc.MoveGroups = MovesNewDashboards;
-                Selected = Add(doc);
+                Selected = Add(MakeAutomatically());
             }
             else
             {
@@ -614,7 +659,17 @@ public sealed partial class DashboardViewModel : ObservableObject
             return;
         }
 
+        if (Selected.Document.Screen is { } screen)
+        {
+            // Made for a small screen: the starter for that screen, not a desktop's tiles.
+            Selected.ApplyScreenLayout(!screen.IsMonitor
+                ? DefaultDashboard.CreateCoolerScreen(_services.Store.Sensors, null, screen.Width, screen.Height)
+                : DefaultDashboard.CreateStarter(screen.Width > screen.Height ? DashboardStarter.WideScreen : DashboardStarter.TallScreen, _services.Store.Sensors).Document);
+            return;
+        }
+
         Selected.Document.Tiles = DefaultDashboard.Create(_services.Store.Sensors).Tiles;
+        AutomaticLayout.Mark(Selected.Document);
         Selected.Rebuild();
         Selected.Save($"reset {Selected.Name}");
     }
