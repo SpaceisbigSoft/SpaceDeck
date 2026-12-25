@@ -19,6 +19,12 @@ public static class FanControlConfigs
 
     private const long MaxConfigBytes = 5 * 1024 * 1024;
 
+    private static readonly JsonDocumentOptions Lenient = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
+
+    /// <summary>Opens one of FanControl's files. It may be writing it right now: share it rather than fail, or make it fail.</summary>
+    internal static FileStream OpenShared(string path) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
     /// <summary>Lists saved configs. Files that look like FanControl configs come first; if none do, all .json files are returned.</summary>
     public static IReadOnlyList<FanControlConfig> List(FanControlInstall install)
     {
@@ -80,8 +86,7 @@ public static class FanControlConfigs
                 return null;
             }
 
-            // FanControl may be writing the file right now: share it rather than fail.
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = OpenShared(path);
             return ParseActive(stream);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -96,7 +101,7 @@ public static class FanControlConfigs
         ArgumentNullException.ThrowIfNull(cache);
         try
         {
-            using var doc = JsonDocument.Parse(cache, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+            using var doc = JsonDocument.Parse(cache, Lenient);
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
             {
                 return null;
@@ -145,8 +150,8 @@ public static class FanControlConfigs
 
         try
         {
-            using var stream = file.OpenRead();
-            using var doc = JsonDocument.Parse(stream);
+            using var stream = OpenShared(file.FullName);
+            using var doc = JsonDocument.Parse(stream, Lenient);
             return doc.RootElement.ValueKind == JsonValueKind.Object;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
@@ -168,8 +173,8 @@ public static class FanControlConfigs
 
         try
         {
-            using var stream = file.OpenRead();
-            using var doc = JsonDocument.Parse(stream);
+            using var stream = OpenShared(file.FullName);
+            using var doc = JsonDocument.Parse(stream, Lenient);
             return doc.RootElement.ValueKind == JsonValueKind.Object
                 && doc.RootElement.TryGetProperty("Main", out var main)
                 && main.ValueKind == JsonValueKind.Object;
