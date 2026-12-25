@@ -101,10 +101,22 @@ public class FrozenGpuWatchTests
     public void BlankValues_AreNotFrozen()
     {
         var watch = new FrozenGpuWatch();
-        var blank = Values(null, 1800, 120.5f, 30);
+        var blank = Values(null, null, null, null); // no reader runs
 
         watch.Look(TempClockPowerLoad, blank, S(0));
         Assert.Empty(watch.Look(TempClockPowerLoad, blank, S(120)));
+    }
+
+    [Fact]
+    public void ASensorTheReaderNoLongerLists_DoesntHideAFrozenGpu()
+    {
+        var watch = new FrozenGpuWatch();
+        var same = Values(null, 1800, 120.5f, 30);
+
+        watch.Look(TempClockPowerLoad, same, S(0));
+        Assert.Single(watch.Look(TempClockPowerLoad, same, S(60)));
+
+        Assert.Empty(watch.Look(TempClockPowerLoad, Values(45, 1800, 120.5f, 30), S(61))); // it came back: a change
     }
 
     [Fact]
