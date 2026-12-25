@@ -211,6 +211,19 @@ In the new look only:
 - A recording's details are a table again.
 - The sensor list for a calculated sensor is readable in dark looks, and its first row no longer looks chosen.
 - A dashboard on the cooler screen takes on a new skin at once, background included.
+- When the disk is full, a rule that records no longer starts a new recording every second. It tries again after 10 minutes.
+- A minimized dashboard window comes back when you open it again or press its hotkey, and undoing "delete dashboard" brings
+  back its window too.
+- AMD processors: while another program blocks the reading, the temperature is blank instead of an old value.
+- If the hardware can't be opened at the start, SpaceDeck tries again by itself. A graphics card whose driver stopped answering
+  stays blank until it answers.
+- "Restart sensors" no longer holds up all readings for half a minute when a device hangs.
+- The fan profile list at the top turns on when FanControl is started or chosen after SpaceDeck.
+- Settings no longer say "Saved" for an update interval that the background service refused, and a failed CSV export no longer
+  blocks the next one.
+- Removing a paired device ends its live view at once, and the phone page no longer makes SpaceDeck stall when it loads long
+  graphs.
+- A program that sends garbage to the background service can no longer fill the log.
 
 ## [0.2.3] - 2026-12-23
 
