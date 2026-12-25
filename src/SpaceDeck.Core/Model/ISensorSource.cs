@@ -15,7 +15,10 @@ public interface ISensorSource : IDisposable
 
     SourceStatus Status { get; }
 
-    /// <summary>User-facing explanation when <see cref="Status"/> isn't <see cref="SourceStatus.Ok"/>.</summary>
+    /// <summary>
+    /// User-facing explanation when <see cref="Status"/> isn't <see cref="SourceStatus.Ok"/>. With Ok: what the user should
+    /// know although reading works (a processor temperature this PC doesn't give, an outdated driver), or null.
+    /// </summary>
     string? StatusMessage { get; }
 
     SensorCatalog Catalog { get; }
@@ -55,6 +58,12 @@ public interface ISensorSource : IDisposable
     /// read, so the collector puts a reopen off. Any thread.
     /// </summary>
     bool IsBusy => false;
+
+    /// <summary>
+    /// True when the last <see cref="Read"/> handed out values an earlier one did already, because a new read isn't back yet:
+    /// fine to show for a moment, but no proof of anything now.
+    /// </summary>
+    bool IsRepeating => false;
 
     /// <summary>The PC just woke up: time spent asleep must not count as a device or process not answering.</summary>
     void OnResumed()
