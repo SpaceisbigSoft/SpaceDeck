@@ -152,6 +152,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
             StopDrawing(); // the new one starts with a frame at once
             _settings.Content = value.Value;
+            _retryPause.Reset();
             if (_settings.Enabled && value.Value == ScreenContentMode.Dashboard)
             {
                 EnsureDashboard();
@@ -207,6 +208,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
             StopDrawing(); // the new one starts with a frame at once
             _settings.DisplayId = value.Id;
+            _retryPause.Reset();
             _service.Save();
             OnPropertyChanged();
             OnPropertyChanged(nameof(Colours));
@@ -370,6 +372,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             }
 
             _settings.DashboardId = value.Id;
+            _retryPause.Reset();
             _service.Save();
             OnPropertyChanged();
             UpdateRunning();
@@ -972,16 +975,10 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             var rotation = _settings.Rotation;
             var (drawWidth, drawHeight) = ScreenGeometry.DrawSize(_target.Width, _target.Height, rotation);
             BitmapSource upright;
+            var started = _clock.Elapsed;
             if (dashboard is not null)
             {
-                var started = _clock.Elapsed;
                 upright = (_renderer ??= NewRenderer()).Render(dashboard, drawWidth, drawHeight, notice);
-                if (_pacer is { } pacer && _room!.After(_clock.Elapsed - started) is var most && most != pacer.MaxFramesPerSecond)
-                {
-                    _pacer = new FramePacer(most, KeepAlive); // this thread is the window's too
-                    _pacer.ShouldSend(started, ContentVersion(_renderer, started)); // this one
-                }
-
                 dashboard.ScreenPreview = upright;
             }
             else
@@ -990,12 +987,25 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             }
 
             Preview = upright;
+            var (pacer, version) = (_pacer, _renderer is { } drawnBy ? ContentVersion(drawnBy, started) : 0);
 
             // A dashboard with a GIF on it (paced) shares the animation budget; a plain one is sent every few seconds.
             var budget = _pacer is not null ? ScreenFrameBudget.ForAnimation(_settings.MaxFramesPerSecond) : ScreenFrameRules.MaxJpegBytes;
             var picker = _qualityPicker ??= new JpegQualityPicker(_settings.JpegQuality, budget);
             picker.Configure(_settings.JpegQuality, budget);
-            var jpeg = await Task.Run(() => CoolerScreenRenderer.EncodeJpeg(CoolerScreenRenderer.Rotate(upright, rotation), picker));
+            var drawing = _clock.Elapsed - started;
+            var (jpeg, encoding) = await Task.Run(() =>
+            {
+                var begun = Stopwatch.GetTimestamp();
+                var encoded = CoolerScreenRenderer.EncodeJpeg(CoolerScreenRenderer.Rotate(upright, rotation), picker);
+                return (encoded, Stopwatch.GetElapsedTime(begun));
+            });
+            if (pacer is not null && pacer == _pacer && _room!.After(drawing + encoding) is var most && most != pacer.MaxFramesPerSecond)
+            {
+                _pacer = new FramePacer(most, KeepAlive);
+                _pacer.ShouldSend(started, version); // this one, not what a GIF has shown since
+            }
+
             if (jpeg is null)
             {
                 Status = "This dashboard doesn't fit in a 256 KiB picture: choose a simpler one or a lower quality.";
@@ -1202,6 +1212,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         }
 
         _settings.MediaPath = stored;
+        _retryPause.Reset();
         _settings.MediaName = Path.GetFileName(path);
         _service.Save();
         OnPropertyChanged(nameof(FileText));
@@ -1217,6 +1228,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         }
 
         _settings.SlideshowFolder = folder;
+        _retryPause.Reset();
         _service.Save();
         OnPropertyChanged(nameof(FolderText));
         UpdateRunning();

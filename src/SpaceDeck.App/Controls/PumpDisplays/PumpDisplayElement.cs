@@ -222,6 +222,9 @@ public sealed class PumpDisplayElement : FrameworkElement
     private static void Log(Exception ex) => LogFiles.Append(Path.Combine(AppSettings.Directory, "app-errors.log"),
         string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  Picture of a cooler display: {ex}{Environment.NewLine}"));
 
+    /// <summary>For the tests: a growing display's renderer is kept.</summary>
+    internal bool HasRenderer => _pixels is not null;
+
     /// <summary>The renderer keeps megabytes; one that computes a frame is let go when that is done.</summary>
     private void Release()
     {
@@ -298,6 +301,11 @@ public sealed class PumpDisplayElement : FrameworkElement
     private void OnDesignChanged()
     {
         _hasFailed = false;
+        if (_pixelsOf != PumpDisplays.Find(Design).Pixel)
+        {
+            Release(); // also for a display that needs none
+        }
+
         UpdateMoving();
     }
 

@@ -168,6 +168,23 @@ public class PumpDisplayViewTests
         }
     });
 
+    [Fact]
+    public void AnotherDisplay_LetsTheGrowingOnesRendererGo() => WpfApp.Run(() =>
+    {
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            return; // nothing moves on this PC
+        }
+
+        var element = new PumpDisplayElement { Design = PumpDisplays.All.First(d => d.IsGrowing).Id, IsMoving = true };
+        WpfApp.Show(() => element, 200, 200, _ =>
+        {
+            Wait(() => element.HasRenderer);
+            element.Design = PumpDisplays.All[0].Id;
+            Assert.False(element.HasRenderer);
+        });
+    });
+
     /// <summary>A GIF rests while nobody sees it; the cooler's offscreen copy goes on.</summary>
     [Fact]
     public void AGifNobodySees_Rests_ButNotTheCoolers() => WpfApp.Run(() =>

@@ -50,13 +50,15 @@ public readonly record struct PixelTarget(double Load, double Heat, double Alarm
         var alarm = all.Any(v => v?.State == PumpDisplayState.Critical) ? 1 : all.Any(v => v?.State == PumpDisplayState.Warning) ? 0.5 : 0;
         if (load is null)
         {
-            // What it grows with is missing; a passed limit elsewhere must be seen all the same, so it grows with the heat meanwhile.
-            if (alarm == 0 || hottest is null)
+            // What it grows with is missing; a passed limit elsewhere must be seen all the same, so it
+            // grows with the heat meanwhile, or with the alarm itself where only the coolant or the pump is left.
+            if (alarm == 0)
             {
                 return None;
             }
 
-            (load, heat) = (hottest, hottest);
+            var instead = hottest ?? alarm;
+            (load, heat) = (instead, instead);
         }
 
         // Without a pump sensor it flows gently; a pump that stopped reporting stands still.
