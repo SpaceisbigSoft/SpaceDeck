@@ -136,6 +136,7 @@ public sealed partial class SensorStore : ObservableObject
             // Raise even when equal to the last one, so the Settings switches resync after a rejected change.
             OnPropertyChanged(nameof(CollectorStatus));
             NotifyCollectorFeatures();
+            _ = SendCalculatedAsync();
         });
         client.HelloReceived += hello => Post(() =>
         {
@@ -232,6 +233,34 @@ public sealed partial class SensorStore : ObservableObject
     {
         BuildCalculated();
         CatalogApplied?.Invoke();
+        _ = SendCalculatedAsync();
+    }
+
+    /// <summary>What the collector records of a calculated sensor; null when it can't (an input that is itself calculated).</summary>
+    internal CalculatedColumn? ColumnOf(CalculatedSensor sensor)
+    {
+        ArgumentNullException.ThrowIfNull(sensor);
+        SensorOverride?[] corrections = [.. sensor.Inputs.Select(_customizations.Get)];
+        var column = new CalculatedColumn(sensor.Operation, [.. sensor.Inputs], [.. corrections.Select(c => c?.Scale ?? 1)], [.. corrections.Select(c => c?.Offset ?? 0)]);
+        return column.IsValid && !sensor.Inputs.Exists(CalculatedSensor.IsCalculated) ? column : null;
+    }
+
+    /// <summary>Has the collector record the calculated sensors as they are now. It ignores what it already knows.</summary>
+    private async Task SendCalculatedAsync()
+    {
+        if (CollectorStatus is not { CalculatedHistory: true, ChangesRefused: null })
+        {
+            return;
+        }
+
+        try
+        {
+            await _client.SetCalculatedAsync([.. _settings.CalculatedSensors.Select(ColumnOf).OfType<CalculatedColumn>()]);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            // Sent again after the next connection's status.
+        }
     }
 
     /// <summary>Adds a sensor item per calculated sensor (group "Calculated") after the collector's sensors.</summary>
@@ -534,6 +563,10 @@ public sealed partial class SensorStore : ObservableObject
         }
 
         CustomizationApplied?.Invoke(sensorId);
+        if (sensorId is null || _settings.CalculatedSensors.Exists(c => c.Inputs.Contains(sensorId)))
+        {
+            _ = SendCalculatedAsync(); // an input's correction may be another one now
+        }
     }
 
     /// <summary>Once a second: blanks every sensor when the readings stopped (the next frame brings them back).</summary>

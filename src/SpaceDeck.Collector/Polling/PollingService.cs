@@ -651,7 +651,8 @@ public sealed partial class PollingService : BackgroundService
             MinMaxResetUnixMs: _minMaxResetUnixMs,
             DiskHistory: _hub.Disk is not null,
             CanRestartSensors: !_settings.IsReplay, // a replay has no hardware to restart
-            HourlyHistory: _hub.Disk is not null));
+            HourlyHistory: _hub.Disk is not null,
+            CalculatedHistory: _hub.Disk is not null));
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Restarting the sensors ({Why}).")]
     private static partial void LogRestartSensors(ILogger logger, string why);

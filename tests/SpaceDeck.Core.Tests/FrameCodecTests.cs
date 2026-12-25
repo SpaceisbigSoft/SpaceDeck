@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 
@@ -57,6 +58,7 @@ public class FrameCodecTests
             new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", "refused", ChangesRefused: "refused"),
             new ScreenFrameRequest("lianli:/LianLi/0", [0xFF, 0xD8, 0xFF, 0xD9]),
             new RestartSensorsRequest(),
+            new SetCalculatedRequest([new CalculatedColumn(CalcOperation.Sum, ["a", "b"], [1, 2], [0, 3])]),
             new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", null, CanRestartSensors: true, HourlyHistory: true),
             new RestartCoolerUsbRequest(),
             new RestartCoolerUsbRequest(1_766_000_000_000),
@@ -182,17 +184,18 @@ public class FrameCodecTests
     [Fact]
     public void CollectorStatus_FromAnOlderCollector_WithoutChangesRefused_ReadsAsAllowed()
     {
-        // The same status as an older collector writes it: 12 fields, no ChangesRefused (key 12), no CanRestartSensors (13), no HourlyHistory (14).
+        // The same status as an older collector writes it: 12 fields, no ChangesRefused (key 12), no CanRestartSensors (13), no HourlyHistory (14), no CalculatedHistory (15).
         var current = FrameCodec.Serialize(new CollectorStatusMessage(1000, false, true, false, 3600, true, true, "x", null, 5, 6, true));
-        Assert.Equal(new byte[] { 0x92, 0x07, 0x9F }, current[..3]); // union [7, array of 15]
-        Assert.Equal(0xC0, current[^3]); // ChangesRefused: nil
-        Assert.Equal(new byte[] { 0xC2, 0xC2 }, current[^2..]); // CanRestartSensors, HourlyHistory: false
-        byte[] older = [0x92, 0x07, 0x9C, .. current[3..^3]];
+        Assert.Equal(new byte[] { 0x92, 0x07, 0xDC, 0, 16 }, current[..5]); // union [7, array of 16]
+        Assert.Equal(0xC0, current[^4]); // ChangesRefused: nil
+        Assert.Equal(new byte[] { 0xC2, 0xC2, 0xC2 }, current[^3..]); // CanRestartSensors, HourlyHistory, CalculatedHistory: false
+        byte[] older = [0x92, 0x07, 0x9C, .. current[5..^4]];
 
         var status = Assert.IsType<CollectorStatusMessage>(FrameCodec.Deserialize(older));
         Assert.Null(status.ChangesRefused);
         Assert.False(status.CanRestartSensors); // the app hides "Restart sensors"
         Assert.False(status.HourlyHistory); // History says it only has 7 days
+        Assert.False(status.CalculatedHistory); // the app sends no calculated sensors
         Assert.True(status.DiskHistory);
         Assert.Equal(6, status.MinMaxResetUnixMs);
     }

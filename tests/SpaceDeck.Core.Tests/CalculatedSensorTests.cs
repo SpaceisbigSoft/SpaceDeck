@@ -36,4 +36,19 @@ public class CalculatedSensorTests
         Assert.False(CalculatedSensor.IsCalculated("lhm:/cpu/0/temperature/0"));
         Assert.Equal(calc.Id, calc.Clone().Id);
     }
+
+    [Fact]
+    public void AColumn_HasAnotherId_WhenItsResultsWouldDiffer()
+    {
+        var column = new CalculatedColumn(CalcOperation.Sum, ["a", "b"], [1, 1], [0, 0]);
+        Assert.Equal(column.StoredId(), (column with { Inputs = ["a", "b"] }).StoredId());
+        CalculatedColumn[] others = [column with { Operation = CalcOperation.Max }, column with { Inputs = ["a", "c"] }, column with { Scales = [1, 1.5] }, column with { Offsets = [0, 1] }];
+        Assert.Equal(5, others.Append(column).Select(c => c.StoredId()).Distinct().Count());
+        Assert.Equal(24f, (column with { Scales = [1, 2] }).Evaluate(id => id == "a" ? 4 : 10));
+        Assert.Null(column.Evaluate(id => id == "a" ? 4 : null));
+
+        Assert.True(column.IsValid);
+        CalculatedColumn[] bad = [column with { Inputs = [] }, column with { Inputs = null! }, column with { Inputs = ["a", null!] }, column with { Scales = [1] }, column with { Offsets = [0, double.NaN] }, column with { Operation = (CalcOperation)99 }];
+        Assert.All(bad, c => Assert.False(c.IsValid));
+    }
 }

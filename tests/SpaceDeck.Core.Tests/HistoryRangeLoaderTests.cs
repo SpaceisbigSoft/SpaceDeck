@@ -286,6 +286,59 @@ public sealed class HistoryRangeLoaderTests
     }
 
     [Fact]
+    public void ACalculatedSensor_IsAsRecorded_AndWorkedOutOnlyWhereItWasnt()
+    {
+        var column = new CalculatedColumn(CalcOperation.Sum, ["a", "b"], [1, 1], [0, 0]);
+        var id = column.StoredId();
+        var source = new HistorySource("calc:1", null, new CalculatedSensor { Inputs = ["a", "b"], Factor = -2, Offset = 1 }, [new("a"), new("b")], id);
+        var sources = new HistorySources([source]);
+        Assert.Equal(["a", "b", id, CalculatedColumn.RecordedIdOf(id)], sources.Ids);
+
+        // Not recorded yet; recorded; recorded, and the inputs were never there together.
+        var answer = new HistoryResponse(1, [0, Hour, 2 * Hour], sources.Ids,
+            [[10, 10, 10], [20, 20, 20], [null, 33, null], [null, 0.5f, 0]],
+            [[5, 5, 5], [5, 5, 5], [null, 31, null], [null, 0, 0]],
+            [[50, 50, 50], [50, 50, 50], [null, 40, null], [null, 1, 0]],
+            RowMs: Hour, RowMinutes: [[60, 60, 60], [50, 50, 50], [60, 7, 60], [60, 60, 60]]);
+        var table = sources.Read(answer);
+        Assert.Equal([-59, -65, float.NaN], table.Values.Select(v => v[0]));
+        Assert.Equal((-59f, -59f), (table.Min![0][0], table.Max![0][0]));
+        Assert.Equal((-79f, -61f), (table.Min[1][0], table.Max[1][0]));
+        Assert.Equal([false, true, true], sources.ReadRecorded(answer).Select(r => r[0]));
+        Assert.Equal([50, 7], sources.ReadMinutes(answer)!.Take(2).Select(r => r[0]));
+
+        HistoryLine Line(int row)
+        {
+            var lines = new HistoryLines();
+            lines.Add(table.Slice(row, 1), Hour, true, null, [sources.ReadRecorded(answer)[row]]);
+            return lines.Build(sources, ["calc:1"], 0, 3 * Hour, 100).Lines[0];
+        }
+
+        Assert.True(Line(0).FromAverages);
+        Assert.False(Line(1).FromAverages);
+        Assert.Empty(Line(2).Points);
+    }
+
+    [Theory]
+    [InlineData(CalcOperation.Sum, null, 0)]
+    [InlineData(CalcOperation.Difference, null, 0)]
+    [InlineData(CalcOperation.Average, 10f, 12)]
+    [InlineData(CalcOperation.Min, 10f, 12)]
+    [InlineData(CalcOperation.Max, 10f, 12)]
+    public void AMissingInput_IsTreatedAsLive(CalcOperation operation, float? expected, int minutes)
+    {
+        var calculation = new CalculatedSensor { Operation = operation, Inputs = ["a", "b"] };
+        var sources = new HistorySources([new HistorySource("calc:1", null, calculation, [new("a"), new("b")])]);
+        var answer = new HistoryResponse(1, [0], ["a", "b"], [[10], [null]], RowMs: Hour, RowMinutes: [[12], [60]]);
+        Assert.Equal(expected ?? float.NaN, sources.Read(answer).Values[0][0]);
+        Assert.Equal(expected, (float?)calculation.Evaluate([10, null]));
+        if (expected is not null)
+        {
+            Assert.Equal(minutes, sources.ReadMinutes(answer)![0][0]);
+        }
+    }
+
+    [Fact]
     public async Task ANegativeCorrection_KeepsLowBelowHigh()
     {
         var collector = new Collector();

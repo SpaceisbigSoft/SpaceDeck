@@ -431,6 +431,14 @@ internal sealed partial class ClientSession
                     _screens?.RefuseNotAllowed();
                     break;
 
+                case SetCalculatedRequest when !MayChange():
+                    // Sent by the app itself, not by a press: nothing to tell the user. Without it, history is worked out from averages.
+                    break;
+
+                case SetCalculatedRequest calculated:
+                    _hub.RequestCalculated(calculated.Columns);
+                    break;
+
                 case HistoryRequest request:
                     // Asking faster than the answers are sent: wait for a slot instead of queueing more answers in
                     // the service's memory. Cancelled when the session ends.

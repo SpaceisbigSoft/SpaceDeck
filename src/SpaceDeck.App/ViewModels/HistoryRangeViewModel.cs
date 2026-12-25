@@ -651,7 +651,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
             row.When = line.Highest is { } highest ? Moment(highest.AtUnixMs, HourRollup.IsOfAnHour(highest)) : "";
             row.WhenLine = row.When.Length > 0 ? $"Highest: {row.When}" : "";
             row.SpokenName = row.When.Length > 0 ? $"{row.Sensor.Name}, highest {row.Highest}, {row.When}" : $"{row.Sensor.Name}, nothing stored";
-            row.Note = line.FromAverages ? "Worked out from stored averages: single readings of a calculated sensor aren’t kept that long, so short moments can differ." : null;
+            row.Note = line.FromAverages ? "Where its own values weren’t recorded, this is worked out from the averages of its sensors, so short moments can differ." : null;
         }
     }
 
