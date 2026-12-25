@@ -143,6 +143,30 @@ public class DeviceUpdaterTests
     }
 
     [Fact]
+    public void TwoChipsBehindOneLock_CountAsOneRead_AndAnotherLockByItself()
+    {
+        var time = new ManualTimeProvider();
+        var isa = new FakeLock { Free = false };
+        var ec = new FakeLock();
+        var updater = new DeviceUpdater(type => type == HardwareType.SuperIO ? isa : ec, time);
+        IHardware[] devices =
+        [
+            new FakeHardware("Nuvoton", "lpc", "0") { HardwareType = HardwareType.SuperIO },
+            new FakeHardware("EC", "lpc", "ec") { HardwareType = HardwareType.EmbeddedController },
+            new FakeHardware("Nuvoton 2", "lpc", "1") { HardwareType = HardwareType.SuperIO },
+        ];
+
+        updater.Update(devices);
+        updater.Update(devices);
+        updater.TakeNotice(); // the first miss
+        time.Advance(ChipWaitLog.Every);
+
+        var line = updater.TakeNotice();
+        Assert.Contains("The motherboard chip, 2 reads in the last hour", line, StringComparison.Ordinal);
+        Assert.Contains("2 gave up and are blank (most in a row: 2)", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AChipWhoseReadThrows_GivesEverythingBack()
     {
         var isa = new FakeLock();

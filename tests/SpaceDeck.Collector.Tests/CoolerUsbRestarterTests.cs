@@ -130,6 +130,24 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     }
 
     [Fact]
+    public void DuringARestart_RepeatedPumpSpeedsDontHideThatNothingIsRead()
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        Run(2);
+
+        _hub.IsRepeating = true;
+        Run(8);
+        Assert.Equal(CoolerPumpAlarm.None, State.PumpAlarm);
+        Run(3);
+        Assert.Equal(CoolerPumpAlarm.NoReading, State.PumpAlarm);
+
+        WindowsAnswers(0);
+        Assert.Single(_usb.Asked); // and nothing more is asked of Windows
+    }
+
+    [Fact]
     public void NeverByItself()
     {
         Hang();

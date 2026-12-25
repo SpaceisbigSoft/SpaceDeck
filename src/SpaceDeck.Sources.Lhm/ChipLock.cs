@@ -34,14 +34,23 @@ internal sealed class ChipLock : IChipLock
     /// Opens a mutex LHM created or opened, so call it after LHM is open. Never creates one: LHM gives it the access rights that
     /// let other programs share it. Null when it isn't there or may not be opened; LHM then has none either and reads without.
     /// </summary>
-    public static ChipLock? TryOpen(string name)
+    /// <param name="problem">Why it is null, for the log: without the lock old values can't be told from new ones.</param>
+    public static ChipLock? TryOpen(string name, out string? problem)
     {
+        problem = null;
         try
         {
-            return Mutex.TryOpenExisting(name, out var mutex) ? new ChipLock(mutex) : null;
+            if (Mutex.TryOpenExisting(name, out var mutex))
+            {
+                return new ChipLock(mutex);
+            }
+
+            problem = "it doesn't exist";
+            return null;
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or WaitHandleCannotBeOpenedException)
         {
+            problem = $"{ex.GetType().Name}: {ex.Message}";
             return null;
         }
     }

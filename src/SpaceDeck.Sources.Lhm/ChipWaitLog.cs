@@ -5,7 +5,7 @@ namespace SpaceDeck.Sources.Lhm;
 /// then one line an hour while there is something to say.
 /// </summary>
 /// <remarks>Not thread-safe.</remarks>
-internal sealed class ChipWaitLog(TimeProvider time)
+internal sealed class ChipWaitLog(TimeProvider time, string chip)
 {
     /// <summary>LibreHardwareMonitor's own wait. A longer one would have left the chip's old values in place.</summary>
     internal static readonly TimeSpan LhmWait = TimeSpan.FromMilliseconds(10);
@@ -42,7 +42,7 @@ internal sealed class ChipWaitLog(TimeProvider time)
         if (_missed > 0 && !_missLogged)
         {
             _missLogged = true;
-            return FormattableString.Invariant($"Another program (such as FanControl) held the motherboard chip for over {DeviceUpdater.ChipWait.TotalMilliseconds:0} ms, so this reading is blank; from now on counted once an hour.");
+            return FormattableString.Invariant($"Another program (such as FanControl) held the {chip} for over {DeviceUpdater.ChipWait.TotalMilliseconds:0} ms, so this reading is blank; from now on counted once an hour.");
         }
 
         if (time.GetElapsedTime(_since) < Every)
@@ -51,7 +51,7 @@ internal sealed class ChipWaitLog(TimeProvider time)
         }
 
         var line = _waited + _missed == 0 ? null
-            : FormattableString.Invariant($"Motherboard chip, {_reads} reads in the last hour: {_waited} waited over {LhmWait.TotalMilliseconds:0} ms for another program and were read, {_missed} gave up and are blank (most in a row: {_mostInARow}); longest wait {_longest.TotalMilliseconds:0} ms.");
+            : FormattableString.Invariant($"The {chip}, {_reads} reads in the last hour: {_waited} waited over {LhmWait.TotalMilliseconds:0} ms for another program and were read, {_missed} gave up and are blank (most in a row: {_mostInARow}); longest wait {_longest.TotalMilliseconds:0} ms.");
         _since = time.GetTimestamp();
         (_reads, _waited, _missed, _mostInARow, _longest) = (0, 0, 0, 0, TimeSpan.Zero);
         return line;

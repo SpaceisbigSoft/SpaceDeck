@@ -106,9 +106,11 @@ public sealed class HardwareThreadSourceTests : IDisposable
         _inner.CurrentDevice = "DIMM #1";
         _source.Update();
         _time.Advance(TimeSpan.FromSeconds(9));
+        _source.Update();
         Assert.Equal((SourceStatus.Ok, null), (_source.Status, _source.StatusMessage));
 
         _time.Advance(TimeSpan.FromSeconds(1));
+        _source.Update();
         Assert.Equal(SourceStatus.Error, _source.Status);
         Assert.StartsWith("DIMM #1 hasn't answered for over 10 seconds", _source.StatusMessage, StringComparison.Ordinal);
 
@@ -119,6 +121,23 @@ public sealed class HardwareThreadSourceTests : IDisposable
         Assert.True(SpinWait.SpinUntil(() => !_source.IsBusy, TimeSpan.FromSeconds(5)));
         _time.Advance(TimeSpan.FromMinutes(1));
         Assert.Equal(SourceStatus.Ok, _source.Status);
+    }
+
+    [Fact]
+    public void AReadThatReturnsBetweenStatusAndMessage_DoesntMixThem()
+    {
+        _inner.Gate.Reset();
+        _source.Update();
+        _time.Advance(HardwareThreadSource.ToldAfter);
+        _source.Update();
+        Assert.Equal(SourceStatus.Error, _source.Status);
+
+        _inner.Gate.Set();
+        Assert.True(SpinWait.SpinUntil(() => !_source.IsBusy, TimeSpan.FromSeconds(5)));
+        Assert.NotNull(_source.StatusMessage); // still this poll's answer
+
+        _source.Update();
+        Assert.Equal((SourceStatus.Ok, null), (_source.Status, _source.StatusMessage));
     }
 
     [Fact]

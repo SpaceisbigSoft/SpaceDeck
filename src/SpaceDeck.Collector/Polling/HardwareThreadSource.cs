@@ -58,6 +58,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     private Task<ReadResult>? _reading;
     private long _readingStarted;
     private long _awakeSince; // when the running read started, or the PC woke up during it
+    private string? _notAnswering;
     private bool _opening; // _reading is the open, not a read
     private int _resumes;
     private ReadResult? _shown; // the read _readings came from
@@ -103,26 +104,27 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     public string Name => _inner.Name;
 
     // Taken on the hardware thread with the readings: asking the source from here could pair a status with another's message.
-    public SourceStatus Status => NotAnswering is not null ? SourceStatus.Error : _statusFrom?.Status ?? _inner.Status;
+    public SourceStatus Status => _notAnswering is not null ? SourceStatus.Error : _statusFrom?.Status ?? _inner.Status;
 
-    public string? StatusMessage => NotAnswering ?? (_statusFrom is { } from ? from.StatusMessage : _inner.StatusMessage);
+    public string? StatusMessage => _notAnswering ?? (_statusFrom is { } from ? from.StatusMessage : _inner.StatusMessage);
 
-    /// <summary>What to tell the user while opening, or a read, doesn't return; null while all is well.</summary>
-    private string? NotAnswering
+    /// <summary>
+    /// What to tell the user while opening, or a read, doesn't return; null while all is well. Decided once a poll: the read can
+    /// return between the poll asking for the status and for its message.
+    /// </summary>
+    private void LookIfAnswering()
     {
-        get
+        if (!IsBusy || (!_opening && _time.GetElapsedTime(_awakeSince) < ToldAfter))
         {
-            if (!IsBusy || (!_opening && _time.GetElapsedTime(_awakeSince) < ToldAfter))
-            {
-                return null;
-            }
-
-            const string missing = "so the processor, motherboard and memory show no values until it does. If this stays, restart the PC.";
-            return _opening && _turn is { IsOver: false }
-                ? $"{_turn.Device ?? "A device"} still hasn't answered an earlier request, {missing}"
-                : _opening ? $"The PC's hardware is taking long to answer at the start, {missing}"
-                : $"{_inner.CurrentDevice ?? "A device"} hasn't answered for over {ToldAfter.TotalSeconds:0} seconds, {missing}";
+            _notAnswering = null;
+            return;
         }
+
+        const string missing = "so the processor, motherboard and memory show no values until it does. If this stays, restart the PC.";
+        _notAnswering = _opening && _turn is { IsOver: false }
+            ? $"{_turn.Device ?? "A device"} still hasn't answered an earlier request, {missing}"
+            : _opening ? $"The PC's hardware is taking long to answer at the start, {missing}"
+            : $"{_inner.CurrentDevice ?? "A device"} hasn't answered for over {ToldAfter.TotalSeconds:0} seconds, {missing}";
     }
 
     public SensorCatalog Catalog => _catalog;
@@ -186,6 +188,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
         });
         if (Task.WaitAny([_reading], _openWait) != 0)
         {
+            LookIfAnswering();
             LogOpenLate(_logger, _openWait.TotalSeconds);
             return;
         }
@@ -205,6 +208,25 @@ internal sealed partial class HardwareThreadSource : ISensorSource
             return;
         }
 
+        try
+        {
+            TakeOrStartRead();
+        }
+        finally
+        {
+            LookIfAnswering();
+        }
+
+        // Thrown here, as the source itself would have: the poll loop logs it.
+        if (_updateError is { } error)
+        {
+            _updateError = null;
+            error.Throw();
+        }
+    }
+
+    private void TakeOrStartRead()
+    {
         if (_reading is { IsCompleted: true })
         {
             Adopt(TakeReading()); // came back after its poll had gone on
@@ -221,13 +243,6 @@ internal sealed partial class HardwareThreadSource : ISensorSource
             {
                 Adopt(TakeReading());
             }
-        }
-
-        // Thrown here, as the source itself would have: the poll loop logs it.
-        if (_updateError is { } error)
-        {
-            _updateError = null;
-            error.Throw();
         }
     }
 
@@ -278,6 +293,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     {
         _resumes++; // what was read, or began to be read, before the sleep isn't a reading of now
         _awakeSince = _time.GetTimestamp();
+        LookIfAnswering();
         if (_thread is null || _disposed)
         {
             _inner.OnResumed();
