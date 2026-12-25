@@ -122,8 +122,17 @@ public sealed partial class RuleEditorViewModel : ObservableObject, IDisposable
     {
         SensorKind.Temperature => _store.TemperatureUnit == TemperatureUnit.Fahrenheit ? "°F" : "°C",
         SensorKind.Throughput => "MB/s",
-        _ => SelectedSensor?.DisplayUnit ?? "",
+        { } kind => SelectedSensor?.DisplayUnit ?? UnitOf(kind),
+        null => "",
     };
+
+    /// <summary>A missing sensor's unit, as its kind is written: "0 RPM" → "RPM".</summary>
+    private static string UnitOf(SensorKind kind)
+    {
+        var text = UnitFormatter.Format(kind, 0f);
+        var space = text.LastIndexOf(' ');
+        return space < 0 ? "" : text[(space + 1)..];
+    }
 
     /// <summary>The sensor's reading, or which sensor is missing.</summary>
     public string CurrentValueText => SelectedSensor is { } sensor ? $"Now: {sensor.DisplayValue}"

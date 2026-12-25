@@ -23,17 +23,29 @@ public sealed class LoadedProfile
     /// <summary>How long a switch may take to show up in FanControl's record.</summary>
     public const long WaitMs = 30_000;
 
-    private readonly Dictionary<string, long> _expected = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<OwnSwitch> _expected = [];
     private string? _last;
 
-    /// <summary>SpaceDeck asks FanControl for this profile (again, once it was handed over).</summary>
-    public void Expect(string profile, long nowMs) => _expected[profile] = nowMs + WaitMs;
+    /// <summary>
+    /// SpaceDeck asks FanControl for this profile. However long that takes (an administrator prompt can stay open for
+    /// minutes), it is expected until <see cref="Landed"/> or <see cref="Forget"/> says how it went.
+    /// </summary>
+    public OwnSwitch Expect(string profile)
+    {
+        var expected = new OwnSwitch(profile);
+        _expected.Add(expected);
+        return expected;
+    }
 
-    /// <summary>The switch is not in the record yet.</summary>
-    public bool IsExpected(string profile) => _expected.ContainsKey(profile);
+    /// <summary>FanControl was given the profile: its record, if it doesn't name it yet, follows within <see cref="WaitMs"/>.</summary>
+    public void Landed(OwnSwitch expected, long nowMs)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        expected.Until = nowMs + WaitMs;
+    }
 
-    /// <summary>The switch didn't happen.</summary>
-    public void Forget(string profile) => _expected.Remove(profile);
+    /// <summary>The switch didn't happen. Others to the same profile are still expected.</summary>
+    public void Forget(OwnSwitch expected) => _expected.Remove(expected);
 
     /// <summary>SpaceDeck now goes by this profile, read from FanControl's record.</summary>
     public void Took(string profile) => _last = profile;
@@ -43,13 +55,10 @@ public sealed class LoadedProfile
     /// <param name="isFollowing">The record was being watched, so a new name is a new choice.</param>
     public LoadedVerdict Judge(string loaded, string? shown, bool isFollowing, long nowMs)
     {
-        foreach (var old in _expected.Where(e => e.Value <= nowMs).Select(e => e.Key).ToList())
+        _expected.RemoveAll(e => e.Until <= nowMs);
+        if (_expected.Find(e => IsSame(e.Profile, loaded)) is { } own)
         {
-            _expected.Remove(old);
-        }
-
-        if (_expected.Remove(loaded))
-        {
+            _expected.Remove(own);
             _last = loaded; // confirmed; a later switch may already be on its way, so what is shown stays
             return LoadedVerdict.Ignore;
         }
@@ -62,6 +71,15 @@ public sealed class LoadedProfile
         }
 
         return isNew && isFollowing && !IsSame(loaded, shown) ? LoadedVerdict.UserChoice : LoadedVerdict.Adopt;
+    }
+
+    /// <summary>One switch SpaceDeck asked for.</summary>
+    public sealed class OwnSwitch(string profile)
+    {
+        public string Profile { get; } = profile;
+
+        /// <summary>When it is given up; never, while nobody knows how it went.</summary>
+        internal long Until { get; set; } = long.MaxValue;
     }
 
     private static bool IsSame(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);

@@ -52,12 +52,6 @@ public sealed class FanProfileService : IDisposable
     /// <summary>Raised after a switch the user made (not automation), so automation can hold off.</summary>
     public event Action<string>? ManuallySwitched;
 
-    /// <summary>
-    /// Raised when automation's switch worked after all, once <see cref="SwitchAsync"/> had already said
-    /// <see cref="SwitchOutcome.NoAnswer"/>.
-    /// </summary>
-    public event Action<string>? AutomaticSwitchLanded;
-
     public IReadOnlyList<FanControlConfig> Configs { get; private set; } = [];
 
     /// <summary>
@@ -234,7 +228,9 @@ public sealed class FanProfileService : IDisposable
     /// in order.
     /// </summary>
     /// <param name="automatic">True when automation switches (doesn't count as the user's choice).</param>
-    public async Task<SwitchResult> SwitchAsync(string name, bool automatic = false)
+    /// <param name="isWanted">Asked when its turn has come, behind another switch; null = always.</param>
+    /// <param name="late">Told how it went in the end, whenever the answer was <see cref="SwitchOutcome.NoAnswer"/>.</param>
+    public async Task<SwitchResult> SwitchAsync(string name, bool automatic = false, Func<bool>? isWanted = null, Action<SwitchResult>? late = null)
     {
         if (AppMode.IsReplay)
         {
@@ -257,18 +253,23 @@ public sealed class FanProfileService : IDisposable
             "FanControl hasn't answered. Windows may be asking for administrator permission.",
             "FanControl hasn’t answered. Windows may be asking for permission to start it.");
 
-        // Said before it starts: FanControl may write its record before this hears back.
-        _loaded.Expect(name, Environment.TickCount64);
+        // Said before it starts: FanControl may write its record before this hears back, also after "no answer".
+        var expected = _loaded.Expect(name);
         var (result, config) = await _switches.RunAsync(
             Run,
-            (new SwitchResult(SwitchOutcome.NoAnswer, noAnswer), null),
-            late => TakeIn(late.Result, late.Config, automatic, isLate: true)).ConfigureAwait(true);
-        if (!result.IsDone)
+            noAnswer: (new SwitchResult(SwitchOutcome.NoAnswer, noAnswer), null),
+            notStarted: (new SwitchResult(SwitchOutcome.NotStarted, noAnswer), null),
+            late: ended =>
+            {
+                TakeIn(ended.Result, ended.Config, expected, automatic);
+                late?.Invoke(ended.Result);
+            },
+            isWanted).ConfigureAwait(true);
+        if (result.Outcome != SwitchOutcome.NoAnswer)
         {
-            _loaded.Forget(name);
+            TakeIn(result, config, expected, automatic);
         }
 
-        TakeIn(result, config, automatic, isLate: false);
         return result;
 
         (SwitchResult Result, FanControlConfig? Config) Run()
@@ -278,26 +279,23 @@ public sealed class FanProfileService : IDisposable
                 var config = known ?? FanControlConfigs.Find(install, name);
                 return (config is null ? new SwitchResult(SwitchOutcome.Failed, notFound) : FanControlSwitcher.Switch(install, config), config);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            catch (SystemException ex) // whatever it is, automation waits for an answer
             {
                 return (new SwitchResult(SwitchOutcome.Failed, $"Couldn't run FanControl: {ex.Message}"), null);
             }
         }
     }
 
-    /// <summary>Stores a switch that worked and tells everyone.</summary>
-    private void TakeIn(SwitchResult result, FanControlConfig? config, bool automatic, bool isLate)
+    /// <summary>A switch ended: stores one that worked and tells everyone.</summary>
+    private void TakeIn(SwitchResult result, FanControlConfig? config, LoadedProfile.OwnSwitch expected, bool automatic)
     {
         if (!result.IsDone || config is null)
         {
+            _loaded.Forget(expected);
             return;
         }
 
-        if (isLate || _loaded.IsExpected(config.Name))
-        {
-            _loaded.Expect(config.Name, Environment.TickCount64); // its time to show up counts from now
-        }
-
+        _loaded.Landed(expected, Environment.TickCount64);
         if (!Configs.Any(c => c.Name.Equals(config.Name, StringComparison.OrdinalIgnoreCase)))
         {
             Configs = [.. Configs.Append(config).OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)]; // saved in FanControl since the last look
@@ -309,10 +307,6 @@ public sealed class FanProfileService : IDisposable
         if (!automatic)
         {
             ManuallySwitched?.Invoke(config.Name);
-        }
-        else if (isLate)
-        {
-            AutomaticSwitchLanded?.Invoke(config.Name);
         }
     }
 }

@@ -104,21 +104,23 @@ public sealed class AutomationEngine
         trigger == (kind is SensorKind.Fan or SensorKind.Flow ? TriggerKind.SensorBelow : TriggerKind.SensorAbove);
 
     /// <summary>The user picked a profile: it becomes the one to return to, and rules pause for the hold time.</summary>
-    public void ManualSwitch(string profile, DateTimeOffset now, AutomationSettings settings)
+    /// <param name="uptime">As in <see cref="AutomationInputs"/>: the clock may have been set since the last check.</param>
+    public void ManualSwitch(string profile, DateTimeOffset now, AutomationSettings settings, TimeSpan? uptime = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        FollowClock(now, uptime);
         _applied = profile;
         _baseline = profile;
         _lastSwitch = now;
         _failedTarget = null;
-        _pending = null;
         Hold(now, settings);
     }
 
     /// <summary>Pause rules on the current profile (e.g. after the user cancelled an administrator prompt).</summary>
-    public void Pause(DateTimeOffset now, AutomationSettings settings)
+    public void Pause(DateTimeOffset now, AutomationSettings settings, TimeSpan? uptime = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        FollowClock(now, uptime);
         _baseline = _applied;
         Hold(now, settings);
     }
@@ -130,12 +132,19 @@ public sealed class AutomationEngine
         _failedTarget = null;
     }
 
-    /// <summary>The app is switching to this profile. Until it reports how that went, nothing else is asked for.</summary>
+    /// <summary>
+    /// The app is switching to this profile. Until it reports how that went (<see cref="Switched"/>,
+    /// <see cref="SwitchFailed"/> or <see cref="SwitchDropped"/>), however late, nothing else is asked for.
+    /// </summary>
     public void SwitchStarted(string profile) => _pending = profile;
 
+    /// <summary>The switch was never tried: ask again for whatever is wanted now.</summary>
+    public void SwitchDropped() => _pending = null;
+
     /// <summary>The app switched as told.</summary>
-    public void Switched(string profile, DateTimeOffset now)
+    public void Switched(string profile, DateTimeOffset now, TimeSpan? uptime = null)
     {
+        FollowClock(now, uptime);
         _pending = null;
         if (IsSame(profile, _alertTarget))
         {
@@ -148,9 +157,10 @@ public sealed class AutomationEngine
     }
 
     /// <summary>The switch failed: don't retry that profile for a while (on any path, alerts included).</summary>
-    public void SwitchFailed(string target, DateTimeOffset now, AutomationSettings settings)
+    public void SwitchFailed(string target, DateTimeOffset now, AutomationSettings settings, TimeSpan? uptime = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        FollowClock(now, uptime);
         _pending = null;
         _failedTarget = target;
         _retryAfter = now + TimeSpan.FromSeconds(Math.Max(30, settings.CooldownSeconds));
@@ -163,7 +173,9 @@ public sealed class AutomationEngine
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(input);
-        FollowClock(settings, input);
+        CapSavedPause(settings, input.Now);
+        FollowClock(input.Now, input.Uptime);
+        CountGap(input);
         UpdateRuleStates(settings, input);
         _isFirstCheck = false;
 
@@ -263,45 +275,56 @@ public sealed class AutomationEngine
 
     private static bool IsSame(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// When the clock was set, everything that waits moves along with it: a pause, the time between switches, a retry and
-    /// the rules' seconds end when they would have.
-    /// </summary>
-    private void FollowClock(AutomationSettings settings, AutomationInputs input)
+    /// <summary>A pause saved while the clock was ahead lasts no longer than a new one.</summary>
+    private void CapSavedPause(AutomationSettings settings, DateTimeOffset now)
     {
         if (_isFirstCheck && _holdUntil is { } saved && saved != DateTimeOffset.MaxValue && settings.HoldMinutes > 0
-            && saved > input.Now.AddMinutes(settings.HoldMinutes))
+            && saved > now.AddMinutes(settings.HoldMinutes))
         {
-            _holdUntil = input.Now.AddMinutes(settings.HoldMinutes); // saved while the clock was ahead
+            _holdUntil = now.AddMinutes(settings.HoldMinutes);
+        }
+    }
+
+    /// <summary>
+    /// When the clock was set, everything that waits moves along with it: a pause, the time between switches, a retry and
+    /// the rules' seconds end when they would have. Called before any new time is stored.
+    /// </summary>
+    private void FollowClock(DateTimeOffset now, TimeSpan? uptime)
+    {
+        if (uptime is not { } up)
+        {
+            return;
         }
 
-        if (input.Uptime is { } uptime)
+        var clockBase = now - up;
+        var step = clockBase - (_clockBase ?? clockBase);
+        if (_clockBase is not null && step.Duration() <= TimeSpan.FromSeconds(1))
         {
-            var clockBase = input.Now - uptime;
-            var step = clockBase - (_clockBase ?? clockBase);
-            if (_clockBase is null || step.Duration() > TimeSpan.FromSeconds(1))
-            {
-                _clockBase = clockBase;
-                _lastSwitch = Moved(_lastSwitch, step);
-                _retryAfter = Moved(_retryAfter, step);
-                _holdUntil = _holdUntil is { } until ? Moved(until, step) : null;
-                _lastCheck = _lastCheck is { } last ? Moved(last, step) : null;
-                foreach (var state in _sensorStates.Values)
-                {
-                    state.ChangingSince = state.ChangingSince is { } since ? Moved(since, step) : null;
-                    state.MissingSince = state.MissingSince is { } missing ? Moved(missing, step) : null;
-                }
-            }
+            return;
         }
 
-        // Time the PC slept is no gap in the readings: each check adds a few seconds at most.
-        var passed = input.Now - (_lastCheck ?? input.Now);
-        _gap = input.SensorDataAvailable ? TimeSpan.Zero : _gap + TimeSpan.FromSeconds(Math.Clamp(passed.TotalSeconds, 0, 5));
-        _lastCheck = input.Now;
+        _clockBase = clockBase;
+        _lastSwitch = Moved(_lastSwitch, step);
+        _retryAfter = Moved(_retryAfter, step);
+        _holdUntil = _holdUntil is { } until ? Moved(until, step) : null;
+        _lastCheck = _lastCheck is { } last ? Moved(last, step) : null;
+        foreach (var state in _sensorStates.Values)
+        {
+            state.ChangingSince = state.ChangingSince is { } since ? Moved(since, step) : null;
+            state.MissingSince = state.MissingSince is { } missing ? Moved(missing, step) : null;
+        }
 
         // "Never" and "until resumed" are no times.
         static DateTimeOffset Moved(DateTimeOffset time, TimeSpan step) =>
             time == DateTimeOffset.MinValue || time == DateTimeOffset.MaxValue ? time : time + step;
+    }
+
+    /// <summary>Time the PC slept is no gap in the readings: each check adds a few seconds at most.</summary>
+    private void CountGap(AutomationInputs input)
+    {
+        var passed = input.Now - (_lastCheck ?? input.Now);
+        _gap = input.SensorDataAvailable ? TimeSpan.Zero : _gap + TimeSpan.FromSeconds(Math.Clamp(passed.TotalSeconds, 0, 5));
+        _lastCheck = input.Now;
     }
 
     private void UpdateRuleStates(AutomationSettings settings, AutomationInputs input)

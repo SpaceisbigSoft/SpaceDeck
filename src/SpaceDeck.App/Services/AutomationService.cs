@@ -32,6 +32,9 @@ public sealed partial class AutomationService : ObservableObject
     private long? _lastProcessPoll; // Environment.TickCount64: goes on evenly when the clock is set
     private bool _processPollRunning;
     private string? _lastFailure;
+
+    /// <summary>The profile the last check found should be in use.</summary>
+    private string? _wanted;
     private bool _ticking;
     private HashSet<string> _loggedActive = new(StringComparer.Ordinal);
     private HashSet<string> _loggedWithoutReading = new(StringComparer.Ordinal);
@@ -65,19 +68,14 @@ public sealed partial class AutomationService : ObservableObject
         var dispatcher = Dispatcher.CurrentDispatcher;
         fans.ManuallySwitched += name =>
         {
-            _engine.ManualSwitch(name, DateTimeOffset.Now, Settings);
+            _wanted = name; // what automation still has waiting behind it is asked for again, if it is wanted at all
+            _engine.ManualSwitch(name, DateTimeOffset.Now, Settings, Uptime);
             Log(_engine.HoldUntil == DateTimeOffset.MaxValue
                 ? $"You picked {name}: rules paused until resumed"
                 : $"You picked {name}: rules paused until {_engine.HoldUntil?.LocalDateTime:t}");
             _lastFailure = null;
             // Not from inside FanProfileService.Switch (and the picker's binding update): check again afterwards.
             dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(Tick));
-        };
-        fans.AutomaticSwitchLanded += name =>
-        {
-            _engine.Switched(name, DateTimeOffset.Now);
-            _lastFailure = null;
-            Log($"FanControl took {name} after all");
         };
         alerts.AlertRaised += PlayAlertSound;
         store.ValuesApplied += _ => _lastValues = Environment.TickCount64;
@@ -86,6 +84,8 @@ public sealed partial class AutomationService : ObservableObject
         _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
         _timer.Tick += (_, _) => Tick();
     }
+
+    private static TimeSpan Uptime => TimeSpan.FromMilliseconds(Environment.TickCount64);
 
     public AutomationSettings Settings => _settings.Automation;
 
@@ -195,10 +195,11 @@ public sealed partial class AutomationService : ObservableObject
             id => sensorData && _store.SensorsById.TryGetValue(id, out var sensor) ? (double?)sensor.Value : null, // no stale readings
             _alerts.HighestLevel,
             sensorData,
-            TimeSpan.FromMilliseconds(Environment.TickCount64),
+            Uptime,
             _store.KindOf);
 
         var status = _engine.Evaluate(Settings, input);
+        _wanted = status.Target;
         if (status.ShouldSwitch && status.Target is { } target)
         {
             _ = SwitchToAsync(target, status.Reason);
@@ -218,36 +219,61 @@ public sealed partial class AutomationService : ObservableObject
         Evaluated?.Invoke();
     }
 
-    /// <summary>Switches in the background and tells the engine how it went, then looks again.</summary>
+    /// <summary>
+    /// Switches in the background and tells the engine how it went, then looks again. Without an answer the engine keeps
+    /// waiting for the late one: a second try would only open a second administrator prompt behind the first.
+    /// </summary>
     private async Task SwitchToAsync(string target, string reason)
     {
         _engine.SwitchStarted(target);
-        var result = await _fans.SwitchAsync(target, automatic: true).ConfigureAwait(true);
+        var result = await _fans.SwitchAsync(target, automatic: true,
+            isWanted: () => string.Equals(_wanted, target, StringComparison.OrdinalIgnoreCase),
+            late: ended =>
+            {
+                TakeResult(target, reason, ended);
+                Tick();
+            }).ConfigureAwait(true);
+        TakeResult(target, reason, result);
+        Tick();
+    }
+
+    private void TakeResult(string target, string reason, SwitchResult result)
+    {
         var now = DateTimeOffset.Now;
         if (result.IsDone)
         {
-            _engine.Switched(target, now);
+            _engine.Switched(target, now, Uptime);
             _lastFailure = null;
             LastSwitchText = $"Switched to {target} at {now.LocalDateTime:t} — {reason}";
             Log($"Switched to {target} ({reason})");
-        }
-        else if (result.Outcome == SwitchOutcome.ElevationCancelled)
-        {
-            // Don't ask again every cool-down: pause until the user picks a profile or resumes. An alert ignores the
-            // pause, so it waits like after any failure; otherwise it would ask again every second.
-            _engine.SwitchFailed(target, now, Settings);
-            _engine.Pause(now, Settings);
-            _lastFailure = $"Paused: the administrator prompt for switching to {target} was canceled. {Themes.LookWords.Pick("Click Resume rules to try again.", "Press Resume to try again.")}";
-            Log(_lastFailure);
-        }
-        else
-        {
-            _engine.SwitchFailed(target, now, Settings);
-            _lastFailure = $"Couldn't switch to {target}: {result.Message}";
-            Log(_lastFailure);
+            return;
         }
 
-        Tick();
+        switch (result.Outcome)
+        {
+            case SwitchOutcome.NotStarted:
+                _engine.SwitchDropped();
+                return;
+
+            case SwitchOutcome.ElevationCancelled:
+                // Don't ask again every cool-down: pause until the user picks a profile or resumes. An alert ignores the
+                // pause, so it waits like after any failure; otherwise it would ask again every second.
+                _engine.SwitchFailed(target, now, Settings, Uptime);
+                _engine.Pause(now, Settings, Uptime);
+                _lastFailure = $"Paused: the administrator prompt for switching to {target} was canceled. {Themes.LookWords.Pick("Click Resume rules to try again.", "Press Resume to try again.")}";
+                break;
+
+            case SwitchOutcome.NoAnswer:
+                _lastFailure = $"Still switching to {target}: {result.Message}";
+                break;
+
+            default:
+                _engine.SwitchFailed(target, now, Settings, Uptime);
+                _lastFailure = $"Couldn't switch to {target}: {result.Message}";
+                break;
+        }
+
+        Log(_lastFailure);
     }
 
     /// <summary>Records while a rule with "record" is active; stops only recordings automation started.</summary>

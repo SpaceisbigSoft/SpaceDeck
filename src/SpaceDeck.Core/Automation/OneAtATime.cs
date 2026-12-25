@@ -11,11 +11,12 @@ public sealed class OneAtATime(TimeSpan timeout)
     private Task _last = Task.CompletedTask;
 
     /// <summary>
-    /// The work's result; or <paramref name="noAnswer"/> when it took too long, or when the work before it still hangs (then
-    /// this one is never started). Continues where it was called from, so results arrive in order there.
+    /// The work's result; <paramref name="noAnswer"/> when it takes too long; or <paramref name="notStarted"/> when the work
+    /// before it still hangs, or when it isn't wanted any more once its turn comes. Continues where it was called from, so results arrive in order there.
     /// </summary>
     /// <param name="late">Gets the result of work that finished after all, once "no answer" was already given.</param>
-    public async Task<T> RunAsync<T>(Func<T> work, T noAnswer, Action<T> late)
+    /// <param name="isWanted">Asked when the turn has come; null = always.</param>
+    public async Task<T> RunAsync<T>(Func<T> work, T noAnswer, T notStarted, Action<T> late, Func<bool>? isWanted = null)
     {
         ArgumentNullException.ThrowIfNull(work);
         ArgumentNullException.ThrowIfNull(late);
@@ -30,7 +31,13 @@ public sealed class OneAtATime(TimeSpan timeout)
         if (!await FinishesInTimeAsync(previous).ConfigureAwait(true))
         {
             _ = PassOnAsync(previous, done);
-            return noAnswer;
+            return notStarted;
+        }
+
+        if (isWanted?.Invoke() == false)
+        {
+            done.SetResult();
+            return notStarted;
         }
 
         var running = Task.Run(work);
