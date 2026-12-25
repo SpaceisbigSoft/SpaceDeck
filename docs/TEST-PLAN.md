@@ -4,6 +4,12 @@
 The short list for exactly the commit that is released, on Windows, with the MSI that GitHub's build made (its artifact, not a
 build of your own). Write the result behind each step. The sections below are the long form, for changes in that part.
 
+**Stop rule, for every step on a real PC:** a coolant, pump or fan reading that was there turns into a dash or "No reading", or
+the pump reads 0 RPM, and you didn't stop the service yourself: end every game and stress test at once. Look in FanControl
+and at the PC whether the pump and the fans turn. If the pump doesn't, or you can't tell, shut the PC down. Otherwise write
+down the time and the step, and put no load on the PC again until the reading is back. Never stop the service, the GPU reader or
+FanControl while a load runs.
+
 | # | Step | Expected | Result |
 |---|---|---|---|
 | 1 | GitHub's Build run of this commit | green: tests, plugin, both installer tests | |
@@ -223,7 +229,8 @@ switch the controls off): then FanControl keeps them going whatever SpaceDeck do
       the damaged file beside it. Open `settings.json` in a program that locks it and start SpaceDeck: after the lock is gone
       and SpaceDeck is restarted, every setting is still there. Put your copy back at the end.
 - [ ] **Backup and restore:** save a backup and open the .zip: no paired devices, PIN, ntfy topic or token in `settings.json`.
-      Restore it: dashboards, sensor names and pictures are back, and the phone is still paired.
+      Rename a sensor and delete a dashboard, then restore it: both are as they were, the pictures too, and the phone is
+      still paired.
 - [ ] **History peaks:** make a short peak (a 20-second CPU load), then look at 24 hours and 7 days: the peak is visible at
       its real height in both.
 - [ ] **History gaps:** after the PC was off or asleep, the line breaks there in the 1-hour, 24-hour and 7-day views. A
@@ -267,14 +274,16 @@ longer sections below are for what this list only touches.
 - [ ] **Choose rows… (5 min):** on the CPU group and on a sidebar section: move a row up (also with the keyboard: the
       focus stays on the row), rename, hide, pick three big numbers, switch a peak on. The tile follows at once. Cancel
       puts it back; Done is one step for Undo. Restart SpaceDeck: it is as you left it.
-- [ ] **Load (5 min):** a stress test for a minute: bars change color after 10 seconds (slate on Monochrome dashboards, blue in the sidebar) and nothing moves. A core past
+- [ ] **Load (5 min):** only while coolant, pump and fans show readings; the stop rule at the top of this page applies. A
+      stress test for a minute: bars change color after 10 seconds (slate on Monochrome dashboards, blue in the sidebar) and nothing moves. A core past
       its limit has a symbol. "Closest to limit" and "Warnings" (Add tile…) agree with the status line.
 - [ ] **Stopped (3 min):** stop the service: dashes everywhere, graphs turn faint and a chart says a clock time instead of
       "now", the phone's curves turn faint too. Start it: all come back.
 - [ ] **Small screens (5 min):** the square one on the cooler, readable from your chair. If there is a 1920 × 480 or
       480 × 1920 monitor: "Open in own window" fills it. Without one, the layout sits in the middle of the window.
-- [ ] **Backup (3 min):** save one and restore it: SpaceDeck restarts, the new dashboards with their rows are
-      there, and the phone is still paired. In the zip, `settings.json` has no ntfy topic or token.
+- [ ] **Backup (3 min):** save one. Then change two things you can see: rename a dashboard and switch °C to °F. Restore the
+      backup: SpaceDeck restarts, both changes are gone, the new dashboards with their rows are there, and the phone is
+      still paired. In the zip, `settings.json` has no ntfy topic or token.
 - [ ] **Sleep and wake (5 min), if this PC may sleep:** two minutes of sleep. No old number looks live after waking, no
       alert comes, windows are on their monitors, History has a gap.
 

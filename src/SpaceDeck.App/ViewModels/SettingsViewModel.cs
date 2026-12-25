@@ -503,6 +503,9 @@ public sealed partial class SettingsViewModel : ObservableObject
         set => SetGroup(ref _controllersEnabled, value, new SetConfigRequest(null, null, null, ControllersEnabled: value, Persist: true));
     }
 
+    /// <summary>An interval was sent and the collector hasn't answered with its settings yet.</summary>
+    private bool _intervalSent;
+
     private void SetGroup(ref bool field, bool value, SetConfigRequest request, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
     {
         if (field == value)
@@ -555,6 +558,13 @@ public sealed partial class SettingsViewModel : ObservableObject
             _syncingGroups = false;
         }
 
+        if (status is not null && _intervalSent)
+        {
+            // The answer. After a refusal it has the old interval, which the store reports as no change.
+            _intervalSent = false;
+            PollIntervalMs = status.PollIntervalMs;
+        }
+
         if (status?.ConfigError is { } error)
         {
             PollStatus = error;
@@ -571,11 +581,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (_store.CollectorChangesRefused is { } refused)
         {
             PollStatus = refused;
+            await ShowStoredIntervalAsync();
             return;
         }
 
         try
         {
+            _intervalSent = true;
             // Persist: the collector saves it to collector.json, so it survives restarts (older collectors ignore the flag).
             await _client.SetConfigAsync(new SetConfigRequest(PollIntervalMs, null, null, Persist: true));
             PollStatus = CollectorSupportsSettings
@@ -584,8 +596,17 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException)
         {
+            _intervalSent = false;
             PollStatus = "Couldn't reach the collector service.";
+            await ShowStoredIntervalAsync();
         }
+    }
+
+    /// <summary>The interval was not taken: shows the one in use again, once the list it was picked in is done with its own update.</summary>
+    private async Task ShowStoredIntervalAsync()
+    {
+        await Task.Yield();
+        PollIntervalMs = _store.PollIntervalMs;
     }
 
     [RelayCommand]

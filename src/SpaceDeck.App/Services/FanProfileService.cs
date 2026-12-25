@@ -52,6 +52,12 @@ public sealed class FanProfileService : IDisposable
     /// <summary>Raised after a switch the user made (not automation), so automation can hold off.</summary>
     public event Action<string>? ManuallySwitched;
 
+    /// <summary>
+    /// Raised at the end of every <see cref="Refresh"/>, whoever asked for it: FanControl may have been found, moved or
+    /// gone, and its list may be another one. Listeners read the service and never call <see cref="Refresh"/> themselves.
+    /// </summary>
+    public event Action? Refreshed;
+
     public IReadOnlyList<FanControlConfig> Configs { get; private set; } = [];
 
     /// <summary>
@@ -90,13 +96,14 @@ public sealed class FanProfileService : IDisposable
 
                     break;
                 case LoadedVerdict.Adopt:
-                    // Quietly adopt what FanControl has loaded (no events: callers are mid-refresh of their own lists).
+                    // Quietly adopt what FanControl has loaded (no switch event: callers are mid-refresh of their own lists).
                     Adopt(active);
                     break;
             }
         }
 
         Watch(directory);
+        Refreshed?.Invoke();
     }
 
     public void Dispose()

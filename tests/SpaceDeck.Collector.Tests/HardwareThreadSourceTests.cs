@@ -189,6 +189,25 @@ public sealed class HardwareThreadSourceTests : IDisposable
     }
 
     [Fact]
+    public void WhileTheOldReadHangs_OpeningTheNextDoesntHoldThePoll()
+    {
+        var turn = new HardwareTurn();
+        var old = new BlockingSource();
+        var first = new HardwareThreadSource(old, NullLogger.Instance, _time, wait: TimeSpan.FromMilliseconds(50), disposeWait: TimeSpan.FromMilliseconds(50), turn: turn);
+        first.Open();
+        old.Gate.Reset();
+        first.Update();
+        first.Dispose();
+
+        using var next = new HardwareThreadSource(new BlockingSource(), NullLogger.Instance, _time, turn: turn); // its usual wait: 30 s
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        next.Open();
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"opening took {watch.ElapsedMilliseconds} ms");
+        Assert.Equal(SourceStatus.Error, next.Status);
+        old.Gate.Set();
+    }
+
+    [Fact]
     public void ReadingsFromBeforeASleep_AreBlankUntilAReadBegunAfterIt()
     {
         _inner.Gate.Reset();

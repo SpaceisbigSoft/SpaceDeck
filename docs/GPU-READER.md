@@ -35,6 +35,8 @@ process keeps the rest of the collector running through such a crash, and costs 
   - While a request has had no answer for 3 s the GPU values read blank, as another source's old values do.
   - The reader is in a Windows job of the collector's (`ChildJob`), so Windows ends it with the collector, also when that is
     killed while the reader hangs in a driver.
+  - An ended reader that is still there (its thread hangs inside the driver) is remembered (`StuckReaders`). With 3 of them no
+    other is started until one is gone, and the `gpu` status says so.
   - Restart delays grow with the crashes in the last 10 minutes: 1 s, 5 s, 15 s, 30 s (`ChildRestartPolicy`). From the 5th
     crash within 10 minutes it is started only every 5 minutes, with an error in the log and the status, never given up
     for good (a driver install can take minutes). **Restart sensors** (Diagnostics, or Settings → Troubleshooting) tries at once.
@@ -48,8 +50,8 @@ process keeps the rest of the collector running through such a crash, and costs 
     - after the PC resumed (at the first poll after the 5 s settle time);
     - when every temperature, clock, power and load value of a GPU (one with a power sensor) stayed bit-identical for
       60 s (`FrozenGpuWatch`): a driver that stops answering mostly leaves LHM's last values in place, and the reader
-      keeps sending them. Frozen again within 10 minutes of that restart, that GPU's values read blank with an `Error`
-      status until one of them changes. A live card's power changes by milliwatts every read; an idle card can hold one
+      keeps sending them. That GPU's values read blank from then on until one of them differs, also from a new reader; it is
+      started again every 10 minutes meanwhile, and the status is `Error`. A live card's power changes by milliwatts every read; an idle card can hold one
       temperature, clock and load for minutes, so a GPU without a power sensor is never flagged.
   - While no reader runs, the GPU sensors stay in the catalog and read blank (`GpuHostFeed` keeps the catalog across
     restarts, and min/max with it); the `gpu` status is `Error` with the reason, which the app shows as a banner.

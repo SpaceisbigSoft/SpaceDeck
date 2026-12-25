@@ -44,6 +44,19 @@ public sealed class DialogTests : IDisposable
         });
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheCalculatedSensorsNames_AreAsBigAsTheirBoxes_InTheNewLook(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        using var model = new CalculatedSensorViewModel(Store(), null);
+        Show(new CalculatedSensorWindow(model), window =>
+        {
+            var size = newLook ? (double)window.FindResource("Skin.Size.Body") : window.FontSize;
+            Assert.Equal((size, size), (All<TextBlock>(window).Single(t => t.Text == "× factor").FontSize, All<TextBlock>(window).Single(t => t.Text == "+ offset").FontSize));
+        });
+    });
+
     [Fact]
     public void AMissingInput_IsNamed_AndComesBackOrIsReplaced() => WpfApp.Run(true, () =>
     {

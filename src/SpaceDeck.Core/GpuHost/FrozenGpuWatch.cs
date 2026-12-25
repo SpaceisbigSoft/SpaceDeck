@@ -39,6 +39,12 @@ public sealed class FrozenGpuWatch
         public float?[]? Last { get; set; }
 
         public TimeSpan Since { get; set; }
+
+        /// <summary>Frozen at the last look.</summary>
+        public bool IsFrozen { get; set; }
+
+        /// <summary>The reader was restarted while this GPU was frozen: <see cref="Last"/> stays frozen until a value differs.</summary>
+        public bool IsHeld { get; set; }
     }
 
     /// <summary>
@@ -67,6 +73,23 @@ public sealed class FrozenGpuWatch
                 values[i] = readings[gpu.Sensors[i]].Value is { } v && !float.IsNaN(v) ? v : null;
             }
 
+            if (gpu.IsHeld && gpu.Last is { } held)
+            {
+                if (Array.TrueForAll(values, v => v is null))
+                {
+                    continue; // the new reader hasn't answered yet
+                }
+
+                if (!Differs(held, values))
+                {
+                    (frozen ??= []).Add(id);
+                    continue;
+                }
+
+                gpu.IsHeld = false;
+            }
+
+            gpu.IsFrozen = false;
             if (gpu.Last is not { } last || !last.AsSpan().SequenceEqual(values))
             {
                 gpu.Last = values;
@@ -76,6 +99,7 @@ public sealed class FrozenGpuWatch
 
             if (now - gpu.Since >= _frozenAfter && IsBusy(gpu, values))
             {
+                gpu.IsFrozen = true;
                 (frozen ??= []).Add(id);
             }
         }
@@ -83,13 +107,37 @@ public sealed class FrozenGpuWatch
         return frozen ?? (IReadOnlyList<string>)[];
     }
 
-    /// <summary>Starts over (the reader was restarted): values must stay the same a full period again.</summary>
+    /// <summary>
+    /// The reader was restarted: values must stay the same a full period again. Not for a GPU that was frozen: a new reader that
+    /// gets the same values from a driver that stopped answering has nothing new, so it stays frozen until one of them changes.
+    /// </summary>
     public void Forget()
     {
         foreach (var gpu in _gpus.Values)
         {
-            gpu.Last = null;
+            if (gpu.IsFrozen)
+            {
+                gpu.IsHeld = true;
+            }
+            else
+            {
+                gpu.Last = null;
+            }
         }
+    }
+
+    /// <summary>Some value is another one than before. A blank one says nothing: a new reader may not list every sensor.</summary>
+    private static bool Differs(float?[] before, float?[] values)
+    {
+        for (var i = 0; i < values.Length; i++)
+        {
+            if (values[i] is { } v && v != before[i])
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Some load above 0 and some power above 0: an idle or parked GPU is never "frozen".</summary>

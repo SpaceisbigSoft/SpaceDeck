@@ -243,8 +243,10 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         }
     }
 
-    private string RunningStatus =>
-        (_dataPort == 0 ? $"Running on port {Settings.Port}." : $"Running on port {Settings.Port}, and on port {_dataPort} for /data.json and /metrics.")
+    /// <summary>Turning the server off and on doesn't unlock pairing: only a new PIN does.</summary>
+    internal string RunningStatus => _pairing.IsLocked
+        ? "Pairing is locked after too many wrong PINs. Press \"New PIN\" to pair a device. Paired devices still work."
+        : (_dataPort == 0 ? $"Running on port {Settings.Port}." : $"Running on port {Settings.Port}, and on port {_dataPort} for /data.json and /metrics.")
         + " Windows may ask to allow SpaceDeck through the firewall: allow it on private networks.";
 
     /// <summary>A new PIN (paired devices stay paired); also unlocks pairing after too many wrong PINs.</summary>
@@ -553,8 +555,16 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
             {
                 _ = _dispatcher.BeginInvoke(() =>
                 {
+                    if (!_pairing.IsLocked)
+                    {
+                        return; // a new PIN came first
+                    }
+
                     PairingLocked = true;
-                    Status = "Pairing is locked after too many wrong PINs. Press \"New PIN\" to pair a device. Paired devices still work.";
+                    if (IsRunning)
+                    {
+                        Status = RunningStatus;
+                    }
                 });
             }
 
@@ -733,7 +743,8 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     {
         var ids = ctx.Request.Query["ids"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries);
         var seconds = int.TryParse(ctx.Request.Query["seconds"], out var s) ? s : 300;
-        var json = await _dispatcher.InvokeAsync(() => RemoteSnapshot.History(_store, ids, seconds), DispatcherPriority.Normal, ctx.RequestAborted);
+        var samples = await _dispatcher.InvokeAsync(() => RemoteSnapshot.Samples(_store, ids, seconds), DispatcherPriority.Normal, ctx.RequestAborted);
+        var json = RemoteSnapshot.History(samples); // here, not on the UI thread
         ctx.Response.ContentType = "application/json";
         await ctx.Response.WriteAsync(json, ctx.RequestAborted);
     }

@@ -119,6 +119,33 @@ public sealed class RemoteDevicesTests : IDisposable
         Assert.StartsWith("Not saved", model.PortStatus, StringComparison.Ordinal);
     });
 
+    /// <summary>The lock outlives turning the server off and on, so what it says when it starts must too.</summary>
+    [Fact]
+    public void LockedPairing_IsSaidUntilANewPin() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        pc.Settings.Remote.Pin = "123456";
+        Assert.StartsWith("Running", pc.Server.RunningStatus, StringComparison.Ordinal);
+        for (var i = 0; i < PairingLimiter.MaxFailures; i++)
+        {
+            var guess = Request();
+            guess.Connection.RemoteIpAddress = new System.Net.IPAddress([192, 168, 1, (byte)(10 + (i / PairingLimiter.FailuresBeforePause))]);
+            guess.Request.ContentType = "application/json";
+            guess.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("""{"pin":"000000"}"""));
+            Wait(pc.Server.PairAsync(guess));
+            Assert.Equal(StatusCodes.Status403Forbidden, guess.Response.StatusCode);
+        }
+
+        WpfApp.Settle();
+        Assert.True(pc.Server.PairingLocked);
+        Assert.Equal("Off", pc.Server.Status); // it isn't running here
+        Assert.StartsWith("Pairing is locked", pc.Server.RunningStatus, StringComparison.Ordinal);
+
+        pc.Server.NewPin();
+        Assert.False(pc.Server.PairingLocked);
+        Assert.StartsWith("Running", pc.Server.RunningStatus, StringComparison.Ordinal);
+    });
+
     private static DefaultHttpContext Request() => new() { Response = { Body = new MemoryStream() } };
 
     private static void Wait(Task task)
