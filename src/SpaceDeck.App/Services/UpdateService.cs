@@ -61,6 +61,22 @@ public sealed partial class UpdateService : ObservableObject
         _tray = tray;
     }
 
+    /// <summary>Look for a newer SpaceDeck about once a day. Off until the user turns it on.</summary>
+    public bool ChecksDaily
+    {
+        get => _settings.UpdateCheckEnabled;
+        set
+        {
+            _settings.UpdateCheckEnabled = value;
+            _settings.Save();
+            OnPropertyChanged();
+            if (value)
+            {
+                StartAutomaticCheck();
+            }
+        }
+    }
+
     public string FeedUrl => string.IsNullOrWhiteSpace(_settings.UpdateFeedUrl) ? DefaultFeedUrl : _settings.UpdateFeedUrl.Trim();
 
     public bool HasFeed => FeedUrl.Length > 0;
@@ -202,15 +218,16 @@ public sealed partial class UpdateService : ObservableObject
                 return;
             }
 
-            _settings.LastUpdateCheckUtc = DateTime.UtcNow;
-            _settings.Save();
-
             var release = ReleaseFeed.Parse(bytes);
             if (release is null)
             {
                 Status = "Couldn't read the release feed.";
                 return;
             }
+
+            // Only now: an answer that couldn't be read is no check, and the next try comes in an hour.
+            _settings.LastUpdateCheckUtc = DateTime.UtcNow;
+            _settings.Save();
 
             if (release.Version > CurrentVersion)
             {
@@ -298,16 +315,25 @@ public sealed partial class UpdateService : ObservableObject
             var start = new ProcessStartInfo(msiexec) { UseShellExecute = false };
             start.ArgumentList.Add("/i");
             start.ArgumentList.Add(path);
-            using (Process.Start(start))
+            AppLifetime.IsExiting = true; // from here on closing the window asks nothing
+            InstallStatus = "Opening the installer…";
+            using (var opened = Process.Start(start))
             {
+                if (opened is not null && !await HasOpenedAsync(opened))
+                {
+                    AppLifetime.IsExiting = false;
+                    ReleaseHeldInstaller();
+                    InstallStatus = "The installer closed again without installing. Try again, or use the download page.";
+                    return;
+                }
             }
 
-            AppLifetime.IsExiting = true;
             System.Windows.Application.Current?.Shutdown();
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or UnauthorizedAccessException
                                        or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
+            AppLifetime.IsExiting = false;
             ReleaseHeldInstaller();
             if (path is not null)
             {
@@ -325,6 +351,32 @@ public sealed partial class UpdateService : ObservableObject
         {
             IsInstalling = false;
         }
+    }
+
+    /// <summary>
+    /// SpaceDeck holds the checked file until the installer has it open too: closing at once would leave a moment in which
+    /// another program could swap it. The installer's first window comes when it is reading the file; without one, 15
+    /// seconds are enough. False when the installer ended before that.
+    /// </summary>
+    private static async Task<bool> HasOpenedAsync(Process installer)
+    {
+        for (var i = 0; i < 60; i++)
+        {
+            await Task.Delay(250);
+            installer.Refresh();
+            if (installer.HasExited)
+            {
+                return false;
+            }
+
+            if (installer.MainWindowHandle != IntPtr.Zero)
+            {
+                await Task.Delay(1500); // "Preparing to install" can come just before the file is opened
+                return !installer.HasExited;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>The SHA-256 the release lists for <paramref name="fileName"/>, or null.</summary>

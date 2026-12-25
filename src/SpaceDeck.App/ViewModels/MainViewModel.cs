@@ -75,6 +75,9 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private bool _fanControlAvailable;
 
+    /// <summary>What closing the window does; the question at the first close answers there, so an open Settings page follows.</summary>
+    public SettingsViewModel TraySettings { get; }
+
     public MainViewModel(
         SensorStore store,
         AppSettings settings,
@@ -108,6 +111,7 @@ public sealed partial class MainViewModel : ObservableObject
         _alerts = alerts.Alerts;
         _automation = automation.Automation;
         _coolerRestart = settingsPage.CoolerRestart;
+        TraySettings = settingsPage;
 
         NavItems =
         [

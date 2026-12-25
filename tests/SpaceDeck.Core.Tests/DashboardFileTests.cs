@@ -188,6 +188,8 @@ public sealed class DashboardFileTests : IDisposable
         Assert.All(Enum.GetNames<WidgetType>(), name => Assert.Contains($"\"{name}\"", saved, StringComparison.Ordinal));
 
         var again = DashboardRepository.Deserialize(DashboardRepository.Serialize(doc))!;
+        Assert.Equal(doc.MadeAs, again.MadeAs); // in its own file, but not in a copy or import: those are the user's
+        Assert.Null(again.Clone(doc.Name).MadeAs);
         Assert.Equal(saved, WithoutIds(again.Clone(doc.Name)));
         var path = Path.Combine(_dir, "out.json");
         DashboardRepository.Export(again, path);
@@ -200,6 +202,7 @@ public sealed class DashboardFileTests : IDisposable
     private static string WithoutIds(DashboardDocument doc)
     {
         doc.Id = "x";
+        doc.MadeAs = null; // belongs to the one dashboard, as its id does
         foreach (var tile in doc.Tiles)
         {
             tile.Id = "x";

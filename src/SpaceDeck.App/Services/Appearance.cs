@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using SpaceDeck.App.Controls;
+using SpaceDeck.Core.Layout;
 
 namespace SpaceDeck.App.Services;
 
@@ -42,12 +44,16 @@ public static class Appearance
                 PixelGrid.SetScale(root, _scale);
             }
 
-            // Scaled content needs a scaled minimum, or pages get squeezed at 150 %.
-            window.MinWidth = (minWidth?.Invoke() ?? ownMinWidth) * _scale;
-            window.MinHeight = minHeight * _scale;
+            // Scaled content needs a scaled minimum, or pages get squeezed at 150 %. A window larger than its monitor would
+            // hide its own buttons, though.
+            var room = RoomFor(window);
+            window.MinWidth = WindowPlacementRules.MinimumThatFits((minWidth?.Invoke() ?? ownMinWidth) * _scale, room.Width);
+            window.MinHeight = WindowPlacementRules.MinimumThatFits(minHeight * _scale, room.Height);
         }
 
         Changed += Apply;
+        window.SourceInitialized += (_, _) => Apply(); // only now is its monitor known
+        window.DpiChanged += (_, _) => Apply();
         window.Closed += (_, _) => Changed -= Apply;
         if (minWidth is not null)
         {
@@ -57,6 +63,25 @@ public static class Appearance
         }
 
         Apply();
+    }
+
+    /// <summary>
+    /// The size of the monitor a window is on, without the taskbar, in the window's units. Before it has a handle: its owner's
+    /// monitor, or the main one.
+    /// </summary>
+    internal static Size RoomFor(Window window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        var on = new WindowInteropHelper(window).Handle != IntPtr.Zero ? window : window.Owner;
+        var handle = on is null ? IntPtr.Zero : new WindowInteropHelper(on).Handle;
+        if (on is null || handle == IntPtr.Zero)
+        {
+            return SystemParameters.WorkArea.Size;
+        }
+
+        var area = System.Windows.Forms.Screen.FromHandle(handle).WorkingArea;
+        var dpi = VisualTreeHelper.GetDpi(on);
+        return new Size(area.Width / dpi.DpiScaleX, area.Height / dpi.DpiScaleY);
     }
 
     /// <summary>"#C2410C" → color; false for null/invalid.</summary>

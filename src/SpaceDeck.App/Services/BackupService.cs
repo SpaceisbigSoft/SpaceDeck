@@ -646,7 +646,8 @@ public sealed partial class BackupService
     }
 
     /// <summary>Starts a new SpaceDeck that waits for this one to exit (then applies the staged restore).</summary>
-    public static bool Restart()
+    /// <param name="inTray">Without showing the window.</param>
+    public static bool Restart(bool inTray = false)
     {
         if (Environment.ProcessPath is not { } exe)
         {
@@ -658,6 +659,11 @@ public sealed partial class BackupService
             var start = new ProcessStartInfo { FileName = exe, UseShellExecute = false };
             start.ArgumentList.Add(AppMode.WaitForArgument);
             start.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+            if (inTray)
+            {
+                start.ArgumentList.Add(AppLifetime.TrayArgument);
+            }
+
             Process.Start(start)?.Dispose();
             return true;
         }

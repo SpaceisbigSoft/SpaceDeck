@@ -78,12 +78,15 @@ public sealed class DialogService
     }
 
     private static Window? Owner =>
-        Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? Application.Current?.MainWindow;
+        Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive)
+            ?? (Application.Current?.MainWindow is { IsVisible: true } main ? main : null); // in the tray it can't own a dialog
 
     /// <summary>Add (<paramref name="existing"/> null) or edit a tile. Returns the new spec, or null if cancelled.</summary>
     public TileSpec? EditTile(TileSpec? existing)
     {
         var window = new TileEditorWindow(new TileEditorViewModel(_store, existing, () => PickOpenFile("Picture or GIF", MediaFiles.PictureFilter))) { Owner = Owner };
+        var room = Appearance.RoomFor(window).Height; // a small monitor in the case: its buttons must be on it
+        (window.MinHeight, window.MaxHeight) = (Math.Min(window.MinHeight, room), room);
         return window.ShowDialog() == true ? window.Result : null;
     }
 

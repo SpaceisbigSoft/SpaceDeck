@@ -142,6 +142,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         set
         {
             _settings.CloseToTray = value;
+            _settings.CloseAnswered = true; // closing the window needn't ask any more
             _settings.Save();
             OnPropertyChanged();
         }
