@@ -26,7 +26,8 @@ public sealed class CrashRingRecorderTests : IDisposable
 
     private static CrashRingData ReadFile(string path)
     {
-        using var stream = File.OpenRead(path);
+        // The recorder may still have it open for writing, which Windows only allows when it is shared.
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         return CrashRing.Read(stream);
     }
 
