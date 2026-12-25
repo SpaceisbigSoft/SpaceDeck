@@ -276,15 +276,16 @@ public sealed class DialogService
         }
     }
 
-    /// <summary>Undo or redo brought a dashboard back: its window gets its place again, and opens if it was open.</summary>
-    public void ReturnDashboardWindow(DashboardDocumentViewModel dashboard)
+    /// <summary>A dashboard came back: its window gets its place again.</summary>
+    /// <param name="reopen">Also opens it if it was open (undo and redo); otherwise it stays closed.</param>
+    public void ReturnDashboardWindow(DashboardDocumentViewModel dashboard, bool reopen)
     {
         if (!_removedWindows.Remove(dashboard.Id, out var removed) || !_settings.DashboardWindows.TryAdd(dashboard.Id, removed.State))
         {
             return;
         }
 
-        if (!removed.WasOpen)
+        if (!reopen || !removed.WasOpen)
         {
             _settings.Save();
             DashboardWindowsChanged?.Invoke();
