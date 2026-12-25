@@ -111,6 +111,9 @@ public sealed partial class AlertRuleRow : ObservableObject
             _loading = true;
             Enabled = false;
             _loading = false;
+
+            // Again once the switch has finished telling: it may not listen while it does.
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(() => OnPropertyChanged(nameof(Enabled)));
             return;
         }
 

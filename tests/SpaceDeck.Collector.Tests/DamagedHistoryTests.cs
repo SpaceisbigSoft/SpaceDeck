@@ -255,9 +255,11 @@ public sealed class DamagedHistoryTests : IDisposable
             full.Lock(full.Length + 100, 1 << 30);
             disk.Append(T0 + 2000, Row(2));
             Assert.NotNull(disk.LastError);
-            Assert.Equal([0f, 1f], First(disk));
             full.Unlock(full.Length + 100, 1 << 30);
         }
+
+        // Only now: Windows refuses every read whose buffer reaches into a locked part too, even past the file's end. A full disk doesn't.
+        Assert.Equal([0f, 1f], First(disk));
 
         disk.Append(T0 + 3000, Row(3));
         Assert.Null(disk.LastError);

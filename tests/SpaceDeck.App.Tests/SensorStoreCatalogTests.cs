@@ -106,6 +106,10 @@ public sealed class SensorStoreCatalogTests : IDisposable
         Tick(60);
         Assert.Equal(80, _store.SensorsById[_sum.SensorId].Max);
 
+        Assert.Equal("Couldn't reach the collector.", await _store.ResetMinMaxAsync(null)); // nothing there: nothing reset either
+        Tick(60);
+        Assert.Equal(80, _store.SensorsById[_sum.SensorId].Max);
+
         _store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "", null, ChangesRefused: "Not from here.");
         Assert.Equal("Not from here.", await _store.ResetMinMaxAsync(null));
         Tick(60);

@@ -13,7 +13,9 @@ public partial class CloseQuestionWindow : Window
     {
         InitializeComponent();
         Appearance.Attach(this);
-        Width = Math.Min(Width * Appearance.Scale, SystemParameters.WorkArea.Width);
+        Width *= Appearance.Scale;
+        DialogRoom.Fit(this);
+        SourceInitialized += (_, _) => MaxHeight = DialogRoom.Of(this).Height; // then it scrolls
         StartBox.Visibility = offerStart ? Visibility.Visible : Visibility.Collapsed;
         WhereToChange.Text = "You are asked only once. You can change it later in Settings, under "
             + LookWords.Pick("Window & tray.", "Start-up and tray.");

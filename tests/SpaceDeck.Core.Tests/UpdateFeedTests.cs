@@ -59,6 +59,13 @@ public class UpdateFeedTests
         Assert.False(release.CanInstall);
     }
 
+    [Fact]
+    public void A_test_versions_installer_left_in_the_release_is_passed_over()
+    {
+        var release = Parse(Release(MsiAsset.Replace("SpaceDeck-0.2.0-x64", "SpaceDeck-0.2.0-beta.1-x64", StringComparison.Ordinal) + "," + MsiAsset + "," + SumsAsset));
+        Assert.Equal("SpaceDeck-0.2.0-x64.msi", release!.Installer!.Name);
+    }
+
     [Theory]
     [InlineData("\"many\"")]
     [InlineData("null")]

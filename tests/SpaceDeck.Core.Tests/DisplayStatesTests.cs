@@ -78,7 +78,7 @@ public class DisplayStatesTests
         Assert.NotEqual(Still(Of(ArtModel.Example)), signs[2]); // only the sign tells them apart
     }
 
-    /// <summary>What it grows with is missing, so it rests; an alarm still shows, and goes again.</summary>
+    /// <summary>What it grows with is missing, so it rests, with a sign on it when the coolant is lost. A passed limit wakes it.</summary>
     [Fact]
     public void ARestingDisplay_StillShowsAnAlarm()
     {

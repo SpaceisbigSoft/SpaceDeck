@@ -126,6 +126,42 @@ public sealed class DiskHistoryClockTests : IDisposable
     }
 
     [Fact]
+    public void ASmallJumpAfterALargeOne_DoesNotMakeTheDateSure()
+    {
+        const long Today = T0 / Day;
+        var clock = new RetentionClock();
+        clock.Sample(T0, 0);
+        clock.Sample(T0 + (2 * Hour), 2 * Hour);
+        clock.Sample(T0 + (28 * Hour), 2 * Hour); // 26 hours ahead
+        clock.Sample(T0 + (28 * Hour) + (6 * Minute), 2 * Hour);
+        clock.Sample(T0 + (34 * Hour), 8 * Hour);
+        Assert.Equal(Today * Day, clock.CertainTime([Today, Today - 1, Today - 2]));
+
+        // Right again: an hour is enough.
+        clock.Sample(T0 + (8 * Hour), 8 * Hour);
+        clock.Sample(T0 + (9 * Hour), 9 * Hour);
+        Assert.Equal(T0 + (9 * Hour), clock.CertainTime([Today + 1, Today, Today - 1, Today - 2]));
+    }
+
+    [Fact]
+    public void ASensorThatWasThereForAPartOfTheHour_HasItsOwnMinutes()
+    {
+        using var disk = Open();
+        var hub = new SensorHub(10, 1000, disk);
+        hub.PublishCatalog(new Core.Model.SensorCatalog(1, [], [.. new[] { "a", "b" }.Select(id => new Core.Model.SensorInfo(id, "h", id, Core.Model.SensorKind.Load, "%", "fake", null))]));
+        for (var m = 0; m <= 120; m++)
+        {
+            float?[] row = [1, m < 5 || m >= 90 ? 2 : null];
+            hub.PublishValues(new ValuesMessage(1, m, T0 + (m * Minute), row, row, row));
+        }
+
+        var now = T0 + (2 * Hour);
+        var hours = HistoryQuery.Answer(hub, new HistoryRequest(1, ["b", "a"], 0, T0 - 1, now - 1, MaxPoints: 2), now);
+        Assert.Equal([5, 30], hours.RowMinutes![0]);
+        Assert.Equal([60, 60], hours.RowMinutes[1]);
+    }
+
+    [Fact]
     public void TheClockSetBack_DeletesNothing()
     {
         Fill();
@@ -249,6 +285,7 @@ public sealed class DiskHistoryClockTests : IDisposable
         Assert.Equal(T0 + 6000, times[^1]);
         Assert.Equal(length == int.MaxValue ? 5 : 1, times.Count);
         Assert.Null(again.LastError);
+        Assert.Single(Directory.GetFiles(_dir, "raw-*.sdh")); // started again, not one more file beside it
     }
 
     [Fact]
@@ -272,6 +309,7 @@ public sealed class DiskHistoryClockTests : IDisposable
         Append(again, T0 + 2000, 1000);
         Assert.Equal([T0 + 2000, T0 + Hour], again.Read(HistoryTier.Raw, ["a"], T0, T0 + Day).Times);
         Assert.Equal(T0 + 2000, again.FirstTime(HistoryTier.Raw, T0));
+        again.Dispose(); // Windows lets nobody else open a file for reading alone while it is written
         Assert.Contains(Directory.GetFiles(_dir, "raw-*.sdh"), f => File.ReadAllBytes(f).AsSpan().IndexOfAnyExcept((byte)0xFF) < 0);
     }
 
@@ -341,7 +379,7 @@ public sealed class DiskHistoryClockTests : IDisposable
         var hours = HistoryQuery.Answer(hub, new HistoryRequest(1, ["a"], 0, T0 - 1, now - 1, MaxPoints: 4), now);
         Assert.Equal(["a"], hours.SensorIds);
         Assert.Single(hours.Values);
-        Assert.Equal([15, 60, 60, 59], hours.RowMinutes!); // the last one from the minutes so far
+        Assert.Equal([15, 60, 60, 59], hours.RowMinutes![0]); // the last one from the minutes so far
         Assert.Equal(Hour, hours.RowMs);
 
         var samples = HistoryQuery.Answer(hub, new HistoryRequest(1, ["a"], 0, T0, now, MaxPoints: 5000), now);

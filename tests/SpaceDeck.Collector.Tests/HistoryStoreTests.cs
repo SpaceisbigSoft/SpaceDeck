@@ -82,12 +82,14 @@ public class HistoryStoreTests
         Assert.Equal(new float?[] { 10f, null, 30f }, store.Query(["b"], 60, 3000).Values[0]);
 
         store.SetSensors(["a"]);
+        Assert.Equal(2, store.BufferCount);
         for (var i = 4; i < 9; i++)
         {
             store.Append(i * 1000, [i]);
         }
 
         Assert.Equal(new float?[] { null, null, null, null }, store.Query(["b"], 60, 9000).Values[0]);
+        Assert.Equal(1, store.BufferCount);
     }
 
     [Fact]

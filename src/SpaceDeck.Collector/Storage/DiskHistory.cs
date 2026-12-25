@@ -255,8 +255,9 @@ public sealed class DiskHistory : IDisposable
 
     /// <summary>
     /// Hour rows up to <paramref name="toUnixMs"/>: from the hour files, and from the minute rows for hours not in them
-    /// yet (the hour that is running, or the days a backfill hasn't reached). The id <see cref="HourRollup.MinutesId"/>
-    /// gives how many minutes of each hour had readings.
+    /// yet (the hour that is running, or the days a backfill hasn't reached). The ids <see cref="HourRollup.MinutesId"/>
+    /// and <see cref="HourRollup.MinutesIdOf"/> give how many minutes of each hour had readings (in the highest values, which
+    /// stay right when two rows of an hour are put together).
     /// </summary>
     public HistoryTable ReadHours(IReadOnlyList<string> ids, long fromUnixMs, long toUnixMs, int maxRows = int.MaxValue)
     {
@@ -276,9 +277,23 @@ public sealed class DiskHistory : IDisposable
         {
             var minutes = ReadFiles(HistoryTier.Minute, ids, restFrom, toUnixMs, maxRows);
             var rest = HourRollup.Build(minutes);
-            if (Enumerable.Range(0, ids.Count).FirstOrDefault(c => ids[c] == HourRollup.MinutesId, -1) is >= 0 and var column)
+            var counts = HourRollup.MinuteCounts(minutes);
+            var columnOf = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (var c = 0; c < ids.Count; c++)
             {
-                rest = rest.With(HourRollup.MinutesPerHour(minutes), column);
+                columnOf.TryAdd(HourRollup.MinutesIdOf(ids[c]), c);
+            }
+
+            for (var c = 0; c < ids.Count; c++)
+            {
+                if (ids[c] == HourRollup.MinutesId)
+                {
+                    rest = rest.With(HourRollup.MinutesPerHour(minutes), c);
+                }
+                else if (columnOf.TryGetValue(ids[c], out var of))
+                {
+                    rest = rest.With([.. counts.Select(row => (float)row[of])], c);
+                }
             }
 
             if (rest.Count > 0)
@@ -427,8 +442,18 @@ public sealed class DiskHistory : IDisposable
         _failedRollUps = 0;
         int[] columns = [.. Enumerable.Range(0, ids.Length).Where(c => c < _ids.Length || hours.Values.Any(row => !float.IsNaN(row[c])))];
 
-        // With how much of each hour there was, as one more column: collectors before 0.3.0 pass over an id they don't know.
-        WriteHours(hours.Select(columns).With(HourRollup.MinutesPerHour(minutes)), [.. columns.Select(c => ids[c]), HourRollup.MinutesId]);
+        // With how much of each hour there was, in more columns: collectors before 0.3.0 pass over ids they don't know. One for
+        // all, and one of its own for each sensor that had fewer.
+        var all = HourRollup.MinutesPerHour(minutes);
+        var counts = HourRollup.MinuteCounts(minutes);
+        int[] partly = [.. columns.Where(c => counts.Where((row, r) => row[c] > 0 && row[c] < all[r]).Any())];
+        var table = hours.Select(columns).With(all);
+        foreach (var c in partly)
+        {
+            table = table.With([.. counts.Select(row => (float)row[c])]);
+        }
+
+        WriteHours(table, [.. columns.Select(c => ids[c]), HourRollup.MinutesId, .. partly.Select(c => HourRollup.MinutesIdOf(ids[c]))]);
 
         _rolledUpTo = to;
 
@@ -542,7 +567,16 @@ public sealed class DiskHistory : IDisposable
         int[] columns = [.. Enumerable.Range(0, ids.Length).Where(c => missing.Values.Any(row => !float.IsNaN(row[c])))];
         if (missing.Count > 0)
         {
-            WriteHours(missing.Select(columns), [.. columns.Select(c => ids[c])], "-fix");
+            // With their own minutes: these sensors were gone for a part of the hour.
+            var built = HourRollup.Build(minutes).Times;
+            var counts = HourRollup.MinuteCounts(minutes);
+            var table = missing.Select(columns);
+            foreach (var c in columns)
+            {
+                table = table.With([.. missing.Times.Select(t => (float)counts[built.BinarySearch(t)][c])]);
+            }
+
+            WriteHours(table, [.. columns.Select(c => ids[c]), .. columns.Select(c => HourRollup.MinutesIdOf(ids[c]))], "-fix");
         }
 
         _unsavedDays.Remove(day);
@@ -949,11 +983,22 @@ public sealed class DiskHistory : IDisposable
         var recordSize = 8 + (count * (tier == HistoryTier.Raw ? 4L : 12L));
         var records = (stream.Length - headerEnd) / recordSize;
         var first = long.MaxValue;
-        Span<byte> buffer = stackalloc byte[8];
+        var buffer = new byte[(int)Math.Clamp(records * recordSize, 8, 1 << 16)];
+        long start = 0, filled = 0; // the part of the file in the buffer
         for (var r = 0L; r < records; r++)
         {
-            if (RandomAccess.Read(stream.SafeFileHandle, buffer, headerEnd + (r * recordSize)) == buffer.Length
-                && BinaryPrimitives.ReadInt64LittleEndian(buffer) is var time && time >= from && time < first)
+            var at = headerEnd + (r * recordSize);
+            if (at + 8 > start + filled)
+            {
+                (start, filled) = (at, RandomAccess.Read(stream.SafeFileHandle, buffer, at));
+                if (filled < 8)
+                {
+                    break;
+                }
+            }
+
+            var time = BinaryPrimitives.ReadInt64LittleEndian(buffer.AsSpan((int)(at - start)));
+            if (time >= from && time < first)
             {
                 first = time;
             }
@@ -965,6 +1010,11 @@ public sealed class DiskHistory : IDisposable
     private static string[] ReadHeader(BinaryReader reader)
     {
         var magic = Encoding.ASCII.GetString(reader.ReadBytes(4));
+        if (magic.Length < 4)
+        {
+            throw new EndOfStreamException(); // cut off, like a header that ends further on
+        }
+
         if (magic != Magic)
         {
             throw new InvalidDataException("Not a SpaceDeck history file.");

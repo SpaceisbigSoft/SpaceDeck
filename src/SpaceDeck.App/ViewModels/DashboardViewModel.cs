@@ -24,6 +24,8 @@ public sealed partial class DashboardViewModel : ObservableObject
     /// <summary>One step or one restore is being carried out: the saves it makes are no steps of their own.</summary>
     private bool _busy;
 
+    private bool _isDiscarding;
+
     [ObservableProperty]
     private DashboardDocumentViewModel? _selected;
 
@@ -152,9 +154,12 @@ public sealed partial class DashboardViewModel : ObservableObject
             LayoutSavedText = LayoutSaved;
             ShowLayoutSaved = _history.HasEditChanges && !Dashboards.Any(d => d.SaveFailed);
             _history.EndEdit();
-            foreach (var dashboard in Dashboards)
+            if (!_isDiscarding) // "Changes discarded." must not come with new tiles: they join with the next change of the sensors
             {
-                Complete(dashboard); // sensors may have arrived meanwhile
+                foreach (var dashboard in Dashboards)
+                {
+                    Complete(dashboard); // sensors may have arrived meanwhile
+                }
             }
         }
 
@@ -199,7 +204,9 @@ public sealed partial class DashboardViewModel : ObservableObject
         if (ApplyChanges(_history.ChangesToEditStart()))
         {
             var discarded = _history.Record("discard changes", Capture());
+            _isDiscarding = true;
             IsEditing = false;
+            _isDiscarding = false;
             LayoutSavedText = "Changes discarded.";
             ShowLayoutSaved = discarded && !Dashboards.Any(d => d.SaveFailed); // Ctrl+Z works only while editing
         }

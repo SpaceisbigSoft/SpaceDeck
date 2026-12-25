@@ -41,7 +41,7 @@ public sealed class RecordingSession
     private readonly TextWriter _writer;
     private readonly Func<long, IReadOnlyList<float?>, string> _line;
     private readonly Action _toDisk;
-    private readonly Action<RecordingProgress> _save;
+    private readonly Action<RecordingProgress, bool> _save;
     private readonly TimeSpan _saveEvery;
     private readonly Stats[] _stats;
     private readonly float?[] _values;
@@ -55,19 +55,21 @@ public sealed class RecordingSession
     private long _lastSave = Environment.TickCount64;
     private volatile string? _problem;
     private volatile RecordingRules _rules;
+    private volatile RecordingProgress? _saved;
 
     /// <param name="ids">The recorded sensors, in the order of the columns.</param>
     /// <param name="writer">Where the rows go; closed by <see cref="Finish"/>.</param>
     /// <param name="line">One row from a time (Unix ms) and the values in the order of <paramref name="ids"/>.</param>
     /// <param name="toDisk">Brings what was written past the system's own cache; called every <paramref name="saveEvery"/>.</param>
-    /// <param name="save">Saves the statistics so far: at once, then every <paramref name="saveEvery"/>, on the recording's thread. Must not throw.</param>
+    /// <param name="save">Saves the statistics so far: at once, every <paramref name="saveEvery"/>, and with true at the end. On the
+    /// recording's thread; must not throw.</param>
     public RecordingSession(
         IReadOnlyList<string> ids,
         RecordingRules rules,
         TextWriter writer,
         Func<long, IReadOnlyList<float?>, string> line,
         Action toDisk,
-        Action<RecordingProgress> save,
+        Action<RecordingProgress, bool> save,
         TimeSpan saveEvery)
     {
         ArgumentNullException.ThrowIfNull(ids);
@@ -98,17 +100,20 @@ public sealed class RecordingSession
 
     public void Add(ValuesMessage values) => _queue.Writer.TryWrite(values);
 
-    /// <summary>Writes what is still waiting, closes the file and returns the result.</summary>
-    public RecordingProgress Finish()
+    /// <summary>
+    /// Writes what is still waiting, closes the file, saves the statistics a last time and returns them. A disk that takes longer
+    /// than <paramref name="patience"/> isn't waited for: then they are those last saved, and the rest goes on without the caller.
+    /// </summary>
+    public RecordingProgress Finish(TimeSpan patience)
     {
         _queue.Writer.TryComplete();
-        _worker.GetAwaiter().GetResult();
-        return Progress();
+        return _worker.Wait(patience) ? Progress()
+            : (_saved ?? new RecordingProgress(0, [.. _ids.Select(_ => new RecordedRange(null, null, null, 0, 0))], null)) with { Problem = "the disk doesn't answer" };
     }
 
     private async Task RunAsync()
     {
-        _save(Progress()); // a crash from here on still leaves the recording in the list
+        Save(isFinal: false); // a crash from here on still leaves the recording in the list
         await foreach (var item in _queue.Reader.ReadAllAsync().ConfigureAwait(false))
         {
             if (_problem is null)
@@ -117,7 +122,15 @@ public sealed class RecordingSession
             }
         }
 
-        Try(_writer.Dispose); // writes what is still in its buffer
+        Try(_writer.Dispose);
+        Save(isFinal: true);
+    }
+
+    private void Save(bool isFinal)
+    {
+        var progress = Progress();
+        _save(progress, isFinal);
+        _saved = progress;
     }
 
     private void Try(Action write)
@@ -159,7 +172,8 @@ public sealed class RecordingSession
 
         _writer.WriteLine(_line(message.TimestampUnixMs, _values));
 
-        // Counted once written: a row that didn't make it isn't in the summary either.
+        // Counted once it is out of the writer's buffer: a row that didn't make it isn't in the summary either.
+        _writer.Flush();
         var gap = _lastTime == 0 ? 0 : message.TimestampUnixMs - _lastTime;
         var step = gap is < 0 or > MaxStepMs ? 0 : gap;
         _lastTime = message.TimestampUnixMs;
@@ -171,10 +185,9 @@ public sealed class RecordingSession
 
         if (Environment.TickCount64 - _lastSave >= _saveEvery.TotalMilliseconds)
         {
-            _writer.Flush();
             _toDisk();
             _lastSave = Environment.TickCount64;
-            _save(Progress());
+            Save(isFinal: false);
         }
     }
 

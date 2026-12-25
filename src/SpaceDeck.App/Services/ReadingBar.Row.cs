@@ -59,6 +59,6 @@ public sealed partial class ReadingBar
             : "of " + scale.MaximumText;
         ScaleToolTip = !HasRuler || isPlainScale ? null
             : scale.IsSeenRange && BarPeakScale.RangeFor(_sensor) is { } range ? RangeWords.Sentence(range)
-            : $"The bar ends at {Format((float)scale.Maximum)}, {(!facts.MaximumIsReal || _sensor.Kind == SensorKind.Power ? "the highest seen" : _sensor.Kind == SensorKind.Fan ? "its full speed" : "all there is")}.";
+            : $"The bar ends at {Format((float)scale.Maximum)}, {(facts.TileMaximum is not null ? "as set for this tile" : !facts.MaximumIsReal || _sensor.Kind == SensorKind.Power ? "the highest seen" : _sensor.Kind == SensorKind.Fan ? "its full speed" : "all there is")}.";
     }
 }

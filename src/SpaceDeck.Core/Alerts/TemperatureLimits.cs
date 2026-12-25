@@ -39,7 +39,8 @@ public static class TemperatureLimits
             HardwareKind.Gpu when Is(name, "GPU Hot Spot") => (95, 105),
             HardwareKind.Gpu when Is(name, "GPU Memory") => (95, 105), // AMD memory junction
             HardwareKind.Gpu when Is(name, "GPU Memory Junction") => (95, 105),
-            // Hard disks are mostly made for up to 60 °C; NVMe drives throttle around 70–80 °C.
+            // Hard disks: WD gives 60 °C as the highest for all WD Blue 3.5-inch models (product brief, read 2026-12-24), and the
+            // warning comes 5 °C before it. NVMe drives throttle around 70–80 °C.
             HardwareKind.Storage when Is(name, "Temperature") || Is(name, "Composite Temperature") =>
                 sensorId.Contains(":/hdd/", StringComparison.OrdinalIgnoreCase) ? (55, 60) : (60, 70),
             // The sensor's own limits, once read; a stick with only its limits as temperatures has no reading.

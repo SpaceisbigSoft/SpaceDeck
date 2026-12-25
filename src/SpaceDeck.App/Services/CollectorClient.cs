@@ -26,10 +26,10 @@ public sealed class CollectorClient : IDisposable
 
     private readonly string _pipeName;
     private readonly CancellationTokenSource _cts = new();
+    private int _disposed;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly ConcurrentDictionary<int, TaskCompletionSource<HistoryResponse>> _pendingHistory = new();
-    private NamedPipeClientStream? _pipe;
-    private CancellationTokenSource? _connection;
+    private volatile Connection? _open;
     private Task? _loop;
     private int _nextRequestId;
     private int _expectedServerProcessId;
@@ -143,6 +143,11 @@ public sealed class CollectorClient : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
         _cts.Cancel();
         try
         {
@@ -153,7 +158,7 @@ public sealed class CollectorClient : IDisposable
             // Shutting down.
         }
 
-        _pipe?.Dispose();
+        _open?.Pipe.Dispose();
         _cts.Dispose();
         _writeLock.Dispose();
     }
@@ -164,7 +169,7 @@ public sealed class CollectorClient : IDisposable
         try
         {
             cancellationToken.ThrowIfCancellationRequested(); // cancelled at the moment its turn came
-            var pipe = _pipe ?? throw new InvalidOperationException("Not connected to the SpaceDeck collector.");
+            var open = _open ?? throw new InvalidOperationException("Not connected to the SpaceDeck collector.");
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
             deadline.CancelAfter(WriteTimeout);
             try
@@ -172,11 +177,11 @@ public sealed class CollectorClient : IDisposable
                 // Never the caller's token: cancelling a half-written frame would desync the stream. Only shutdown, the
                 // pipe breaking or the deadline (which drops the connection) ends a write; the caller's token still
                 // cancels the wait for the lock above.
-                await FrameCodec.WriteAsync(pipe, message, deadline.Token).ConfigureAwait(false);
+                await FrameCodec.WriteAsync(open.Pipe, message, deadline.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException ex) when (!_cts.IsCancellationRequested)
             {
-                Drop(pipe);
+                Drop(open);
                 throw new IOException("The SpaceDeck collector takes no messages.", ex);
             }
             catch (ObjectDisposedException ex)
@@ -192,15 +197,12 @@ public sealed class CollectorClient : IDisposable
     }
 
     /// <summary>Ends the reading of this connection; <see cref="RunAsync"/> then makes a new one.</summary>
-    private void Drop(NamedPipeClientStream pipe)
+    private void Drop(Connection connection)
     {
+        Interlocked.CompareExchange(ref _open, null, connection); // nothing may follow the half-written message
         try
         {
-            if (ReferenceEquals(_pipe, pipe))
-            {
-                _pipe = null; // nothing may follow the half-written message
-                Volatile.Read(ref _connection)?.Cancel();
-            }
+            connection.Ends.Cancel();
         }
         catch (ObjectDisposedException)
         {
@@ -229,11 +231,10 @@ public sealed class CollectorClient : IDisposable
                 else
                 {
                     SetConnectionProblem(null);
-                    using var connection = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    Volatile.Write(ref _connection, connection);
-                    _pipe = pipe;
+                    using var ends = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    _open = new Connection(pipe, ends);
                     SetState(ConnectionState.Connected);
-                    await ReadLoopAsync(pipe, connection.Token).ConfigureAwait(false);
+                    await ReadLoopAsync(pipe, ends.Token).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -247,7 +248,7 @@ public sealed class CollectorClient : IDisposable
             }
             finally
             {
-                _pipe = null;
+                _open = null;
                 await pipe.DisposeAsync().ConfigureAwait(false);
                 FailPendingHistory();
             }
@@ -363,6 +364,9 @@ public sealed class CollectorClient : IDisposable
             }
         }
     }
+
+    /// <summary>One connection and what ends it, together: a late <see cref="Drop"/> can't hit the next one.</summary>
+    private sealed record Connection(NamedPipeClientStream Pipe, CancellationTokenSource Ends);
 
     private void SetState(ConnectionState state)
     {

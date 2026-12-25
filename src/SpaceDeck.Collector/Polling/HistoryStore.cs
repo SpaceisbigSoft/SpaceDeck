@@ -45,6 +45,18 @@ public sealed class HistoryStore
         }
     }
 
+    /// <summary>Sensors with a buffer: those of now, and those that went away while their readings last.</summary>
+    internal int BufferCount
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _series.Count;
+            }
+        }
+    }
+
     /// <summary>Sets the sensor ids, in the order future <see cref="Append"/> calls will supply values.</summary>
     public void SetSensors(IReadOnlyList<string> ids)
     {

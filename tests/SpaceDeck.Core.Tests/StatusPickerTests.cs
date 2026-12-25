@@ -39,6 +39,9 @@ public class StatusPickerTests
     private static StatusAlert HotSpot(double value = 96) => new("hot", "GPU hot spot", SensorKind.Temperature, AlertLevel.Warning, value,
         new AlertRule { WarningAbove = 95, CriticalAbove = 105 }, At(21, 10));
 
+    /// <summary>The sensor of <see cref="Package"/>.</summary>
+    private static StatusSensor Processor => Many(1)[0] with { Id = "pkg", Kind = SensorKind.Temperature };
+
     private static StatusAlert Package() => new("pkg", "CPU package", SensorKind.Temperature, AlertLevel.Critical, 97,
         new AlertRule { WarningAbove = 85, CriticalAbove = 95 }, At(21, 12));
 
@@ -108,14 +111,14 @@ public class StatusPickerTests
     [Fact]
     public void LostCooler_IsOneProblemWithThePumpFromTheMotherboard()
     {
-        var input = Input() with { Sensors = [.. Many(3), .. LostCooler(At(22, 16)), Pump] };
+        var input = Input() with { Sensors = [.. Many(3), Processor, .. LostCooler(At(22, 16)), Pump] };
 
         Check(input, StatusSeverity.Warning, "No coolant reading since 10:16 PM. The motherboard’s Pump Fan header reads 2,910 RPM.", "Fix…", "Coolant: no reading");
         Assert.True(StatusPicker.Pick(input).Line.Action?.IsRepair);
         Check(input with { Alerts = [HotSpot()] }, StatusSeverity.Warning,
             "No coolant reading since 10:16 PM. The motherboard’s Pump Fan header reads 2,910 RPM. Also 1 alert.", "Fix…", "1 warning, 1 missing");
         Check(input with { Alerts = [HotSpot(), Package()] }, StatusSeverity.Critical,
-            "CPU package is 97 °C, critical from 95. Since 9:12 PM. There is also no coolant reading. 1 more problem.", "Show all", "1 critical, 1 warning, 1 missing");
+            "CPU package is 97 °C, critical from 95. Since 9:12 PM. No coolant reading since 10:16 PM. 1 more problem.", "Show all", "1 critical, 1 warning, 1 missing");
     }
 
     /// <summary>"Fix…" only where the panel has something to offer.</summary>
@@ -421,7 +424,7 @@ public class StatusPickerTests
     {
         var input = Input() with
         {
-            Sensors = [.. Many(3), .. LostCooler(At(22, 16)), Pump],
+            Sensors = [.. Many(3), Processor, .. LostCooler(At(22, 16)), Pump],
             Alerts = [HotSpot(), Package()],
             Missing = [new("RTX 3060 Ti", "main")],
             Storage = "The settings couldn’t be read.",
@@ -496,11 +499,27 @@ public class StatusPickerTests
     [Fact]
     public void AHotProcessor_AndASilentCooler_AreSaidTogether()
     {
-        var package = Many(1)[0] with { Id = "pkg", Kind = SensorKind.Temperature, HasLimit = true };
-        var input = Input() with { Sensors = [package, .. LostCooler(At(22, 16))], Alerts = [Package()] };
+        var input = Input() with { Sensors = [Processor, .. LostCooler(At(22, 16))], Alerts = [Package()] };
         Check(input, StatusSeverity.Critical, "CPU package is 97 °C, critical from 95. Since 9:12 PM. No coolant reading since 10:16 PM.", "Fix…", "1 critical, 1 missing");
         Check(input with { Alerts = [Package(), HotSpot()] }, StatusSeverity.Critical,
             "CPU package is 97 °C, critical from 95. Since 9:12 PM. No coolant reading since 10:16 PM. 1 more problem.", "Show all", "1 critical, 1 warning, 1 missing");
+    }
+
+    /// <summary>Hot coolant has an alert of its own (45 and 50 °C by default), and it stays when the cooler goes silent.</summary>
+    [Theory]
+    [InlineData(AlertLevel.Warning, 20, "1 critical, 1 warning, 1 missing")]
+    [InlineData(AlertLevel.Critical, 20, "2 critical, 1 missing")] // also when the coolant was critical first
+    [InlineData(AlertLevel.Critical, 22, "2 critical, 1 missing")]
+    public void AHotProcessor_AndACoolantAlertWithoutReading_AreSaidTogether(AlertLevel level, int sinceHour, string header)
+    {
+        var cooler = LostCooler(At(22, 16));
+        var coolant = new StatusAlert(cooler[1].Id, "Coolant", SensorKind.Temperature, level, 51, new AlertRule { WarningAbove = 45, CriticalAbove = 50 },
+            At(sinceHour, 0), IsLost: true, LastReading: At(22, 16));
+        var input = Input() with { Sensors = [Processor, .. cooler], Alerts = [coolant, Package()] };
+        const string Both = "CPU package is 97 °C, critical from 95. Since 9:12 PM. No coolant reading since 10:16 PM.";
+        Check(input, StatusSeverity.Critical, Both, "Fix…", header);
+        Assert.Equal("pkg", StatusPicker.Pick(input).Alerts[0].SensorId);
+        Assert.Equal(Both + " 1 more problem.", StatusPicker.Pick(input with { Alerts = [coolant, Package(), HotSpot()] }).Line.Text);
     }
 
     [Fact]

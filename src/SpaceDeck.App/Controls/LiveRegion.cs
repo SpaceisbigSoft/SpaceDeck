@@ -106,7 +106,7 @@ public static class LiveRegion
             _later.Stop();
 
             // In a closed or minimized-to-tray window everything is invisible: that is no change of the text.
-            if (!_isOpen || PresentationSource.FromVisual(_text)?.RootVisual is not UIElement { IsVisible: true })
+            if (!_isOpen || GetSays(_text) == AutomationLiveSetting.Off || PresentationSource.FromVisual(_text)?.RootVisual is not UIElement { IsVisible: true })
             {
                 return;
             }

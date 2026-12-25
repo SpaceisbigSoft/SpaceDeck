@@ -15,6 +15,12 @@ public static class AppLifetime
     /// <summary>True once the app is really quitting (tray Exit, or closing the window with close-to-tray off).</summary>
     public static bool IsExiting { get; set; }
 
+    /// <summary>
+    /// The installer of an update is being opened: closing the window now asks nothing. Apart from <see cref="IsExiting"/>, which
+    /// somebody else may set meanwhile and which must then stay set.
+    /// </summary>
+    public static bool IsInstallerOpening { get; set; }
+
     /// <summary>Whether SpaceDeck starts when you sign in (a per-user Run entry; no admin rights needed).</summary>
     public static bool StartsWithWindows
     {

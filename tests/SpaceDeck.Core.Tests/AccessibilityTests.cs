@@ -33,6 +33,8 @@ public class AccessibilityTests
     [InlineData("System Fan #1 is 0 RPM.", "System Fan #4 is 0 RPM.")]
     [InlineData("+12V is 11.2 V.", "+5V is 4.2 V.")]
     [InlineData("CPU is 97 °C. 2 more alerts.", "CPU is 97 °C. 3 more alerts.")]
+    [InlineData("Imported 5 sensor settings.", "Imported 12 sensor settings.")]
+    [InlineData("2 sensors missing.", "3 sensors missing.")]
     [InlineData("", "Saved.")]
     public void OtherWords_AreSaidAtOnce_AndOnlyOnce(string before, string after)
     {
@@ -70,10 +72,23 @@ public class AccessibilityTests
         line.Start("Calm");
         Assert.Equal(TimeSpan.Zero, line.Next("Warning", At(0)));
         Assert.Equal(TimeSpan.Zero, line.Next("Calm", At(5)));
-        Assert.Equal(At(20), line.Next("Warning", At(10)));
-        Assert.Null(line.Next("Calm", At(11)));
+        Assert.Equal(TimeSpan.Zero, line.Next("Warning", At(10))); // back again: must not wait
+        Assert.Equal(TimeSpan.Zero, line.Next("Calm", At(14)));
+        Assert.Equal(At(12), line.Next("Warning", At(18))); // the third time in 30 s
+        Assert.Null(line.Next("Calm", At(19)));
         Assert.Equal(At(5), line.Next("Warning", At(25)));
         Assert.Equal(TimeSpan.Zero, line.Next("Warning", At(30)));
+    }
+
+    [Fact]
+    public void AnAnswerToTheUser_IsNeverHeldBack()
+    {
+        var line = new SpokenChanges();
+        for (var i = 0; i < 4; i++)
+        {
+            Assert.Equal(TimeSpan.Zero, line.Next("Not a date.", At(2 * i), isUrgent: true));
+            Assert.Equal(TimeSpan.Zero, line.Next("Not a time.", At((2 * i) + 1), isUrgent: true));
+        }
     }
 
     [Fact]

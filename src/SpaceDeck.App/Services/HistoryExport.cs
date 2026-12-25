@@ -22,13 +22,18 @@ public static class HistoryExport
     public static string Escape(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        if (text.Length > 0 && (text[0] is '=' or '@' or '\t' or '\r' || (text[0] is '+' or '-' && !(text.Length > 1 && char.IsAsciiDigit(text[1])))))
+        if (text.Length > 0 && (text[0] is '=' or '@' or '\t' or '\r' or '\n' || (text[0] is '+' or '-' && !IsRailName(text))))
         {
             text = "'" + text;
         }
 
         return text.IndexOfAny([',', '"', '\n', '\r']) >= 0 ? $"\"{text.Replace("\"", "\"\"", StringComparison.Ordinal)}\"" : text;
     }
+
+    /// <summary>"+12V [V] (Board)", "-5V", "+3.3V": one number with its unit first, and nothing that calls a program or a cell.</summary>
+    private static bool IsRailName(string text) =>
+        text.Length > 1 && char.IsAsciiDigit(text[1]) && text.IndexOfAny(['|', '!', '=']) < 0
+        && text[1..].TakeWhile(c => c != ' ').All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_');
 
     public static string Cell(float? value) =>
         value is { } v && !float.IsNaN(v) ? v.ToString("G7", CultureInfo.InvariantCulture) : "";

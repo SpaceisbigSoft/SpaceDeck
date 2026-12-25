@@ -22,6 +22,9 @@ internal sealed class RetentionClock
     private long _evenSince;
     private long _hold = HourMs;
 
+    /// <summary>How far the clock is ahead of where it last ran evenly for long enough.</summary>
+    private long _ahead;
+
     /// <summary>Notes a sample's time.</summary>
     /// <param name="runningMs">Milliseconds that only run forward. If they stand still while the PC sleeps, waking up looks
     /// like a jump, which only delays a cleanup.</param>
@@ -33,9 +36,11 @@ internal sealed class RetentionClock
         }
         else if (unixMs - _last - (runningMs - _lastRunning) is var jump && Math.Abs(jump) > JumpMs)
         {
-            // The further it jumped, the longer it has to hold.
+            // The further it jumped, the longer it has to hold. Jumps before that add up: a small one after a large one
+            // doesn't make the date any surer, and one back takes the doubt away.
+            _ahead = _lastRunning - _evenSince >= _hold ? jump : _ahead + jump;
             _evenSince = runningMs;
-            _hold = Math.Clamp(jump, HourMs, DayMs);
+            _hold = Math.Clamp(_ahead, HourMs, DayMs);
         }
 
         _last = unixMs;
