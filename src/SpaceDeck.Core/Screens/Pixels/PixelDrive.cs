@@ -21,6 +21,12 @@ public enum PixelGrowth
 /// <param name="HasReadings">False: it shrinks, goes dim and comes to rest.</param>
 public readonly record struct PixelTarget(double Load, double Heat, double Alarm, double Pump, bool HasReadings = true)
 {
+    /// <summary>
+    /// What the picture alone can't say for certain gets a sign on it (<see cref="PixelMark"/>): a passed limit, or a coolant or
+    /// pump reading that is missing (<see cref="PumpDisplayState.NoReading"/>). Normal = no sign.
+    /// </summary>
+    public PumpDisplayState Mark { get; init; } = PumpDisplayState.Normal;
+
     /// <summary>No readings at all.</summary>
     public static PixelTarget None { get; } = new(0, 0, 0, 0, false);
 
@@ -46,15 +52,16 @@ public readonly record struct PixelTarget(double Load, double Heat, double Alarm
             PixelGrowth.GpuTemperature => (gpu, gpu),
             _ => (Higher(cpuLoad, gpuLoad) ?? hottest, hottest),
         };
+        var mark = model.Alert?.State ?? PumpDisplayState.Normal;
         if (load is null)
         {
-            return None;
+            return None with { Mark = mark }; // what it grows with is missing, the alarm isn't
         }
 
         PumpDisplayValue?[] all = [model.Cpu, model.Gpu, model.Coolant, model.Pump];
         var alarm = all.Any(v => v?.State == PumpDisplayState.Critical) ? 1 : all.Any(v => v?.State == PumpDisplayState.Warning) ? 0.5 : 0;
         var pump = model.Pump is { HasValue: true } p ? p.HasScale ? p.Fraction : 0.6 : 0.6;
-        return new(Math.Clamp(load.Value, 0, 1), heat ?? load.Value, alarm, pump);
+        return new(Math.Clamp(load.Value, 0, 1), heat ?? load.Value, alarm, pump) { Mark = mark };
     }
 }
 
