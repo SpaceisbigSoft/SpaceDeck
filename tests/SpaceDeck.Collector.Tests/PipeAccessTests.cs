@@ -269,25 +269,6 @@ public sealed class PipeAccessTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ARefusedClient_DoesntChangeWhatIsRecorded_AndNobodyIsTold()
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        await using var pipe = await ConnectAsync(Refusal, timeout.Token);
-        await ReadStatusAsync(pipe, _ => true, timeout.Token);
-        await FrameCodec.WriteAsync(pipe, new SetCalculatedRequest([]), timeout.Token);
-        await FrameCodec.WriteAsync(pipe, new ResetMinMaxRequest(null), timeout.Token);
-
-        // One answer, to the second request.
-        await ReadStatusAsync(pipe, s => s.ConfigError is not null, timeout.Token);
-        for (var polls = 0; polls < 3;)
-        {
-            var message = await FrameCodec.ReadAsync(pipe, timeout.Token);
-            Assert.False(message is CollectorStatusMessage { ConfigError: not null });
-            polls += message is ValuesMessage ? 1 : 0;
-        }
-    }
-
-    [Fact]
     public async Task RestartingTheCooler_FromARefusedClient_IsAnswered_FromAnAllowedOne_PassedOn()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));

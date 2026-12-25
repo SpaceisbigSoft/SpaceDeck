@@ -51,7 +51,7 @@ public sealed class HistorySources
     /// The answer as rows with one column per sensor. A missing or short column is "no reading". A calculated value is
     /// the one the collector recorded. Where it recorded none, it is worked out from the inputs' values, with missing ones treated as
     /// live (<see cref="CalculatedSensor.Evaluate(IReadOnlyList{double?})"/>); its lowest and highest are then its value, as the inputs' own
-    /// extremes needn't have come at the same moment.
+    /// extremes needn't have come at the same moment. An hour recorded in part is worked out as a whole, with the recorded extremes.
     /// </summary>
     public HistoryTable Read(HistoryResponse response)
     {
@@ -85,7 +85,7 @@ public sealed class HistorySources
     public IReadOnlyList<int[]>? ReadMinutes(HistoryResponse response)
     {
         ArgumentNullException.ThrowIfNull(response);
-        if (response.RowMinutes is not { } minutes)
+        if (response.RowMinutes is null)
         {
             return null;
         }
@@ -95,10 +95,10 @@ public sealed class HistorySources
         int Of(HistorySource source, int row) =>
             source.Calculation is not { } calculation ? At(source.SensorId, row)
             : IsRecorded(source, response, row) ? At(source.StoredId!, row)
-            : (source.Inputs ?? []).Where(i => i.Calculation is null && HasValue(response, i.SensorId, row)).Select(i => Of(i, row)).DefaultIfEmpty(0) is var inputs
-                && calculation.Operation is CalcOperation.Sum or CalcOperation.Difference ? inputs.Min() : inputs.Max();
+            : InputMinutes(source, response, row) is not { Length: > 0 } inputs ? 0
+            : calculation.NeedsAll ? inputs.Min() : inputs.Max();
 
-        int At(string id, int row) => _index[id] is var column && column < minutes.Length && row < minutes[column]?.Length ? minutes[column][row] : 0;
+        int At(string id, int row) => MinutesAt(response, id, row);
     }
 
     /// <summary>Which calculated values (by row, then sensor) are the ones the collector recorded; the others are worked out from their inputs.</summary>
@@ -108,8 +108,38 @@ public sealed class HistorySources
         return [.. Enumerable.Range(0, response.TimestampsUnixMs?.Length ?? 0).Select(r => _sources.Select(s => IsRecorded(s, response, r)).ToArray())];
     }
 
-    private bool IsRecorded(HistorySource source, HistoryResponse response, int row) =>
-        source is { Calculation: not null, StoredId: { } id } && HasValue(response, CalculatedColumn.RecordedIdOf(id), row);
+    private bool IsRecorded(HistorySource source, HistoryResponse response, int row) => RecordedShare(source, response, row) == Recorded.All;
+
+    private enum Recorded
+    {
+        None,
+
+        /// <summary>The recording began (or paused) within this hour: the inputs have readings in more of its minutes.</summary>
+        Part,
+        All,
+    }
+
+    private Recorded RecordedShare(HistorySource source, HistoryResponse response, int row)
+    {
+        if (source is not { Calculation: not null, StoredId: { } id } || !HasValue(response, CalculatedColumn.RecordedIdOf(id), row))
+        {
+            return Recorded.None;
+        }
+
+        var minutes = MinutesAt(response, CalculatedColumn.RecordedIdOf(id), row);
+        return minutes > 0 && InputMinutes(source, response, row).Any(m => m > minutes) ? Recorded.Part : Recorded.All;
+    }
+
+    /// <summary>In how many minutes each input that has a value had readings; not known counts as the whole hour, as everywhere.</summary>
+    private int[] InputMinutes(HistorySource source, HistoryResponse response, int row) =>
+    [
+        .. (source.Inputs ?? []).Where(i => i.Calculation is null && HasValue(response, i.SensorId, row))
+            .Select(i => MinutesAt(response, i.SensorId, row) is > 0 and < 60 and var minutes ? minutes : 60),
+    ];
+
+    /// <summary>0 = not known.</summary>
+    private int MinutesAt(HistoryResponse response, string id, int row) =>
+        _index[id] is var column && column < response.RowMinutes?.Length && row < response.RowMinutes[column]?.Length ? response.RowMinutes[column][row] : 0;
 
     private bool HasValue(HistoryResponse response, string id, int row) =>
         _index[id] is var column && column < response.Values?.Length && row < response.Values[column]?.Length
@@ -145,11 +175,27 @@ public sealed class HistorySources
             }
         }
 
-        return (WithRecorded(response.Values), WithRecorded(response.Min), WithRecorded(response.Max));
+        var (lows, highs) = (WithRecorded(response.Min), WithRecorded(response.Max));
+        for (var r = 0; r < rows; r++)
+        {
+            if (result[r] is { } whole && RecordedShare(source, response, r) == Recorded.Part)
+            {
+                // The average is the whole hour's; what the recorded part reached is real.
+                float?[] reached = [whole, RecordedAt(response.Min, r), RecordedAt(response.Max, r)];
+                (lows[r], highs[r]) = (reached.Min(), reached.Max());
+            }
+        }
+
+        return (Corrected(source, WithRecorded(response.Values), rows), Corrected(source, lows, rows), Corrected(source, highs, rows));
 
         float[] Get(float?[][]? all, int column) => Corrected(source, all is not null && column < all.Length ? all[column] ?? [] : [], rows);
 
-        float[] WithRecorded(float?[][]? all)
+        float? RecordedAt(float?[][]? all, int row) =>
+            _index[source.StoredId!] is var column && column < all?.Length && row < all[column]?.Length && all[column][row] is { } v
+                ? (float)((v * calculation.Factor) + calculation.Offset)
+                : null;
+
+        float?[] WithRecorded(float?[][]? all)
         {
             var values = (float?[])result.Clone();
             for (var r = 0; r < rows; r++)
@@ -157,12 +203,11 @@ public sealed class HistorySources
                 if (IsRecorded(source, response, r))
                 {
                     // Also when there is none: the inputs were never there together, whatever their averages say.
-                    var column = _index[source.StoredId!];
-                    values[r] = column < all?.Length && r < all[column]?.Length && all[column][r] is { } v ? (float)((v * calculation.Factor) + calculation.Offset) : null;
+                    values[r] = RecordedAt(all, r);
                 }
             }
 
-            return Corrected(source, values, rows);
+            return values;
         }
     }
 

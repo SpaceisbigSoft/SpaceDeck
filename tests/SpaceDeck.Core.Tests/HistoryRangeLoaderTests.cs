@@ -319,6 +319,36 @@ public sealed class HistoryRangeLoaderTests
         Assert.Empty(Line(2).Points);
     }
 
+    [Fact]
+    public void AnHourRecordedInPart_IsWorkedOutWhole_KeepsTheRecordedPeak_AndSaysSo()
+    {
+        var id = new CalculatedColumn(CalcOperation.Sum, ["a", "b"], [1, 1], [0, 0]).StoredId();
+        var source = new HistorySource("calc:1", raw => [.. raw.Select(v => -v)], new CalculatedSensor { Inputs = ["a", "b"], Factor = 2 }, [new("a"), new("b")], id);
+        var sources = new HistorySources([source]);
+
+        // The recording began after 40 minutes; whole; the inputs' minutes not known, so 60; in part, without a result.
+        var answer = new HistoryResponse(1, [0, Hour, 2 * Hour, 3 * Hour], sources.Ids,
+            [[10, 10, 10, 10], [20, 20, 20, 20], [50, 50, 50, null], [1, 1, 1, 0]],
+            [[1, 1, 1, 1], [1, 1, 1, 1], [40, 40, 40, null], [1, 1, 1, 0]],
+            [[99, 99, 99, 99], [99, 99, 99, 99], [70, 70, 70, null], [1, 1, 1, 0]],
+            RowMs: Hour, RowMinutes: [[60, 30, 0, 60], [60, 30, 0, 60], [20, 30, 20, 60], [20, 30, 20, 20]]);
+        var table = sources.Read(answer);
+        Assert.Equal([-60, -100, -60, -60], table.Values.Select(v => v[0]));
+        Assert.Equal([-140, -140, -140, -60], table.Min!.Select(v => v[0]));
+        Assert.Equal([-60, -80, -60, -60], table.Max!.Select(v => v[0]));
+        Assert.Equal([false, true, false, false], sources.ReadRecorded(answer).Select(r => r[0]));
+        Assert.Equal([60, 30, 60, 60], sources.ReadMinutes(answer)!.Select(r => r[0]));
+    }
+
+    [Theory]
+    [InlineData(CalcOperation.Sum, 10)]
+    [InlineData(CalcOperation.Average, 60)]
+    public void MinutesNotKnown_CountAsTheWholeHour(CalcOperation operation, int expected)
+    {
+        var sources = new HistorySources([new HistorySource("calc:1", null, new CalculatedSensor { Operation = operation, Inputs = ["a", "b"] }, [new("a"), new("b")])]);
+        Assert.Equal(expected, sources.ReadMinutes(new HistoryResponse(1, [0], ["a", "b"], [[1], [2]], RowMs: Hour, RowMinutes: [[0], [10]]))![0][0]);
+    }
+
     [Theory]
     [InlineData(CalcOperation.Sum, null, 0)]
     [InlineData(CalcOperation.Difference, null, 0)]

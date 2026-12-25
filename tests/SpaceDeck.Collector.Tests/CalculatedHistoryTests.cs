@@ -1,3 +1,6 @@
+using System.IO.Pipes;
+using Microsoft.Extensions.Logging.Abstractions;
+using SpaceDeck.Collector.Pipe;
 using SpaceDeck.Collector.Polling;
 using SpaceDeck.Collector.Storage;
 using SpaceDeck.Core.Calculated;
@@ -85,6 +88,59 @@ public sealed class CalculatedHistoryTests : IDisposable
 
             Assert.Empty((await Load(hub, Start + (4 * Hour), Start + (6 * Hour), now)).Points);
         }
+    }
+
+    [Fact]
+    public async Task AnHourTheRecordingBeganIn_ShowsAllOfIt()
+    {
+        // The highest sum is before the recording began, in a part that is only there as averages.
+        var hub = Open();
+        Run(hub, Start, Start + (40 * Minute), _ => (300, 100));
+        hub.RequestCalculated([Sum]);
+        Run(hub, Start + (40 * Minute), Start + (3 * Hour), t => t / 1000 % 2 == 0 ? (100, 10) : (10, 100));
+        var now = Start + (14 * 24 * Hour);
+
+        var line = await Load(hub, Start, Start + Hour, now);
+        Assert.True(line.FromAverages);
+        Assert.Equal(((40 * 500) + (20 * 165)) / 60f, line.Average, 0.5);
+        Assert.Equal(120, line.Lowest!.Value.Low);
+        Assert.False((await Load(hub, Start + Hour, Start + (2 * Hour), now)).FromAverages);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("refused by the test", true)]
+    public async Task OnlyAClientThatMayChangeThings_ChangesWhatIsRecorded_AndNoneIsAnswered(string? refusal, bool isStillRecorded)
+    {
+        var hub = Open();
+        hub.PublishCollectorStatus(new CollectorStatusMessage(1000, false, false, false, 60, false, false, "", null));
+        hub.RequestCalculated([Sum]);
+        Run(hub, Start, Start + 1000, _ => (1, 2));
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var name = $"SpaceDeckCalculatedTest-{Guid.NewGuid():N}";
+        var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await Task.WhenAll(server.WaitForConnectionAsync(timeout.Token), client.ConnectAsync(timeout.Token));
+        var session = new ClientSession(1, server, hub, NullLogger.Instance, new ClientAccess(refusal, "test")).RunAsync(timeout.Token);
+
+        // The history answer comes after whatever the request before it was answered with.
+        await FrameCodec.WriteAsync(client, new SetCalculatedRequest([]), timeout.Token);
+        await FrameCodec.WriteAsync(client, new HistoryRequest(7, ["a"], 60), timeout.Token);
+        IProtocolMessage? message;
+        do
+        {
+            message = await FrameCodec.ReadAsync(client, timeout.Token);
+            Assert.NotNull(message);
+            Assert.False(message is CollectorStatusMessage { ConfigError: not null });
+        }
+        while (message is not HistoryResponse);
+
+        Run(hub, Start + 1000, Start + 2000, _ => (1, 2));
+        var recorded = hub.History.Query([Sum.StoredId()], Start, Start + 2000).Values[0];
+        Assert.Equal([5f, isStillRecorded ? 5f : null], recorded);
+        await client.DisposeAsync();
+        await session;
     }
 
     [Fact]
