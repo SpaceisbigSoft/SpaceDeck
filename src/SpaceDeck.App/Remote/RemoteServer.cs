@@ -60,7 +60,10 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     private readonly Dispatcher _dispatcher;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Lock _clientsLock = new();
-    private readonly List<(RemoteDevice Device, Channel<string> Channel)> _clients = [];
+
+    /// <summary>The open streams. Each one's <c>Gone</c> ends it at once, also in the middle of a write to a slow browser.</summary>
+    private readonly List<(RemoteDevice Device, Channel<string> Channel, CancellationTokenSource Gone)> _clients = [];
+
     private readonly PairingLimiter _pairing = new();
     private volatile IReadOnlyList<RemoteDevice> _devices = [];
     private volatile IReadOnlySet<string> _hostNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -160,7 +163,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
                         .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a.Address)
                                     && !a.Address.ToString().StartsWith("169.254.", StringComparison.Ordinal))
                         .OrderBy(a => a.Rank)
-                        .Select(a => $"http://{a.Address}:{Settings.Port}"),
+                        .Select(a => $"http://{a.Address}:{Port}"),
                 ];
             }
             catch (NetworkInformationException)
@@ -190,7 +193,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
                 return;
             }
 
-            var port = Math.Clamp(Settings.Port, 1024, 65535);
+            var port = Port;
             var dataPort = Settings.DataPort is >= 1024 and <= 65535 && Settings.DataPort != port ? Settings.DataPort : 0;
             WebApplication? app = null;
             try
@@ -222,6 +225,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
                 await app.StartAsync();
                 _app = app;
                 IsRunning = true;
+                PairingLocked = _pairing.IsLocked;
                 Status = RunningStatus;
                 NetworkChange.NetworkAddressChanged += OnNetworkChanged;
                 _ = CheckNetworkAsync();
@@ -229,8 +233,8 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
             catch (Exception ex) when (ex is IOException or SocketException or InvalidOperationException or UnauthorizedAccessException)
             {
                 Status = dataPort == 0
-                    ? $"Couldn't start on port {Settings.Port}: {ex.Message}"
-                    : $"Couldn't start on ports {Settings.Port} and {dataPort}: {ex.Message}";
+                    ? $"Couldn't start on port {port}: {ex.Message}"
+                    : $"Couldn't start on ports {port} and {dataPort}: {ex.Message}";
                 if (app is not null)
                 {
                     await app.DisposeAsync();
@@ -243,10 +247,13 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>The port it listens on: the setting, kept to what a port may be.</summary>
+    private int Port => Math.Clamp(Settings.Port, 1024, 65535);
+
     /// <summary>Turning the server off and on doesn't unlock pairing: only a new PIN does.</summary>
     internal string RunningStatus => _pairing.IsLocked
         ? "Pairing is locked after too many wrong PINs. Press \"New PIN\" to pair a device. Paired devices still work."
-        : (_dataPort == 0 ? $"Running on port {Settings.Port}." : $"Running on port {Settings.Port}, and on port {_dataPort} for /data.json and /metrics.")
+        : (_dataPort == 0 ? $"Running on port {Port}." : $"Running on port {Port}, and on port {_dataPort} for /data.json and /metrics.")
         + " Windows may ask to allow SpaceDeck through the firewall: allow it on private networks.";
 
     /// <summary>A new PIN (paired devices stay paired); also unlocks pairing after too many wrong PINs.</summary>
@@ -262,14 +269,10 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     private void ResetPairingLimits()
     {
         _pairing.Reset();
-
-        if (PairingLocked)
+        PairingLocked = false;
+        if (IsRunning)
         {
-            PairingLocked = false;
-            if (IsRunning)
-            {
-                Status = RunningStatus;
-            }
+            Status = RunningStatus;
         }
     }
 
@@ -315,7 +318,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         {
             foreach (var client in _clients.Where(c => ReferenceEquals(c.Device, device)))
             {
-                client.Channel.Writer.TryComplete();
+                _ = client.Gone.CancelAsync(); // not Cancel: the stream would end in here, and change the list
             }
         }
 
@@ -684,12 +687,18 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     }
 
     /// <summary>Updates "last seen" in Settings at most every 10 minutes (pollers ask every few seconds).</summary>
-    private void MarkSeen(RemoteDevice device)
+    internal void MarkSeen(RemoteDevice device)
     {
         if (device.LastSeen is not { } seen || DateTimeOffset.Now - seen > TimeSpan.FromMinutes(10))
         {
             _ = _dispatcher.BeginInvoke(() =>
             {
+                // A page asks for several things at once, and the device may have been removed meanwhile.
+                if (!Settings.Devices.Contains(device) || (device.LastSeen is { } last && DateTimeOffset.Now - last <= TimeSpan.FromMinutes(10)))
+                {
+                    return;
+                }
+
                 device.LastSeen = DateTimeOffset.Now;
                 _settings.Save();
                 DevicesChanged?.Invoke();
@@ -751,11 +760,12 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     }
 
     /// <summary>Server-Sent Events: a "values" frame per reading, "reload" when dashboards/skin/sensors change.</summary>
-    private async Task StreamAsync(HttpContext ctx, RemoteDevice device)
+    internal async Task StreamAsync(HttpContext ctx, RemoteDevice device)
     {
         var channel = Channel.CreateBounded<string>(new BoundedChannelOptions(4) { FullMode = BoundedChannelFullMode.DropOldest });
         var stopping = ctx.RequestServices.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
-        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted, stopping);
+        var gone = new CancellationTokenSource(); // not disposed: Forget may still cancel it
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted, stopping, gone.Token);
         lock (_clientsLock)
         {
             // Removed since its token was checked: Forget has closed the streams it saw, and this one wasn't among them.
@@ -771,7 +781,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
                 return;
             }
 
-            _clients.Add((device, channel));
+            _clients.Add((device, channel, gone));
         }
 
         try
@@ -789,7 +799,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         }
         catch (OperationCanceledException)
         {
-            // Browser went away, or the server is stopping.
+            // Browser went away, the device was removed, or the server is stopping.
         }
         catch (IOException)
         {
@@ -806,7 +816,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         }
     }
 
-    private async Task ProfileAsync(HttpContext ctx, RemoteDevice device)
+    internal async Task ProfileAsync(HttpContext ctx, RemoteDevice device)
     {
         if (!Settings.AllowControl)
         {
@@ -831,9 +841,16 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         }
 
         var name = request.Name.Trim();
+        var isPaired = true;
         var result = await await _dispatcher.InvokeAsync<Task<Integrations.FanControl.SwitchResult?>>(
             async () =>
             {
+                if (!Settings.Devices.Contains(device)) // removed since its token was checked
+                {
+                    isPaired = false;
+                    return null;
+                }
+
                 // A paired device must not be able to flood the PC with FanControl starts / UAC prompts.
                 var now = DateTime.UtcNow;
                 if (now - _lastSwitchUtc < MinSwitchInterval)
@@ -846,7 +863,8 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
             },
             DispatcherPriority.Normal,
             ctx.RequestAborted);
-        ctx.Response.StatusCode = result is null ? StatusCodes.Status429TooManyRequests
+        ctx.Response.StatusCode = !isPaired ? StatusCodes.Status401Unauthorized
+            : result is null ? StatusCodes.Status429TooManyRequests
             : result.IsDone
                 ? StatusCodes.Status204NoContent
                 : StatusCodes.Status409Conflict;
@@ -906,7 +924,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         {
             foreach (var client in _clients)
             {
-                client.Channel.Writer.TryComplete();
+                _ = client.Gone.CancelAsync();
             }
 
             _clients.Clear();
