@@ -21,7 +21,7 @@ internal sealed class OpusTwoToneDesign : IArtDesign
     public IReadOnlyList<ArtColour> Colours { get; } =
     [
         new("cpu", "CPU", "#F6E7CF"),
-        new("gpu", "GPU", "#FF4A22"),
+        new("gpu", "GPU", "#8B7CF6"),
         new("background", "Background", "#17110F"),
     ];
 

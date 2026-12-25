@@ -142,7 +142,7 @@ internal sealed class PumpDisplayPlayer
 
             // The reading it grows with is missing while others go on: the next frame would be the same picture.
             bool IsResting(Input now) => isSmooth && !now.IsStopped && growing is { IsAtRest: true } && now.Palette == drawnPalette
-                && !PixelTarget.Of(now.Model, Playback.GrowsWith).HasReadings;
+                && PixelTarget.Of(now.Model, Playback.GrowsWith) is { HasReadings: false, Mark: PumpDisplayState.Normal };
 
             WaitHandle[] wakes = [_changed, token.WaitHandle];
             while (!token.IsCancellationRequested)

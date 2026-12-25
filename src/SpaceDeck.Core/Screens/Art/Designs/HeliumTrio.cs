@@ -7,15 +7,7 @@ internal static class HeliumTrio
     /// The alert with the name of what it is about. The model leaves the main reading's name out ("Above 85 °C limit"), but
     /// these designs show several readings of the same rank.
     /// </summary>
-    /// <param name="style">Where it would get much too small, "Critical: " gives way: the colour and the octagon say that too.</param>
-    public static string AlertText(ArtModel m, ArtText style)
-    {
-        const string critical = "Critical: ";
-        var text = Named(m);
-        return text.StartsWith(critical, StringComparison.Ordinal) && ArtFonts.Measure(text, style with { MaxWidth = null }) > style.MaxWidth * 1.25
-            ? char.ToUpperInvariant(text[critical.Length]) + text[(critical.Length + 1)..]
-            : text;
-    }
+    public static string AlertText(ArtModel m, ArtText style) => AlertWords.Fitting(Named(m), style);
 
     private static string Named(ArtModel m)
     {

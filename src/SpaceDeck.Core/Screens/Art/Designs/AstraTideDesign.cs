@@ -318,7 +318,7 @@ internal sealed class AstraTideDesign : IArtDesign
             var isCritical = alert.State == PumpDisplayState.Critical;
             var isAmberSea = !isCritical && main.State == PumpDisplayState.Warning;
             var plate = isCritical ? colour.Darker(0.14) : isAmberSea ? ink : colour;
-            var sign = isCritical ? Rgba.White : isAmberSea ? colour : (Rgba)"#231503";
+            var sign = isCritical ? Rgba.White : isAmberSea ? colour : alert.State == PumpDisplayState.NoReading ? ArtPalette.InkOn(plate) : (Rgba)"#231503";
             c.Rect(20, 396, 440, 62, plate.Mix(AstraFigures.Pulsing(plate, alert.State, m.Motion), 0.7), 31);
             if (isCritical)
             {
@@ -332,7 +332,7 @@ internal sealed class AstraTideDesign : IArtDesign
             }
             else
             {
-                c.Text(Words(m, alert, main), 90, 437, new(ArtFont.InterBold, 29, sign) { MaxWidth = 346 });
+                c.Text(Words(m, alert, main), alert.State == PumpDisplayState.NoReading ? 44 : 90, 437, new(ArtFont.InterBold, 29, sign) { MaxWidth = 346 });
             }
 
             return;

@@ -253,7 +253,7 @@ internal sealed class HeliumRailsDesign : IArtDesign
         var unit = new ArtText(ArtFont.InterMedium, isDegree ? 40 : 30, own);
         ArtRun[] runs = r.HasValue ? [new(r.Number, number), new(r.ShortUnit, unit, isDegree ? 4 : 9, isDegree ? -46 : 0)] : [new(r.Number, number)];
         c.Runs(isRight ? 452 : 26, down + (isRight ? 150 : 148), isRight ? ArtAnchor.End : ArtAnchor.Start, 200, runs);
-        HeliumReading.DrawFacts(c, isRight ? 452 : 28, down + (isRight ? 180 : 178), isRight ? ArtAnchor.End : ArtAnchor.Start, isRight ? 176 : 150,
+        HeliumReading.DrawFacts(c, isRight ? 452 : 28, down + (isRight ? 174 : 178), isRight ? ArtAnchor.End : ArtAnchor.Start, isRight ? 176 : 150,
             new(ArtFont.InterMedium, 18, muted) { EqualDigits = true }, p.Follow("#4B5D70", "numbers"), r.Clock, r.Power);
     }
 

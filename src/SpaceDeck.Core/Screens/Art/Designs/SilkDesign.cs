@@ -109,7 +109,8 @@ internal sealed class SilkDesign : IArtDesign
                 x += 32;
             }
 
-            c.Text(words, x, 451, new(ArtFont.InterSemiBold, 22, colour) { MaxWidth = left - 14 - x });
+            var style = new ArtText(ArtFont.InterSemiBold, 22, colour) { MaxWidth = left - 14 - x };
+            c.Text(AlertWords.Fitting(words, style), x, 451, style);
         }
     }
 

@@ -21,6 +21,12 @@ public enum PixelGrowth
 /// <param name="HasReadings">False: it shrinks, goes dim and comes to rest.</param>
 public readonly record struct PixelTarget(double Load, double Heat, double Alarm, double Pump, bool HasReadings = true)
 {
+    /// <summary>
+    /// What the picture alone can't say for certain gets a sign on it (<see cref="PixelMark"/>): a passed limit, or a coolant or
+    /// pump reading that is missing (<see cref="PumpDisplayState.NoReading"/>). Normal = no sign.
+    /// </summary>
+    public PumpDisplayState Mark { get; init; } = PumpDisplayState.Normal;
+
     /// <summary>No readings at all.</summary>
     public static PixelTarget None { get; } = new(0, 0, 0, 0, false);
 
@@ -46,6 +52,7 @@ public readonly record struct PixelTarget(double Load, double Heat, double Alarm
             PixelGrowth.GpuTemperature => (gpu, gpu),
             _ => (Higher(cpuLoad, gpuLoad) ?? hottest, hottest),
         };
+        var mark = model.Alert?.State ?? PumpDisplayState.Normal;
         PumpDisplayValue?[] all = [model.Cpu, model.Gpu, model.Coolant, model.Pump];
         var alarm = all.Any(v => v?.State == PumpDisplayState.Critical) ? 1 : all.Any(v => v?.State == PumpDisplayState.Warning) ? 0.5 : 0;
         if (load is null)
@@ -53,7 +60,7 @@ public readonly record struct PixelTarget(double Load, double Heat, double Alarm
             // What it grows with is missing; a passed limit elsewhere must be seen all the same, so it grows with the heat meanwhile.
             if (alarm == 0 || hottest is null)
             {
-                return None;
+                return None with { Mark = mark };
             }
 
             (load, heat) = (hottest, hottest);
@@ -61,7 +68,7 @@ public readonly record struct PixelTarget(double Load, double Heat, double Alarm
 
         // Without a pump sensor it flows gently; a pump that stopped reporting stands still.
         var pump = model.Pump is not { } p ? 0.6 : !p.HasValue ? 0 : p.HasScale ? p.Fraction : 0.6;
-        return new(Math.Clamp(load.Value, 0, 1), heat ?? load.Value, alarm, pump);
+        return new(Math.Clamp(load.Value, 0, 1), heat ?? load.Value, alarm, pump) { Mark = mark };
     }
 }
 
