@@ -378,8 +378,7 @@ internal sealed class HeliumContoursDesign : IArtDesign
     }
 
     /// <summary>The reading the alert is about: the worst, of equals the first.</summary>
-    private static PumpDisplayValue? Concerned(ArtModel m) => m.Alert is { } alert
-        ? new[] { m.Main }.Concat(m.Readings.Others).FirstOrDefault(v => v.State == alert.State) : null;
+    private static PumpDisplayValue? Concerned(ArtModel m) => AlertWords.Owner(m);
 
     /// <summary>A text with the ground's soft shadow around it, so that the lines fade before they reach it.</summary>
     private static void Halo(IArtCanvas c, string text, double x, double y, ArtText style, Rgba ground, double reach)

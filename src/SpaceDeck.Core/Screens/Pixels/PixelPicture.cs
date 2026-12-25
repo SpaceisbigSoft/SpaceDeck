@@ -42,8 +42,11 @@ public sealed class PixelPicture : IDisposable
     /// <summary>What a frame takes, in milliseconds of one core.</summary>
     public double Milliseconds => _governor.Milliseconds;
 
-    /// <summary>Without readings it has come to a stop: the next frame would be the same. Never with a sign on it, which may go.</summary>
-    public bool IsAtRest => _drive.IsAtRest && _mark == PumpDisplayState.Normal;
+    /// <summary>Without readings it has come to a stop: the next frame would be the same, as long as its sign is (<see cref="Mark"/>).</summary>
+    public bool IsAtRest => _drive.IsAtRest;
+
+    /// <summary>The sign on the last frame.</summary>
+    public PumpDisplayState Mark => _mark;
 
     /// <summary>The next frame.</summary>
     /// <param name="now">Seconds on any clock that runs evenly.</param>

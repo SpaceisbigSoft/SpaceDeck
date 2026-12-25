@@ -186,7 +186,7 @@ internal sealed class ColourRingDesign : IArtDesign
         c.Rect(Left, top, Width, BarHeight, p["track"]);
         foreach (var (from, end, colour) in Zones(row, ground))
         {
-            var to = Math.Min(end, from + LongestZone);
+            var to = row.Part == PumpDisplayPart.Coolant && end >= 1 ? Math.Min(end, from + LongestZone) : end;
             c.Rect(Left + (Width * from), top, Width * (to - from), BarHeight, ground.Mix(colour, 0.4));
             c.Rect(Left + (Width * from), top, Width * (to - from), 5, colour);
             c.Rect(Left + (Width * from) - 1.5, top, 3, BarHeight, ground);

@@ -450,11 +450,24 @@ public class PumpDisplayViewTests
             Thread.Sleep(1500);
             Assert.Equal(1, Volatile.Read(ref sent)); // the same picture again only every 5 s
 
-            player.Show(missing, isStopped: false, colour);
+            // The coolant is lost too: its sign doesn't wait for the 5 s, and goes again as soon as it is back.
+            var lost = missing with { Readings = missing.Readings with { Alert = new PumpDisplayAlert("No coolant reading", PumpDisplayState.NoReading) } };
+            var since = System.Diagnostics.Stopwatch.StartNew();
+            player.Show(lost, isStopped: false, null);
             Wait(() => Volatile.Read(ref sent) >= 2);
+            Assert.InRange(since.ElapsedMilliseconds, 0, 2500);
+            Thread.Sleep(1500);
+            Assert.Equal(2, Volatile.Read(ref sent)); // and rests with it
+            last = null;
+            player.Show(missing, isStopped: false, null);
+            Wait(() => last is { IsAtRest: true });
+
+            var calm = Volatile.Read(ref sent);
+            player.Show(missing, isStopped: false, colour);
+            Wait(() => Volatile.Read(ref sent) > calm);
 
             player.Show(ArtModel.NoReadings, isStopped: true, colour);
-            Wait(() => last.IsStopped);
+            Wait(() => last is { IsStopped: true });
             Thread.Sleep(500);
             var before = Volatile.Read(ref sent);
             player.Show(ArtModel.NoReadings, isStopped: true, null); // the first colour again
