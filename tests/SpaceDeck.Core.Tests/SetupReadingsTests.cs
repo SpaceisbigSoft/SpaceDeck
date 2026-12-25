@@ -10,7 +10,7 @@ public sealed class SetupReadingsTests
     {
         var all = new SetupReadings(CpuTemperature: true, BoardChip: true, HasBattery: false, DriverMissing: false);
         Assert.Null(all.Summary(hasOtherWarnings: true));
-        Assert.All(all.Lines, l => Assert.Equal((SetupLevel.Ok, false), (l.Level, l.CanRestart)));
+        Assert.All(all.Lines(canRestart: true), l => Assert.Equal((SetupLevel.Ok, false), (l.Level, l.CanRestart)));
     }
 
     [Fact]
@@ -18,24 +18,38 @@ public sealed class SetupReadingsTests
     {
         var none = new SetupReadings(false, false, HasBattery: false, DriverMissing: false);
         Assert.Equal("SpaceDeck works, but it can't read the processor's temperature or the motherboard's fans and voltages.", none.Summary(false));
-        Assert.All(none.Lines, l => Assert.Equal((SetupLevel.Warning, true), (l.Level, l.CanRestart)));
+        Assert.All(none.Lines(canRestart: true), l => Assert.Equal((SetupLevel.Warning, true), (l.Level, l.CanRestart)));
         Assert.Equal("SpaceDeck works, but it can't read the processor's temperature. A few other things could be better too.",
             (none with { BoardChip = true }).Summary(true));
         Assert.Equal("SpaceDeck works, but it can't read the motherboard's fans and voltages.", (none with { CpuTemperature = true }).Summary(false));
     }
 
     [Fact]
+    public void WithoutTheButton_NobodyIsToldToRestartTheSensors() =>
+        Assert.All(new SetupReadings(false, false, HasBattery: false, DriverMissing: false).Lines(canRestart: false),
+            l => Assert.True(!l.CanRestart && !l.Detail.Contains("Restart", StringComparison.Ordinal)));
+
+    [Theory]
+    [InlineData(null, false, false)]
+    [InlineData(double.NaN, false, false)]
+    [InlineData(double.PositiveInfinity, false, false)]
+    [InlineData(0.0, true, false)] // a fan that stands still
+    [InlineData(45.0, true, true)]
+    public void OnlyARealNumber_CountsAsRead(double? value, bool isRead, bool isProcessorTemperature) =>
+        Assert.Equal((isRead, isProcessorTemperature), (RealReading.Is(value), RealReading.IsProcessorTemperature(value)));
+
+    [Fact]
     public void ALaptopWithoutAChip_HasANote_NotAWarning()
     {
         var laptop = new SetupReadings(true, false, HasBattery: true, DriverMissing: false);
-        Assert.Equal((SetupLevel.Note, false), (laptop.Lines[1].Level, laptop.Lines[1].CanRestart));
+        Assert.Equal((SetupLevel.Note, false), (laptop.Lines(canRestart: true)[1].Level, laptop.Lines(canRestart: true)[1].CanRestart));
         Assert.EndsWith("That is normal for a laptop.", laptop.Summary(false), StringComparison.Ordinal);
     }
 
     [Fact]
     public void WithoutTheDriver_TheLinesPointToIt()
     {
-        var lines = new SetupReadings(false, false, HasBattery: false, DriverMissing: true).Lines;
+        var lines = new SetupReadings(false, false, HasBattery: false, DriverMissing: true).Lines(canRestart: true);
         Assert.All(lines, l => Assert.True(l.Detail.Contains("PawnIO", StringComparison.Ordinal) && !l.CanRestart));
     }
 

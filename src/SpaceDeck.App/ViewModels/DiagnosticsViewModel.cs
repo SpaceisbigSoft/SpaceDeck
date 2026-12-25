@@ -252,7 +252,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         : Readings() is null ? "SpaceDeck is connected; no sensors yet."
             : "Everything is set up.";
 
-    private static readonly string[] _readingTitles = [.. new SetupReadings(true, true, false, false).Lines.Select(l => l.Title)];
+    private static readonly string[] _readingTitles = [.. new SetupReadings(true, true, false, false).Lines(canRestart: false).Select(l => l.Title)];
 
     /// <summary>Raised when the user finishes first-run setup (the window navigates to the dashboard).</summary>
     public event Action? SetupFinished;
@@ -470,7 +470,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         if (PawnIoVersions.IsOutdated(version))
         {
             return new DiagnosticCheck("PawnIO driver", DiagnosticState.Warning,
-                $"Version {version} works, but some games' anti-cheat (FACEIT) blocks versions before 2.1. Install the current one over it.",
+                $"Version {version} is outdated: some games' anti-cheat (FACEIT) blocks versions before 2.1. Install the current one over it.",
                 "Get PawnIO", new RelayCommand(() => CollectorServiceStatus.OpenUrl(PawnIoUrl)));
         }
 
@@ -693,17 +693,17 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         }
 
         return new SetupReadings(
-            CpuTemperature: _store.Sensors.Any(s => s is { HardwareKind: HardwareKind.Cpu, Kind: SensorKind.Temperature, RawValue: > 0 }),
-            BoardChip: _store.Sensors.Any(s => s is { HardwareKind: HardwareKind.SuperIo, Kind: SensorKind.Voltage or SensorKind.Fan, RawValue: not null }),
+            CpuTemperature: _store.Sensors.Any(s => s is { HardwareKind: HardwareKind.Cpu, Kind: SensorKind.Temperature } && RealReading.IsProcessorTemperature(s.RawValue)),
+            BoardChip: _store.Sensors.Any(s => s is { HardwareKind: HardwareKind.SuperIo, Kind: SensorKind.Voltage or SensorKind.Fan } && RealReading.Is(s.RawValue)),
             HasBattery: _store.Sensors.Any(s => s.HardwareKind == HardwareKind.Battery),
             DriverMissing: _store.SourceStatuses.Any(s => s.Status == SourceStatus.DriverMissing));
     }
 
     private IEnumerable<DiagnosticCheck> CheckReadings()
     {
-        foreach (var line in Readings()?.Lines ?? [])
+        foreach (var line in Readings()?.Lines(CanRestartSensors && !AppMode.IsReplay) ?? [])
         {
-            var restarts = line.CanRestart && CanRestartSensors && !AppMode.IsReplay;
+            var restarts = line.CanRestart;
             yield return new DiagnosticCheck(line.Title,
                 line.Level switch { SetupLevel.Ok => DiagnosticState.Ok, SetupLevel.Note => DiagnosticState.Info, _ => DiagnosticState.Warning },
                 line.Detail, restarts ? "Restart sensors" : null, restarts ? RestartSensorsCommand : null);

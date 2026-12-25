@@ -73,6 +73,10 @@ public sealed class DiagnosticsChecksTests : IDisposable
         Assert.StartsWith("SpaceDeck works, but it can", Summary(page), StringComparison.Ordinal);
         Assert.Equal(DiagnosticState.Warning, page.Checks.Single(c => c.Title == "Processor temperature").State); // listed, but nothing is read
 
+        store.SensorsById["chip/f"].Update(float.NaN, float.NaN, float.NaN, 1);
+        page.Refresh();
+        Assert.NotEqual(DiagnosticState.Ok, page.Checks.Single(c => c.Title == "Motherboard fans and voltages").State);
+
         store.SensorsById["cpu/t"].Update(50, 40, 60, 1);
         store.SensorsById["chip/f"].Update(0, 0, 0, 1); // a fan that stands still is read as well
         page.Refresh();

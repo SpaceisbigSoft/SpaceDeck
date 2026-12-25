@@ -116,6 +116,22 @@ public sealed class NewDashboardTests
         Assert.Contains(first.Document.Tiles, t => t.Type == WidgetType.Rails);
     });
 
+    [Fact]
+    public void DiscardingChanges_BringsNoNewTiles_TheyComeWithTheNextSensors() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var first = Assert.Single(pc.Dashboards.Dashboards);
+        pc.Dashboards.IsEditing = true;
+        first.Name = "Mine";
+        pc.Store.ApplyCatalog(WithTheDriver(2));
+        pc.Dashboards.DiscardChangesCommand.Execute(null);
+        Assert.Equal("Main", first.Name);
+        Assert.DoesNotContain(first.Document.Tiles, t => t.Type == WidgetType.Rails);
+
+        pc.Store.ApplyCatalog(WithTheDriver(3));
+        Assert.Contains(first.Document.Tiles, t => t.Type == WidgetType.Rails);
+    });
+
     private static string Unique(string name) => name == "Dashboard" ? "Dashboard 2" : name;
 
     [Fact]

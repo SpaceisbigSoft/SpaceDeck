@@ -457,6 +457,18 @@ public partial class App : Application
     /// </summary>
     private void RestartToDraw()
     {
+        _endAnyway = new Timer(_ => Environment.Exit(1), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        var endsAnyway = AppLifetime.IsExiting || AppLifetime.IsInstallerOpening;
+        SaveEverything(); // first: closing windows may fail as well
+        if (endsAnyway)
+        {
+            // Tray Exit, an update or Windows shutting down: neither a new SpaceDeck nor a question, only an end that is sure to come.
+            AppLifetime.IsExiting = true;
+            _endAnyway.Change(TimeSpan.FromSeconds(15), Timeout.InfiniteTimeSpan);
+            Shutdown(1);
+            return;
+        }
+
         using var self = System.Diagnostics.Process.GetCurrentProcess();
         var restarts = !AppMode.IsReplay && DateTime.Now - self.StartTime > TooSoonToRestart
             && BackupService.Restart(inTray: MainWindow is not { IsVisible: true });
@@ -471,9 +483,22 @@ public partial class App : Application
                 MessageBoxImage.Warning);
         }
 
-        _endAnyway = new Timer(_ => Environment.Exit(1), null, TimeSpan.FromSeconds(15), Timeout.InfiniteTimeSpan); // closing windows may fail as well
-        _services?.GetService<DialogService>()?.SaveDashboardWindowsForExit();
+        _endAnyway.Change(TimeSpan.FromSeconds(15), Timeout.InfiniteTimeSpan);
         Shutdown(1);
+    }
+
+    private void SaveEverything()
+    {
+        try
+        {
+            _services?.GetService<DashboardViewModel>()?.SaveNudges();
+            (MainWindow as global::SpaceDeck.App.MainWindow)?.RememberPlacement();
+            _services?.GetService<DialogService>()?.SaveDashboardWindowsForExit(); // the settings too
+        }
+        catch (Exception ex)
+        {
+            LogCrash(ex);
+        }
     }
 
     private static string LogCrash(Exception exception)
