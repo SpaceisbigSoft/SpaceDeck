@@ -55,6 +55,7 @@ public static class SettingsIndex
     public static IReadOnlyList<SettingEntry> All { get; } =
     [
         Setting(Look, "look", "Look", "theme skin design style colours colors dark light mode classic new old monochrome fluent nord dracula contrast"),
+        Setting(Look, "contrast", "High contrast with a Windows contrast theme", "accessibility black white automatic follow system"),
         Setting(Look, "accent", "Accent color", "colour highlight buttons"),
         Setting(Look, "size", "Text and layout size", "zoom scale scaling font bigger smaller larger percent"),
         Setting(Look, "clock", "Clock", "time 12 24 hour format am pm"),

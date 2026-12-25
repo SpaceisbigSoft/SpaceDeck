@@ -135,11 +135,7 @@ public partial class App : Application
         }
 
         // Skin first: converters and views resolve "Skin.*" resources as soon as they're created.
-        SkinManager.Apply(settings.Skin, settings.NewLook);
-        if (Appearance.TryParseColor(settings.AccentColor, out var accent))
-        {
-            SkinManager.SetAccent(accent);
-        }
+        ChosenLook.Start(settings);
 
         Appearance.Set(settings.UiScale, settings.ClockFormat);
 
