@@ -25,6 +25,7 @@ public partial class DashboardWindow : Window
     private readonly Func<IReadOnlyList<DashboardDocumentViewModel>> _all;
     private readonly DispatcherTimer _rotate = new();
     private readonly WindowReturn _return;
+    private WindowState _lastShownState = WindowState.Normal;
 
     /// <param name="home">The dashboard this window was opened for (its placement is saved under it).</param>
     /// <param name="all">Every dashboard, for ←/→, 1–9 and rotation.</param>
@@ -61,6 +62,28 @@ public partial class DashboardWindow : Window
 
     /// <summary>The window belongs to another place now (the user moved it).</summary>
     public event Action? PlaceChanged;
+
+    /// <summary>There to be seen: neither hidden nor minimized.</summary>
+    public bool IsOnScreen => IsVisible && WindowState != WindowState.Minimized;
+
+    /// <summary>Shows it again after it was hidden or minimized, full screen if it was.</summary>
+    public void Reveal()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = _lastShownState;
+        }
+    }
+
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+        if (WindowState != WindowState.Minimized)
+        {
+            _lastShownState = WindowState;
+        }
+    }
 
     /// <summary>Clicks pass through to the window underneath (a game). Turned off from the tray or the hotkey.</summary>
     public bool ClickThrough
