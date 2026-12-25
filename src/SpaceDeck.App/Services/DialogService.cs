@@ -115,7 +115,7 @@ public sealed class DialogService
     /// <summary>Add (<paramref name="existing"/> null) or edit a calculated sensor; saves or deletes it in the store.</summary>
     public void EditCalculatedSensor(SpaceDeck.Core.Calculated.CalculatedSensor? existing)
     {
-        using var model = new CalculatedSensorViewModel(_store, existing);
+        using var model = new CalculatedSensorViewModel(_store, existing, id => PickReplacement(id, "Pick what replaces it. Only this calculated sensor changes."));
         if (new CalculatedSensorWindow(model) { Owner = Owner }.ShowDialog() != true)
         {
             return;
@@ -160,9 +160,10 @@ public sealed class DialogService
     }
 
     /// <summary>Asks which sensor replaces a missing one. Returns its id, or null if cancelled.</summary>
-    public string? PickReplacement(string missingId)
+    /// <param name="whatMoves">What the choice changes, when that isn't everything the sensor is used in.</param>
+    public string? PickReplacement(string missingId, string? whatMoves = null)
     {
-        var window = new RelinkWindow(new RelinkViewModel(_store, missingId)) { Owner = Owner };
+        var window = new RelinkWindow(new RelinkViewModel(_store, missingId, whatMoves)) { Owner = Owner };
         return window.ShowDialog() == true ? window.Result : null;
     }
 

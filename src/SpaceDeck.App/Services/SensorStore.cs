@@ -246,7 +246,7 @@ public sealed partial class SensorStore : ObservableObject
             _byId.Remove(_calcItems[i].Id);
         }
 
-        _calcDefs = [.. _settings.CalculatedSensors];
+        _calcDefs = [.. _settings.CalculatedSensors.Select(c => c.Clone())]; // copies: replacing a sensor changes the inputs in place
         var items = new SensorItem[_calcDefs.Length];
         var ranges = new (float, float)[_calcDefs.Length];
         for (var i = 0; i < _calcDefs.Length; i++)
@@ -273,6 +273,26 @@ public sealed partial class SensorStore : ObservableObject
             _byId[item.Id] = item;
             Sensors.Add(item);
         }
+    }
+
+    /// <summary>An input was replaced (<see cref="SensorLinker"/>): the sum is of other sensors now, with its own lows and peaks.</summary>
+    private bool HasCalculatedChanged()
+    {
+        var now = _settings.CalculatedSensors;
+        if (now.Count != _calcDefs.Length)
+        {
+            return true;
+        }
+
+        for (var i = 0; i < _calcDefs.Length; i++)
+        {
+            if (now[i].Id != _calcDefs[i].Id || !Same(now[i], _calcDefs[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool Same(CalculatedSensor a, CalculatedSensor b) =>
@@ -324,12 +344,13 @@ public sealed partial class SensorStore : ObservableObject
     /// </summary>
     public async Task<string?> ResetMinMaxAsync(IReadOnlyList<string>? sensorIds)
     {
-        ResetCalculatedMinMax(sensorIds);
         if (CollectorChangesRefused is { } refused)
         {
-            return refused;
+            return refused; // first: refused means that nothing was reset
         }
 
+        sensorIds = WithThreads(sensorIds);
+        ResetCalculatedMinMax(sensorIds);
         try
         {
             await _client.ResetMinMaxAsync(sensorIds);
@@ -345,6 +366,11 @@ public sealed partial class SensorStore : ObservableObject
             return "Couldn't reach the collector.";
         }
     }
+
+    /// <summary>A core's load is the app's own: the collector only knows its threads', whose peaks it is made of.</summary>
+    internal IReadOnlyList<string>? WithThreads(IReadOnlyList<string>? sensorIds) =>
+        sensorIds is null ? null
+        : [.. sensorIds.Concat(_coreLoads.Where(c => sensorIds.Contains(c.Core.Id)).SelectMany(c => c.Threads).Select(t => t.Id)).Distinct(StringComparer.Ordinal)];
 
     /// <summary>
     /// Asks the collector to close and reopen its hardware sources. Null when the request went out; otherwise why not,
@@ -592,6 +618,11 @@ public sealed partial class SensorStore : ObservableObject
         if (values is null || values.CatalogVersion != _catalogVersion)
         {
             return;
+        }
+
+        if (HasCalculatedChanged())
+        {
+            RebuildCalculated();
         }
 
         var count = Math.Min(_ordered.Length, values.Values.Length);

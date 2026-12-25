@@ -252,7 +252,7 @@ Optional file `%ProgramData%\SpaceDeck\collector.json`:
 The command line overrides `collector.json`. `ReplayFile` and `ParentProcessId` are read from the command line only;
 the same keys in `collector.json` are ignored, so the file can't put the service into replay mode. The app's Diagnostics (new look: Settings → Troubleshooting) → *Open replay…* starts
 `SpaceDeck.exe --replay <file>`, which runs its own collector with `--replay <file> --pipe SpaceDeck-replay-<pid> --parent-pid <pid>`
-and keeps its settings in `%AppData%\SpaceDeck\replay-profiles\<file name>`.
+and keeps its settings in `%AppData%\SpaceDeck\replay-profiles\<file name>` (another recording of the same name gets a folder with a mark of its own).
 
 ## Slow, stuck and interrupted polls
 

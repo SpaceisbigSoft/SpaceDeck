@@ -59,7 +59,7 @@ public sealed class RedetectSchedule
             return false;
         }
 
-        if (sinceOpen < _delays[_next])
+        if (IsFinished || sinceOpen < _delays[_next])
         {
             return false;
         }

@@ -108,6 +108,17 @@ public class ReadingStateTests
     }
 
     [Fact]
+    public void TiedHardware_FollowsACardToTheIdOfOneThatWasTakenOut()
+    {
+        (string, string)[] present = [(Gpu0, "NVIDIA GeForce RTX 3060 Ti")];
+        string? First(string id) => id == Gpu0 ? "NVIDIA GeForce GT 1030" : "NVIDIA GeForce RTX 3060 Ti";
+        Assert.Equal(Gpu0, TiedHardware.Resolve(Gpu1, "NVIDIA GeForce RTX 3060 Ti", present, First));
+        Assert.Null(TiedHardware.Resolve(Gpu1, "NVIDIA GeForce RTX 3060 Ti", present, _ => "NVIDIA GeForce RTX 3060 Ti")); // its twin, there all along
+        Assert.Null(TiedHardware.Resolve(Gpu1, "NVIDIA GeForce RTX 3060 Ti", present, _ => null)); // can't tell
+        Assert.Null(TiedHardware.Resolve(Gpu1, null, present, First));
+    }
+
+    [Fact]
     public void TiedHardware_KeepsTheSameCard()
     {
         Assert.Equal(Gpu0, TiedHardware.Resolve(Gpu0, "NVIDIA GeForce RTX 3060 Ti", [(Gpu0, "NVIDIA NVIDIA GeForce RTX 3060 Ti")]));

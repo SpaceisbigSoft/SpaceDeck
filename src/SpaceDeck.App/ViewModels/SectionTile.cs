@@ -620,7 +620,7 @@ public static class Sections
         ArgumentNullException.ThrowIfNull(spec);
         return spec.Hardware is not { } id || DeviceKind(spec.Section) is not { } kind ? null
             : TiedHardware.Resolve(id, spec.HardwareName ?? firstNames?.Invoke(id),
-                sensors.Where(s => s.HardwareKind == kind).Select(s => (s.HardwareId, s.GroupName)).Distinct());
+                sensors.Where(s => s.HardwareKind == kind).Select(s => (s.HardwareId, s.GroupName)).Distinct(), firstNames);
     }
 
     /// <summary>The section was set to a device that isn't there now.</summary>
