@@ -95,6 +95,7 @@ internal sealed class CoolerScreenRenderer : IDisposable
 
         // An opaque layer under it: a JPEG has no transparency, and see-through skins would otherwise turn black.
         _outer = new Border { Child = layers, Background = Brushes.Black };
+        AnimatedImage.SetAlwaysPlays(_outer, true);
 
         // Every picture or GIF frame shown on it (tiles and background) changes the picture.
         _outer.AddHandler(AnimatedImage.FrameShownEvent, new RoutedEventHandler((_, _) => FramesShown++));

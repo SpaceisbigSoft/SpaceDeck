@@ -689,12 +689,13 @@
                 Click="NewChrome_Click" PreviewKeyDown="NewChrome_KeyDown"
                 PreviewMouseLeftButtonDown="Move_MouseDown" PreviewMouseMove="Drag_MouseMove" PreviewMouseLeftButtonUp="Drag_MouseUp"
                 LostMouseCapture="Drag_LostCapture" />
-        <Border Width="16" Height="16" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="Transparent"
+        <!-- Larger than its mark, to be hit easily. -->
+        <Border Width="24" Height="24" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="Transparent"
                 Cursor="SizeNWSE" ToolTip="Drag to resize"
                 MouseLeftButtonDown="Resize_MouseDown" MouseMove="Drag_MouseMove" MouseLeftButtonUp="Drag_MouseUp"
                 LostMouseCapture="Drag_LostCapture">
           <Path Data="M 12,2 L 2,12 M 12,7 L 7,12" Stroke="{DynamicResource Skin.TextMuted}" StrokeThickness="1.2"
-                HorizontalAlignment="Center" VerticalAlignment="Center" />
+                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,2,2" />
         </Border>
         <!-- A Canvas of no height: the buttons may be wider than a narrow tile. -->
         <Canvas x:Name="Tools" Height="0" VerticalAlignment="Top" Visibility="Collapsed">

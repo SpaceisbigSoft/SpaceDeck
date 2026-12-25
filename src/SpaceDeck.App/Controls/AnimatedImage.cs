@@ -29,6 +29,10 @@ public sealed class AnimatedImage : FrameworkElement
     public static readonly RoutedEvent FrameShownEvent = EventManager.RegisterRoutedEvent(
         nameof(FrameShown), RoutingStrategy.Bubble, typeof(RoutedEventHandler), typeof(AnimatedImage));
 
+    /// <summary>Also with Windows' animations switched off: a cooler's screen is no window, and what moves there is chosen for it. Inherited.</summary>
+    public static readonly DependencyProperty AlwaysPlaysProperty = DependencyProperty.RegisterAttached(
+        "AlwaysPlays", typeof(bool), typeof(AnimatedImage), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
+
     /// <summary>One clock for every animated picture, so copies of a GIF (a tile and the cooler's copy of it) play in step.</summary>
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
 
@@ -60,6 +64,21 @@ public sealed class AnimatedImage : FrameworkElement
         get => (ImageFit)GetValue(FitProperty);
         set => SetValue(FitProperty, value);
     }
+
+    public static bool GetAlwaysPlays(DependencyObject element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        return (bool)element.GetValue(AlwaysPlaysProperty);
+    }
+
+    public static void SetAlwaysPlays(DependencyObject element, bool value)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        element.SetValue(AlwaysPlaysProperty, value);
+    }
+
+    /// <summary>Somebody who switched animations off in Windows sees a GIF's first picture (from the next time it is opened).</summary>
+    private bool Plays => SystemParameters.ClientAreaAnimation || GetAlwaysPlays(this);
 
     public event RoutedEventHandler FrameShown
     {
@@ -115,9 +134,9 @@ public sealed class AnimatedImage : FrameworkElement
         _clip = clip;
         _composer = new GifComposer(clip);
         _bitmap = new WriteableBitmap(clip.Width, clip.Height, 96, 96, PixelFormats.Bgra32, null);
-        Show(clip.IsAnimated ? AnimationTimeline.At(clip, Clock.Elapsed).Index : 0);
+        Show(clip.IsAnimated && Plays ? AnimationTimeline.At(clip, Clock.Elapsed).Index : 0);
         InvalidateVisual();
-        if (clip.IsAnimated)
+        if (clip.IsAnimated && Plays)
         {
             Advance();
         }
