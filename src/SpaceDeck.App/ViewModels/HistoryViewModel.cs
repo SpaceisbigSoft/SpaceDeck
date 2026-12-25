@@ -39,6 +39,7 @@ public sealed partial class HistoryViewModel : ObservableObject
     private readonly DialogService _dialogs;
     private readonly DispatcherTimer _longRefresh;
     private Dictionary<string, LongSeries> _longSeries = new(StringComparer.Ordinal);
+    private int _loadedSeconds;
     private int _loadVersion;
     private CancellationTokenSource? _export;
 
@@ -288,6 +289,7 @@ public sealed partial class HistoryViewModel : ObservableObject
             }
 
             _longSeries = series;
+            _loadedSeconds = window.Seconds;
             Hint = response.TimestampsUnixMs.Length == 0 ? "No stored history for this range yet: the collector saves it from now on." : null;
             RebuildSeries();
         }
@@ -298,6 +300,12 @@ public sealed partial class HistoryViewModel : ObservableObject
             if (version == _loadVersion)
             {
                 Hint = "Couldn't load history from the collector.";
+                if (_loadedSeconds != window.Seconds)
+                {
+                    // Another range's lines, drawn as if they were this one's.
+                    _longSeries = new(StringComparer.Ordinal);
+                    RebuildSeries();
+                }
             }
         }
         finally
@@ -332,6 +340,9 @@ public sealed partial class HistoryViewModel : ObservableObject
             return;
         }
 
+        // Before the dialog: that is what the user saw, however long they take over the file's name.
+        var to = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var from = to - (window.Seconds * 1000L);
         var path = _dialogs.PickSaveFile("Export history", $"SpaceDeck history {DateTime.Now:yyyy-MM-dd HHmm}", "CSV file (*.csv)|*.csv");
         if (path is null)
         {
@@ -341,12 +352,10 @@ public sealed partial class HistoryViewModel : ObservableObject
         IsExporting = true;
         using var cancel = new CancellationTokenSource();
         _export = cancel;
-        var to = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var from = to - (window.Seconds * 1000L);
         var progress = new Progress<long>(t => ExportStatus = $"Exporting… {Math.Clamp((t - from) * 100 / Math.Max(1, to - from), 0, 100)} %");
         try
         {
-            var rows = await HistoryExport.ExportAsync(_store.Client, sensors, from, to, path, progress, cancel.Token);
+            var rows = await HistoryExport.ExportAsync(_store.Client, sensors, from, to, path, progress, cancel.Token, _store);
             ExportStatus = $"Saved {rows:N0} rows to {Path.GetFileName(path)}."
                 + (window.Seconds > (_store.CollectorStatus?.HistorySeconds ?? 3600) && !_store.SupportsLongHistory ? " (Only the last hour is available without disk history.)" : "");
         }
@@ -416,6 +425,37 @@ public sealed partial class HistoryViewModel : ObservableObject
         }
     }
 
+    /// <summary>Adds the fans and pumps that turn, as many as still fit: for "why was it loud?". Those that turn fastest come first.</summary>
+    [RelayCommand]
+    private void AddFans()
+    {
+        var fans = _store.Sensors
+            .Where(s => s is { Kind: SensorKind.Fan, IsHidden: false, IsAdvanced: false, Value: > 0 } && !_own.Contains(s))
+            .OrderByDescending(s => s.Value).ToList();
+        var room = MaxSeries - _own.Count;
+        if (fans.Count == 0 || room <= 0)
+        {
+            Hint = room <= 0 ? $"Up to {MaxSeries} sensors per chart. Remove one first."
+                : _own.Any(s => s.Kind == SensorKind.Fan) ? "Every fan that turns is on the charts already."
+                : "No fan is turning right now.";
+            return;
+        }
+
+        _own.AddRange(fans.Take(room));
+        if (_guest is not null && (_own.Contains(_guest) || _own.Count >= MaxSeries))
+        {
+            _guest = null;
+        }
+
+        Hint = null;
+        ShowSensors();
+        Save();
+        if (IsLongWindow)
+        {
+            _ = LoadLongAsync();
+        }
+    }
+
     /// <summary>
     /// "Show graph": the sensor is on the chart until the user leaves the page. The chosen sensors stay chosen and saved, also
     /// the one that makes room for it on a full chart.
@@ -457,6 +497,7 @@ public sealed partial class HistoryViewModel : ObservableObject
         CancelLoad();
         RebuildSeries();
         _settings.HistorySensors = []; // everything, also sensors that are missing right now
+        _settings.HistoryIsEmpty = true;
         _settings.Save();
     }
 
@@ -504,7 +545,7 @@ public sealed partial class HistoryViewModel : ObservableObject
 
     private void Restore()
     {
-        var ids = _settings.HistorySensors.Count > 0
+        var ids = _settings.HistorySensors.Count > 0 || _settings.HistoryIsEmpty
             ? _settings.HistorySensors
             : DefaultIds();
 
@@ -536,6 +577,7 @@ public sealed partial class HistoryViewModel : ObservableObject
         // Charted sensors that are missing right now (a graphics card after a driver crash) stay for when they return.
         _settings.HistorySensors = KeptOrder.MergeKept(
             _settings.HistorySensors, [.. _own.Select(s => s.Id)], _store.SensorsById.ContainsKey);
+        _settings.HistoryIsEmpty = _settings.HistorySensors.Count == 0;
         _settings.Save();
     }
 

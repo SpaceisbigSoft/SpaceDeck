@@ -591,6 +591,15 @@ public class PagesTests
 
         app.History.ClearCommand.Execute(null);
         Assert.Equal((0, 0, "Add a sensor to see its history."), (range.Charts.Count, range.Rows.Count, range.EmptyText));
+
+        // It stays empty, also when the sensor list comes again, until something is added.
+        app.Fill();
+        Assert.Empty(app.History.Legend);
+        app.History.AddFansCommand.Execute(null);
+        Assert.NotEmpty(app.History.Legend);
+        Assert.All(app.History.Legend, e => Assert.Equal(SensorKind.Fan, e.Sensor.Kind));
+        Assert.False(app.Settings.HistoryIsEmpty);
+        Assert.Equal(app.History.Legend.Select(e => e.Sensor.Id), app.Settings.HistorySensors);
     });
 
     [Fact]

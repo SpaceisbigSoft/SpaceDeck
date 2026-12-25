@@ -127,11 +127,13 @@ public sealed partial class TileViewModel
             : i == 1 ? "Skin.Line.Second"
             : $"Skin.Series.{ChartColours[i % ChartColours.Length]}"),
         IsDashed: i % 2 == 1,
-        r.Name))];
+        r.Name,
+        v => r.Bar.Format(v)))];
 
     private IReadOnlyList<TrendLine>? _trendLines;
 
-    public bool HasLegend => Readings.Count > 1 || !HasTitle;
+    /// <summary>Also for the only line left while the others are missing: it must still say whose it is.</summary>
+    public bool HasLegend => Readings.Count + _missing.Count > 1 || !HasTitle;
 
     /// <summary>The scale of a chart with several readings: the one that reaches highest (<see cref="ReadingScale.Together"/>); null while one has none.</summary>
     public ReadingScale? ChartScale

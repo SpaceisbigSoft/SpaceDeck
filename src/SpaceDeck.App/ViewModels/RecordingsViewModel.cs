@@ -183,7 +183,10 @@ public sealed partial class RecordingsViewModel : ObservableObject
         var crossed = summary.Sensors.Where(s => s.WarningSeconds + s.CriticalSeconds > 0).ToList();
         var alerts = crossed.Count == 0
             ? "No limits crossed"
-            : $"{crossed.Count} sensor{(crossed.Count == 1 ? "" : "s")} past limits"
+            : Themes.LookWords.Pick(
+                $"{crossed.Count} sensor{(crossed.Count == 1 ? "" : "s")} past limits",
+                crossed.Count == 1 ? $"{crossed[0].Name} past its limit"
+                    : $"{crossed.OrderByDescending(s => s.CriticalSeconds).ThenByDescending(s => s.WarningSeconds).First().Name} and {crossed.Count - 1} more past their limits")
               + (crossed.Any(s => s.CriticalSeconds > 0) ? $" (critical for {RecordingService.Format(TimeSpan.FromSeconds(crossed.Max(s => s.CriticalSeconds)))})" : "");
 
         var notes = $"{(summary.Automatic ? " · automatic" : "")}{Ending(summary, crashes)}";

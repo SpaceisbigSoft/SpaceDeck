@@ -299,7 +299,7 @@ public sealed class SensorItem : ObservableObject
     public DateTimeOffset? MaxAt => LocalTime(_extremes.MaxAt);
 
     /// <summary>Recent samples for sparklines and charts (backfilled from the collector on connect).</summary>
-    public TimeSeries History { get; } = new(HistoryCapacity);
+    public TimeSeries History { get; } = new(HistoryCapacity, most: 4 * HistoryCapacity); // an hour at the shortest interval too
 
     /// <summary>Upper end of the bar/gauge scale: fixed for percentages and temperatures, grows with the session max otherwise.</summary>
     public double ScaleMaximum => _scaleMaximum;

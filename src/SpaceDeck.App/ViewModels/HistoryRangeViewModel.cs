@@ -127,6 +127,9 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
     private int _marksVersion;
     private DateTime _marksAt;
     private string? _since;
+
+    /// <summary><see cref="_since"/> says that there is nothing at all, which the next reading makes wrong.</summary>
+    private bool _isNothingStored;
     private string? _pinned;
     private CancellationTokenSource? _export;
 
@@ -644,7 +647,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
             row.When = line.Highest is { } highest ? Moment(highest.AtUnixMs, HourRollup.IsOfAnHour(highest)) : "";
             row.WhenLine = row.When.Length > 0 ? $"Highest: {row.When}" : "";
             row.SpokenName = row.When.Length > 0 ? $"{row.Sensor.Name}, highest {row.Highest}, {row.When}" : $"{row.Sensor.Name}, nothing stored";
-            row.Note = line.FromAverages ? "Lowest and highest average: single readings of a calculated sensor aren’t stored that long." : null;
+            row.Note = line.FromAverages ? "Worked out from stored averages: single readings of a calculated sensor aren’t kept that long, so short moments can differ." : null;
         }
     }
 
@@ -704,6 +707,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
         if (sensors.Count == 0)
         {
             _loader.Cancel();
+            _live.Stop(); // nothing to follow
             _isBusy = false;
             IsLoading = false;
             Notice = null;
@@ -763,7 +767,13 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
         var data = load.Data;
         (FromUnixMs, ToUnixMs, PointMs) = (data.FromUnixMs, data.ToUnixMs, data.PointMs);
         _lines = data.Lines.ToDictionary(l => l.SensorId, StringComparer.Ordinal);
-        EmptyText = load.Problem is not null || data.Lines.Any(HasReading) ? null : _since ?? "Nothing was stored for this time.";
+        var hasReading = data.Lines.Any(HasReading);
+        if (hasReading && _isNothingStored)
+        {
+            (_since, _isNothingStored) = (null, false);
+        }
+
+        EmptyText = load.Problem is not null || hasReading ? null : _since ?? "Nothing was stored for this time.";
         ShowLines();
         ShowTimes();
     }
@@ -784,7 +794,9 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
             return;
         }
 
-        _since = Since(all.Data, now, FirstReading(all.Data));
+        var first = FirstReading(all.Data);
+        _isNothingStored = first is null;
+        _since = Since(all.Data, now, first);
         EmptyText = _since;
     }
 
@@ -861,10 +873,15 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
             var ids = _groups[i].Places.Select(p => _sensors[p].Id).ToHashSet(StringComparer.Ordinal);
             Charts[i].Marks = !ShowsMarks ? null
                 : i == 0 ? events
-                : [.. events.Where(m => m.Kind == HistoryMarkKind.Crash || (m.SensorId is { } id && ids.Contains(id)))];
+                : [.. events.Where(m => m.Kind == HistoryMarkKind.Crash
+                    || (m.Kind == HistoryMarkKind.FanProfile && Charts[i].Kind is SensorKind.Fan or SensorKind.Control)
+                    || (m.SensorId is { } id && ids.Contains(id)))];
         }
 
         HasMarks = events.Count > 0;
+
+        // In words only what may need a look; a profile that changes all day would leave no room for it.
+        events = [.. events.Where(m => m.Kind != HistoryMarkKind.FanProfile)];
         var most = _listsAllMarks ? MostEntries : events.Count <= FewEntries + HardlyMore ? events.Count : FewEntries;
         MarkEntries = !ShowsMarks ? [] : [.. events.AsEnumerable().Reverse().Take(most).Select(EntryOf)]; // the newest first
         MoreMarksText = ShowsMarks && !_listsAllMarks && events.Count > most
@@ -930,7 +947,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
             return;
         }
 
-        var span = Span; // before the dialog: that is what the user saw
+        var span = _isLoaded ? OnScreen : Span; // before the dialog: that is what the user saw
         var path = _dialogs.PickSaveFile("Export history", $"SpaceDeck history {Local(span.FromUnixMs):yyyy-MM-dd HHmm}", "CSV file (*.csv)|*.csv");
         if (path is null)
         {

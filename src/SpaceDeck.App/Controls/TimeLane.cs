@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using SpaceDeck.Core.History;
 
 namespace SpaceDeck.App.Controls;
 
@@ -114,10 +115,19 @@ public sealed class TimeLane : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        foreach (UIElement child in InternalChildren)
+        // Short ones close together would cover each other, and only the last could be clicked.
+        var axis = Math.Round(LabelSize * AxisInTextSizes);
+        var children = InternalChildren.Cast<UIElement>().Select(c => (Child: c, Place: PlaceOf(c, finalSize.Width))).ToList();
+        var shown = children.Where(c => c.Place.Width > 0).ToList();
+        var lefts = LanePlaces.Apart([.. shown.Select(c => new LanePlace(c.Place.Left - axis, c.Place.Width, c.Place.IsShort))], finalSize.Width - axis - RightEdge);
+        for (var i = 0; i < shown.Count; i++)
         {
-            var (left, width, _) = PlaceOf(child, finalSize.Width);
-            child.Arrange(new Rect(left, 0, width, finalSize.Height));
+            shown[i].Child.Arrange(new Rect(axis + lefts[i], 0, shown[i].Place.Width, finalSize.Height));
+        }
+
+        foreach (var (child, _) in children.Where(c => c.Place.Width <= 0))
+        {
+            child.Arrange(default);
         }
 
         return finalSize;
