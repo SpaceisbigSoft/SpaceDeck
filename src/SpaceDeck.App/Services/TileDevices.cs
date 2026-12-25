@@ -120,12 +120,16 @@ public static class TileDevices
     }
 
     /// <summary>Puts one sensor in another's place, once, and writes down its device.</summary>
-    public static void Replace(TileSpec spec, string sensorId, SensorItem sensor)
+    public static void Replace(TileSpec spec, string sensorId, SensorItem sensor) =>
+        Replace(spec, new Dictionary<string, SensorItem>(StringComparer.Ordinal) { [sensorId] = sensor });
+
+    /// <summary>The same for several at once: the new card may use the old one's ids for other sensors, so not one after another.</summary>
+    public static void Replace(TileSpec spec, IReadOnlyDictionary<string, SensorItem> sensors)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        ArgumentNullException.ThrowIfNull(sensor);
-        spec.Sensors = [.. spec.Sensors.Select(id => id == sensorId ? sensor.Id : id).Distinct(StringComparer.Ordinal)];
-        Remember(spec, [sensor]);
+        ArgumentNullException.ThrowIfNull(sensors);
+        spec.Sensors = [.. spec.Sensors.Select(id => sensors.TryGetValue(id, out var sensor) ? sensor.Id : id).Distinct(StringComparer.Ordinal)];
+        Remember(spec, sensors.Values);
     }
 
     /// <summary>Both were set to the same device.</summary>

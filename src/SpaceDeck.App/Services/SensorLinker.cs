@@ -23,8 +23,14 @@ public sealed class SensorLinker
         _settings = settings;
     }
 
-    /// <summary>Raised after the settings-level changes, so dashboards and alerts can update (old id, new id).</summary>
-    public event Action<string, string>? Relinked;
+    /// <summary>Raised after the settings-level changes, so dashboards and alerts can update.</summary>
+    public event Action<IReadOnlyList<(string OldId, string NewId)>>? Relinked;
+
+    /// <summary>
+    /// Raised after <see cref="Relinked"/> when one sensor of a device was replaced by a like one: the device that is gone,
+    /// and the new sensor. The rest of that device can follow (<see cref="RestOfDevice"/>).
+    /// </summary>
+    public event Action<TileDevice, SensorItem>? OneReplaced;
 
     public void Relink(string oldId, SensorItem replacement)
     {
@@ -37,13 +43,44 @@ public sealed class SensorLinker
 
         // Asked first: moving forgets what the old one was.
         var known = _customizations.Known(oldId);
-        var isSameKind = known is null || known.Kind == replacement.Kind;
+        var device = RestOfDevice.DeviceOf(oldId, _customizations);
         var isAlike = SensorMatcher.IsAlike(oldId, known, RelinkViewModel.CandidateOf(replacement));
         if (isAlike)
         {
             _customizations.Move(oldId, newId);
         }
 
+        MoveSettings(oldId, newId, isSameKind: known is null || known.Kind == replacement.Kind, isAlike);
+        _settings.Save();
+        Relinked?.Invoke([(oldId, newId)]);
+        if (isAlike && device is not null)
+        {
+            OneReplaced?.Invoke(device, replacement);
+        }
+    }
+
+    /// <summary>The same for many sensors, each with its counterpart on the same kind of hardware (<see cref="RestOfDevice.Gone"/>).</summary>
+    public void RelinkAll(IReadOnlyList<KeyValuePair<string, SensorItem>> replacements)
+    {
+        ArgumentNullException.ThrowIfNull(replacements);
+        if (replacements.Count == 0)
+        {
+            return;
+        }
+
+        List<(string OldId, string NewId)> moves = [.. replacements.Select(r => (r.Key, r.Value.Id))];
+        _customizations.MoveAll(moves);
+        foreach (var (oldId, newId) in moves)
+        {
+            MoveSettings(oldId, newId, isSameKind: true, isAlike: true);
+        }
+
+        _settings.Save();
+        Relinked?.Invoke(moves);
+    }
+
+    private void MoveSettings(string oldId, string newId, bool isSameKind, bool isAlike)
+    {
         // Alert rule: carry the user's limits over unless the new sensor already has its own.
         var rule = _settings.AlertRules.FirstOrDefault(r => r.SensorId == oldId);
         if (isAlike && rule is not null)
@@ -88,8 +125,5 @@ public sealed class SensorLinker
                 }
             }
         }
-
-        _settings.Save();
-        Relinked?.Invoke(oldId, newId);
     }
 }

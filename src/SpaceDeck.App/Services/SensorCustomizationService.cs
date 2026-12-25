@@ -33,6 +33,9 @@ public sealed class SensorCustomizationService
 
     public KnownSensor? Known(string sensorId) => _data.Known.TryGetValue(sensorId, out var k) ? k : null;
 
+    /// <summary>Every sensor ever seen, by id.</summary>
+    public IReadOnlyDictionary<string, KnownSensor> KnownSensors => _data.Known;
+
     /// <summary>The name a processor or graphics card with this hardware id was first seen with; null when it never was.</summary>
     public string? FirstHardware(string hardwareId) =>
         _data.FirstHardware.TryGetValue(hardwareId, out var name) ? name : TiedHardware.NameFromSensors(_data.Known, hardwareId);
@@ -88,6 +91,30 @@ public sealed class SensorCustomizationService
         }
 
         changed |= _data.Known.Remove(fromId);
+        if (changed)
+        {
+            Save();
+            Changed?.Invoke(null);
+        }
+    }
+
+    /// <summary>
+    /// Moves many customizations at once, with one save. What the old sensors were stays known: tiles that undo brings back
+    /// can still say what they miss.
+    /// </summary>
+    public void MoveAll(IEnumerable<(string FromId, string ToId)> moves)
+    {
+        ArgumentNullException.ThrowIfNull(moves);
+        var changed = false;
+        foreach (var (from, to) in moves)
+        {
+            if (_data.Overrides.Remove(from, out var o))
+            {
+                _data.Overrides.TryAdd(to, o); // as Move: the new sensor's own stays
+                changed = true;
+            }
+        }
+
         if (changed)
         {
             Save();

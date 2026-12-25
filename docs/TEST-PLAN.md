@@ -381,6 +381,9 @@ files are).
 - [ ] **Not found:** import a dashboard from another PC: the status line names what isn't found, "Show dashboard" opens
       it. "Choose card…", "for all" and "Replace sensor…" each say in the undo button what they did, and undo takes them
       back.
+- [ ] **New graphics card:** after a swap to another maker's card, replace one missing sensor (or "Choose card…" for all
+      tiles). A list of everything else that used the old card opens once. "Replace all" changes tiles on every dashboard,
+      the sidebar, alert limits, switching rules, calculated sensors and History; one undo brings back the tiles.
 
 ### 6. Monitors and windows (both looks)
 - [ ] **Back on their monitor:** put a dashboard window and the sidebar on the second monitor. (1) Switch that monitor

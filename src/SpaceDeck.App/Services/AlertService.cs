@@ -69,7 +69,7 @@ public sealed class AlertService : IDisposable
     {
         _ntfy = ntfy;
         ArgumentNullException.ThrowIfNull(linker);
-        linker.Relinked += (_, _) =>
+        linker.Relinked += _ =>
         {
             Rebuild();
             RulesChanged?.Invoke();
