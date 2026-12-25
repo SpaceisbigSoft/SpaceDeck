@@ -323,6 +323,37 @@ public sealed class HistoryRangeLoaderTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => fourth);
     }
 
+    /// <summary>The user moved on while the service still read the old range: its answer, or the next part of it, comes late.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ALateAnswerToAnOlderRequest_IsNotShown(bool inParts)
+    {
+        var answers = new List<(HistoryRequest Request, TaskCompletionSource<HistoryResponse> Answer)>();
+        var loader = new HistoryRangeLoader((request, _) =>
+        {
+            answers.Add((request, new TaskCompletionSource<HistoryResponse>()));
+            return answers[^1].Answer.Task;
+        });
+        var older = loader.LoadAsync([new("a")], Now - Day, Now, 600, Year, Now);
+        if (inParts)
+        {
+            answers[0].Answer.SetResult(new HistoryResponse(0, [Now - 2000], ["a"], [[99f]], NextFromUnixMs: Now - 1500));
+            while (answers.Count < 2)
+            {
+                await Task.Delay(1);
+            }
+        }
+
+        var newer = loader.LoadAsync([new("b")], Now - Hour, Now, 600, Year, Now);
+        answers[^1].Answer.SetResult(new HistoryResponse(0, [Now - 1000], ["b"], [[5f]]));
+        answers[^2].Answer.SetResult(new HistoryResponse(0, [Now - 1000], ["a"], [[99f]]));
+
+        Assert.Null(await older);
+        var line = Assert.Single((await newer)!.Lines);
+        Assert.Equal(("b", 5f), (line.SensorId, line.Average));
+    }
+
     [Fact]
     public async Task AnOlderCollector_GivesItsWeek_AndSaysSo()
     {

@@ -235,6 +235,26 @@ public sealed class CoolerUsbRestarterTests : IDisposable
         }
     }
 
+    /// <summary>The slowest pump that still counts as running, steady all along: the pump keeps the CPU alive.</summary>
+    [Theory]
+    [InlineData(1499, false)]
+    [InlineData(1500, true)]
+    [InlineData(1501, true)]
+    public void TheFirstPress_NeedsAPumpAt1500(float rpm, bool allowed)
+    {
+        _pump = rpm;
+        Hang();
+        Press();
+        Assert.Equal(allowed ? CoolerRestartBlock.Running : CoolerRestartBlock.PumpSlow, State.Block);
+        if (allowed)
+        {
+            WaitUntilAsked(1);
+        }
+
+        Run(5);
+        Assert.Equal(allowed ? 1 : 0, _usb.Asked.Count);
+    }
+
     [Fact]
     public void WithoutPolls_ThereIsNoPumpReading()
     {
@@ -558,6 +578,37 @@ public sealed class CoolerUsbRestarterTests : IDisposable
         Hang();
         Assert.Single(_usb.Asked);
         Run(10);
+        Press();
+        WaitUntilAsked(2);
+    }
+
+    /// <summary>Ten minutes by this test's own count, not by the time the collector names.</summary>
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(-1, false)]
+    public void TheNextRestart_IsTenMinutesAfterTheLast_NotASecondEarlier(int clockDays, bool serviceRestarts)
+    {
+        Hang();
+        var pressed = _clock.GetTimestamp();
+        Press();
+        WaitUntilAsked(1);
+        WindowsAnswers(0);
+        Run(200);
+        _clock.Set(TimeSpan.FromDays(clockDays));
+        if (serviceRestarts)
+        {
+            RestartService();
+        }
+
+        Run(588 - (int)TimeSpan.FromTicks(_clock.GetTimestamp() - pressed).TotalSeconds);
+        Hang(); // eleven seconds
+        Press();
+        Assert.Equal(CoolerRestartBlock.TooSoon, State.Block);
+        Run(1);
+        Assert.Single(_usb.Asked);
+        Assert.Equal(TimeSpan.FromMinutes(10).Ticks, _clock.GetTimestamp() - pressed);
         Press();
         WaitUntilAsked(2);
     }
