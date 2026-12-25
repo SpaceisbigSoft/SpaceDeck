@@ -276,10 +276,10 @@ public partial class App : Application
                 fans.Refresh();
                 return (fans.Configs.Select(c => c.Name).ToList(), fans.LastProfile);
             };
-            tray.FanProfilePicked += name =>
+            tray.FanProfilePicked += async name =>
             {
-                var result = fans.Switch(name);
-                if (result.Outcome is not (SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig))
+                var result = await fans.SwitchAsync(name);
+                if (!result.IsDone)
                 {
                     tray.Notify("Fan profile", result.Message, critical: false);
                 }

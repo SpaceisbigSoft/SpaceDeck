@@ -17,6 +17,9 @@ public sealed partial class RuleEditorViewModel : ObservableObject, IDisposable
     private readonly SensorStore _store;
     private readonly AutomationRule _rule;
 
+    /// <summary>What the number in the value box is of; null when that can't be told (its sensor is gone).</summary>
+    private SensorKind? _valueKind;
+
     [ObservableProperty]
     private string _name = "";
 
@@ -75,6 +78,7 @@ public sealed partial class RuleEditorViewModel : ObservableObject, IDisposable
             .OrderBy(s => s.GroupName, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)];
 
+        _valueKind = _rule.SensorId is { } used ? store.KindOf(used) : null;
         Name = _rule.Name;
         Record = _rule.Record;
         // An unknown trigger (settings from a newer version, or hand-edited) opens as the first choice instead of throwing.
@@ -114,12 +118,18 @@ public sealed partial class RuleEditorViewModel : ObservableObject, IDisposable
     public bool IsTime => SelectedTrigger.Kind == TriggerKind.TimeOfDay;
 
     /// <summary>"°C", "RPM"… for the threshold box (throughput is entered in MB/s; the display scales automatically).</summary>
-    public string UnitText => SelectedSensor is null ? ""
-        : SelectedSensor.Kind == SensorKind.Temperature ? (_store.TemperatureUnit == TemperatureUnit.Fahrenheit ? "°F" : "°C")
-        : SelectedSensor.Kind == SensorKind.Throughput ? "MB/s"
-        : SelectedSensor.DisplayUnit;
+    public string UnitText => (SelectedSensor?.Kind ?? _valueKind) switch
+    {
+        SensorKind.Temperature => _store.TemperatureUnit == TemperatureUnit.Fahrenheit ? "°F" : "°C",
+        SensorKind.Throughput => "MB/s",
+        _ => SelectedSensor?.DisplayUnit ?? "",
+    };
 
-    public string CurrentValueText => SelectedSensor is null ? "" : $"Now: {SelectedSensor.DisplayValue}";
+    /// <summary>The sensor's reading, or which sensor is missing.</summary>
+    public string CurrentValueText => SelectedSensor is { } sensor ? $"Now: {sensor.DisplayValue}"
+        : _rule.SensorId is not { } id || _store.SensorsById.ContainsKey(id) ? ""
+        : _store.Customizations.Known(id) is { } known ? $"The sensor used so far is missing: {known.Name}, {known.Hardware}."
+        : "The sensor used so far is missing.";
 
     public void Dispose() => _store.ValuesApplied -= OnValues;
 
@@ -137,12 +147,18 @@ public sealed partial class RuleEditorViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsTime));
     }
 
-    partial void OnSelectedSensorChanged(SensorItem? oldValue, SensorItem? newValue)
+    partial void OnSelectedSensorChanged(SensorItem? value)
     {
-        // A different kind of value (temperature / MB/s / other): the old number no longer means the same thing.
-        if (oldValue is not null && newValue is not null && Factor(oldValue) != Factor(newValue))
+        // A different kind of value (temperature, MB/s, RPM…), or no telling what it was: the old number no longer means
+        // the same thing. In between there may be no sensor, while its name is typed.
+        if (value is not null)
         {
-            ThresholdText = "";
+            if (value.Kind != _valueKind && (_valueKind is not null || _rule.SensorId is not null))
+            {
+                ThresholdText = "";
+            }
+
+            _valueKind = value.Kind;
         }
 
         OnPropertyChanged(nameof(UnitText));
@@ -237,17 +253,11 @@ public sealed partial class RuleEditorViewModel : ObservableObject, IDisposable
         RequestClose?.Invoke();
     }
 
-    private bool IsFahrenheit => (SelectedSensor?.Kind ?? KindOfRule()) == SensorKind.Temperature && _store.TemperatureUnit == TemperatureUnit.Fahrenheit;
-
-    private SensorKind? KindOfRule() =>
-        _rule.SensorId is { } id && _store.SensorsById.TryGetValue(id, out var s) ? s.Kind : null;
+    private bool IsFahrenheit => _valueKind == SensorKind.Temperature && _store.TemperatureUnit == TemperatureUnit.Fahrenheit;
 
     private const double BytesPerMegabyte = 1024 * 1024;
 
-    private bool IsThroughput => (SelectedSensor?.Kind ?? KindOfRule()) == SensorKind.Throughput;
-
-    private static string Factor(SensorItem sensor) =>
-        sensor.Kind == SensorKind.Throughput ? "MB/s" : sensor.Kind == SensorKind.Temperature ? "temp" : "1";
+    private bool IsThroughput => _valueKind == SensorKind.Throughput;
 
     private double ToShown(double value) =>
         IsFahrenheit ? UnitFormatter.CelsiusToFahrenheit((float)value)

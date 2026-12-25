@@ -14,20 +14,32 @@ public static class FanCalibrations
 {
     private const long MaxConfigBytes = 5 * 1024 * 1024;
 
-    /// <summary>Calibrated fans, keyed by FanControl's fan identifier (the highest calibration across all configs).</summary>
+    /// <summary>
+    /// Calibrated fans, keyed by FanControl's fan identifier: as the config in use has them, else the highest calibration
+    /// across the others (one of them can be of a fan that was replaced since).
+    /// </summary>
     public static IReadOnlyDictionary<string, FanCalibration> Read(FanControlInstall install)
     {
         ArgumentNullException.ThrowIfNull(install);
         var result = new Dictionary<string, FanCalibration>(StringComparer.OrdinalIgnoreCase);
-        foreach (var config in FanControlConfigs.List(install))
+        var configs = FanControlConfigs.List(install);
+        var active = FanControlConfigs.ReadActive(install);
+        var inUse = configs.FirstOrDefault(c => c.Name.Equals(active, StringComparison.OrdinalIgnoreCase));
+        var known = inUse is null ? [] : ReadFile(inUse.FullPath);
+        foreach (var config in configs.Where(c => c != inUse))
         {
             foreach (var calibration in ReadFile(config.FullPath))
             {
-                if (!result.TryGetValue(calibration.FanIdentifier, out var known) || calibration.MaxRpm > known.MaxRpm)
+                if (!result.TryGetValue(calibration.FanIdentifier, out var other) || calibration.MaxRpm > other.MaxRpm)
                 {
                     result[calibration.FanIdentifier] = calibration;
                 }
             }
+        }
+
+        foreach (var calibration in known)
+        {
+            result[calibration.FanIdentifier] = calibration;
         }
 
         return result;
@@ -44,9 +56,10 @@ public static class FanCalibrations
                 return [];
             }
 
-            using var stream = File.OpenRead(path);
+            using var stream = FanControlConfigs.OpenShared(path);
             using var doc = JsonDocument.Parse(stream, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
-            if (!doc.RootElement.TryGetProperty("FanControl", out var fanControl)
+            if (doc.RootElement.ValueKind != JsonValueKind.Object
+                || !doc.RootElement.TryGetProperty("FanControl", out var fanControl) || fanControl.ValueKind != JsonValueKind.Object
                 || !fanControl.TryGetProperty("Controls", out var controls)
                 || controls.ValueKind != JsonValueKind.Array)
             {
@@ -56,22 +69,26 @@ public static class FanCalibrations
             var list = new List<FanCalibration>();
             foreach (var control in controls.EnumerateArray())
             {
-                if (!control.TryGetProperty("PairedFanSensor", out var paired) || paired.ValueKind != JsonValueKind.Object
-                    || !paired.TryGetProperty("Identifier", out var id) || id.GetString() is not { Length: > 0 } fan
+                // One odd entry must not cost the others.
+                if (control.ValueKind != JsonValueKind.Object
+                    || !control.TryGetProperty("PairedFanSensor", out var paired) || paired.ValueKind != JsonValueKind.Object
+                    || !paired.TryGetProperty("Identifier", out var id) || id.ValueKind != JsonValueKind.String || id.GetString() is not { Length: > 0 } fan
                     || !control.TryGetProperty("Calibration", out var points) || points.ValueKind != JsonValueKind.Array)
                 {
                     continue;
                 }
 
-                // Each point is [percent, rpm, flag].
-                var rpms = points.EnumerateArray()
+                // Each point is [percent, rpm, flag]. The speed at the highest percent is the fan's full speed: a wrong
+                // reading further down must not become it.
+                var measured = points.EnumerateArray()
                     .Where(p => p.ValueKind == JsonValueKind.Array && p.GetArrayLength() >= 2 && p[1].ValueKind == JsonValueKind.Number)
-                    .Select(p => p[1].GetDouble())
-                    .Where(r => r > 0 && double.IsFinite(r))
+                    .Select(p => (Percent: p[0].ValueKind == JsonValueKind.Number ? p[0].GetDouble() : 0, Rpm: p[1].GetDouble()))
+                    .Where(p => p.Rpm > 0 && double.IsFinite(p.Rpm))
                     .ToList();
-                if (rpms.Count > 0)
+                if (measured.Count > 0)
                 {
-                    list.Add(new FanCalibration(fan, (float)rpms.Max(), (float)rpms.Min()));
+                    var full = measured.OrderByDescending(p => p.Percent).ThenByDescending(p => p.Rpm).First();
+                    list.Add(new FanCalibration(fan, (float)full.Rpm, (float)measured.Min(p => p.Rpm)));
                 }
             }
 

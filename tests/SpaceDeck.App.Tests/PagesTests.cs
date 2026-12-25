@@ -823,7 +823,7 @@ public class PagesTests
                 ["history"] = History = new HistoryViewModel(Store, Settings, linker, dialogs, Recordings, marks: new HistoryMarks(_alertService, Store, Recordings)),
                 ["recordings"] = Recordings,
                 ["alerts"] = Alerts,
-                ["automation"] = new AutomationViewModel(automation, fans, Store, dialogs),
+                ["automation"] = new AutomationViewModel(automation, fans, Store, dialogs, linker),
                 ["stability"] = Stability,
             };
         }

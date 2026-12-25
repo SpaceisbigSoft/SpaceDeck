@@ -178,7 +178,12 @@ public sealed partial class MainViewModel : ObservableObject
         _suppressProfileSwitch = true;
         try
         {
-            SelectedFanProfile = FanProfiles.FirstOrDefault(p => p.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? SelectedFanProfile;
+            if (!FanProfiles.Contains(name, StringComparer.OrdinalIgnoreCase))
+            {
+                FillFanProfiles(); // saved in FanControl since the list was read
+            }
+
+            SelectedFanProfile = FanProfiles.FirstOrDefault(p => p.Equals(name, StringComparison.OrdinalIgnoreCase));
             FanProfileStatus = $"FanControl: {name}";
             FanProfileProblem = null;
         }
@@ -304,18 +309,28 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        var result = _fans.Switch(value);
-        FanProfileStatus = result.Outcome switch
-        {
-            SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig => $"FanControl: {_fans.LastProfile ?? value}",
-            _ => result.Message,
-        };
-        FanProfileProblem = result.Outcome is SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig ? null : result.Message;
+        _ = SwitchFanProfileAsync(value);
+    }
 
-        if (result.Outcome is not (SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig))
+    private async Task SwitchFanProfileAsync(string name)
+    {
+        var result = await _fans.SwitchAsync(name);
+        FanProfileStatus = result.IsDone ? $"FanControl: {_fans.LastProfile ?? name}" : result.Message;
+        FanProfileProblem = result.IsDone ? null : result.Message;
+
+        if (!result.IsDone)
         {
             // Back to the profile in use, once the picker has finished its own update; the reason stays in the status.
             _ = System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(ShowCurrentProfile);
+        }
+    }
+
+    private void FillFanProfiles()
+    {
+        FanProfiles.Clear();
+        foreach (var config in _fans.Configs)
+        {
+            FanProfiles.Add(config.Name);
         }
     }
 
@@ -341,11 +356,7 @@ public sealed partial class MainViewModel : ObservableObject
             _fans.Refresh();
             // LastProfile follows FanControl's own record when it has one (a profile picked in FanControl itself).
             var current = _fans.LastProfile ?? SelectedFanProfile;
-            FanProfiles.Clear();
-            foreach (var config in _fans.Configs)
-            {
-                FanProfiles.Add(config.Name);
-            }
+            FillFanProfiles();
 
             FanControlAvailable = _fans.Install is not null && !AppMode.IsReplay;
             SelectedFanProfile = current is not null && FanProfiles.Contains(current) ? current : null;

@@ -101,6 +101,9 @@
                         <Run Text="{Binding Title, Mode=OneWay}" /><Run Text="  →  " Foreground="{DynamicResource Skin.TextMuted}" /><Run Text="{Binding Profile, Mode=OneWay}" FontWeight="{DynamicResource Skin.Weight.Strong}" />
                       </TextBlock>
                       <TextBlock Text="{Binding Summary}" Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" />
+                      <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.Warning}"
+                                 Visibility="{Binding Problem, Converter={StaticResource VisibleWhen}}"><Run Text="&#xE7BA; " FontFamily="{StaticResource IconFont}" /><Run
+                                 Text="{Binding Problem, Mode=OneWay}" /></TextBlock>
                     </StackPanel>
                     <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
                       <!-- Icon font on the inner TextBlock only: on the Button the tooltip would inherit it (boxes). -->
@@ -114,6 +117,8 @@
                               Command="{Binding DataContext.MoveDownCommand, ElementName=Root}" CommandParameter="{Binding}">
                         <TextBlock Text="&#xE70D;" FontFamily="{StaticResource IconFont}" />
                       </Button>
+                      <Button Content="Replace sensor…" Margin="0,0,4,0" Visibility="{Binding IsSensorGone, Converter={StaticResource VisibleWhen}}"
+                              Command="{Binding DataContext.ReplaceSensorCommand, ElementName=Root}" CommandParameter="{Binding}" />
                       <Button Content="Edit" Margin="0,0,4,0"
                               Command="{Binding DataContext.EditRuleCommand, ElementName=Root}" CommandParameter="{Binding}" />
                       <Button Content="Delete"
