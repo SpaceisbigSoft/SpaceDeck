@@ -31,17 +31,18 @@ Good to know before you update:
   coolant reading is gone; the pump went on in every hang so far. It can also happen with the GIFs and videos of 0.2.x.
   There is no cure yet, so the new displays stand still at first, and moving ones are marked experimental. "Restart
   cooler USB" brought the cooler back in four real hangs. If it doesn't, shut the PC down.
-<!-- LEAD: when the plugin's commit is pinned, take the arrow and the comment signs off the next lines, put the number in,
-and delete this note. A version can't be published while it is here (scripts/Test-ReleaseReady.ps1).
-- **The FanControl plugin in this release is 2.0.???.** New since 0.2.3:
+- **The FanControl plugin in this release is 2.0.241.** New since 0.2.3:
   - It doesn't cure the hanging USB connection. Plug the cooler's USB cable straight into a USB 2.0 header on the
     motherboard, not into a hub or splitter.
   - If the cooler refuses pictures, the plugin stops sending them for a while, and the coolant, pump and fan readings go on.
   - Fan curves stay with the right fans however long the PC was off, and when a hub moves to another USB port.
   - A leftover pump control of the GA II LCD, which did nothing, is gone from FanControl. The pump's speed is still shown.
   - A wireless receiver that has failed is reset, and wireless fans get their speed before their lighting.
-  - Saved ring colors are no longer lost while their file is in use, and a failing device no longer fills the log.
--->
+  - A wireless receiver that sends a broken list is asked again at once, so the log no longer fills with "list failed".
+  - Saved ring colors are no longer lost while their file is in use or when FanControl is closed abruptly, and a failing
+    device no longer fills the log.
+  - The cooler's screen recovers when SpaceDeck's service stalls in the middle of a picture, and FanControl closes faster
+    when an OpenRGB program hangs.
 - **Before you install the plugin, update FanControl to V245 or newer** (an older one then shows no sensors at all) and close
   L-Connect. **Afterwards look at the Lian Li controls in FanControl:** they can come back switched off and without
   their curves. Switch them on, choose the curves again, save the profile, and look at the fan and pump speeds. The
