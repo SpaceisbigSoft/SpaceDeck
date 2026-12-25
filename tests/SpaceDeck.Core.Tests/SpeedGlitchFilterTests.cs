@@ -100,6 +100,18 @@ public sealed class SpeedGlitchFilterTests
     }
 
     [Fact]
+    public void AReadingHandedOutAgain_DoesntConfirmItself()
+    {
+        var filter = FanAndTemperature();
+        Run(filter, 0, 1791, 1791, 1791);
+        Assert.Equal(1791f, filter.Filter(0, 3582));
+        Assert.Equal(1791f, filter.Filter(0, 3582, isRepeat: true));
+        Assert.Equal(1791f, filter.Filter(0, 3582, isRepeat: true));
+        Assert.Equal(1788f, filter.Filter(0, 1788));
+        Assert.Null(filter.Filter(0, null, isRepeat: true)); // too old to show
+    }
+
+    [Fact]
     public void ReadingsThatNeverAgree_ShowTheMiddleOneAfterTwo()
     {
         Shows([1800f, 1800f, 3000f], After(1800, 3600, 900, 3000));

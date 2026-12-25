@@ -96,7 +96,10 @@ public sealed class SpeedGlitchFilter
         !Applies(index) || _states[index] is { Held1: null, Impossible: 0, Agreed: >= SettledAfter };
 
     /// <summary>The value to publish for this poll's <paramref name="value"/> of the sensor at <paramref name="index"/>.</summary>
-    public float? Filter(int index, float? value)
+    /// <param name="index">The sensor's place in the catalog.</param>
+    /// <param name="value">What was read.</param>
+    /// <param name="isRepeat">The same read handed out again because a new one is late: it can't confirm itself.</param>
+    public float? Filter(int index, float? value, bool isRepeat = false)
     {
         if (!Applies(index))
         {
@@ -109,6 +112,11 @@ public sealed class SpeedGlitchFilter
             // No reading: start over, so a sensor coming back isn't taken for a jump from a speed before the gap.
             Forget(ref s);
             return value;
+        }
+
+        if (isRepeat)
+        {
+            return s.Shown;
         }
 
         if (v is < 0 or > MaxRpm)

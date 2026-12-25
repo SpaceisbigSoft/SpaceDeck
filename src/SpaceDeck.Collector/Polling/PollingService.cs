@@ -400,10 +400,17 @@ public sealed partial class PollingService : BackgroundService
         var tracked = _minMax.Count > 0 && _ids.Length == _buffer.Length;
         var sinceWake = _resumedAt is { } wokeAt ? Stopwatch.GetElapsedTime(wokeAt) : TimeSpan.MaxValue;
         _pollsThisHour++;
+        var source = 0;
         for (var i = 0; i < _buffer.Length; i++)
         {
+            while (source + 1 < _offsets.Length && i >= _offsets[source + 1])
+            {
+                source++;
+            }
+
+            var isRepeat = source < _sources.Count && _sources[source].IsRepeating;
             var raw = _buffer[i].Value is { } read && float.IsInfinity(read) ? null : _buffer[i].Value; // a division by zero somewhere
-            values[i] = _loads.Filter(i, _glitches.Filter(i, _wake.Filter(i, raw, sinceWake)));
+            values[i] = _loads.Filter(i, _glitches.Filter(i, _wake.Filter(i, raw, sinceWake), isRepeat));
             min[i] = _buffer[i].Min;
             max[i] = _buffer[i].Max;
             if (tracked && _minMax.TryGetValue(_ids[i], out var range))
