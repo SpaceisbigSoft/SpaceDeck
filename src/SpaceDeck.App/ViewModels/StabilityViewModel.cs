@@ -44,6 +44,9 @@ public sealed partial class StabilityViewModel : ObservableObject
     /// <summary>The reports (and temperature unit) the crash rows were built from, so expanded rows stay open.</summary>
     private string _crashSignature = "";
 
+    /// <summary>When the collector was last known to read the System log; null when it never was since the app started.</summary>
+    private long? _lastReadUnixMs;
+
     [ObservableProperty]
     private string? _statusText;
 
@@ -100,7 +103,8 @@ public sealed partial class StabilityViewModel : ObservableObject
 
     private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(SensorStore.Stability) or nameof(SensorStore.ConnectionState))
+        if (e.PropertyName is nameof(SensorStore.Stability) or nameof(SensorStore.ConnectionState)
+            or nameof(SensorStore.TemperatureUnit))
         {
             Rebuild();
         }
@@ -181,7 +185,17 @@ public sealed partial class StabilityViewModel : ObservableObject
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var since = StabilityText.CleanSinceUnixMs(stability);
-        CleanText = $"{StabilityText.Duration(TimeSpan.FromMilliseconds(now - since))} clean";
+        var connected = _store.ConnectionState == ConnectionState.Connected;
+        _lastReadUnixMs = StabilityText.CleanUntilUnixMs(stability, connected, _lastReadUnixMs, now);
+        if (_lastReadUnixMs is not { } until)
+        {
+            CleanText = "Not known";
+            CleanDetail = "Windows' System log can't be read at the moment, so hardware errors and crashes may be missing here.";
+            CountsText = "";
+            return;
+        }
+
+        CleanText = $"{StabilityText.Duration(TimeSpan.FromMilliseconds(until - since))} clean{(connected && stability.Problem is null ? "" : $" until {When(until)}")}";
 
         var whea = stability.LastWheaUnixMs ?? long.MinValue;
         var crash = stability.LastUnexpectedShutdownUnixMs ?? long.MinValue;

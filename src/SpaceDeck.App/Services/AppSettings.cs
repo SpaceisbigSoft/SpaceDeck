@@ -48,8 +48,17 @@ public sealed class AppSettings
     /// </summary>
     public bool NewLook { get; set; }
 
+    /// <summary>
+    /// The High contrast skin stands in for <see cref="Skin"/> while Windows has a contrast theme on (<see cref="ChosenLook"/>).
+    /// Null = a file from before this choice; decided at the next start.
+    /// </summary>
+    public bool? FollowContrastTheme { get; set; }
+
     /// <summary>Sensor ids picked on the History page.</summary>
     public List<string> HistorySensors { get; set; } = [];
+
+    /// <summary>The user took every sensor off the History page: it stays empty instead of getting the usual ones again.</summary>
+    public bool HistoryIsEmpty { get; set; }
 
     public int HistoryWindowSeconds { get; set; } = 300;
 
@@ -93,6 +102,12 @@ public sealed class AppSettings
 
     /// <summary>The window's close button hides SpaceDeck to the tray instead of quitting.</summary>
     public bool CloseToTray { get; set; }
+
+    /// <summary>
+    /// <see cref="CloseToTray"/> was chosen, in the question at the first close or in Settings. False in settings from before
+    /// 0.3.0: whoever hasn't turned it on is asked once.
+    /// </summary>
+    public bool CloseAnswered { get; set; }
 
     /// <summary>Minimizing hides SpaceDeck to the tray instead of the taskbar.</summary>
     public bool MinimizeToTray { get; set; }
@@ -227,6 +242,14 @@ public sealed class AppSettings
         // No file at all = first run.
         var firstRun = file.State == StoredFileState.Missing;
         loaded ??= new AppSettings { SetupCompleted = !firstRun, NewLook = firstRun, PeakLearning = CurrentPeakLearning };
+        if (firstRun)
+        {
+            // What somebody has already told Windows need not be looked for again here.
+            loaded.FollowContrastTheme = true;
+            loaded.UiScale = Core.Accessibility.WindowsAids.FirstScale(ChosenLook.WindowsTextSize());
+        }
+
+
         loaded._file = file;
         if (tokensHashed)
         {
@@ -332,7 +355,8 @@ public sealed class AppSettings
     /// </summary>
     public void Save() => TrySave();
 
-    private bool TrySave()
+    /// <summary><see cref="Save"/>; true when the file now holds these settings.</summary>
+    internal bool TrySave()
     {
         lock (SaveLock)
         {
@@ -605,6 +629,10 @@ public sealed class RemoteDevice
 
     public DateTimeOffset? LastSeen { get; set; }
 
+    /// <summary>Paired as a program ("for": "data"): only <c>/data.json</c> and <c>/metrics</c>, not the dashboards or fan profiles.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DataOnly { get; set; }
+
     /// <inheritdoc cref="AppSettings.OtherKeys"/>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? OtherKeys { get; set; }
@@ -613,7 +641,7 @@ public sealed class RemoteDevice
 /// <summary>ntfy (ntfy.sh or a self-hosted server): alerts also go to the ntfy phone app.</summary>
 public sealed class NtfySettings
 {
-    public const string DefaultServer = "https://ntfy.sh";
+    public const string DefaultServer = RestoredSettings.DefaultPhoneServer;
 
     public bool Enabled { get; set; }
 

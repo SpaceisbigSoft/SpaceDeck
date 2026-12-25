@@ -12,6 +12,8 @@
     <WrapPanel DockPanel.Dock="Top" Margin="4,4,18,4">
       <Button x:Name="AddButton" Style="{DynamicResource Ui.Button}" Content="Add sensor" Margin="0,0,8,8" Click="Add_Click"
               ToolTip="Choose which sensors are shown, up to 6" />
+      <Button Style="{DynamicResource Ui.Button}" Content="Add fans" Command="{Binding History.AddFansCommand}" Margin="0,0,8,8"
+              ToolTip="The fans and pumps that are turning now, as many as fit beside the sensors shown" />
       <Button Style="{DynamicResource Ui.Button}" Command="{Binding ExportCommand}" Margin="0,0,8,8"
               ToolTip="These sensors in the time shown, as a CSV file: every stored reading, and averages where only those are kept (older readings).">
         <TextBlock>
@@ -32,7 +34,7 @@
         <TextBlock>
           <TextBlock.Style>
             <Style TargetType="TextBlock">
-              <Setter Property="Text" Value="Record in detail" />
+              <Setter Property="Text" Value="Start recording" />
               <Style.Triggers>
                 <DataTrigger Binding="{Binding History.Recordings.Recorder.IsRecording}" Value="True">
                   <Setter Property="Text" Value="Stop and save" />
@@ -44,9 +46,9 @@
       </Button>
       <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding History.Recordings.Recorder.StatusText}" VerticalAlignment="Center" Margin="0,0,12,8"
                  Visibility="{Binding History.Recordings.Recorder.StatusText, Converter={StaticResource VisibleWhen}}" />
-      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding History.Recordings.Message}" VerticalAlignment="Center" Margin="0,0,12,8"
+      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding History.Recordings.Message}" c:LiveRegion.Says="Polite" VerticalAlignment="Center" Margin="0,0,12,8"
                  Visibility="{Binding History.Recordings.Message, Converter={StaticResource VisibleWhen}}" />
-      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding ExportStatus}" VerticalAlignment="Center" Margin="0,0,0,8"
+      <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding ExportStatus}" c:LiveRegion.Says="Polite" VerticalAlignment="Center" Margin="0,0,0,8"
                  Visibility="{Binding ExportStatus, Converter={StaticResource VisibleWhen}}" />
     </WrapPanel>
 
@@ -157,10 +159,10 @@
           </Border>
         </Grid>
 
-        <!-- Crashes and alerts, in words. -->
+        <!-- Crashes and alerts, in words; switches of the fan profile only on the charts. -->
         <StackPanel Margin="0,4,0,8" Visibility="{Binding HasMarks, Converter={StaticResource VisibleWhen}}">
-          <CheckBox Style="{DynamicResource Ui.CheckBox}" Content="Mark crashes and alerts" IsChecked="{Binding ShowsMarks}" HorizontalAlignment="Left" />
-          <DockPanel Margin="0,4,0,0" Visibility="{Binding ShowsMarks, Converter={StaticResource VisibleWhen}}">
+          <CheckBox Style="{DynamicResource Ui.CheckBox}" Content="Mark crashes, alerts and fan profile switches" IsChecked="{Binding ShowsMarks}" HorizontalAlignment="Left" />
+          <DockPanel Margin="0,4,0,0" Visibility="{Binding MarkEntries.Count, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}">
             <TextBlock Style="{DynamicResource Ui.Label}" Text="Marked:" Margin="0,5,4,0" VerticalAlignment="Top" />
             <StackPanel>
               <ItemsControl ItemsSource="{Binding MarkEntries}" Focusable="False">
@@ -382,7 +384,7 @@
                        Text="{Binding PickToTime, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="To, time" />
               <DockPanel Grid.Row="2" Grid.ColumnSpan="3" Margin="0,12,0,0">
                 <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Filled}" Content="Show" Command="{Binding ShowPickedCommand}" Margin="12,0,0,0" VerticalAlignment="Top" />
-                <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding PickProblem}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive" />
+                <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding PickProblem}" VerticalAlignment="Center" c:LiveRegion.Says="Assertive" />
               </DockPanel>
             </Grid>
           </Border>

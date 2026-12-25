@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Media;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Formatting;
@@ -10,7 +11,8 @@ using SpaceDeck.Core.Status;
 namespace SpaceDeck.App.Controls;
 
 /// <summary>One line on a <see cref="TrendGraph"/>; values in the sensor's base unit.</summary>
-public sealed record TrendLine(TimeSeries Series, Brush Brush, bool IsDashed, string Label);
+/// <param name="Format">Writes a value with its unit, for screen readers; null = the bare number.</param>
+public sealed record TrendLine(TimeSeries Series, Brush Brush, bool IsDashed, string Label, Func<float, string>? Format = null);
 
 /// <summary>
 /// The new look's graph, small (one reading: a dashed line for its limit and a dot at the newest point) and large (several
@@ -37,6 +39,8 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
 
     public static readonly DependencyProperty LimitProperty = Register(nameof(Limit), double.NaN);
 
+    public static readonly DependencyProperty LimitTextProperty = Register(nameof(LimitText), "");
+
     public static readonly DependencyProperty ShowsTimesProperty = Register(nameof(ShowsTimes), false);
 
     public static readonly DependencyProperty GridBrushProperty = Register<Brush>(nameof(GridBrush), Brushes.Gainsboro);
@@ -54,6 +58,9 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
     /// <summary>Room for the scale's texts, so that graphs side by side end in one line ("3,620" still fits).</summary>
     private const double TextColumn = 38;
     private const double TextGap = 6;
+
+    /// <summary>A small graph this high has room for a line of times below.</summary>
+    private const double RoomForTimes = 88;
 
     /// <summary>How strong a line is whose readings stopped, in every graph of the new look.</summary>
     internal const double StoppedOpacity = 0.35;
@@ -135,6 +142,13 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
         set => SetValue(LimitProperty, value);
     }
 
+    /// <summary>The limit in words, "warns at 85": its number stands beside the dashed line where there is room.</summary>
+    public string LimitText
+    {
+        get => (string)GetValue(LimitTextProperty);
+        set => SetValue(LimitTextProperty, value);
+    }
+
     /// <summary>The large graph: "5 min ago" and "now" below (<see cref="TimesOf"/>), no dot.</summary>
     public bool ShowsTimes
     {
@@ -198,9 +212,44 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
             return (AgoText(seconds), "now");
         }
 
-        string At(long unixMs) => StatusNames.When(DateTimeOffset.FromUnixTimeMilliseconds(unixMs).LocalDateTime, now, t => Appearance.Time(t));
-        return (At(last - (seconds * 1000L)), At(last));
+        return (ClockText(last - (seconds * 1000L), now), ClockText(last, now));
     }
+
+    /// <summary>"9:14 PM", with the date when it wasn't today.</summary>
+    internal static string ClockText(long unixMs, DateTime now) =>
+        StatusNames.When(DateTimeOffset.FromUnixTimeMilliseconds(unixMs).LocalDateTime, now, t => Appearance.Time(t));
+
+    /// <summary>The time from the graph's left edge to its right one. A small one's width is filled by what there is so far.</summary>
+    internal static (long Since, long Last) ShownTime(IReadOnlyList<TrendLine> lines, int seconds, bool isLarge)
+    {
+        var last = lines.Select(l => l.Series.LastTime).DefaultIfEmpty(0).Max();
+        var since = last - (Math.Max(1, seconds) * 1000L);
+        return (isLarge ? since : Math.Max(since, lines.Select(l => l.Series.FirstTime).DefaultIfEmpty(0).Min()), last);
+    }
+
+    /// <summary>That time in seconds, as round as it is said: whole minutes from a minute and a half on.</summary>
+    internal static int RoundSeconds(long ms, int most)
+    {
+        var seconds = (int)Math.Clamp(ms / 1000, 1, Math.Max(1, most));
+        return seconds >= most * 0.95 ? Math.Max(1, most) : seconds < 90 ? seconds : (seconds + 30) / 60 * 60;
+    }
+
+    /// <summary>For screen readers: each line's name, newest, lowest and highest reading.</summary>
+    internal string Summary()
+    {
+        var lines = Lines ?? [];
+        var (since, _) = ShownTime(lines, WindowSeconds, ShowsTimes);
+        return string.Join(" ", lines.Select(line =>
+        {
+            string Say(float value) => line.Format?.Invoke(value) ?? value.ToString("0.#", CultureInfo.CurrentCulture);
+            var name = line.Label.Length > 0 ? line.Label + ": " : "";
+            var (low, high) = line.Series.Range(since);
+            return !float.IsFinite(low) ? $"{name}no reading."
+                : $"{name}{(line.Series is { IsStopped: false, HasEnded: false } && line.Series.LastReading() is { } newest ? $"now {Say(newest.Value)}, " : "")}lowest {Say(low)}, highest {Say(high)}.";
+        }));
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 
     protected override Size MeasureOverride(Size availableSize) =>
         new(double.IsInfinity(availableSize.Width) ? 160 : 0, double.IsInfinity(availableSize.Height) ? 57 : 0);
@@ -221,7 +270,8 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
         var half = Text(isKnown && ShowsTimes ? HalfText : "");
         var maximum = Text(isKnown ? MaximumText : "");
         var column = Math.Max(TextColumn, Math.Max(minimum.Width, Math.Max(half.Width, maximum.Width)) + TextGap);
-        var below = ShowsTimes ? minimum.Height + 5 : 0;
+        var hasTimes = ShowsTimes || ActualHeight >= RoomForTimes;
+        var below = hasTimes ? minimum.Height + 5 : 0;
         var plot = new Rect(0, 0, Math.Max(0, ActualWidth - column), Math.Max(0, ActualHeight - below));
         if (plot.Width < 10 || plot.Height < 8)
         {
@@ -258,11 +308,21 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
         {
             var limit = Snap(Math.Clamp(1 - Limit, 0, 1) * (plot.Height - hair));
             dc.DrawLine(Line(LimitBrush, hair, 3), new Point(0, limit), new Point(plot.Width, limit));
+
+            // Its number on the scale, unless one of the scale's own is there.
+            var words = Text(LimitText[(LimitText.LastIndexOf(' ') + 1)..]);
+            var (over, under) = (limit - (words.Height / 2), limit + (words.Height / 2));
+            if (isKnown && over >= top - 2 + maximum.Height && under <= bottom - minimum.Height + 2 && words.Width + TextGap <= column
+                && !(showsHalf && Math.Abs(limit - (plot.Height / 2)) < half.Height))
+            {
+                dc.DrawText(words, new Point(x, over));
+            }
         }
 
-        if (ShowsTimes)
+        var (since, last) = ShownTime(lines, WindowSeconds, ShowsTimes);
+        if (hasTimes && last > 0)
         {
-            var (from, to) = TimesOf(lines, Math.Max(1, WindowSeconds), DateTime.Now);
+            var (from, to) = TimesOf(lines, RoundSeconds(last - since, Math.Max(1, WindowSeconds)), DateTime.Now);
             var ago = Text(from);
             var now = Text(to);
             dc.DrawText(ago, new Point(0, plot.Height + 5));
@@ -278,14 +338,7 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
 
     private void DrawLines(DrawingContext dc, IReadOnlyList<TrendLine> lines, double width, Func<double, double> y)
     {
-        var last = lines.Select(l => l.Series.LastTime).DefaultIfEmpty(0).Max();
-        var since = last - (Math.Max(1, WindowSeconds) * 1000L);
-        if (!ShowsTimes)
-        {
-            // Without times below, what there is so far fills the width instead of being squeezed into the right edge.
-            since = Math.Max(since, lines.Select(l => l.Series.FirstTime).DefaultIfEmpty(0).Min());
-        }
-
+        var (since, last) = ShownTime(lines, WindowSeconds, ShowsTimes);
         if (last - since < 2000)
         {
             return;
@@ -349,15 +402,23 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
                 }
 
                 end = new Point(x(times[i]), y(shown[i]));
-                if (inFigure && !HistoryGaps.IsBefore(times, i, usualStep))
+                var isJoined = inFigure && !HistoryGaps.IsBefore(times, i, usualStep);
+                if (isJoined)
                 {
                     context.LineTo(end, isStroked: true, isSmoothJoin: true);
                 }
-                else
+                else if (i + 1 < times.Count && float.IsFinite(shown[i + 1]) && !HistoryGaps.IsBefore(times, i + 1, usualStep))
                 {
                     context.BeginFigure(end, isFilled: false, isClosed: false);
-                    inFigure = true;
                 }
+                else
+                {
+                    // A reading between two gaps would draw nothing.
+                    context.BeginFigure(new Point(end.X - 1, end.Y), isFilled: false, isClosed: false);
+                    context.LineTo(new Point(end.X + 1, end.Y), isStroked: true, isSmoothJoin: false);
+                }
+
+                inFigure = true;
             }
         }
 
@@ -381,10 +442,12 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
             return Maximum > low ? (low, Maximum) : (low, low + 1);
         }
 
+        // Of the time that is drawn: a sensor that stopped before it must not flatten the others with a peak nobody sees.
         var highest = 0.0;
+        var (since, _) = ShownTime(lines, WindowSeconds, ShowsTimes);
         foreach (var line in lines)
         {
-            var (_, max) = line.Series.Range(line.Series.LastTime - (WindowSeconds * 1000L));
+            var (_, max) = line.Series.Range(since);
             highest = float.IsFinite(max) ? Math.Max(highest, max) : highest;
         }
 
@@ -451,5 +514,17 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
         {
             _stale = true;
         }
+    }
+
+    /// <summary>Read out as "CPU power: now 95 W, lowest 40 W, highest 142 W."</summary>
+    private sealed class Peer(TrendGraph owner) : FrameworkElementAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Custom;
+
+        protected override string GetLocalizedControlTypeCore() => "graph";
+
+        protected override string GetClassNameCore() => nameof(TrendGraph);
+
+        protected override string GetNameCore() => base.GetNameCore() is { Length: > 0 } name ? $"{name}. {owner.Summary()}" : owner.Summary();
     }
 }

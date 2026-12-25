@@ -14,7 +14,8 @@ namespace SpaceDeck.Collector.Pipe;
 /// Access: any signed-in (authenticated) user may connect and read/write messages; only SYSTEM, administrators
 /// and the account running the collector can create pipe instances. The first instance is created with
 /// FirstPipeInstance so another process can't squat on the name before us; after that a listening or connected
-/// instance always holds the name. At most <see cref="MaxSessions"/> clients are served at once; others are disconnected right away.
+/// instance always holds the name. At most <see cref="MaxSessions"/> clients are served at once, a part of them for one account
+/// (<see cref="ClientPlaces"/>); others are disconnected right away.
 /// <para>Network sign-ins are refused on every pipe (<see cref="CreateServer"/>): the collector serves this PC only.</para>
 /// <para>What a client may change is decided when it connects and again at each change it asks for
 /// (<see cref="IPipeClientAccess"/>): every client may read, but only SYSTEM, an elevated administrator, the collector's own account or the user at the console may
@@ -22,11 +23,14 @@ namespace SpaceDeck.Collector.Pipe;
 /// </remarks>
 public sealed partial class PipeServer : BackgroundService
 {
-    /// <summary>Clients served at once (the app, the CLI…). Bounds what a flood of connections can cost.</summary>
+    /// <summary>Clients served at once (the app, the CLI…). Bounds what a flood of connections can cost; who gets one: <see cref="ClientPlaces"/>.</summary>
     internal const int MaxSessions = 32;
 
     /// <summary>When another process owns a pipe name at start, how often to try for it again.</summary>
     internal static readonly TimeSpan TakenRetryDelay = TimeSpan.FromSeconds(5);
+
+    /// <summary>Clients whose coming and going is logged in an hour: one that keeps reconnecting mustn't fill the day's log.</summary>
+    private const int LoggedClientsPerHour = 200;
 
     private readonly SensorHub _hub;
     private readonly ILogger<PipeServer> _logger;
@@ -50,12 +54,13 @@ public sealed partial class PipeServer : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var sessions = new List<Task>();
+        var sessions = new List<(Task Task, ClientAccess Access)>();
+        var logged = new HourlyLogLimit(LoggedClientsPerHour, TimeProvider.System);
         var first = true;
         var full = false;
         var taken = false;
 
-        // A client turned away because all slots were taken. It is closed only once the next listening instance
+        // A client turned away (no place for it), or an instance whose wait failed. It is closed only once the next listening instance
         // exists, so the pipe name is never without an instance of ours (another process could take it over).
         NamedPipeServerStream? rejected = null;
         LogListening(_logger, _pipeName);
@@ -104,25 +109,27 @@ public sealed partial class PipeServer : BackgroundService
             {
                 await server.WaitForConnectionAsync(stoppingToken).ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 await server.DisposeAsync().ConfigureAwait(false);
                 break;
             }
-            catch (IOException ex)
+            catch (Exception ex) when (ex is IOException or OperationCanceledException)
             {
                 LogCreateFailed(_logger, ex);
-                await server.DisposeAsync().ConfigureAwait(false);
+                rejected = server;
+                await Task.Delay(100, stoppingToken).ConfigureAwait(false); // an error that stays mustn't spin
                 continue;
             }
 
-            sessions.RemoveAll(t => t.IsCompleted);
-            if (sessions.Count >= MaxSessions)
+            sessions.RemoveAll(s => s.Task.IsCompleted);
+            var access = Decide(server);
+            if (!ClientPlaces.HasPlace([.. sessions.Select(s => s.Access)], access, MaxSessions))
             {
-                if (!full)
+                if (!full && logged.TryTake())
                 {
                     full = true;
-                    LogTooManyClients(_logger, MaxSessions);
+                    LogTooManyClients(_logger, sessions.Count, access.Client);
                 }
 
                 rejected = server;
@@ -131,8 +138,13 @@ public sealed partial class PipeServer : BackgroundService
 
             full = false;
             var id = Interlocked.Increment(ref _nextSessionId);
-            var session = new ClientSession(id, server, _hub, _logger, Decide(server), _screens, _access);
-            sessions.Add(session.RunAsync(stoppingToken));
+            if (logged.TakeLeftOut() is > 0 and var leftOut)
+            {
+                LogClientsLeftOut(_logger, leftOut);
+            }
+
+            var session = new ClientSession(id, server, _hub, _logger, access, _screens, _access, isLogged: logged.TryTake());
+            sessions.Add((session.RunAsync(stoppingToken), access));
         }
 
         if (rejected is not null)
@@ -142,7 +154,7 @@ public sealed partial class PipeServer : BackgroundService
 
         try
         {
-            await Task.WhenAll(sessions).ConfigureAwait(false);
+            await Task.WhenAll(sessions.Select(s => s.Task)).ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -229,8 +241,11 @@ public sealed partial class PipeServer : BackgroundService
     [LoggerMessage(Level = LogLevel.Information, Message = "Named pipe '{PipeName}' is free again; the app can connect.")]
     private static partial void LogPipeFree(ILogger logger, string pipeName);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "{Max} clients are connected; turning further clients away until one leaves.")]
-    private static partial void LogTooManyClients(ILogger logger, int max);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} clients are connected and there is no place for another one of its account ({Client}); turning such clients away until one leaves.")]
+    private static partial void LogTooManyClients(ILogger logger, int count, string client);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} more clients connected in the last hour weren't logged.")]
+    private static partial void LogClientsLeftOut(ILogger logger, int count);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to create or connect a pipe instance.")]
     private static partial void LogCreateFailed(ILogger logger, Exception ex);

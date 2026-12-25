@@ -58,6 +58,33 @@ public sealed class PartViewTests : IDisposable
     private static void Set(SensorStore store, string name, SensorKind kind, float value) =>
         store.SensorsById[Id(name, kind)].Update(value, value, value, DateTimeOffset.Now.ToUnixTimeMilliseconds());
 
+    /// <summary>Without room for bars a row that has only its bar shows its number.</summary>
+    [Theory]
+    [InlineData(190, true)]
+    [InlineData(332, false)]
+    public void ARowWithOnlyABar_ShowsItsNumber_WhereNoBarFits(double width, bool showsNumber) => WpfApp.Run(true, () =>
+    {
+        var store = Store();
+        using var tile = new TileViewModel(new TileSpec { Type = WidgetType.Section, Section = "gpu", Layout = SectionLayouts.Part, BigRows = [], BarNumberRows = [] }, store, null!);
+        WpfApp.Show(() => new PartView { DataContext = tile }, width, 324, shown =>
+        {
+            Assert.Equal(!showsNumber, ((PartView)shown).Sizes.HasBars);
+            Assert.Equal(showsNumber, Descendants<TextBlock>(shown).Any(t => t is { Text: "95 W", IsVisible: true }));
+        });
+    });
+
+    /// <summary>A stop for Tab only while there is something to scroll.</summary>
+    [Theory]
+    [InlineData(120, true)]
+    [InlineData(700, false)]
+    public void AnOverflowingGroup_CanHaveTheFocus(double height, bool isStop) => WpfApp.Run(true, () =>
+    {
+        var store = Store();
+        using var tile = new TileViewModel(new TileSpec { Type = WidgetType.Section, Section = "gpu", Layout = SectionLayouts.Part }, store, null!);
+        WpfApp.Show(() => new PartView { DataContext = tile }, 332, height, shown =>
+            Assert.Equal(isStop, Descendants<ScrollStop>(shown).Single().Focusable));
+    });
+
     /// <summary>Every template with every state: no wrong binding, and nothing moves when a state changes.</summary>
     [Theory]
     [InlineData("MonochromeDark", 504)]

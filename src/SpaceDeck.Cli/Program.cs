@@ -20,7 +20,7 @@ using SpaceDeck.Sources.Lhm.SystemChecks;
 //   spacedeck-cli fancontrol [list]          [--exe path]   (doesn't need admin)
 //   spacedeck-cli fancontrol switch <config> [--exe path]
 //   spacedeck-cli diff <before.json> <after.json>   (compare hardware reports, e.g. across an LHM update)
-//   spacedeck-cli lianli-listen [--seconds 30] [--out file] [--query]   (Lian Li cooler test; doesn't need admin)
+//   spacedeck-cli lianli-listen [--seconds 30] [--out file] [--query]   (Lian Li cooler test, debug builds only; doesn't need admin)
 //   spacedeck-cli screen-test --hardware lianli:/LianLi/0 [--seconds 30] [--fps 1] [--quality 85] [--pipe name] [--no-verify]   (cooler screen test)
 
 // First, before anything can load LHM: vendor DLLs come from the program folder and System32 only, never from PATH or
@@ -65,11 +65,13 @@ if (command == "fancontrol")
     return FanControlCommand(positionals.Skip(1).ToList(), GetValue("--exe"));
 }
 
+#if DEBUG
 if (command == "lianli-listen")
 {
     var seconds = int.TryParse(GetValue("--seconds"), out var listenSeconds) ? Math.Clamp(listenSeconds, 5, 600) : 30;
     return SpaceDeck.Cli.LianLiListenCommand.Run(seconds, GetValue("--out"), HasFlag("--query"));
 }
+#endif
 
 if (command == "screen-test")
 {
@@ -109,6 +111,7 @@ switch (command)
         // A second update fills sensors that need two samples (loads, throughput).
         Thread.Sleep(500);
         source.Update();
+        source.TryRefreshCatalog(); // a sensor found only now belongs in it too
         Console.WriteLine(Render(source, kindFilter));
         break;
 
@@ -119,6 +122,7 @@ switch (command)
     case "json":
         Thread.Sleep(500);
         source.Update();
+        source.TryRefreshCatalog();
         Console.WriteLine(ToJson(source));
         break;
 }
@@ -195,10 +199,6 @@ static void PrintUsage()
           connect                    Connect to the running collector service and show its live values.
           fancontrol                 Find FanControl and list its saved configs.
           fancontrol switch <name>   Ask the running FanControl to load <name>.json.
-          lianli-listen              Test the Lian Li Galahad II cooler: listen to its replies and show what they
-                                     carry (fan, pump, coolant). Read-only by default; --query also asks the cooler
-                                     itself (status and firmware queries only, after 3 s of silence, never while
-                                     L-Connect runs). --seconds <n> (default 30), --out <file>. No admin needed.
           screen-test --hardware <id>  Send a test picture (color bars, the time, a frame number, a sweeping bar
                                      and the measured rate) to a cooler screen through the collector, e.g.
                                      --hardware lianli:/LianLi/0 (--hardware ? lists the screens). --seconds <n>

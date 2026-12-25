@@ -49,6 +49,10 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(Pin));
             }
+            else if (e.PropertyName == nameof(RemoteServer.Addresses))
+            {
+                OnAddressesChanged();
+            }
         };
         ntfy.PropertyChanged += (_, e) =>
         {
@@ -85,6 +89,7 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
             _settings.Remote.AllowControl = value;
             _settings.Save();
             OnPropertyChanged();
+            _server.Reload(); // the phones show or hide the choice
         }
     }
 
@@ -167,6 +172,9 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
     /// <summary>"http://192.168.1.20:8187" lines.</summary>
     public string AddressText => _server.Addresses.Count == 0 ? "No network connection found." : string.Join(Environment.NewLine, _server.Addresses);
 
+    /// <summary>The first of them, for the QR code; null without a network. The PIN is never in the code.</summary>
+    public string? MainAddress => _server.Addresses.FirstOrDefault();
+
     public ObservableCollection<RemoteDeviceRow> Devices { get; } = [];
 
     public bool HasNoDevices => Devices.Count == 0;
@@ -181,11 +189,17 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
             return;
         }
 
+        if (port == _settings.Remote.DataPort)
+        {
+            PortText = _settings.Remote.Port.ToString(CultureInfo.InvariantCulture);
+            PortStatus = "Not saved: this is already the extra port for other programs.";
+            return;
+        }
+
         _settings.Remote.Port = port;
         _settings.Save();
         PortStatus = "Saved.";
-        OnPropertyChanged(nameof(AddressText));
-        OnPropertyChanged(nameof(DataAddressText));
+        OnAddressesChanged();
         await ApplyAsync();
     }
 
@@ -225,7 +239,7 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
     {
         if (row is not null)
         {
-            _server.Forget(row.Device);
+            _server.AskAndForget(row.Device);
         }
     }
 
@@ -306,9 +320,15 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
         }
         finally
         {
-            OnPropertyChanged(nameof(AddressText));
-            OnPropertyChanged(nameof(DataAddressText));
+            OnAddressesChanged();
         }
+    }
+
+    private void OnAddressesChanged()
+    {
+        OnPropertyChanged(nameof(AddressText));
+        OnPropertyChanged(nameof(MainAddress));
+        OnPropertyChanged(nameof(DataAddressText));
     }
 
     private void RefreshDevices()
@@ -317,7 +337,7 @@ public sealed partial class RemoteSettingsViewModel : ObservableObject
         foreach (var d in _settings.Remote.Devices.OrderByDescending(d => d.LastSeen ?? d.Paired))
         {
             var seen = d.LastSeen is { } s ? $"last seen {Appearance.When(s.LocalDateTime, isKept: true)}" : $"paired {Appearance.When(d.Paired.LocalDateTime, isKept: true)}";
-            Devices.Add(new RemoteDeviceRow(d, d.Name, seen));
+            Devices.Add(new RemoteDeviceRow(d, d.Name, d.DataOnly ? $"{seen}, sensor data only" : seen));
         }
 
         OnPropertyChanged(nameof(HasNoDevices));

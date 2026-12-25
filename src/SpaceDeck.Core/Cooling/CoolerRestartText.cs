@@ -59,6 +59,11 @@ public static class CoolerRestartText
             || message.Block is not (CoolerRestartBlock.NoCooler or CoolerRestartBlock.Answering or CoolerRestartBlock.Unsupported);
     }
 
+    /// <summary>Whether the panel leads somewhere now, with either collector.</summary>
+    /// <param name="message">As in <see cref="CoolerRestartInput"/>.</param>
+    public static bool HasPanel(CoolerRestartMessage? message, IEnumerable<SourceStatusEntry> sources) =>
+        message is not null ? LeadsSomewhere(message) : sources.Any(SaysCoolerIsSilent);
+
     /// <summary>
     /// Collectors before 0.3.0 only say it in their source status (the words of 0.2.2 and 0.2.3, which won't change any more).
     /// </summary>
@@ -94,7 +99,7 @@ public static class CoolerRestartText
     {
         if (input.IsSending || message.Stage == CoolerRestartStage.Working)
         {
-            return new(CoolerRestartView.Working, "Restarting the cooler's USB connection…", "Watching the pump while it restarts.", WorkingButton);
+            return new(CoolerRestartView.Working, "Restarting the cooler's USB connection…", "Watching the pump header while it restarts.", WorkingButton);
         }
 
         if (message.Stage == CoolerRestartStage.AnsweringAgain)
@@ -106,8 +111,9 @@ public static class CoolerRestartText
         var canRestart = message.Block == CoolerRestartBlock.None && input.ChangesRefused is null;
         if (input.IsAsking && canRestart)
         {
-            return new(CoolerRestartView.Asking, "Restart the cooler's USB connection?", "Coolant and the cooler screen stop for a few seconds.",
-                RestartButton, CanPressPrimary: true, CancelButton);
+            return new(CoolerRestartView.Asking, "Restart the cooler's USB connection?",
+                "Coolant and the cooler screen stop for a few seconds." + BeforeRestart(message, culture),
+                RestartButton, CanPressPrimary: true, CancelButton, IsPumpAlarm: message.PumpAlarm != CoolerPumpAlarm.None);
         }
 
         if (message.Stage is CoolerRestartStage.StillNoAnswer or CoolerRestartStage.WindowsRefused)
@@ -139,13 +145,36 @@ public static class CoolerRestartText
         }
 
         return new(CoolerRestartView.Offered, title,
-            input.SendProblem ?? (message.PumpRpm is { } rpm ? $"The motherboard still sees the pump at {Rpm(rpm, culture)} RPM." : ""),
+            input.SendProblem ?? (message.PumpRpm is { } rpm ? $"The motherboard's {Header(message)} reads {Rpm(rpm, culture)} RPM." : ""),
             AskButton, CanPressPrimary: true);
     }
 
+    /// <summary>
+    /// The end of the question. Only the user knows whether the cooler's pump is on that header (a case fan would pass every
+    /// check too), and what the pump did during the last restart mustn't be forgotten over it.
+    /// </summary>
+    private static string BeforeRestart(CoolerRestartMessage message, IFormatProvider culture)
+    {
+        var it = message.LastRun?.PumpHeader is { } name && name != message.PumpHeader ? $"The {name} header" : "It";
+        var last = message.PumpAlarm switch
+        {
+            CoolerPumpAlarm.None => "",
+            CoolerPumpAlarm.NoReading => $" {it} couldn't be read for a while after the last restart.",
+            _ => message.LastRun?.PumpLowestRpm is { } lowest ? $" {it} dropped to {Rpm(lowest, culture)} RPM during the last restart." : $" {it} slowed down during the last restart.",
+        };
+        return message.PumpRpm is { } rpm
+            ? $" The motherboard's {Header(message)} reads {Rpm(rpm, culture)} RPM.{last} Go on only if the cooler's pump is connected to that header."
+            : "";
+    }
+
+    /// <summary>"Pump Fan header": what the number is from. Never "the pump": only the header's name says so.</summary>
+    private static string Header(CoolerRestartMessage message) => message.PumpHeader is { } name ? $"{name} header" : "pump header";
+
+    private static string AlarmHeader(CoolerRestartMessage message) => message.LastRun?.PumpHeader is { } name ? $"{name} header" : Header(message);
+
     private static string Reason(CoolerRestartMessage message, Func<DateTimeOffset, string> time, TemperatureUnit unit, IFormatProvider culture)
     {
-        var minimum = $"Restarting needs the pump at {Rpm((int)CoolerRestartRules.MinPumpRpm, culture)} RPM or more";
+        var minimum = $"Restarting needs the motherboard's {Header(message)} at {Rpm((int)CoolerRestartRules.MinPumpRpm, culture)} RPM or more";
         var available = message.AvailableAtUnixMs is { } at ? $" Available again at {time(DateTimeOffset.FromUnixTimeMilliseconds(at))}." : "";
         return message.Block switch
         {
@@ -154,13 +183,19 @@ public static class CoolerRestartText
             CoolerRestartBlock.NotSeenByWindows => "Windows doesn't see the cooler. Check its USB cable.",
             CoolerRestartBlock.Unsupported => "SpaceDeck can't restart this cooler.",
             CoolerRestartBlock.SeveralCoolers => "There is more than one cooler, and SpaceDeck can't tell which one to restart.",
+            CoolerRestartBlock.PumpNoReading when message is { PumpHeader: null, PumpElsewhere: not null } =>
+                "This motherboard has no header named for a pump, so SpaceDeck can't tell whether the pump runs and can't restart the cooler."
+                    + " Shut the PC down fully, then start it again.",
             CoolerRestartBlock.PumpNoReading => "Restarting needs the pump speed from the motherboard, and there is no reading.",
-            CoolerRestartBlock.PumpSlow when message.PumpRpm is { } rpm => $"{minimum}. It is at {Rpm(rpm, culture)}.",
+            CoolerRestartBlock.PumpSlow when message.PumpElsewhere is { } other =>
+                $"The motherboard's {Header(message)} reads 0 RPM, so SpaceDeck can't tell whether the pump runs. If the pump is connected to another header,"
+                    + $" such as {other}, SpaceDeck can't restart the cooler: shut the PC down fully, then start it again.",
+            CoolerRestartBlock.PumpSlow when message.PumpRpm is { } rpm => $"{minimum}. It reads {Rpm(rpm, culture)}.",
             CoolerRestartBlock.PumpSlow => $"{minimum}.",
             CoolerRestartBlock.PumpNotSteady => string.Create(culture, $"{minimum} for {CoolerRestartRules.PumpSteadyFor.TotalSeconds:0} seconds."),
             CoolerRestartBlock.CpuNoReading => "Restarting needs the CPU temperature, and there is no reading.",
             CoolerRestartBlock.CpuHot => $"Restarting needs the CPU below {Degrees(CoolerRestartRules.MaxCpuCelsius, unit, culture)}."
-                + (message.CpuCelsius is { } cpu ? $" It is at {Degrees(cpu, unit, culture)}." : ""),
+                + (message.CpuCelsius is { } cpu ? $" It is at {Degrees(cpu, unit, culture)}. Close programs that keep it busy and wait a moment." : ""),
             CoolerRestartBlock.Running => "Windows is still working on the last restart.",
             CoolerRestartBlock.TooSoon => $"Just restarted.{available}",
             CoolerRestartBlock.TooManyToday => $"Restarted {CoolerRestartRules.PerDay} times in 24 hours.{available}",
@@ -170,7 +205,7 @@ public static class CoolerRestartText
             CoolerRestartBlock.ClockUnsure => "The PC's clock was changed, so SpaceDeck can't tell how often it restarted the cooler in the last 24 hours."
                 + $" Check the date and time in Windows and leave the PC on.{available}",
             CoolerRestartBlock.CannotRecord => "SpaceDeck can't read or save when it last restarted the cooler, so it won't do it now."
-                + @" Free some disk space or delete C:\ProgramData\SpaceDeck\cooler-usb-restarts.txt, then restart the PC.",
+                + @" Free some disk space and wait a minute. If that doesn't help, delete C:\ProgramData\SpaceDeck\cooler-usb-restarts.txt, then restart the PC.",
             _ => "The cooler can't be restarted right now.", // a reason only a newer collector knows
         };
     }
@@ -180,14 +215,14 @@ public static class CoolerRestartText
         CoolerPumpAlarm.None => content,
         CoolerPumpAlarm.NoReading => content with
         {
-            Title = "No pump reading since the restart.",
+            Title = $"The {AlarmHeader(message)} can't be read since the restart.",
             Body = "Check the pump now. If you can't tell that it runs, shut the PC down.",
             IsPumpAlarm = true,
         },
         _ => content with
         {
-            Title = message.LastRun?.PumpLowestRpm is { } lowest ? $"The pump dropped to {Rpm(lowest, culture)} RPM." : "The pump slowed down.",
-            Body = "Check it now. If it doesn't speed up again, shut the PC down.",
+            Title = message.LastRun?.PumpLowestRpm is { } lowest ? $"The {AlarmHeader(message)} dropped to {Rpm(lowest, culture)} RPM." : $"The {AlarmHeader(message)} slowed down.",
+            Body = "Check the pump now. If it doesn't speed up again, shut the PC down.",
             IsPumpAlarm = true,
         },
     };
@@ -205,6 +240,11 @@ public static class CoolerRestartText
         if (message.SilentSinceUnixMs is { } since)
         {
             lines.Add($"Not answering since: {Stamp(since)}");
+        }
+
+        if ((message.LastRun?.PumpHeader ?? message.PumpHeader) is { } header)
+        {
+            lines.Add($"Pump header: {header}");
         }
 
         if (message.LastRun is { } run)

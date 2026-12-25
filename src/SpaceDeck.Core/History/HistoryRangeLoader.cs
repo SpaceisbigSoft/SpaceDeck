@@ -86,7 +86,7 @@ public sealed class HistoryRangeLoader(HistoryAsk ask)
             {
                 // Where the collector has nothing as fine, it answers with its minutes or hours.
                 var step = Math.Max(stretch.StepMs, StepOf(answer));
-                lines.Add(sources.Read(answer), step, step > 0 || IsCombined(answer));
+                lines.Add(sources.Read(answer), step, step > 0 || IsCombined(answer), answer.RowMinutes);
             }
         }
 
@@ -128,6 +128,7 @@ public sealed class HistoryRangeLoader(HistoryAsk ask)
             Values = Pick(answer.Values) ?? [],
             Min = Pick(answer.Min),
             Max = Pick(answer.Max),
+            RowMinutes = answer.RowMinutes is { } minutes ? [.. keep.Select(r => r < minutes.Length ? minutes[r] : 0)] : null,
         };
 
         float?[][]? Pick(float?[][]? columns) =>
@@ -135,11 +136,12 @@ public sealed class HistoryRangeLoader(HistoryAsk ask)
     }
 
     /// <summary>
-    /// What one row of an answer stands for, told by its times: minutes and hours are stored with the time they begin, samples
-    /// with the millisecond. 0 = samples.
+    /// What one row of an answer stands for; 0 = samples. Where the collector doesn't say, it is told by the times: minutes and
+    /// hours are stored with the time they begin, samples with the millisecond.
     /// </summary>
     internal static long StepOf(HistoryResponse answer) =>
-        answer.TimestampsUnixMs is not { Length: > 0 } times ? 0
+        answer.RowMs is { } known && known is 0 or HistoryPlan.MinuteMs or HourRollup.HourMs ? known
+        : answer.TimestampsUnixMs is not { Length: > 0 } times ? 0
         : times.Length > 1 && Array.TrueForAll(times, t => t % HourRollup.HourMs == 0) ? HourRollup.HourMs
         : Array.TrueForAll(times, t => t % HistoryPlan.MinuteMs == 0) ? HistoryPlan.MinuteMs
         : 0;

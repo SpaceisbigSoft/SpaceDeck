@@ -2224,7 +2224,7 @@ internal sealed class FakeCollector(string situation) : IDisposable
 #if NEW_LOOK
     /// <summary>Not answering for 12 minutes, the pump fine: the restart is offered.</summary>
     public CoolerRestartMessage CoolerSilent { get; } =
-        new(CoolerRestartBlock.None, SilentSinceUnixMs: DateTimeOffset.UtcNow.AddMinutes(-12).ToUnixTimeMilliseconds(), PumpRpm: 2910, CpuCelsius: 69);
+        new(CoolerRestartBlock.None, SilentSinceUnixMs: DateTimeOffset.UtcNow.AddMinutes(-12).ToUnixTimeMilliseconds(), PumpRpm: 2910, CpuCelsius: 69, PumpHeader: "Pump Fan");
 #endif
 
     public void Start() => _ = Task.Run(ServeAsync);

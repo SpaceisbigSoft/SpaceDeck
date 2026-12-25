@@ -282,6 +282,68 @@ public class StabilityEventsTests
         Assert.Equal("PCI Express (AER)", StabilityEvents.Whea(SystemEvent.Parse(Whea17Pcie), null)?.ErrorSource);
     }
 
+    /// <summary>A real one (learn.microsoft.com/answers/questions/4069720): a boot record some PCs log at every start.</summary>
+    internal const string Whea3Note = """
+        <Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+          <System>
+            <Provider Name="Microsoft-Windows-WHEA-Logger" Guid="{c26c4f3c-3f66-4e99-8f8a-39405cfed220}" />
+            <EventID>3</EventID>
+            <Version>0</Version>
+            <Level>4</Level>
+            <Task>0</Task>
+            <Opcode>0</Opcode>
+            <Keywords>0x8000000000000002</Keywords>
+            <TimeCreated SystemTime="2023-12-09T11:59:54.7439081Z" />
+            <EventRecordID>5215</EventRecordID>
+            <Channel>System</Channel>
+          </System>
+          <EventData>
+            <Data Name="Length">254</Data>
+            <Data Name="RawData">435045520101FFFFFFFF01000300000001000000FE000000</Data>
+          </EventData>
+        </Event>
+        """;
+
+    [Fact]
+    public void Whea3_AnInformationNote_IsNoHardwareError()
+    {
+        var note = SystemEvent.Parse(Whea3Note);
+
+        Assert.True(StabilityEvents.IsWheaNote(note));
+        Assert.Null(StabilityEvents.Whea(note, "A hardware event has occurred."));
+        Assert.False(StabilityEvents.IsWheaNote(SystemEvent.Parse(Whea19)));
+        Assert.False(StabilityEvents.IsWheaNote(SystemEvent.Parse(KernelPower41Bsod)));
+    }
+
+    [Theory]
+    [InlineData(1, 0, true)] // no level
+    [InlineData(5, 4, true)]
+    [InlineData(1, 2, false)]
+    [InlineData(5, 3, false)] // an unknown id with a warning still counts
+    [InlineData(17, 4, false)] // these ids report an error whatever the level
+    [InlineData(19, 0, false)]
+    [InlineData(47, 4, false)]
+    public void WheaNotes_GoByLevel_ExceptForTheKnownErrorIds(int id, int level, bool note)
+    {
+        var e = SystemEvent.Parse(Whea3Note)! with { EventId = id, Level = level };
+
+        Assert.Equal(note, StabilityEvents.IsWheaNote(e));
+        Assert.Equal(note, StabilityEvents.Whea(e, null) is null);
+    }
+
+    [Theory]
+    [InlineData(18, 0, true)]
+    [InlineData(46, 4, true)]
+    [InlineData(18, 3, false)]
+    [InlineData(19, 4, false)]
+    [InlineData(19, 2, true)]
+    public void Whea_WithoutAnErrorLevel_IsFatalByItsId(int id, int level, bool fatal)
+    {
+        var e = SystemEvent.Parse(Whea3Note)! with { EventId = id, Level = level };
+
+        Assert.Equal(fatal, StabilityEvents.Whea(e, null)?.IsFatal);
+    }
+
     [Theory]
     [InlineData("159", 159ul)]
     [InlineData("0x9F", 0x9Ful)]

@@ -62,12 +62,13 @@ public sealed class HistoryTable
     }
 
     /// <summary>
-    /// Makes one row of neighbouring rows with the same time (sort first): the lowest and highest of both, the mean of the
-    /// averages, and where only one row has a reading, that one.
+    /// Makes one row of neighbouring rows with the same time (sort first): the lowest and highest of all, the mean of their
+    /// averages (each counts as much as the others), and where only one row has a reading, that one.
     /// </summary>
     public void MergeSameTimes()
     {
         var last = 0;
+        int[]? counts = null; // how many averages are in each value of the row so far; only there while rows are merged
         for (var r = 1; r < Count; r++)
         {
             if (Times[r] == Times[last])
@@ -75,12 +76,22 @@ public sealed class HistoryTable
                 // New arrays: a row's lowest and highest can be the very array of its values.
                 var low = Merge(Min?[last], Min?[r], Math.Min);
                 var high = Merge(Max?[last], Max?[r], Math.Max);
-                Values[last] = Merge(Values[last], Values[r], (a, b) => (a + b) / 2)!;
+                counts ??= [.. Values[last].Select(v => float.IsNaN(v) ? 0 : 1)];
+                var values = new float[Columns];
+                for (var c = 0; c < values.Length; c++)
+                {
+                    var (a, b) = (Values[last][c], Values[r][c]);
+                    values[c] = float.IsNaN(b) ? a : float.IsNaN(a) ? b : ((a * counts[c]) + b) / (counts[c] + 1);
+                    counts[c] += float.IsNaN(b) ? 0 : 1;
+                }
+
+                Values[last] = values;
                 Set(last, Values[last], low, high);
                 continue;
             }
 
             last++;
+            counts = null;
             if (last != r)
             {
                 Times[last] = Times[r];
@@ -125,6 +136,27 @@ public sealed class HistoryTable
         for (var r = 0; r < Count; r++)
         {
             result.Add(Times[r], Pick(Values[r]), Min is null ? null : Pick(Min[r]), Max is null ? null : Pick(Max[r]));
+        }
+
+        return result;
+    }
+
+    /// <summary>The same rows with one more column at the end, or with <paramref name="column"/> replaced.</summary>
+    /// <param name="values">One per row.</param>
+    public HistoryTable With(float[] values, int column = -1)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var result = new HistoryTable(column < 0 ? Columns + 1 : Columns, Min is not null);
+        for (var r = 0; r < Count; r++)
+        {
+            float[] Put(float[] row)
+            {
+                float[] copy = column < 0 ? [.. row, 0] : [.. row];
+                copy[column < 0 ? ^1 : column] = values[r];
+                return copy;
+            }
+
+            result.Add(Times[r], Put(Values[r]), Min is null ? null : Put(Min[r]), Max is null ? null : Put(Max[r]));
         }
 
         return result;

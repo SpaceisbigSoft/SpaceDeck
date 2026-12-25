@@ -56,7 +56,7 @@
                 <ControlTemplate TargetType="GroupItem">
                   <StackPanel>
                     <TextBlock Style="{StaticResource GroupText}" Text="{Binding Name}" Margin="6,14,0,4" FontWeight="SemiBold" Foreground="{DynamicResource Skin.Text}" AutomationProperties.HeadingLevel="Level3" />
-                    <TextBlock Text="No text on these displays: warnings show in the picture, and a critical reading is written over it." Margin="6,0,0,4" TextWrapping="Wrap" Foreground="{DynamicResource Skin.TextFaint}">
+                    <TextBlock Text="No text on these displays: a sign on the picture shows a warning or a missing cooler reading." Margin="6,0,0,4" TextWrapping="Wrap" Foreground="{DynamicResource Skin.TextFaint}">
                       <TextBlock.Style>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource SmallText}">
                           <Setter Property="Visibility" Value="Collapsed" />

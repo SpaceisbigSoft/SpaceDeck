@@ -4,11 +4,11 @@ namespace SpaceDeck.Core.Screens.Pixels;
 
 /// <summary>
 /// What a growing display says in words, and only past a critical limit: the mark and the reading ("CPU 97 °C") on a dark
-/// plate at the bottom. A picture that burns brighter isn't enough then.
+/// plate at the bottom, which takes the place of the sign there (<see cref="PixelMark"/>).
 /// </summary>
 public static class PixelAlarm
 {
-    private static readonly Rgba Plate = ((Rgba)"#0B0B0D").Alpha(0.82);
+    private static readonly Rgba Plate = "#0B0B0D";
 
     /// <summary>The reading past its critical limit, the most important one of several; null = nothing to say.</summary>
     public static PumpDisplayValue? Of(ArtModel model)
@@ -26,8 +26,8 @@ public static class PixelAlarm
             return;
         }
 
-        canvas.Rect(40, 376, 400, 80, Plate, 16);
-        canvas.Mark(PumpDisplayState.Critical, 58, 390, 52, ArtPalette.Critical(Plate));
-        canvas.Text($"{value.Name} {value.Number} {value.Unit}", 126, 433, new ArtText(ArtFont.InterSemiBold, 46, Rgba.White) { MaxWidth = 296, EqualDigits = true });
+        canvas.Rect(40, 372, 400, 96, Plate, 16); // covers the sign and its rim
+        canvas.Mark(PumpDisplayState.Critical, 58, 394, 52, ArtPalette.Critical(Plate));
+        canvas.Text($"{value.Name} {value.Number} {value.Unit}", 126, 437, new ArtText(ArtFont.InterSemiBold, 46, Rgba.White) { MaxWidth = 296, EqualDigits = true });
     }
 }

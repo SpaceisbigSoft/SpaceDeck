@@ -1,18 +1,23 @@
 using System.Collections.Specialized;
+using System.IO;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.History;
 
 namespace SpaceDeck.App.Services;
 
-/// <summary>What the History page marks on its charts (alerts past their limit, crashes, recordings), and the ranges to jump to.</summary>
+/// <summary>What the History page marks on its charts (alerts past their limit, crashes, recordings, switches of the fan profile), and the ranges to jump to.</summary>
 public sealed class HistoryMarks
 {
     private readonly AlertService _alerts;
     private readonly SensorStore _store;
     private readonly RecordingsViewModel _recordings;
 
-    public HistoryMarks(AlertService alerts, SensorStore store, RecordingsViewModel recordings)
+    private readonly string _switchesPath = Path.Combine(AppSettings.Directory, "fan-profile-switches.log");
+    private string? _lastProfile;
+
+    /// <param name="fans">Its switches are noted from now on; null = none are.</param>
+    public HistoryMarks(AlertService alerts, SensorStore store, RecordingsViewModel recordings, FanProfileService? fans = null)
     {
         ArgumentNullException.ThrowIfNull(alerts);
         ArgumentNullException.ThrowIfNull(store);
@@ -20,7 +25,21 @@ public sealed class HistoryMarks
         _alerts = alerts;
         _store = store;
         _recordings = recordings;
-        alerts.AlertRecorded += () => Changed?.Invoke();
+        alerts.AlertRecorded += ChangeSoon; // it is only on the list of active alerts after this
+        if (fans is not null && !AppMode.IsReplay)
+        {
+            _lastProfile = fans.LastProfile;
+            fans.ProfileSwitched += name =>
+            {
+                if (name != _lastProfile)
+                {
+                    _lastProfile = name;
+                    LogFiles.Append(_switchesPath, ProfileSwitches.Line(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), name) + Environment.NewLine, 200_000);
+                    ChangeSoon();
+                }
+            };
+        }
+
         store.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(SensorStore.Stability) or nameof(SensorStore.TemperatureUnit))
@@ -38,16 +57,25 @@ public sealed class HistoryMarks
         recordings.Items.CollectionChanged += (_, e) =>
         {
             // The list is filled anew row by row: once, at its end.
-            if (e.Action != NotifyCollectionChangedAction.Add && !_isChanging)
+            if (e.Action != NotifyCollectionChangedAction.Add)
             {
-                _isChanging = true;
-                System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(() =>
-                {
-                    _isChanging = false;
-                    Changed?.Invoke();
-                });
+                ChangeSoon();
             }
         };
+    }
+
+    /// <summary>Tells once, when what is going on now is over.</summary>
+    private void ChangeSoon()
+    {
+        if (!_isChanging)
+        {
+            _isChanging = true;
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(() =>
+            {
+                _isChanging = false;
+                Changed?.Invoke();
+            });
+        }
     }
 
     private bool _isChanging;
@@ -67,9 +95,21 @@ public sealed class HistoryMarks
         var others = HistoryMarkList.Crashes(_store.Stability)
             .Concat(Recordings(now).Select(r => new HistoryMark(HistoryMarkKind.Recording, r.FromUnixMs, r.ToUnixMs, r.Name)))
             .ToList();
-        var past = await Task.Run(() => _alerts.Past.Read(now), cancellationToken);
+        var (past, switches) = await Task.Run(() => (_alerts.Past.Read(now), Switches(fromUnixMs, toUnixMs)), cancellationToken);
         var alerts = PastAlerts.Combine(past.Select(e => e.SensorId is null && ids.TryGetValue((e.Name, e.Group), out var id) ? e with { SensorId = id } : e), active, now);
-        return HistoryMarkList.Within(alerts.Select(a => HistoryMarkList.Alert(a, unit)).Concat(others), fromUnixMs, toUnixMs);
+        return HistoryMarkList.Within(alerts.Select(a => HistoryMarkList.Alert(a, unit)).Concat(others).Concat(switches), fromUnixMs, toUnixMs);
+    }
+
+    private IReadOnlyList<HistoryMark> Switches(long fromUnixMs, long toUnixMs)
+    {
+        try
+        {
+            return File.Exists(_switchesPath) ? ProfileSwitches.Marks(File.ReadLines(_switchesPath), fromUnixMs, toUnixMs) : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return []; // marks are optional
+        }
     }
 
     /// <summary>"Last night", then each recording, newest first. Call from the UI thread.</summary>

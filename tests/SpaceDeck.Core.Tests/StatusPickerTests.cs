@@ -52,7 +52,7 @@ public class StatusPickerTests
     [Fact]
     public void Calm_WhenEverySensorDelivers()
     {
-        Check(Input(), StatusSeverity.Calm, "All 270 sensors reading, none past a limit.", null, "All within limits");
+        Check(Input(), StatusSeverity.Calm, "All 270 sensors reading, the one with a limit is within it.", null, "All within limits");
         Check(Input() with { Sensors = Many(270, limits: false) }, StatusSeverity.Calm, "All 270 sensors reading.", null, "All sensors reading");
     }
 
@@ -115,7 +115,7 @@ public class StatusPickerTests
         Check(input with { Alerts = [HotSpot()] }, StatusSeverity.Warning,
             "No coolant reading since 10:16 PM. The motherboard’s Pump Fan header reads 2,910 RPM. Also 1 alert.", "Fix…", "1 warning, 1 missing");
         Check(input with { Alerts = [HotSpot(), Package()] }, StatusSeverity.Critical,
-            "CPU package is 97 °C, critical from 95. Since 9:12 PM. 2 more problems.", "Show all", "1 critical, 1 warning, 1 missing");
+            "CPU package is 97 °C, critical from 95. Since 9:12 PM. There is also no coolant reading. 1 more problem.", "Show all", "1 critical, 1 warning, 1 missing");
     }
 
     /// <summary>"Fix…" only where the panel has something to offer.</summary>
@@ -229,7 +229,7 @@ public class StatusPickerTests
     [Fact]
     public void ALostConnectionAloneChangesNothing() =>
         Check(Input() with { IsConnected = false, Service = StatusService.Stopped }, StatusSeverity.Calm,
-            "All 270 sensors reading, none past a limit.", null, "All within limits");
+            "All 270 sensors reading, the one with a limit is within it.", null, "All within limits");
 
     [Fact]
     public void Starting()
@@ -358,7 +358,7 @@ public class StatusPickerTests
     {
         var input = Input() with { IsSettling = true, Sensors = [.. Many(3), .. Silent(HardwareKind.Cpu, "Intel Core i9-14900K")], Missing = [new("RTX 3060 Ti", "main")] };
         Check(input, StatusSeverity.Waiting, "Waiting for Core i9-14900K and RTX 3060 Ti.", null, "Waiting for readings");
-        Check(Input() with { IsSettling = true }, StatusSeverity.Calm, "All 270 sensors reading, none past a limit.", null, "All within limits");
+        Check(Input() with { IsSettling = true }, StatusSeverity.Calm, "All 270 sensors reading, the one with a limit is within it.", null, "All within limits");
         Check(input with { Alerts = [HotSpot()] }, StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95. Since 9:10 PM.", "Show graph", "1 warning");
     }
 
@@ -428,7 +428,7 @@ public class StatusPickerTests
         };
         var report = StatusPicker.Pick(input);
 
-        Assert.Equal(("CPU package is 97 °C, critical from 95. Since 9:12 PM. 3 more problems.", "Show all"), (report.Line.Text, report.Line.Action?.Text));
+        Assert.Equal(("CPU package is 97 °C, critical from 95. Since 9:12 PM. No coolant reading since 10:16 PM. 2 more problems.", "Show all"), (report.Line.Text, report.Line.Action?.Text));
         Assert.Equal(
             [
                 (StatusSeverity.Critical, "CPU package is 97 °C, critical from 95.", "Silence until it clears"),
@@ -482,6 +482,39 @@ public class StatusPickerTests
     public void Names_SayWhichReadingItIs(string original, SensorKind kind, HardwareKind hardware, string expected)
     {
         Assert.Equal(expected, StatusNames.For(original, kind, hardware, "Device"));
+    }
+
+    [Fact]
+    public void Calm_SaysHowManyHaveALimit()
+    {
+        string Text(params bool[] limits) => StatusPicker.Pick(Input() with { Sensors = [.. limits.Select((has, i) => Many(1)[0] with { Id = $"s{i}", HasLimit = has })] }).Line.Text;
+        Assert.Equal("All 2 sensors reading, none past a limit.", Text(true, true));
+        Assert.Equal("All 3 sensors reading, none of the 2 with a limit is past it.", Text(true, false, true));
+        Assert.Equal("All 2 sensors reading.", Text(false, false));
+    }
+
+    [Fact]
+    public void AHotProcessor_AndASilentCooler_AreSaidTogether()
+    {
+        var package = Many(1)[0] with { Id = "pkg", Kind = SensorKind.Temperature, HasLimit = true };
+        var input = Input() with { Sensors = [package, .. LostCooler(At(22, 16))], Alerts = [Package()] };
+        Check(input, StatusSeverity.Critical, "CPU package is 97 °C, critical from 95. Since 9:12 PM. No coolant reading since 10:16 PM.", "Fix…", "1 critical, 1 missing");
+        Check(input with { Alerts = [Package(), HotSpot()] }, StatusSeverity.Critical,
+            "CPU package is 97 °C, critical from 95. Since 9:12 PM. No coolant reading since 10:16 PM. 1 more problem.", "Show all", "1 critical, 1 warning, 1 missing");
+    }
+
+    [Fact]
+    public void TheHeaderAndTheBadge_ClaimNoMoreThanTheLine()
+    {
+        // One is back, another has a mark that isn't counted yet.
+        var back = Input() with { Alerts = [HotSpot(94) with { IsHeld = true }] };
+        Assert.Equal("Back within limits", StatusPicker.Pick(back).Header.Text);
+        Assert.Equal("All sensors reading", StatusPicker.Pick(back with { HasUncountedMarks = true, HasFreshMarks = true }).Header.Text);
+
+        // The readings are back, "Monitoring stopped" clears within seconds.
+        var stopped = new StatusAlert("app:monitoring", "Monitoring stopped", SensorKind.Other, AlertLevel.Critical, null, null, At(22, 0), IsMonitoring: true);
+        Assert.Null(StatusPicker.Pick(Input() with { Alerts = [stopped] }).Badge);
+        Assert.NotNull(StatusPicker.Pick(Input() with { Alerts = [stopped], IsStale = true }).Badge);
     }
 }
 

@@ -85,9 +85,10 @@ internal sealed class OpusSlipstreamDesign : IArtDesign
             var colour = ArtPalette.ForState(alert.State, numbers, ground);
             var isShown = AlertWords.Owner(m) is var owner && (owner == lead || owner == second);
             // Coolant or pump aren't on this screen: their sign stands with the words.
-            var mark = isShown ? 0 : 30;
+            var mark = isShown || alert.State == PumpDisplayState.NoReading ? 0 : 30;
             c.Mark(isShown ? PumpDisplayState.Normal : alert.State, 32, 270, 24, colour);
-            c.Text(alert.Text, 32 + mark, 290, new(ArtFont.FiraSemiBoldItalic, 24, colour) { MaxWidth = 208 - mark });
+            var style = new ArtText(ArtFont.FiraSemiBoldItalic, 24, colour) { MaxWidth = 208 - mark };
+            c.Text(AlertWords.Fitting(alert.Text, style), 32 + mark, 290, style);
         }
     }
 

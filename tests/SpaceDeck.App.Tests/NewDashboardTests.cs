@@ -5,6 +5,7 @@ using SpaceDeck.App.Services;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.App.Views;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Layout;
 using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.Tests;
@@ -56,6 +57,99 @@ public sealed class NewDashboardTests
         }
     }
 
+    private static SensorCatalog WithTheDriver(int version, bool board = true) => new(version,
+        [
+            new HardwareInfo("cpu", "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm"),
+            new HardwareInfo("gpu", "NVIDIA GeForce RTX 3060 Ti", HardwareKind.Gpu, null, "lhm"),
+            new HardwareInfo("chip", "Nuvoton NCT6687D", HardwareKind.SuperIo, null, "lhm"),
+        ],
+        [
+            new SensorInfo("cpu/t", "cpu", "CPU Package", SensorKind.Temperature, "", "lhm", null),
+            new SensorInfo("gpu/t", "gpu", "GPU Core", SensorKind.Temperature, "", "lhm", null),
+            .. board
+                ? new[]
+                {
+                    new SensorInfo("cpu/p", "cpu", "CPU Package", SensorKind.Power, "W", "lhm", null),
+                    new SensorInfo("chip/v", "chip", "+12V", SensorKind.Voltage, "V", "lhm", 12f),
+                }
+                : [],
+        ]);
+
+    /// <summary>The first start came before the PawnIO driver: what it brings joins the dashboard, without a step for undo.</summary>
+    [Fact]
+    public void TheFirstDashboard_IsCompleted_WhenTheRestArrives() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var first = Assert.Single(pc.Dashboards.Dashboards);
+        Assert.DoesNotContain(first.Document.Tiles, t => t.Title == "CPU power");
+
+        pc.Store.ApplyCatalog(WithTheDriver(2));
+        Assert.Contains(first.Document.Tiles, t => t.Title == "CPU power");
+        Assert.Contains(first.Tiles, t => t.Spec.Type == WidgetType.Rails);
+        Assert.Contains(Assert.Single(pc.Repository.LoadAll()).Tiles, t => t.Type == WidgetType.Rails);
+        Assert.False(pc.Dashboards.UndoCommand.CanExecute(null));
+
+        pc.Store.ApplyCatalog(WithTheDriver(3, board: false)); // gone for a while: its tiles wait
+        Assert.Contains(first.Document.Tiles, t => t.Type == WidgetType.Rails);
+    });
+
+    [Fact]
+    public void AFirstDashboardSomebodyChanged_StaysAsItIs() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var first = Assert.Single(pc.Dashboards.Dashboards);
+        first.Name = "Mine";
+        var before = DashboardRepository.Serialize(first.Document);
+        pc.Store.ApplyCatalog(WithTheDriver(2));
+        Assert.Equal(before, DashboardRepository.Serialize(first.Document));
+    });
+
+    [Fact]
+    public void WhileTheLayoutIsEdited_NothingMoves_AndDoneCompletesIt() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var first = Assert.Single(pc.Dashboards.Dashboards);
+        pc.Dashboards.IsEditing = true;
+        pc.Store.ApplyCatalog(WithTheDriver(2));
+        Assert.DoesNotContain(first.Document.Tiles, t => t.Type == WidgetType.Rails);
+        pc.Dashboards.IsEditing = false;
+        Assert.Contains(first.Document.Tiles, t => t.Type == WidgetType.Rails);
+    });
+
+    [Theory]
+    [InlineData(1920, 480)]
+    [InlineData(480, 480)]
+    public void ResettingASmallScreensLayout_KeepsItsScreen(int width, int height) => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var layout = width > height
+            ? DefaultDashboard.CreateStarter(DashboardStarter.WideScreen, pc.Store.Sensors).Document
+            : DefaultDashboard.CreateCoolerScreen(pc.Store.Sensors, null, width, height);
+        var titles = layout.Tiles.Select(t => (t.Type, t.Col, t.Row, t.ColSpan, t.RowSpan)).ToList();
+        pc.Dashboards.AddStarter(layout);
+        var dashboard = pc.Dashboards.Selected!;
+        dashboard.Document.Tiles.Clear();
+        dashboard.Rebuild();
+
+        pc.Dashboards.ResetSelected();
+        Assert.Equal((width, height), (dashboard.Document.Screen!.Width, dashboard.Document.Screen.Height));
+        Assert.Equal(titles, dashboard.Document.Tiles.Select(t => (t.Type, t.Col, t.Row, t.ColSpan, t.RowSpan)));
+    });
+
+    [Fact]
+    public void DiscardedChanges_AreSaid_WithTheirUndo() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var first = Assert.Single(pc.Dashboards.Dashboards);
+        pc.Dashboards.IsEditing = true;
+        first.Name = "Mine";
+        pc.Dashboards.DiscardChangesCommand.Execute(null);
+        Assert.Equal(("Main", false, true, "Changes discarded."),
+            (first.Name, pc.Dashboards.IsEditing, pc.Dashboards.ShowLayoutSaved, pc.Dashboards.LayoutSavedText));
+        pc.Dashboards.UndoCommand.Execute(null);
+        Assert.Equal("Mine", first.Name);
+    });
+
     private static string Unique(string name) => name == "Dashboard" ? "Dashboard 2" : name;
 
     [Fact]
@@ -78,6 +172,42 @@ public sealed class NewDashboardTests
 
         model.Name = " ";
         Assert.Equal("Square cooler screen", model.Create().Name);
+    });
+
+    [Fact]
+    public void ForASmallScreen_TheConnectedKindIsChosen_AndCanBeShownThere() => WpfApp.Run(true, () =>
+    {
+        static ConnectedMonitor Monitor(double width, double height, bool isPrimary) =>
+            new($@"\\.\DISPLAY{(isPrimary ? 1 : 2)}", [], null, null, new(0, 0, width, height), new(0, 0, width, height), 1, isPrimary);
+        ConnectedMonitor[] monitors = [Monitor(2560, 1440, true), Monitor(480, 1920, false)];
+        Assert.Equal(DashboardStarter.TallScreen, NewDashboardViewModel.SmallScreenFor(monitors));
+        Assert.Equal(DashboardStarter.WideScreen, NewDashboardViewModel.SmallScreenFor([]));
+
+        using var pc = new Pc();
+        var model = new NewDashboardViewModel(pc.Store.Sensors, Unique, DashboardStarter.TallScreen, monitors);
+        Assert.Equal((DashboardStarter.TallScreen, "Tall small screen", true, true), (model.Selected.Starter, model.Name, model.HasMonitor, model.ShowsAtOnce));
+        model.OpensWindow = false;
+        Assert.False(model.ShowsAtOnce);
+        model.OpensWindow = true;
+        model.Selected = model.Choices[0]; // no such monitor
+        Assert.Equal((false, false), (model.HasMonitor, model.ShowsAtOnce));
+    });
+
+    [Fact]
+    public void ALayoutSwitchedOffAndOn_KeepsItsSize() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var ordinary = pc.Dashboards.Dashboards[0];
+        Assert.Equal("Square layout", ordinary.ScreenLayoutLabel);
+        pc.Dashboards.AddStarter(DefaultDashboard.CreateStarter(DashboardStarter.WideScreen, pc.Store.Sensors).Document);
+        var wide = pc.Dashboards.Selected!;
+        Assert.Equal("Screen layout (1920 × 480)", wide.ScreenLayoutLabel);
+        wide.IsMarkedScreenLayout = false;
+        Assert.Null(wide.Document.Screen);
+        wide.IsMarkedScreenLayout = true;
+        Assert.Equal((1920, 480), (wide.Document.Screen!.Width, wide.Document.Screen.Height));
+        ordinary.IsMarkedScreenLayout = true;
+        Assert.Equal("Square layout (480 × 480)", ordinary.ScreenLayoutLabel);
     });
 
     [Fact]
@@ -108,6 +238,47 @@ public sealed class NewDashboardTests
         pc.Dashboards.AddStarter(new DashboardDocument { Name = first.Name });
         Assert.Equal(($"{first.Name} 2", true), (pc.Dashboards.Selected!.Name, pc.Dashboards.IsEditing)); // empty: opened for editing
         Assert.True(pc.Dashboards.Selected.MoveGroups);
+    });
+
+    [Fact]
+    public void DiscardedChanges_CanBeUndone_WithoutEditingAgain() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var dashboard = Assert.Single(pc.Dashboards.Dashboards);
+        var before = dashboard.Name;
+        pc.Dashboards.IsEditing = true;
+        dashboard.Name = "Changed";
+
+        pc.Dashboards.DiscardChangesCommand.Execute(null);
+        Assert.Equal((before, false, true, "Changes discarded."),
+            (dashboard.Name, pc.Dashboards.IsEditing, pc.Dashboards.ShowLayoutSaved, pc.Dashboards.LayoutSavedText));
+        Assert.Equal(before, Assert.Single(pc.Repository.LoadAll()).Name);
+
+        pc.Dashboards.UndoCommand.Execute(null);
+        Assert.Equal(("Changed", false), (dashboard.Name, pc.Dashboards.ShowLayoutSaved));
+        Assert.Equal("Changed", Assert.Single(pc.Repository.LoadAll()).Name);
+
+        pc.Dashboards.IsEditing = true;
+        dashboard.Name = "Again";
+        pc.Dashboards.IsEditing = false;
+        Assert.Equal("Layout saved.", pc.Dashboards.LayoutSavedText);
+    });
+
+    [Fact]
+    public void AnArrowKeysMove_AndTheNextChange_AreTwoSteps() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var dashboard = Assert.Single(pc.Dashboards.Dashboards);
+        var tile = dashboard.Tiles[0];
+        var (id, row) = (tile.Id, tile.Spec.Row);
+        dashboard.Nudge(tile, CellRect.Of(tile.Spec) with { Row = row + 1 });
+        dashboard.Name = "Changed";
+
+        pc.Dashboards.UndoCommand.Execute(null);
+        Assert.NotEqual("Changed", dashboard.Name);
+        Assert.Equal(row + 1, dashboard.Document.Tiles.Single(t => t.Id == id).Row);
+        pc.Dashboards.UndoCommand.Execute(null);
+        Assert.Equal(row, dashboard.Document.Tiles.Single(t => t.Id == id).Row);
     });
 
     [Theory]

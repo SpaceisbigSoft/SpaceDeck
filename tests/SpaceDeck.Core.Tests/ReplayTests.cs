@@ -53,6 +53,61 @@ public class ReplayTests
         Assert.False(recording.IsSnapshot);
     }
 
+    [Fact]
+    public void Setting_the_clock_leaves_the_samples_apart()
+    {
+        var recording = RoundTrip(w =>
+        {
+            w.WriteCatalog(Catalog("Package"));
+            w.WriteValues(100_000, new float?[] { 1f }, elapsedMs: 5000);
+            w.WriteValues(101_000, new float?[] { 2f }, elapsedMs: 6200); // delivered late: the time it was read at counts
+            w.WriteValues(42_000, new float?[] { 3f }, elapsedMs: 7000); // a minute back
+            w.WriteValues(43_000, new float?[] { 4f }, elapsedMs: 8000);
+            w.WriteValues(7_243_000, new float?[] { 5f }, elapsedMs: 9000); // two hours ahead
+            w.WriteValues(7_303_000, new float?[] { 6f }, elapsedMs: 69_000); // a real pause
+        });
+        Assert.Equal([0, 1000, 1800, 2800, 3800, 63_800], recording.Frames.Select(f => f.OffsetMs));
+
+        // Without the other clock: the usual interval.
+        recording = RoundTrip(w =>
+        {
+            w.WriteCatalog(Catalog("Package"));
+            w.WriteValues(100_000, new float?[] { 1f });
+            w.WriteValues(42_000, new float?[] { 2f });
+            w.WriteValues(43_000, new float?[] { 3f });
+        });
+        Assert.Equal([0, 1000, 2000], recording.Frames.Select(f => f.OffsetMs));
+    }
+
+    [Fact]
+    public void A_damaged_or_unfinished_recording_says_so()
+    {
+        const string Good = """
+            {"format":"spacedeck-recording","version":1}
+            {"catalog":{"version":1,"hardware":[],"sensors":[{"id":"a"}]}}
+            {"t":0,"v":[1]}
+            {"t":1000,"v":[2]}
+
+            """;
+        using var whole = Gzip(Good);
+        Assert.False(SensorRecording.Read(whole).IsCutShort);
+
+        using var damaged = Gzip(Good + "{\"t\":20\n{\"t\":3000,\"v\":[4]}\n");
+        var recording = SensorRecording.Read(damaged);
+        Assert.Equal((2, true), (recording.Frames.Count, recording.IsCutShort));
+        using var source = new ReplaySource(recording);
+        source.Open();
+        Assert.Contains("missing", source.StatusMessage, StringComparison.Ordinal);
+
+        // A crash while recording: the file ends in the middle of the compressed data.
+        var random = new Random(1);
+        using var file = Gzip(Good + string.Concat(Enumerable.Range(2, 5000).Select(i => FormattableString.Invariant($"{{\"t\":{i * 1000},\"v\":[{random.Next()}]}}\n"))));
+        file.SetLength(file.Length / 2);
+        recording = SensorRecording.Read(file);
+        Assert.InRange(recording.Frames.Count, 1000, 4000);
+        Assert.True(recording.IsCutShort);
+    }
+
     private static MemoryStream Gzip(string text)
     {
         var stream = new MemoryStream();

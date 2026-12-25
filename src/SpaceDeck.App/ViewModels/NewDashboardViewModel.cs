@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Layout;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -21,19 +22,28 @@ public sealed partial class NewDashboardViewModel : ObservableObject
     /// <summary>The name still follows the choice: the user hasn't typed one.</summary>
     private bool _isAutomaticName = true;
 
+    private readonly IReadOnlyList<ConnectedMonitor> _monitors;
+
     private StarterChoice _selected;
+
+    /// <summary>"Show it on that screen now".</summary>
+    [ObservableProperty]
+    private bool _opensWindow = true;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(NameHint))]
     private string _name = "";
 
     /// <param name="uniqueName">Adds a number to a name that is taken.</param>
-    public NewDashboardViewModel(IReadOnlyList<SensorItem> sensors, Func<string, string> uniqueName)
+    /// <param name="start">What is chosen at first; null = an empty one.</param>
+    /// <param name="monitors">The connected ones: a dashboard made for one of them can be shown there at once.</param>
+    public NewDashboardViewModel(IReadOnlyList<SensorItem> sensors, Func<string, string> uniqueName, DashboardStarter? start = null, IReadOnlyList<ConnectedMonitor>? monitors = null)
     {
         ArgumentNullException.ThrowIfNull(sensors);
         ArgumentNullException.ThrowIfNull(uniqueName);
         _sensors = sensors;
         _uniqueName = uniqueName;
+        _monitors = monitors ?? [];
         Choices =
         [
             Choice(DashboardStarter.WideScreen, "1920 × 480. In its own window it fills a monitor of this size"),
@@ -41,11 +51,23 @@ public sealed partial class NewDashboardViewModel : ObservableObject
             Choice(DashboardStarter.SquareScreen, "480 × 480"),
             new StarterChoice(DashboardStarter.Empty, "Empty", "Add tiles yourself", "", true),
         ];
-        _selected = Choices[^1]; // the others are for special screens
+        _selected = Choices.FirstOrDefault(c => c.Starter == start && c.IsAvailable) ?? Choices[^1]; // the others are for special screens
         TakeAutomaticName();
     }
 
     public IReadOnlyList<StarterChoice> Choices { get; }
+
+    /// <summary>The small screen to start with: the kind that is connected, else the wide one.</summary>
+    public static DashboardStarter SmallScreenFor(IReadOnlyList<ConnectedMonitor> monitors) =>
+        !IsConnected(DashboardStarter.WideScreen, monitors) && IsConnected(DashboardStarter.TallScreen, monitors) ? DashboardStarter.TallScreen : DashboardStarter.WideScreen;
+
+    /// <summary>A monitor of the chosen size is connected.</summary>
+    public bool HasMonitor => IsConnected(Selected.Starter, _monitors);
+
+    public bool ShowsAtOnce => HasMonitor && OpensWindow;
+
+    private static bool IsConnected(DashboardStarter starter, IReadOnlyList<ConnectedMonitor> monitors) =>
+        PlacedWindows.FullScreenFor(DashboardStarters.ScreenOf(starter), monitors) is not null;
 
     /// <summary>What a taken or blank name becomes; empty when the name is used as it is.</summary>
     public string NameHint
@@ -68,6 +90,7 @@ public sealed partial class NewDashboardViewModel : ObservableObject
             {
                 TakeAutomaticName();
                 OnPropertyChanged(nameof(NameHint));
+                OnPropertyChanged(nameof(HasMonitor));
             }
         }
     }

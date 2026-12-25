@@ -224,6 +224,35 @@ public sealed class SafeJsonFileTests : IDisposable
     }
 
     [Fact]
+    public void AFailedSave_LeavesTheLastGoodCopy()
+    {
+        File.WriteAllText(_path, "[2]");
+        File.WriteAllText(_path + ".bak", "[1]");
+        var file = Open();
+        file.Load(Parse);
+        Directory.CreateDirectory(_path + ".tmp"); // the new file can't be written, as on a full disk
+        Assert.ThrowsAny<Exception>(() => file.Save("[3]"));
+        Assert.Equal(("[2]", "[1]"), (File.ReadAllText(_path), File.ReadAllText(_path + ".bak")));
+
+        Directory.Delete(_path + ".tmp");
+        file.Save("[3]");
+        Assert.Equal(("[3]", "[2]"), (File.ReadAllText(_path), File.ReadAllText(_path + ".bak")));
+    }
+
+    [Fact]
+    public void AFileDamagedWhileTheAppRuns_DoesNotBecomeTheCopy()
+    {
+        File.WriteAllText(_path, "[1]");
+        var file = Open();
+        file.Load(Parse);
+        file.Save("[2]");
+        File.WriteAllText(_path, "\0\0\0");
+        file.Save("[3]");
+        Assert.Equal(("[3]", "[1]"), (File.ReadAllText(_path), File.ReadAllText(_path + ".bak")));
+        Assert.Equal("\0\0\0", File.ReadAllText(Assert.Single(Kept())));
+    }
+
+    [Fact]
     public void Notices_AreShownOneAfterTheOther()
     {
         var notices = new StorageNotices();
@@ -284,6 +313,7 @@ public sealed class SafeJsonFileTests : IDisposable
         var options = new JsonSerializerOptions();
         FiniteNumbers.AddTo(options);
         var numbers = JsonSerializer.Deserialize<Numbers>("""{ "A": 1e999, "B": 1e999, "C": 1e99, "D": null, "E": 1.5 }""", options)!;
+        Assert.Null(numbers.B); // the same before and after a restart
         Assert.Equal("""{"A":0,"B":null,"C":0,"D":null,"E":1.5}""", JsonSerializer.Serialize(numbers, options));
     }
 

@@ -1,6 +1,7 @@
 <Window x:Class="SpaceDeck.App.Views.SidebarBuilderWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:SpaceDeck.App.Controls"
         xmlns:t="clr-namespace:SpaceDeck.App.Themes"
         xmlns:v="clr-namespace:SpaceDeck.App.Views"
         Title="Sidebar" Width="520" Height="680" MinWidth="420" MinHeight="420"
@@ -84,6 +85,12 @@
                   AutomationProperties.Name="Width" />
         <TextBlock Text="Width" VerticalAlignment="Center" />
       </DockPanel>
+      <!-- New look, with more than one: or it would appear on the main one and be moved afterwards. -->
+      <DockPanel Margin="0,8,0,0" Visibility="{Binding HasMonitorChoice, Mode=OneTime, Converter={StaticResource VisibleWhen}}">
+        <ComboBox DockPanel.Dock="Right" Width="200" ItemsSource="{Binding MonitorList, Mode=OneTime}" SelectedItem="{Binding Monitor}" DisplayMemberPath="Label"
+                  AutomationProperties.Name="Monitor" />
+        <TextBlock Text="Monitor" VerticalAlignment="Center" />
+      </DockPanel>
       <!-- In the new look this stands with the other bar choices above. -->
       <DockPanel Margin="0,8,0,0" Visibility="{Binding Path=(t:SkinManager.NewLook), Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
         <ComboBox DockPanel.Dock="Right" Width="200" ItemsSource="{Binding Bars.FanNumberChoices}" SelectedItem="{Binding Bars.FanNumbers}" DisplayMemberPath="Label"
@@ -98,7 +105,7 @@
       </DockPanel>
       <CheckBox Content="Save as a new dashboard instead (keep the current one)" IsChecked="{Binding SaveAsNew}" Margin="0,12,0,0"
                 Visibility="{Binding IsUpdate, Converter={StaticResource VisibleWhen}}" />
-      <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Skin.Critical}" Margin="0,12,0,0" TextWrapping="Wrap"
+      <TextBlock c:LiveRegion.Says="Polite" Text="{Binding Error}" Foreground="{DynamicResource Skin.Critical}" Margin="0,12,0,0" TextWrapping="Wrap"
                  Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}" />
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
         <Button Content="{Binding ActionText, Mode=OneTime}" IsDefault="True" Padding="18,6" Command="{Binding CreateCommand}" Style="{DynamicResource Ui.Button.Filled}" />

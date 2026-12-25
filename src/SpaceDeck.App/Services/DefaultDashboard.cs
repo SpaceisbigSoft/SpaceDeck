@@ -24,21 +24,32 @@ public static class DefaultDashboard
         SensorItem? Find(HardwareKind hardware, SensorKind kind, string sensorName) =>
             sensors.FirstOrDefault(s => s.HardwareKind == hardware && s.Kind == kind && s.OriginalName.Equals(sensorName, StringComparison.OrdinalIgnoreCase));
 
-        var gpus = GpusByImportance(sensors);
+        // Some graphics in a processor have a temperature too: the card still leads.
+        var gpus = GpusByImportance(sensors)
+            .OrderByDescending(g => g.Any(s => s.Kind == SensorKind.Temperature))
+            .ThenBy(g => GpuNames.IsIntegrated(g[0].GroupName))
+            .ToList();
         var gpu = gpus.FirstOrDefault() ?? new List<SensorItem>();
         var gpu2 = gpus.Skip(1).FirstOrDefault(g => g.Any(s => s.Kind == SensorKind.Temperature));
 
         var cpuTemp = Pick(sensors, HardwareKind.Cpu, SensorKind.Temperature, CpuTemperatureNames);
         var gpuTemp = Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, GpuTemperatureNames);
 
+        // Null: the tile shows the sensor's own name. For a reading that was only found because the usual one is missing.
+        static string? Titled(string title, SensorItem? sensor, params string[] names) =>
+            sensor is null || names.Contains(sensor.OriginalName, StringComparer.OrdinalIgnoreCase) ? title : null;
+
+        var cpuLoad = Pick(sensors, HardwareKind.Cpu, SensorKind.Load, ["CPU Total"]);
+        var gpuLoad = Pick(gpu, HardwareKind.Gpu, SensorKind.Load, ["GPU Core", "D3D 3D"]);
+
         // Row 0: headline numbers, 3 columns × 4 rows each.
         var col = 0;
         foreach (var (title, sensor) in new[]
                  {
                      (cpuTemp?.OriginalName.Contains("Package", StringComparison.OrdinalIgnoreCase) == true ? "CPU package" : "CPU", cpuTemp),
-                     ("GPU core", gpuTemp),
-                     ("CPU load", Pick(sensors, HardwareKind.Cpu, SensorKind.Load, ["CPU Total"])),
-                     ("GPU load", Pick(gpu, HardwareKind.Gpu, SensorKind.Load, ["GPU Core", "D3D 3D"])),
+                     (Titled("GPU core", gpuTemp, GpuTemperatureNames), gpuTemp),
+                     (Titled("CPU load", cpuLoad, "CPU Total"), cpuLoad),
+                     (Titled("GPU load", gpuLoad, "GPU Core", "D3D 3D"), gpuLoad),
                  })
         {
             if (sensor is not null)
@@ -150,13 +161,13 @@ public static class DefaultDashboard
         sensors.Select(s => new ScreenSensor(s.Id, s.HardwareId, s.HardwareKind, s.Kind, s.OriginalName, s.IsAdvanced)).ToList(), coolerHardwareId);
 
     /// <summary>One of the ready-made dashboards of "New dashboard" for the sensors there are (<see cref="DashboardStarters"/>).</summary>
-    public static StarterResult CreateStarter(DashboardStarter starter, IReadOnlyList<SensorItem> sensors)
+    public static StarterResult CreateStarter(DashboardStarter starter, IReadOnlyList<SensorItem> sensors, DashboardScreen? screen = null)
     {
         ArgumentNullException.ThrowIfNull(sensors);
         var facts = sensors.Select(s => new StarterSensor(s.Id, s.HardwareId, s.GroupName, s.HardwareKind, s.Kind, s.OriginalName, s.Name,
             s.IsHidden || s.IsAdvanced, Runs: s is { Kind: SensorKind.Fan, Value: > 0 },
             IsDriven: s.Duty is not null, HasTurned: s.Kind == SensorKind.Fan ? Sections.HasTurned(s) : null)).ToList();
-        var result = DashboardStarters.Create(starter, facts);
+        var result = DashboardStarters.Create(starter, facts, screen);
         foreach (var tile in result.Document.Tiles)
         {
             TileDevices.Remember(tile, sensors);

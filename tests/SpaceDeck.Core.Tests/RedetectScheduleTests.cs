@@ -101,4 +101,15 @@ public class RedetectScheduleTests
         Assert.True(schedule.IsDueAfterResume(S(700), missing: true));
         Assert.False(schedule.IsDueAfterResume(S(800), missing: false));
     }
+
+    [Fact]
+    public void AfterAResume_AChipFoundByTheLastLook_IsLookedForEveryTime()
+    {
+        var schedule = new RedetectSchedule([S(10)]);
+        Assert.True(schedule.IsDue(S(10), missing: true));
+        Assert.False(schedule.IsDue(S(11), missing: false)); // that look found it
+
+        Assert.True(schedule.IsDueAfterResume(S(600), missing: true));
+        Assert.True(schedule.IsDueAfterResume(S(700), missing: true)); // not only once an hour
+    }
 }

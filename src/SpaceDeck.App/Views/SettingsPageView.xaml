@@ -1,6 +1,7 @@
 <UserControl x:Class="SpaceDeck.App.Views.SettingsPageView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:SpaceDeck.App.Controls"
              xmlns:themes="clr-namespace:SpaceDeck.App.Themes"
              xmlns:views="clr-namespace:SpaceDeck.App.Views">
   <UserControl.Resources>
@@ -46,7 +47,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
           <StackPanel Orientation="Horizontal" Visibility="{Binding HasNoResults, Converter={StaticResource VisibleWhen}}">
-            <TextBlock VerticalAlignment="Center" Text="{Binding NoResultsText}" Style="{DynamicResource Ui.Label}" />
+            <TextBlock VerticalAlignment="Center" c:LiveRegion.Says="Polite" Text="{Binding NoResultsText}" Style="{DynamicResource Ui.Label}" />
             <Button Margin="12,0,0,0" Style="{DynamicResource Ui.Button.Small}" Content="Clear search" Command="{Binding ClearSearchCommand}" />
           </StackPanel>
         </StackPanel>

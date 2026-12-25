@@ -6,6 +6,7 @@ using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Readings;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -127,11 +128,16 @@ public sealed partial class TileViewModel
             : i == 1 ? "Skin.Line.Second"
             : $"Skin.Series.{ChartColours[i % ChartColours.Length]}"),
         IsDashed: i % 2 == 1,
-        r.Name))];
+        r.Name,
+        v => r.Bar.Format(v)))];
 
     private IReadOnlyList<TrendLine>? _trendLines;
 
-    public bool HasLegend => Readings.Count > 1 || !HasTitle;
+    /// <summary>One line needs no name beside the tile's title, unless others are gone: then it isn't plain which one is left.</summary>
+    public bool HasLegend => Readings.Count > 1 || !HasTitle || (MissingCount > 0 && Readings.Count > 0);
+
+    /// <summary>The title where it shares a line with the number: the motherboard's pump has a short name, or it would take a second line in a narrow tile.</summary>
+    public string LineTitle => IsNarrow && Spec.Title is null && Title == StatusNames.Pump(HardwareKind.SuperIo) ? StatusNames.ShortBoardPump : Title;
 
     /// <summary>The scale of a chart with several readings: the one that reaches highest (<see cref="ReadingScale.Together"/>); null while one has none.</summary>
     public ReadingScale? ChartScale
@@ -209,6 +215,7 @@ public sealed partial class TileViewModel
                 break;
             case nameof(ColSpan):
                 OnPropertyChanged(nameof(IsNarrow));
+                OnPropertyChanged(nameof(LineTitle));
                 OnPropertyChanged(nameof(RowLabelWidth));
                 break;
             case nameof(RowSpan):

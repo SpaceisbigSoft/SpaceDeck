@@ -21,7 +21,7 @@
       <!-- Window selector: text tabs; export on the right. -->
       <DockPanel Margin="0,0,0,12">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-          <TextBlock Text="{Binding ExportStatus}" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,10,0"
+          <TextBlock c:LiveRegion.Says="Polite" Text="{Binding ExportStatus}" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,10,0"
                      MaxWidth="320" Visibility="{Binding ExportStatus, Converter={StaticResource VisibleWhen}}" />
           <Button Command="{Binding ExportCsvCommand}" ToolTip="The charted sensors in this range, as a CSV file: every stored sample, and one-minute averages where only those are kept (older readings)">
             <Button.Style>

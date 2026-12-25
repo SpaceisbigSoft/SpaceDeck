@@ -316,7 +316,7 @@
           <Button DockPanel.Dock="Right" Content="{Binding StatusLineAction.Text}" Margin="16,0,0,0" VerticalAlignment="Center"
                   Command="{Binding RunStatusActionCommand}" CommandParameter="{Binding StatusLineAction}" Style="{DynamicResource Ui.Button}"
                   Visibility="{Binding StatusLineAction.IsRepair, Converter={StaticResource VisibleWhen}, ConverterParameter=invert, FallbackValue=Collapsed}" />
-          <TextBlock Text="{Binding Status.Line.Text}" ToolTip="{Binding Status.Line.Text}" FontSize="{DynamicResource Skin.Size.Body}"
+          <TextBlock Text="{Binding Status.Line.Text}" ToolTip="{Binding Status.Line.Text}" c:LiveRegion.Says="Polite" FontSize="{DynamicResource Skin.Size.Body}"
                      TextWrapping="Wrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
             <TextBlock.Style>
               <Style TargetType="TextBlock">

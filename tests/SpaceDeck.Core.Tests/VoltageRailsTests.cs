@@ -50,6 +50,9 @@ public class VoltageRailsTests
     [InlineData(3.45f, 3.3, RailStatus.Ok)]          // +4.5%
     [InlineData(3.10f, 3.3, RailStatus.Warning)]     // -6.1%
     [InlineData(-11.0f, -12.0, RailStatus.Ok)]       // -12V allows ±10%
+    [InlineData(11.4f, 12.0, RailStatus.Warning)]    // at the limit counts, as for alerts
+    [InlineData(12.6f, 12.0, RailStatus.Warning)]
+    [InlineData(4.75f, 5.0, RailStatus.Warning)]
     [InlineData(3.05f, 3.0, RailStatus.Ok)]          // battery
     [InlineData(2.70f, 3.0, RailStatus.Warning)]
     [InlineData(2.40f, 3.0, RailStatus.Critical)]

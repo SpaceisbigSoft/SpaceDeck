@@ -11,13 +11,19 @@ public sealed record Component(string Name, string Use, string License, string U
 public sealed partial class AboutViewModel : ObservableObject
 {
     private readonly SensorStore _store;
-    private readonly AppSettings _settings;
 
     public AboutViewModel(SensorStore store, AppSettings settings, UpdateService updates)
     {
         _store = store;
-        _settings = settings;
+        ArgumentNullException.ThrowIfNull(updates);
         Updates = updates;
+        updates.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(UpdateService.ChecksDaily))
+            {
+                OnPropertyChanged(nameof(UpdateCheckEnabled)); // turned on in the setup checklist
+            }
+        };
     }
 
     public UpdateService Updates { get; }
@@ -25,16 +31,8 @@ public sealed partial class AboutViewModel : ObservableObject
     /// <summary>Opt-in daily check (off by default).</summary>
     public bool UpdateCheckEnabled
     {
-        get => _settings.UpdateCheckEnabled;
-        set
-        {
-            _settings.UpdateCheckEnabled = value;
-            _settings.Save();
-            if (value)
-            {
-                Updates.StartAutomaticCheck();
-            }
-        }
+        get => Updates.ChecksDaily;
+        set => Updates.ChecksDaily = value;
     }
 
     public bool CanCheckForUpdates => !AppMode.IsReplay;

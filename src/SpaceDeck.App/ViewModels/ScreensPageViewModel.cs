@@ -77,6 +77,11 @@ public sealed record DashboardWindowRow(string DashboardId, string Name, string 
 public sealed partial class OtherMonitorsViewModel : ObservableObject
 {
     private readonly DialogService _dialogs;
+    private readonly DashboardViewModel _dashboards;
+
+    /// <summary>What came of "New dashboard…"; null before it.</summary>
+    [ObservableProperty]
+    private string? _status;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasNoWindows))]
@@ -87,6 +92,7 @@ public sealed partial class OtherMonitorsViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(dialogs);
         ArgumentNullException.ThrowIfNull(dashboards);
         _dialogs = dialogs;
+        _dashboards = dashboards;
         Dashboards = dashboards.Dashboards;
         dialogs.DashboardWindowsChanged += Refresh;
         Dashboards.CollectionChanged += (_, _) => Refresh();
@@ -108,6 +114,17 @@ public sealed partial class OtherMonitorsViewModel : ObservableObject
         if (!rows.SequenceEqual(Windows))
         {
             Windows = rows; // only when something changed, so that a button isn't replaced under the mouse
+        }
+    }
+
+    [RelayCommand]
+    private void NewForSmallScreen()
+    {
+        if (_dashboards.NewSmallScreenDashboard() is { } made)
+        {
+            Status = _dialogs.DashboardWindowList().Any(w => w.DashboardId == made.Id && w.IsOpen)
+                ? $"Made “{made.Name}” and opened it."
+                : $"Made “{made.Name}”. Choose “Open a dashboard…” above to show it.";
         }
     }
 

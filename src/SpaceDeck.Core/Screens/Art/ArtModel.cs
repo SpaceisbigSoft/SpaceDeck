@@ -130,7 +130,7 @@ public sealed record ArtModel
     /// <summary>What moves besides the readings (<see cref="ArtAnimator"/>); all 0 in a still picture.</summary>
     public ArtMotion Motion { get; init; }
 
-    /// <summary>The worst passed limit in words; null when none is.</summary>
+    /// <summary>The worst passed limit in words, or that a coolant or pump reading is missing; null when all is well.</summary>
     public PumpDisplayAlert? Alert => Readings.Alert;
 
     /// <summary>"No readings since 7:30 PM"; empty while there are readings.</summary>
@@ -241,6 +241,18 @@ public sealed record ArtModel
     /// <summary>The graphics card is above its critical limit.</summary>
     public static ArtModel Critical { get; } = Make(72, 91);
 
+    /// <summary>The liquid is above its critical limit, both chips are fine.</summary>
+    public static ArtModel HotCoolant { get; } = Make(72, 74, coolant: 52);
+
+    /// <summary>Only the liquid's reading stopped.</summary>
+    public static ArtModel LostCoolant { get; } = Make(72, 74, coolant: null);
+
+    /// <summary>Everything at its limit of work, nothing too hot.</summary>
+    public static ArtModel FullLoad { get; } = Make(84, 79, coolant: 41, pump: 3600) with
+    {
+        CpuLoad = new("100", "%", 1), CpuPower = new("253", "W", 1), GpuLoad = new("100", "%", 1), GpuPower = new("320", "W", 1),
+    };
+
     /// <summary>All readings stopped a while ago.</summary>
     public static ArtModel NoReadings { get; } = Make(null, null, stopped: "No readings since 7:30 PM") with
     {
@@ -272,18 +284,19 @@ public sealed record ArtModel
     public static IReadOnlyList<(string Name, ArtModel Model)> Examples { get; } =
     [
         ("normal", Example), ("warning", Warning), ("critical", Critical), ("no-readings", NoReadings),
+        ("hot-coolant", HotCoolant), ("lost-coolant", LostCoolant), ("full-load", FullLoad),
         ("wide", Wide), ("fahrenheit", Fahrenheit), ("bare", Bare),
     ];
 
     private static ReadingFacts CpuFacts => new("cpu", SensorKind.Temperature, HardwareKind.Cpu, "CPU Package") { Rule = new AlertRule { WarningAbove = 85, CriticalAbove = 95 } };
 
-    private static ArtModel Make(double? cpu, double? gpu, double coolant = 30, double pump = 2910, string? stopped = null, TemperatureUnit unit = TemperatureUnit.Celsius)
+    private static ArtModel Make(double? cpu, double? gpu, double? coolant = 30, double pump = 2910, string? stopped = null, TemperatureUnit unit = TemperatureUnit.Celsius)
     {
         var culture = CultureInfo.GetCultureInfo("en-US");
         var readings = PumpDisplayModel.Of(
             new(CpuFacts, cpu ?? 72, Math.Max(75, cpu ?? 0)),
             new(new ReadingFacts("gpu", SensorKind.Temperature, HardwareKind.Gpu, "GPU Core") { Rule = new AlertRule { WarningAbove = 80, CriticalAbove = 88 } }, gpu ?? 74, Math.Max(75, gpu ?? 0)),
-            new(new ReadingFacts("coolant", SensorKind.Temperature, HardwareKind.Cooler, "Coolant"), coolant, Math.Max(31, coolant)),
+            new(new ReadingFacts("coolant", SensorKind.Temperature, HardwareKind.Cooler, "Coolant") { Rule = new AlertRule { WarningAbove = 45, CriticalAbove = 50 } }, coolant, Math.Max(31, coolant ?? 0)),
             new(new ReadingFacts("pump", SensorKind.Fan, HardwareKind.Cooler, "Pump") { Maximum = 3620 }, pump, Math.Max(3056, pump)),
             stopped, unit, culture)!;
         return new ArtModel

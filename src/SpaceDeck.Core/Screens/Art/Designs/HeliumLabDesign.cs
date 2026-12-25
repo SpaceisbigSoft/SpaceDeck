@@ -30,7 +30,7 @@ internal sealed class HeliumLabDesign : IArtDesign
         new("numbers", "Ink", "#14181D"),
         new("coolant", "Coolant", "#0D9488"),
         new("cpu", "CPU", "#2563EB"),
-        new("gpu", "GPU", "#E11D48"),
+        new("gpu", "GPU", "#A21CAF"),
     ];
 
     public ArtPaint Background(ArtPalette p) => ArtPaint.Radial(240, 153.6, 374.4,
@@ -61,14 +61,15 @@ internal sealed class HeliumLabDesign : IArtDesign
             // Words for what is wrong; only the time keeps its place.
             var room = 452 - 46 - 18 - c.Text(m.FullTime, 452, 44, clock with { MaxWidth = 100 });
             var state = m.Alert?.State ?? PumpDisplayState.NoReading;
+            var isMissing = state == PumpDisplayState.NoReading;
             var own = ArtPalette.ForState(state, ink.Black, ink.Paper);
             c.Mark(state, 26, 26, 23, own);
-            if (m.Alert is null)
+            if (isMissing)
             {
                 c.Stroke(ArtPath.Circle(33, 38, 4.5), ink.Slate, 2);
             }
 
-            c.Text(m.Alert?.Text ?? m.Notice, m.Alert is null ? 46 : 55, 44, new(ArtFont.InterBold, 19, own) { MaxWidth = room - 9 });
+            c.Text(m.Alert?.Text ?? m.Notice, isMissing ? 46 : 55, 44, new(ArtFont.InterBold, 19, own) { MaxWidth = room - 9 });
             return;
         }
 
@@ -88,15 +89,29 @@ internal sealed class HeliumLabDesign : IArtDesign
             new(hero.Number, new(ArtFont.InterRegular, 82, !hero.HasValue ? ink.Black.Alpha(0.4) : hero.IsTrouble ? own : ink.Black) { Spacing = -2, EqualDigits = true }),
             new(hero.Unit, new(ArtFont.InterSemiBold, 25, hero.HasValue ? own : own.Alpha(0.5)), Dx: 4, Dy: -39));
 
-        // "IN RANGE" only while nothing has passed a limit; otherwise what has.
+        // "IN RANGE" only when that is known: the large reading and every other one have a value, at least the large one has a
+        // limit, and none is past its own. Otherwise what has passed one, or that there is none.
         if (!hero.HasValue)
         {
             return;
         }
 
-        var worst = m.Alert is { } alert ? new[] { m.Main }.Concat(m.Readings.Others).FirstOrDefault(v => v.State == alert.State) : null;
+        PumpDisplayValue[] all = [m.Main, .. m.Readings.Others];
+        var worst = m.Alert is { State: not PumpDisplayState.NoReading } alert ? all.FirstOrDefault(v => v.State == alert.State) : null;
         if (worst is null)
         {
+            if (hero.Warning is null && hero.Critical is null)
+            {
+                c.Stroke(ArtPath.RoundRect(28, 166, 104, 28, 14), ink.Slate, 1.2);
+                c.Text("NO LIMIT", 80, 186, new(ArtFont.InterBold, 18, ink.Slate) { Anchor = ArtAnchor.Middle, MaxWidth = 84 });
+                return;
+            }
+
+            if (all.Any(v => !v.HasValue))
+            {
+                return;
+            }
+
             var soft = p.Follow("#CCFBF1", "coolant");
             c.Rect(28, 166, 128, 28, soft, 14);
             c.Stroke(ArtPath.RoundRect(28, 166, 128, 28, 14), p["coolant"], 1.2);
@@ -108,7 +123,7 @@ internal sealed class HeliumLabDesign : IArtDesign
         var isCritical = worst.State == PumpDisplayState.Critical;
         var signal = ArtPalette.ForState(worst.State, ink.Black, ink.Paper);
         var fill = isCritical ? signal : signal.Mix(ink.Paper, 0.82).Alpha(1);
-        var words = $"{worst.Name.ToUpperInvariant()} {(isCritical ? "CRITICAL" : "WARNING")}";
+        var words = $"{(worst == hero ? "" : worst.Name.ToUpperInvariant() + " ")}{(isCritical ? "CRITICAL" : "WARNING")}"; // the name stands above it
         var style = new ArtText(ArtFont.InterBold, 18, isCritical ? ArtPalette.InkOn(fill) : p.Readable(ink.Black, fill, 4.5)) { MaxWidth = 146 };
         var width = ArtFonts.Measure(words, style) + 44;
         c.Rect(28, 166, width, 28, fill, 14);
@@ -227,6 +242,11 @@ internal sealed class HeliumLabDesign : IArtDesign
         var step = isFahrenheit ? 10d : 5d;
         var limit = traces.Min(t => t.Limit);
         var all = traces.Where(t => t.Value.HasValue).SelectMany(t => t.Points.Append(t.Now)).ToArray();
+        if (all.Length > 0 && limit is { } mark)
+        {
+            all = [.. all, mark]; // when everything is above it, the limit still stands at its own place
+        }
+
         var fallback = isFahrenheit ? 100d : 40d;
         var low = Floor((all.Length > 0 ? all.Min() : fallback) - (step * 0.4), step);
         var highest = Math.Max(all.Length > 0 ? all.Max() : fallback + (6 * step), limit ?? 0);

@@ -156,7 +156,7 @@ internal sealed class RedlineDesign : IArtDesign
         c.Mark(hero.State, 398, isLong ? 170 : 233, 44, colour);
         if (load is not null)
         {
-            c.Text(load.Text, 454, 307, new ArtText(ArtFont.InterBoldItalic, 27, load.HasValue ? numbers : p.Follow("#C3CDE2", "numbers")).End);
+            c.Text(load.Text, 454, 307, new ArtText(ArtFont.InterBoldItalic, 27, load.HasValue ? numbers : p.Follow("#C3CDE2", "numbers")) { MaxWidth = 62 }.End);
         }
 
         c.Text(hero.Name, 454, 339, new ArtText(ArtFont.InterBoldItalic, 27, hero.IsTrouble ? colour : p.Readable(p.Follow("#FF5A66", "redline"), ground, 4.5)) { MaxWidth = 78 }.End);
@@ -199,12 +199,22 @@ internal sealed class RedlineDesign : IArtDesign
 
         if (words.Length > 0)
         {
-            var (first, rest) = InTwo(words);
             var colour = m.Notice.Length == 0 && m.Alert is { } alert ? ArtPalette.ForState(alert.State, numbers, p["background"]) : numbers;
             var style = new ArtText(ArtFont.InterBoldItalic, 24, colour) { MaxWidth = 132 }.End;
-            style = style with { Size = Math.Min(ArtFonts.SizeOf(first, style), ArtFonts.SizeOf(rest, style)) };
-            c.Text(first, 452, 411, style);
+            var (first, rest) = InTwo(words);
+            if (Smaller() < 17.95)
+            {
+                (first, rest) = InTwo(AlertWords.Fitting(words, style with { MaxWidth = 1 })); // the red says "critical" too
+            }
+
+            double Smaller() => Math.Min(ArtFonts.SizeOf(first, style), ArtFonts.SizeOf(rest, style));
+            style = style with { Size = Smaller() };
+            var width = c.Text(first, 452, 411, style);
             c.Text(rest, 452, 444, style);
+            if (m.Alert is { } limit && width <= 95 && AlertWords.Owner(m) is { Part: PumpDisplayPart.Coolant or PumpDisplayPart.Pump })
+            {
+                c.Mark(limit.State, 452 - width - 33, 389, 26, colour); // it has no other place here
+            }
         }
         else if (m.Pump is { } pump && pump != m.Main)
         {

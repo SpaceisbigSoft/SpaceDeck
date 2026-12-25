@@ -187,9 +187,12 @@ public sealed class ClosestToLimit
             all = [.. group];
         }
 
-        var nearest = all.Max(e => e.Share);
-        var chosen = all.Find(e => e.Facts.Id == _named.GetValueOrDefault(group.Key) && e.Share >= nearest - Margin)
-            ?? all.OrderByDescending(e => e.Share).ThenBy(e => ReadingRules.IsCpuCore(e.Facts.Kind, e.Facts.Hardware, e.Facts.Name))
+        // One that is past its limit goes before all that are not, however near.
+        var state = all.Max(e => e.State);
+        var worst = state >= BarState.Warning ? all.FindAll(e => e.State == state) : all;
+        var nearest = worst.Max(e => e.Share);
+        var chosen = worst.Find(e => e.Facts.Id == _named.GetValueOrDefault(group.Key) && e.Share >= nearest - Margin)
+            ?? worst.OrderByDescending(e => e.Share).ThenBy(e => ReadingRules.IsCpuCore(e.Facts.Kind, e.Facts.Hardware, e.Facts.Name))
                 .ThenBy(e => e.Facts.Id, StringComparer.Ordinal).First();
         _named[group.Key] = chosen.Facts.Id;
 

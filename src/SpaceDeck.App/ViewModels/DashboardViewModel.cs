@@ -34,6 +34,12 @@ public sealed partial class DashboardViewModel : ObservableObject
     [ObservableProperty]
     private bool _showLayoutSaved;
 
+    /// <summary>The words before that Undo: "Layout saved.", or "Changes discarded.".</summary>
+    [ObservableProperty]
+    private string _layoutSavedText = LayoutSaved;
+
+    private const string LayoutSaved = "Layout saved.";
+
     public DashboardViewModel(SensorStore store, FanProfileService fanProfiles, DashboardRepository repository, DialogService dialogs, AppSettings settings, SensorLinker linker)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -53,6 +59,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         _history.Track(Capture());
         Selected = Dashboards.FirstOrDefault(d => d.Id == settings.LastDashboard) ?? Dashboards.FirstOrDefault();
         _services.Dialogs.AllDashboards = () => Dashboards;
+        Dashboards.CollectionChanged += (_, _) => _services.Dialogs.OnDashboardsChanged();
         _services.Dialogs.SelectedDashboard = () => Selected;
         store.CatalogApplied += OnCatalogApplied;
 
@@ -142,8 +149,13 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
         else
         {
+            LayoutSavedText = LayoutSaved;
             ShowLayoutSaved = _history.HasEditChanges && !Dashboards.Any(d => d.SaveFailed);
             _history.EndEdit();
+            foreach (var dashboard in Dashboards)
+            {
+                Complete(dashboard); // sensors may have arrived meanwhile
+            }
         }
 
         OnHistoryChanged();
@@ -186,8 +198,10 @@ public sealed partial class DashboardViewModel : ObservableObject
         SaveNudges();
         if (ApplyChanges(_history.ChangesToEditStart()))
         {
-            _history.Record("discard changes", Capture());
+            var discarded = _history.Record("discard changes", Capture());
             IsEditing = false;
+            LayoutSavedText = "Changes discarded.";
+            ShowLayoutSaved = discarded && !Dashboards.Any(d => d.SaveFailed); // Ctrl+Z works only while editing
         }
 
         OnHistoryChanged();
@@ -209,6 +223,7 @@ public sealed partial class DashboardViewModel : ObservableObject
     {
         var vm = new DashboardDocumentViewModel(doc, _services);
         vm.Saved += OnSaved;
+        vm.Saved += (_, _) => _services.Dialogs.OnDashboardsChanged();
         vm.EditRequested += d => EditRequested?.Invoke(d);
         return vm;
     }
@@ -237,6 +252,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
         else if (_history.Record(step, Capture(), repeatKey))
         {
+            LayoutSavedText = LayoutSaved;
             ShowLayoutSaved = !IsEditing && !Dashboards.Any(d => d.SaveFailed);
         }
 
@@ -246,6 +262,7 @@ public sealed partial class DashboardViewModel : ObservableObject
     /// <summary>Runs a change to the set of dashboards as one step, however many files it saves.</summary>
     private void AsStep(string step, Action change)
     {
+        SaveNudges(); // a step of its own
         _busy = true;
         try
         {
@@ -261,30 +278,22 @@ public sealed partial class DashboardViewModel : ObservableObject
 
     /// <summary>
     /// Makes the dashboards what <paramref name="changes"/> says: loads, adds and removes them, and saves. False when a
-    /// dashboard that has to go couldn't be deleted: then nothing has changed.
+    /// file couldn't be saved or deleted: then nothing has changed, and the step can be tried again.
     /// </summary>
     private bool ApplyChanges(IReadOnlyList<LayoutChange> changes)
     {
         // First what can fail.
-        var gone = changes.Where(c => c.After is null).Select(c => Dashboards.FirstOrDefault(d => d.Id == c.Id)).OfType<DashboardDocumentViewModel>().ToList();
         try
         {
-            foreach (var dashboard in gone)
-            {
-                _services.Repository.Delete(dashboard.Id);
-            }
+            _services.Repository.Apply(changes);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            foreach (var dashboard in gone)
-            {
-                dashboard.Save(); // one of several may be deleted already
-            }
-
-            _services.Dialogs.ShowError($"Couldn't delete the dashboard: {ex.Message}");
+            _services.Dialogs.ShowError($"The change wasn't made, because it couldn't be saved: {ex.Message}");
             return false;
         }
 
+        var gone = changes.Where(c => c.After is null).Select(c => Dashboards.FirstOrDefault(d => d.Id == c.Id)).OfType<DashboardDocumentViewModel>().ToList();
         _busy = true;
         try
         {
@@ -308,8 +317,6 @@ public sealed partial class DashboardViewModel : ObservableObject
                 {
                     dashboard.Load(doc);
                 }
-
-                dashboard.Save();
             }
 
             // The tabs' order is stored in the dashboards.
@@ -444,17 +451,52 @@ public sealed partial class DashboardViewModel : ObservableObject
     {
         if (Dashboards.Count == 0 && _services.Store.Sensors.Count > 0)
         {
-            var doc = DefaultDashboard.Create(_services.Store.Sensors);
-            doc.MoveGroups = MovesNewDashboards;
-            Selected = Add(doc);
+            Selected = Add(MakeAutomatically());
             _history.Track(Capture()); // not a step: there was nothing before it
             return;
         }
 
         foreach (var dashboard in Dashboards)
         {
-            dashboard.Rebuild();
+            if (!Complete(dashboard))
+            {
+                dashboard.Rebuild();
+            }
         }
+    }
+
+    /// <summary>The default dashboard for the sensors there are now, marked so that it can be completed later.</summary>
+    private DashboardDocument MakeAutomatically()
+    {
+        var doc = DefaultDashboard.Create(_services.Store.Sensors);
+        doc.MoveGroups = MovesNewDashboards;
+        AutomaticLayout.Mark(doc);
+        return doc;
+    }
+
+    /// <summary>
+    /// The first start can come before the PawnIO driver is installed: a dashboard made then has no motherboard and no
+    /// processor power. It gets the rest when that arrives, unless somebody has changed it or is about to. No step for undo.
+    /// </summary>
+    private bool Complete(DashboardDocumentViewModel dashboard)
+    {
+        if (IsEditing || dashboard.HasUnsavedNudges || System.Windows.Interop.ComponentDispatcher.IsThreadModal
+            || !AutomaticLayout.IsUntouched(dashboard.Document))
+        {
+            return false;
+        }
+
+        var made = DefaultDashboard.Create(_services.Store.Sensors);
+        if (!AutomaticLayout.ShouldComplete(dashboard.Document, made))
+        {
+            return false;
+        }
+
+        dashboard.Document.Tiles = made.Tiles;
+        AutomaticLayout.Mark(dashboard.Document);
+        dashboard.Rebuild();
+        dashboard.Save();
+        return true;
     }
 
     /// <summary>Reopens the dashboard windows that were open when the app last exited (e.g. on a second monitor).</summary>
@@ -503,14 +545,27 @@ public sealed partial class DashboardViewModel : ObservableObject
         IsEditing = true;
     }
 
-    /// <summary>The new look's dialog: a name and what to start with.</summary>
-    private void NewDashboardFromStarter()
+    /// <summary>The new look's dialog: a name and what to start with. Returns the new one, or null if cancelled.</summary>
+    private DashboardDocumentViewModel? NewDashboardFromStarter(bool isForSmallScreen = false)
     {
-        if (_services.Dialogs.NewDashboard(new NewDashboardViewModel(_services.Store.Sensors, UniqueName)) is { } doc)
+        var monitors = Monitors.Connected();
+        var model = new NewDashboardViewModel(_services.Store.Sensors, UniqueName, isForSmallScreen ? NewDashboardViewModel.SmallScreenFor(monitors) : null, monitors);
+        if (_services.Dialogs.NewDashboard(model) is not { } doc)
         {
-            AddStarter(doc);
+            return null;
         }
+
+        AddStarter(doc);
+        if (model.ShowsAtOnce && Selected is { } added)
+        {
+            _services.Dialogs.OpenDashboardWindow(added); // full screen on the monitor of its size
+        }
+
+        return Selected;
     }
+
+    /// <summary>The same from Screens, Other monitors, with a small screen chosen.</summary>
+    internal DashboardDocumentViewModel? NewSmallScreenDashboard() => NewDashboardFromStarter(isForSmallScreen: true);
 
     /// <summary>Adds what the dialog made, as one step. An empty one is opened for editing: there is nothing to see yet.</summary>
     internal void AddStarter(DashboardDocument doc)
@@ -562,6 +617,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             return;
         }
 
+        SaveNudges(); // a step of its own, and not after the file is gone
         var index = Dashboards.IndexOf(doomed);
         try
         {
@@ -582,9 +638,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             if (Dashboards.Count == 0)
             {
                 // Never leave the page empty: start over from the detected hardware.
-                var doc = DefaultDashboard.Create(_services.Store.Sensors);
-                doc.MoveGroups = MovesNewDashboards;
-                Selected = Add(doc);
+                Selected = Add(MakeAutomatically());
             }
             else
             {
@@ -614,7 +668,35 @@ public sealed partial class DashboardViewModel : ObservableObject
             return;
         }
 
-        Selected.Document.Tiles = DefaultDashboard.Create(_services.Store.Sensors).Tiles;
+        ResetSelected();
+    }
+
+    /// <summary>What "Reset to default layout" does once it is confirmed.</summary>
+    internal void ResetSelected()
+    {
+        if (Selected is null)
+        {
+            return;
+        }
+
+        // A small screen's or a cooler's layout stays one: the desktop's tiles wouldn't fit its frame.
+        var screen = Selected.EffectiveScreen;
+        var tiles = screen is not null
+            ? DefaultDashboard.CreateStarter(DashboardStarters.For(screen), _services.Store.Sensors, screen).Document.Tiles
+            : DefaultDashboard.Create(_services.Store.Sensors).Tiles;
+        if (tiles.Count == 0)
+        {
+            _services.Dialogs.ShowError("This PC has no readings for this screen's default layout. Nothing was changed.");
+            return;
+        }
+
+        SaveNudges();
+        Selected.Document.Tiles = tiles;
+        if (screen is null)
+        {
+            AutomaticLayout.Mark(Selected.Document);
+        }
+
         Selected.Rebuild();
         Selected.Save($"reset {Selected.Name}");
     }

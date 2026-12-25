@@ -17,7 +17,13 @@ public sealed class SensorHub
     private ValuesMessage? _latestValues;
     private SourceStatusEntry[] _statuses = [];
     private readonly Lock _configLock = new();
-    private SetConfigRequest? _pendingConfig;
+
+    /// <summary>Settings changes waiting for the poll thread, oldest first: neighbours are merged when both are to be saved or
+    /// neither is, so a change for now only is never saved along with another one.</summary>
+    private readonly List<SetConfigRequest> _pendingConfig = [];
+
+    /// <summary>More than any person's clicks between two polls; from here on everything is merged.</summary>
+    private const int MaxPendingConfig = 16;
     private bool _pendingRestartSensors;
     private CollectorStatusMessage? _collectorStatus;
     private StabilityMessage? _stability;
@@ -46,6 +52,12 @@ public sealed class SensorHub
 
     /// <summary>Why long history isn't being saved right now, or null while it is (or is switched off).</summary>
     internal string? DiskProblem { get; set; }
+
+    /// <summary>
+    /// The values being published now repeat an earlier poll's, because a hardware read is late (<see cref="ISensorSource.IsRepeating"/>).
+    /// For a check that must not rest on old numbers; asked from <see cref="ValuesPublished"/>.
+    /// </summary>
+    internal bool IsRepeating { get; set; }
 
     /// <summary>The last minutes of readings, kept so they survive a crash (null when off).</summary>
     public CrashRingRecorder? CrashRing { get; }
@@ -179,14 +191,19 @@ public sealed class SensorHub
         ArgumentNullException.ThrowIfNull(request);
         lock (_configLock)
         {
-            _pendingConfig = _pendingConfig is not { } p
-                ? request
-                : new SetConfigRequest(
-                    request.PollIntervalMs ?? p.PollIntervalMs,
-                    request.StorageEnabled ?? p.StorageEnabled,
-                    request.NetworkEnabled ?? p.NetworkEnabled,
-                    request.ControllersEnabled ?? p.ControllersEnabled,
-                    request.Persist || p.Persist);
+            if (_pendingConfig.Count == 0 || (_pendingConfig[^1].Persist != request.Persist && _pendingConfig.Count < MaxPendingConfig))
+            {
+                _pendingConfig.Add(request);
+                return;
+            }
+
+            var p = _pendingConfig[^1];
+            _pendingConfig[^1] = new SetConfigRequest(
+                request.PollIntervalMs ?? p.PollIntervalMs,
+                request.StorageEnabled ?? p.StorageEnabled,
+                request.NetworkEnabled ?? p.NetworkEnabled,
+                request.ControllersEnabled ?? p.ControllersEnabled,
+                request.Persist || p.Persist);
         }
     }
 
@@ -217,17 +234,23 @@ public sealed class SensorHub
         {
             lock (_configLock)
             {
-                return _pendingConfig is not null || _pendingRestartSensors;
+                return _pendingConfig.Count > 0 || _pendingRestartSensors;
             }
         }
     }
 
+    /// <summary>The oldest settings change waiting, or null.</summary>
     internal SetConfigRequest? TakeConfigRequest()
     {
         lock (_configLock)
         {
-            var request = _pendingConfig;
-            _pendingConfig = null;
+            if (_pendingConfig.Count == 0)
+            {
+                return null;
+            }
+
+            var request = _pendingConfig[0];
+            _pendingConfig.RemoveAt(0);
             return request;
         }
     }

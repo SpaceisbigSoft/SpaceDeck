@@ -156,8 +156,8 @@ public sealed class SettingsFilesTests : IDisposable
     {
         const string backup = """{ "Remote": { "Enabled": true, "AllowControl": true } }""";
 
-        Assert.Null(JsonNode.Parse(BackupService.WithSecretsFrom(backup, null))!["Remote"]!["AllowControl"]);
-        var kept = JsonNode.Parse(BackupService.WithSecretsFrom("""{ "Remote": { "AllowControl": false } }""", backup))!;
+        Assert.Null(JsonNode.Parse(RestoredSettings.From(backup, null, false, NtfySettings.NewTopic).Json)!["Remote"]!["AllowControl"]);
+        var kept = JsonNode.Parse(RestoredSettings.From("""{ "Remote": { "AllowControl": false } }""", backup, false, NtfySettings.NewTopic).Json)!;
         Assert.True((bool)kept["Remote"]!["AllowControl"]!);
     }
 
@@ -180,8 +180,11 @@ public sealed class SettingsFilesTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_dir, "dashboards"));
         File.WriteAllText(Path.Combine(_dir, "dashboards", "broken.json"), "{ nope"); // must not spoil the backup
         var backup = Path.Combine(_dir, "backup.zip");
-        File.WriteAllText(backup + ".tmp", "left over from a backup that was cut off");
-        Assert.Equal(1, BackupService.Create(backup, settings));
+        File.WriteAllText(backup + ".tmp", "somebody's own file");
+        var report = BackupService.Create(backup, settings);
+        Assert.Equal((1, "backup.zip"), (report.Files, report.FileName));
+        Assert.Contains("broken.json", Assert.Single(report.LeftOut), StringComparison.Ordinal);
+        Assert.Equal("somebody's own file", File.ReadAllText(backup + ".tmp"));
 
         settings.Skin = "Paper";
         settings.NewLook = false;
@@ -209,7 +212,7 @@ public sealed class SettingsFilesTests : IDisposable
         var own = Path.Combine(_dir, "settings - Copy.json");
         File.Copy(SettingsPath, own);
         var backup = Path.Combine(_dir, "backup.zip");
-        Assert.Equal(1, BackupService.Create(backup, settings));
+        Assert.Equal(1, BackupService.Create(backup, settings).Files);
 
         using (var zip = ZipFile.Open(backup, ZipArchiveMode.Update))
         {
@@ -224,6 +227,135 @@ public sealed class SettingsFilesTests : IDisposable
         Assert.Equal("my-topic", AppSettings.Load().Ntfy.Topic);
     }
 
+    /// <summary>A power cut during the restore, and then the backup can't be used: this PC's files come back from the first try's folder.</summary>
+    [Theory]
+    [InlineData(true)] // refused before anything is moved
+    [InlineData(false)] // fails while it is written
+    public void ACutOffRestoreThatFailsAtTheSecondTry_PutsThisPcsFilesBack(bool isDamaged)
+    {
+        var settings = AppSettings.Load();
+        settings.Ntfy.Topic = "my-topic";
+        settings.Save();
+        var aside = Path.Combine(_dir, "before-restore", "2026-12-23 101500");
+        Directory.CreateDirectory(Path.Combine(aside, "dashboards"));
+        File.Move(SettingsPath, Path.Combine(aside, "settings.json"));
+        File.WriteAllText(Path.Combine(aside, "dashboards", "main.json"), """{ "name": "Mine" }""");
+        File.WriteAllText(Path.Combine(_dir, "restore-pending.txt"), "2026-12-23 101500");
+        File.WriteAllText(SettingsPath, """{ "Ntfy": { "Topic": "of-the-backup" } }""");
+
+        var pending = Path.Combine(_dir, "restore-pending.zip");
+        if (isDamaged)
+        {
+            File.WriteAllText(pending, "not a zip");
+        }
+        else
+        {
+            WriteBackup(pending, """{ "Skin": "Nord", "Skin": "Nord", "Remote": {} }"""); // twice: found out only when it is written
+        }
+
+        var message = BackupService.ApplyPendingRestore();
+        Assert.StartsWith("Couldn't restore", message, StringComparison.Ordinal);
+        Assert.Contains(aside, message, StringComparison.Ordinal);
+        Assert.Equal("my-topic", AppSettings.Load().Ntfy.Topic);
+        Assert.Contains("Mine", File.ReadAllText(Path.Combine(_dir, "dashboards", "main.json")), StringComparison.Ordinal);
+        Assert.False(File.Exists(pending));
+        Assert.False(File.Exists(Path.Combine(_dir, "restore-pending.txt")));
+    }
+
+    [Fact]
+    public void WhenThisPcsSettingsCantBePutBack_TheNextTryStillFindsThem()
+    {
+        var settings = AppSettings.Load();
+        settings.Ntfy.Topic = "my-topic";
+        settings.Save();
+        var aside = Directory.CreateDirectory(Path.Combine(_dir, "before-restore", "2026-12-23 101500")).FullName;
+        File.Move(SettingsPath, Path.Combine(aside, "settings.json"));
+        var note = Path.Combine(_dir, "restore-pending.txt");
+        File.WriteAllText(note, "2026-12-23 101500");
+        Directory.CreateDirectory(SettingsPath); // a folder in its place: nothing can be written there
+        var pending = Path.Combine(_dir, "restore-pending.zip");
+        WriteBackup(pending, "{}");
+
+        string? message;
+        using (new FileStream(pending, FileMode.Open, FileAccess.Read, FileShare.Read)) // can't be deleted
+        {
+            message = BackupService.ApplyPendingRestore();
+        }
+
+        Assert.Contains($"settings.json. They are in {aside}", message, StringComparison.Ordinal);
+        Assert.Equal(File.Exists(pending), File.Exists(note));
+        if (File.Exists(pending)) // Windows
+        {
+            Directory.Delete(SettingsPath);
+            Assert.StartsWith("Restored", BackupService.ApplyPendingRestore(), StringComparison.Ordinal);
+            Assert.Equal("my-topic", AppSettings.Load().Ntfy.Topic);
+        }
+    }
+
+    [Fact]
+    public void WithoutItsNote_AnOlderFolder_IsNotTakenForThisPcsSettings()
+    {
+        var settings = AppSettings.Load();
+        var backup = Path.Combine(_dir, "backup.zip");
+        BackupService.Create(backup, settings);
+        StageWithoutCollector(backup);
+        File.Delete(SettingsPath);
+        var older = Directory.CreateDirectory(Path.Combine(_dir, "before-restore", "2026-12-01 090000")).FullName;
+        File.WriteAllText(Path.Combine(older, "settings.json"), """{ "Remote": { "Pin": "424242" } }""");
+
+        Assert.StartsWith("Restored", BackupService.ApplyPendingRestore(), StringComparison.Ordinal);
+        Assert.NotEqual("424242", AppSettings.Load().Remote.Pin);
+    }
+
+    [Fact]
+    public void ABackupThatLacksSomething_SaysSo_AndKeepsTheEarlierOne()
+    {
+        var settings = AppSettings.Load();
+        var backup = Path.Combine(_dir, "backup.zip");
+        BackupService.Create(backup, settings);
+        var before = File.ReadAllBytes(backup);
+
+        var dashboards = Directory.CreateDirectory(Path.Combine(_dir, "dashboards")).FullName;
+        File.WriteAllText(Path.Combine(dashboards, "full.json"), $$"""{ "name": "Full", "tiles": [ {{string.Join(',', Enumerable.Repeat("{}", DashboardRepository.MaxTiles + 1))}} ] }""");
+        File.WriteAllText(Path.Combine(dashboards, "odd.json"), """{ "name": 5 }"""); // JSON, but no dashboard
+        var report = BackupService.Create(backup, settings);
+
+        Assert.Equal(("backup (2).zip", "backup.zip"), (report.FileName, report.KeptEarlier));
+        Assert.Equal(before, File.ReadAllBytes(backup));
+        Assert.Contains("\"Full\"", report.Text, StringComparison.Ordinal);
+        Assert.Contains("odd.json", report.Text, StringComparison.Ordinal);
+        Assert.Equal(0, BackupService.Inspect(Path.Combine(_dir, report.FileName)).UnreadableDashboards);
+    }
+
+    [Fact]
+    public void RestoringABackupWithAnotherPhoneServer_SwitchesPhoneAlertsOff_AndSaysSo()
+    {
+        var settings = AppSettings.Load();
+        settings.Ntfy.Topic = "my-topic";
+        settings.Save();
+        var backup = Path.Combine(_dir, "theirs.zip");
+        WriteBackup(backup, """{ "Ntfy": { "Enabled": true, "Server": "https://other.example", "Topic": "theirs" }, "Remote": { "Enabled": true } }""");
+        BackupService.Stage(backup);
+
+        var message = BackupService.ApplyPendingRestore();
+        Assert.StartsWith("Restored", message, StringComparison.Ordinal);
+        Assert.Contains("https://other.example", message, StringComparison.Ordinal);
+        Assert.Contains("the network dashboard", message, StringComparison.Ordinal); // the backup doesn't say which PC it is from
+        settings = AppSettings.Load();
+        Assert.False(settings.Ntfy.Enabled);
+        Assert.StartsWith("spacedeck-", settings.Ntfy.Topic, StringComparison.Ordinal);
+        Assert.False(settings.Remote.Enabled);
+        Assert.False(File.Exists(Path.Combine(_dir, "restore-pending.txt")));
+    }
+
+    [Fact]
+    public void ABackupWithEmptySettings_IsRefused()
+    {
+        var path = Path.Combine(_dir, "null.zip");
+        WriteBackup(path, "null");
+        Assert.Throws<InvalidDataException>(() => BackupService.Inspect(path));
+    }
+
     [Fact]
     public void ABackupThatCouldNotBeRestored_DoesNotReplaceTheOldOne()
     {
@@ -235,7 +367,7 @@ public sealed class SettingsFilesTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, "sensors.json"), "[]"); // JSON, but no sensor names
         Assert.Contains("sensors.json", Assert.Throws<InvalidDataException>(() => BackupService.Create(backup, settings)).Message, StringComparison.Ordinal);
         Assert.Equal(before, File.ReadAllBytes(backup));
-        Assert.False(File.Exists(backup + ".tmp"));
+        Assert.Empty(Directory.GetFiles(_dir, "*.tmp"));
     }
 
     [Fact]
@@ -257,7 +389,7 @@ public sealed class SettingsFilesTests : IDisposable
         var path = Path.Combine(_dir, "dashboards", "part.json");
         var saved = File.ReadAllText(path);
         var backup = Path.Combine(_dir, "backup.zip");
-        Assert.Equal(2, BackupService.Create(backup, settings));
+        Assert.Equal(2, BackupService.Create(backup, settings).Files);
         File.Delete(path);
         File.SetAttributes(backup, FileAttributes.ReadOnly); // a write-protected backup restores too
         try
@@ -325,8 +457,10 @@ public sealed class SettingsFilesTests : IDisposable
         // It got as far as putting the settings aside.
         var aside = Directory.CreateDirectory(Path.Combine(_dir, "before-restore", "2026-12-23 101500")).FullName;
         File.Move(SettingsPath, Path.Combine(aside, "settings.json"));
+        File.WriteAllText(Path.Combine(_dir, "restore-pending.txt"), "2026-12-23 101500");
         var older = Directory.CreateDirectory(Path.Combine(_dir, "before-restore", "2026-12-01 090000")).FullName;
         File.WriteAllText(Path.Combine(older, "settings.json"), """{ "Ntfy": { "Topic": "older-topic" } }""");
+        File.WriteAllText(SettingsPath, """{ "Ntfy": { "Topic": "of-the-backup" } }"""); // cut off while writing the new ones
 
         Assert.StartsWith("Restored", BackupService.ApplyPendingRestore(), StringComparison.Ordinal);
         Assert.Equal("my-topic", AppSettings.Load().Ntfy.Topic);

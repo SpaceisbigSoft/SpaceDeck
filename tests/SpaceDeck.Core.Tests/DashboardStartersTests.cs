@@ -182,6 +182,22 @@ public sealed class DashboardStartersTests
         Assert.Null(DashboardStarters.Create(DashboardStarter.WideScreen, sensors).Document.Tiles[2].HiddenRows); // the two others fit
     }
 
+    /// <summary>"Reset to default layout" on a dashboard that has a screen of its own size.</summary>
+    [Theory]
+    [InlineData(2560, 720, DashboardStarter.WideScreen)]
+    [InlineData(480, 1920, DashboardStarter.TallScreen)]
+    [InlineData(320, 240, DashboardStarter.SquareScreen)]
+    public void AScreenThereIs_GetsItsOwnLayout_InsideItsFrame(int width, int height, DashboardStarter expected)
+    {
+        var screen = new DashboardScreen { Width = width, Height = height };
+        Assert.Equal(expected, DashboardStarters.For(screen));
+        var doc = DashboardStarters.Create(expected, Pcs["the owner's"].Sensors, screen).Document;
+        Assert.Equal((width, height), (doc.Screen!.Width, doc.Screen.Height));
+        var grid = ScreenLayoutGrid.For(screen);
+        Assert.NotEmpty(doc.Tiles);
+        Assert.All(doc.Tiles, t => Assert.True(t.Col + t.ColSpan <= grid.Columns && t.Row + t.RowSpan <= grid.Rows));
+    }
+
     [Fact]
     public void WhatIsMissing_IsSaidInWords()
     {

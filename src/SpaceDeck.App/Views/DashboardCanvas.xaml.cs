@@ -145,7 +145,7 @@ public partial class DashboardCanvas : UserControl
     private Point _start;
     private CellRect _origin;
     private CellRect _target;
-    private int _dragColumns = GridLayout.Columns;
+    private TileRoom _dragRoom;
     private DashboardDocumentViewModel? _watched;
 
     public DashboardCanvas()
@@ -158,6 +158,16 @@ public partial class DashboardCanvas : UserControl
         // Elements inside tiles (focus changes, inner lists, layout updates) ask the page to scroll them into view,
         // which pushed the top rows out of sight on smaller windows. Only the user (or drag auto-scroll) scrolls the page.
         Surface.AddHandler(RequestBringIntoViewEvent, new RequestBringIntoViewEventHandler((_, e) => e.Handled = true));
+
+        // But what Tab reaches must be seen. (While editing in the new look the tiles do it themselves.)
+        Surface.AddHandler(Keyboard.GotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, e) =>
+        {
+            if (InputManager.Current.MostRecentInputDevice is KeyboardDevice && !(EditMode && SkinManager.NewLook)
+                && e.NewFocus is FrameworkElement focused && Surface.IsAncestorOf(focused))
+            {
+                ScrollTo(focused);
+            }
+        }));
 
         // A different dashboard starts at the top.
         DataContextChanged += (_, _) =>
@@ -210,7 +220,7 @@ public partial class DashboardCanvas : UserControl
         Resize,
     }
 
-    /// <summary>False for read-only views (the full-screen window): no edit chrome even while the page is editing.</summary>
+    /// <summary>False where tiles can't be moved (a window of its own, the sidebar): no edit chrome even while the page is editing.</summary>
     public bool IsEditable
     {
         get => (bool)GetValue(IsEditableProperty);
@@ -704,8 +714,7 @@ public partial class DashboardCanvas : UserControl
             ChooseTile(tile);
         }
 
-        // On a screen layout, a tile inside the frame stays inside its columns (one already outside moves on the whole grid).
-        _dragColumns = Document?.ScreenGrid is { } screen && _origin.Right <= screen.Columns ? screen.Columns : GridLayout.Columns;
+        _dragRoom = TileRoom.For(_origin, Document?.ScreenGrid);
         if (_container is not null)
         {
             Panel.SetZIndex(_container, 10);
@@ -727,7 +736,6 @@ public partial class DashboardCanvas : UserControl
         var position = e.GetPosition(_panel);
         var dx = position.X - _start.X;
         var dy = position.Y - _start.Y;
-        var columns = _dragColumns;
         var colSteps = (int)Math.Round(dx / _panel.ColumnPitch);
         var rowSteps = (int)Math.Round(dy / DashboardGridPanel.RowPitch);
 
@@ -738,11 +746,11 @@ public partial class DashboardCanvas : UserControl
                 _container.RenderTransform = new TranslateTransform(dx, dy);
             }
 
-            _target = Moved(_origin, colSteps, rowSteps, columns);
+            _target = _dragRoom.Moved(_origin, colSteps, rowSteps);
         }
         else
         {
-            _target = Resized(_tile.Type, _origin, _origin.ColSpan + colSteps, _origin.RowSpan + rowSteps, columns);
+            _target = _dragRoom.Resized(_tile.Type, _origin, _origin.ColSpan + colSteps, _origin.RowSpan + rowSteps);
 
             // Resize live so the content reflows as you drag.
             _tile.ColSpan = _target.ColSpan;
@@ -929,10 +937,10 @@ public partial class DashboardCanvas : UserControl
 
         e.Handled = true;
         var cells = tile.Cells;
-        var columns = dashboard.ScreenGrid is { } screen && cells.Right <= screen.Columns ? screen.Columns : GridLayout.Columns;
+        var room = TileRoom.For(cells, dashboard.ScreenGrid);
         var target = Keyboard.Modifiers == ModifierKeys.Shift
-            ? Resized(tile.Type, cells, cells.ColSpan + dx, cells.RowSpan + dy, columns)
-            : Moved(cells, dx, dy, columns);
+            ? room.Resized(tile.Type, cells, cells.ColSpan + dx, cells.RowSpan + dy)
+            : room.Moved(cells, dx, dy);
         if (target == cells)
         {
             return;
@@ -946,23 +954,7 @@ public partial class DashboardCanvas : UserControl
         }
     }
 
-    private static CellRect Moved(CellRect cells, int colSteps, int rowSteps, int columns) => cells with
-    {
-        Col = Math.Clamp(cells.Col + colSteps, 0, columns - cells.ColSpan),
-        Row = Math.Max(0, cells.Row + rowSteps),
-    };
-
-    private static CellRect Resized(WidgetType type, CellRect cells, int colSpan, int rowSpan, int columns)
-    {
-        var (minCols, minRows) = TileSpec.MinimumSize(type);
-        return cells with
-        {
-            ColSpan = Math.Clamp(colSpan, Math.Min(minCols, columns - cells.Col), columns - cells.Col),
-            RowSpan = Math.Clamp(rowSpan, minRows, 40),
-        };
-    }
-
-    /// <summary>Brings a tile chosen or moved with the keyboard into view, with its buttons (<see cref="Surface"/> stops WPF's own way).</summary>
+    /// <summary>Brings what the keyboard chose or moved into view, a tile with its buttons (<see cref="Surface"/> stops WPF's own way).</summary>
     private void ScrollTo(FrameworkElement container)
     {
         const double Tools = 44;

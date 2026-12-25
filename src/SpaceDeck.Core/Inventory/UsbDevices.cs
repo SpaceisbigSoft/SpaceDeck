@@ -10,6 +10,11 @@ public enum UsbDeviceKind
     /// <summary>Coolers, pumps, fan hubs, lighting controllers and power supplies with a USB link.</summary>
     Cooling,
 
+    /// <summary>
+    /// Of a motherboard's maker: its lighting controller or sound, but also a cooler of that maker. The ids don't say which.
+    /// </summary>
+    BoardMaker,
+
     /// <summary>Keyboards, mice and headsets.</summary>
     Peripheral,
 }
@@ -46,12 +51,12 @@ public static class UsbDevices
         [0x2516] = ("Cooler Master", UsbDeviceKind.Cooling),
         [0x0C70] = ("MCT (Aqua Computer and others)", UsbDeviceKind.Cooling),
         [0x3842] = ("EVGA", UsbDeviceKind.Cooling),
-        [0x0B05] = ("ASUS", UsbDeviceKind.Cooling),
-        [0x0DB0] = ("MSI", UsbDeviceKind.Cooling),
-        [0x1462] = ("MSI", UsbDeviceKind.Cooling),
+        [0x0B05] = ("ASUS", UsbDeviceKind.BoardMaker),
+        [0x0DB0] = ("MSI", UsbDeviceKind.BoardMaker),
+        [0x1462] = ("MSI", UsbDeviceKind.BoardMaker),
         [0x2433] = ("Asetek", UsbDeviceKind.Cooling),
-        [0x048D] = ("ITE (Gigabyte and other lighting)", UsbDeviceKind.Cooling),
-        [0x26CE] = ("ASRock", UsbDeviceKind.Cooling),
+        [0x048D] = ("ITE (Gigabyte and other lighting)", UsbDeviceKind.BoardMaker),
+        [0x26CE] = ("ASRock", UsbDeviceKind.BoardMaker),
         [0x1532] = ("Razer", UsbDeviceKind.Peripheral),
         [0x046D] = ("Logitech", UsbDeviceKind.Peripheral),
         [0x1038] = ("SteelSeries", UsbDeviceKind.Peripheral),
@@ -90,7 +95,7 @@ public static class UsbDevices
             : null;
     }
 
-    /// <summary>The report's devices: one per vendor/product id, cooling makers first, then by name.</summary>
+    /// <summary>The report's devices: one per vendor/product id, cooling makers first, then board makers, then by name.</summary>
     public static IReadOnlyList<UsbDevice> Summarize(IEnumerable<UsbDeviceNode> nodes)
     {
         ArgumentNullException.ThrowIfNull(nodes);
@@ -108,7 +113,7 @@ public static class UsbDevices
                 maker?.Maker, maker?.Kind ?? UsbDeviceKind.Other, Math.Max(1, parts.Count(p => !IsInterface(p)))));
         }
 
-        return [.. devices.OrderBy(d => d.Kind == UsbDeviceKind.Cooling ? 0 : d.Kind == UsbDeviceKind.Peripheral ? 1 : 2)
+        return [.. devices.OrderBy(d => d.Kind switch { UsbDeviceKind.Cooling => 0, UsbDeviceKind.BoardMaker => 1, UsbDeviceKind.Peripheral => 2, _ => 3 })
             .ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(d => d.Ids, StringComparer.Ordinal)];
     }

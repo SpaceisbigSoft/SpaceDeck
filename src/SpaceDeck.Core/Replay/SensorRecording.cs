@@ -92,6 +92,9 @@ public sealed class SensorRecording
 
     public long DurationMs => Frames[^1].OffsetMs;
 
+    /// <summary>The file goes on after what was loaded: it is damaged there, was cut off, or is over the limits.</summary>
+    public bool IsCutShort { get; private init; }
+
     /// <summary>A single frame (a hardware report): replay holds the values with a little movement.</summary>
     public bool IsSnapshot => Frames.Count == 1;
 
@@ -134,11 +137,12 @@ public sealed class SensorRecording
             var frames = new List<RecordingFrame>();
             long totalValues = 0;
             long totalChars = 0;
-            string? line;
-            while ((line = ReadLine(reader, lineBuffer)) is not null && frames.Count < MaxFrames && totalValues < MaxTotalValues)
+            var isCutShort = false;
+            while (NextLine() is { } line)
             {
-                if ((totalChars += line.Length + 1) > MaxTotalChars)
+                if (frames.Count >= MaxFrames || totalValues >= MaxTotalValues || (totalChars += line.Length + 1) > MaxTotalChars)
                 {
+                    isCutShort = true;
                     break;
                 }
 
@@ -154,6 +158,7 @@ public sealed class SensorRecording
                 }
                 catch (JsonException) when (frames.Count > 0)
                 {
+                    isCutShort = true;
                     break; // cut off mid-line (recording stopped by a crash or a full disk): keep what came before
                 }
 
@@ -163,6 +168,7 @@ public sealed class SensorRecording
                 {
                     if (catalogs.Count >= MaxCatalogs)
                     {
+                        isCutShort = true;
                         break; // keep what came before, like the frame limit
                     }
 
@@ -175,6 +181,7 @@ public sealed class SensorRecording
                             throw new InvalidDataException("The recording's sensor lists are far too big.");
                         }
 
+                        isCutShort = true;
                         break;
                     }
 
@@ -215,7 +222,20 @@ public sealed class SensorRecording
                 }
             }
 
-            return new SensorRecording(catalogs, frames, header.Description, header.Created);
+            return new SensorRecording(catalogs, frames, header.Description, header.Created) { IsCutShort = isCutShort };
+
+            string? NextLine()
+            {
+                try
+                {
+                    return ReadLine(reader, lineBuffer);
+                }
+                catch (InvalidDataException) when (frames.Count > 0)
+                {
+                    isCutShort = true; // damaged from here on, or never finished (a crash): keep what came before
+                    return null;
+                }
+            }
         }
         catch (Exception ex) when (ex is JsonException or FormatException or InvalidOperationException or KeyNotFoundException or NotSupportedException
                                        or ArgumentOutOfRangeException)
@@ -356,16 +376,23 @@ public sealed class SensorRecording
 public sealed class SensorRecordingWriter : IDisposable
 {
     private static readonly byte[] NewLine = "\n"u8.ToArray();
+
+    /// <summary>The two clocks further apart than this between two samples: the PC's clock was set. Less is a late delivery.</summary>
+    private const long ClockSetMs = 5000;
+
     private readonly GZipStream _gzip;
     private readonly ArrayBufferWriter<byte> _buffer = new(16 * 1024);
     private SensorCatalog? _catalog;
-    private long _firstUnixMs = -1;
+    private readonly int _intervalMs;
+    private long _lastUnixMs = -1;
+    private long? _lastElapsedMs;
     private bool _disposed;
 
     public SensorRecordingWriter(Stream stream, string? description = null, int intervalMs = 1000)
     {
         ArgumentNullException.ThrowIfNull(stream);
         _gzip = new GZipStream(stream, CompressionLevel.Optimal, leaveOpen: false);
+        _intervalMs = intervalMs;
         WriteLine(w =>
         {
             w.WriteStartObject();
@@ -409,7 +436,9 @@ public sealed class SensorRecordingWriter : IDisposable
     }
 
     /// <summary>Writes one sample, in the order of the last catalog. Ignored before the first catalog.</summary>
-    public void WriteValues(long timestampUnixMs, ReadOnlySpan<float?> values)
+    /// <param name="elapsedMs">A clock that is never set (<see cref="Environment.TickCount64"/>). It decides how long ago the last
+    /// sample was when the PC's clock was set in between, or the samples after that would all lie at one moment.</param>
+    public void WriteValues(long timestampUnixMs, ReadOnlySpan<float?> values, long? elapsedMs = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_catalog is null)
@@ -417,12 +446,8 @@ public sealed class SensorRecordingWriter : IDisposable
             return;
         }
 
-        if (_firstUnixMs < 0)
-        {
-            _firstUnixMs = timestampUnixMs;
-        }
-
-        var offset = Math.Max(0, timestampUnixMs - _firstUnixMs);
+        var offset = _lastUnixMs < 0 ? 0 : DurationMs + StepTo(timestampUnixMs, elapsedMs);
+        (_lastUnixMs, _lastElapsedMs) = (timestampUnixMs, elapsedMs);
         var count = Math.Min(values.Length, _catalog.Sensors.Count);
         _buffer.ResetWrittenCount();
         using (var w = new Utf8JsonWriter(_buffer))
@@ -451,6 +476,17 @@ public sealed class SensorRecordingWriter : IDisposable
         _gzip.Write(NewLine);
         FrameCount++;
         DurationMs = offset;
+    }
+
+    private long StepTo(long timestampUnixMs, long? elapsedMs)
+    {
+        var step = timestampUnixMs - _lastUnixMs;
+        if (elapsedMs - _lastElapsedMs is { } elapsed)
+        {
+            return Math.Abs(step - elapsed) > ClockSetMs ? Math.Max(0, elapsed) : Math.Max(0, step);
+        }
+
+        return step >= 0 ? step : _intervalMs;
     }
 
     public void Dispose()

@@ -66,7 +66,7 @@ public partial class App : Application
         var path = LogCrash(exception);
         AppLifetime.IsExiting = true;
         var answer = MessageBox.Show(
-            $"SpaceDeck couldn't start:\n\n{exception.Message}\n\nDetails were saved to {path}. Open the folder with SpaceDeck's settings and this file?",
+            $"SpaceDeck couldn't start. Restart the PC and try again; if that doesn't help, install SpaceDeck again (your settings stay).\n\nFor a report, the details are in {path}:\n{exception.Message}\n\nOpen the folder with SpaceDeck's settings and this file?",
             "SpaceDeck",
             MessageBoxButton.YesNo,
             MessageBoxImage.Error);
@@ -135,11 +135,7 @@ public partial class App : Application
         }
 
         // Skin first: converters and views resolve "Skin.*" resources as soon as they're created.
-        SkinManager.Apply(settings.Skin, settings.NewLook);
-        if (Appearance.TryParseColor(settings.AccentColor, out var accent))
-        {
-            SkinManager.SetAccent(accent);
-        }
+        ChosenLook.Start(settings);
 
         Appearance.Set(settings.UiScale, settings.ClockFormat);
 
@@ -276,10 +272,10 @@ public partial class App : Application
                 fans.Refresh();
                 return (fans.Configs.Select(c => c.Name).ToList(), fans.LastProfile);
             };
-            tray.FanProfilePicked += name =>
+            tray.FanProfilePicked += async name =>
             {
-                var result = fans.Switch(name);
-                if (result.Outcome is not (SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig))
+                var result = await fans.SwitchAsync(name);
+                if (!result.IsDone)
                 {
                     tray.Notify("Fan profile", result.Message, critical: false);
                 }
@@ -397,6 +393,17 @@ public partial class App : Application
     {
         var path = LogCrash(e.Exception);
         e.Handled = true;
+        if (_drawingStopped)
+        {
+            return; // SpaceDeck is ending
+        }
+
+        if (IsDrawingStopped(e.Exception))
+        {
+            _drawingStopped = true;
+            ((App)Current).RestartToDraw();
+            return;
+        }
 
         // One box at a time, and the same error at most once a minute; every one is still in the log.
         var message = e.Exception.Message;
@@ -409,7 +416,7 @@ public partial class App : Application
         try
         {
             MessageBox.Show(
-                $"Something went wrong:\n\n{message}\n\nDetails were saved to {path}. SpaceDeck will keep running.",
+                $"Something went wrong in SpaceDeck, and what you did last may not have worked. SpaceDeck keeps running. If this comes back, close it and start it again.\n\nFor a report, the details are in {path}:\n{message}",
                 "SpaceDeck",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
@@ -420,6 +427,53 @@ public partial class App : Application
             _lastErrorShown = message;
             _lastErrorShownUtc = DateTime.UtcNow;
         }
+    }
+
+    /// <summary>UCEERR_RENDERTHREADFAILURE: Windows' part of the drawing has ended (a graphics driver that crashed, no video memory).</summary>
+    private const int RenderThreadFailure = unchecked((int)0x88980406);
+
+    /// <summary>So soon after a start a restart would likely fail the same way, again and again.</summary>
+    private static readonly TimeSpan TooSoonToRestart = TimeSpan.FromMinutes(5);
+
+    private static bool _drawingStopped;
+    private static Timer? _endAnyway;
+
+    internal static bool IsDrawingStopped(Exception? exception)
+    {
+        for (; exception is not null; exception = exception.InnerException)
+        {
+            if (exception.HResult == RenderThreadFailure)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Nothing is drawn any more until SpaceDeck starts again, so it does that itself: everything is saved, and the new one
+    /// waits for this one to end.
+    /// </summary>
+    private void RestartToDraw()
+    {
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
+        var restarts = !AppMode.IsReplay && DateTime.Now - self.StartTime > TooSoonToRestart
+            && BackupService.Restart(inTray: MainWindow is not { IsVisible: true });
+        AppLifetime.IsExiting = true;
+        if (!restarts)
+        {
+            _errorShowing = true;
+            MessageBox.Show(
+                "Windows stopped drawing SpaceDeck's windows, often because the graphics driver was restarted. SpaceDeck closes now; start it again to go on.",
+                "SpaceDeck",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+
+        _endAnyway = new Timer(_ => Environment.Exit(1), null, TimeSpan.FromSeconds(15), Timeout.InfiniteTimeSpan); // closing windows may fail as well
+        _services?.GetService<DialogService>()?.SaveDashboardWindowsForExit();
+        Shutdown(1);
     }
 
     private static string LogCrash(Exception exception)
