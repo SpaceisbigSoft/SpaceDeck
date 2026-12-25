@@ -18,12 +18,10 @@ public sealed class SensorHub
     private SourceStatusEntry[] _statuses = [];
     private readonly Lock _configLock = new();
 
-    /// <summary>Settings changes waiting for the poll thread, oldest first: neighbours are merged when both are to be saved or
-    /// neither is, so a change for now only is never saved along with another one.</summary>
-    private readonly List<SetConfigRequest> _pendingConfig = [];
-
-    /// <summary>More than any person's clicks between two polls; from here on everything is merged.</summary>
-    private const int MaxPendingConfig = 16;
+    /// <summary>Settings changes waiting for the poll thread, merged: those to be saved, and those for now only (none of them
+    /// changed again by a later one to be saved), which are applied after them.</summary>
+    private SetConfigRequest? _pendingSaved;
+    private SetConfigRequest? _pendingForNow;
     private bool _pendingRestartSensors;
     private CollectorStatusMessage? _collectorStatus;
     private StabilityMessage? _stability;
@@ -191,21 +189,32 @@ public sealed class SensorHub
         ArgumentNullException.ThrowIfNull(request);
         lock (_configLock)
         {
-            if (_pendingConfig.Count == 0 || (_pendingConfig[^1].Persist != request.Persist && _pendingConfig.Count < MaxPendingConfig))
+            if (!request.Persist)
             {
-                _pendingConfig.Add(request);
+                _pendingForNow = Merge(_pendingForNow, request);
                 return;
             }
 
-            var p = _pendingConfig[^1];
-            _pendingConfig[^1] = new SetConfigRequest(
-                request.PollIntervalMs ?? p.PollIntervalMs,
-                request.StorageEnabled ?? p.StorageEnabled,
-                request.NetworkEnabled ?? p.NetworkEnabled,
-                request.ControllersEnabled ?? p.ControllersEnabled,
-                request.Persist || p.Persist);
+            _pendingSaved = Merge(_pendingSaved, request);
+            if (_pendingForNow is { } n)
+            {
+                n = new SetConfigRequest(
+                    request.PollIntervalMs is null ? n.PollIntervalMs : null,
+                    request.StorageEnabled is null ? n.StorageEnabled : null,
+                    request.NetworkEnabled is null ? n.NetworkEnabled : null,
+                    request.ControllersEnabled is null ? n.ControllersEnabled : null);
+                _pendingForNow = n == new SetConfigRequest(null, null, null) ? null : n;
+            }
         }
     }
+
+    /// <summary>Both changes as one; <paramref name="later"/>'s fields win.</summary>
+    private static SetConfigRequest Merge(SetConfigRequest? earlier, SetConfigRequest later) => earlier is not { } e ? later : new SetConfigRequest(
+        later.PollIntervalMs ?? e.PollIntervalMs,
+        later.StorageEnabled ?? e.StorageEnabled,
+        later.NetworkEnabled ?? e.NetworkEnabled,
+        later.ControllersEnabled ?? e.ControllersEnabled,
+        later.Persist);
 
     /// <summary>Asks the poll thread to close and reopen the hardware sources ("Restart sensors"); several asks count once.</summary>
     public void RequestRestartSensors()
@@ -234,23 +243,26 @@ public sealed class SensorHub
         {
             lock (_configLock)
             {
-                return _pendingConfig.Count > 0 || _pendingRestartSensors;
+                return _pendingSaved is not null || _pendingForNow is not null || _pendingRestartSensors;
             }
         }
     }
 
-    /// <summary>The oldest settings change waiting, or null.</summary>
+    /// <summary>The next settings change to apply, or null.</summary>
     internal SetConfigRequest? TakeConfigRequest()
     {
         lock (_configLock)
         {
-            if (_pendingConfig.Count == 0)
+            var request = _pendingSaved ?? _pendingForNow;
+            if (_pendingSaved is not null)
             {
-                return null;
+                _pendingSaved = null;
+            }
+            else
+            {
+                _pendingForNow = null;
             }
 
-            var request = _pendingConfig[0];
-            _pendingConfig.RemoveAt(0);
             return request;
         }
     }

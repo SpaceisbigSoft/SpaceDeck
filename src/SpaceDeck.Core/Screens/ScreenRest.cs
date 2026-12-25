@@ -20,15 +20,26 @@ public sealed class ScreenRest
     /// <param name="Since">When the last frame, the user's or a black one, was handed on.</param>
     /// <param name="Black">The black picture handed on last; null before it.</param>
     /// <param name="Written">Black pictures written to the plugin.</param>
-    private sealed record Shown(ScreenInfo Screen, long Since, byte[]? Black = null, int Written = 0);
+    /// <param name="IsWaiting">The black picture handed on last isn't written yet.</param>
+    /// <param name="IsLost">...and never will be: the next one is due at once.</param>
+    private sealed record Shown(ScreenInfo Screen, long Since, byte[]? Black = null, int Written = 0, bool IsWaiting = false, bool IsLost = false);
 
     public ScreenRest(TimeProvider? timeProvider = null)
     {
         _time = timeProvider ?? TimeProvider.System;
     }
 
-    /// <summary>A black picture was handed on and none has been written yet.</summary>
-    public bool IsWaiting => _showing.Values.Any(s => s.Black is not null && s.Written == 0);
+    /// <summary>A black picture was handed on and isn't written yet.</summary>
+    public bool IsWaiting => _showing.Values.Any(s => s.IsWaiting);
+
+    /// <summary>Another connection to the plugin: a black picture the last one didn't write is due at once.</summary>
+    public void Reconnected()
+    {
+        foreach (var (id, shown) in _showing.Where(s => s.Value.IsWaiting).ToList())
+        {
+            _showing[id] = shown with { IsLost = true };
+        }
+    }
 
     /// <summary>A new frame for this screen is on its way.</summary>
     public void FrameSent(string screenId, ScreenInfo screen)
@@ -48,10 +59,10 @@ public sealed class ScreenRest
         var due = new List<(string, byte[])>();
         foreach (var (id, shown) in _showing.ToList())
         {
-            if (all || _time.GetElapsedTime(shown.Since, now) >= ScreenFrameRules.RestAfter)
+            if (all || shown.IsLost || _time.GetElapsedTime(shown.Since, now) >= ScreenFrameRules.RestAfter)
             {
                 var black = Black(shown.Screen);
-                _showing[id] = shown with { Since = now, Black = black };
+                _showing[id] = shown with { Since = now, Black = black, IsWaiting = true, IsLost = false };
                 due.Add((id, black));
             }
         }
@@ -74,7 +85,7 @@ public sealed class ScreenRest
         }
         else
         {
-            _showing[screenId] = shown with { Written = shown.Written + 1 };
+            _showing[screenId] = shown with { Written = shown.Written + 1, IsWaiting = false, IsLost = false };
         }
     }
 

@@ -87,15 +87,40 @@ public sealed class SpeedGlitchFilterTests
     }
 
     [Fact]
+    public void AfterTheStartOrAGap_TwoAgreeingReadings_DontCountForTheHighestYet()
+    {
+        var filter = FanAndTemperature();
+        foreach (var gap in new float?[] { null, null })
+        {
+            Run(filter, 0, gap, 3571, 3560);
+            Assert.False(filter.IsSettled(0));
+            Run(filter, 0, 3565);
+            Assert.True(filter.IsSettled(0));
+        }
+    }
+
+    [Fact]
+    public void AReadingHandedOutAgain_DoesntConfirmItself()
+    {
+        var filter = FanAndTemperature();
+        Run(filter, 0, 1791, 1791, 1791);
+        Assert.Equal(1791f, filter.Filter(0, 3582));
+        Assert.Equal(1791f, filter.Filter(0, 3582, isRepeat: true));
+        Assert.Equal(1791f, filter.Filter(0, 3582, isRepeat: true));
+        Assert.Equal(1788f, filter.Filter(0, 1788));
+        Assert.Null(filter.Filter(0, null, isRepeat: true)); // too old to show
+    }
+
+    [Fact]
     public void ReadingsThatNeverAgree_ShowTheMiddleOneAfterTwo()
     {
         Shows([1800f, 1800f, 3000f], After(1800, 3600, 900, 3000));
     }
 
     [Fact]
-    public void ImpossibleSpeeds_AreLeftOut_AndBlankWhenTheyStay()
+    public void ImpossibleSpeeds_AreLeftOut_AndBlankFromTheSecondOn()
     {
-        Shows([1800f, 1800f, null, null, 1800f], After(1800, -1, 40000, float.PositiveInfinity, 40000, 1800));
+        Shows([1800f, null, null, null, 1800f], After(1800, -1, 40000, float.PositiveInfinity, 40000, 1800));
     }
 
     [Fact]

@@ -24,6 +24,8 @@ public sealed class FanMisreadsTests
         var line = FanMisreads.Describe([("Pump", 360), ("CPU Fan", 1)], 3600);
         Assert.Contains("The signal of Pump comes and goes", line, StringComparison.Ordinal);
         Assert.DoesNotContain("CPU Fan comes", line, StringComparison.Ordinal);
+        Assert.True(FanMisreads.IsProblem(line));
+        Assert.False(FanMisreads.IsProblem(FanMisreads.Describe([("CPU Fan", 1)], 3600)));
     }
 
     [Fact]

@@ -106,6 +106,11 @@ public sealed partial class PollingService : BackgroundService
     // Misread fan speeds of the last full hour, for Diagnostics; null when there were none.
     private string? _fanNote;
     private int _pollsThisHour;
+    private readonly Dictionary<string, int> _misreadsThisHour = new(StringComparer.Ordinal);
+    private long _fanNoteDueMs = Environment.TickCount64 + (long)GlitchLogEvery.TotalMilliseconds;
+
+    /// <summary>Sensors whose lowest and highest are kept although they are gone, before the gone ones are let go.</summary>
+    private const int MaxMinMax = 10_000;
     private long _glitchLogDueMs = Environment.TickCount64 + (long)GlitchLogEvery.TotalMilliseconds;
 
     // Lowest and highest of every sensor, from the published values: a source's own would keep what the filters leave out.
@@ -395,10 +400,17 @@ public sealed partial class PollingService : BackgroundService
         var tracked = _minMax.Count > 0 && _ids.Length == _buffer.Length;
         var sinceWake = _resumedAt is { } wokeAt ? Stopwatch.GetElapsedTime(wokeAt) : TimeSpan.MaxValue;
         _pollsThisHour++;
+        var source = 0;
         for (var i = 0; i < _buffer.Length; i++)
         {
+            while (source + 1 < _offsets.Length && i >= _offsets[source + 1])
+            {
+                source++;
+            }
+
+            var isRepeat = source < _sources.Count && _sources[source].IsRepeating;
             var raw = _buffer[i].Value is { } read && float.IsInfinity(read) ? null : _buffer[i].Value; // a division by zero somewhere
-            values[i] = _loads.Filter(i, _glitches.Filter(i, _wake.Filter(i, raw, sinceWake)));
+            values[i] = _loads.Filter(i, _glitches.Filter(i, _wake.Filter(i, raw, sinceWake), isRepeat));
             min[i] = _buffer[i].Min;
             max[i] = _buffer[i].Max;
             if (tracked && _minMax.TryGetValue(_ids[i], out var range))
@@ -710,11 +722,14 @@ public sealed partial class PollingService : BackgroundService
         _loads.SetSensors(sensors);
         _wake.SetSensors(sensors);
 
-        // Kept only for sensors that still exist.
-        var current = _ids.ToHashSet(StringComparer.Ordinal);
-        foreach (var gone in _minMax.Keys.Where(id => !current.Contains(id)).ToList())
+        // A sensor that is gone keeps its lowest and highest: after "Restart sensors" some come back a few polls later.
+        if (_minMax.Count > MaxMinMax)
         {
-            _minMax.Remove(gone);
+            var current = _ids.ToHashSet(StringComparer.Ordinal);
+            foreach (var gone in _minMax.Keys.Where(id => !current.Contains(id)).ToList())
+            {
+                _minMax.Remove(gone);
+            }
         }
 
         // Every sensor's min/max is kept here, from the filtered values: the source's own would keep a misread for as long as
@@ -790,28 +805,42 @@ public sealed partial class PollingService : BackgroundService
     private void LogDroppedGlitches(bool force = false)
     {
         var now = Environment.TickCount64;
+        if (now >= _fanNoteDueMs)
+        {
+            CountMisreads(_glitches.TakeDropped());
+            _fanNoteDueMs = now + (long)GlitchLogEvery.TotalMilliseconds;
+            _fanNote = FanMisreads.Describe([.. _misreadsThisHour.Select(m => (m.Key, m.Value))], _pollsThisHour);
+            _misreadsThisHour.Clear();
+            _pollsThisHour = 0;
+        }
+
         if (!force && now < _glitchLogDueMs)
         {
             return;
         }
 
         _glitchLogDueMs = now + (long)GlitchLogEvery.TotalMilliseconds;
-        var dropped = _glitches.TakeDropped();
-        if (!force)
-        {
-            _fanNote = FanMisreads.Describe([.. dropped.Select(d => (d.Index < _names.Length ? _names[d.Index] : "?", d.Count))], _pollsThisHour);
-        }
-
-        _pollsThisHour = 0;
-        if (dropped.Count > 0)
-        {
-            LogGlitchesDropped(_logger, DescribeDropped(dropped));
-        }
+        CountMisreads(_glitches.TakeDropped());
 
         var loads = _loads.TakeDropped();
         if (loads.Count > 0)
         {
             LogLoadsDropped(_logger, DescribeDropped(loads));
+        }
+    }
+
+    /// <summary>Logs the misread speeds dropped and adds them to this hour's, which a change of the catalog doesn't interrupt.</summary>
+    private void CountMisreads(IReadOnlyList<(int Index, int Count)> dropped)
+    {
+        foreach (var (index, count) in dropped)
+        {
+            var name = index < _names.Length ? _names[index] : "?";
+            _misreadsThisHour[name] = _misreadsThisHour.GetValueOrDefault(name) + count;
+        }
+
+        if (dropped.Count > 0)
+        {
+            LogGlitchesDropped(_logger, DescribeDropped(dropped));
         }
     }
 

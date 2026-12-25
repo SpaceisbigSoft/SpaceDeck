@@ -606,8 +606,8 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
 
             if (source.Source == FanMisreads.StatusSource)
             {
-                // Odd readings the collector left out in the last hour: worth knowing, nothing wrong with what is shown.
-                yield return new DiagnosticCheck("Fan speeds", DiagnosticState.Info, source.Message ?? source.Status.ToString());
+                // Odd readings the collector left out in the last hour: worth knowing, a warning when a fan has very many.
+                yield return new DiagnosticCheck("Fan speeds", FanMisreads.IsProblem(source.Message) ? DiagnosticState.Warning : DiagnosticState.Info, source.Message ?? source.Status.ToString());
                 continue;
             }
 

@@ -91,7 +91,7 @@ public sealed class PipeEndToEndTests : IAsyncLifetime
         Assert.Equal(42, history.RequestId);
         Assert.True(history.TimestampsUnixMs.Length >= 2, $"expected several samples, got {history.TimestampsUnixMs.Length}");
         Assert.All(history.Values[0], v => Assert.Equal((float?)12.0f, v));
-        Assert.All(history.Values[1], v => Assert.NotNull(v));
+        Assert.All(history.Values[1].Skip(1), v => Assert.NotNull(v)); // a fan's very first speed waits for a second reading that agrees
     }
 
     [Fact]

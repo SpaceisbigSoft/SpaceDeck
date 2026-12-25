@@ -159,7 +159,8 @@ internal static class ScreenTestCommand
             Console.WriteLine(state.ScreenStatus is { } status
                 ? $"Collector: {status.Message ?? status.Status.ToString()}"
                 : "Collector: no screen pipe status (an older collector?).");
-            if (ScreenPipeCounts.AllLost(before, ScreenPipeCounts.TryFind(state.ScreenStatus?.Message), sent))
+            var after = ScreenPipeCounts.TryFind(state.ScreenStatus?.Message);
+            if (ScreenPipeCounts.AllLost(before, after, sent, HoldsScreen(after?.Sender)))
             {
                 Console.Error.WriteLine("None of the pictures reached the cooler: another program holds its screen, or FanControl's Lian Li plugin isn't connected.");
                 return 1;

@@ -274,7 +274,7 @@ if (crashRingProblem is not null)
     CrashRecorderLog.LogDisabled(startupLogger, crashRingProblem);
 }
 
-if (restartHistory)
+if (!isReplay)
 {
     // A clean stop isn't counted at the next start. Marked as soon as stopping starts: at a Windows shutdown or update
     // reboot the process can be ended before RunAsync returns.
@@ -288,7 +288,7 @@ if (restartHistory)
             ExitAfterCrash();
         }
 
-        if (!crashing)
+        if (!crashing && restartHistory)
         {
             RestartHistory.Stopped(dataDirectory);
         }

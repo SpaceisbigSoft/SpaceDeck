@@ -14,6 +14,11 @@ public static class FanMisreads
     /// <summary>Fans named at most; the rest are counted.</summary>
     private const int MaxNamed = 4;
 
+    private const string ComesAndGoes = "comes and goes";
+
+    /// <summary>Whether a line says that a signal comes and goes: worth a warning in Diagnostics.</summary>
+    public static bool IsProblem(string? line) => line?.Contains(ComesAndGoes, StringComparison.Ordinal) == true;
+
     /// <summary>The line for one hour of <paramref name="readings"/> readings, most misreads first; null when there were none.</summary>
     public static string? Describe(IReadOnlyList<(string Name, int Count)> dropped, int readings)
     {
@@ -34,6 +39,6 @@ public static class FanMisreads
         var many = sorted.Where(d => d.Count >= readings * ManyShare).Take(MaxNamed).Select(d => d.Name).ToList();
         return many.Count == 0
             ? line
-            : $"{line} The signal of {string.Join(", ", many)} comes and goes: check that its plug sits firmly and that the fan or pump runs.";
+            : $"{line} The signal of {string.Join(", ", many)} {ComesAndGoes}: check that its plug sits firmly and that the fan or pump runs.";
     }
 }

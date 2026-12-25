@@ -51,6 +51,9 @@ public sealed class GpuHostFeed
     private float?[] _min = [];
     private float?[] _max = [];
 
+    /// <summary><see cref="Answers"/> when a request went unanswered: those values stay blank until newer ones arrive.</summary>
+    private long _timedOutAt = -1;
+
     /// <param name="staleAfter">Values older than this read blank; null for <see cref="DefaultStaleAfter"/>.</param>
     public GpuHostFeed(TimeSpan? staleAfter = null)
     {
@@ -261,8 +264,13 @@ public sealed class GpuHostFeed
         }
 
         var snapshot = _snapshot;
+        if (askedAt is { } asked && now - asked >= UnansweredAfter)
+        {
+            _timedOutAt = snapshot.Answers;
+        }
+
         var fresh = snapshot.Run != 0 && snapshot.Values.Length > 0 && now - snapshot.ValuesAt <= _staleAfter
-            && (askedAt is not { } asked || now - asked < UnansweredAfter);
+            && snapshot.Answers != _timedOutAt;
         for (var i = 0; i < into.Length; i++)
         {
             float? value = fresh && i < snapshot.Values.Length ? snapshot.Values[i] : null;
