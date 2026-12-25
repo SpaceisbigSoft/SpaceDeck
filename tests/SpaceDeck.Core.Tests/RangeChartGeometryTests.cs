@@ -125,7 +125,7 @@ public class RangeChartGeometryTests
         Assert.Equal("190 °F", RangeChartGeometry.ValueText(SensorKind.Temperature, 87.6, TemperatureUnit.Fahrenheit, culture: Us));
         Assert.Equal("142 W", RangeChartGeometry.ValueText(SensorKind.Power, 142.3, culture: Us));
         Assert.Equal("Warns at 85 °C", RangeChartGeometry.LimitText(SensorKind.Temperature, 85, false, culture: Us));
-        Assert.Equal("Critical at 203 °F", RangeChartGeometry.LimitText(SensorKind.Temperature, 95, true, TemperatureUnit.Fahrenheit, Us));
+        Assert.Equal("Critical from 203 °F", RangeChartGeometry.LimitText(SensorKind.Temperature, 95, true, TemperatureUnit.Fahrenheit, Us));
     }
 
     // ── The times ──

@@ -319,7 +319,7 @@ public class ArtTests
         Assert.Equal(("8:41", "PM", "8:41 PM", "Wed, Dec 23"), (m.Time, m.AmPm, m.FullTime, m.Date));
         Assert.Equal(("1,980 MHz", "6.1/8 GB", "46%"), (m.GpuClock!.Text, m.VideoMemory!.OfTotal, m.CpuLoad!.Text));
         Assert.Equal([58, 60, 63], ArtModel.Resample(m.CpuHistory, 18).Take(3).Select(p => Math.Round(p.Value, 6)));
-        Assert.Equal((PumpDisplayState.Warning, "Above 85 °C limit"), (ArtModel.Warning.Cpu!.State, ArtModel.Warning.Alert!.Text));
+        Assert.Equal((PumpDisplayState.Warning, "Warns at 85 °C"), (ArtModel.Warning.Cpu!.State, ArtModel.Warning.Alert!.Text));
         Assert.Equal(PumpDisplayState.Critical, ArtModel.Critical.Gpu!.State);
         Assert.Equal("No readings since 7:30 PM", ArtModel.NoReadings.Notice);
         Assert.Equal((null, null, "72"), (ArtModel.Bare.Gpu, ArtModel.Bare.Memory, ArtModel.Bare.Main.Number));
@@ -465,7 +465,7 @@ public class ArtTests
     private static IEnumerable<(string State, PumpDisplayModel Model)> RingStates()
     {
         var calm = PumpDisplayModel.Example;
-        var warning = calm with { Main = calm.Main with { Number = "88", Fraction = 0.88, State = PumpDisplayState.Warning }, Alert = new("Above 85 °C limit", PumpDisplayState.Warning) };
+        var warning = calm with { Main = calm.Main with { Number = "88", Fraction = 0.88, State = PumpDisplayState.Warning }, Alert = new("Warns at 85 °C", PumpDisplayState.Warning) };
         PumpDisplayValue Full(PumpDisplayValue value, string number) => value with { Number = number, Fraction = 1, Peak = 1, State = PumpDisplayState.Critical };
         PumpDisplayValue Lost(PumpDisplayValue value) => value with { Number = "—", Fraction = 0, Peak = null, PeakText = "", State = PumpDisplayState.NoReading };
         var stopped = calm with { Main = Lost(calm.Main), Others = [.. calm.Others.Select(Lost)], Notice = "No readings since 7:30 PM" };
@@ -475,13 +475,13 @@ public class ArtTests
         {
             Main = Full(calm.Main, "100"),
             Others = [Full(calm.Others[0], "100"), Full(calm.Others[1], "100"), Full(calm.Others[2], "3,620")],
-            Alert = new("Critical: above 95 °C", PumpDisplayState.Critical),
+            Alert = new("Critical: from 95 °C", PumpDisplayState.Critical),
         });
         yield return ("widest in °F", new()
         {
             Main = Full(calm.Main, "212") with { Unit = "°F", MinimumText = "32", MaximumText = "212", PeakText = "212°" },
             Others = [.. calm.Others.Take(2).Select(o => Full(o, "212") with { Unit = "°F", MinimumText = "32", MaximumText = "212" }), Full(calm.Others[2], "3,620")],
-            Alert = new("Critical: GPU above 190.4 °F", PumpDisplayState.Critical),
+            Alert = new("Critical: GPU from 190.4 °F", PumpDisplayState.Critical),
         });
         yield return ("without limits", calm with { Main = calm.Main with { Warning = null, Critical = null, Peak = null, PeakText = "" } });
         yield return ("without a maximum", calm with { Others = [calm.Others[0], calm.Others[1], calm.Others[2] with { HasScale = false, MinimumText = "", MaximumText = "" }] });

@@ -176,10 +176,10 @@ public class StatusPickerTests
     }
 
     [Fact]
-    public void LostCooler_NamesTheHeader_NotAPumpThatRuns()
+    public void LostCooler_NamesTheHeader_AsTheRestartPanelDoes_NotAPumpThatRuns()
     {
         var text = StatusPicker.Pick(Input() with { Sensors = [.. LostCooler(At(22, 16)), Pump with { Name = "Rear fan", Value = 1800 }] }).Line.Text;
-        Assert.Equal("No coolant reading since 10:16 PM. The motherboard’s Rear fan header reads 1,800 RPM.", text);
+        Assert.Equal("No coolant reading since 10:16 PM. The motherboard’s Pump Fan header reads 1,800 RPM.", text);
     }
 
     [Fact]

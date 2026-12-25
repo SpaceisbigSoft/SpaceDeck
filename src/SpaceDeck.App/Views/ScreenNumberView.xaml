@@ -19,7 +19,7 @@
           <TextBlock Text="{Binding Title}" FontSize="{Binding Screen.Sizes.Label}" MaxWidth="{Binding Screen.Sizes.LongestLabel}" TextTrimming="CharacterEllipsis"
                      Foreground="{DynamicResource Skin.TextMuted}" />
         </Viewbox>
-        <c:StateMark Grid.Column="1" Margin="12,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" State="{Binding Screen.State}" Size="{Binding Screen.Sizes.Label}" />
+        <c:StateMark Grid.Column="1" Margin="12,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" State="{Binding Screen.Sign}" Size="{Binding Screen.Sizes.Label}" />
       </Grid>
       <Grid Height="{Binding Screen.Sizes.NumberHeight}">
         <Grid.ColumnDefinitions>
@@ -27,7 +27,7 @@
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
         <!-- Without a title its symbol stands beside the number. -->
-        <c:StateMark Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" State="{Binding Screen.State}" Size="{Binding Screen.Sizes.Label}"
+        <c:StateMark Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" State="{Binding Screen.Sign}" Size="{Binding Screen.Sizes.Label}"
                      Visibility="{Binding HasTitle, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
         <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Visibility="{Binding Screen.HasNumber, Converter={StaticResource VisibleWhen}}">
           <TextBlock Margin="{Binding Screen.NumberMargin}" FontFamily="{DynamicResource Skin.Font.Display}" Typography.NumeralAlignment="Tabular"><Run
@@ -60,7 +60,7 @@
         <TextBlock Text="{Binding Title}" FontSize="{Binding Screen.Sizes.Label}" MaxWidth="{Binding Screen.Sizes.LongestLabel}" TextTrimming="CharacterEllipsis"
                      Foreground="{DynamicResource Skin.TextMuted}" />
       </Viewbox>
-      <c:StateMark Grid.Column="1" Margin="12,0" VerticalAlignment="Center" State="{Binding Screen.State}" Size="{Binding Screen.Sizes.Label}" />
+      <c:StateMark Grid.Column="1" Margin="12,0" VerticalAlignment="Center" State="{Binding Screen.Sign}" Size="{Binding Screen.Sizes.Label}" />
       <Viewbox Grid.Column="2" StretchDirection="DownOnly" HorizontalAlignment="Right">
         <Grid>
           <TextBlock FontSize="{Binding Screen.Sizes.Label}" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource Skin.Text}"

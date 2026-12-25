@@ -208,6 +208,15 @@ public sealed class DashboardStartersTests
         Assert.Equal("", DashboardStarters.Create(DashboardStarter.Empty, []).LeftOutText);
     }
 
+    [Theory]
+    [InlineData(HardwareKind.Cooler, "Cooler pump")]
+    [InlineData(HardwareKind.SuperIo, "Motherboard pump")]
+    public void ThePump_SaysWhoseItIs(HardwareKind kind, string title)
+    {
+        var pc = new Pc().Amd(8).Add("device", "Device", kind, (SensorKind.Fan, "Pump"));
+        Assert.Equal(title, DashboardStarters.Create(DashboardStarter.SquareScreen, pc.Sensors).Document.Tiles[^1].Title);
+    }
+
     [Fact]
     public void ACardWithoutHotSpot_ShowsItsTemperature()
     {

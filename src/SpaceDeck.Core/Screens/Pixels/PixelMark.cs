@@ -3,8 +3,8 @@ using SpaceDeck.Core.Screens.Art;
 namespace SpaceDeck.Core.Screens.Pixels;
 
 /// <summary>
-/// The sign on a growing display while something is wrong: the app's triangle or octagon, or a "?" while the cooler's own reading
-/// is missing. The pictures change with an alarm too, but nobody can know that lightning over a volcano means one.
+/// The sign on a growing display while something is wrong: the app's triangle or octagon, or a "?" while all readings or
+/// the cooler's own are missing. The pictures change with an alarm too, but nobody can know that lightning over a volcano means one.
 /// </summary>
 internal static class PixelMark
 {
@@ -17,7 +17,7 @@ internal static class PixelMark
     private static readonly (double X, double Y)[] Triangle = [(12, 3), (22, 21), (2, 21)];
     private static readonly (double X, double Y)[] Octagon = [(7.5, 1.5), (16.5, 1.5), (22.5, 7.5), (22.5, 16.5), (16.5, 22.5), (7.5, 22.5), (1.5, 16.5), (1.5, 7.5)];
     private static readonly (double X, double Y)[][] Exclamation = [[(12, 9.5), (12, 14.2)], [(12, 17.9), (12, 18)]];
-    private static readonly (double X, double Y)[][] Cross = [[(8.2, 8.2), (15.8, 15.8)], [(15.8, 8.2), (8.2, 15.8)]];
+    private static readonly (double X, double Y)[][] CriticalExclamation = [[(12, 6.5), (12, 13)], [(12, 17.2), (12, 17.3)]]; // in the octagon's middle
     private static readonly (double X, double Y)[][] Question =
     [
         [(8.7, 9.3), (9.1, 7.6), (10.3, 6.5), (12, 6.1), (13.8, 6.5), (15, 7.7), (15.2, 9.3), (14.4, 10.8), (12.7, 12), (12, 13.2), (12, 14.2)],
@@ -38,7 +38,7 @@ internal static class PixelMark
         var (left, top) = ((width / 2d) - (12 * scale), height - (Below * unit) - (24 * scale));
         Rgba plate = state switch { PumpDisplayState.Warning => ArtPalette.Warning(Rgba.Black), PumpDisplayState.Critical => ArtPalette.Critical(Rgba.Black), _ => "#D5DAE1" };
         Rgba dark = "#140F08";
-        var lines = state switch { PumpDisplayState.Warning => Exclamation, PumpDisplayState.Critical => Cross, _ => Question };
+        var lines = state switch { PumpDisplayState.Warning => Exclamation, PumpDisplayState.Critical => CriticalExclamation, _ => Question };
         for (var y = Math.Max(0, (int)(top - (3 * scale))); y < height; y++)
         {
             for (var x = Math.Max(0, (int)(left - (3 * scale))); x < Math.Min(width, left + (27 * scale)); x++)

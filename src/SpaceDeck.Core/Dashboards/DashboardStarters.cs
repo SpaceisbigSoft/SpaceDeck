@@ -256,7 +256,7 @@ public static class DashboardStarters
         var pump = Pump(sensors);
         AddMissing(missing, (cpu is null, "processor temperature"), (gpu is null, "graphics card temperature"), (coolant is null, "coolant"), (pump is null, "pump"));
         var gpuTitle = gpu is not null && Is(gpu, "GPU Hot Spot") ? "GPU hot spot" : "GPU";
-        var readings = new (string Title, StarterSensor? Sensor)[] { ("CPU", cpu), (gpuTitle, gpu), ("Coolant", coolant), ("Pump", pump) }
+        var readings = new (string Title, StarterSensor? Sensor)[] { ("CPU", cpu), (gpuTitle, gpu), ("Coolant", coolant), (pump is null ? "Pump" : Status.StatusNames.Pump(pump.HardwareKind) ?? "Pump", pump) }
             .Where(r => r.Sensor is not null).ToList();
         var cells = CoolerScreenLayout.Arrange(readings.Count, ScreenLayoutGrid.For(doc.Screen!));
         for (var i = 0; i < readings.Count; i++)

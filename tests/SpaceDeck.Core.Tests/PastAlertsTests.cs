@@ -153,6 +153,7 @@ public sealed class PastAlertsTests : IDisposable
         string Text(PastAlertEvent e, TemperatureUnit unit = TemperatureUnit.Celsius) => HistoryMarkList.Alert(new PastAlert(e, 5, 9), unit, CultureInfo.InvariantCulture).Text;
         Assert.Equal("GPU hot spot 96.0 °C, warns at 95.0 °C", Text(worst));
         Assert.Equal("GPU hot spot 204.8 °F, warns at 203.0 °F", Text(worst, TemperatureUnit.Fahrenheit));
+        Assert.Equal("GPU hot spot 96.0 °C, critical from 95.0 °C", Text(worst with { To = AlertLevel.Critical }));
         Assert.Equal("Pump 0 RPM, critical below 500 RPM", Text(worst with { Name = "Pump", To = AlertLevel.Critical, Kind = SensorKind.Fan, Value = 0, Limit = 500, IsBelow = true }));
         Assert.Equal("GPU hot spot: 96.0 °C (limit 95.0 °C)", Text(worst with { Kind = null }));
         Assert.Equal(new HistoryMark(HistoryMarkKind.Warning, 5, 9, "GPU hot spot 96.0 °C, warns at 95.0 °C", "a"), HistoryMarkList.Alert(new PastAlert(worst, 5, 9), TemperatureUnit.Celsius, CultureInfo.InvariantCulture));

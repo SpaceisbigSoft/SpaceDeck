@@ -151,12 +151,12 @@ public static class RangeChartGeometry
         return UnitFormatter.Format(kind, (float)value, decimals, unit, culture);
     }
 
-    /// <summary>"Warns at 85 °C", "Critical at 95 °C".</summary>
+    /// <summary>"Warns at 85 °C", "Critical from 95 °C".</summary>
     public static string LimitText(SensorKind kind, double value, bool isCritical, TemperatureUnit unit = TemperatureUnit.Celsius, IFormatProvider? culture = null)
     {
         culture ??= CultureInfo.CurrentCulture;
         var shown = ShownUnit.Of(kind, unit, Math.Abs(value));
-        return $"{(isCritical ? "Critical" : "Warns")} at {shown.WithUnit(shown.ToShown(value).ToString("#,0.###", culture))}";
+        return $"{(isCritical ? "Critical from" : "Warns at")} {shown.WithUnit(shown.ToShown(value).ToString("#,0.###", culture))}";
     }
 
     /// <summary>The times to print below a chart, on round times of the clock and the calendar, at most about <paramref name="maxTicks"/>.</summary>

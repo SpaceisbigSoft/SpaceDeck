@@ -78,7 +78,7 @@ public static class ArtCanvasExtensions
         }
     }
 
-    /// <summary>The app's triangle with "!" (warning) or octagon with "×" (critical) in a square; nothing for any other state.</summary>
+    /// <summary>The app's triangle with "!" (warning) or octagon with "!" (critical) in a square; nothing for any other state.</summary>
     public static void Mark(this IArtCanvas canvas, PumpDisplayState state, double x, double y, double size, Rgba colour)
     {
         if (state is not (PumpDisplayState.Warning or PumpDisplayState.Critical))
@@ -98,7 +98,7 @@ public static class ArtCanvasExtensions
             else
             {
                 canvas.Fill(Octagon, colour);
-                canvas.Stroke(Cross, sign, ArtStroke.Round(2.4));
+                canvas.Stroke(CriticalExclamation, sign, ArtStroke.Round(2.4));
             }
         }
     }
@@ -106,5 +106,5 @@ public static class ArtCanvasExtensions
     private static readonly ArtPath Triangle = ArtPath.Parse("M12 3 22 21H2Z");
     private static readonly ArtPath Exclamation = ArtPath.Parse("M12 9.5V14.2M12 17.9V18");
     private static readonly ArtPath Octagon = ArtPath.Parse("M7.5 1.5H16.5L22.5 7.5V16.5L16.5 22.5H7.5L1.5 16.5V7.5Z");
-    private static readonly ArtPath Cross = ArtPath.Parse("M8.2 8.2 15.8 15.8M15.8 8.2 8.2 15.8");
+    private static readonly ArtPath CriticalExclamation = ArtPath.Parse("M12 6.5V13M12 17.2V17.3"); // in the octagon's middle
 }

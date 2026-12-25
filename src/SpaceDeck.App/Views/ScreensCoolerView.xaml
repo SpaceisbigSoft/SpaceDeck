@@ -87,7 +87,7 @@
 
                 <!-- Both are drawn from the readings; a display that moves takes them every second -->
                 <StackPanel Visibility="{Binding UsesInterval, Converter={StaticResource VisibleWhen}}">
-                  <controls:SettingRow Title="Update" Help="A dashboard with an animated GIF is sent more often, up to the frames a second below.">
+                  <controls:SettingRow Title="Update" Help="A dashboard with an animated GIF is sent more often.">
                     <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Intervals}" SelectedItem="{Binding Interval}" DisplayMemberPath="Label" />
                   </controls:SettingRow>
                 </StackPanel>
