@@ -164,7 +164,14 @@ internal sealed class HeliumDiagonalDesign : IArtDesign
             void Wing(double x, string text, string number, PumpDisplayState state)
             {
                 var hasMark = state is PumpDisplayState.Warning or PumpDisplayState.Critical;
-                var width = c.Runs(x + (hasMark ? 12 : 0), 6, ArtAnchor.Middle, 140, new(text + " ", name), new(number, value));
+                if (hasMark && x > half)
+                {
+                    // Clear of the pill: "COOLANT 126°F" and its mark are wider than their usual place.
+                    var taken = Math.Min(150, ArtFonts.Measure(text + " ", name) + ArtFonts.Measure(number, value));
+                    x = Math.Max(x, half + 24 + (taken / 2));
+                }
+
+                var width = c.Runs(x + (hasMark ? 12 : 0), 6, ArtAnchor.Middle, 150, new(text + " ", name), new(number, value));
                 if (hasMark)
                 {
                     c.Circle(x - (width / 2) - 4, 0, 13, ground);

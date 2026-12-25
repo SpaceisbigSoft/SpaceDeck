@@ -52,8 +52,12 @@ public readonly record struct PixelTarget(double Load, double Heat, double Alarm
             PixelGrowth.GpuTemperature => (gpu, gpu),
             _ => (Higher(cpuLoad, gpuLoad) ?? hottest, hottest),
         };
-        var mark = model.Alert?.State ?? PumpDisplayState.Normal;
         PumpDisplayValue?[] all = [model.Cpu, model.Gpu, model.Coolant, model.Pump];
+
+        // Without a processor reading the model has no words for a lost coolant or pump; the sign says it all the same. With nothing
+        // reporting at all it goes dim instead.
+        var isLost = all.Any(v => v is { HasValue: true }) && (model.Coolant is { HasValue: false } || model.Pump is { HasValue: false });
+        var mark = model.Alert?.State ?? (isLost ? PumpDisplayState.NoReading : PumpDisplayState.Normal);
         var alarm = all.Any(v => v?.State == PumpDisplayState.Critical) ? 1 : all.Any(v => v?.State == PumpDisplayState.Warning) ? 0.5 : 0;
         if (load is null)
         {

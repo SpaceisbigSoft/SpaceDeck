@@ -139,10 +139,11 @@ internal sealed class PumpDisplayPlayer
             var (frame, sent, isDone) = (0L, -1L, false);
             var (grown, lastDrawn) = (TimeSpan.Zero, TimeSpan.Zero);
             ArtPalette? drawnPalette = null; // of the last frame that went out
+            var drawnMark = PumpDisplayState.Normal; // and the sign on it
 
             // The reading it grows with is missing while others go on: the next frame would be the same picture.
             bool IsResting(Input now) => isSmooth && !now.IsStopped && growing is { IsAtRest: true } && now.Palette == drawnPalette
-                && PixelTarget.Of(now.Model, Playback.GrowsWith) is { HasReadings: false, Mark: PumpDisplayState.Normal };
+                && PixelTarget.Of(now.Model, Playback.GrowsWith) is { HasReadings: false } target && target.Mark == drawnMark;
 
             WaitHandle[] wakes = [_changed, token.WaitHandle];
             while (!token.IsCancellationRequested)
@@ -199,6 +200,7 @@ internal sealed class PumpDisplayPlayer
                     else if (!token.IsCancellationRequested && TrySend(jpeg, token))
                     {
                         drawnPalette = input.Palette;
+                        drawnMark = PixelTarget.Of(input.Model, Playback.GrowsWith).Mark;
                         isDone = isStopped && (!isSmooth || (growing?.IsAtRest ?? animator.IsAtRest));
                         var now = clock.Elapsed;
                         meter.Add(now);

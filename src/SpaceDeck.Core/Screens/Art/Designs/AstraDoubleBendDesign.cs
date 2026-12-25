@@ -115,14 +115,13 @@ internal sealed class AstraDoubleBendDesign : IArtDesign
         }
     }
 
-    /// <summary>The graphics card, or the coolant; one of the others takes its place while only that one is past a limit.</summary>
+    /// <summary>The graphics card, or the coolant; one of the others takes its place while the alert is about that one.</summary>
     private static PumpDisplayValue? Second(ArtModel m, PumpDisplayValue top)
     {
         PumpDisplayValue?[] all = [m.Gpu, m.Coolant, m.Pump];
         var others = all.OfType<PumpDisplayValue>().Where(v => v.Part != top.Part).ToList();
         var usual = others.FirstOrDefault(v => v.Part != PumpDisplayPart.Pump);
-        var alert = m.Alert?.State;
-        return alert is null || top.State == alert || usual?.State == alert ? usual : others.FirstOrDefault(v => v.State == alert) ?? usual;
+        return AlertWords.Owner(m) is { } owner && owner.Part != top.Part ? owner : usual;
     }
 
     private static ArtReading? LoadOf(ArtModel m, PumpDisplayValue v) => v.Part switch
@@ -188,7 +187,7 @@ internal sealed class AstraDoubleBendDesign : IArtDesign
         var name = new ArtText(ArtFont.InterBold, 31, ink) { Spacing = 0.35, MaxWidth = 150 };
         if (v.IsTrouble)
         {
-            var isMeant = m.Main.State == m.Alert?.State ? isMain : v == new[] { m.Gpu, m.Coolant, m.Pump }.FirstOrDefault(o => o?.State == m.Alert?.State);
+            var isMeant = v == AlertWords.Owner(m);
             var words = isMeant ? m.Alert?.Text ?? "" : "";
             var pulse = m.Motion.Pulse(v.State);
             var isCritical = v.State == PumpDisplayState.Critical;

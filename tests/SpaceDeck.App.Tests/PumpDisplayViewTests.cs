@@ -456,6 +456,8 @@ public class PumpDisplayViewTests
             player.Show(lost, isStopped: false, null);
             Wait(() => Volatile.Read(ref sent) >= 2);
             Assert.InRange(since.ElapsedMilliseconds, 0, 2500);
+            Thread.Sleep(1500);
+            Assert.Equal(2, Volatile.Read(ref sent)); // and rests with it
             last = null;
             player.Show(missing, isStopped: false, null);
             Wait(() => last is { IsAtRest: true });

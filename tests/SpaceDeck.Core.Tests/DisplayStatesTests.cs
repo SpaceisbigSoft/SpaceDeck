@@ -1,5 +1,6 @@
 using System.Globalization;
 using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Readings;
 using SpaceDeck.Core.Screens;
@@ -36,14 +37,15 @@ public class DisplayStatesTests
 
         foreach (var (model, words, least) in new[]
         {
-            (ArtModel.Warning, "above 85 °C limit", 17.9), (ArtModel.HotCoolant, "coolant above 50 °C", 17.9),
+            (ArtModel.Warning, "above 85 °C limit", 17.9), (ArtModel.Critical, "above 88 °C", 17.9), (With(coolant: 52, unit: TemperatureUnit.Fahrenheit), "coolant above 122 °F", 17.9), (ArtModel.HotCoolant, "coolant above 50 °C", 17.9),
             (ArtModel.LostCoolant, "No coolant reading", 17.9), (NothingFromTheCooler, "No coolant or pump reading", 15),
         })
         {
             var texts = Draw(model).Texts;
             var joined = string.Join(' ', texts.Select(t => t.Text)).Replace("  ", " ", StringComparison.Ordinal);
             Assert.Contains(words, joined, StringComparison.OrdinalIgnoreCase);
-            foreach (var text in texts.Where(t => t.Text.Length > 4 && (words.Contains(t.Text, StringComparison.OrdinalIgnoreCase) || t.Text.Contains(words, StringComparison.OrdinalIgnoreCase))))
+            var alert = model.Alert!.Text; // on one line or two
+            foreach (var text in texts.Where(t => t.Text.Length > 4 && (alert.Contains(t.Text.Trim(), StringComparison.OrdinalIgnoreCase) || t.Text.Contains(words, StringComparison.OrdinalIgnoreCase))))
             {
                 Assert.True(text.Size >= least, $"\"{text.Text}\" is only {text.Size:0.0} high");
                 Assert.True(text.Box is { X: >= -0.5, Y: >= -0.5, Right: <= 480.5, Bottom: <= 480.5 }, $"\"{text.Text}\" goes over the edge: {text.Box}");
@@ -93,9 +95,58 @@ public class DisplayStatesTests
         var before = picture.Still(calm, colours).ToArray();
         Assert.True(picture.IsAtRest);
         Assert.NotEqual(before, picture.Next(lost, colours, 1));
-        Assert.False(picture.IsAtRest); // the sign must be taken off again
+        Assert.Equal((true, PumpDisplayState.NoReading), (picture.IsAtRest, picture.Mark)); // rests with its sign, until another is wanted
         picture.Next(calm, colours, 2);
-        Assert.True(picture.IsAtRest);
+        Assert.Equal((true, PumpDisplayState.Normal), (picture.IsAtRest, picture.Mark));
+    }
+
+    /// <summary>The processor's reading is gone, so the model has other words; the lost coolant still gets its sign.</summary>
+    [Fact]
+    public void ALostCoolant_HasItsSign_AlsoWithoutAProcessorReading()
+    {
+        ArtModel Without(double? coolant, double? pump, double? gpu = 74) => With(coolant, pump, cpu: null, gpu: gpu);
+        PumpDisplayState Mark(ArtModel m) => PixelTarget.Of(m, PixelGrowth.LoadAndTemperature).Mark;
+        Assert.Null(Without(null, 2910).Alert);
+        Assert.Equal(PumpDisplayState.NoReading, Mark(Without(null, 2910)));
+        Assert.Equal(PumpDisplayState.NoReading, Mark(Without(30, null)));
+        Assert.Equal(PumpDisplayState.Normal, Mark(Without(30, 2910)));
+        Assert.Equal(PumpDisplayState.Normal, Mark(Without(null, null, gpu: null))); // everything stopped: dim, no sign
+    }
+
+    /// <summary>A graphics card that sleeps has no reading either: the words are still about the coolant.</summary>
+    [Fact]
+    public void ALostCoolant_IsNotTakenForASleepingGraphicsCard()
+    {
+        var model = With(coolant: null, gpu: null);
+        Assert.Equal("No coolant reading", model.Alert!.Text);
+        string[] Of(string id, ArtModel m) => [.. SvgArtCanvas.DrawOn(new SvgArtCanvas(), ArtDesigns.All.First(d => d.Id == id), m).Texts.Select(t => t.Text)];
+        Assert.Contains("COOLANT", Of("astra-return-loop", model), StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain("GPU", Of("astra-double-bend", model));
+        foreach (var design in ArtDesigns.All)
+        {
+            Assert.Contains("coolant", string.Join(' ', Of(design.Id, model)), StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>Its wing with the hot coolant stays clear of the words in the middle, in °F too.</summary>
+    [Theory]
+    [InlineData(TemperatureUnit.Celsius)]
+    [InlineData(TemperatureUnit.Fahrenheit)]
+    public void TheDiagonalsCoolant_StaysClearOfThePill(TemperatureUnit unit)
+    {
+        // Along the sash, from the middle: the pill ends at 130, and the mark takes 25 before the text.
+        var wing = SvgArtCanvas.DrawOn(new SvgArtCanvas(), ArtDesigns.All.First(d => d.Id == "helium-diagonal"), With(coolant: 52, unit: unit)).Texts.First(t => t.Text.StartsWith("COOLANT", StringComparison.Ordinal));
+        var along = ((wing.Box.X - 240) + (240 - wing.Box.Bottom)) / Math.Sqrt(2);
+        Assert.True(along > 155, $"{along:0}: {wing}");
+    }
+
+    /// <summary>Only the coolant's red is cut short: any other zone goes to its end.</summary>
+    [Fact]
+    public void TheRingsZones_LeaveNoGap()
+    {
+        // The bar is 448 wide from 16 on: the warning zone goes from 240 to 374.4.
+        var svg = SvgArtCanvas.Draw(ArtDesigns.All.First(d => d.Id == "colour-ring"), With(coolant: 30, warning: 50, critical: 80));
+        Assert.Contains(svg.Split('\n'), l => l.Contains("M240 ", StringComparison.Ordinal) && l.Contains("L374.4 ", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -138,17 +189,18 @@ public class DisplayStatesTests
 
     private static string[] Lab(ArtModel m) => [.. SvgArtCanvas.DrawOn(new SvgArtCanvas(), ArtDesigns.All.First(d => d.Id == "helium-lab"), m).Texts.Select(t => t.Text)];
 
-    private static ArtModel With(double? coolant, double? pump = 2910, double? warning = 45, double? critical = 50, double cpuWarning = 85)
+    private static ArtModel With(double? coolant, double? pump = 2910, double? warning = 45, double? critical = 50, double cpuWarning = 85,
+        double? cpu = 72, double? gpu = 74, TemperatureUnit unit = TemperatureUnit.Celsius)
     {
         PumpDisplayReading Of(string name, SensorKind kind, HardwareKind part, double? value, AlertRule? rule) =>
             new(new ReadingFacts(name, kind, part, name) { Rule = rule, Maximum = kind == SensorKind.Fan ? 3620 : null }, value, value);
         return ArtModel.Example with
         {
             Readings = PumpDisplayModel.Of(
-                Of("CPU Package", SensorKind.Temperature, HardwareKind.Cpu, 72, new() { WarningAbove = cpuWarning, CriticalAbove = 95 }),
-                Of("GPU Core", SensorKind.Temperature, HardwareKind.Gpu, 74, new() { WarningAbove = 80, CriticalAbove = 88 }),
+                Of("CPU Package", SensorKind.Temperature, HardwareKind.Cpu, cpu, new() { WarningAbove = cpuWarning, CriticalAbove = 95 }),
+                Of("GPU Core", SensorKind.Temperature, HardwareKind.Gpu, gpu, new() { WarningAbove = 80, CriticalAbove = 88 }),
                 Of("Coolant", SensorKind.Temperature, HardwareKind.Cooler, coolant, warning is null && critical is null ? null : new() { WarningAbove = warning, CriticalAbove = critical }),
-                Of("Pump", SensorKind.Fan, HardwareKind.Cooler, pump, null), culture: CultureInfo.GetCultureInfo("en-US"))!,
+                Of("Pump", SensorKind.Fan, HardwareKind.Cooler, pump, null), unit: unit, culture: CultureInfo.GetCultureInfo("en-US"))!,
         };
     }
 }
