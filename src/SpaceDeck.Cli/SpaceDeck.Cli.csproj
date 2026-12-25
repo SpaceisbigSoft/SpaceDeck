@@ -12,7 +12,17 @@
     <ProjectReference Include="..\SpaceDeck.Core\SpaceDeck.Core.csproj" />
     <ProjectReference Include="..\SpaceDeck.Sources.Lhm\SpaceDeck.Sources.Lhm.csproj" />
     <ProjectReference Include="..\SpaceDeck.Integrations.FanControl\SpaceDeck.Integrations.FanControl.csproj" />
+  </ItemGroup>
+
+  <!--
+    lianli-listen opens the cooler itself, which only FanControl's plugin may do on a user's PC: a developer's experiment,
+    in debug builds only, so no release has it.
+  -->
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
     <ProjectReference Include="..\SpaceDeck.Sources.LianLi\SpaceDeck.Sources.LianLi.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Configuration)' != 'Debug'">
+    <Compile Remove="LianLiListenCommand.cs" />
   </ItemGroup>
 
 </Project>
