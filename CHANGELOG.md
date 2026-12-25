@@ -18,17 +18,24 @@ Good to know before you update:
   them on the Alerts page.
 - **The first time you close the window, SpaceDeck asks once** whether to keep running in the tray, for alerts, sidebar and phone, or
   to end. You can change that in Settings.
-- **Memory sticks now have temperature limits, in every look.** A hot stick gets a color, can notify you, and can switch
-  to your alert fan profile, if you use those. If you don't want that, turn its limits off on the Alerts page.
+- **Memory sticks now have temperature limits too:** those the stick reports, else warning at 55 °C and critical at
+  85 °C. You can turn them off for each stick on the Alerts page.
 - Update the app and the background service together; the installer does both. With an older service, History goes back
   only 7 days and the cooler's USB connection can't be restarted.
 - **Known problem: moving pictures can hang the cooler's USB connection** (Lian Li GA II LCD). The screen freezes and the
   coolant reading is gone; the pump went on in every hang so far. It can also happen with the GIFs and videos of 0.2.x.
-  The cause isn't found yet, so the new displays stand still at first, and moving ones are marked experimental. "Restart
+  There is no cure yet, so the new displays stand still at first, and moving ones are marked experimental. "Restart
   cooler USB" brought the cooler back in three real hangs. If it doesn't, shut the PC down.
-<!-- LEAD: when the build is chosen, take the arrow and the comment signs off the next lines, put the number in, and delete
-this note. A version can't be published while it is here (scripts/Test-ReleaseReady.ps1).
-- **The FanControl plugin in this release is 2.0.???.** (Say here what changed in it since 0.2.3, or that it is the same.)
+<!-- LEAD: when the plugin's commit is pinned, take the arrow and the comment signs off the next lines, put the number in,
+and delete this note. A version can't be published while it is here (scripts/Test-ReleaseReady.ps1).
+- **The FanControl plugin in this release is 2.0.???.** New since 0.2.3:
+  - It doesn't cure the hanging USB connection. Plug the cooler's USB cable straight into a USB 2.0 header on the
+    motherboard, not into a hub or splitter.
+  - If the cooler refuses pictures, the plugin stops sending them for a while, and the coolant, pump and fan readings go on.
+  - Fan curves stay with the right fans however long the PC was off, and when a hub moves to another USB port.
+  - A leftover pump control of the GA II LCD, which did nothing, is gone from FanControl. The pump's speed is still shown.
+  - A wireless receiver that has failed is reset, and wireless fans get their speed before their lighting.
+  - Saved ring colors are no longer lost while their file is in use, and a failing device no longer fills the log.
 -->
 - **Before you install the plugin, update FanControl to V245 or newer** (an older one then shows no sensors at all) and close
   L-Connect. **Afterwards look at the Lian Li controls in FanControl:** they can come back switched off and without
@@ -46,9 +53,9 @@ In the new look:
   were stay in the list under "As before 0.3".
 - **History for any time from a minute to a year**, with a chart for each unit. Drag across a chart to zoom in, or choose
   last night or a time of your own. Alerts, crashes and recordings are marked, and a table gives each sensor's lowest,
-  average and highest, and when it was highest.
+  average and highest, and when it was highest. The recordings list says which sensors went past their limits.
 - **Ready-made layouts for small screens.** "New dashboard" offers 1920 × 480, 480 × 1920 and the cooler's 480 × 480,
-  filled with what your PC has, or an empty dashboard.
+  filled with what your PC has, or an empty dashboard. Under Screens → Other monitors it opens on that screen at once.
 - **Groups for one part of the PC**: up to three big numbers, the cores, and rows with peak and limit. Cooling and
   Voltages can be groups too.
 - **Choose rows…** picks a section's rows, their order and names, and which have a bar, a number or a peak. The tile
@@ -85,23 +92,17 @@ In both looks:
 - **Phone page:** a QR code of the address on the Phone tab, and what to check if the page doesn't open.
 - **Other programs can pair for sensor data only.** Their key opens no dashboards and no fan profiles.
 - **Diagnostics says more:** when the processor temperature, the motherboard's sensors or memory temperatures are missing,
-  when PawnIO is outdated, and which fans send odd signals.
-- The cooler's screen and (new look) the sidebar can be set up before you turn them on.
-- Screens, Other monitors (new look): "New dashboard" for a small screen, shown there at once if it is connected.
-
+  when the PawnIO driver is outdated, and which fans send odd signals.
+- The cooler's screen and, in the new look, the sidebar can be set up before you turn them on.
 - **Easier on eyes and ears:** screen readers hear warnings, errors and results such as "Saved". With a Windows contrast theme
   on, SpaceDeck shows its High contrast look and your own again afterwards; classic looks do so only with a dark contrast
   theme. Switch it under Settings, Look.
 - Sensor names such as PCH, CPU Socket and GPU Hot Spot have an explanation as tooltip.
-- The recordings list (new look) says which sensors went past their limits.
-- History (new look): "Add fans", marks for fan profile switches, and sensor names at the peaks.
 
 ### Changed
 In both looks:
 - **A voltage's bar runs from its lowest to its highest reading** instead of from 0, so a Vcore bar moves. Every
   reading counts, so the bar ends at the peak.
-- **Memory sticks** use the limits they report, else 55 °C (warning) and 85 °C (critical). Each stick can be left out on the
-  Alerts page.
 - **AMD Ryzen limits follow the model.** Ryzen 3000, 5000 and X3D desktop processors warn near the temperature where they slow
   down (a 7800X3D at 88 °C). All others keep 100 and 105 °C.
 - Hard disks warn at 55 °C instead of 60, and are critical at 60 °C.
@@ -115,28 +116,24 @@ In both looks:
 - Saving a backup names what could not be included, and an incomplete one never replaces an earlier one.
 - A calculated total (A + B) shows no value while one of its sensors has no reading, instead of a lower total. Its window names
   the missing ones, with "Replace…" and "Remove".
-- The hardware report no longer has the radio addresses of wireless fans.
+- The hardware report leaves out the addresses of wireless fans.
 - Replacing a missing sensor suggests only the same kind of reading on the same kind of hardware. Alert limits move only
   between those. The list to choose from has core 2 before core 10.
 - **Fan rules that lose their sensor:** one that cools more stays on, one that quiets the fans ends. The rule says so
   and offers "Replace sensor…".
-- GIFs and videos on the cooler's screen are marked experimental, as the USB connection can hang after some hours.
-- GIFs rest while their window is hidden or minimized.
+- GIFs on dashboards rest while their window is hidden or minimized, and when animations are off in Windows.
 - Removing a paired phone asks first and works at once. The Phone page says that the connection isn't encrypted, and points
   it out when Windows calls the network public.
 - Uninstalling also removes the "start with Windows" entry. The installer no longer asks for a restart when PawnIO is
   missing, and refuses PCs with an Arm processor, whose sensors SpaceDeck can't read.
-- The privacy note names what it left out: crash reports, who can read the history, the ntfy token, the plugin's files and
-  its connection for OpenRGB. It also says how to delete everything.
+- The privacy note is complete now, and says how to delete everything.
 - The plugin's zip has the full list of what to check after installing it, its license and the name of its original author.
 - The setup checklist (Diagnostics, or Settings → Troubleshooting in the new look) says that readings have
   stopped, since when, and what to do. It says "Everything is set up" only when the processor temperature and the motherboard are
   really read, lists all versions, and offers a daily check for new ones.
 - A new installation takes over Windows' text size (up to 125 %).
-- GIFs on dashboards stand still when animations are off in Windows.
 - The fan profile choice "Keep the previous profile" is now "Go back to the previous profile", which is what it does.
 - Dates read the same everywhere, in the order Windows uses: "Dec 17" in the US, "17 Dec" in Britain.
-- Texts are in American spelling throughout ("color", "license").
 - Past alerts are kept for a year. The CSV export says on every row whether it is a reading or an average.
 
 In the new look only:
