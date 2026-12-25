@@ -28,6 +28,7 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
     private readonly AppSettings _settings;
     private readonly DialogService _dialogs;
     private bool _disposed;
+    private bool _wasCoolerSilent;
 
     public CoolerScreenService(SensorStore store, DashboardViewModel dashboards, AppSettings settings, DialogService dialogs)
     {
@@ -72,7 +73,10 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
         : _store.ConnectionState != ConnectionState.Connected ? "Waiting for the collector…"
         : _store.CollectorProtocolVersion < ProtocolInfo.ScreenVersion ? "The collector is older than this app: update it to use cooler screens."
         : _store.CollectorChangesRefused is { } refused ? refused
+        : IsCoolerSilent ? CoolerSilence.Text
         : null;
+
+    private bool IsCoolerSilent => CoolerSilence.IsSilent(_store.CoolerRestart, _store.SourceStatuses);
 
     /// <summary>
     /// "No readings since 9:14 PM" while the readings are stopped, else null. Always null in the classic look: there the
@@ -125,6 +129,8 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
     }
 
     internal void RequestEditLayout(DashboardDocumentViewModel dashboard) => EditLayoutRequested?.Invoke(dashboard);
+
+    internal void ShowError(string message) => _dialogs.ShowError(message);
 
     internal string? PickFile(string title, string filter) => _dialogs.PickOpenFile(title, filter);
 
@@ -199,6 +205,10 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
         {
             Refresh();
         }
+        else if (e.PropertyName is nameof(SensorStore.CoolerRestart) or nameof(SensorStore.SourceStatuses) && IsCoolerSilent != _wasCoolerSilent)
+        {
+            Refresh(); // drawing for a cooler that takes nothing only costs time
+        }
     }
 
     private void OnDashboardsChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -228,6 +238,7 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
             return;
         }
 
+        _wasCoolerSilent = IsCoolerSilent;
         var reported = _store.Screens;
         foreach (var gone in Screens.Where(s => reported.All(r => r.HardwareId != s.HardwareId)).ToList())
         {
