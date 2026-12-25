@@ -197,7 +197,7 @@ public sealed class PartLookTests
         using var pc = CooledPc();
         using var tile = new SectionTile(Part("cooling"), pc.Store);
         var part = tile.Part;
-        Assert.Equal(("Cooling", "Lian Li GA II LCD", "fan bars end at full speed"), (part.PartName, part.DeviceName, part.ScaleNote));
+        Assert.Equal(("Cooling", "Lian Li GA II LCD", "bars end at full speed"), (part.PartName, part.DeviceName, part.ScaleNote));
         Assert.Equal(["Coolant", "Pump", "System Fan #2"], part.Rows.Select(r => r.Key));
 
         // Something was connected to the first header, or a quiet fan turned for the first time.

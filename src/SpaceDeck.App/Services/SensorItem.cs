@@ -141,7 +141,13 @@ public sealed class SensorItem : ObservableObject
     {
         var before = GroupHeading;
         _slotHeading = heading;
-        return GroupHeading != before;
+        if (GroupHeading == before)
+        {
+            return false;
+        }
+
+        OnPropertyChanged(nameof(GroupHeading));
+        return true;
     }
 
     public HardwareKind HardwareKind { get; }

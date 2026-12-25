@@ -26,7 +26,8 @@
   <SolidColorBrush x:Key="Skin.Series.2" Color="#6A645F" />
   <!-- Colour 3 of the classic skin is (nearly) its warning or full-load colour. -->
   <SolidColorBrush x:Key="Skin.Series.3" Color="#1E3A8A" />
-  <SolidColorBrush x:Key="Skin.Series.4" Color="#736C67" />
+  <!-- Not a second grey: with six lines it was taken for the other one. -->
+  <SolidColorBrush x:Key="Skin.Series.4" Color="#55701C" />
   <SolidColorBrush x:Key="Skin.Card.Border" Color="#CFCECB" />
 
   <!-- Skin.Rule where a line must stay behind others (unavailable controls, the line under tabs). -->

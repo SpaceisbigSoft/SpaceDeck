@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Readings;
@@ -31,6 +32,9 @@ public static class ReadingStates
     /// </summary>
     public static event Action<string>? FullLoadChanged;
 
+    /// <summary><see cref="IsLostProblem"/> may have changed for sensors whose own state stayed the same.</summary>
+    public static event Action? LostChanged;
+
     /// <summary>Call once at startup.</summary>
     public static void Attach(SensorStore store)
     {
@@ -39,6 +43,7 @@ public static class ReadingStates
         {
             earlier.ValuesApplied -= Observe;
             earlier.CatalogApplied -= Forget;
+            earlier.PropertyChanged -= OnStoreChanged;
         }
 
         _store = store;
@@ -49,6 +54,15 @@ public static class ReadingStates
         HighestSeenScale.Learned += OnLearned;
         store.ValuesApplied += Observe;
         store.CatalogApplied += Forget;
+        store.PropertyChanged += OnStoreChanged;
+    }
+
+    /// <summary>Its reading stopped and that is a problem (<see cref="LostReadings"/>): it has the triangle. Not while all are stopped: the status line says so once.</summary>
+    public static bool IsLostProblem(SensorItem sensor)
+    {
+        ArgumentNullException.ThrowIfNull(sensor);
+        return sensor.State.Kind == ReadingStateKind.NoReading && _store?.IsStale != true
+            && LostReadings.IsProblem(sensor.HardwareKind, sensor.HardwareId, _store?.SourceStatuses ?? []);
     }
 
     /// <summary>What the rules need to know about a sensor on a tile.</summary>
@@ -250,6 +264,14 @@ public static class ReadingStates
         foreach (var key in Trackers.Keys.Where(k => _store?.SensorsById.ContainsKey(k.Id) != true).ToList())
         {
             Trackers.Remove(key);
+        }
+    }
+
+    private static void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(SensorStore.IsStale) or nameof(SensorStore.SourceStatuses))
+        {
+            LostChanged?.Invoke();
         }
     }
 

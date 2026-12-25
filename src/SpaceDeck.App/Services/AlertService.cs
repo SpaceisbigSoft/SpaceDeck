@@ -13,6 +13,9 @@ namespace SpaceDeck.App.Services;
 /// <summary>One line in the alert history.</summary>
 public sealed record AlertEvent(DateTime Time, string SensorName, string GroupName, AlertLevel From, AlertLevel To, string Message)
 {
+    /// <summary>The device as the lists name it (<see cref="SensorItem.GroupHeading"/>); the files keep <see cref="GroupName"/>.</summary>
+    public string GroupHeading { get; init; } = GroupName;
+
     public bool IsRaise => To > From;
 
     /// <summary>Color to show: the new level for a raise, "ok" for back to normal.</summary>
@@ -483,7 +486,7 @@ public sealed class AlertService : IDisposable
     private void Report(SensorItem sensor, AlertLevel from, AlertLevel to, string message, bool notify, string? hint = null,
         (double Limit, bool IsBelow)? crossed = null, double? value = null)
     {
-        var entry = new AlertEvent(DateTime.Now, sensor.Name, sensor.GroupName, from, to, message);
+        var entry = new AlertEvent(DateTime.Now, sensor.Name, sensor.GroupName, from, to, message) { GroupHeading = sensor.GroupHeading };
         Log.Insert(0, entry);
         while (Log.Count > MaxLogEntries)
         {

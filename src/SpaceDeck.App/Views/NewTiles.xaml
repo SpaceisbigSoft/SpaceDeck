@@ -104,11 +104,11 @@
   <!-- ── One reading's ruler with its texts. DataContext: a ReadingBar. ── -->
   <DataTemplate x:Key="New.RulerWithTexts">
     <StackPanel>
-      <c:Ruler Height="20" Value="{Binding Position}" Mark="{Binding Mark}" State="{Binding State}" Fill="{Binding Fill, Mode=OneTime}"
+      <c:Ruler x:Name="Bar" Height="20" Value="{Binding Position}" Mark="{Binding Mark}" State="{Binding State}" Fill="{Binding Fill, Mode=OneTime}"
                Visibility="{Binding HasRuler, Converter={StaticResource New.VisibleWhen}}" />
       <c:DeviationRuler Height="20" Nominal="{Binding Nominal, Mode=OneTime}" Value="{Binding Position}" State="{Binding State}" Fill="{Binding Fill, Mode=OneTime}"
                         Visibility="{Binding IsDeviation, Converter={StaticResource New.VisibleWhen}}" />
-      <c:RulerLabels Mark="{Binding Mark}">
+      <c:RulerLabels x:Name="Texts" Mark="{Binding Mark}">
         <TextBlock Text="{Binding MinimumText}" Style="{StaticResource New.Small}" />
         <TextBlock Text="{Binding MaximumText}" Style="{StaticResource New.Small}" />
         <TextBlock Text="{Binding MiddleText}" Style="{StaticResource New.Small}" />
@@ -118,6 +118,13 @@
                    Visibility="{Binding IsDeviation, Converter={StaticResource New.VisibleWhen}, ConverterParameter=invert}" />
       </c:RulerLabels>
     </StackPanel>
+    <DataTemplate.Triggers>
+      <!-- A fan that stands still has no bar; its place stays, so nothing moves. -->
+      <DataTrigger Binding="{Binding StateText}" Value="Stopped">
+        <Setter TargetName="Bar" Property="Visibility" Value="Hidden" />
+        <Setter TargetName="Texts" Property="Visibility" Value="Hidden" />
+      </DataTrigger>
+    </DataTemplate.Triggers>
   </DataTemplate>
 
   <!-- ── Words in place of a number: no reading, waiting, not found. DataContext: the tile. ── -->
@@ -759,15 +766,15 @@
           </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
             <DataTemplate>
-              <StackPanel Margin="0,0,8,6">
+              <Grid Margin="0,0,8,6">
                 <!-- A TextBlock, not a string: a button makes the first "_" of a name an access key. -->
                 <Button Style="{DynamicResource Ui.Button.Small}" AutomationProperties.Name="{Binding Name}"
                         Command="{Binding DataContext.Profiles.SwitchCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}">
                   <TextBlock x:Name="Name" Text="{Binding Name}" />
                 </Button>
-                <!-- The one in use: an ink line under it, as under a chosen tab. -->
-                <Rectangle x:Name="Mark" Height="2" Margin="0,3,0,0" Fill="{DynamicResource Skin.Text}" Visibility="Hidden" />
-              </StackPanel>
+                <!-- The one in use: an ink line, as under a chosen tab, but on the button's lower edge: below it, a card cuts it off. -->
+                <Rectangle x:Name="Mark" Height="2" Margin="4,0" VerticalAlignment="Bottom" IsHitTestVisible="False" Fill="{DynamicResource Skin.Text}" Visibility="Hidden" />
+              </Grid>
               <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding IsCurrent}" Value="True">
                   <Setter TargetName="Name" Property="FontWeight" Value="{DynamicResource Skin.Weight.Strong}" />

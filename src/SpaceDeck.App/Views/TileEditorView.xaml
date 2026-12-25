@@ -98,12 +98,12 @@
                   <AutomationProperties.Name>
                     <MultiBinding StringFormat="Take {0} of {1} off the tile">
                       <Binding Path="Name" />
-                      <Binding Path="GroupName" />
+                      <Binding Path="GroupHeading" />
                     </MultiBinding>
                   </AutomationProperties.Name>
                   <TextBlock Text="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" />
                 </Button>
-                <TextBlock Text="{Binding Name}" ToolTip="{Binding GroupName}" Style="{DynamicResource Ui.Label}" TextWrapping="NoWrap"
+                <TextBlock Text="{Binding Name}" ToolTip="{Binding GroupHeading}" Style="{DynamicResource Ui.Label}" TextWrapping="NoWrap"
                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
               </DockPanel>
             </DataTemplate>
@@ -152,7 +152,7 @@
                   <AutomationProperties.Name>
                     <MultiBinding StringFormat="{}{0} of {1} on the tile">
                       <Binding Path="Sensor.Name" />
-                      <Binding Path="Sensor.GroupName" />
+                      <Binding Path="Sensor.GroupHeading" />
                     </MultiBinding>
                   </AutomationProperties.Name>
                   <TextBlock Text="{Binding Sensor.Name}" TextTrimming="CharacterEllipsis" />
@@ -164,7 +164,7 @@
                   <AutomationProperties.Name>
                     <MultiBinding StringFormat="{}{0} of {1} on the tile">
                       <Binding Path="Sensor.Name" />
-                      <Binding Path="Sensor.GroupName" />
+                      <Binding Path="Sensor.GroupHeading" />
                     </MultiBinding>
                   </AutomationProperties.Name>
                   <TextBlock Text="{Binding Sensor.Name}" TextTrimming="CharacterEllipsis" />

@@ -49,7 +49,7 @@ public sealed partial class PartLook : ObservableObject, IDisposable
     /// <summary>"Core i9-14900K"; empty when unknown or already in the heading.</summary>
     public string DeviceName { get; private set; } = "";
 
-    /// <summary>What the bars of this group have in common ("fan bars end at full speed"); empty when each says it itself.</summary>
+    /// <summary>What the bars of this group have in common ("bars end at full speed"); empty when each says it itself.</summary>
     [ObservableProperty]
     private string _scaleNote = "";
 
@@ -250,7 +250,7 @@ public sealed partial class PartLook : ObservableObject, IDisposable
         var bars = Big.Concat(Rows).Where(r => r.ShowsBar).ToList();
         return _spec.Section switch
         {
-            "cooling" when bars.Any(r => r.Sensor?.Kind == SensorKind.Fan) => "fan bars end at full speed",
+            "cooling" when bars.Any(r => r.Sensor?.Kind == SensorKind.Fan) => "bars end at full speed",
             "voltages" when bars.FirstOrDefault(r => r.Bar.IsDeviation) is { } rail => $"bars run from {rail.Bar.MinimumText} to {rail.Bar.MaximumText}".Replace(" % to", " to", StringComparison.Ordinal),
             "memory" => MemoryNote(),
             _ => "",

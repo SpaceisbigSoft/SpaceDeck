@@ -51,6 +51,12 @@ public sealed record ReadingScale
     /// <summary>The words that belong to a state: both limits once it is critical.</summary>
     public string LimitTextFor(BarState state) => state == BarState.Critical ? FullLimitText : LimitText;
 
+    /// <summary>Only the critical limit: "critical from 95"; empty without one of its own words.</summary>
+    private string CriticalText { get; init; } = "";
+
+    /// <summary>One limit where both don't fit: the critical one once it is critical.</summary>
+    public string ShortLimitTextFor(BarState state) => state == BarState.Critical && CriticalText.Length > 0 ? CriticalText : LimitText;
+
     private SensorKind Kind { get; init; }
 
     private TemperatureUnit Unit { get; init; }
@@ -64,8 +70,8 @@ public sealed record ReadingScale
         ArgumentNullException.ThrowIfNull(reading);
         culture ??= CultureInfo.CurrentCulture;
         var limits = ReadingRules.LimitsOf(reading);
-        var (shortText, fullText) = Words(reading, limits, unit, culture);
-        var scale = new ReadingScale { LimitText = shortText, FullLimitText = fullText, Kind = reading.Kind, Unit = unit };
+        var (shortText, fullText, criticalText) = Words(reading, limits, unit, culture);
+        var scale = new ReadingScale { LimitText = shortText, FullLimitText = fullText, CriticalText = criticalText, Kind = reading.Kind, Unit = unit };
 
         var ownScale = reading.TileMinimum is not null || reading.TileMaximum is not null;
         if (!ownScale && reading.Nominal is { } nominal)
@@ -151,19 +157,19 @@ public sealed record ReadingScale
 
     private static string Volts(double value, IFormatProvider culture) => value.ToString("0.00#", culture);
 
-    private static (string Short, string Full) Words(ReadingFacts reading, ReadingLimits? limits, TemperatureUnit unit, IFormatProvider culture)
+    private static (string Short, string Full, string Critical) Words(ReadingFacts reading, ReadingLimits? limits, TemperatureUnit unit, IFormatProvider culture)
     {
         if (limits is null)
         {
             var none = reading.Kind == SensorKind.Temperature ? "no limit set" : "";
-            return (none, none);
+            return (none, none, "");
         }
 
         var rule = limits.Rule;
         if (reading.Kind == SensorKind.Fan && rule is { WarningAbove: null, CriticalAbove: null, WarningBelow: null, CriticalBelow: <= StoppedRpm and var stopped })
         {
             // The number once it is critical: a fan at 150 RPM still turns.
-            return ("if it stops", stopped < 1 ? "if it stops" : $"if it stops ({Limit(reading.Kind, stopped, unit, culture)} or less)");
+            return ("if it stops", stopped < 1 ? "if it stops" : $"if it stops ({Limit(reading.Kind, stopped, unit, culture)} or less)", "");
         }
 
         // Memory in GB or MB with the section's thresholds: those are percentages of the total.
@@ -174,9 +180,9 @@ public sealed record ReadingScale
 
         var warns = Phrase("warns", "at", rule.WarningBelow, rule.WarningAbove, Number);
         var critical = Phrase("critical", "from", rule.CriticalBelow, rule.CriticalAbove, Number);
-        return warns is null ? (critical ?? "", critical ?? "")
-            : critical is null ? (warns, warns)
-            : (warns, $"{warns}, {critical}");
+        return warns is null ? (critical ?? "", critical ?? "", critical ?? "")
+            : critical is null ? (warns, warns, "")
+            : (warns, $"{warns}, {critical}", critical);
     }
 
     /// <summary>Limits up to this speed only catch a fan that has stopped (the default for pumps and CPU fans is 200).</summary>

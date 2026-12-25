@@ -138,6 +138,7 @@
         <!-- "0 RPM" stands there already. -->
         <DataTrigger Binding="{Binding Bar.StateText}" Value="Stopped">
           <Setter TargetName="Word" Property="Text" Value="Stopped" />
+          <Setter TargetName="Scale" Property="Visibility" Value="Hidden" />
         </DataTrigger>
         <DataTrigger Binding="{Binding Bar.IsLost}" Value="True">
           <Setter TargetName="Mark" Property="State" Value="Warning" />
@@ -402,8 +403,20 @@
                    FontWeight="{DynamicResource Skin.Weight.Strong}" Foreground="{DynamicResource Skin.Text}" /><Run
                    Text="{Binding HeadingNote, ElementName=Root, Mode=OneWay}" FontSize="{DynamicResource Skin.Size.Small}"
                    Foreground="{DynamicResource Skin.TextFaint}" /></TextBlock>
-        <TextBlock Grid.Column="1" Margin="8,0,0,1" VerticalAlignment="Bottom" Text="Peak" Style="{StaticResource PartSmall}"
-                   Visibility="{Binding HasPeakHeading, ElementName=Root, Converter={StaticResource VisibleWhen}}" />
+        <TextBlock Grid.Column="1" VerticalAlignment="Bottom" Text="Peak"
+                   Visibility="{Binding HasPeakHeading, ElementName=Root, Converter={StaticResource VisibleWhen}}">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock" BasedOn="{StaticResource PartSmall}">
+              <Setter Property="Margin" Value="8,0,0,1" />
+              <Style.Triggers>
+                <!-- Over its numbers, which make room for the scroll bar (Scrolled). -->
+                <DataTrigger Binding="{Binding ComputedVerticalScrollBarVisibility, ElementName=Scroller}" Value="Visible">
+                  <Setter Property="Margin" Value="8,0,14,1" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
       </Grid>
       <c:ScrollStop AutomationProperties.Name="{Binding Section.Part.PartName, Mode=OneWay}">
       <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" PreviewMouseWheel="OnWheel">

@@ -198,9 +198,9 @@ public sealed class HistoryChart : FrameworkElement
             var x = plot.Left + (plot.Width * i / 4);
             var label = hasEnded ? TrendGraph.ClockText(now - (secondsAgo * 1000L), DateTime.Now) : secondsAgo == 0 ? "now" : FormatAgo(secondsAgo);
             var text = Text(label, typeface, dpi);
-            if (hasEnded && i is > 0 and < 4 && text.Width + 16 > plot.Width / 4)
+            if (hasEnded && i is > 0 and < 4 && ((i == 2 ? 1 : 1.5) * text.Width) + 16 > plot.Width / 4)
             {
-                continue; // with a date they would run into each other
+                continue; // they would run into each other; the outer ones stand beside their place, not around it
             }
 
             // Max/Min rather than Clamp: Clamp throws if a label is wider than a very narrow plot.

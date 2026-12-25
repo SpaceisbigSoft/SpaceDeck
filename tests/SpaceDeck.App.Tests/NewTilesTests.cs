@@ -95,7 +95,9 @@ public sealed class NewTilesTests : IDisposable
         Read(Package, 97, 61);
         Assert.Equal((BarState.Critical, "Critical", 0.85), (bar.State, bar.StateText, Math.Round(bar.Mark, 4)));
         Assert.Contains("95", bar.LimitText, StringComparison.Ordinal);
-        Assert.DoesNotContain("95", bar.ShortLimitText, StringComparison.Ordinal);
+        Assert.Equal("critical from 95", bar.ShortLimitText);
+        Read(Package, 90, 62);
+        Assert.Equal("warns at 85", bar.ShortLimitText);
     }
 
     /// <summary>The hardware calls both "CPU Package"; a name the user gave is his.</summary>
@@ -285,15 +287,17 @@ public sealed class NewTilesTests : IDisposable
     [Fact]
     public void AFanThatStandsStill_SaysWhetherThatIsMeant()
     {
-        using var tile = Tile(WidgetType.Fans, 4, 4, Fan);
+        using var tile = new TileViewModel(new TileSpec { Type = WidgetType.Fans, ColSpan = 4, RowSpan = 4, Sensors = [Fan], ScaleMax = 2000 }, _store, null!);
         var bar = tile.Readings[0].Bar;
         Read(Duty, 60, 61);
         Read(Fan, 0, 61);
-        Assert.True(bar.HasNotice);
+        Assert.Equal((true, true), (bar.HasNotice, bar.HasRuler));
         Read(Duty, 0, 62);
         Read(Fan, 0, 62);
-        Assert.False(bar.HasNotice);
+        Assert.Equal((false, false), (bar.HasNotice, bar.HasRuler));
         Assert.Equal("0 RPM, stopped", bar.RowText);
+        Read(Fan, 900, 63);
+        Assert.True(bar.HasRuler);
     }
 
     [Fact]

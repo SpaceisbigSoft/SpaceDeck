@@ -424,7 +424,8 @@ public partial class DashboardCanvas : UserControl
             PixelGrid.SetScale(ScaleHost, scale);
         }
 
-        FitHint.Text = Stacked
+        FitHint.Text = Stacked && SkinManager.NewLook ? "Doesn't fit: scroll, or hide some rows (right-click a row)"
+            : Stacked
             ? "Doesn't fit — hide some rows (right-click a row)"
             : "Doesn't fit — scroll for the rest, or make the window taller";
         FitHint.Visibility = overflow ? Visibility.Visible : Visibility.Collapsed;

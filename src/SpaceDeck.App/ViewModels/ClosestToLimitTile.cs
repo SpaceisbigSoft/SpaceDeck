@@ -176,7 +176,7 @@ public sealed partial class ClosestToLimitTile : ObservableObject, IDisposable
             ? ReadingText.Memory(facts.Kind, entry.Value, facts.Maximum)
             : ReadingText.Tile(facts.Kind, (float)entry.Value, null, sensor.HasNominal, _store.TemperatureUnit);
         row.LimitText = limits.LimitTextFor(entry.State);
-        row.DetailText = $"{row.ValueText} · {ShortLimitOf(facts, entry.Value) ?? limits.LimitText}";
+        row.DetailText = $"{row.ValueText} · {ShortLimitOf(facts, entry.Value, entry.State) ?? limits.ShortLimitTextFor(entry.State)}";
         row.PeakText = entry.PeakText() is { Length: > 0 } reached ? $"Peak {reached}" : "";
         row.ToolTip = string.Join(Environment.NewLine, new[]
         {
@@ -195,16 +195,17 @@ public sealed partial class ClosestToLimitTile : ObservableObject, IDisposable
 
     /// <summary>
     /// "min 11.4" for a rail: of "warns below 11.4 or above 12.6" a narrow entry has no room for even the first number. The side
-    /// it is on now; null for other readings, whose limits are short.
+    /// it is on now, and once it is critical that limit; null for other readings, whose limits are short.
     /// </summary>
-    private static string? ShortLimitOf(ReadingFacts facts, double value)
+    private static string? ShortLimitOf(ReadingFacts facts, double value, BarState state)
     {
         if (facts.Nominal is not { } nominal || ReadingRules.LimitsOf(facts)?.Rule is not { } rule)
         {
             return null;
         }
 
-        var (word, limit) = value < nominal ? ("min", rule.WarningBelow ?? rule.CriticalBelow) : ("max", rule.WarningAbove ?? rule.CriticalAbove);
+        var (word, warning, critical) = value < nominal ? ("min", rule.WarningBelow, rule.CriticalBelow) : ("max", rule.WarningAbove, rule.CriticalAbove);
+        var limit = state == BarState.Critical ? critical ?? warning : warning ?? critical;
         return limit is { } at ? string.Create(CultureInfo.CurrentCulture, $"{word} {at:0.###}") : null;
     }
 

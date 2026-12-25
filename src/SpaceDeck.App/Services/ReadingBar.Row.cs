@@ -23,7 +23,7 @@ public sealed partial class ReadingBar
     [ObservableProperty]
     private string _wordsText = "";
 
-    /// <summary>The device is there but the reading stopped: a problem, unlike waiting for one.</summary>
+    /// <summary>The device is there but the reading stopped, and that is a problem (<see cref="ReadingStates.IsLostProblem"/>).</summary>
     [ObservableProperty]
     private bool _isLost;
 
@@ -47,7 +47,7 @@ public sealed partial class ReadingBar
         WidestValue = isCardMemory ? RowOf(facts, widest) : Format(widest);
         WidestNumber = Split(Format(widest)).Number;
         WordsText = IsLive ? "" : state.Text;
-        IsLost = state.Kind == ReadingStateKind.NoReading;
+        IsLost = ReadingStates.IsLostProblem(_sensor);
         DeviationText = IsDeviation ? _sensor.SpacedDeviationText : "";
 
         var isPlainScale = _sensor.Kind is SensorKind.Temperature or SensorKind.Load or SensorKind.Control or SensorKind.Level or SensorKind.Humidity;
