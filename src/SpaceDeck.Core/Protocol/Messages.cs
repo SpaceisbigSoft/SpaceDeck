@@ -172,6 +172,7 @@ public sealed record CoolerRestartMessage(
 /// <param name="Attempts">How often Windows was asked (again only when it refused).</param>
 /// <param name="ExitCode">Windows' last answer (0 = restarted); null while it hasn't given one.</param>
 /// <param name="StoppedBy">Windows refused, and this check no longer held before the next try; else <see cref="CoolerRestartBlock.None"/>.</param>
+/// <param name="PumpHeader">The header the lowest speed or the pump alarm is from; with several, not always the one shown now.</param>
 [MessagePackObject]
 public sealed record CoolerRestartRun(
     [property: Key(0)] long StartedUnixMs,
@@ -179,7 +180,8 @@ public sealed record CoolerRestartRun(
     [property: Key(2)] int? ExitCode,
     [property: Key(3)] int? PumpBeforeRpm,
     [property: Key(4)] int? PumpLowestRpm,
-    [property: Key(5)] CoolerRestartBlock StoppedBy = CoolerRestartBlock.None);
+    [property: Key(5)] CoolerRestartBlock StoppedBy = CoolerRestartBlock.None,
+    [property: Key(6)] string? PumpHeader = null);
 
 /// <summary>Why the cooler's USB connection may not be restarted. Wire format: append only.</summary>
 public enum CoolerRestartBlock

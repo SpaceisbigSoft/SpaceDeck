@@ -680,6 +680,44 @@ public sealed class CoolerUsbRestarterTests : IDisposable
         Assert.True(next.CanRecord);
     }
 
+    /// <summary>With an earlier restart in the file, it is only over once that file can be written again.</summary>
+    [Fact]
+    public void AFailedWriteAtThePress_StaysBlockedWhileItFails()
+    {
+        OneRestart();
+        Run(700);
+        Hang();
+        Directory.CreateDirectory(LogFile + ".tmp");
+        Press();
+        Run(130);
+        Hang();
+        Assert.Equal(CoolerRestartBlock.CannotRecord, State.Block);
+        Directory.Delete(LogFile + ".tmp");
+        Run(61);
+        Hang();
+        Assert.Equal(CoolerRestartBlock.None, State.Block);
+        Assert.Single(_usb.Asked);
+    }
+
+    [Fact]
+    public void ACoolerThatFailsAgainAtOnce_CanBeRestartedAfterTenMinutes()
+    {
+        Hang();
+        Press();
+        WaitUntilAsked(1);
+        WindowsAnswers(0);
+        Cooler(PluginDeviceState.Ok, 0, coolant: 28);
+        Run(1);
+        Hang();
+        Run(600);
+        Hang();
+        Assert.Equal((CoolerRestartStage.StillNoAnswer, CoolerRestartBlock.None), (State.Stage, State.Block));
+        var offered = CoolerRestartText.Describe(new CoolerRestartInput(State), t => "");
+        Assert.Equal((CoolerRestartText.AskButton, true), (offered.PrimaryText, offered.CanPressPrimary));
+        Press();
+        WaitUntilAsked(2);
+    }
+
     /// <summary>After a minute the disk has room again, and nobody has to restart the service.</summary>
     [Fact]
     public void AFailedWriteAtThePress_IsTriedAgain()
@@ -761,7 +799,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0, CoolerRestartStage.StillNoAnswer)]
+    [InlineData(0, CoolerRestartStage.Working)] // the cooler gets its minute now
     [InlineData(5, CoolerRestartStage.WindowsRefused)]
     public void ALateAnswerOfWindows_IsTaken_AndThePumpWatchedForAMinuteMore(int exitCode, CoolerRestartStage stage)
     {

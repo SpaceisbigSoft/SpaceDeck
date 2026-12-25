@@ -117,6 +117,9 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
 
         public float? PumpLowest { get; set; }
 
+        /// <summary>The header <see cref="PumpLowest"/> or the alarm is from: with several it needn't be the one shown now.</summary>
+        public string? PumpHeader { get; set; }
+
         public CoolerPumpAlarm PumpAlarm { get; set; }
 
         public CoolerRestartStage Stage { get; set; } = CoolerRestartStage.Working;
@@ -260,7 +263,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
                 _watch?.Opened(Now);
             }
 
-            _watch?.Add(Now, rpm);
+            _watch?.Add(Now, rpm, _headers.Name);
         }
     }
 
@@ -492,7 +495,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
         run.Attempts++;
         run.IsAsking = true;
         run.AskedAt = Now;
-        var (pump, cpu) = Readings();
+        var (pump, cpu, _, _) = Readings();
         LogAsking(_logger, CoolerUsbDevice.Product(run.Device), run.Attempts, pump.NowRpm, cpu);
         var device = run.Device;
         _windows = Task.Run(() => _usb.RestartAsync(device));
@@ -528,7 +531,11 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
         LogAnswer(_logger, finished?.Exception?.InnerException, run.ExitCode);
         if (run.ExitCode == 0)
         {
-            run.DoneAt = now; // while it is still waited for, the cooler gets its full minute
+            run.DoneAt = now; // the cooler gets its full minute, also if it was given up already
+            if (run.Stage == CoolerRestartStage.StillNoAnswer)
+            {
+                run.Stage = CoolerRestartStage.Working;
+            }
         }
         else if (run.Stage is CoolerRestartStage.Working or CoolerRestartStage.StillNoAnswer)
         {
@@ -580,6 +587,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
             watch.Check(now);
             run.PumpLowest = watch.LowestRpm;
             run.PumpAlarm = watch.Alarm;
+            run.PumpHeader = watch.Header;
             run.PumpSeenAt = watch.FirstReadingAt;
         }
 
@@ -594,12 +602,12 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
     }
 
     /// <summary>The pump header and the hottest CPU reading; both null when the last poll is too old.</summary>
-    private (PumpCheck Pump, float? Cpu) Readings()
+    private (PumpCheck Pump, float? Cpu, string? Header, string? Elsewhere) Readings()
     {
         lock (_readingLock)
         {
             var pump = _pump.Check(Now, PumpHistory.MaxGap(_hub.PollIntervalMs));
-            return (pump, pump.NowRpm is null ? null : _cpu);
+            return (pump, pump.NowRpm is null ? null : _cpu, _headers.Name, _headers.Elsewhere);
         }
     }
 
@@ -627,7 +635,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
     {
         _log.Look(NowUnixMs, UptimeMs);
         var cooler = _bridge.Cooler();
-        var (pump, cpu) = Readings();
+        var (pump, cpu, _, _) = Readings();
         var running = (retry is null && _run is { Stage: CoolerRestartStage.Working }) || _windows is { IsCompleted: false };
         return CoolerRestartRules.Decide(new CoolerRestartFacts(cooler.Coolers, cooler.State, cooler.For, cooler.HasScreen, _coolers.Count,
             pump, cpu, running, retry is null ? _log.Times : [.. _log.Times.SkipLast(1)], _log.NowUnixMs, _log.UptimeMs, _log.CanRecord));
@@ -637,13 +645,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
     {
         var decision = Decide();
         var cooler = _bridge.Cooler();
-        var (pump, cpu) = Readings();
-        string? header, elsewhere;
-        lock (_readingLock)
-        {
-            (header, elsewhere) = (_headers.Name, _headers.Elsewhere);
-        }
-
+        var (pump, cpu, header, elsewhere) = Readings();
         var silent = cooler.Coolers > 0 && cooler.State is PluginDeviceState.NotAnswering or PluginDeviceState.Missing;
         if (!silent)
         {
@@ -663,7 +665,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
             _run?.PumpAlarm ?? CoolerPumpAlarm.None,
             _run?.Stage == CoolerRestartStage.AnsweringAgain ? cooler.CoolantCelsius : null,
             _run is { } run
-                ? new CoolerRestartRun(run.StartedUnixMs, run.Attempts, run.ExitCode, (int?)run.PumpBefore, (int?)run.PumpLowest, run.StoppedBy)
+                ? new CoolerRestartRun(run.StartedUnixMs, run.Attempts, run.ExitCode, (int?)run.PumpBefore, (int?)run.PumpLowest, run.StoppedBy, run.PumpHeader)
                 : null,
             numbers ? header : null,
             numbers ? elsewhere : null);
@@ -689,7 +691,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
             CpuCelsius = message.CpuCelsius,
             CoolantCelsius = message.CoolantCelsius,
             PumpHeader = message.PumpHeader, // with several, the lowest one changes all the time
-            LastRun = sent.LastRun is { } run ? run with { PumpLowestRpm = message.LastRun?.PumpLowestRpm } : null,
+            LastRun = sent.LastRun is { } run ? run with { PumpLowestRpm = message.LastRun?.PumpLowestRpm, PumpHeader = message.LastRun?.PumpHeader } : null,
         };
         if (!onlyNumbers || Now - _sentAt >= NumbersEvery)
         {

@@ -78,6 +78,8 @@ public sealed class PumpWatch(TimeSpan startedAt, TimeSpan? opensBy = null)
     private bool _isOpen = opensBy is null;
     private int _low;
     private int _good;
+    private string? _lowestHeader;
+    private string? _missingHeader;
 
     /// <summary>When the first speed came; null before that.</summary>
     public TimeSpan? FirstReadingAt { get; private set; }
@@ -87,11 +89,16 @@ public sealed class PumpWatch(TimeSpan startedAt, TimeSpan? opensBy = null)
     /// <summary>The worst seen so far; it stays (a pump that recovers was still in trouble), except as told for opensBy.</summary>
     public CoolerPumpAlarm Alarm { get; private set; }
 
-    public void Add(TimeSpan at, float? rpm)
+    /// <summary>The header the alarm is about; without one that of <see cref="LowestRpm"/>.</summary>
+    public string? Header => Alarm == CoolerPumpAlarm.NoReading ? _missingHeader ?? _lowestHeader : _lowestHeader;
+
+    /// <param name="header">Where the speed is from, or which one is missing.</param>
+    public void Add(TimeSpan at, float? rpm, string? header = null)
     {
         if (rpm is not { } v || !float.IsFinite(v))
         {
             _good = 0;
+            _missingHeader = Alarm == CoolerPumpAlarm.NoReading ? _missingHeader ?? header : header;
             Check(at);
             return;
         }
@@ -99,7 +106,11 @@ public sealed class PumpWatch(TimeSpan startedAt, TimeSpan? opensBy = null)
         FirstReadingAt ??= at;
         _isOpen = true;
         _lastReadingAt = at;
-        LowestRpm = LowestRpm is { } lowest ? Math.Min(lowest, v) : v;
+        if (!(LowestRpm <= v))
+        {
+            (LowestRpm, _lowestHeader) = (v, header);
+        }
+
         if (v < AlarmRpm && ++_low >= AlarmReadings)
         {
             Alarm = CoolerPumpAlarm.Slow;
