@@ -161,8 +161,9 @@
                     <TextBox Grid.Column="3" Text="{Binding WarningBelow}" Style="{StaticResource LimitBox}" AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: warning at or below'}" />
                     <TextBox Grid.Column="4" Text="{Binding CriticalBelow}" Style="{StaticResource LimitBox}" AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: critical at or below'}" />
                     <TextBlock Grid.Column="5" Text="{Binding Unit}" Style="{StaticResource Caption}" VerticalAlignment="Center" />
-                    <CheckBox Grid.Column="6" IsChecked="{Binding Enabled}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: alert on'}" />
+                    <CheckBox Grid.Column="6" IsChecked="{Binding Enabled}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Sensor.Name, StringFormat='Alert for {0}'}" />
                     <Button Grid.Column="7" Content="{Binding ResetText}" Command="{Binding ResetCommand}" Padding="10,3" VerticalAlignment="Center"
+                            AutomationProperties.HelpText="{Binding Sensor.Name}"
                             Visibility="{Binding CanReset, Converter={StaticResource VisibleWhen}}" />
                   </Grid>
                 </Border>
@@ -209,7 +210,7 @@
             <Button DockPanel.Dock="Right" Content="Open log file" Command="{Binding OpenLogFileCommand}" />
             <TextBlock Text="History" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
           </DockPanel>
-          <TextBlock Text="No alerts since SpaceDeck started." Style="{StaticResource Caption}" FontSize="14" Margin="0,10,0,0"
+          <TextBlock Text="{Binding EmptyLogText}" Style="{StaticResource Caption}" FontSize="14" Margin="0,10,0,0"
                      Visibility="{Binding Alerts.Log.Count, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
           <ItemsControl ItemsSource="{Binding Alerts.Log}" Focusable="False" Margin="0,8,0,0">
             <ItemsControl.ItemTemplate>

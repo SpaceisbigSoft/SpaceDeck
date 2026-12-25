@@ -231,6 +231,8 @@ public sealed partial class AutomationViewModel : ObservableObject
             WarningChoice = Pick(AlertChoices, Settings.Alerts.WarningProfile);
             CriticalChoice = Pick(CriticalChoices, Settings.Alerts.CriticalProfile);
             OnPropertyChanged(nameof(FanControlMissing));
+            OnPropertyChanged(nameof(WarningSound)); // the Alerts page has these two as well
+            OnPropertyChanged(nameof(CriticalSound));
         }
         finally
         {

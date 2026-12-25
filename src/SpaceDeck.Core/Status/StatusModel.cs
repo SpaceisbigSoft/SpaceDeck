@@ -219,6 +219,9 @@ public sealed record StatusInput
     /// <summary><see cref="LimitWatch.HasUncounted"/>: then nothing may claim that all is within its limits.</summary>
     public bool HasUncountedMarks { get; init; }
 
+    /// <summary><see cref="LimitWatch.HasUncountedNow"/>: then nothing may be called back within its limits either.</summary>
+    public bool HasFreshMarks { get; init; }
+
     /// <summary>What dashboards and the sidebar show as "Not found" (or as waited for, while <see cref="IsSettling"/>).</summary>
     public IReadOnlyList<StatusMissing> Missing { get; init; } = [];
 

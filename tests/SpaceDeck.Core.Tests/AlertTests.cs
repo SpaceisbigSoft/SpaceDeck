@@ -152,4 +152,28 @@ public class AlertTests
         Assert.NotNull(t);
         Assert.Equal(AlertLevel.Normal, t.To);
     }
+
+    [Fact]
+    public void Tracker_ClearsEachLevelByItself()
+    {
+        var tracker = new AlertTracker("t");
+        for (var i = 0; i < 3; i++)
+        {
+            tracker.Update(Temperature, 92, i);
+        }
+
+        AlertTransition? last = null;
+        foreach (var value in new double[] { 85, 85, 85, 85, 70 })
+        {
+            last = tracker.Update(Temperature, value, 10);
+        }
+
+        Assert.Equal(AlertLevel.Warning, last?.To); // one reading below the warning doesn't end that too
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Null(tracker.Update(Temperature, 70, 20));
+        }
+
+        Assert.Equal(AlertLevel.Normal, tracker.Update(Temperature, 70, 20)?.To);
+    }
 }

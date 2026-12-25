@@ -91,4 +91,15 @@ public sealed class ExtremeTimesTests
         Assert.Equal((3000, 2000), (times.MinAt, times.MaxAt));
         Assert.Equal((2000, 3000), (copy.MinAt, copy.MaxAt));
     }
+
+    [Fact]
+    public void ATimeLostByAReset_IsLookedUpOnce()
+    {
+        var times = new ExtremeTimes();
+        times.Update(40, 40, 40, 1000);
+        times.Update(60, 40, 60, 2000);
+        Assert.True(times.Update(45, 40, 50, 3000)); // the lowest stays, but since when?
+        Assert.Null(times.MinAt);
+        Assert.False(times.Update(46, 40, 50, 4000));
+    }
 }

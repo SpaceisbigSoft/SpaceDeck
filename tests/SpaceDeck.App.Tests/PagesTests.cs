@@ -341,6 +341,52 @@ public class PagesTests
     });
 
     [Fact]
+    public void AnAlert_CanAlwaysBeSwitchedOff_AlsoBesideAMistake() => WpfApp.Run(() =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        var sensor = app.Store.SensorsById["lhm:/cpu/0"];
+        AlertRule? Rule() => app.Settings.AlertRules.SingleOrDefault(r => r.SensorId == sensor.Id);
+        var row = app.Alerts.OpenRow(sensor);
+        var usual = AlertService.DefaultRuleFor(sensor)!.WarningAbove;
+
+        row.WarningAbove = "x";
+        Assert.Null(Rule());
+        row.Enabled = false;
+        Assert.Equal((false, usual), (Rule()?.Enabled, Rule()?.WarningAbove)); // off, with the last valid limits
+        Assert.NotNull(row.Error);
+
+        row.Enabled = true; // can't be saved: the switch must not say that it is on
+        Assert.False(row.Enabled);
+        Assert.False(Rule()?.Enabled);
+        Assert.NotNull(row.Error);
+
+        row.WarningAbove = "70";
+        row.Enabled = true;
+        Assert.Equal((true, 70d), (Rule()?.Enabled, Rule()?.WarningAbove));
+        Assert.Null(row.Error);
+    });
+
+    [Fact]
+    public void TheEmptyLog_ClaimsNothingAfterItWasCleared() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        Assert.Equal("No alerts since SpaceDeck started.", app.Alerts.EmptyLogText);
+        app.Alerts.ClearLogCommand.Execute(null);
+        Assert.Equal("No alerts since the log was cleared.", app.Alerts.EmptyLogText);
+    });
+
+    [Fact]
+    public void TheSoundSwitches_AreTheOnesOfTheFanProfilesPage() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        Assert.Equal((false, true), (app.Alerts.WarningSound, app.Alerts.CriticalSound));
+        app.Alerts.WarningSound = true;
+        app.Alerts.CriticalSound = false;
+        Assert.Equal((true, false), (app.Settings.Automation.Alerts.WarningSound, app.Settings.Automation.Alerts.CriticalSound));
+    });
+
+    [Fact]
     public void LimitsOfASensorThatIsGone_AreShownAndCanBeRemoved() => WpfApp.Run(() =>
     {
         using var app = new TestApp();

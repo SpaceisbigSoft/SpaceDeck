@@ -92,16 +92,43 @@ public sealed class SeenRangeTests
         Assert.Null(ReadingScale.Together([Of(0.7, 1.3), ReadingScale.Of(new ReadingFacts("c", SensorKind.Clock, HardwareKind.Cpu, "Core"))], Us));
     }
 
-    /// <summary>+5 V would lie far below a scale of 12 V ± 8 %.</summary>
     [Fact]
-    public void AGraphOfTwoRails_IsInVolts_AndHoldsBoth()
+    public void AGraphOfDifferentRails_IsInVolts()
     {
-        ReadingScale Rail(double nominal) =>
-            ReadingScale.Of(new ReadingFacts("v", SensorKind.Voltage, HardwareKind.SuperIo, "V") { Nominal = nominal }, TemperatureUnit.Celsius, Us);
+        ReadingScale Rail(double nominal) => ReadingScale.Of(new ReadingFacts("r", SensorKind.Voltage, HardwareKind.SuperIo, "R") { Nominal = nominal }, TemperatureUnit.Celsius, Us);
 
         var together = ReadingScale.Together([Rail(12), Rail(5)], Us)!;
         Assert.Equal((4.6, 12.96), (Math.Round(together.Minimum, 6), Math.Round(together.Maximum, 6)));
         Assert.Equal(("4.60", "8.78", "12.96", null), (together.MinimumText, together.HalfText, together.MaximumText, together.MiddleText));
-        Assert.Equal("+8 %", ReadingScale.Together([Rail(3.3), Rail(3.3)], Us)!.MaximumText); // the same rail twice: percent, as in the list
+        Assert.Equal("+8 %", ReadingScale.Together([Rail(12), Rail(12)], Us)!.MaximumText);
+    }
+
+    [Fact]
+    public void AGraph_StartsAtTheLowestMinimum_AndKeepsTheLimitInPlace()
+    {
+        ReadingScale Of(double from, double to) => ReadingScale.Of(new ReadingFacts("t", SensorKind.Temperature, HardwareKind.Gpu, "T")
+        {
+            TileMinimum = from, TileMaximum = to, Rule = new Alerts.AlertRule { WarningAbove = 75 },
+        }, TemperatureUnit.Celsius, Us);
+
+        var together = ReadingScale.Together([Of(50, 100), Of(0, 90)], Us)!;
+        Assert.Equal((0, 100, "0", "50", 0.75), (together.Minimum, together.Maximum, together.MinimumText, together.HalfText, together.Mark));
+    }
+
+    [Fact]
+    public void Minus12V_HasALongerScale()
+    {
+        var scale = ReadingScale.Of(new ReadingFacts("r", SensorKind.Voltage, HardwareKind.SuperIo, "-12V") { Nominal = -12 }, TemperatureUnit.Celsius, Us);
+        Assert.Equal(("−15 %", "+15 %"), (scale.MinimumText, scale.MaximumText));
+        Assert.Equal((-13.8, -10.2), (Math.Round(scale.Minimum, 6), Math.Round(scale.Maximum, 6)));
+        Assert.StartsWith("7", RulerWords.OfDeviation(0.75, -12), StringComparison.Ordinal);
+        Assert.StartsWith("4", RulerWords.OfDeviation(0.75), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFanBelow200_SaysTheNumberOnceItIsCritical()
+    {
+        var scale = ReadingScale.Of(new ReadingFacts("f", SensorKind.Fan, HardwareKind.SuperIo, "CPU Fan") { Maximum = 2000, Rule = new Alerts.AlertRule { CriticalBelow = 200 } }, TemperatureUnit.Celsius, Us);
+        Assert.Equal(("if it stops", "if it stops (below 200)"), (scale.LimitTextFor(BarState.Normal), scale.LimitTextFor(BarState.Critical)));
     }
 }

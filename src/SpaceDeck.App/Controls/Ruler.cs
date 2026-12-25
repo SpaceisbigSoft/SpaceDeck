@@ -252,8 +252,8 @@ public class Ruler : RulerBase
 }
 
 /// <summary>
-/// The new look's scale for a voltage: a line from −8 % to +8 % of its nominal value, thin ticks at the 5 % where it warns, and
-/// a marker at the reading.
+/// The new look's scale for a voltage: a line from −8 % to +8 % of its nominal value (−12 V: 15 %), thin ticks
+/// where it warns (5 %; −12 V: 10 %) and a marker at the reading.
 /// <see cref="AnimatedValueElement.Value"/> is the share of that scale, 0.5 = nominal (<see cref="ReadingScale.PositionOf"/>).
 /// </summary>
 public sealed class DeviationRuler : RulerBase
@@ -271,7 +271,18 @@ public sealed class DeviationRuler : RulerBase
         set => SetValue(ShowsNominalProperty, value);
     }
 
-    protected override string Words => RulerWords.OfDeviation(Value);
+    public static readonly DependencyProperty NominalProperty = DependencyProperty.Register(
+        nameof(Nominal), typeof(double), typeof(DeviationRuler),
+        new FrameworkPropertyMetadata(12d, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>The rail's nominal voltage: it says how far the scale and the ticks reach (<see cref="VoltageRails.TolerancesOf"/>).</summary>
+    public double Nominal
+    {
+        get => (double)GetValue(NominalProperty);
+        set => SetValue(NominalProperty, value);
+    }
+
+    protected override string Words => RulerWords.OfDeviation(Value, Nominal);
 
     protected override Size MeasureOverride(Size availableSize) =>
         new(double.IsInfinity(availableSize.Width) ? 100 : 0, MarkerHeight);
@@ -288,10 +299,11 @@ public sealed class DeviationRuler : RulerBase
             Box(dc, Track, width / 2, (width / 2) + PixelGrid.Whole(1, unit), middle, tick);
         }
 
+        var (warning, critical) = VoltageRails.TolerancesOf(Nominal);
+        var reach = (int)Math.Round(warning / critical * width / 2);
         var thin = PixelGrid.Whole(1, unit);
-        var warns = (int)Math.Round(width * (1 - (VoltageRails.AtxTolerance / VoltageRails.CriticalTolerance)) / 2);
-        Box(dc, Track, warns, warns + thin, middle, tick);
-        Box(dc, Track, width - warns - thin, width - warns, middle, tick);
+        Box(dc, Track, (width / 2) - reach, (width / 2) - reach + thin, middle, tick);
+        Box(dc, Track, (width / 2) + reach - thin, (width / 2) + reach, middle, tick);
 
         var fraction = Fraction;
         var marker = PixelGrid.Even(4, unit);
