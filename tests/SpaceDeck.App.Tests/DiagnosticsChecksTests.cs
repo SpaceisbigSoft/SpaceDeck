@@ -79,6 +79,11 @@ public sealed class DiagnosticsChecksTests : IDisposable
         Assert.Equal(DiagnosticState.Ok, page.Checks.Single(c => c.Title == "Processor temperature").State);
         Assert.Equal(DiagnosticState.Ok, page.Checks.Single(c => c.Title == "Motherboard fans and voltages").State);
         Assert.DoesNotContain("read", Summary(page), StringComparison.Ordinal);
+
+        store.SourceStatuses = [new SourceStatusEntry("lhm", SourceStatus.Ok, "One memory module is missing.")];
+        page.Refresh();
+        Assert.Contains(page.Checks, c => c is { State: DiagnosticState.Info, Detail: "One memory module is missing." });
+        Assert.NotEqual("Everything is set up.", Summary(page));
     });
 
     // Without the driver or the service on the PC of the tests an earlier line is a problem: look past it.

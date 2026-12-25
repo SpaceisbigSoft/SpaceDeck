@@ -439,8 +439,6 @@ public partial class App : Application
     /// <summary>So soon after a start a restart would likely fail the same way, again and again.</summary>
     private static readonly TimeSpan TooSoonToRestart = TimeSpan.FromMinutes(5);
 
-    private static readonly long StartedAt = Environment.TickCount64;
-
     private static bool _drawingStopped;
     private static Timer? _endAnyway;
 
@@ -463,7 +461,8 @@ public partial class App : Application
     /// </summary>
     private void RestartToDraw()
     {
-        var restarts = !AppMode.IsReplay && Environment.TickCount64 - StartedAt > TooSoonToRestart.TotalMilliseconds
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
+        var restarts = !AppMode.IsReplay && DateTime.Now - self.StartTime > TooSoonToRestart
             && BackupService.Restart(inTray: MainWindow is not { IsVisible: true });
         AppLifetime.IsExiting = true;
         if (!restarts)

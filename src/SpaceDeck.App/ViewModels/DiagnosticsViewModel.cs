@@ -57,6 +57,9 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     /// <summary>The GPU reader's source name (<c>GpuHostSource.SourceName</c> in the collector).</summary>
     private const string GpuSourceName = "gpu";
 
+    /// <summary>The main source's name (<c>LhmMapping.SourceName</c>): processor, motherboard, memory and drives.</summary>
+    private const string MainSourceName = "lhm";
+
     /// <summary>The collector's restart-loop entry (<c>PollingService.RestartLoopStatusSource</c>): not a sensor source.</summary>
     private const string RestartLoopSourceName = "collector";
 
@@ -244,6 +247,8 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             ? Themes.LookWords.Of(missing)
         : Checks.Any(c => c.State == DiagnosticState.Warning)
             ? "SpaceDeck works; a few things could be better."
+        : _store.SourceStatuses.Any(s => s is { Source: MainSourceName or GpuSourceName, Status: SourceStatus.Ok, Message.Length: > 0 })
+            ? "SpaceDeck works; the lines below say which readings are missing or need attention."
         : Readings() is null ? "SpaceDeck is connected; no sensors yet."
             : "Everything is set up.";
 
@@ -612,6 +617,10 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             var restart = isGpu && CanRestartSensors ? RestartSensorsCommand : null;
             switch (source.Status)
             {
+                case SourceStatus.Ok when source.Message is { Length: > 0 } note && source.Source == MainSourceName:
+                    // It reads, but not everything: the message says what is missing (0.3.0).
+                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Info, note);
+                    break;
                 case SourceStatus.Ok when isGpu && source.Message is { } note:
                     yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Info, note,
                         restart is null ? null : "Restart sensors", restart);

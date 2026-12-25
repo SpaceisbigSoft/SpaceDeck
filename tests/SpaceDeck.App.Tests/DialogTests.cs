@@ -138,22 +138,23 @@ public sealed class DialogTests : IDisposable
     [InlineData(true, "Start-up and tray.")]
     public void TheCloseQuestion_HasNoAnswerUntilOneIsClicked(bool newLook, string place) => WpfApp.Run(newLook, () =>
     {
-        Show(new CloseQuestionWindow(offerStart: true), window =>
+        var open = new CloseQuestionWindow(offerStart: true);
+        Show(open, window =>
         {
-            Assert.EndsWith(place, window.WhereToChange.Text, StringComparison.Ordinal);
+            Assert.EndsWith(place, open.WhereToChange.Text, StringComparison.Ordinal);
             Assert.True(Button(window, "Cancel").IsCancel); // Escape
             Assert.True(Button(window, "Keep running").IsDefault);
             Assert.Same(window.FindResource("Ui.Button"), Button(window, "Close SpaceDeck").Style);
-            Assert.False(window.StartBox.IsChecked);
-            window.StartBox.IsChecked = true;
-            Assert.Equal((null, false), (window.KeepRunning, window.StartWithWindows));
+            Assert.False(open.StartBox.IsChecked);
+            open.StartBox.IsChecked = true;
+            Assert.Equal(((bool?)null, false), (open.KeepRunning, open.StartWithWindows));
         });
 
         foreach (var (button, keeps) in new[] { ("Keep running", true), ("Close SpaceDeck", false) })
         {
             var question = new CloseQuestionWindow(offerStart: false);
             Show(question, window => Button(window, button).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)));
-            Assert.Equal((keeps, false), (question.KeepRunning, question.StartWithWindows));
+            Assert.Equal(((bool?)keeps, false), (question.KeepRunning, question.StartWithWindows));
         }
     });
 
