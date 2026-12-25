@@ -103,6 +103,17 @@ public sealed class CoolerRestartViewModelTests : IDisposable
         Assert.Equal("Couldn't reach SpaceDeck's background service.", _model.Content.Body);
     }
 
+    /// <summary>The status line says the same sentence, with the new look's apostrophe.</summary>
+    [Fact]
+    public void TheNewLook_HasOneKindOfApostrophe() => WpfApp.Run(true, () =>
+    {
+        _store.CollectorStatus = Status();
+        _store.CoolerRestart = Silent() with { PumpHeader = "Pump Fan" };
+        Assert.Equal("The motherboard’s Pump Fan header reads 2,910 RPM.", _model.Content.Body);
+        SpaceDeck.App.Themes.SkinManager.Apply("MonochromeDark", newLook: false);
+        Assert.Equal("The motherboard's Pump Fan header reads 2,910 RPM.", _model.Content.Body);
+    });
+
     /// <summary>However it is pressed: a double click, a held Enter, or Tab and Enter right after.</summary>
     [Fact]
     public async Task ASecondPressAtOnce_DoesntConfirm()

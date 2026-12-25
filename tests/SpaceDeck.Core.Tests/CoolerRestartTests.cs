@@ -325,6 +325,28 @@ public class CoolerRestartTests
         }
     }
 
+    /// <summary>The new look writes "cooler’s" everywhere, also in the status line's half of the same sentence.</summary>
+    [Fact]
+    public void Text_InTheNewLook_HasOneKindOfApostrophe()
+    {
+        foreach (var block in Enum.GetValues<CoolerRestartBlock>())
+        {
+            foreach (var stage in Enum.GetValues<CoolerRestartStage>())
+            {
+                foreach (var alarm in Enum.GetValues<CoolerPumpAlarm>())
+                {
+                    foreach (var isAsking in new[] { false, true })
+                    {
+                        var content = Text(new(Silent(block, stage) with { PumpAlarm = alarm }, IsAsking: isAsking));
+                        Assert.DoesNotContain('\'', PlainWords.Of(content.Title)! + PlainWords.Of(content.Body));
+                    }
+                }
+            }
+        }
+
+        Assert.Equal("The motherboard’s Pump Fan header reads 2,910 RPM.", PlainWords.Of(Text(new(Silent())).Body));
+    }
+
     [Fact]
     public void Text_AnOlderCollector()
     {

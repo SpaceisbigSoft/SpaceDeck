@@ -3,6 +3,7 @@ using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
+using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Cooling;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
@@ -53,6 +54,7 @@ public sealed partial class CoolerRestartViewModel : ObservableObject
             _isSending = false; // the collector's answer, or news that counts more than waiting for it
             Refresh();
         };
+        SkinManager.NewLookChanged += (_, _) => Refresh(); // the new look words it as its status line does
         Refresh();
     }
 
@@ -181,7 +183,7 @@ public sealed partial class CoolerRestartViewModel : ObservableObject
             _sendProblem = null;
         }
 
-        Content = content;
+        Content = content with { Title = LookWords.Of(content.Title), Body = LookWords.Of(content.Body) };
     }
 
     private bool IsSilentWithOlderCollector() => _store.CoolerRestart is null
