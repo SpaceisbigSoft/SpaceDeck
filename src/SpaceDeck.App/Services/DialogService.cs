@@ -87,11 +87,13 @@ public sealed class DialogService
 
     /// <summary>The "Build sidebar" checklist. Returns the layout and whether it replaces <paramref name="existing"/>; null if cancelled.</summary>
     /// <param name="existing">The sidebar dashboard to update, or null for a new one.</param>
-    public (SpaceDeck.Core.Dashboards.DashboardDocument Document, bool Replace)? BuildSidebar(int columns, SpaceDeck.Core.Dashboards.DashboardDocument? existing)
+    /// <param name="monitors">The monitors to choose from, and the sidebar's now.</param>
+    public (SpaceDeck.Core.Dashboards.DashboardDocument Document, bool Replace, MonitorInfo? Monitor)? BuildSidebar(
+        int columns, SpaceDeck.Core.Dashboards.DashboardDocument? existing, IReadOnlyList<MonitorInfo> monitors, MonitorInfo? monitor)
     {
-        var model = new SidebarBuilderViewModel(_store, columns, existing);
+        var model = new SidebarBuilderViewModel(_store, columns, existing) { MonitorList = monitors, Monitor = monitor };
         return new SidebarBuilderWindow(model) { Owner = Owner }.ShowDialog() == true && model.Result is { } doc
-            ? (doc, model.ReplaceExisting)
+            ? (doc, model.ReplaceExisting, model.Monitor)
             : null;
     }
 

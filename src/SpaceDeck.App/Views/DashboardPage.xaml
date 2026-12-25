@@ -39,8 +39,8 @@
             </ContextMenu>
           </Button.ContextMenu>
         </Button>
-        <CheckBox Content="Square layout" IsChecked="{Binding Selected.IsMarkedScreenLayout}" Style="{DynamicResource Ui.CheckBox}"
-                  Margin="8,0,12,4" MinHeight="32" ToolTip="For a cooler screen: edit in a frame of the screen’s shape. The cooler shows exactly that area." />
+        <CheckBox Content="{Binding Selected.ScreenLayoutLabel}" IsChecked="{Binding Selected.IsMarkedScreenLayout}" Style="{DynamicResource Ui.CheckBox}"
+                  Margin="8,0,12,4" MinHeight="32" ToolTip="For a cooler screen or a small monitor: edit in a frame of the screen’s shape. It shows exactly that area." />
         <Button Content="Import…" Command="{Binding ImportDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
                 ToolTip="Adds a dashboard from a file" />
         <Button Content="Export…" Command="{Binding ExportDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
@@ -59,7 +59,7 @@
                 <Setter Property="Text" Value="Only when you resize it. Tiles keep their size. Off keeps every tile in place." />
                 <Style.Triggers>
                   <DataTrigger Binding="{Binding Selected.IsScreenLayout}" Value="True">
-                    <Setter Property="Text" Value="Not for a square layout: its tiles stay in the frame." />
+                    <Setter Property="Text" Value="Not for a layout with a frame: its tiles stay inside." />
                   </DataTrigger>
                 </Style.Triggers>
               </Style>
@@ -74,6 +74,7 @@
           <Button Content="Delete dashboard…" Command="{Binding DeleteDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" />
         </WrapPanel>
       </c:SideBySidePanel>
+      <TextBlock Text="Click a tile for its buttons. Drag it to move it, or its lower right corner to resize it." Style="{DynamicResource Ui.Caption}" Margin="0,8,0,0" />
     </StackPanel>
 
     <!-- ── Tiles ─────────────────────────────────────────────────── -->

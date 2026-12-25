@@ -205,7 +205,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
         new(WidgetType.Chart, "Chart", "One or more sensors over time."),
         new(WidgetType.List, "Sensor list", "Several sensors as rows, each with a bar."),
         new(WidgetType.Rails, "Voltages", "How far each voltage is from what it should be."),
-        new(WidgetType.Fans, "Fans and pump", "Speeds, and the duty FanControl applies."),
+        new(WidgetType.Fans, "Fans and pump", "Speeds. A bar ends at the fan’s full speed; point at a row for its duty."),
         new(WidgetType.Label, "Heading or note", "Text to name a group of tiles."),
         new(WidgetType.FanProfiles, "Fan profiles", "Buttons that switch the fan profile."),
         new(WidgetType.CoreMap, "Core map", "Every core as a colored cell: load, temperature or clock."),
@@ -388,6 +388,32 @@ public sealed partial class TileEditorViewModel : ObservableObject
     private bool ConvertsToFahrenheit =>
         Chosen.FirstOrDefault()?.Kind == SensorKind.Temperature && _store.Display.TemperatureUnit == TemperatureUnit.Fahrenheit;
 
+    /// <summary>The numbers typed for the scale and the limits are in °F; null while no sensor has decided it yet.</summary>
+    private bool? _isInFahrenheit;
+
+    /// <summary>
+    /// Another sensor comes first now. The numbers stand for the same limits, so they change with the unit beside them; else
+    /// a limit of 85 °C would be saved as 85 °F.
+    /// </summary>
+    private void FollowUnit()
+    {
+        if (Chosen.Count == 0)
+        {
+            return; // another one may follow at once
+        }
+
+        var now = ConvertsToFahrenheit;
+        if (_isInFahrenheit is { } before && before != now)
+        {
+            (ScaleMinText, ScaleMaxText) = (Changed(ScaleMinText), Changed(ScaleMaxText));
+            (WarningText, CriticalText) = (Changed(WarningText), Changed(CriticalText));
+        }
+
+        _isInFahrenheit = now;
+
+        string Changed(string text) => Parse(text) is { } v ? Format(now ? (v * 9 / 5) + 32 : (v - 32) * 5 / 9) : text;
+    }
+
     /// <summary>Set by the dialog when Save succeeds.</summary>
     public TileSpec? Result { get; private set; }
 
@@ -418,6 +444,11 @@ public sealed partial class TileEditorViewModel : ObservableObject
 
         if (row.IsChosen)
         {
+            if (SkinManager.NewLook && !IsMultiSensor)
+            {
+                return; // one of several: choosing it again changes nothing
+            }
+
             Unchoose(row.Sensor);
             return;
         }
@@ -459,12 +490,24 @@ public sealed partial class TileEditorViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanSave))]
     private void Save()
     {
-        if (!TryNumber(ScaleMinText, LookWords.Pick("Scale minimum", "“Scale from”"), out var scaleMin)
-            || !TryNumber(ScaleMaxText, LookWords.Pick("Scale maximum", "“Scale to”"), out var scaleMax)
-            || !TryNumber(WarningText, LookWords.Pick("Warning", "“Warns at”"), out var warning)
-            || !TryNumber(CriticalText, LookWords.Pick("Critical", "“Critical from”"), out var critical))
+        // Boxes that this kind of tile doesn't show can't be corrected: what isn't a number there counts for nothing.
+        double? scaleMin = null, scaleMax = null, warning = null, critical = null;
+        if ((HasScale && (!TryNumber(ScaleMinText, LookWords.Pick("Scale minimum", "“Scale from”"), out scaleMin)
+                || !TryNumber(ScaleMaxText, LookWords.Pick("Scale maximum", "“Scale to”"), out scaleMax)))
+            || (NeedsSensors && (!TryNumber(WarningText, LookWords.Pick("Warning", "“Warns at”"), out warning)
+                || !TryNumber(CriticalText, LookWords.Pick("Critical", "“Critical from”"), out critical))))
         {
             return;
+        }
+
+        if (!HasScale)
+        {
+            (scaleMin, scaleMax) = InOrder(Parse(ScaleMinText), Parse(ScaleMaxText), mayBeEqual: false);
+        }
+
+        if (!NeedsSensors)
+        {
+            (warning, critical) = InOrder(Parse(WarningText), Parse(CriticalText), mayBeEqual: true);
         }
 
         if (HasSection && !Bars.Check(out var problem))
@@ -600,6 +643,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
         TitleText = spec.Title ?? "";
         LabelText = spec.Text ?? "";
         Window = Windows.FirstOrDefault(w => w.Value == spec.WindowSeconds) ?? Windows[1];
+        _isInFahrenheit = ConvertsToFahrenheit;
         ScaleMinText = Format(FromCelsius(spec.ScaleMin));
         ScaleMaxText = Format(FromCelsius(spec.ScaleMax));
         Decimals = DecimalOptions.FirstOrDefault(d => d.Value == spec.Decimals) ?? DecimalOptions[0];
@@ -650,6 +694,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
     private void AfterChosenChanged()
     {
         Error = null;
+        FollowUnit();
         ThresholdUnitChanged();
         SaveCommand.NotifyCanExecuteChanged();
     }
@@ -693,9 +738,9 @@ public sealed partial class TileEditorViewModel : ObservableObject
             return true;
         }
 
-        if (double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out var parsed) && double.IsFinite(parsed))
+        value = Parse(text);
+        if (value is not null)
         {
-            value = parsed;
             return true;
         }
 
@@ -703,7 +748,15 @@ public sealed partial class TileEditorViewModel : ObservableObject
         return false;
     }
 
-    private double? ToCelsius(double? shown) => shown is { } v && ConvertsToFahrenheit ? (v - 32) * 5 / 9 : shown;
+    private static double? Parse(string text) =>
+        double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out var parsed) && double.IsFinite(parsed) ? parsed : null;
+
+    /// <summary>Two numbers nobody sees: both are dropped when they contradict each other.</summary>
+    private static (double? Low, double? High) InOrder(double? low, double? high, bool mayBeEqual) =>
+        low is { } l && high is { } h && (h < l || (h == l && !mayBeEqual)) ? (null, null) : (low, high);
+
+    /// <summary>In the unit the numbers were written in, also after its sensor was taken off the tile.</summary>
+    private double? ToCelsius(double? shown) => shown is { } v && _isInFahrenheit == true ? (v - 32) * 5 / 9 : shown;
 
     private double? FromCelsius(double? celsius) => celsius is { } v && ConvertsToFahrenheit ? (v * 9 / 5) + 32 : celsius;
 

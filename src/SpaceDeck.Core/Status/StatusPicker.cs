@@ -91,7 +91,12 @@ public static class StatusPicker
         if (firstAlert is not null && (firstAlert.Level == AlertLevel.Critical || bad.Count == 0))
         {
             var others = alerts.Count - 1 + bad.Count;
-            var more = others == 0 ? "" : bad.Count == 0 ? $" {Count(others, "more alert")}." : $" {Count(others, "more problem")}.";
+
+            // Too hot and no word from the coolant belong together: that one is named, not counted.
+            var coolant = firstAlert is { Level: AlertLevel.Critical, Kind: SensorKind.Temperature, IsLost: false } && IsCoolantSilent(input, alerts, lost);
+            var counted = coolant ? others - 1 : others;
+            var more = (coolant ? " There is also no coolant reading." : "")
+                + (counted == 0 ? "" : bad.Count == 0 ? $" {Count(counted, "more alert")}." : $" {Count(counted, "more problem")}.");
             return new(
                 firstAlert.Level == AlertLevel.Critical ? StatusSeverity.Critical : StatusSeverity.Warning,
                 Sentence(firstAlert, input) + (firstAlert.IsLost ? "" : $" Since {When(firstAlert.Since, input)}.") + more,
@@ -168,6 +173,11 @@ public static class StatusPicker
 
         StatusLine Back(StatusAlert alert, string also) => new(StatusSeverity.Info, $"{Sentence(alert, input)} {WhyListed(alert)}{also}", ShowGraph(alert.SensorId));
     }
+
+    /// <summary>The cooler's coolant reading stopped, as a problem of its device or as an alert of its own.</summary>
+    private static bool IsCoolantSilent(StatusInput input, List<StatusAlert> alerts, List<LostGroup> lost) =>
+        (!input.IsSettling && lost.Any(g => g is { Coolant: not null, Severity: StatusSeverity.Warning }))
+        || alerts.Any(a => a.IsLost && input.Sensors.Any(s => s.Id == a.SensorId && StatusNames.IsCoolant(s.Kind, s.OriginalName)));
 
     /// <summary>Some reading has a limit, and none was marked in the last minute, however shortly.</summary>
     private static bool SaysWithinLimits(StatusInput input) => !input.HasUncountedMarks && input.Sensors.Any(s => s.HasLimit);

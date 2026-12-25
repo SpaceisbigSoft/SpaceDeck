@@ -287,7 +287,13 @@ public static class Sections
                 }
 
                 Row("temp", "Temperature", Under("core_temp", DefaultDashboard.Pick(cpu, HardwareKind.Cpu, SensorKind.Temperature, DefaultDashboard.CpuTemperatureNames, anyFallback: false)));
-                Row("coolant", "Coolant", Under("core_temp", Coolant(sensors)));
+                if (on.Contains("coolant") && Coolant(sensors) is { } coolant)
+                {
+                    // The classic look's fallback isn't known to be the liquid's: it goes by its own name, and keeps its key.
+                    var label = StatusNames.IsCoolant(coolant.Kind, coolant.OriginalName) ? "Coolant" : coolant.Name;
+                    rows.Add(new SectionRowPlan(label, Under("core_temp", coolant), DefaultLabel: "Coolant"));
+                }
+
                 Row("load", "Load", Under("core_load", DefaultDashboard.Pick(cpu, HardwareKind.Cpu, SensorKind.Load, ["CPU Total"], anyFallback: false)));
                 Row("power", "Power", DefaultDashboard.Pick(cpu, HardwareKind.Cpu, SensorKind.Power, ["CPU Package", "Package"], anyFallback: false));
                 Row("vcore", "Vcore",
@@ -434,12 +440,19 @@ public static class Sections
                 var fans = usable.Where(s => s.Kind == SensorKind.Fan && s.HardwareKind != HardwareKind.Gpu).ToList(); // a graphics card's are in its own section
                 var chosen = CoolingParts.Choose([.. fans.Select(f => new CoolingFan(f.OriginalName, f.HardwareKind == HardwareKind.Cooler, f.Duty is not null, HasTurned(f)))]);
                 var pump = chosen.Pump is { } index ? fans[index] : null;
+                var hasPumpRow = on.Contains("pump") && pump is not null;
+                List<SectionRowPlan> fanRows = !on.Contains("fans") ? []
+                    : [.. chosen.Fans.Select(i => new SectionRowPlan(FanLabel(fans[i], hasPumpRow ? pump : null), [fans[i]],
+                        DefaultLabel: CoolingParts.FanKey(fans[i].Name, fans[i].OriginalName, fans[i].HardwareKind, hasPumpRow)))];
                 Row("coolant", "Coolant", coolant);
-                Row("pump", "Pump", pump);
-                if (on.Contains("fans"))
+                if (hasPumpRow)
                 {
-                    rows.AddRange(chosen.Fans.Select(i => new SectionRowPlan(FanLabel(fans[i], on.Contains("pump") ? pump : null), [fans[i]], DefaultLabel: fans[i].Name)));
+                    // Beside another pump's row it says whose it is.
+                    var isOneOfTwo = fanRows.Any(r => r.Label.Contains("pump", StringComparison.OrdinalIgnoreCase));
+                    rows.Add(new SectionRowPlan(isOneOfTwo ? StatusNames.Pump(pump!.HardwareKind) ?? CoolingParts.PumpKey : CoolingParts.PumpKey, [pump], DefaultLabel: CoolingParts.PumpKey));
                 }
+
+                rows.AddRange(fanRows);
 
                 unusedFans = [.. chosen.Unused.Select(i => fans[i])];
                 name = (new[] { coolant, pump }.FirstOrDefault(s => s?.HardwareKind == HardwareKind.Cooler) ?? sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Cooler))?.GroupName;
@@ -450,10 +463,9 @@ public static class Sections
             {
                 // The Vcore isn't here: it has no nominal value, and the processor's section shows it.
                 var rails = sensors.Where(s => s is { Kind: SensorKind.Voltage, HasNominal: true, IsHidden: false, IsAdvanced: false }).ToList();
-                if (rails.Any(s => s.HardwareKind != HardwareKind.Psu))
-                {
-                    rails.RemoveAll(s => s.HardwareKind == HardwareKind.Psu); // the same rails again, by the same names
-                }
+                // The power supply reports the same rails again, by the same names; one that the board doesn't have stays.
+                var ofTheBoard = rails.Where(s => s.HardwareKind != HardwareKind.Psu).Select(s => s.Nominal).ToHashSet();
+                rails.RemoveAll(s => s.HardwareKind == HardwareKind.Psu && ofTheBoard.Contains(s.Nominal));
 
                 if (on.Contains("rails"))
                 {

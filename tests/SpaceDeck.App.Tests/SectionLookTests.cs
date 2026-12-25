@@ -366,6 +366,81 @@ public sealed class SectionLookTests
         Assert.Equal(spec.HiddenRows, saved.HiddenRows);
     });
 
+    /// <summary>85 °C stays 85 °C, also when the tile's first sensor is another kind than the one it was made with.</summary>
+    [Fact]
+    public void ATilesLimits_KeepTheirTemperature_WhenAnotherSensorComesFirst() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        pc.Store.TemperatureUnit = SpaceDeck.Core.Formatting.TemperatureUnit.Fahrenheit;
+        var temperature = Pc.Id(Card, "GPU Core", SensorKind.Temperature);
+        var load = Pc.Id(Card, "GPU Core", SensorKind.Load);
+        SensorItem Sensor(string id) => pc.Store.SensorsById[id];
+
+        var list = new TileEditorViewModel(pc.Store, new TileSpec { Type = WidgetType.List, Sensors = [temperature, load], Warning = 85 });
+        Assert.Equal("185", list.WarningText);
+        list.RemoveCommand.Execute(Sensor(temperature)); // the load comes first now
+        Assert.Equal("85", list.WarningText);
+        list.SaveCommand.Execute(null);
+        Assert.Equal(85, list.Result!.Warning);
+
+        // Made for a sensor that is gone.
+        var gone = new TileEditorViewModel(pc.Store, new TileSpec { Type = WidgetType.BigNumber, Sensors = ["gone"], Warning = 85 });
+        gone.PickCommand.Execute(gone.Rows.First(r => r.Sensor.Id == temperature));
+        Assert.Equal("185", gone.WarningText);
+        gone.SaveCommand.Execute(null);
+        Assert.Equal(85, gone.Result!.Warning!.Value, 6);
+    });
+
+    [Fact]
+    public void ANumberInABoxThatIsGone_DoesNotStopSaving() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var editor = new TileEditorViewModel(pc.Store, new TileSpec { Type = WidgetType.BigNumber, Sensors = [Pc.Id(Card, "GPU Core", SensorKind.Load)] }) { ScaleMaxText = "much" };
+        editor.SaveCommand.Execute(null);
+        Assert.Null(editor.Result);
+        editor.Widget = editor.Widgets.First(w => w.Type == WidgetType.Chart); // has no scale boxes
+        editor.SaveCommand.Execute(null);
+        Assert.Null(editor.Result!.ScaleMax);
+    });
+
+    [Fact]
+    public void TheBuilder_LeavesAnUntouchedSectionOnItsDefaults() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var group = new TileSpec { Type = WidgetType.Section, Section = "cpu", Hardware = Cpu, Layout = SectionLayouts.Part };
+        var builder = new SidebarBuilderViewModel(pc.Store, 3, new DashboardDocument { Tiles = [group] });
+        var choice = builder.Choices.First(c => c.Candidate.Kind == Sections.Cpu);
+        Assert.Equal((true, false), (choice.Options.First(o => o.Key == "vcore").IsChecked, choice.Options.First(o => o.Key == "coolant").IsChecked));
+        builder.CreateCommand.Execute(null);
+        Assert.Null(builder.Result!.Tiles.First(t => t.Section == "cpu").Rows);
+        choice.Options.First(o => o.Key == "vcore").IsChecked = false;
+        builder.CreateCommand.Execute(null);
+        Assert.DoesNotContain("vcore", builder.Result!.Tiles.First(t => t.Section == "cpu").Rows!);
+    });
+
+    /// <summary>A silent cooler is a problem in the sidebar too; a graphics card may be switched off to save power.</summary>
+    [Fact]
+    public void ALostCoolantReading_HasTheTriangle_AndACardsHasNot() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        pc.Set(Cooler, "Coolant", SensorKind.Temperature, 28);
+        using var cpu = new TileViewModel(Section("cpu", "Coolant"), pc.Store, null!);
+        using var gpu = new TileViewModel(Section("gpu", "Temperature"), pc.Store, null!);
+        var coolant = Row(cpu.Section!.Look, "Coolant");
+        Assert.Equal(BarState.Normal, coolant.Mark);
+        for (var i = 0; i < SpaceDeck.Core.Alerts.SensorAdvisories.StaleAfterMissedReadings; i++)
+        {
+            var now = DateTimeOffset.Now.ToUnixTimeMilliseconds();
+            pc[Cooler, "Coolant", SensorKind.Temperature].Update(null, 28, 28, now);
+            pc[Card, "GPU Core", SensorKind.Temperature].Update(null, 78, 78, now);
+        }
+
+        Assert.Equal((BarState.Warning, true), (coolant.Mark, coolant.Bar!.IsInWords));
+        Assert.Equal(BarState.Normal, Row(gpu.Section!.Look, "Temperature").Mark);
+        pc.Set(Cooler, "Coolant", SensorKind.Temperature, 29);
+        Assert.Equal(BarState.Normal, coolant.Mark);
+    });
+
     [Fact]
     public void Thresholds_MustBeInOrder() => WpfApp.Run(true, () =>
     {

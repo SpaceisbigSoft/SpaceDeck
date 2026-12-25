@@ -3,6 +3,7 @@ using System.Windows;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.App.Views;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Model;
 using Pc = SpaceDeck.App.Tests.SectionLookTests.Pc;
 
 namespace SpaceDeck.App.Tests;
@@ -93,6 +94,32 @@ public sealed class ChooseRowsTests
         load.Custom = "Load"; // the automatic name is no name of the user's
         load.IsShown = true;
         Assert.False(model.IsChanged);
+    });
+
+    /// <summary>A fan that hasn't turned has no line here; the bar it lost earlier must not come back with another one's.</summary>
+    [Fact]
+    public void ChangingOneFansBar_LeavesAWaitingFanAsItWasSaved() => WpfApp.Run(true, () =>
+    {
+        const string Board = "lhm:/lpc/nct6687d/0";
+        using var pc = new Pc();
+        string Id(string name) => $"{Board}/fan/{name}";
+        pc.Store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo(Board, "Nuvoton NCT6687D", HardwareKind.SuperIo, null, "lhm")],
+            [.. new[] { "Fan A", "Fan B", "Fan C" }.Select(n => new SensorInfo(Id(n), Board, n, SensorKind.Fan, "", "lhm", null))]));
+        foreach (var (name, rpm) in new[] { ("Fan A", 900f), ("Fan B", 800f), ("Fan C", 0f) })
+        {
+            pc.Store.SensorsById[Id(name)].Update(rpm, rpm, rpm, DateTimeOffset.Now.ToUnixTimeMilliseconds());
+        }
+
+        var spec = Part("cooling");
+        spec.BarRows = ["Fan A", "Fan B"]; // not Fan C's
+        var model = new ChooseRowsViewModel(pc.Store, spec, "Cooling");
+        Assert.Equal(["Fan A", "Fan B"], Keys(model));
+        Row(model, "Fan A").IsBar = false;
+        Assert.Equal(["Fan B"], model.Result().BarRows!);
+
+        var fresh = new ChooseRowsViewModel(pc.Store, Part("cooling"), "Cooling"); // never chosen: it comes with its bar
+        Row(fresh, "Fan A").IsBar = false;
+        Assert.Equal(["Fan B", "Fan C"], fresh.Result().BarRows!);
     });
 
     [Fact]

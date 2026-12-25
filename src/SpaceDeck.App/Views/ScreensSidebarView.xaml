@@ -2,29 +2,25 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:SpaceDeck.App.Controls">
-  <UserControl.Resources>
-    <controls:ReasonUnlessConverter x:Key="ReasonUnless" />
-  </UserControl.Resources>
-  <!-- Screens → Sidebar: every option of the classic Settings → Sidebar, and the opacity from the sidebar's own menu. -->
+  <!-- Screens → Sidebar: every option of the classic Settings → Sidebar, and the opacity from the sidebar's own menu.
+       All of them also while it is off, so that it appears where it should. -->
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <Grid Margin="0,0,18,24">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" MaxWidth="960" />
       </Grid.ColumnDefinitions>
       <StackPanel>
-        <controls:SettingRow Title="Show the sidebar" Help="A dashboard at the left or right edge of a monitor, over its full height.">
+        <controls:SettingRow Title="Show the sidebar" Help="A dashboard at the left or right edge of a monitor, over its full height. You can set it up below before you turn it on.">
           <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Enabled}" />
         </controls:SettingRow>
         <controls:SettingRow Title="Build or update the sidebar" Status="{Binding Status}"
                              Help="Pick what it shows: CPU with every core, GPU, memory, drives, network. This also turns the sidebar on.">
           <Button Style="{DynamicResource Ui.Button}" Content="Build or update…" Command="{Binding BuildCommand}" />
         </controls:SettingRow>
-        <controls:SettingRow Title="Dashboard" Help="Any dashboard works. A wide one is rearranged to fit."
-                             Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Show the sidebar” first.'}">
+        <controls:SettingRow Title="Dashboard" Help="Any dashboard works. A wide one is rearranged to fit.">
           <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Dashboards}" SelectedItem="{Binding Dashboard}" DisplayMemberPath="Name" />
         </controls:SettingRow>
-        <controls:SettingRow Title="Monitor" Help="If it is switched off, the sidebar comes back when it returns."
-                             Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Show the sidebar” first.'}">
+        <controls:SettingRow Title="Monitor" Help="If it is switched off, the sidebar comes back when it returns.">
           <StackPanel Orientation="Horizontal">
             <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding MonitorList}" SelectedItem="{Binding Monitor}" DisplayMemberPath="Label"
                       AutomationProperties.Name="Monitor" />
@@ -32,32 +28,25 @@
                     ToolTip="Look for monitors again" AutomationProperties.Name="Look for monitors again" />
           </StackPanel>
         </controls:SettingRow>
-        <controls:SettingRow Title="Edge"
-                             Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Show the sidebar” first.'}">
+        <controls:SettingRow Title="Edge">
           <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Edges}" SelectedItem="{Binding Edge}" DisplayMemberPath="Label" />
         </controls:SettingRow>
-        <controls:SettingRow Title="Width"
-                             Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Show the sidebar” first.'}">
+        <controls:SettingRow Title="Width">
           <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Widths}" SelectedItem="{Binding Width}" DisplayMemberPath="Label" />
         </controls:SettingRow>
-        <controls:SettingRow Title="Size" Help="“Fit to screen height” makes text and rows smaller until every row fits, but no text smaller than 12&#160;px. Then it scrolls. A size you choose can go down to 70&#160;%."
-                             Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Show the sidebar” first.'}">
+        <controls:SettingRow Title="Size" Help="“Fit to screen height” makes text and rows smaller until every row fits, but no text smaller than 12&#160;px. Then it scrolls. A size you choose can go down to 70&#160;%.">
           <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding SizeOptions}" SelectedItem="{Binding SizeOption}" DisplayMemberPath="Label" />
         </controls:SettingRow>
-        <controls:SettingRow Title="Opacity"
-                             Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Show the sidebar” first.'}">
+        <controls:SettingRow Title="Opacity">
           <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Opacities}" SelectedItem="{Binding Opacity}" DisplayMemberPath="Label" />
         </controls:SettingRow>
-        <controls:SettingRow Title="Status line at the top" Help="“All within limits” and the clock, or what is wrong. Without it a problem still shows on its own row."
-                             Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Show the sidebar” first.'}">
+        <controls:SettingRow Title="Status line at the top" Help="“All within limits” and the clock, or what is wrong. Without it a problem still shows on its own row.">
           <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding StatusLine}" />
         </controls:SettingRow>
-        <controls:SettingRow Title="Reserve screen space" Help="Other windows stop at its edge, as at the taskbar."
-                             Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Show the sidebar” first.'}">
+        <controls:SettingRow Title="Reserve screen space" Help="Other windows stop at its edge, as at the taskbar.">
           <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding ReserveSpace}" />
         </controls:SettingRow>
-        <controls:SettingRow Title="Hide for full-screen games and videos" Help="Only while one fills the sidebar’s monitor."
-                             Reason="{Binding Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Show the sidebar” first.'}">
+        <controls:SettingRow Title="Hide for full-screen games and videos" Help="Only while one fills the sidebar’s monitor.">
           <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding HideWhenFullscreen}" />
         </controls:SettingRow>
       </StackPanel>

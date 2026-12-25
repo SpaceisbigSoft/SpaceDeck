@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Media;
+using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Readings;
 
 namespace SpaceDeck.App.Controls;
@@ -251,7 +252,8 @@ public class Ruler : RulerBase
 }
 
 /// <summary>
-/// The new look's scale for a voltage: a line from −8 % to +8 % of its nominal value and a marker at the reading.
+/// The new look's scale for a voltage: a line from −8 % to +8 % of its nominal value, thin ticks at the 5 % where it warns, and
+/// a marker at the reading.
 /// <see cref="AnimatedValueElement.Value"/> is the share of that scale, 0.5 = nominal (<see cref="ReadingScale.PositionOf"/>).
 /// </summary>
 public sealed class DeviationRuler : RulerBase
@@ -285,6 +287,11 @@ public sealed class DeviationRuler : RulerBase
         {
             Box(dc, Track, width / 2, (width / 2) + PixelGrid.Whole(1, unit), middle, tick);
         }
+
+        var thin = PixelGrid.Whole(1, unit);
+        var warns = (int)Math.Round(width * (1 - (VoltageRails.AtxTolerance / VoltageRails.CriticalTolerance)) / 2);
+        Box(dc, Track, warns, warns + thin, middle, tick);
+        Box(dc, Track, width - warns - thin, width - warns, middle, tick);
 
         var fraction = Fraction;
         var marker = PixelGrid.Even(4, unit);

@@ -202,7 +202,8 @@
             <ColumnDefinition Width="Auto" SharedSizeGroup="PartLimit" />
           </Grid.ColumnDefinitions>
           <DockPanel>
-            <TextBlock DockPanel.Dock="Right" Margin="6,0,0,0" Text="{Binding ClockText}" Style="{StaticResource PartValue}" />
+            <TextBlock DockPanel.Dock="Right" Margin="6,0,0,0" Text="{Binding ClockText}" Style="{StaticResource PartValue}"
+                       ToolTip="The highest clock of these cores at this moment. It changes many times a second." />
             <TextBlock Text="{Binding Title, Mode=OneTime}" Style="{StaticResource PartLabel}" />
           </DockPanel>
           <Grid Grid.Column="1" Margin="6,0,0,0" MinWidth="{Binding Sizes.PeakMin, RelativeSource={RelativeSource AncestorType=v:PartView}}"
@@ -309,9 +310,14 @@
           </MultiDataTrigger.Conditions>
           <Setter TargetName="Peak" Property="Text" Value="" />
         </MultiDataTrigger>
-        <DataTrigger Binding="{Binding ShowsNumber, Mode=OneTime}" Value="False">
+        <!-- Unless there is no room for the bar: the row would show nothing at all. -->
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding ShowsNumber, Mode=OneTime}" Value="False" />
+            <Condition Binding="{Binding Sizes.HasBars, RelativeSource={RelativeSource AncestorType=v:PartView}}" Value="True" />
+          </MultiDataTrigger.Conditions>
           <Setter TargetName="Value" Property="Visibility" Value="Hidden" />
-        </DataTrigger>
+        </MultiDataTrigger>
         <!-- Without a bar the state is a line under the value, beside the symbol. -->
         <DataTrigger Binding="{Binding ShowsBar, Mode=OneTime}" Value="False">
           <Setter TargetName="Bars" Property="Visibility" Value="Collapsed" />
@@ -399,6 +405,7 @@
         <TextBlock Grid.Column="1" Margin="8,0,0,1" VerticalAlignment="Bottom" Text="Peak" Style="{StaticResource PartSmall}"
                    Visibility="{Binding HasPeakHeading, ElementName=Root, Converter={StaticResource VisibleWhen}}" />
       </Grid>
+      <c:ScrollStop AutomationProperties.Name="{Binding Section.Part.PartName, Mode=OneWay}">
       <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" PreviewMouseWheel="OnWheel">
         <StackPanel Style="{StaticResource Scrolled}" Grid.IsSharedSizeScope="True">
           <TextBlock Text="{Binding Section.EmptyText}" Style="{StaticResource PartLabel}" TextWrapping="Wrap"
@@ -419,6 +426,7 @@
           <ItemsControl ItemsSource="{Binding Section.Part.Rows}" ItemTemplate="{StaticResource Row}" Focusable="False" />
         </StackPanel>
       </ScrollViewer>
+      </c:ScrollStop>
     </DockPanel>
   </Border>
 </UserControl>

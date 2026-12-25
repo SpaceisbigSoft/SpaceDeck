@@ -321,6 +321,7 @@
           <TextBlock>
             <TextBlock.Style>
               <Style TargetType="TextBlock" BasedOn="{StaticResource New.Title}">
+                <Setter Property="Text" Value="{Binding LineTitle}" />
                 <Style.Triggers>
                   <!-- Three rows or less have no line to spare. -->
                   <DataTrigger Binding="{Binding IsShort}" Value="False">
@@ -501,6 +502,7 @@
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Style="{StaticResource New.ListTitle}" />
         <ContentPresenter DockPanel.Dock="Bottom" Content="{Binding}" ContentTemplate="{StaticResource New.PartlyMissing}" />
+        <c:ScrollStop AutomationProperties.Name="{Binding Title}">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
           <ItemsControl ItemsSource="{Binding ListRows}" Style="{StaticResource New.Scrolled}" Focusable="False" Grid.IsSharedSizeScope="True">
             <ItemsControl.Resources>
@@ -513,6 +515,7 @@
             </ItemsControl.Resources>
           </ItemsControl>
         </ScrollViewer>
+        </c:ScrollStop>
       </DockPanel>
     </Border>
   </DataTemplate>
@@ -527,6 +530,7 @@
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Style="{StaticResource New.ListTitle}" />
         <ContentPresenter DockPanel.Dock="Bottom" Content="{Binding}" ContentTemplate="{StaticResource New.PartlyMissing}" />
+        <c:ScrollStop AutomationProperties.Name="{Binding Title}">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
           <StackPanel Style="{StaticResource New.Scrolled}" Grid.IsSharedSizeScope="True">
             <ItemsControl ItemsSource="{Binding RailRows}" ItemTemplate="{StaticResource New.Row}" Focusable="False" />
@@ -548,6 +552,7 @@
             <ItemsControl ItemsSource="{Binding MissingRows}" ItemTemplate="{StaticResource New.MissingRow}" Focusable="False" />
           </StackPanel>
         </ScrollViewer>
+        </c:ScrollStop>
       </DockPanel>
     </Border>
   </DataTemplate>
@@ -588,15 +593,19 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </Grid>
-        <ContentPresenter DockPanel.Dock="Bottom" Content="{Binding}" ContentTemplate="{StaticResource New.PartlyMissing}" />
-        <ItemsControl DockPanel.Dock="Bottom" ItemsSource="{Binding MissingRows}" Focusable="False">
+        <!-- Above the graph, where the button is in view: a chart is often the lowest tile of the page. -->
+        <DockPanel DockPanel.Dock="Top">
+        <ContentPresenter DockPanel.Dock="Right" Margin="8,-6,0,8" Content="{Binding}" ContentTemplate="{StaticResource New.PartlyMissing}"
+                          Visibility="{Binding NeedsRepair, Converter={StaticResource New.VisibleWhen}}" />
+        <ItemsControl ItemsSource="{Binding MissingRows}" Focusable="False" VerticalAlignment="Center">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
-              <TextBlock Style="{StaticResource New.SmallStrong}" Margin="0,2,0,0" ToolTip="{Binding State.TextWithDevice, Mode=OneTime}"><Run
+              <TextBlock Style="{StaticResource New.SmallStrong}" Margin="0,0,0,6" ToolTip="{Binding State.TextWithDevice, Mode=OneTime}"><Run
                          Text="{Binding Name, Mode=OneTime}" /><Run Text=": " /><Run Text="{Binding State.ShortText, Mode=OneTime}" /></TextBlock>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
+        </DockPanel>
         <c:TrendGraph Lines="{Binding TrendLines}" WindowSeconds="{Binding WindowSeconds}" ShowsTimes="True"
                       Minimum="{Binding ChartScale.Minimum}" Maximum="{Binding ChartScale.Maximum}" MinimumText="{Binding ChartScale.MinimumText}"
                       HalfText="{Binding ChartScale.HalfText}" MaximumText="{Binding ChartScale.MaximumText}" />
@@ -611,6 +620,7 @@
         <TextBlock DockPanel.Dock="Top" Style="{StaticResource New.ListTitle}" />
         <TextBlock DockPanel.Dock="Top" Text="No per-core sensors found yet." Style="{StaticResource New.SmallStrong}"
                    Visibility="{Binding HasNoCores, Converter={StaticResource New.VisibleWhen}}" />
+        <c:ScrollStop AutomationProperties.Name="{Binding Title}">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
           <ItemsControl ItemsSource="{Binding CoreGroups}" Style="{StaticResource New.Scrolled}" Focusable="False">
             <ItemsControl.ItemTemplate>
@@ -642,6 +652,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </ScrollViewer>
+        </c:ScrollStop>
       </DockPanel>
     </Border>
   </DataTemplate>
@@ -683,6 +694,7 @@
         <TextBlock DockPanel.Dock="Top" Style="{StaticResource New.SmallStrong}" TextWrapping="Wrap" TextTrimming="None"
                    Text="No transfer rates. Turn on drives or network adapters under Settings, Troubleshooting."
                    Visibility="{Binding HasReadings, Converter={StaticResource New.VisibleWhen}, ConverterParameter=invert}" />
+        <c:ScrollStop AutomationProperties.Name="{Binding Title}" EndsWithWholeRow="True" RowGap="6">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
           <ItemsControl ItemsSource="{Binding Readings}" Style="{StaticResource New.Scrolled}" Focusable="False">
             <ItemsControl.ItemTemplate>
@@ -698,6 +710,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </ScrollViewer>
+        </c:ScrollStop>
       </DockPanel>
     </Border>
   </DataTemplate>

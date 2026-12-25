@@ -93,7 +93,14 @@
               <DockPanel Margin="0,0,12,0" MaxWidth="260">
                 <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Quiet.Small}"
                         Command="{Binding DataContext.RemoveCommand, ElementName=Root}" CommandParameter="{Binding}"
-                        AutomationProperties.Name="{Binding Name, StringFormat='Take {0} off the tile'}" ToolTip="Take off the tile">
+                        ToolTip="Take off the tile">
+                  <!-- With the device: two drives both have a "Temperature". -->
+                  <AutomationProperties.Name>
+                    <MultiBinding StringFormat="Take {0} of {1} off the tile">
+                      <Binding Path="Name" />
+                      <Binding Path="GroupName" />
+                    </MultiBinding>
+                  </AutomationProperties.Name>
                   <TextBlock Text="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" />
                 </Button>
                 <TextBlock Text="{Binding Name}" ToolTip="{Binding GroupName}" Style="{DynamicResource Ui.Label}" TextWrapping="NoWrap"
@@ -141,9 +148,27 @@
                 <!-- Ticking runs the command, which decides; the box follows IsChosen. -->
                 <CheckBox IsChecked="{Binding IsChosen, Mode=OneWay}" Style="{DynamicResource Ui.CheckBox}" VerticalAlignment="Center"
                           Command="{Binding DataContext.PickCommand, ElementName=Root}" CommandParameter="{Binding}"
-                          AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0} on the tile'}">
+                          Visibility="{Binding DataContext.IsMultiSensor, ElementName=Root, Converter={StaticResource VisibleWhen}}">
+                  <AutomationProperties.Name>
+                    <MultiBinding StringFormat="{}{0} of {1} on the tile">
+                      <Binding Path="Sensor.Name" />
+                      <Binding Path="Sensor.GroupName" />
+                    </MultiBinding>
+                  </AutomationProperties.Name>
                   <TextBlock Text="{Binding Sensor.Name}" TextTrimming="CharacterEllipsis" />
                 </CheckBox>
+                <!-- A tile with one sensor: one of them, not some. -->
+                <RadioButton IsChecked="{Binding IsChosen, Mode=OneWay}" Style="{DynamicResource Ui.Radio}" VerticalAlignment="Center"
+                             Command="{Binding DataContext.PickCommand, ElementName=Root}" CommandParameter="{Binding}"
+                             Visibility="{Binding DataContext.IsMultiSensor, ElementName=Root, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
+                  <AutomationProperties.Name>
+                    <MultiBinding StringFormat="{}{0} of {1} on the tile">
+                      <Binding Path="Sensor.Name" />
+                      <Binding Path="Sensor.GroupName" />
+                    </MultiBinding>
+                  </AutomationProperties.Name>
+                  <TextBlock Text="{Binding Sensor.Name}" TextTrimming="CharacterEllipsis" />
+                </RadioButton>
                 <c:SensorCell Grid.Column="1" Sensor="{Binding Sensor}" Part="Now" Margin="8,0,0,0" FontSize="{DynamicResource Skin.Size.Small}" />
               </Grid>
             </DataTemplate>
@@ -294,7 +319,7 @@
                 <TextBox Text="{Binding CriticalText, UpdateSourceTrigger=PropertyChanged}" Style="{DynamicResource Ui.TextBox}" AutomationProperties.Name="{Binding CriticalFromLabel}" />
               </StackPanel>
             </Grid>
-            <TextBlock Text="Only for this tile. Empty: the sensor’s own limits, from the Alerts page." Style="{DynamicResource Ui.Caption}" Margin="0,4,0,0" />
+            <TextBlock Text="Colors only this tile and sends no alert. Empty: the sensor’s own limits. Those, and their alerts, are on the Alerts page." Style="{DynamicResource Ui.Caption}" Margin="0,4,0,0" />
           </StackPanel>
 
           <!-- A section's bar colour stands with its other bar choices. -->

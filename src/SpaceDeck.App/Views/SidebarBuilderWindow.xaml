@@ -84,6 +84,12 @@
                   AutomationProperties.Name="Width" />
         <TextBlock Text="Width" VerticalAlignment="Center" />
       </DockPanel>
+      <!-- New look, with more than one: or it would appear on the main one and be moved afterwards. -->
+      <DockPanel Margin="0,8,0,0" Visibility="{Binding HasMonitorChoice, Mode=OneTime, Converter={StaticResource VisibleWhen}}">
+        <ComboBox DockPanel.Dock="Right" Width="200" ItemsSource="{Binding MonitorList, Mode=OneTime}" SelectedItem="{Binding Monitor}" DisplayMemberPath="Label"
+                  AutomationProperties.Name="Monitor" />
+        <TextBlock Text="Monitor" VerticalAlignment="Center" />
+      </DockPanel>
       <!-- In the new look this stands with the other bar choices above. -->
       <DockPanel Margin="0,8,0,0" Visibility="{Binding Path=(t:SkinManager.NewLook), Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
         <ComboBox DockPanel.Dock="Right" Width="200" ItemsSource="{Binding Bars.FanNumberChoices}" SelectedItem="{Binding Bars.FanNumbers}" DisplayMemberPath="Label"

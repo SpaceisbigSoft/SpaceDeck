@@ -503,14 +503,27 @@ public sealed partial class DashboardViewModel : ObservableObject
         IsEditing = true;
     }
 
-    /// <summary>The new look's dialog: a name and what to start with.</summary>
-    private void NewDashboardFromStarter()
+    /// <summary>The new look's dialog: a name and what to start with. Returns the new one, or null if cancelled.</summary>
+    private DashboardDocumentViewModel? NewDashboardFromStarter(bool isForSmallScreen = false)
     {
-        if (_services.Dialogs.NewDashboard(new NewDashboardViewModel(_services.Store.Sensors, UniqueName)) is { } doc)
+        var monitors = Monitors.Connected();
+        var model = new NewDashboardViewModel(_services.Store.Sensors, UniqueName, isForSmallScreen ? NewDashboardViewModel.SmallScreenFor(monitors) : null, monitors);
+        if (_services.Dialogs.NewDashboard(model) is not { } doc)
         {
-            AddStarter(doc);
+            return null;
         }
+
+        AddStarter(doc);
+        if (model.ShowsAtOnce && Selected is { } added)
+        {
+            _services.Dialogs.OpenDashboardWindow(added); // full screen on the monitor of its size
+        }
+
+        return Selected;
     }
+
+    /// <summary>The same from Screens, Other monitors, with a small screen chosen.</summary>
+    internal DashboardDocumentViewModel? NewSmallScreenDashboard() => NewDashboardFromStarter(isForSmallScreen: true);
 
     /// <summary>Adds what the dialog made, as one step. An empty one is opened for editing: there is nothing to see yet.</summary>
     internal void AddStarter(DashboardDocument doc)
