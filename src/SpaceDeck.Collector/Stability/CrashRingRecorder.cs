@@ -32,6 +32,9 @@ public sealed class CrashRingRecorder : IDisposable
     /// <summary>Samples a file must hold to push out <see cref="PreviousName"/>: two quick changes must not lose the minutes before.</summary>
     internal const int MinSamplesToKeep = 30;
 
+    /// <summary>Tries (one per flush) to move a full file aside before it is given up, so recording never stands still for good.</summary>
+    internal const int MaxMoveTries = 15;
+
     private const string CurrentName = "current.sdr";
     private const string PreviousName = "previous.sdr";
 
@@ -51,6 +54,7 @@ public sealed class CrashRingRecorder : IDisposable
 
     /// <summary>Samples written to <see cref="CurrentName"/>; also right after a write error closed it.</summary>
     private long _nextSlot;
+    private int _moveTries;
     private bool _disposed;
 
     /// <param name="directory">Where the files go; created when missing.</param>
@@ -189,6 +193,7 @@ public sealed class CrashRingRecorder : IDisposable
             _pending.Clear();
         }
 
+        var written = 0;
         try
         {
             foreach (var (layout, time, values) in batch)
@@ -199,6 +204,7 @@ public sealed class CrashRingRecorder : IDisposable
                 }
 
                 WriteSlot(layout, time, values);
+                written++;
             }
 
             LastError = null;
@@ -209,6 +215,23 @@ public sealed class CrashRingRecorder : IDisposable
             // previous.sdr. (A timer callback that throws would end the service.)
             LastError = ex.Message;
             CloseFile();
+            if (ex is IOException or UnauthorizedAccessException)
+            {
+                PutBack(batch, written);
+            }
+        }
+    }
+
+    /// <summary>What a disk problem kept from being written waits for the next flush, the newest <see cref="Slots"/> at most.</summary>
+    private void PutBack(List<(Layout Layout, long Time, float[] Values)> batch, int written)
+    {
+        lock (_pendingLock)
+        {
+            _pending.InsertRange(0, batch.Skip(written));
+            if (_pending.Count > Slots)
+            {
+                _pending.RemoveRange(0, _pending.Count - Slots);
+            }
         }
     }
 
@@ -283,15 +306,17 @@ public sealed class CrashRingRecorder : IDisposable
     {
         // A file of an earlier layout in this run, or one closed after a write error, becomes previous.sdr, unless it holds
         // next to nothing and would push out a fuller one.
-        var samples = _nextSlot;
-        _nextSlot = 0; // whatever fails below: the next try starts over
         CloseFile();
         var current = Path.Combine(_directory, CurrentName);
         var previous = Path.Combine(_directory, PreviousName);
-        if (samples > 0 && File.Exists(current) && (samples >= MinSamplesToKeep || !File.Exists(previous)))
+        if (_nextSlot > 0 && _moveTries < MaxMoveTries && File.Exists(current) && (_nextSlot >= MinSamplesToKeep || !File.Exists(previous)))
         {
-            File.Move(current, previous, overwrite: true);
+            _moveTries++;
+            File.Move(current, previous, overwrite: true); // held by another program: it stays as it is until the next flush
         }
+
+        _moveTries = 0;
+        _nextSlot = 0;
 
         // Written through, unbuffered: each slot reaches the disk when written, not when Windows' cache gets to it.
         _stream = new FileStream(current, FileMode.Create, FileAccess.ReadWrite, FileShare.Read | FileShare.Delete, bufferSize: 0, FileOptions.WriteThrough);

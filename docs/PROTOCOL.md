@@ -161,7 +161,7 @@ The collector (not a replay) reads Windows' System log on its own thread pool wo
   into the crash before or after); `DumpWritten` stays null while Windows may
   still log 1001 (the report of this start is looked at again every minute for 15 minutes after the collector starts).
   `WheaNearby` counts WHEA events from an hour before the crash to 10 min after the start (a fatal one is logged then);
-  a finished report that counts more than the logbook has for that time (older versions counted the notes) is corrected.
+  a finished report whose count differs from the logbook's for that time (older versions counted the notes) is corrected.
   `StabilityMessage.CrashReports` carries the newest 20; older files stay on disk.
 - **Crash recorder.** `Sensors` in a report come from `%ProgramData%\SpaceDeck\crash-reports\ring`: a fixed-size ring
   (`current.sdr`, 720 slots, at most one sample a second, temperatures, power, voltages, currents, clocks, loads, fans,

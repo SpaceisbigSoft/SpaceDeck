@@ -192,8 +192,9 @@ public static class StabilityEvents
             details = parts.Count > 0 ? string.Join(" · ", parts) : null;
         }
 
-        // Level 1 (critical) / 2 (error): a fatal error (event 18 and friends); 3 (warning): corrected.
-        var fatal = e.Level is 1 or 2;
+        // Level 1 (critical) / 2 (error): a fatal error (event 18 and friends); 3 (warning): corrected. Without one of
+        // these levels the id decides.
+        var fatal = e.Level is 1 or 2 || (e.Level is not 3 && e.EventId is (18 or 20 or 46));
         return new WheaEventInfo(e.TimeUnixMs, e.EventId, fatal, component, source, type, details, e.RecordId);
     }
 
