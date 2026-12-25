@@ -54,12 +54,26 @@ if (-not $section) { throw "The CHANGELOG.md section for $Version is empty." }
 $previous = if ($index + 1 -lt $headings.Count) { $headings[$index + 1].Version } else { $null }
 $compare = if ($previous) { "$repoUrl/compare/v$previous...v$Version" } else { "$repoUrl/commits/v$Version" }
 
+# Where the update button is, and the plugin: since 0.3.0 there are two looks. Older notes keep the text they had.
+$updates = "**About → Updates → Download and install**"
+$plugin = ""
+$sums = "the installer's checksum"
+if ([version](($Version -split '[-+]')[0]) -ge [version]"0.2.90") {
+    $updates = "**Settings → About and updates → Download and install** (in the classic look **About → Updates**)"
+    $sums = "the checksums of the files"
+    $plugin = @"
+
+
+**Lian Li cooler or fans:** the FanControl plugin is a separate file below, ``FanControl.LianLi-SpaceDeck-<version>.zip``. It needs FanControl V245 or newer. Update FanControl first and close L-Connect. After installing the plugin, check in FanControl that the Lian Li controls are switched on and have their curves, and look at the fan and pump speeds. The ``READ ME.txt`` in the zip has the steps.
+"@
+}
+
 $notes = @"
 $section
 
 ---
 
-**Install:** install the [PawnIO](https://pawnio.eu) driver first (once), then run ``SpaceDeck-$Version-x64.msi`` from the assets below. Already have SpaceDeck? Use **About → Updates → Download and install**, or run the new installer over the old one; settings and history are kept. ``SHA256SUMS.txt`` lists the installer's checksum.
+**Install:** install the [PawnIO](https://pawnio.eu) driver first (once), then run ``SpaceDeck-$Version-x64.msi`` from the assets below. Already have SpaceDeck? Use $updates, or run the new installer over the old one; settings and history are kept. ``SHA256SUMS.txt`` lists $sums.$plugin
 
 **Full changelog:** $compare
 "@

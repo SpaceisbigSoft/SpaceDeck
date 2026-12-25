@@ -4,7 +4,8 @@
     collector first (scripts\Publish-Release.ps1) and then builds this project. Windows only.
   -->
   <PropertyGroup>
-    <!-- MSI versions are numeric (major.minor.build); "0.2.0-beta.1" is passed as 0.2.0. -->
+    <!-- MSI versions are numeric (major.minor.build); "0.2.90-beta" is passed as 0.2.90, and Build-Installer.ps1
+         refuses betas that would share the final version's number. -->
     <SpaceDeckVersion Condition="'$(SpaceDeckVersion)' == ''">0.1.0</SpaceDeckVersion>
     <SpaceDeckPublishDir Condition="'$(SpaceDeckPublishDir)' == ''">$(MSBuildThisFileDirectory)..\artifacts\publish\</SpaceDeckPublishDir>
     <OutputName>SpaceDeck-$(SpaceDeckVersion)-x64</OutputName>

@@ -3,8 +3,9 @@
 # SpaceDeck
 
 **Hardware monitoring dashboards for Windows.** SpaceDeck shows your PC's temperatures, voltages, fans, clocks, loads
-and power on dashboards you lay out yourself, with alerts, history and automatic
-[FanControl](https://github.com/Rem0o/FanControl.Releases) profile switching. Sensors are read by the
+and power on dashboards you lay out yourself. It is free, keeps recording in the background without a time limit, and
+after a crash it shows what the sensors read in the minutes before. Alerts and automatic
+[FanControl](https://github.com/Rem0o/FanControl.Releases) profile switching are built in. Sensors are read by the
 LibreHardwareMonitor library, which is built in, on top of the signed PawnIO driver. The only thing to install besides
 SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
 
@@ -12,10 +13,16 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
 
 *The pictures here show the classic look. Since 0.3.0 there is also a new one; both are in the Look list.*
 
-> **Status: early access (0.3).** SpaceDeck is developed and used on one PC; what has not been tried there yet is said
-> below and in the [changelog](CHANGELOG.md). Hardware support comes from
-> LibreHardwareMonitor, so most desktops and laptops work, but less common boards may show generic sensor names that
-> you can rename.
+> **Status: early access (0.3).** What to expect:
+> - **Tested** on one PC: an Intel desktop with an NVIDIA graphics card and a Lian Li GA II LCD cooler, Windows 11.
+>   What has not been tried there yet is said below and in the [changelog](CHANGELOG.md).
+> - **Expected to work:** other PCs whose chips LibreHardwareMonitor knows, AMD included. Less common boards may show
+>   generic sensor names, which you can rename. [Tell us](#found-a-problem) what your PC shows.
+> - **Known gaps:** Intel's newest laptop processors (Panther Lake, Arrow Lake-U) show no temperature, clock or power
+>   yet, and GeForce RTX 50 cards have no hot spot reading. The texts are in English only.
+>
+> **Who makes it:** AI writes the code. One person decides what SpaceDeck does and tests it on their own PC, and
+> automated tests run on every build.
 
 ## Features
 
@@ -35,15 +42,17 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
   while the app is closed. The new look shows any time from a minute to a year, one chart for each unit, with alerts,
   crashes and recordings marked; the classic look goes up to 7 days. CSV export and recording sessions with summaries
   are included.
+- **Stability:** the hardware errors Windows logged (WHEA), and a report for every blue screen or sudden restart: the
+  stop code in plain words, and the temperatures, voltages, clocks and fans of the minutes before. Made for checking an
+  overclock or finding out why a PC restarts.
 - **Fan profiles and automation:** switch FanControl configs by hand (window, tray or phone) or with rules, such as
   "while a game runs" or "CPU above 80 °C for 30 s". SpaceDeck never writes to fans itself.
 - **Cooler screen:** show a dashboard, a ready-made display, a picture, an animated GIF, a video (whatever Windows plays) or a slideshow on
-  the Lian Li GA II LCD's own 480×480 screen, smooth at up to 30 frames a second (24 by default), through FanControl
+  the Lian Li GA II LCD's own 480×480 screen, through FanControl
   and SpaceDeck's Lian Li plugin (off until you turn it on). Arrange its dashboard like any other, in a
   square editor with a live preview; the built-in layout fills the screen with large numbers. The plugin also lets
-  [OpenRGB](https://openrgb.org) set the cooler's screen ring. If the cooler stops answering, "Restart cooler USB" (new
-  look) can ask Windows to restart its USB connection: only when you press it, and only while the motherboard's pump
-  header reads at least 1,500 RPM. So far this has only been tested in simulation; if it doesn't help, shut the PC down.
+  [OpenRGB](https://openrgb.org) set the cooler's screen ring. Moving pictures are experimental: see
+  [Cooler screen: moving pictures](#cooler-screen-moving-pictures).
 - **Phone and tablet dashboard:** view your dashboards live in a browser on your home network (phone, tablet, Steam
   Deck), paired with a PIN. The connection isn't encrypted: see [Good to know](#good-to-know).
 - **Sensor data for other programs:** optional `/data.json` in LibreHardwareMonitor's web-server format (Home
@@ -70,33 +79,80 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
    profile (File → Save as…). SpaceDeck finds it and lists the profiles.
 5. *(Optional, Lian Li GA II LCD)* For the cooler screen and screen ring, unzip `FanControl.LianLi-SpaceDeck-<version>.zip`
    from the same release and add `FanControl.LianLi-SpaceDeck.dll` with FanControl's **Install plugin** button.
+   - **Update FanControl first: the plugin needs V245 or newer.** An older one then shows no sensors at all.
+   - **Close L-Connect** and keep it from starting with Windows: it and the plugin can't run at the same time. The
+     [plugin's page](https://github.com/SpaceisbigSoft/SpaceDeck.FanControl.LianLi#using-it-with-l-connect) has the
+     steps.
    - FanControl must be in a folder that only administrators can change, such as Program Files. From Downloads, the
      desktop or `C:\Tools` its plugin is turned away, and SpaceDeck gets no cooler readings and can't use the screen.
    - **Check FanControl afterwards:** installing or updating the plugin can leave the Lian Li controls switched off and
      without their curves. Switch them on, choose their curves again, save the profile, and look at the fan and pump speeds.
+   - **Radiator fans:** let them follow the higher of coolant and CPU temperature (in FanControl a **Mix** curve with
+     **Max**), not the coolant alone. When the cooler's USB connection hangs, the coolant reading is gone, and a curve
+     that uses only that no longer controls the fans.
    - On a Galahad II Vision LCD (USB `0416:7391` or `0416:7395`, the GA II LCD among them) this plugin lets the pump follow
      the motherboard's pump header. Give that header (**Pump Fan** in FanControl) a curve with a minimum of 60 %, and
      leave it on a safe value in the BIOS too: a fixed high speed, or a curve that reaches full speed well before the
-     CPU's limit. The BIOS is what the pump follows while FanControl isn't running.
+     CPU's limit. The BIOS is what the pump follows while FanControl isn't running. (The header is the one the cooler's
+     pump cable is plugged into.)
+   - On a Galahad II Trinity the plugin sets the pump speed itself, and the pump keeps the last speed it was given when
+     FanControl stops. Never let its curve go below 60 %.
+6. *(Optional, phone or tablet)* Turn on Screens → Phone → **Serve on the home network** (classic look: Settings →
+   Network dashboard). Open the address shown there in the browser of the other device, on the same home network, and
+   type the PIN beside it once. If the page doesn't open, allow SpaceDeck in Windows' firewall for private networks.
+   "Add to Home screen" in the phone's browser menu makes it look like an app.
 
-**Requirements:** Windows 10 (2004 or later) or Windows 11, x64, on real hardware. Virtual machines expose few or no
-sensors.
+**Requirements:** Windows 10 (2004 or later) or Windows 11 on a real PC with an Intel or AMD processor (x64). Windows on
+Arm isn't supported, and virtual machines expose few or no sensors.
 
 **What's new:** see [CHANGELOG.md](CHANGELOG.md) or the [Releases](../../releases) page.
 
 **Updating:** SpaceDeck can check for new versions (Settings → About and updates, in the classic look About → Updates;
 off by default). Installing a new MSI over the old one keeps all settings and history, and your look: the new look of
 0.3.0 is an entry in the Look list. The app and the background service belong together; the MSI updates both.
-**Uninstalling** (Settings → Apps) removes the program and the service and keeps your data in `%AppData%\SpaceDeck` and
-`%ProgramData%\SpaceDeck`.
+
+### Uninstalling, and removing everything
+
+Windows Settings → Apps → SpaceDeck → Uninstall removes the program, the service and the "start with Windows" entry of
+the user who uninstalls. It leaves your data, PawnIO and the FanControl plugin. To remove those too:
+
+1. **Plugin** (only if you installed it): close FanControl and delete `FanControl.LianLi-SpaceDeck.dll` from its
+   `Plugins` folder. Its log and settings are in `%LocalAppData%\FanControl.LianLi`. FanControl then no longer controls
+   the Lian Li fans: check that they and the pump still turn.
+2. **Your data:** `%AppData%\SpaceDeck` (settings, dashboards, recordings) and `%ProgramData%\SpaceDeck` (history, crash
+   reports, logs).
+3. **PawnIO:** Windows Settings → Apps → PawnIO. Keep it if you use FanControl, LibreHardwareMonitor or another program
+   that reads sensors through it.
+
+### Cooler screen: moving pictures
+
+> [!WARNING]
+> **Known problem:** moving pictures can hang the cooler's USB connection. The screen freezes and the coolant reading is
+> gone until the connection is restarted; the pump went on in every hang seen so far. It happened five times on the test
+> PC with moving displays at 24 to 30 pictures a second, and it can also happen with the GIFs and videos of 0.2.x. The
+> cause isn't found yet.
+
+So the ready-made displays stand still at first, and moving ones are marked experimental. If the cooler stops answering:
+
+- **Restart cooler USB** (new look, Screens → Cooler screen) asks Windows to restart its USB connection. It worked in
+  three real hangs. It happens only when you press it, and only while the motherboard header named "Pump" reads at least
+  1,500 RPM, so the cooler's pump cable has to be plugged in there.
+- If that doesn't help, shut the PC down. If the pump doesn't turn, shut it down at once.
+- If it happens again, plug the cooler's USB cable straight into a USB 2.0 header on the motherboard, without a hub or
+  splitter.
 
 ### Good to know
 
 > [!WARNING]
 > - **Anti-cheat:** keep PawnIO up to date. FACEIT blocked PawnIO 2.0.x, whose driver was signed with a certificate
->   that cheat software also used. Version 2.1 and later have a new signature, and PawnIO 2.2.0 has been tested with
->   FACEIT's anti-cheat and SpaceDeck running together. Other anti-cheats may still object to the driver; SpaceDeck can't
->   work around that.
+>   that cheat software also used. Version 2.1 and later have a new signature.
+>
+>   | Anti-cheat | What is known (December 2026) |
+>   |---|---|
+>   | FACEIT | [Asks for the latest PawnIO](https://support.faceit.com/hc/en-us/articles/360014237259--Forbidden-driver-error-message-and-blocked-drivers) (October 2026). It ran together with PawnIO 2.2.0 and SpaceDeck on one PC on 3 November 2026. |
+>   | All others | Unknown: not tried. |
+>
+>   An anti-cheat may object to the driver at any time, and SpaceDeck can't work around that.
 > - **Not a safety device:** readings can be wrong and alerts can be late. Keep your BIOS fan and thermal protections on.
 > - **The phone page isn't encrypted:** it uses plain `http`, so the pairing PIN, the key a paired device then keeps, and
 >   the readings travel readable through your home network. Someone on the same network who records the traffic could
@@ -105,6 +161,12 @@ off by default). Installing a new MSI over the old one keeps all settings and hi
 >   goes for the tokens of other programs, below.
 > - **Unsigned installer:** the installer isn't code-signed yet, so Windows SmartScreen may ask you to confirm
 >   ("More info" → "Run anyway").
+> - **Smart App Control can block it.** Where Windows 11's Smart App Control is on (Windows Security → App & browser
+>   control), an unsigned program that Microsoft doesn't know is blocked, and there is no "Run anyway":
+>   [Microsoft allows no exception for a single app](https://support.microsoft.com/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003).
+>   Please don't switch this protection off just for SpaceDeck; wait for a signed version instead.
+> - **How much it uses:** SpaceDeck's own processor and memory use hasn't been measured properly yet, so there are no
+>   figures here.
 
 ### Sensor data for other programs
 
@@ -136,6 +198,20 @@ by default, and only while the network dashboard is on):
   on your home network (and anyone on a café or hotel network you allowed SpaceDeck on) can read every sensor reading.
   It's read-only: nothing can be changed through these endpoints, and the dashboard and fan profile switching still need
   pairing. A restored backup never turns it on.
+
+## SpaceDeck or something else?
+
+- **HWiNFO** knows more hardware and shows more detail about each chip. Take it for looking closely at one part.
+- **LibreHardwareMonitor** reads the same sensors as SpaceDeck and shows them in a plain list.
+- **SpaceDeck** is for having the readings in view all day, on dashboards, a sidebar, a small screen, the cooler or a
+  phone, and for looking back: up to a year of history, and what happened before a crash.
+
+## Found a problem?
+
+[Open an issue](https://github.com/SpaceisbigSoft/SpaceDeck/issues/new/choose); wrong or missing sensors on your PC count
+too. What helps most is a **hardware report**: Settings → Troubleshooting → **Save hardware report…** (classic look:
+Diagnostics). It lists your hardware and its readings, without serial numbers or personal files. Security problems go
+[here](SECURITY.md), not into an issue. [CONTRIBUTING.md](CONTRIBUTING.md) says how to help.
 
 ## How it works
 
@@ -180,13 +256,20 @@ dotnet run --project src/SpaceDeck.Cli -- fancontrol        # find FanControl an
 Release builds and the installer (Windows, needs nothing beyond the .NET SDK; WiX is restored from NuGet):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Installer.ps1 -Version 0.1.0
-# -> artifacts\installer\SpaceDeck-0.1.0-x64.msi and SHA256SUMS.txt
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Installer.ps1 -Version 0.3.0
+# -> artifacts\installer\SpaceDeck-0.3.0-x64.msi and SHA256SUMS.txt
 ```
 
-GitHub Actions builds, tests and packages every push. Raising `<Version>` in `Directory.Build.props` and pushing to
-`main` publishes that version as a release (tag, MSI, FanControl plugin zip and `SHA256SUMS.txt`); the other ways to
-release are listed at the top of `.github/workflows/build.yml`. Nothing is published unless
+GitHub Actions builds, tests and packages every push. A push to `main` publishes the `<Version>` in
+`Directory.Build.props` as a release (tag, MSI, FanControl plugin zip and `SHA256SUMS.txt`) when that version has none yet
+**and** its section in `CHANGELOG.md` is ready: a date instead of "unreleased", no `<!-- notes -->`, and once the sentence
+"The FanControl plugin in this release is 2.0.*n*." with the version that is really built
+(`scripts/Test-ReleaseReady.ps1`). Until then a push only builds. The publish job runs in the GitHub environment
+`release`: with a required reviewer there, nothing goes out before that person agrees. The other ways to release are
+listed at the top of `.github/workflows/build.yml`.
+
+Betas are numbered below the version they lead to (`0.2.90-beta`, then `0.2.91-beta`, before 0.3.0), as Windows doesn't
+replace an installed MSI by one with the same number. Nothing is published unless
 the installer test passes, and the files of a released version are never replaced: a changed build needs a new version. The installer carries its own .NET runtime, so a .NET security update needs a new SpaceDeck
 release: take Dependabot's `dotnet-sdk` update and raise `MinRuntime` in `scripts/Publish-Release.ps1`. The build fails if any NuGet package, direct or
 transitive, has a known high or critical vulnerability (lower ones show as a warning).
@@ -199,11 +282,12 @@ in `scripts/FanControlPlugin.commit`, never from whatever its `spacedeck` branch
    `git ls-remote https://github.com/SpaceisbigSoft/SpaceDeck.FanControl.LianLi refs/heads/spacedeck`
 2. Review what changed since the pinned commit (`compare/<old>...<new>` on the fork), then put the new 40-character
    SHA in `scripts/FanControlPlugin.commit` and merge it with a pull request (its CI run builds the plugin from it).
+   Name the new version in the changelog's section, with the reminder to check the curves after installing.
 3. Optionally build it on a PC first: `.\scripts\Build-FanControlPlugin.ps1 -OutDir artifacts\plugin-test`
    (`-Commit <sha>` builds another commit without changing the file).
 
-The build and plugin jobs have a read-only token; only the `publish` job, which builds nothing and checks the MSI
-against the build job's checksum, creates the tag and release. Report security problems as described in
+The build and plugin jobs have a read-only token; only the `publish` job, which builds nothing and checks the
+files against the checksums of the jobs that made them, creates the tag and release. Report security problems as described in
 [SECURITY.md](SECURITY.md).
 
 <details>
@@ -223,7 +307,7 @@ against the build job's checksum, creates the tag and release. Report security p
 | `installer/` | WiX v5 MSI |
 | `scripts/` | Release publish, installer build, test run for CI, development service install |
 | `tools/` | For developers, never shipped: `Make-Pictures.ps1` saves pictures of every page with made-up readings |
-| `docs/` | Pipe protocol, test plan, LibreHardwareMonitor update routine |
+| `docs/` | Pipe protocols, cooler notes, test plan, LibreHardwareMonitor update routine |
 
 </details>
 

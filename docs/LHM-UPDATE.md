@@ -37,3 +37,18 @@ scales are keyed on sensor ids, so an update needs a quick before/after check.
 - Keep `before.json`/`after.json` with the PR that bumps LHM; they document what changed for users.
 - Never bundle or modify PawnIO; if a new LHM needs a newer PawnIO, say so in the release notes and the
   Diagnostics check text.
+
+## Known gaps of 0.9.6
+
+- Intel Panther Lake (model 0xCC) and Arrow Lake-U (0xB5): unknown to it, so no CPU temperature, clock or power. LHM's master
+  knows both (looked at 2026-12-24): try a 0.9.7 prerelease with the steps above after 0.3.0.
+- GeForce RTX 50: no hot spot (LHM sets it to 0 and never shows it).
+
+## If PawnIO is blocked
+
+Windows, an anti-cheat or an antivirus program can refuse the PawnIO driver. SpaceDeck then still opens LibreHardwareMonitor
+and keeps what can be read without it: the graphics card (through its maker's own library), memory use, drives, network, and
+the Lian Li cooler through FanControl's plugin. Missing are motherboard sensors (fans, voltages) and CPU temperature, clock
+and power. SpaceDeck has no second driver to fall back on and never loads one by itself. What to do: look at pawnio.eu and
+LibreHardwareMonitor's issues for a newer driver, name it in README ("Good to know"), and release only when a new
+LibreHardwareMonitor version is needed as well.

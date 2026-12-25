@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $appName = "SpaceDeck"
-$names = @($appName, "SpaceDeck.Collector")
+$names = @($appName, "SpaceDeck.Collector", "SpaceDeck.GpuHost") # the service's GPU reader is a process of its own
 $cores = [Environment]::ProcessorCount
 $end = (Get-Date).AddHours($Hours)
 $last = @{}

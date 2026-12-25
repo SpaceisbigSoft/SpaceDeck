@@ -18,15 +18,15 @@ LibreHardwareMonitorLib 0.9.6 (reads the hardware sensors, in the collector)
   License: Mozilla Public License 2.0
   Copyright: LibreHardwareMonitor contributors; portions from Open Hardware Monitor
              (Copyright (C) Michael Möller and contributors)
-  Source: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor
+  Source: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/3d331e3370efb858411f19511373eff65a218701
 
-DiskInfoToolkit, RAMSPDToolkit-NDD, BlackSharp.Core (used by LibreHardwareMonitorLib for
+DiskInfoToolkit 1.1.2, RAMSPDToolkit-NDD 1.4.2, BlackSharp.Core 1.0.7 (used by LibreHardwareMonitorLib for
 drive and memory-module information)
   License: Mozilla Public License 2.0
   Copyright: Florian K. (Blacktempel)
-  Source: https://github.com/Blacktempel/DiskInfoToolkit
-          https://github.com/Blacktempel/RAMSPDToolkit
-          https://github.com/Blacktempel/BlackSharp
+  Source: https://github.com/Blacktempel/DiskInfoToolkit/tree/25319eae5781e75bcf141e844ceab2afe94d40ea
+          https://github.com/Blacktempel/RAMSPDToolkit/tree/3b47b960e0830fef344624ad5e389675d5f0a1ce
+          https://github.com/Blacktempel/BlackSharp/tree/c70b735c6cec123ee8a046ac4a0bc6c606f52cf0
 
 PawnIO modules (AMDFamily0F/10/17, IntelMSR, IsaBridgeEC, LpcACPIEC, LpcCrOSEC, LpcIO, RyzenSMU,
 SmbusI801, SmbusNCT6793, SmbusPIIX4), embedded unmodified inside LibreHardwareMonitorLib.dll. They are
@@ -34,7 +34,8 @@ small signed programs that LibreHardwareMonitorLib hands to the PawnIO driver; S
 changes them itself.
   License: GNU Lesser General Public License 2.1 (full text at the end of this file)
   Copyright: namazso and contributors
-  Source: https://github.com/namazso/PawnIO.Modules
+  Source: https://github.com/namazso/PawnIO.Modules (the exact files: LibreHardwareMonitorLib/Resources/PawnIo in the
+          LibreHardwareMonitor source above)
 
 HidSharp 2.6.x (USB HID access, used by LibreHardwareMonitorLib)
   License: Apache License 2.0

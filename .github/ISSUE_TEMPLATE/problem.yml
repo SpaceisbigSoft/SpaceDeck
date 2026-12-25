@@ -1,0 +1,55 @@
+name: Something is wrong
+description: A fault, or a sensor that is wrong, missing or oddly named on your PC
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Everything you write and attach here is public. Security problems: please use **Security → Report a vulnerability** instead.
+        If a fan or the pump has stopped, shut the PC down first.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: For a wrong sensor, say what SpaceDeck shows and what another program or the BIOS shows. A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be made to happen again?
+      placeholder: Every time I open History … / only once, after the PC slept
+  - type: input
+    id: version
+    attributes:
+      label: SpaceDeck version
+      description: Settings → About and updates (classic look, About)
+      placeholder: 0.3.0
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 25H2
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Motherboard, processor and graphics card
+      placeholder: MSI PRO Z790-A, Core i9-14900K, RTX 3060 Ti
+  - type: input
+    id: others
+    attributes:
+      label: PawnIO, FanControl and Lian Li plugin versions, if you use them
+      placeholder: PawnIO 2.2.0, FanControl V250, plugin 2.0.180
+  - type: textarea
+    id: files
+    attributes:
+      label: Files
+      description: |
+        Drag them in here. Look into them first if you want to be sure what they say.
+        - **Hardware report** (for sensors): Settings → Troubleshooting → Save hardware report… (classic look, Diagnostics). No serial numbers or personal files.
+        - **Collector log** (for lost readings): "Open collector logs" on the same page, the file of that day.
+        - **App errors**: "Open settings folder" there, `app-errors.log`. It can contain folder names with your Windows user name. Please don't attach `settings.json`: it holds your ntfy topic and token.
+        - **Cooler or Lian Li fans**: `plugin.log` and `plugin-faults.log` from `%LocalAppData%\FanControl.LianLi`.

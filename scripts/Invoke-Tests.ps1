@@ -23,7 +23,7 @@ $minimum = @{
     "SpaceDeck.App.Tests"       = 318
 }
 
-if (Test-Path -LiteralPath $ResultsDir) { Remove-Item -LiteralPath $ResultsDir -Recurse -Force } # never count old results
+& (Join-Path $PSScriptRoot "Clear-OutputFolder.ps1") -Path $ResultsDir # never count old results
 $problems = @()
 foreach ($project in Get-ChildItem -Path (Join-Path $repoRoot "tests") -Filter *.csproj -Recurse -File) {
     $name = $project.BaseName

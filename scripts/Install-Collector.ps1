@@ -181,6 +181,18 @@ $cliRunning = Get-Process -Name "spacedeck-cli" -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -and $_.Path.StartsWith($InstallDir, [StringComparison]::OrdinalIgnoreCase) }
 if ($cliRunning) { throw "spacedeck-cli is running from $InstallDir (pid $($cliRunning[0].Id)): close it, then run this script again." }
 
+# A build that fails must not leave the service stopped or half replaced: publish once to a folder of its own while the
+# old service still runs. The same publish into the install folder below then only has to copy.
+$trialDir = Join-Path $repoRoot "artifacts\collector-trial"
+& (Join-Path $PSScriptRoot "Clear-OutputFolder.ps1") -Path $trialDir
+foreach ($project in $projects) {
+    Write-Host "Building $([System.IO.Path]::GetFileNameWithoutExtension($project)) ($Configuration)..."
+    dotnet publish $project -c $Configuration -r $Runtime --self-contained true "-p:DebugType=embedded" `
+        "-p:SatelliteResourceLanguages=en" --nologo -o $trialDir
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for $project; the installed service was left as it was." }
+}
+Remove-Item -LiteralPath $trialDir -Recurse -Force
+
 $existing = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
 if ($existing -and $existing.Status -ne "Stopped") {
     Write-Host "Stopping $serviceName..."
@@ -193,6 +205,8 @@ if ($existing -and $existing.Status -ne "Stopped") {
 $legacyService = "SensorDeckCollector"
 $legacyDataDir = Join-Path $env:ProgramData "SensorDeck"
 $legacyInstallDir = Join-Path $env:ProgramFiles "SensorDeck"
+# SYSTEM, Administrators, TrustedInstaller: the owners the collector trusts too (DataDirectorySecurity).
+$trustedOwners = @("S-1-5-18", "S-1-5-32-544", "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464")
 $old = Get-Service -Name $legacyService -ErrorAction SilentlyContinue
 if ($old) {
     Write-Host "Removing the old $legacyService service (SensorDeck is now SpaceDeck)..."
@@ -210,6 +224,10 @@ if ($legacyIsLink) {
     # Anyone may create folders in ProgramData: a link there could send the copy to files only an administrator can read,
     # and every user can read the copy. /XJ below is about links inside the folder, not about the folder itself.
     Write-Warning "$legacyDataDir is a link (junction or symbolic link), not SensorDeck's old data folder: nothing is copied from it."
+} elseif ((Test-Path -LiteralPath $legacyDataDir) -and $dataDirEmpty -and
+    (Get-Acl -LiteralPath $legacyDataDir).GetOwner([System.Security.Principal.SecurityIdentifier]).Value -notin $trustedOwners) {
+    # A folder a normal user made there under the old name: its files would become the service's settings and history.
+    Write-Warning "$legacyDataDir isn't owned by Windows or the Administrators group: nothing is copied from it."
 } elseif ((Test-Path -LiteralPath $legacyDataDir) -and $dataDirEmpty) {
     Set-AdminOnlyAcl $dataDir -SetAsideHardLinks # before anything is in it
     Write-Host "Copying $legacyDataDir to $dataDir..."

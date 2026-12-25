@@ -63,7 +63,7 @@ Example (real capture): `01 81 00 00 00 07 05 a0 0a 6e 01 25 08` = fan 1440 rpm,
 ## Sources
 
 - liquidctl, `liquidctl/driver/ga2_lcd.py` (handshake decode, requires length 7) and `tests/test_ga2_lcd.py` (the
-  capture above, from a 0x7395 unit). MIT. https://github.com/liquidctl/liquidctl
+  capture above, from a 0x7395 unit). GPL-3.0-or-later; only the facts were used, no code. https://github.com/liquidctl/liquidctl
 - sgtaziz/lian-li-linux, `crates/lianli-devices/src/hydroshift_lcd/` (same layout, valid flag, tenths modulo 10;
   lists 0x7391 and 0x7395). MIT. https://github.com/sgtaziz/lian-li-linux
 - chdao/FanControl.GalahadII (coolant from packet byte 11, 0x7395 only). MIT.
