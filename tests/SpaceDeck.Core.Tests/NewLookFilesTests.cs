@@ -220,9 +220,9 @@ public partial class NewLookFilesTests
         // No style for every control of a type: a page that hasn't been changed must keep its stock controls.
         Assert.DoesNotMatch(ImplicitStylePattern(), controls);
 
-        // Without a counterpart a page would lose its style in classic. Borders and the focus ring need none.
+        // Without a counterpart a page would lose its style in classic. Borders need none.
         var keys = SkinFilesTests.Keys(controls).Where(k => k.StartsWith("Ui.", StringComparison.Ordinal))
-            .Except(["Ui.FocusRing", "Ui.FocusRing.Inside", "Ui.Segments", "Ui.SettingRow"]);
+            .Except(["Ui.Segments", "Ui.SettingRow"]);
         var classic = ClassicPattern().Matches(File.ReadAllText(Path.Combine(Themes, "SkinManager.cs"))).Select(m => m.Groups[1].Value);
         Assert.Equal(keys.Order(StringComparer.Ordinal), classic.Order(StringComparer.Ordinal));
     }

@@ -245,6 +245,8 @@ public static class SkinManager
         ("Ui.Heading", "SectionTitle"),
         ("Ui.Label", "Body"),
         ("Ui.Caption", "Caption"),
+        ("Ui.FocusRing", "ClassicFocusRing"), // else WPF's own, dotted black: not seen on a dark skin
+        ("Ui.FocusRing.Inside", "ClassicFocusRing.Inside"),
     ];
 
     /// <summary>Shows a skin (an unknown id is the default one), in the new look or the classic one.</summary>

@@ -139,6 +139,10 @@
         <StackPanel Visibility="{Binding WaitsForSensors, Mode=OneWay, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
           <TextBlock Style="{DynamicResource Ui.Caption}" Text="To set limits for another sensor, search for it above." Margin="0,16,0,0"
                      Visibility="{Binding SearchText, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+          <!-- LimitWatch.Limited: more than the rows above. -->
+          <TextBlock Style="{DynamicResource Ui.Caption}" Margin="0,4,0,0"
+                     Text="The status line also counts processor cores, used memory and drive space, and limits set in a tile: these get a mark on screen, but no alert."
+                     Visibility="{Binding SearchText, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
         </StackPanel>
         <TextBlock Style="{DynamicResource Ui.Label}" Text="Without limits. Choose one to set them." Margin="0,16,0,8"
                    Visibility="{Binding Candidates.Count, Converter={StaticResource VisibleWhen}}" />

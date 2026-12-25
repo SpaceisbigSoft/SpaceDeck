@@ -63,7 +63,7 @@ internal static class Program
 #else
     private static readonly string[] Looks = ["classic"];
 #endif
-    private static readonly string[] Situations = ["calm", "trouble", "full", "stopped", "gone", "starting"];
+    private static readonly string[] Situations = ["calm", "trouble", "cooler", "full", "stopped", "gone", "starting"];
 
     /// <summary>A job that takes longer hangs; its pictures so far and its report stay.</summary>
     private static readonly TimeSpan JobLimit = TimeSpan.FromMinutes(15);
@@ -286,7 +286,7 @@ internal sealed class Job
         }
 
 #if NEW_LOOK
-        if (_situation is "trouble" or "gone" or "stopped")
+        if (_situation is "trouble" or "cooler" or "gone" or "stopped")
         {
             // For half a minute after a start what isn't there is waited for.
             Await(() => !parts.Store.IsSettling, 60, "the half minute after the start");
@@ -316,6 +316,12 @@ internal sealed class Job
                 continue;
             }
 #endif
+            if (_situation == "cooler")
+            {
+                ShootSilentCooler(parts, main, isFirst: i == 0);
+                continue;
+            }
+
             Shoot(parts, main, pc, isFirst: i == 0);
         }
 
@@ -481,6 +487,23 @@ internal sealed class Job
             TakeOwn("dialog-replace-sensor", null, null, () => new RelinkWindow(new RelinkViewModel(parts.Store, "lhm:/gpu-nvidia/0/temperature/0")));
         }
 #endif
+    }
+
+    /// <summary>Only the cooler is silent, so nothing more serious hides what is said about it: the places that say it.</summary>
+    private void ShootSilentCooler(Parts parts, Stage main, bool isFirst)
+    {
+        string[] places = IsNew ? ["overview", "sensors-fans", "alerts", "settings-diagnostics", "screens-cooler"]
+            : ["overview", "fans", "alerts", "diagnostics", "settings"]; // the cooler's screen is on the classic Settings page
+        foreach (var (name, open) in Pages(parts))
+        {
+            if (places.Contains(name))
+            {
+                Take(main, $"1320-{name}", 1320, 860, open, isWhole: isFirst);
+            }
+        }
+
+        TakeOwn("sidebar", SidebarWidth(parts), 1392, () => MakeSidebar(parts));
+        TakeCooler(parts, parts.Resolve<DashboardViewModel>().Dashboards.First(d => d.Id == "cooler"));
     }
 
     private static double SidebarWidth(Parts parts) => (parts.Settings.Sidebar.Columns * GridLayout.ColumnPitchPx) - GridLayout.GapPx + 16 + 10 + 1; // SidebarWindow.Dock
@@ -823,6 +846,7 @@ internal sealed class Job
             return Panel();
         });
         Guard("closing the question", () => model.SecondaryCommand.Execute(null));
+        Guard("going back to the state of this PC", () => Say(pc.CoolerState));
     }
 #endif
 
@@ -1489,7 +1513,11 @@ internal sealed class Report : TraceListener
         _start = "";
         if (line.Contains("Resource not found", StringComparison.Ordinal))
         {
-            Add("MISSING RESOURCE " + (Regex.Match(line, "ResourceKey='(?<key>[^']*)'") is { Success: true } key ? key.Groups["key"].Value : line));
+            var missing = Regex.Match(line, "ResourceKey='(?<key>[^']*)'") is { Success: true } key ? key.Groups["key"].Value : line;
+            if (missing != "Ui.SettingRow" || !_job.StartsWith("classic-", StringComparison.Ordinal)) // a Border without a style there, on purpose (SkinManager.ClassicStyles)
+            {
+                Add("MISSING RESOURCE " + missing);
+            }
         }
         else if (line.Contains(" Error", StringComparison.Ordinal))
         {
@@ -1739,8 +1767,19 @@ internal sealed class Parts
         ReadingStates.Attach(Store);
 #endif
         Resolve<AlertService>();
+
+        // What these two say once they run, which they never do here: in the words of GlobalHotkeyService and AutomationService.
+        var hotkeys = Resolve<GlobalHotkeyService>();
+        hotkeys.Status = $"{Settings.OverlayHotkey} shows/hides dashboard windows from anywhere.";
+        hotkeys.ClickThroughStatus = $"{Settings.ClickThroughHotkey} turns click-through on/off for dashboard windows.";
+        var automation = Resolve<AutomationService>();
+        automation.StatusText = $"Using {Settings.LastFanProfile} · No rule active";
+        automation.LastSwitchText = $"Switched to {Settings.LastFanProfile} at {DateTime.Now.AddHours(-GameEndedHoursAgo):t} — No rule active";
         // Not TrayReadout, hotkeys, automation, the phone page's server, updates or the sidebar service's window.
     }
+
+    /// <summary>When the game of the first recording (<see cref="MakeRecordings"/>) and its rule ended.</summary>
+    private const double GameEndedHoursAgo = 5.2;
 
     public AppSettings Settings { get; }
 
@@ -1851,17 +1890,18 @@ internal sealed class Parts
     {
         Directory.CreateDirectory(RecordingService.Directory);
         var options = new JsonSerializerOptions { Converters = { new JsonStringEnumConverter() } }; // as RecordingService writes them
-        foreach (var (name, daysAgo, minutes, hot) in new[] { ("Dwarf Fortress, 6 copies", 1, 412, 96.0), ("Recording", 3, 25, 81.0) })
+        // Counted back from now: at a fixed time of day the longer one would end in the future just after midnight.
+        foreach (var (number, name, endedHoursAgo, minutes, hot) in new[] { (1, "Dwarf Fortress, 6 copies", GameEndedHoursAgo, 412, 96.0), (2, "Recording", 66.4, 25, 81.0) })
         {
-            var start = new DateTimeOffset(DateTime.Today.AddDays(-daysAgo).AddHours(21.67));
+            var end = DateTimeOffset.Now.AddHours(-endedHoursAgo);
             var summary = new RecordingSummary
             {
                 Name = name,
-                Start = start,
-                End = start.AddMinutes(minutes),
+                Start = end.AddMinutes(-minutes),
+                End = end,
                 Samples = minutes * 60,
-                Automatic = daysAgo == 1,
-                CsvFile = $"recording-{daysAgo}.csv",
+                Automatic = number == 1,
+                CsvFile = $"recording-{number}.csv",
                 Sensors =
                 [
                     new(MadeUpPc.CpuPackage, "CPU Package", MadeUpPc.CpuName, SensorKind.Temperature, "°C", 38, 66.4, 84, 0, 0),
@@ -1870,7 +1910,7 @@ internal sealed class Parts
                 ],
             };
             File.WriteAllText(Path.Combine(RecordingService.Directory, summary.CsvFile), "");
-            File.WriteAllText(Path.Combine(RecordingService.Directory, $"recording-{daysAgo}.summary.json"), JsonSerializer.Serialize(summary, options));
+            File.WriteAllText(Path.Combine(RecordingService.Directory, $"recording-{number}.summary.json"), JsonSerializer.Serialize(summary, options));
         }
     }
 }
@@ -2208,6 +2248,7 @@ internal static class MadeUpPc
 internal sealed class FakeCollector(string situation) : IDisposable
 {
     private readonly bool _trouble = situation == "trouble";
+    private readonly bool _coolerSilent = situation is "trouble" or "cooler";
     private readonly bool _full = situation == "full";
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _writing = new(1, 1);
@@ -2227,6 +2268,10 @@ internal sealed class FakeCollector(string situation) : IDisposable
     /// <summary>Not answering for 12 minutes, the pump fine: the restart is offered.</summary>
     public CoolerRestartMessage CoolerSilent { get; } =
         new(CoolerRestartBlock.None, SilentSinceUnixMs: DateTimeOffset.UtcNow.AddMinutes(-12).ToUnixTimeMilliseconds(), PumpRpm: 2910, CpuCelsius: 69, PumpHeader: "Pump Fan");
+
+    /// <summary>What the collector says of this situation's cooler, by the readings it sends: in "trouble" the processor is too hot for a restart.</summary>
+    public CoolerRestartMessage CoolerState => _trouble ? CoolerSilent with { Block = CoolerRestartBlock.CpuHot, CpuCelsius = 97 }
+        : _coolerSilent ? CoolerSilent : new CoolerRestartMessage(CoolerRestartBlock.Answering);
 #endif
 
     public void Start() => _ = Task.Run(ServeAsync);
@@ -2239,7 +2284,18 @@ internal sealed class FakeCollector(string situation) : IDisposable
         _sensors = [.. MadeUpPc.Sensors.Where(s => s.Info.HardwareId != MadeUpPc.Gpu)];
         _version++;
         Send(Catalog());
+        Send(Sources(hasGraphicsCard: false));
     }
+
+    /// <summary>In the collector's own words: PluginBridgeSource.DescribeNotAnswering, and GpuHostSource of a list without a card.</summary>
+    private SourceStatusMessage Sources(bool hasGraphicsCard = true) => new(
+    [
+        new("lhm", SourceStatus.Ok, null),
+        new("gpu", SourceStatus.Ok, hasGraphicsCard ? null : "No GPU found. If this PC has one, try \"Restart sensors\" in Diagnostics once its driver is installed."),
+        _coolerSilent
+            ? new("lianli", SourceStatus.Error, "The cooler stopped answering 12 minutes ago. Its temperature and screen are off. Check the pump speed in FanControl.")
+            : new("lianli", SourceStatus.Ok, null),
+    ]);
 
     public void Send(IProtocolMessage message) => _ = Task.Run(() => WriteAsync(message));
 
@@ -2266,10 +2322,10 @@ internal sealed class FakeCollector(string situation) : IDisposable
                 , HourlyHistory: true
 #endif
                 ));
-            await WriteAsync(new SourceStatusMessage([new("lhm", SourceStatus.Ok, null), new("gpu", SourceStatus.Ok, null), new("lianli", SourceStatus.Ok, null)]));
+            await WriteAsync(Sources());
             await WriteAsync(Stability(now));
 #if NEW_LOOK
-            await WriteAsync(_trouble ? CoolerSilent : new CoolerRestartMessage(CoolerRestartBlock.Answering));
+            await WriteAsync(CoolerState);
 #endif
             await WriteAsync(Catalog());
             await Task.WhenAll(SendValuesAsync(), AnswerAsync(pipe));
@@ -2351,16 +2407,18 @@ internal sealed class FakeCollector(string situation) : IDisposable
             : new HistoryResponse(request.RequestId, times, request.SensorIds, Rows(0));
     }
 
+    private bool IsSilent(MadeUpPc.Sensor sensor) => _coolerSilent && sensor.Info.HardwareId == MadeUpPc.Cooler;
+
     private float? Now(MadeUpPc.Sensor sensor)
     {
-        var value = _trouble ? sensor.Trouble : _full ? MadeUpPc.Full(sensor) : sensor.Value;
+        var value = _trouble || IsSilent(sensor) ? sensor.Trouble : _full ? MadeUpPc.Full(sensor) : sensor.Value;
         return float.IsNaN(value) ? null : value;
     }
 
     /// <summary>A calm hour, then 40 minutes of gaming until now, and the same every two hours before that. The same in every run.</summary>
     private float? Past(MadeUpPc.Sensor sensor, double age)
     {
-        if (_trouble && float.IsNaN(sensor.Trouble) && age < 12 * 60)
+        if (IsSilent(sensor) && age < 12 * 60)
         {
             return null;
         }
