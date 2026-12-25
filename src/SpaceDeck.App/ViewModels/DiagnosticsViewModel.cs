@@ -720,6 +720,6 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
                 s.Nominal,
             }),
         };
-        return JsonSerializer.Serialize(report, ReportOptions);
+        return Core.Inventory.ReportPrivacy.HideAddresses(JsonSerializer.Serialize(report, ReportOptions));
     }
 }
