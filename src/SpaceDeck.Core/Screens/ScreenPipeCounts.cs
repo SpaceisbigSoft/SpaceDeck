@@ -39,6 +39,15 @@ public sealed partial class ScreenPipeCounts(long sent, long dropped, double fra
         return Sender is null ? line : $"{line} · from {Sender}";
     }
 
+    /// <summary>
+    /// Whether every one of the <paramref name="submitted"/> frames a test sent between the two counts was refused or dropped.
+    /// False when the counts don't say (an older collector). Another program's frames in between only raise the first number.
+    /// </summary>
+    public static bool AllLost(ScreenPipeCounts? before, ScreenPipeCounts? after, int submitted) =>
+        after is not null && submitted > 0
+        && (after.Sent == (before?.Sent ?? 0)
+            || after.RefusedOtherSender - (before?.RefusedOtherSender ?? 0) >= submitted);
+
     /// <summary>The counts in a status line written by <see cref="Format"/>; null when it has none (an older collector).</summary>
     public static ScreenPipeCounts? TryFind(string? message)
     {

@@ -90,7 +90,7 @@ public sealed class PluginBridgeSource : ISensorSource
 
     public SourceStatus Status => !_opened ? SourceStatus.NotOpened
         : _snapshot is not { Connected: true } snapshot ? SourceStatus.DeviceNotFound
-        : snapshot.Health.Any(d => d.State is PluginDeviceState.NotAnswering or PluginDeviceState.Missing) ? SourceStatus.Error
+        : CurrentHealth(snapshot).Any(d => d.State is PluginDeviceState.NotAnswering or PluginDeviceState.Missing) ? SourceStatus.Error
         : SourceStatus.Ok;
 
     public string? StatusMessage => !_opened ? null
@@ -130,7 +130,7 @@ public sealed class PluginBridgeSource : ISensorSource
     {
         var snapshot = _snapshot;
         var state = PluginDeviceState.Ok;
-        foreach (var device in snapshot.Health)
+        foreach (var device in CurrentHealth(snapshot))
         {
             if (Find(snapshot, device.Id)?.Screen is not null && device.State > state && state != PluginDeviceState.NotAnswering)
             {
@@ -145,14 +145,14 @@ public sealed class PluginBridgeSource : ISensorSource
     public CoolerReport Cooler()
     {
         var snapshot = _snapshot;
-        var coolers = snapshot.Health
+        var coolers = CurrentHealth(snapshot)
             .Select(d => (Health: d, Hardware: Find(snapshot, d.Id)))
             .Where(d => d.Hardware is { Kind: HardwareKind.Cooler })
             .OrderByDescending(d => d.Health.State == PluginDeviceState.NotAnswering)
             .ThenByDescending(d => d.Health.State)
             .ToList();
         var age = _time.GetElapsedTime(snapshot.HealthTimestamp);
-        if (coolers.Count == 0 || age > HealthStaleAfter)
+        if (coolers.Count == 0)
         {
             return default;
         }
@@ -170,6 +170,13 @@ public sealed class PluginBridgeSource : ISensorSource
 
         return new CoolerReport(coolers.Count, health.State, TimeSpan.FromSeconds(health.Seconds) + age, hardware!.Screen is not null, coolant);
     }
+
+    /// <summary>
+    /// What the plugin says about its devices, or nothing when its last word is too old. One rule for the status, the screens
+    /// and the restart button.
+    /// </summary>
+    private IReadOnlyList<PluginDeviceHealth> CurrentHealth(Snapshot snapshot) =>
+        _time.GetElapsedTime(snapshot.HealthTimestamp) <= HealthStaleAfter ? snapshot.Health : [];
 
     /// <summary>For the slow-poll log line: how old the last readings are and whether some were blank.</summary>
     public string DescribeLastValues()
@@ -200,7 +207,7 @@ public sealed class PluginBridgeSource : ISensorSource
     private string? DescribeNotAnswering(Snapshot snapshot)
     {
         List<string>? messages = null;
-        foreach (var device in snapshot.Health.Where(d => d.State is PluginDeviceState.NotAnswering or PluginDeviceState.Missing))
+        foreach (var device in CurrentHealth(snapshot).Where(d => d.State is PluginDeviceState.NotAnswering or PluginDeviceState.Missing))
         {
             var ago = Ago(TimeSpan.FromSeconds(device.Seconds) + _time.GetElapsedTime(snapshot.HealthTimestamp));
             if (device.State == PluginDeviceState.Missing)

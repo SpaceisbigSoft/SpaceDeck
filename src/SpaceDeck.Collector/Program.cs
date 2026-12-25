@@ -280,6 +280,14 @@ if (restartHistory)
     // reboot the process can be ended before RunAsync returns.
     host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(() =>
     {
+        // Stopping because a side service failed: end with an error code before Windows hears of a clean stop, or the
+        // collector would stay off. Not in a restart loop: then it is what keeps failing.
+        if (!crashing && restartLoop == 0 && FailedServices.Find(host.Services.GetServices<IHostedService>()) is { } failed)
+        {
+            FailedServices.LogFailed(startupLogger, failed.Error, failed.Name);
+            ExitAfterCrash();
+        }
+
         if (!crashing)
         {
             RestartHistory.Stopped(dataDirectory);

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Storage;
 
 namespace SpaceDeck.Collector;
@@ -22,9 +23,12 @@ public static partial class CollectorConfigFile
     /// Writes the user-changeable settings into the "Collector" section, keeping everything else in the file
     /// (Logging, PipeName, unknown keys). Written via a temp file so a crash can't leave half a file.
     /// </summary>
+    /// <param name="path">collector.json.</param>
+    /// <param name="settings">The settings as they are now.</param>
+    /// <param name="only">Save just what this request sets, so another setting changed for now only isn't saved along; null saves all four.</param>
     /// <exception cref="IOException">The file couldn't be written.</exception>
     /// <exception cref="UnauthorizedAccessException">No permission (collector not elevated).</exception>
-    public static void Save(string path, CollectorOptions settings)
+    public static void Save(string path, CollectorOptions settings, SetConfigRequest? only = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         JsonObject root;
@@ -37,18 +41,45 @@ public static partial class CollectorConfigFile
         catch (JsonException)
         {
             // Unreadable: keep a copy for the user, then replace it rather than refuse to save.
-            File.Copy(path, path + ".bak", overwrite: true);
+            KeepUnreadable(path);
             root = new JsonObject(NodeOptions);
         }
 
         var section = Child(root, CollectorOptions.SectionName);
-        Set(section, nameof(CollectorOptions.PollIntervalMs), JsonValue.Create(settings.PollIntervalMs));
-        Set(section, nameof(CollectorOptions.StorageEnabled), JsonValue.Create(settings.StorageEnabled));
-        Set(section, nameof(CollectorOptions.NetworkEnabled), JsonValue.Create(settings.NetworkEnabled));
-        Set(section, nameof(CollectorOptions.ControllersEnabled), JsonValue.Create(settings.ControllersEnabled));
+        if (only is null || only.PollIntervalMs is not null)
+        {
+            Set(section, nameof(CollectorOptions.PollIntervalMs), JsonValue.Create(settings.PollIntervalMs));
+        }
+
+        if (only is null || only.StorageEnabled is not null)
+        {
+            Set(section, nameof(CollectorOptions.StorageEnabled), JsonValue.Create(settings.StorageEnabled));
+        }
+
+        if (only is null || only.NetworkEnabled is not null)
+        {
+            Set(section, nameof(CollectorOptions.NetworkEnabled), JsonValue.Create(settings.NetworkEnabled));
+        }
+
+        if (only is null || only.ControllersEnabled is not null)
+        {
+            Set(section, nameof(CollectorOptions.ControllersEnabled), JsonValue.Create(settings.ControllersEnabled));
+        }
 
         // Flushed before it is put in place: a power cut must not leave an empty file (the collector wouldn't start).
         SafeJsonFile.WriteAtomic(path, root.ToJsonString(WriteOptions));
+    }
+
+    /// <summary>Copies an unreadable file to .bak, or .bak2 … .bak9 when there are older ones: the first may be the one worth keeping.</summary>
+    private static void KeepUnreadable(string path)
+    {
+        var copy = path + ".bak";
+        for (var i = 2; i <= 9 && File.Exists(copy); i++)
+        {
+            copy = $"{path}.bak{i}";
+        }
+
+        File.Copy(path, copy, overwrite: true);
     }
 
     /// <summary>The existing key, whatever its casing; replacing it in place avoids a duplicate key (which would stop

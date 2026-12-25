@@ -12,8 +12,8 @@ namespace SpaceDeck.Collector.GpuHost;
 /// a vendor library (NVIDIA's NVML) ends that process instead of the collector. Supervises it: starts it, asks it for
 /// values once per poll, and starts it again after a crash or a hang, with growing delays and then every few minutes
 /// (<see cref="ChildRestartPolicy"/>). Also starts it again, not counted as a crash, when it found no GPU (a reader started
-/// before the display driver was ready never finds one: LibreHardwareMonitor lists GPUs only when it opens), after the PC
-/// resumed, and when the GPU's values stopped changing (<see cref="FrozenGpuWatch"/>; frozen again soon after, they read blank).
+/// before the display driver was ready never finds one: LibreHardwareMonitor lists GPUs only when it opens) or one is
+/// missing (<see cref="MissingGpuWatch"/>), after the PC resumed, and when the GPU's values stopped changing (<see cref="FrozenGpuWatch"/>; frozen again soon after, they read blank).
 /// </summary>
 /// <remarks>
 /// <para>Sensor ids are LibreHardwareMonitor's, exactly as if the collector read the GPUs itself (<c>lhm:/gpu-nvidia/0/…</c>;
@@ -22,7 +22,8 @@ namespace SpaceDeck.Collector.GpuHost;
 /// <para>Threads: every <see cref="ISensorSource"/> member runs on the poll thread, which alone starts and stops the
 /// process. One task per run reads the reader's frames into the feed. The process is started by full path from the
 /// collector's own folder (never looked up on PATH), with that folder as its working directory, and inherits the
-/// collector's account (LocalSystem as a service).</para>
+/// collector's account (LocalSystem as a service). Windows ends it with the collector (<see cref="ChildJob"/>), also when that is
+/// killed while the reader hangs in a driver and can't notice.</para>
 /// </remarks>
 public sealed partial class GpuHostSource : ISensorSource
 {
@@ -68,6 +69,9 @@ public sealed partial class GpuHostSource : ISensorSource
     private readonly ChildRestartPolicy _policy;
     private readonly GpuHostFeed _feed = new();
     private readonly FrozenGpuWatch _frozen = new();
+
+    /// <summary>Looks again for a card that is missing beside another one.</summary>
+    private readonly MissingGpuWatch _missing = new();
 
     /// <summary>Looks for a GPU again at 10 s, 30 s and 2 min, while none was ever found (<see cref="RedetectSchedule"/>).</summary>
     private readonly RedetectSchedule _noGpuLooks = new();
@@ -137,7 +141,7 @@ public sealed partial class GpuHostSource : ISensorSource
 
     public string? StatusMessage => !_opened ? null
         : _downMessage ?? _frozenMessage
-            ?? (_feed.Status is { Status: not SourceStatus.Ok } reported ? reported.Message : null) ?? _noGpuMessage ?? _feed.Status?.Message;
+            ?? (_feed.Status is { Status: not SourceStatus.Ok } reported ? reported.Message : null) ?? _noGpuMessage ?? _missing.Message ?? _feed.Status?.Message;
 
     public SensorCatalog Catalog => _feed.Catalog;
 
@@ -210,7 +214,7 @@ public sealed partial class GpuHostSource : ISensorSource
         }
 
         var now = Now();
-        _feed.Read(into, now);
+        _feed.Read(into, now, _awaiting > _feed.Answers ? _requestedAt : null);
         var frozen = _frozen.Look(_feed.Catalog, into, now);
         if (frozen.Count == 0)
         {
@@ -301,10 +305,25 @@ public sealed partial class GpuHostSource : ISensorSource
                 return;
             }
         }
-        else if (_noGpuMessage is not null)
+        else
         {
+            var wasMissing = _noGpuMessage is not null || _missing.Message is not null;
             _noGpuMessage = null;
-            LogGpuFound(_logger);
+            var again = _missing.Look(_feed.Missing, _feed.OnlyBuiltIn, now - _runStartedAt, now);
+            if (wasMissing && _missing.Message is null)
+            {
+                LogGpuFound(_logger);
+            }
+            else if (!wasMissing && _missing.Message is { } missing)
+            {
+                LogCardMissing(_logger, missing);
+            }
+
+            if (again)
+            {
+                Restart(_missing.Message is null ? "found only the processor's own graphics" : "is missing a graphics card");
+                return;
+            }
         }
 
         if (_awaiting > _feed.Answers)
@@ -416,6 +435,11 @@ public sealed partial class GpuHostSource : ISensorSource
         }
 
         _process = process;
+        if (ChildJob.TryAdd(process) is { } jobProblem)
+        {
+            LogNoJob(_logger, jobProblem);
+        }
+
         _downMessage = null;
         process.BeginErrorReadLine();
         var output = process.StandardOutput.BaseStream;
@@ -557,6 +581,12 @@ public sealed partial class GpuHostSource : ISensorSource
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The GPU reader found no GPU, though one was there before; looking again every {Minutes} minutes.")]
     private static partial void LogGpuLost(ILogger logger, double minutes);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "GPU reader: {Missing}")]
+    private static partial void LogCardMissing(ILogger logger, string missing);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Windows won't end the GPU reader by itself if the collector is killed: {Problem}")]
+    private static partial void LogNoJob(ILogger logger, string problem);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The GPU reader found the GPU again.")]
     private static partial void LogGpuFound(ILogger logger);

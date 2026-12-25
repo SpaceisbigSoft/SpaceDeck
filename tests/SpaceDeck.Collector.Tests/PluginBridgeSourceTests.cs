@@ -352,6 +352,21 @@ public class PluginHealthTests
     }
 
     [Fact]
+    public void WhatThePluginSaidLongAgo_CountsForNothing()
+    {
+        _source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.NotAnswering, 420));
+        _time.Advance(PluginBridgeSource.HealthStaleAfter);
+        Assert.Equal(SourceStatus.Error, _source.Status);
+        Assert.Equal(1, _source.Cooler().Coolers);
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(SourceStatus.Ok, _source.Status);
+        Assert.Null(_source.StatusMessage);
+        Assert.Equal(PluginDeviceState.Ok, _source.ScreenHealth());
+        Assert.Equal(0, _source.Cooler().Coolers); // no restart button either
+    }
+
+    [Fact]
     public void ACoolerWindowsNoLongerLists_IsAnError_UntilItIsBack()
     {
         _source.ApplyHealth(1, Health("LianLi/1", PluginDeviceState.Missing, 120));
