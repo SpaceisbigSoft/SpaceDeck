@@ -144,22 +144,28 @@ public sealed class GpuReaderChildTests : IDisposable
         PollUntil(() => _readings[1].Value == 97);
         PollUntil(() =>
         {
-            _time.Advance(TimeSpan.FromSeconds(5));
+            _time.Advance(TimeSpan.FromSeconds(1));
             return _readings[1].Value is null && _log.Has(restarted);
         });
+
+        PollUntil(() => _source.StatusMessage?.Contains("stopped changing", StringComparison.Ordinal) == true);
 
         // On to the next restart, 10 minutes later, and past it. Time moves only while the reader answers.
         PollUntil(() =>
         {
             Assert.All(_readings, r => Assert.Null(r.Value));
-            if (_source.StatusMessage?.Contains("stopped changing", StringComparison.Ordinal) != true)
-            {
-                return false;
-            }
-
-            _time.Advance(TimeSpan.FromSeconds(5));
+            Assert.Equal(SourceStatus.Error, _source.Status); // also while the new reader opens
+            _time.Advance(TimeSpan.FromSeconds(1));
             return _log.Count(restarted) >= 2;
         });
+        for (var i = 0; i < 20; i++)
+        {
+            Poll();
+            Assert.Contains("stopped changing", _source.StatusMessage, StringComparison.Ordinal);
+            Assert.All(_readings, r => Assert.Null(r.Value));
+        }
+
+        Assert.Equal(1, _log.Count("GPU values stopped changing again")); // told once
         Assert.Equal(0, _policy.RecentCrashes);
     }
 
@@ -246,7 +252,7 @@ public sealed class GpuReaderChildTests : IDisposable
         NextReader(TestChild.Reader.Answers); // the display driver is ready now
         for (var i = 0; i < 12 && !_log.Has("starting it again"); i++)
         {
-            _time.Advance(TimeSpan.FromSeconds(5));
+            _time.Advance(TimeSpan.FromSeconds(1));
             _source.Update();
         }
 
