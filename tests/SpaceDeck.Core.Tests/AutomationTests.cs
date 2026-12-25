@@ -251,7 +251,8 @@ public class AutomationTests
         var engine = new AutomationEngine("Quiet");
 
         Assert.False(engine.Evaluate(settings, At(0, ["game"])).ShouldSwitch);
-        Assert.Equal("Full", engine.Evaluate(settings, At(1, alert: AlertLevel.Critical)).Target);
+        var alert = engine.Evaluate(settings, At(1, alert: AlertLevel.Critical));
+        Assert.Equal((true, "Full"), (alert.ShouldSwitch, alert.Target));
     }
 
     [Fact]

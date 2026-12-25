@@ -337,6 +337,25 @@ public sealed class ScreenPipeTests : IAsyncLifetime
         Assert.Equal(0, _relay.Sent);
     }
 
+    /// <summary>Another program that tries the pipe doesn't take the cooler's screen from FanControl.</summary>
+    [Fact]
+    public async Task ARejectedClient_DoesNotReplaceTheOneThatIsConnected()
+    {
+        _bridge.ApplyCatalog(1, WithScreen);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var plugin = await ConnectAsync(PipeDirection.In, timeout.Token);
+        await WaitUntilAsync(() => _relay.IsConnected, timeout.Token);
+
+        _verifier.Accept = false;
+        await using var other = await ConnectAsync(PipeDirection.In, timeout.Token);
+        Assert.Equal(0, await ReadOrClosedAsync(other, new byte[16], timeout.Token));
+        Assert.True(_relay.IsConnected);
+
+        var jpeg = Jpeg(480, 480);
+        _relay.Submit(new ScreenFrameRequest(HardwareId, jpeg), Sender, SenderName);
+        Assert.Equal(ScreenPipeProtocol.Encode("LianLi/0", jpeg), await ReadMessageAsync(plugin, timeout.Token));
+    }
+
     [Fact]
     public async Task ClientThatWrites_IsDisconnected()
     {

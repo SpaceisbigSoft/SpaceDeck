@@ -21,7 +21,10 @@ public sealed class PumpHeaders
     /// </summary>
     public float? Rpm { get; private set; }
 
-    /// <summary>All headers were read, but one just jumped and that has to be confirmed: its speed now isn't known.</summary>
+    /// <summary>
+    /// All headers were read, but one just jumped and that has to be confirmed: its speed now isn't known. False when another
+    /// one surely reads less than <see cref="PumpWatch.AlarmRpm"/>: that is <see cref="Rpm"/> then, and nothing may hide it.
+    /// </summary>
     public bool IsHeldBack { get; private set; }
 
     /// <summary>The header <see cref="Rpm"/> is from, or the one that can't be read; null when the board has none named for a pump.</summary>
@@ -61,14 +64,20 @@ public sealed class PumpHeaders
             _turned.Add(_sensors[i].Id);
         }
 
-        var at = lowest is null ? -1 : Array.Find(_pumps, i => values[i] == lowest);
+        var held = lowest is not null && isHeldBack is not null && _pumps.Any(isHeldBack);
+        if (held && CoolerRestartSensors.Lowest(values, [.. _pumps.Where(i => !isHeldBack!(i))]) is { } sure && sure < PumpWatch.AlarmRpm)
+        {
+            (held, lowest) = (false, sure);
+        }
+
+        var at = lowest is null ? -1 : Array.Find(_pumps, i => values[i] == lowest && (held || isHeldBack?.Invoke(i) != true));
         if (_pumps.Length > 0)
         {
             // Without a speed: the header that has none.
             Name = _sensors[at >= 0 ? at : _pumps.FirstOrDefault(i => i >= values.Count || values[i] is null, _pumps[0])].Name;
         }
 
-        IsHeldBack = !frozen && lowest is not null && isHeldBack is not null && _pumps.Any(isHeldBack);
+        IsHeldBack = held && !frozen;
         Rpm = frozen || IsHeldBack ? null : lowest;
         var seemsUnused = _pumps.Length == 0 || (at >= 0 && !Turns(at) && !_turned.Contains(_sensors[at].Id));
         Elsewhere = seemsUnused && _others.Where(i => i != at && Turns(i)).Select(i => (int?)i).FirstOrDefault() is { } other ? _sensors[other].Name : null;

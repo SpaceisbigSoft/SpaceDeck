@@ -31,7 +31,7 @@ public static class BlockedSensors
             return null;
         }
 
-        return new StatusBlocked(sensorId, sensor.Name, [.. gone.Count > 0 ? gone.Select(id => NameOf(store, id)) : silent.Select(s => s.Name)], gone.Count > 0);
+        return new StatusBlocked(sensorId, sensor.Name, [.. gone.Select(id => NameOf(store, id))], [.. silent.Select(s => s.Name)]);
     }
 
     /// <summary>Those that a limit in use, a tile's own limit or an active fan rule goes by.</summary>

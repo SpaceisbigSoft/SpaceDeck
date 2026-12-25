@@ -45,6 +45,33 @@ public sealed class CustomizationTests : IDisposable
         Assert.Equal(SensorKind.Temperature, loaded.Known["/gpu-nvidia/0/temperature/0"].Kind);
     }
 
+    [Theory]
+    [InlineData(2, -0.5)]
+    [InlineData(1, 3.25)] // only an offset
+    [InlineData(12.125, 0)]
+    public void ACorrection_SurvivesTheFile_AndABoardProfile(double scale, double offset)
+    {
+        var custom = new SensorCustomizations();
+        custom.Overrides["/v"] = new SensorOverride { Scale = scale, Offset = offset };
+        var path = Path.Combine(_dir, "sensors.json");
+        CustomizationStore.Save(path, custom);
+        var loaded = CustomizationStore.Load(path);
+        loaded.Overrides["/other"] = new SensorOverride { Name = "Renamed later" };
+        CustomizationStore.Save(path, loaded);
+        Check(CustomizationStore.Load(path).Overrides["/v"]);
+
+        var profile = new BoardProfile { Board = "Board" };
+        profile.Overrides["/v"] = custom.Overrides["/v"];
+        CustomizationStore.ExportProfile(path, profile);
+        Check(CustomizationStore.ImportProfile(path).Overrides["/v"]);
+
+        void Check(SensorOverride read)
+        {
+            Assert.Equal((scale, offset), (read.Scale, read.Offset));
+            Assert.Equal((10 * scale) + offset, read.Apply(10));
+        }
+    }
+
     [Fact]
     public void Load_MissingOrCorruptFile_GivesEmpty()
     {

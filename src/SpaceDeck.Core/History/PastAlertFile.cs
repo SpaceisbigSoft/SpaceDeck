@@ -26,7 +26,8 @@ public sealed class PastAlertFile(string path, string logPath, TimeZoneInfo zone
     {
         lock (_lock)
         {
-            _waiting.Add(PastAlerts.ToLine(entry));
+            var offset = zone.GetUtcOffset(DateTimeOffset.FromUnixTimeMilliseconds(entry.AtUnixMs));
+            _waiting.Add(PastAlerts.ToLine(entry with { OffsetMinutes = (int)offset.TotalMinutes }));
             if (_waiting.Count > 1000)
             {
                 _waiting.RemoveAt(0); // the folder can't be written: don't grow for good

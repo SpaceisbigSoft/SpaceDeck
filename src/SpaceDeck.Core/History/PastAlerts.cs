@@ -24,7 +24,13 @@ public sealed record PastAlertEvent(
     SensorKind? Kind = null,
     double? Value = null,
     double? Limit = null,
-    bool IsBelow = false);
+    bool IsBelow = false)
+{
+    /// <summary>How far the PC's clock was ahead of UTC then: with it the line in the text log is found. Null from older builds.</summary>
+    public int? OffsetMinutes { get; init; }
+
+    internal long? ClockMs => OffsetMinutes is { } minutes ? AtUnixMs + (minutes * 60_000L) : null;
+}
 
 /// <summary>One alert from its first limit until it was back to normal.</summary>
 /// <param name="Worst">The event that reached its highest level, with the value and limit.</param>
@@ -99,15 +105,18 @@ public static partial class PastAlerts
                 _ => (null, AlertLevel.Normal),
             };
             previous = LocalTimes.ToUnixMs(local, zone, previous);
-            result.Add(new PastAlertEvent(previous, null, rest[..open].TrimEnd(), rest[(open + 1)..end], from, to, rest[(end + 3)..].Trim()));
+            result.Add(new PastAlertEvent(previous, null, rest[..open].TrimEnd(), rest[(open + 1)..end], from, to, rest[(end + 3)..].Trim())
+            {
+                OffsetMinutes = (int)((new DateTimeOffset(local, TimeSpan.Zero).ToUnixTimeMilliseconds() - previous) / 60_000),
+            });
         }
 
         return result;
     }
 
     /// <summary>
-    /// The events of the log that came after <paramref name="last"/>, which is in the log too. Found by what it says: the log has
-    /// only the clock of the time zone the PC was in.
+    /// The events of the log that came after <paramref name="last"/>, which is in the log too. Found by what it says
+    /// and what the PC's clock showed: the log doesn't know the time zone, which may be another one now.
     /// </summary>
     /// <param name="last">Null = none was kept: all of them.</param>
     public static IEnumerable<PastAlertEvent> After(PastAlertEvent? last, IReadOnlyList<PastAlertEvent> log)
@@ -118,18 +127,20 @@ public static partial class PastAlerts
             return log;
         }
 
+        // The log's line is written right after the event, in whole seconds.
+        long Apart(PastAlertEvent line) => last.ClockMs is { } clock ? line.ClockMs!.Value - clock : line.AtUnixMs - last.AtUnixMs;
         var found = -1;
-        var nearest = MostZonesApartMs;
+        var nearest = last.ClockMs is null ? MostZonesApartMs : 5_000;
         for (var i = 0; i < log.Count; i++)
         {
-            var apart = Math.Abs(log[i].AtUnixMs - last.AtUnixMs);
+            var apart = Math.Abs(Apart(log[i]));
             if (apart <= nearest && log[i].To == last.To && log[i].Name == last.Name.TrimEnd() && log[i].Group == last.Group && log[i].Message == last.Message.Trim())
             {
                 (found, nearest) = (i, apart);
             }
         }
 
-        return found >= 0 ? log.Skip(found + 1) : log.Where(e => e.AtUnixMs > last.AtUnixMs); // not in the log any more, or never
+        return found >= 0 ? log.Skip(found + 1) : log.Where(e => Apart(e) > 0); // not in the log any more, or never
     }
 
     /// <summary>From UTC−12 to UTC+14.</summary>

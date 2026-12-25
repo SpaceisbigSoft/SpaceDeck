@@ -139,7 +139,8 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     /// <summary>The last <see cref="Read"/> showed an earlier read's values again.</summary>
     public bool IsRepeating { get; private set; }
 
-    public long? ReadAt => _shown?.StartedAt;
+    /// <summary>Null also while the values are blank: those are of no time, and must not make other sources' look old.</summary>
+    public long? ReadAt { get; private set; }
 
     /// <summary>A read is still running: closing now would wait for it.</summary>
     public bool IsBusy => _reading is { IsCompleted: false };
@@ -281,6 +282,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
 
         var late = IsLate;
         IsRepeating = !late && _shown is not null && ReferenceEquals(_shown, _handedOut);
+        ReadAt = late ? null : _shown?.StartedAt;
         _handedOut = _shown;
         for (var i = 0; i < _readings.Length; i++)
         {

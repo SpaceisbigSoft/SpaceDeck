@@ -44,7 +44,7 @@ public sealed class PastAlertsTests : IDisposable
             "half a line (x)  1",
         ], Eastern);
         Assert.Equal(4, events.Count);
-        Assert.Equal(new PastAlertEvent(Utc("2026-12-21 02:14:03"), null, "Fan (rear)", "Nuvoton (LPC)", null, AlertLevel.Critical, "0 RPM (below 100 RPM)"), events[0]);
+        Assert.Equal(new PastAlertEvent(Utc("2026-12-21 02:14:03"), null, "Fan (rear)", "Nuvoton (LPC)", null, AlertLevel.Critical, "0 RPM (below 100 RPM)") { OffsetMinutes = -300 }, events[0]);
         Assert.Equal((AlertLevel.Critical, AlertLevel.Warning), (events[1].From, events[1].To));
         Assert.Equal(AlertLevel.Normal, events[2].To);
         Assert.Equal(("GPU Hot Spot", "RTX", "96.0 °C (limit 95.0 °C)"), (events[3].Name, events[3].Group, events[3].Message));
@@ -132,6 +132,7 @@ public sealed class PastAlertsTests : IDisposable
     /// <summary>0.2.3, used again for a while, writes only the log.</summary>
     [Theory]
     [InlineData(0)]
+    [InlineData(-3)]
     [InlineData(9)] // meanwhile the PC flew east: the log's clock times were another zone's
     public void WhatOnlyTheLogGotSince_IsTakenOver_Once(int hoursEast)
     {
@@ -151,6 +152,25 @@ public sealed class PastAlertsTests : IDisposable
         // The log started over meanwhile: by the time alone.
         File.WriteAllText(log, "2026-12-24 01:00:00  Warning         GPU Core (RTX)  81.0 °C\n2026-12-25 23:00:00  Warning         GPU Core (RTX)  82.0 °C\n");
         Assert.Equal("82.0 °C", new PastAlertFile(path, log, Eastern).Read(now + Day).Skip(4).Single().Message);
+    }
+
+    /// <summary>The same alert twice in a day, then west: by UTC alone the earlier line would be the nearer one.</summary>
+    [Fact]
+    public void ARepeatedAlert_IsNotTakenTwice_AfterFlyingWest()
+    {
+        var (path, log) = (Path.Combine(_folder, "alert-history.jsonl"), Path.Combine(_folder, "alerts.log"));
+        var pacific = TimeZoneInfo.CreateCustomTimeZone("west", TimeSpan.FromHours(-8), "west", "west");
+        var now = Utc("2026-12-25 12:00");
+        var file = new PastAlertFile(path, log, Eastern);
+        foreach (var hour in new[] { 10, 12 })
+        {
+            file.Append(Event(Utc($"2026-12-20 {hour + 5}:00:00") + 400, AlertLevel.Normal, AlertLevel.Warning));
+            File.AppendAllText(log, $"2026-12-20 {hour}:00:00  Warning         CPU Package (CPU)  97.0 °C\n");
+        }
+
+        Assert.Equal(2, new PastAlertFile(path, log, pacific).Read(now).Count);
+        File.AppendAllText(log, "2026-12-20 12:30:00  Warning         CPU Package (CPU)  97.0 °C\n");
+        Assert.Equal(3, new PastAlertFile(path, log, pacific).Read(now).Count);
     }
 
     [Fact]

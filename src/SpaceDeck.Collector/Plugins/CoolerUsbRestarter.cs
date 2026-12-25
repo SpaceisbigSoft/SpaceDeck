@@ -332,7 +332,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
 
             if (_headers.IsHeldBack)
             {
-                _watch?.HeldBack(Now);
+                _watch?.HeldBack(Now, _headers.Name);
             }
             else
             {

@@ -113,6 +113,20 @@ public class ReplayTests
         Assert.True(recording.IsCutShort);
     }
 
+    [Fact]
+    public void Values_before_a_catalog_dont_spoil_the_rest()
+    {
+        using var file = Gzip("""
+            {"format":"spacedeck-recording","version":1}
+            {"t":0,"v":[9,9,9]}
+            {"catalog":{"version":1,"hardware":[],"sensors":[{"id":"a"}]}}
+            {"t":1000,"v":[1]}
+            {"t":2000,"v":[2]}
+
+            """);
+        Assert.Equal(new float?[] { 1, 2 }, SensorRecording.Read(file).Frames.Select(f => Assert.Single(f.Values)));
+    }
+
     private static MemoryStream Gzip(string text)
     {
         var stream = new MemoryStream();

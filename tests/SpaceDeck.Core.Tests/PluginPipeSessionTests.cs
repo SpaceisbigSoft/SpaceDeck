@@ -70,6 +70,19 @@ public class PluginPipeSessionTests
     }
 
     [Fact]
+    public void Hello_NoFieldCanWriteItsOwnLogLine()
+    {
+        const string evil = "a\\r\\n\\t\\u0000\\u001b[2J\\u0085b";
+        var hello = Assert.IsType<PluginHello>(Send(new PluginPipeSession(),
+            $$"""{"t":"hello","v":1,"plugin":"{{evil}}","version":"{{evil}}{{new string('x', 5000)}}","instance":"{{evil}}{{new string('x', 5000)}}"}""").Message);
+        Assert.All(new[] { hello.Plugin, hello.PluginVersion, hello.Instance }, text =>
+        {
+            Assert.DoesNotContain(text, char.IsControl);
+            Assert.InRange(text.Length, 1, 64);
+        });
+    }
+
+    [Fact]
     public void ASecondHello_NeedsItsOwnCatalog()
     {
         var session = new PluginPipeSession();

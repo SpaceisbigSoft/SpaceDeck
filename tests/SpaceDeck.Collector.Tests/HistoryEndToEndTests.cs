@@ -170,4 +170,49 @@ public sealed class HistoryEndToEndTests : IClassFixture<HistoryEndToEndTests.Ye
         // Every hour with a reading is there.
         Assert.Equal(_year.Samples.Where(s => s.At >= (from / Hour * Hour) + Hour).Select(s => s.At / Hour).Distinct(), times.Select(t => t / Hour).Distinct());
     }
+
+    /// <summary>What somebody sends in to have a fault looked at: no reading may be missing, twice or changed.</summary>
+    [Fact]
+    public async Task TheExport_HasEveryReading_WithItsValue()
+    {
+        using var writer = new StringWriter { NewLine = "\n" };
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        var count = await HistoryCsv.WriteAsync(_year.Ask, [new("cpu"), new("dimm")], _year.Now - (30 * Day), _year.Now, writer,
+            t => t.ToString(invariant), v => v is { } n && !float.IsNaN(n) ? n.ToString("R", invariant) : "");
+        var rows = writer.ToString().TrimEnd('\n').Split('\n').Select(l => l.Split(',')).Select(r =>
+            (At: long.Parse(r[0], invariant), Values: r[1..3].Select(v => v.Length == 0 ? (float?)null : float.Parse(v, invariant)).ToArray(), Row: r[3])).ToList();
+        Assert.Equal(rows.Count, count);
+
+        // Every sample, exactly, from the first one on.
+        var samples = rows.Where(r => r.Row == "sample").ToList();
+        var expected = _year.Samples.Where(s => s.At >= samples[0].At).ToList();
+        Assert.True(samples[0].At <= _year.Now - Day);
+        Assert.Equal(expected.Select(s => s.At), samples.Select(s => s.At));
+        Assert.Equal(expected.SelectMany(s => s.Values), samples.SelectMany(s => s.Values)); // empty once "dimm" was gone
+
+        // Before that every minute, and before that every hour, with the average of what was read in it.
+        var minutes = Averages("1 min average", Minute, samples[0].At / Minute * Minute, s => s.At / Minute);
+        Averages("1 h average", Hour, minutes / Hour * Hour, s => s.At / Minute); // minutes weigh the same in an hour
+
+        long Averages(string row, long step, long until, Func<(long At, float?[] Values), long> weight)
+        {
+            var read = rows.Where(r => r.Row == row).ToList();
+            var stored = _year.Samples.Where(s => s.At >= read[0].At && s.At < until).GroupBy(s => s.At / step * step).ToList();
+            Assert.Equal(stored.Select(g => g.Key), read.Select(r => r.At));
+            foreach (var (group, found) in stored.Zip(read))
+            {
+                for (var c = 0; c < 2; c++)
+                {
+                    var values = group.Where(s => s.Values[c] is not null).GroupBy(weight).Select(m => m.Average(s => s.Values[c]!.Value)).ToList();
+                    Assert.Equal(values.Count > 0, found.Values[c] is not null);
+                    if (values.Count > 0)
+                    {
+                        Assert.InRange(found.Values[c]!.Value - values.Average(), -0.001, 0.001);
+                    }
+                }
+            }
+
+            return read[0].At;
+        }
+    }
 }

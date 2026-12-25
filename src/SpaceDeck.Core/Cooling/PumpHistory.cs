@@ -1,3 +1,4 @@
+using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 
 namespace SpaceDeck.Core.Cooling;
@@ -81,6 +82,7 @@ public sealed class PumpWatch(TimeSpan startedAt, TimeSpan? opensBy = null)
     private bool _isExcused; // interrupted, and not read normally again since
     private int _low;
     private int _good;
+    private int _heldBack;
     private string? _lowestHeader;
     private string? _missingHeader;
 
@@ -113,6 +115,7 @@ public sealed class PumpWatch(TimeSpan startedAt, TimeSpan? opensBy = null)
         }
 
         FirstReadingAt ??= at;
+        _heldBack = 0;
         Seen(at);
         if (!(LowestRpm <= v))
         {
@@ -135,9 +138,18 @@ public sealed class PumpWatch(TimeSpan startedAt, TimeSpan? opensBy = null)
         }
     }
 
-    /// <summary>The header was read, but its speed isn't sure yet: neither a good nor a low reading, and no missing one.</summary>
-    public void HeldBack(TimeSpan at)
+    /// <summary>
+    /// The header was read, but its speed isn't sure yet: neither a good nor a low reading, and no missing one. More of them
+    /// without a sure speed than a filter holds back for one header (several can take turns) count as missing.
+    /// </summary>
+    public void HeldBack(TimeSpan at, string? header = null)
     {
+        if (++_heldBack > SpeedGlitchFilter.MaxHeld)
+        {
+            Add(at, null, header);
+            return;
+        }
+
         _good = 0;
         Seen(at);
     }

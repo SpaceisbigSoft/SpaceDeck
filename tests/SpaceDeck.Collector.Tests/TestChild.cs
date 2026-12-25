@@ -16,6 +16,12 @@ internal static class TestChild
     /// <summary>What the fake GPU reader does (a <see cref="Reader"/>); a program started without it ends at once.</summary>
     public const string ReaderVariable = "SPACEDECK_TEST_GPU_READER";
 
+    /// <summary>Started with this and a folder: records there, a reading every few milliseconds, until it is ended.</summary>
+    public const string CrashRingArgument = "--crash-ring";
+
+    /// <summary>The time of the crash recorder's first reading; the others are a second apart.</summary>
+    public const long RingStart = 1_796_418_600_000;
+
     public enum Reader
     {
         /// <summary>Answers every request: its process id, and how many requests it answered.</summary>
@@ -63,6 +69,11 @@ internal static class TestChild
             return ReportAsFanControl(config);
         }
 
+        if (args is [CrashRingArgument, var folder])
+        {
+            return RecordUntilKilled(folder);
+        }
+
         return Enum.TryParse<Reader>(Environment.GetEnvironmentVariable(ReaderVariable), out var reader) ? ReadGpus(reader) : 0;
     }
 
@@ -72,6 +83,20 @@ internal static class TestChild
         using var pipe = new NamedPipeClientStream(".", Path.GetFileNameWithoutExtension(config), PipeDirection.Out);
         pipe.Connect(10_000);
         pipe.Write(Encoding.UTF8.GetBytes($"{config}\n{Environment.CurrentDirectory}"));
+        return 0;
+    }
+
+    private static int RecordUntilKilled(string folder)
+    {
+        using var recorder = new Stability.CrashRingRecorder(folder);
+        recorder.SetSensors(new SensorCatalog(1, [], [new SensorInfo("t", "h", "Temperature", SensorKind.Temperature, "°C", "fake", null)]));
+        for (var i = 0; i < Stability.CrashRingRecorder.Slots; i++) // never past the end of the ring
+        {
+            recorder.Append(RingStart + (i * 1000L), [i]);
+            Thread.Sleep(20);
+        }
+
+        Thread.Sleep(30_000); // the test ends it long before; without the test it ends by itself
         return 0;
     }
 
