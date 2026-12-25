@@ -411,7 +411,13 @@ files are).
       `%AppData%\SpaceDeck\before-restore\<time>` has today's, also without those three. With one dashboard file locked
       by another program: a message, and nothing changes.
 - [ ] **Back to 0.2.3:** start 0.2.3 with settings 0.3.0 has used: classic look, dashboards, window places and sidebar
-      are right; then 0.3.0 again.
+      are right; then 0.3.0 again. A section "Cooling" or "Voltages" is missing in 0.2.3 and back in 0.3.0. An alert 0.2.3
+      logged is in 0.3.0's History. 0.2.3 refuses a backup made by 0.3.0 ("made by a newer SpaceDeck").
+- [ ] **New limits, said once:** the first start over 0.2.3 settings names the new limits of this PC (new look: status line;
+      classic: notice bar). "Show limits" opens the Alerts page and ends it. It doesn't come back at the next start, and
+      never comes on a new installation. Started with Windows into the tray: it is there when the window is first opened.
+- [ ] **Start with Windows:** on; uninstall, install the same MSI again, start SpaceDeck: it is on again. Turned off in
+      Settings before the uninstall, it stays off.
 - [ ] **Old and new together:** the 0.3.0 app with the 0.2.3 service, and the other way round: everything but the cooler
       restart works.
 

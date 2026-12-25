@@ -118,6 +118,45 @@ public sealed class LayoutCopyTests : IDisposable
         Assert.Null(Start(V030)); // said once
     }
 
+    /// <summary>Not even the copy's folder could be made at the first start, so its age can't say when that was.</summary>
+    [Fact]
+    public void WhatChangedSinceAFirstStartWithoutAFolder_IsNeverCalledTheOldLayout()
+    {
+        WriteLayout("Old");
+        File.WriteAllText(Path.Combine(_dir, "dashboards", "other.json"), DashboardRepository.Serialize(new DashboardDocument { Name = "Other" }));
+        File.WriteAllText(Copy030 + ".partial", ""); // in the folder's way
+        Assert.Contains("try again at the next start", Start(V030), StringComparison.Ordinal);
+        Assert.Contains("try again at the next start", Start(V030), StringComparison.Ordinal);
+
+        File.Delete(Copy030 + ".partial");
+        WriteLayout("Changed under 0.3");
+        Assert.Contains("without settings.json, main.json", Start(V030), StringComparison.Ordinal);
+        Assert.Equal("Other", Assert.Single(LayoutCopy.ReadDashboards(Copy030).Dashboards).Name);
+        Assert.False(File.Exists(Path.Combine(_dir, LayoutCopy.FirstTryFile)));
+        Assert.Null(Start(V030));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // nor could the time be noted: the settings, saved by 0.3, tell
+    public void WithoutAnythingOld_ThereIsNoCopy_AndItIsSaid(bool isNoted)
+    {
+        WriteLayout("Old");
+        File.WriteAllText(Copy030 + ".partial", "");
+        Assert.NotNull(Start(V030));
+        File.Delete(Copy030 + ".partial");
+        if (!isNoted)
+        {
+            File.Delete(Path.Combine(_dir, LayoutCopy.FirstTryFile));
+        }
+
+        WriteLayout("Changed under 0.3");
+        File.WriteAllText(Path.Combine(_dir, "settings.json"), """{ "Skin": "Nord", "NewLook": false }""");
+        Assert.StartsWith("There is no copy of your layout from before 0.3.0", Start(V030), StringComparison.Ordinal);
+        Assert.Empty(Directory.GetDirectories(_dir, "layout copy*"));
+        Assert.Null(Start(V030)); // said once
+    }
+
     [Fact]
     public void BeforeARestore_TodaysLayoutIsKept_WholeOrNotAtAll()
     {

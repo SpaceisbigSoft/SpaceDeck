@@ -300,7 +300,7 @@ public sealed partial class UpdateService : ObservableObject
 
             InstallStatus = $"SpaceDeck {release.Version} is downloaded and checked.";
             var answer = System.Windows.MessageBox.Show(
-                $"SpaceDeck {release.Version} is ready to install.\n\nSpaceDeck will close and the installer will open; Windows asks for administrator approval. Your settings, dashboards and history are kept.\n\nInstall now?",
+                $"SpaceDeck {release.Version} is ready to install.\n\nSpaceDeck will close and the installer will open; Windows asks for administrator approval. Your settings, dashboards and history are kept. If others are signed in to this PC, SpaceDeck closes for them too, and they have to start it again.\n\nInstall now?",
                 "Install SpaceDeck update", System.Windows.MessageBoxButton.OKCancel, System.Windows.MessageBoxImage.Question);
             if (answer != System.Windows.MessageBoxResult.OK)
             {

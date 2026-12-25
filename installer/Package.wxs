@@ -11,7 +11,7 @@
   Not installed: the PawnIO driver (users get it from pawnio.eu; the finish page says so when it's missing).
   Upgrades replace the whole product (major upgrade) and keep %ProgramData%\SpaceDeck and %AppData%\SpaceDeck.
   Uninstall removes the program files, the service and the "start with Windows" entry of the user who uninstalls; settings,
-  history and logs stay, and so does PawnIO (other programs may use it).
+  history and logs stay (0.3.0 and later put that entry back when they are installed again), and so does PawnIO (other programs may use it).
   The collector locks down %ProgramData%\SpaceDeck itself when it starts (DataDirectorySecurity).
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
@@ -30,7 +30,7 @@
 
     <!-- Remove the old version before installing the new one, so files and the service are always replaced cleanly. -->
     <MajorUpgrade Schedule="afterInstallInitialize"
-                  DowngradeErrorMessage="A newer version of SpaceDeck is already installed. Uninstall it first to go back to an older version." />
+                  DowngradeErrorMessage="A newer version of SpaceDeck is already installed. Uninstall it first to go back to an older version. Then check in its Settings that it starts with Windows, if you want that." />
 
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
@@ -99,7 +99,7 @@
                  Condition="NOT PAWNIOINSTALLED AND NOT Installed" />
     <!--
       A real uninstall also takes away the app's "start with Windows" entry (AppLifetime.cs), which would point to a file
-      that is gone. Not on an upgrade. Runs as the user who uninstalls; no entry there is fine (Return="ignore").
+      that is gone; the app has the choice in its settings and puts it back at its next start. Not on an upgrade. Runs as the user who uninstalls; no entry there is fine (Return="ignore").
     -->
     <SetProperty Id="WixQuietExecCmdLine"
                  Value="&quot;[System64Folder]reg.exe&quot; delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v SpaceDeck /f"

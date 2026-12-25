@@ -54,6 +54,12 @@ public enum StatusActionKind
 
     /// <summary>The limits of <see cref="StatusAction.SensorId"/>; only the Warnings tile offers it (<see cref="WarningTexts"/>).</summary>
     EditLimit,
+
+    /// <summary>The calculated sensor <see cref="StatusAction.SensorId"/>, where another sensor can take the place of one that isn't found.</summary>
+    ReplaceInput,
+
+    /// <summary>The Alerts page with its limits; the notice about new ones is over then.</summary>
+    ShowLimits,
 }
 
 /// <summary>A button beside a message.</summary>
@@ -64,7 +70,7 @@ public sealed record StatusAction(StatusActionKind Kind, string Text, string? Se
 
     /// <summary>It opens a page of the main window, which may be hidden.</summary>
     public bool LeadsToAPage => Kind is StatusActionKind.ShowGraph or StatusActionKind.ShowAll or StatusActionKind.Fix or StatusActionKind.ShowChecks
-        or StatusActionKind.ShowDashboard or StatusActionKind.ChooseDevice;
+        or StatusActionKind.ShowDashboard or StatusActionKind.ChooseDevice or StatusActionKind.ShowLimits;
 }
 
 /// <summary>A message with its mark and, at most, one button.</summary>
@@ -173,6 +179,17 @@ public sealed record StatusAlert(
 /// <param name="Device">A graphics card or processor that another one of this PC can stand in for; else null.</param>
 public sealed record StatusMissing(string Name, string DashboardId, HardwareKind? Device = null);
 
+/// <summary>A calculated sensor with a limit or a fan rule on it that has no value, as one of its sensors gives none.</summary>
+/// <param name="Missing">Their names, those that aren't there at all first.</param>
+/// <param name="IsNotFound">One isn't there at all: another can take its place.</param>
+public sealed record StatusBlocked(string SensorId, string Name, IReadOnlyList<string> Missing, bool IsNotFound)
+{
+    /// <summary>"No value. Not found: GPU Power."</summary>
+    public string Reason => $"No value. {Why}";
+
+    internal string Why => $"{(IsNotFound ? "Not found" : "No reading")}: {string.Join(", ", Missing)}.";
+}
+
 /// <summary>The state the picker words. Times are local.</summary>
 public sealed record StatusInput
 {
@@ -224,6 +241,12 @@ public sealed record StatusInput
 
     /// <summary>What dashboards and the sidebar show as "Not found" (or as waited for, while <see cref="IsSettling"/>).</summary>
     public IReadOnlyList<StatusMissing> Missing { get; init; } = [];
+
+    /// <summary>Calculated sensors whose limits and rules don't work now.</summary>
+    public IReadOnlyList<StatusBlocked> Blocked { get; init; } = [];
+
+    /// <summary>What an update changed about the limits (<see cref="Alerts.NewLimits.Text"/>), until the user has looked; else null.</summary>
+    public string? NewLimits { get; init; }
 
     /// <summary>The dashboard the main window shows now; null on another page.</summary>
     public string? OpenDashboardId { get; init; }

@@ -307,6 +307,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     internal bool Forget(RemoteDevice device)
     {
         Settings.Devices.Remove(device);
+        Settings.Programs.Remove(device);
         RefreshDevices();
         lock (_clientsLock)
         {
@@ -574,7 +575,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
                     return false;
                 }
 
-                Settings.Devices.Add(new RemoteDevice
+                (request.For is null ? Settings.Devices : Settings.Programs).Add(new RemoteDevice
                 {
                     Name = name,
                     TokenHash = RemoteTokens.Hash(token),
@@ -913,7 +914,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
     }
 
     /// <summary>The token snapshot request handlers check (replaced on the UI thread when devices change).</summary>
-    private void RefreshDevices() => _devices = [.. Settings.Devices];
+    private void RefreshDevices() => _devices = [.. Settings.AllPaired];
 
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 

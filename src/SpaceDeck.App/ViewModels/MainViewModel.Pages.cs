@@ -131,6 +131,7 @@ public sealed partial class MainViewModel
             }
             else if (e.PropertyName == nameof(Services.StatusLineService.Line))
             {
+                NoteNewLimitsSeen();
                 OnPropertyChanged(nameof(StatusLineAction));
                 UpdateLive(); // "Waiting" ends with the line's
             }

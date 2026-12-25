@@ -92,6 +92,16 @@ public class AppNoticesTests
         Assert.Equal(NoticeKind.None, AppNotices.Pick(null, storage: false, AlertLevel.Normal, paused: false));
 
     [Fact]
+    public void Pick_NewLimitsComeLast()
+    {
+        Assert.Equal(NoticeKind.NewLimits, AppNotices.Pick(null, storage: false, AlertLevel.Normal, paused: false, newLimits: true));
+        Assert.Equal(NoticeKind.PausedAutomation, AppNotices.Pick(null, storage: false, AlertLevel.Normal, paused: true, newLimits: true));
+        Assert.Equal(NoticeKind.Alerts, AppNotices.Pick(null, storage: false, AlertLevel.Warning, paused: false, newLimits: true));
+        Assert.Equal((NoticeSeverity.Info, "Show limits"), (AppNotices.ForNewLimits("x")!.Severity, AppNotices.ForNewLimits("x")!.ActionText));
+        Assert.Null(AppNotices.ForNewLimits(null));
+    }
+
+    [Fact]
     public void SourceProblem_IgnoresAPluginThatNeverConnected()
     {
         SourceStatusEntry[] sources = [new("lhm", SourceStatus.Ok, null), new("lianli", SourceStatus.DeviceNotFound, "Not connected")];

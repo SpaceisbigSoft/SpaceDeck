@@ -174,7 +174,14 @@ public sealed partial class SettingsViewModel : ObservableObject
                 return;
             }
 
-            StartupStatus = AppLifetime.SetStartWithWindows(value) ? null : "Couldn't change the Windows startup entry.";
+            var isDone = AppLifetime.SetStartWithWindows(value);
+            StartupStatus = isDone ? null : "Couldn't change the Windows startup entry.";
+            if (isDone)
+            {
+                _settings.StartWithWindows = value; // an uninstall removes the entry, not this
+                _settings.Save();
+            }
+
             OnPropertyChanged();
         }
     }

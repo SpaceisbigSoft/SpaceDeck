@@ -159,6 +159,7 @@ public sealed partial class MainViewModel : ObservableObject
         fans.ProfileSwitched += OnProfileSwitched;
         tray.NotificationClicked += Open;
         _alerts.Active.CollectionChanged += (_, _) => UpdateNotices();
+        _alerts.NewLimitsChanged += UpdateNotices;
         _automation.Evaluated += UpdateNotices; // every check: a pause starts, ends or moves
 
         // The notice bar's and badge's colours come from converters reading the skin: re-run them on a skin change.
@@ -243,6 +244,12 @@ public sealed partial class MainViewModel : ObservableObject
             case StatusActionKind.ShowAll:
                 Open("alerts");
                 break;
+            case StatusActionKind.ShowLimits:
+                ShowNewLimits();
+                break;
+            case StatusActionKind.ReplaceInput when action.SensorId is { } id && _store.SensorsById.TryGetValue(id, out var calculated):
+                NavItems.Select(n => n.Page).OfType<SensorsViewModel>().First().EditCalculatedCommand.Execute(calculated);
+                break;
             case StatusActionKind.Fix: // the panel that restarts the cooler's USB connection
                 Open("screens/cooler");
                 _screens.ShowCoolerRestart();
@@ -281,7 +288,25 @@ public sealed partial class MainViewModel : ObservableObject
     {
         _windowShown = shown;
         UpdatePageVisibility();
+        NoteNewLimitsSeen();
     }
+
+    private void ShowNewLimits()
+    {
+        Open("alerts");
+        _alerts.CloseNewLimits();
+    }
+
+    /// <summary>The notice about new limits counts as given once it stands in a window that isn't in the tray.</summary>
+    private void NoteNewLimitsSeen()
+    {
+        if (_windowShown && (SkinManager.NewLook ? Status.Line.Action?.Kind == StatusActionKind.ShowLimits : ShowBanner && _showsNewLimits))
+        {
+            _alerts.NewLimitsSeen();
+        }
+    }
+
+    private bool _showsNewLimits;
 
     /// <summary>Tells the polling pages whether they are on screen: the selected page of a shown window.</summary>
     private void UpdatePageVisibility()
@@ -539,8 +564,11 @@ public sealed partial class MainViewModel : ObservableObject
         var until = _automation.HoldUntil is { } hold && hold != DateTimeOffset.MaxValue ? Appearance.Time(hold.LocalDateTime) : null;
         var storage = AppNotices.ForStorage(StorageNotices.Shared.Current);
         var paused = AppNotices.ForPausedAutomation(_automation.IsHolding, rulesInUse, until);
+        var newLimits = AppNotices.ForNewLimits(_alerts.NewLimitsText);
+        var kind = AppNotices.Pick(_systemNotice?.Rank, storage is not null, level, paused is not null, newLimits is not null);
+        _showsNewLimits = kind == NoticeKind.NewLimits;
 
-        switch (AppNotices.Pick(_systemNotice?.Rank, storage is not null, level, paused is not null))
+        switch (kind)
         {
             case NoticeKind.System when _systemNotice is { } system:
                 // A lasting sensor-source error mustn't hide the alerts (with no readings or in a replay they're old).
@@ -561,10 +589,15 @@ public sealed partial class MainViewModel : ObservableObject
             case NoticeKind.PausedAutomation:
                 Show(paused, _automation.Resume);
                 break;
+            case NoticeKind.NewLimits:
+                Show(newLimits, ShowNewLimits);
+                break;
             default:
                 ShowBanner = false;
                 break;
         }
+
+        NoteNewLimitsSeen();
 
         void Show(AppNotice? notice, Action action)
         {
