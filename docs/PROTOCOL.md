@@ -12,7 +12,7 @@ How the UI (or any client) talks to the collector service. Implementation: `src/
   - **Normal pipe, service stopped or not installed** (developer running `dotnet run --project src/SpaceDeck.Collector` from an elevated terminal): the server's image (`QueryFullProcessImageName`) is `SpaceDeck.Collector.exe` under `%ProgramFiles%`, `%ProgramFiles(x86)%`, or `<root>\src\SpaceDeck.Collector\bin\` — the last only when the client itself runs from `<root>\src\<its project>\bin\` — **and** the process is elevated: `TokenElevation` if its token can be opened for query, or, when opening the token is refused with access denied (normal for an elevated process seen from an unelevated client), it runs in the client's own Windows session (another user's processes never do, and an unelevated process of this user always has a readable, non-elevated token). Network paths and `.`/`..` segments are never trusted.
   - **Replay pipe** (`SpaceDeck-replay-<pid>`): the pid equals the replay collector the app itself started. Any other pipe name is refused.
   - Anything that can't be checked counts as a mismatch. On a mismatch the client disconnects without reading a frame, shows "Another program is answering on SpaceDeck's connection — not the SpaceDeck collector service. Data is not shown." (banner or status line, and Diagnostics → Connection; new look: Settings → Troubleshooting), logs it once to `%AppData%\SpaceDeck\app-errors.log`, and retries on the normal 2 s schedule, so the real service is picked up once it starts. `spacedeck-cli connect --no-verify` skips the check (e.g. to look at a replay pipe).
-- Up to 32 clients at once; a further client is disconnected right after connecting until a slot frees up.
+- Up to 32 clients at once, at most 12 of one Windows account, and the last 4 places are for clients that may change things; a further client is disconnected right after connecting until a place frees up. Of a status, only the newest waits for a client that reads slowly.
 - Clients are untrusted. The collector drops a client that sends a frame over 1 MiB (a cooler screen frame is at most 256 KiB of JPEG) or doesn't read a frame within 30 s (it stopped reading, and its answers would pile up). At most 8 history requests per client are answered at a time; while 8 answers are outstanding the collector stops reading that client's requests until one is sent (the client's writes wait; it isn't dropped). Across all clients at most 16 answers are being prepared or waiting to be sent; further requests wait their turn (they are not dropped).
 
 ## Framing
@@ -266,8 +266,11 @@ collector's log says which device:
 
 A device whose read fails is blank until it works again, is logged once, and is named in the `lhm` status after three
 failures in a row; the others are read as usual. After sleep or hibernation nothing is read for 5 s and `Values` are
-all null, so a chip that still reads 0 isn't recorded. After an unexpected error the collector opens its sources again;
-a second one within 10 minutes ends the process with exit code 1, so Windows restarts the service. Disk history that
+all null, so a chip that still reads 0 isn't recorded; for 30 s a fixed voltage (+12V, +5V, +3.3V) that still reads exactly 0
+and the first power reading are left out too. The lowest and highest reading of every sensor are the collector's own, taken from
+the values it publishes; a fan or pump speed counts once three readings in a row agree on it. Odd fan speeds left out in the last
+hour are reported as a source status `fans` (`Ok`, with a message). After an unexpected error the collector opens its sources again;
+a second one within 10 minutes ends the process with exit code 1, so Windows restarts the service; so does a pipe or watcher that fails unexpectedly. Disk history that
 can't be written for a minute is reported as a source status `history` (`Error`).
 
 A run that ends without a clean stop (crash, exit code 1, power cut) is counted at the next start (`collector.running`
