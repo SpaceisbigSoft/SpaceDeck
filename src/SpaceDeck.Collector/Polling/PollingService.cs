@@ -402,6 +402,7 @@ public sealed partial class PollingService : BackgroundService
             }
         }
 
+        _hub.IsRepeating = !IsSettling && _sources.Any(s => s.IsRepeating);
         _hub.PublishValues(new ValuesMessage(_catalogVersion, ++_sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), values, min, max), _trace);
         LogDroppedGlitches();
         if (_hub.Disk?.TakeNotice() is { } diskNotice)

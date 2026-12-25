@@ -47,6 +47,12 @@ public sealed class SensorHub
     /// <summary>Why long history isn't being saved right now, or null while it is (or is switched off).</summary>
     internal string? DiskProblem { get; set; }
 
+    /// <summary>
+    /// The values being published now repeat an earlier poll's, because a hardware read is late (<see cref="ISensorSource.IsRepeating"/>).
+    /// For a check that must not rest on old numbers; asked from <see cref="ValuesPublished"/>.
+    /// </summary>
+    internal bool IsRepeating { get; set; }
+
     /// <summary>The last minutes of readings, kept so they survive a crash (null when off).</summary>
     public CrashRingRecorder? CrashRing { get; }
 

@@ -111,6 +111,25 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     }
 
     [Fact]
+    public void ARepeatedPumpSpeed_IsNoReading()
+    {
+        Hang();
+        _hub.IsRepeating = true; // a hardware read is late: the poll shows the last speed again
+        Run(3);
+        Assert.Equal(CoolerRestartBlock.None, State.Block); // one late read is no gap
+        Run(2);
+        Assert.Equal(CoolerRestartBlock.PumpNoReading, State.Block);
+        Press();
+        Assert.Empty(_usb.Asked);
+
+        _hub.IsRepeating = false;
+        Run(5);
+        Assert.Equal(CoolerRestartBlock.PumpNotSteady, State.Block);
+        Run(10);
+        Assert.Equal(CoolerRestartBlock.None, State.Block);
+    }
+
+    [Fact]
     public void NeverByItself()
     {
         Hang();
