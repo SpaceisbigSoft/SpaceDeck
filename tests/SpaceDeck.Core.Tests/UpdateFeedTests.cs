@@ -51,6 +51,27 @@ public class UpdateFeedTests
     }
 
     [Fact]
+    public void An_installer_of_another_version_is_not_the_releases()
+    {
+        var release = Parse(Release(MsiAsset.Replace("0.2.0", "0.1.0", StringComparison.Ordinal).Replace("v0.1.0", "v0.2.0", StringComparison.Ordinal) + "," + SumsAsset));
+        Assert.NotNull(release);
+        Assert.Equal(["SpaceDeck-0.1.0-x64.msi", "SHA256SUMS.txt"], release.Assets.Select(a => a.Name));
+        Assert.False(release.CanInstall);
+    }
+
+    [Theory]
+    [InlineData("\"many\"")]
+    [InlineData("null")]
+    [InlineData("1.5")]
+    public void An_unusable_size_costs_only_the_size(string size)
+    {
+        var release = Parse(Release(MsiAsset.Replace("93000000", size, StringComparison.Ordinal) + "," + SumsAsset));
+        Assert.NotNull(release);
+        Assert.True(release.CanInstall);
+        Assert.Equal(0, release.Installer!.Size);
+    }
+
+    [Fact]
     public void Prereleases_and_drafts_are_ignored()
     {
         Assert.Null(Parse(Release(MsiAsset, "v0.3.0-beta.1", prerelease: true)));

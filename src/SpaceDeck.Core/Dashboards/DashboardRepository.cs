@@ -186,6 +186,7 @@ public sealed class DashboardRepository
         doc.Tiles = [.. doc.Tiles.Take(MaxTiles)];
         doc.UnreadTiles = doc.UnreadTiles?.Take(MaxTiles).ToList();
         doc.Id = DashboardDocument.NewId();
+        doc.MadeAs = null; // somebody chose this one: it stays as it is
         return doc;
     }
 

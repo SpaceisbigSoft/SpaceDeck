@@ -112,6 +112,14 @@ public sealed class HardwareInventoryTests
         Assert.Equal("Logitech", devices[3].Maker);
     }
 
+    /// <summary>The board's sound and lighting (Mystic Light) aren't coolers.</summary>
+    [Fact]
+    public void ABoardMakersDevice_IsNotCalledCooling()
+    {
+        var devices = UsbDevices.Summarize([new(@"USB\VID_0DB0&PID_CD0E\5&1&0&1", "USB Audio", null), new(@"USB\VID_1462&PID_7E07\5&1&0&2", "MYSTIC LIGHT", null)]);
+        Assert.All(devices, d => Assert.Equal((UsbDeviceKind.BoardMaker, "MSI"), (d.Kind, d.Maker)));
+    }
+
     [Fact]
     public void NoSerialNumberReachesTheReport()
     {
