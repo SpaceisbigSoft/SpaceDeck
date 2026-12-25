@@ -35,6 +35,9 @@ internal static class TestChild
 
         /// <summary>Opens, but finds no GPU.</summary>
         FindsNoGpu,
+
+        /// <summary>Answers every request with the same values: a driver that stopped answering.</summary>
+        Frozen,
     }
 
     /// <summary>The full path of this program.</summary>
@@ -81,7 +84,12 @@ internal static class TestChild
     {
         using var output = Console.OpenStandardOutput();
         using var input = Console.OpenStandardInput();
-        var catalog = reader == Reader.FindsNoGpu ? new SensorCatalog(1, [], []) : Catalog(1, 2);
+        var catalog = reader switch
+        {
+            Reader.FindsNoGpu => new SensorCatalog(1, [], []),
+            Reader.Frozen => Catalog(1, 2) with { Sensors = [.. Catalog(1, 2).Sensors.Select((s, i) => i == 0 ? s with { Kind = SensorKind.Power, Unit = "W" } : s)] },
+            _ => Catalog(1, 2),
+        };
         FrameCodec.Write(output, new SourceStatusMessage([new SourceStatusEntry("lhm", SourceStatus.Ok, null)]));
         FrameCodec.Write(output, new CatalogMessage(catalog));
 
@@ -106,7 +114,7 @@ internal static class TestChild
                 }
             }
 
-            float?[] values = [.. new float?[] { Environment.ProcessId, request, 50 }.Take(catalog.Sensors.Count)];
+            float?[] values = reader == Reader.Frozen ? [120.5f, 97] : [.. new float?[] { Environment.ProcessId, request, 50 }.Take(catalog.Sensors.Count)];
             FrameCodec.Write(output, new ValuesMessage(catalog.Version, request, 0, values, values, values));
         }
 

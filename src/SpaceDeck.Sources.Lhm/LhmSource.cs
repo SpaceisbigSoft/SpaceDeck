@@ -23,6 +23,7 @@ public sealed class LhmSource : ISensorSource
     // Our own handles to the locks LHM shares with other programs (ChipLock); null when LHM has none.
     private ChipLock? _isaBusLock;
     private ChipLock? _ecLock;
+    private ChipLock? _pciLock;
     private volatile bool _catalogDirty;
 
     // Every device (and sub-device) whose SensorAdded/SensorRemoved we listen to. LHM adds a sensor only once it has
@@ -76,6 +77,7 @@ public sealed class LhmSource : ISensorSource
         {
             HardwareType.SuperIO => _isaBusLock,
             HardwareType.EmbeddedController => _ecLock,
+            HardwareType.Cpu => _pciLock,
             _ => null,
         });
     }
@@ -113,6 +115,15 @@ public sealed class LhmSource : ISensorSource
         get => _wantsReopen;
         private set => _wantsReopen = value;
     }
+
+    /// <summary>Opens LibreHardwareMonitor (tests: one that fails).</summary>
+    internal Action<Computer> OpenComputer { get; init; } = static computer => computer.Open();
+
+    /// <summary>After opening failed it is tried again this long after the first failure, then no more: each failed try can leave a little behind in LHM.</summary>
+    internal RedetectSchedule OpenRetries { get; init; } = new([TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10)]);
+
+    /// <summary>When opening first failed; null when it didn't, or a later try worked.</summary>
+    private long? _openFailedAt;
 
     public void Open()
     {
@@ -162,7 +173,7 @@ public sealed class LhmSource : ISensorSource
 
             computer.HardwareAdded += OnHardwareChanged;
             computer.HardwareRemoved += OnHardwareChanged;
-            computer.Open();
+            OpenComputer(computer);
             _computer = computer;
             _openedAt = Stopwatch.GetTimestamp();
             _pawnIoCheckedAt = _openedAt;
@@ -170,6 +181,11 @@ public sealed class LhmSource : ISensorSource
             {
                 _isaBusLock = OpenLock(ChipLock.IsaBus);
                 _ecLock = OpenLock(ChipLock.EmbeddedController);
+            }
+
+            if (_options.Cpu && !_options.GpusOnly && computer.Hardware.Any(DeviceUpdater.IsAmdCpu))
+            {
+                _pciLock = OpenLock(ChipLock.PciBus);
             }
 
             if (PawnIo is { State: PawnIoState.Stopped })
@@ -199,24 +215,66 @@ public sealed class LhmSource : ISensorSource
                 // Open itself failed: release whatever it did open (driver handles) rather than leak it.
                 computer.HardwareAdded -= OnHardwareChanged;
                 computer.HardwareRemoved -= OnHardwareChanged;
-                try
-                {
-                    computer.Close();
-                }
-                catch (Exception)
-                {
-                    // Already failing; the open error below is the one worth reporting.
-                }
+                Release(computer);
             }
 
-            SetStatus(SourceStatus.Error, $"LibreHardwareMonitor failed to open: {ex.Message}");
+            _openFailedAt ??= Stopwatch.GetTimestamp();
+            SetStatus(SourceStatus.Error, $"LibreHardwareMonitor failed to open: {ex.Message}"
+                + (OpenRetries.IsFinished ? " Try \"Restart sensors\" in Diagnostics, or restart the PC." : " Trying again shortly."));
         }
+    }
+
+    /// <summary>
+    /// Lets go of what a computer whose Open threw did open. Its Close does nothing then, so it is opened once more with every
+    /// group off, which works unless LHM's own start is what fails; closing it then closes the groups of the first try too.
+    /// </summary>
+    private static void Release(Computer computer)
+    {
+        try
+        {
+            computer.IsCpuEnabled = false;
+            computer.IsGpuEnabled = false;
+            computer.IsMotherboardEnabled = false;
+            computer.IsMemoryEnabled = false;
+            computer.IsControllerEnabled = false;
+            computer.IsPsuEnabled = false;
+            computer.IsBatteryEnabled = false;
+            computer.IsStorageEnabled = false;
+            computer.IsNetworkEnabled = false;
+            computer.Open();
+            computer.Close();
+        }
+        catch (Exception)
+        {
+            // Already failing; the open error is the one worth reporting.
+        }
+    }
+
+    /// <summary>After a failed open: opens again when the next try is due.</summary>
+    private void OpenAgainIfDue()
+    {
+        if (_disposed || _openFailedAt is not { } failedAt || !OpenRetries.IsDue(Stopwatch.GetElapsedTime(failedAt), missing: true))
+        {
+            return;
+        }
+
+        Open();
+        _catalogDirty = _computer is not null;
+        if (_computer is not null)
+        {
+            _openFailedAt = null;
+        }
+
+        _notice = Join(_computer is not null
+            ? $"LibreHardwareMonitor opened on try {OpenRetries.Attempts + 1}."
+            : $"Try {OpenRetries.Attempts + 1} to open the hardware: {StatusMessage}", _notice);
     }
 
     public void Update()
     {
         if (_computer is null)
         {
+            OpenAgainIfDue();
             return;
         }
 
@@ -315,7 +373,8 @@ public sealed class LhmSource : ISensorSource
         _watched.Clear();
         _isaBusLock?.Dispose();
         _ecLock?.Dispose();
-        (_isaBusLock, _ecLock) = (null, null);
+        _pciLock?.Dispose();
+        (_isaBusLock, _ecLock, _pciLock) = (null, null, null);
         if (_computer is not null)
         {
             _computer.HardwareAdded -= OnHardwareChanged;
