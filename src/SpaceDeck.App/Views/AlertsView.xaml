@@ -1,6 +1,7 @@
 <UserControl x:Class="SpaceDeck.App.Views.AlertsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:SpaceDeck.App.Controls"
              x:Name="Root">
   <UserControl.Resources>
     <Style x:Key="LimitBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
@@ -59,7 +60,7 @@
           </StackPanel>
           <CheckBox Content="Critical alerts still notify and play sounds during quiet hours" IsChecked="{Binding QuietAllowCritical}" Margin="24,8,0,0"
                     IsEnabled="{Binding QuietHoursEnabled}" />
-          <TextBlock Text="{Binding QuietError}" Foreground="{DynamicResource Skin.Critical}" Margin="0,6,0,0"
+          <TextBlock c:LiveRegion.Says="Polite" Text="{Binding QuietError}" Foreground="{DynamicResource Skin.Critical}" Margin="0,6,0,0"
                      Visibility="{Binding QuietError, Converter={StaticResource VisibleWhen}}" />
           <TextBlock Style="{StaticResource Caption}" Margin="0,10,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Text="An alert fires once a reading stays past a limit for 3 updates, and ends only after it is clearly back for 5, so a value sitting on the line doesn't flood you. Alerts run while SpaceDeck is open, including minimized." />
@@ -155,12 +156,12 @@
                         <Run Text="{Binding Source, Mode=OneWay}" /><Run Text="{Binding Sensor.GroupName, Mode=OneWay, StringFormat=' · {0}'}" />
                       </TextBlock>
                     </StackPanel>
-                    <TextBox Grid.Column="1" Text="{Binding WarningAbove}" Style="{StaticResource LimitBox}" AutomationProperties.Name="Warning at or above" />
-                    <TextBox Grid.Column="2" Text="{Binding CriticalAbove}" Style="{StaticResource LimitBox}" AutomationProperties.Name="Critical at or above" />
-                    <TextBox Grid.Column="3" Text="{Binding WarningBelow}" Style="{StaticResource LimitBox}" AutomationProperties.Name="Warning at or below" />
-                    <TextBox Grid.Column="4" Text="{Binding CriticalBelow}" Style="{StaticResource LimitBox}" AutomationProperties.Name="Critical at or below" />
+                    <TextBox Grid.Column="1" Text="{Binding WarningAbove}" Style="{StaticResource LimitBox}" AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: warning at or above'}" />
+                    <TextBox Grid.Column="2" Text="{Binding CriticalAbove}" Style="{StaticResource LimitBox}" AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: critical at or above'}" />
+                    <TextBox Grid.Column="3" Text="{Binding WarningBelow}" Style="{StaticResource LimitBox}" AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: warning at or below'}" />
+                    <TextBox Grid.Column="4" Text="{Binding CriticalBelow}" Style="{StaticResource LimitBox}" AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: critical at or below'}" />
                     <TextBlock Grid.Column="5" Text="{Binding Unit}" Style="{StaticResource Caption}" VerticalAlignment="Center" />
-                    <CheckBox Grid.Column="6" IsChecked="{Binding Enabled}" VerticalAlignment="Center" AutomationProperties.Name="Alert on" />
+                    <CheckBox Grid.Column="6" IsChecked="{Binding Enabled}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Sensor.Name, StringFormat='{}{0}: alert on'}" />
                     <Button Grid.Column="7" Content="{Binding ResetText}" Command="{Binding ResetCommand}" Padding="10,3" VerticalAlignment="Center"
                             Visibility="{Binding CanReset, Converter={StaticResource VisibleWhen}}" />
                   </Grid>
@@ -169,7 +170,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
-          <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Skin.Critical}" Margin="0,8,0,0" TextWrapping="Wrap"
+          <TextBlock c:LiveRegion.Says="Polite" Text="{Binding Error}" Foreground="{DynamicResource Skin.Critical}" Margin="0,8,0,0" TextWrapping="Wrap"
                      Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}" />
 
           <!-- Add a sensor -->

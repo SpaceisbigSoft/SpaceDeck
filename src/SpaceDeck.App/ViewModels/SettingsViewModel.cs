@@ -75,6 +75,12 @@ public sealed partial class SettingsViewModel : ObservableObject
                 accent.Refresh(); // each look and skin shows an accent in its own shade
             }
         };
+        ChosenLook.Changed += () =>
+        {
+            OnPropertyChanged(nameof(SelectedSkin));
+            OnPropertyChanged(nameof(FollowsContrastTheme));
+            OnPropertyChanged(nameof(ContrastThemeNote));
+        };
         UpdateFanControlLocation();
     }
 
@@ -97,13 +103,38 @@ public sealed partial class SettingsViewModel : ObservableObject
                 return;
             }
 
-            SkinManager.Apply(value.Id, value.NewLook);
+            // Picked while High contrast stands in for the chosen look: this one is wanted in spite of the contrast theme.
+            if (ChosenLook.IsStandIn)
+            {
+                _settings.FollowContrastTheme = false;
+            }
+
             _settings.Skin = value.Id;
             _settings.NewLook = value.NewLook;
             _settings.Save();
+            ChosenLook.Show(_settings);
             OnPropertyChanged();
         }
     }
+
+    /// <summary>High contrast stands in for the look while Windows has a contrast theme on.</summary>
+    public bool FollowsContrastTheme
+    {
+        get => _settings.FollowContrastTheme ?? false;
+        set
+        {
+            _settings.FollowContrastTheme = value;
+            _settings.Save();
+            ChosenLook.Show(_settings);
+        }
+    }
+
+    /// <summary>Why the look is not the chosen one; null while Windows has no contrast theme on.</summary>
+    public string? ContrastThemeNote => !ChosenLook.IsThemeOn ? null
+        : ChosenLook.IsStandIn ? $"A contrast theme is on, so High contrast shows. Your own look, {ChosenName}, comes back afterwards."
+        : "A contrast theme is on now.";
+
+    private string ChosenName => (SkinManager.Available.FirstOrDefault(s => s.Id == _settings.Skin && s.NewLook == _settings.NewLook) ?? SkinManager.Available[0]).Name;
 
     public bool CloseToTray
     {
@@ -340,7 +371,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             _settings.AccentColor = value?.Hex;
             _settings.Save();
-            SkinManager.SetAccent(Appearance.TryParseColor(value?.Hex, out var c) ? c : null);
+            ChosenLook.Show(_settings);
             OnPropertyChanged();
         }
     }
@@ -402,6 +433,15 @@ public sealed partial class SettingsViewModel : ObservableObject
         _hotkeys.ApplyClickThrough(ClickThroughHotkey);
         OverlayHotkey = _settings.OverlayHotkey;
         ClickThroughHotkey = _settings.ClickThroughHotkey;
+    }
+
+    /// <summary>For leaving the boxes: applies only what was changed, so the answer to the last try stays readable.</summary>
+    internal void ApplyChangedHotkeys()
+    {
+        if (OverlayHotkey.Trim() != _settings.OverlayHotkey || ClickThroughHotkey.Trim() != _settings.ClickThroughHotkey)
+        {
+            ApplyHotkey();
+        }
     }
 
     [ObservableProperty]

@@ -346,14 +346,21 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ComboBoxItem">
-          <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-            <DockPanel>
+          <!-- The ring lies over the entry and always has its place: nothing moves with the highlight. -->
+          <Grid Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+            <DockPanel Margin="{TemplateBinding Padding}">
               <Path x:Name="Tick" DockPanel.Dock="Right" Data="M1,4 L4,7 L9,1" Width="10" Height="8" Margin="12,0,0,0" VerticalAlignment="Center"
                     Stroke="{DynamicResource Skin.Text}" StrokeThickness="1.5" Visibility="Hidden" />
               <ContentPresenter VerticalAlignment="Center" />
             </DockPanel>
-          </Border>
+            <Rectangle x:Name="Ring" Margin="4,0" RadiusX="4" RadiusY="4" Stroke="{DynamicResource Skin.Text}" StrokeThickness="2"
+                       IsHitTestVisible="False" Visibility="Hidden" />
+          </Grid>
           <ControlTemplate.Triggers>
+            <!-- The arrow keys move the highlight; its background alone can hardly be seen. -->
+            <Trigger Property="IsHighlighted" Value="True">
+              <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+            </Trigger>
             <Trigger Property="IsSelected" Value="True">
               <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
             </Trigger>
@@ -493,6 +500,10 @@
           <ControlTemplate.Triggers>
             <Trigger Property="Text" Value="">
               <Setter TargetName="Hint" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <!-- On the hover background the faint colour is too weak in many skins. -->
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Hint" Property="Foreground" Value="{DynamicResource Skin.TextMuted}" />
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

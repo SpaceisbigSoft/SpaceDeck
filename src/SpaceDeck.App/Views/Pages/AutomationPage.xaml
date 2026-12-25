@@ -28,7 +28,7 @@
             <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Automation.StatusText}" />
             <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Automation.LastSwitchText}" Margin="0,2,0,0"
                        Visibility="{Binding Automation.LastSwitchText, Converter={StaticResource VisibleWhen}}" />
-            <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Message, Converter={StaticResource PlainWords}}" Margin="0,2,0,0"
+            <TextBlock Style="{DynamicResource Ui.Caption}" c:LiveRegion.Says="Polite" Text="{Binding Message, Converter={StaticResource PlainWords}}" Margin="0,2,0,0"
                        Visibility="{Binding Message, Converter={StaticResource VisibleWhen}}" />
           </StackPanel>
         </DockPanel>

@@ -107,7 +107,7 @@
                            Text="{Binding Source, Mode=OneWay}" /><Run Text="{Binding Sensor.GroupName, Mode=OneWay, StringFormat=' · {0}'}" /></TextBlock>
                 <DockPanel Margin="0,8,0,0" Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}">
                   <c:StateMark State="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
-                  <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Error}" />
+                  <TextBlock Style="{DynamicResource Ui.Label}" c:LiveRegion.Says="Polite" Text="{Binding Error}" />
                 </DockPanel>
                 </StackPanel>
               </Border>
@@ -247,7 +247,7 @@
         </Border>
         <DockPanel Margin="0,0,0,12" Visibility="{Binding QuietError, Converter={StaticResource VisibleWhen}}">
           <c:StateMark State="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
-          <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding QuietError}" />
+          <TextBlock Style="{DynamicResource Ui.Label}" c:LiveRegion.Says="Polite" Text="{Binding QuietError}" />
         </DockPanel>
         <Border Style="{DynamicResource Ui.SettingRow}" IsEnabled="{Binding QuietHoursEnabled}">
           <DockPanel>

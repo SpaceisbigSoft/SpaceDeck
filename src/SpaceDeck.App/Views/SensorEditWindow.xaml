@@ -42,7 +42,7 @@
           <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.TextFaint}"
                      Text="Only for boards that report a value at the wrong scale (e.g. a 12 V rail shown as 1.1 V: scale 11). Alerts and charts use the corrected value." />
 
-          <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Skin.Critical}" Margin="0,10,0,0" TextWrapping="Wrap"
+          <TextBlock c:LiveRegion.Says="Polite" Text="{Binding Error}" Foreground="{DynamicResource Skin.Critical}" Margin="0,10,0,0" TextWrapping="Wrap"
                      Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}" />
 
           <DockPanel Margin="0,20,0,0">

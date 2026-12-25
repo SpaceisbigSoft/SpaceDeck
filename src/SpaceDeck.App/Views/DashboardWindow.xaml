@@ -1,6 +1,7 @@
 <Window x:Class="SpaceDeck.App.Views.DashboardWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:SpaceDeck.App.Controls"
         xmlns:t="clr-namespace:SpaceDeck.App.Themes"
         xmlns:v="clr-namespace:SpaceDeck.App.Views"
         Title="{Binding Name, StringFormat='{}{0} · SpaceDeck'}"
@@ -47,7 +48,7 @@
     </Grid.RowDefinitions>
 
     <!-- Text and visibility are the sensor store's, not the dashboard's: bound in the code. -->
-    <TextBlock x:Name="NoData" Style="{StaticResource Caption}" Margin="32,30,32,-16" AutomationProperties.LiveSetting="Polite" />
+    <TextBlock x:Name="NoData" Style="{StaticResource Caption}" Margin="32,30,32,-16" c:LiveRegion.Says="Polite" />
     <v:DashboardCanvas x:Name="DashCanvas" Grid.Row="1" IsEditable="False" FillsMonitor="True">
       <v:DashboardCanvas.Style>
         <Style TargetType="v:DashboardCanvas">

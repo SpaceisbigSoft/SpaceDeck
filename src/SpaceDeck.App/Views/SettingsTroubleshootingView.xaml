@@ -104,7 +104,7 @@
     <!-- Reports -->
     <Border Style="{DynamicResource NewPages.BlockTitle}"><TextBlock Text="Reports and files" Style="{DynamicResource Ui.Heading}" /></Border>
     <Border Style="{DynamicResource Ui.SettingRow}" Visibility="{Binding Diagnostics.ReportMessage, Converter={StaticResource VisibleWhen}}">
-      <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Diagnostics.ReportMessage, Converter={StaticResource PlainWords}}" />
+      <TextBlock Style="{DynamicResource Ui.Label}" controls:LiveRegion.Says="Polite" Text="{Binding Diagnostics.ReportMessage, Converter={StaticResource PlainWords}}" />
     </Border>
     <controls:SettingRow Key="copy-diagnostics" Title="Copy diagnostics" Help="The checklist and versions as text, for asking for help.">
       <Button Style="{DynamicResource Ui.Button}" Content="Copy" Command="{Binding Diagnostics.CopyDiagnosticsCommand}" AutomationProperties.Name="Copy diagnostics" />

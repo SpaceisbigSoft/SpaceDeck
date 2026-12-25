@@ -338,7 +338,7 @@
       <Button DockPanel.Dock="Right" Content="{Binding SaveText}" IsDefault="True" Command="{Binding SaveCommand}" Style="{DynamicResource Ui.Button.Filled}" />
       <DockPanel Margin="0,0,16,0" VerticalAlignment="Center" Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}">
         <c:StateMark State="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
-        <TextBlock Text="{Binding Error}" Style="{DynamicResource Ui.Label}" />
+        <TextBlock c:LiveRegion.Says="Polite" Text="{Binding Error}" Style="{DynamicResource Ui.Label}" />
       </DockPanel>
     </DockPanel>
   </Grid>

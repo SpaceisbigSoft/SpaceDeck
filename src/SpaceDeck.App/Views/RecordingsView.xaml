@@ -1,6 +1,7 @@
 <UserControl x:Class="SpaceDeck.App.Views.RecordingsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:SpaceDeck.App.Controls"
              x:Name="Root">
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel MaxWidth="900" HorizontalAlignment="Left" Margin="0,0,18,0">
@@ -38,7 +39,7 @@
                      Visibility="{Binding Recorder.IsRecording, Converter={StaticResource VisibleWhen}}" />
             <TextBlock Text="{Binding Recorder.StatusText}" Foreground="{DynamicResource Skin.Text}" VerticalAlignment="Center" />
           </StackPanel>
-          <TextBlock Text="{Binding Message}" Foreground="{DynamicResource Skin.Warning}" Margin="0,8,0,0" TextWrapping="Wrap"
+          <TextBlock c:LiveRegion.Says="Polite" Text="{Binding Message}" Foreground="{DynamicResource Skin.Warning}" Margin="0,8,0,0" TextWrapping="Wrap"
                      Visibility="{Binding Message, Converter={StaticResource VisibleWhen}}" />
         </StackPanel>
       </Border>

@@ -48,6 +48,12 @@ public sealed class AppSettings
     /// </summary>
     public bool NewLook { get; set; }
 
+    /// <summary>
+    /// The High contrast skin stands in for <see cref="Skin"/> while Windows has a contrast theme on (<see cref="ChosenLook"/>).
+    /// Null = a file from before this choice; decided at the next start.
+    /// </summary>
+    public bool? FollowContrastTheme { get; set; }
+
     /// <summary>Sensor ids picked on the History page.</summary>
     public List<string> HistorySensors { get; set; } = [];
 
@@ -227,6 +233,14 @@ public sealed class AppSettings
         // No file at all = first run.
         var firstRun = file.State == StoredFileState.Missing;
         loaded ??= new AppSettings { SetupCompleted = !firstRun, NewLook = firstRun, PeakLearning = CurrentPeakLearning };
+        if (firstRun)
+        {
+            // What somebody has already told Windows need not be looked for again here.
+            loaded.FollowContrastTheme = true;
+            loaded.UiScale = Core.Accessibility.WindowsAids.FirstScale(ChosenLook.WindowsTextSize());
+        }
+
+
         loaded._file = file;
         if (tokensHashed)
         {

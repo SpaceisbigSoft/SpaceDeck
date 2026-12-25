@@ -1,6 +1,7 @@
 <Window x:Class="SpaceDeck.App.Views.CalculatedSensorWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:SpaceDeck.App.Controls"
         x:Name="Root"
         Title="{Binding Title}" Width="860" Height="620" MinWidth="760" MinHeight="460"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
@@ -88,7 +89,7 @@
         <TextBlock Text="Name (optional)" Style="{StaticResource Label}" />
         <TextBox Style="{DynamicResource Ui.TextBox}" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" AutomationProperties.Name="Name" />
 
-        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Skin.Critical}" Margin="0,12,0,0" TextWrapping="Wrap"
+        <TextBlock c:LiveRegion.Says="Polite" Text="{Binding Error}" Foreground="{DynamicResource Skin.Critical}" Margin="0,12,0,0" TextWrapping="Wrap"
                    Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}" />
       </StackPanel>
     </ScrollViewer>
