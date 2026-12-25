@@ -574,9 +574,7 @@ public static class StatusPicker
     /// <summary>Only the plugin's cooler can be repaired from here, and "Fix…" must never lead to a page without a repair.</summary>
     private static bool CanFix(StatusSensor sensor, StatusInput input) => IsOfPlugin(sensor) && HasRestartPanel(input);
 
-    private static bool HasRestartPanel(StatusInput input) => input.CoolerRestart is { } message
-        ? CoolerRestartText.LeadsSomewhere(message)
-        : input.Sources.Any(CoolerRestartText.SaysCoolerIsSilent);
+    private static bool HasRestartPanel(StatusInput input) => CoolerRestartText.HasPanel(input.CoolerRestart, input.Sources);
 
     private static StatusAction ShowChecks { get; } = new(StatusActionKind.ShowChecks, "Show checks");
 

@@ -30,6 +30,12 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
     /// <summary>Windows normally needs a second or two. After this long it is no longer waited for, but not stopped either.</summary>
     internal static readonly TimeSpan WindowsLimit = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// An answer of Windows that comes later than <see cref="WindowsLimit"/> is still taken, and the pump watched until then and a
+    /// minute more; but no longer than this, so that a request that never ends doesn't blame it for a slow pump days later.
+    /// </summary>
+    internal static readonly TimeSpan LateAnswerLimit = TimeSpan.FromMinutes(10);
+
     /// <summary>How long the cooler has to answer after the restart, and how long the pump is watched.</summary>
     internal static readonly TimeSpan AnswerWithin = TimeSpan.FromSeconds(60);
 
@@ -72,7 +78,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
 
     // Readings, from the poll thread, under _readingLock.
     private readonly PumpHistory _pump = new();
-    private int[] _pumpHeaders = [];
+    private readonly PumpHeaders _headers = new();
     private int[] _cpuTemperatures = [];
     private int _catalogVersion = -1;
     private float? _cpu;
@@ -128,6 +134,12 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
 
         /// <summary>Windows is done: from here the cooler has <see cref="AnswerWithin"/>.</summary>
         public TimeSpan? DoneAt { get; set; }
+
+        /// <summary>Windows is no longer waited for, but still works on it.</summary>
+        public bool IsLate { get; set; }
+
+        /// <summary>When Windows was done after all: the pump's last minute counts from here.</summary>
+        public TimeSpan? LateDoneAt { get; set; }
 
         public TimeSpan? AnsweredAt { get; set; }
 
@@ -221,7 +233,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
         lock (_readingLock)
         {
             _catalogVersion = catalog.Version;
-            _pumpHeaders = CoolerRestartSensors.PumpHeaders(catalog);
+            _headers.SetSensors(catalog);
             _cpuTemperatures = CoolerRestartSensors.CpuTemperatures(catalog);
         }
     }
@@ -231,7 +243,16 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
         lock (_readingLock)
         {
             var known = values.CatalogVersion == _catalogVersion;
-            var rpm = known ? CoolerRestartSensors.Lowest(values.Values, _pumpHeaders) : null;
+            if (known)
+            {
+                _headers.Look(values.Values, Now);
+            }
+            else
+            {
+                _headers.Miss();
+            }
+
+            var rpm = _headers.Rpm; // null also while the board only repeats old values
             _cpu = known ? CoolerRestartSensors.Highest(values.Values, _cpuTemperatures) : null;
             _pump.Add(Now, rpm);
             if (_cpu is not null)
@@ -383,7 +404,20 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
             {
                 run.IsAsking = false;
                 run.DoneAt = now;
+                run.IsLate = true;
                 LogWindowsSlow(_logger, WindowsLimit.TotalSeconds);
+            }
+        }
+        else if (run.IsLate)
+        {
+            if (_windows is not { IsCompleted: false })
+            {
+                TakeLateAnswer(run, _windows, now);
+            }
+            else if (now - run.AskedAt >= LateAnswerLimit)
+            {
+                run.IsLate = false;
+                run.LateDoneAt = now;
             }
         }
         else if (run.RetryAt is { } retry && now >= retry)
@@ -408,6 +442,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
         }
 
         var answers = cooler is { Coolers: > 0, State: PluginDeviceState.Ok, CoolantCelsius: not null };
+        var isGone = cooler is { Coolers: > 0, State: PluginDeviceState.NotAnswering or PluginDeviceState.Missing };
         switch (run.Stage)
         {
             case CoolerRestartStage.Working when run.DoneAt is { } done:
@@ -426,14 +461,18 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
                 Finish(run, CoolerRestartStage.AnsweringAgain, now); // late, or fixed by hand
                 break;
 
+            case CoolerRestartStage.AnsweringAgain when run.IsPumpWatched && isGone:
+                Finish(run, CoolerRestartStage.StillNoAnswer, now); // it didn't last; the pump is still watched
+                break;
+
             case CoolerRestartStage.AnsweringAgain when !run.IsPumpWatched
-                && (cooler.State == PluginDeviceState.NotAnswering || now - run.AnsweredAt >= ShowSuccessFor):
+                && (isGone || now - run.AnsweredAt >= ShowSuccessFor):
                 _run = null; // silent again: a new case
                 return;
         }
 
         // After a start of the service the minute counts from the first speed, and an alarm that it can't be read may still end.
-        var since = !run.IsResumed ? run.DoneAt : run.PumpAlarm == CoolerPumpAlarm.NoReading ? null : Later(run.DoneAt, run.PumpSeenAt);
+        var since = run.IsLate ? null : !run.IsResumed ? run.LateDoneAt ?? run.DoneAt : run.PumpAlarm == CoolerPumpAlarm.NoReading ? null : Later(run.DoneAt, run.PumpSeenAt);
         if (run.IsPumpWatched && now - since >= AnswerWithin)
         {
             run.IsPumpWatched = false;
@@ -472,6 +511,26 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
             run.RetryAt = now + RetryAfter; // if every check still holds then
         }
         else
+        {
+            Finish(run, CoolerRestartStage.WindowsRefused, now);
+        }
+    }
+
+    /// <summary>
+    /// Windows' answer came after <see cref="WindowsLimit"/>. If it was a refusal, that is no reason to try again: the user was
+    /// told long ago that nothing happened.
+    /// </summary>
+    private void TakeLateAnswer(Run run, Task<int>? finished, TimeSpan now)
+    {
+        run.IsLate = false;
+        run.LateDoneAt = now;
+        run.ExitCode = finished is { IsCompletedSuccessfully: true } ? finished.Result : null;
+        LogAnswer(_logger, finished?.Exception?.InnerException, run.ExitCode);
+        if (run.ExitCode == 0)
+        {
+            run.DoneAt = now; // while it is still waited for, the cooler gets its full minute
+        }
+        else if (run.Stage is CoolerRestartStage.Working or CoolerRestartStage.StillNoAnswer)
         {
             Finish(run, CoolerRestartStage.WindowsRefused, now);
         }
@@ -579,6 +638,12 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
         var decision = Decide();
         var cooler = _bridge.Cooler();
         var (pump, cpu) = Readings();
+        string? header, elsewhere;
+        lock (_readingLock)
+        {
+            (header, elsewhere) = (_headers.Name, _headers.Elsewhere);
+        }
+
         var silent = cooler.Coolers > 0 && cooler.State is PluginDeviceState.NotAnswering or PluginDeviceState.Missing;
         if (!silent)
         {
@@ -599,7 +664,9 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
             _run?.Stage == CoolerRestartStage.AnsweringAgain ? cooler.CoolantCelsius : null,
             _run is { } run
                 ? new CoolerRestartRun(run.StartedUnixMs, run.Attempts, run.ExitCode, (int?)run.PumpBefore, (int?)run.PumpLowest, run.StoppedBy)
-                : null);
+                : null,
+            numbers ? header : null,
+            numbers ? elsewhere : null);
     }
 
     private void PublishIfChanged(CoolerRestartMessage message)
@@ -621,6 +688,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
             PumpRpm = message.PumpRpm,
             CpuCelsius = message.CpuCelsius,
             CoolantCelsius = message.CoolantCelsius,
+            PumpHeader = message.PumpHeader, // with several, the lowest one changes all the time
             LastRun = sent.LastRun is { } run ? run with { PumpLowestRpm = message.LastRun?.PumpLowestRpm } : null,
         };
         if (!onlyNumbers || Now - _sentAt >= NumbersEvery)
