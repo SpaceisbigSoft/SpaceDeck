@@ -59,6 +59,7 @@ In the new look:
   sidebar can show a short one (Screens → Sidebar; off at first).
 - Dashboards say since when their lows and peaks count, with a Reset button.
 - "Limit…" on every sensor in the Sensors tables, and "Move groups to fill a wide window" for each dashboard.
+- Alerts page: a switch for each sound, and "Replace sensor…" for limits of a missing sensor.
 
 In both looks:
 - **Restart cooler USB**, for a Lian Li GA II LCD that has stopped answering: under Screens, Cooler screen, in the classic
@@ -92,7 +93,6 @@ In both looks:
   on, SpaceDeck shows its High contrast look and your own again afterwards; classic looks do so only with a dark contrast
   theme. Switch it under Settings, Look.
 - Sensor names such as PCH, CPU Socket and GPU Hot Spot have an explanation as tooltip.
-- Alerts page: a switch for each sound, and "Replace sensor…" for limits of a missing sensor.
 - The recordings list (new look) says which sensors went past their limits.
 - History (new look): "Add fans", marks for fan profile switches, and sensor names at the peaks.
 

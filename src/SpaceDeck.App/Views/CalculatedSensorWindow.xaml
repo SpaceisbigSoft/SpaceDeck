@@ -2,12 +2,15 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:c="clr-namespace:SpaceDeck.App.Controls"
+        xmlns:t="clr-namespace:SpaceDeck.App.Themes"
+        xmlns:v="clr-namespace:SpaceDeck.App.Views"
         x:Name="Root"
         Title="{Binding Title}" Width="860" Height="620" MinWidth="760" MinHeight="460"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource Skin.Background}" Foreground="{DynamicResource Skin.Text}"
         FontFamily="{DynamicResource Skin.Font.Body}">
   <Window.Resources>
+    <v:MakeFirstVisibleConverter x:Key="MakeFirstVisible" />
     <Style x:Key="Label" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
       <Setter Property="Margin" Value="0,14,0,4" />
     </Style>
@@ -42,7 +45,15 @@
                 <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Remove" Padding="8,2" Margin="6,0,0,0"
                         Command="{Binding DataContext.ToggleCommand, ElementName=Root}" CommandParameter="{Binding}" />
                 <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Make A" Padding="8,2"
-                        Command="{Binding DataContext.MakeFirstCommand, ElementName=Root}" CommandParameter="{Binding}" />
+                        Command="{Binding DataContext.MakeFirstCommand, ElementName=Root}" CommandParameter="{Binding}">
+                  <Button.Visibility>
+                    <MultiBinding Converter="{StaticResource MakeFirstVisible}">
+                      <Binding />
+                      <Binding Path="DataContext.First" ElementName="Root" />
+                      <Binding Path="(t:SkinManager.NewLook)" />
+                    </MultiBinding>
+                  </Button.Visibility>
+                </Button>
                 <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
                   <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding DisplayValue, Mode=OneWay}" Foreground="{DynamicResource Skin.TextMuted}" />
                 </TextBlock>

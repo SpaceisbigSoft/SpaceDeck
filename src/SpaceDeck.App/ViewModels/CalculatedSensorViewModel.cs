@@ -69,6 +69,7 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
         SelectedOperation = Operations.FirstOrDefault(o => o.Operation == _sensor.Operation) ?? Operations[0];
         FactorText = _sensor.Factor.ToString(CultureInfo.CurrentCulture);
         OffsetText = _sensor.Offset.ToString(CultureInfo.CurrentCulture);
+        Chosen.CollectionChanged += (_, _) => OnPropertyChanged(nameof(First));
         ShowInputs(_inputs);
         store.ValuesApplied += OnValues;
         store.CatalogApplied += OnCatalog;
@@ -91,6 +92,9 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
 
     /// <summary>Inputs in order (the first one is "A").</summary>
     public ObservableCollection<SensorItem> Chosen { get; } = [];
+
+    /// <summary>The input that is "A" on screen.</summary>
+    public SensorItem? First => Chosen.FirstOrDefault();
 
     /// <summary>Inputs whose sensor isn't there now: kept, until the user replaces or removes them.</summary>
     public ObservableCollection<MissingInput> Missing { get; } = [];

@@ -11,8 +11,8 @@
       artifacts\pictures\<version>\<new or classic>\<situation>\<skin>\<name>.png
       artifacts\pictures\<version>\report.txt    binding errors, missing resources, exceptions, texts that are cut off or overlap
 
-    Situations: calm (gaming), trouble, full (full load, scrolled lists and the choice of cooler displays; new look only),
-    stopped (no readings), gone (the graphics card), starting.
+    Situations: calm (gaming), trouble, cooler (only the cooler is silent; just the places that say so), full
+    (full load, scrolled lists and the choice of cooler displays; new look only), stopped (no readings), gone (the graphics card), starting.
 
 .PARAMETER Jobs
     Only these, e.g. "new-calm,classic-calm". A job is a look and a situation.

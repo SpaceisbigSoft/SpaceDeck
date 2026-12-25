@@ -8,6 +8,17 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource Skin.Background}" Foreground="{DynamicResource Skin.Text}"
         FontFamily="{DynamicResource Skin.Font.Body}">
+  <Window.Resources>
+    <!-- The name beside a box: in the new look as big as the box's text, in classic as it was. -->
+    <Style x:Key="BoxName" TargetType="TextBlock">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Path=(t:SkinManager.NewLook)}" Value="True">
+          <Setter Property="FontSize" Value="{DynamicResource Skin.Size.Body}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+  </Window.Resources>
   <Grid Margin="24,20,24,20">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
@@ -16,7 +27,7 @@
     </Grid.RowDefinitions>
 
     <StackPanel>
-      <TextBlock Text="{Binding Heading, Mode=OneTime}" Style="{StaticResource SectionTitle}" />
+      <TextBlock Text="{Binding Heading, Mode=OneTime}" Style="{DynamicResource Ui.Heading}" />
       <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" TextTrimming="None"
                  Text="Select what to show; each section stacks under the last. Only hardware this PC reports is listed. You can rearrange or edit sections later on the Dashboard page." />
       <TextBlock Foreground="{DynamicResource Skin.Warning}"
@@ -32,7 +43,7 @@
           </Style>
         </TextBlock.Style>
       </TextBlock>
-      <CheckBox Content="Clock and date at the top" IsChecked="{Binding IncludeClock}" Margin="0,14,0,4" />
+      <CheckBox Style="{DynamicResource Ui.CheckBox}" Content="Clock and date at the top" IsChecked="{Binding IncludeClock}" Margin="0,14,0,4" />
     </StackPanel>
 
     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,6,0,0">
@@ -42,7 +53,7 @@
             <DataTemplate>
               <Border BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="0,1,0,0" Padding="0,8">
                 <StackPanel>
-                  <CheckBox IsChecked="{Binding IsChecked}" AutomationProperties.Name="{Binding Label}">
+                  <CheckBox Style="{DynamicResource Ui.CheckBox}" IsChecked="{Binding IsChecked}" AutomationProperties.Name="{Binding Label}">
                     <StackPanel Orientation="Horizontal">
                       <TextBlock Text="{Binding Glyph}" FontFamily="{StaticResource IconFont}" FontSize="16" Margin="0,0,8,0"
                                  VerticalAlignment="Center" Foreground="{DynamicResource Skin.Accent}" />
@@ -58,13 +69,13 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>
-                        <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" Margin="0,2,16,2" MinWidth="190" />
+                        <CheckBox Style="{DynamicResource Ui.CheckBox}" Content="{Binding Label}" IsChecked="{Binding IsChecked}" Margin="0,2,16,2" MinWidth="190" />
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                   <!-- New look: which of its rows show a bar (closed until wanted, or the list of sections is lost among them). -->
                   <StackPanel Visibility="{Binding IsChecked, Converter={StaticResource VisibleWhen}}">
-                    <Expander Header="Which rows show a bar" Margin="20,6,0,0"
+                    <Expander Style="{DynamicResource Ui.Expander}" Header="Which rows show a bar" Margin="20,6,0,0"
                               Visibility="{Binding Path=(t:SkinManager.NewLook), Converter={StaticResource VisibleWhen}}">
                       <v:RowBarsView DataContext="{Binding RowChoices}" IsFull="False" Margin="8,4,0,0" />
                     </Expander>
@@ -81,29 +92,29 @@
 
     <StackPanel Grid.Row="2" Margin="0,14,0,0">
       <DockPanel>
-        <ComboBox DockPanel.Dock="Right" Width="200" ItemsSource="{Binding Widths}" SelectedItem="{Binding Width}" DisplayMemberPath="Label"
+        <ComboBox Style="{DynamicResource Ui.ComboBox}" DockPanel.Dock="Right" Width="200" ItemsSource="{Binding Widths}" SelectedItem="{Binding Width}" DisplayMemberPath="Label"
                   AutomationProperties.Name="Width" />
-        <TextBlock Text="Width" VerticalAlignment="Center" />
+        <TextBlock Text="Width" Style="{StaticResource BoxName}" />
       </DockPanel>
       <!-- New look, with more than one: or it would appear on the main one and be moved afterwards. -->
       <DockPanel Margin="0,8,0,0" Visibility="{Binding HasMonitorChoice, Mode=OneTime, Converter={StaticResource VisibleWhen}}">
-        <ComboBox DockPanel.Dock="Right" Width="200" ItemsSource="{Binding MonitorList, Mode=OneTime}" SelectedItem="{Binding Monitor}" DisplayMemberPath="Label"
+        <ComboBox Style="{DynamicResource Ui.ComboBox}" DockPanel.Dock="Right" Width="200" ItemsSource="{Binding MonitorList, Mode=OneTime}" SelectedItem="{Binding Monitor}" DisplayMemberPath="Label"
                   AutomationProperties.Name="Monitor" />
-        <TextBlock Text="Monitor" VerticalAlignment="Center" />
+        <TextBlock Text="Monitor" Style="{StaticResource BoxName}" />
       </DockPanel>
       <!-- In the new look this stands with the other bar choices above. -->
       <DockPanel Margin="0,8,0,0" Visibility="{Binding Path=(t:SkinManager.NewLook), Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
-        <ComboBox DockPanel.Dock="Right" Width="200" ItemsSource="{Binding Bars.FanNumberChoices}" SelectedItem="{Binding Bars.FanNumbers}" DisplayMemberPath="Label"
+        <ComboBox Style="{DynamicResource Ui.ComboBox}" DockPanel.Dock="Right" Width="200" ItemsSource="{Binding Bars.FanNumberChoices}" SelectedItem="{Binding Bars.FanNumbers}" DisplayMemberPath="Label"
                   AutomationProperties.Name="Fan numbers as"
                   ToolTip="100 % = the fan's maximum from FanControl's calibration, or else the highest speed seen. Bars: edit a section and check Bar beside its rows." />
-        <TextBlock Text="Fan numbers as" VerticalAlignment="Center" />
+        <TextBlock Text="Fan numbers as" Style="{StaticResource BoxName}" />
       </DockPanel>
       <DockPanel Margin="0,8,0,0">
-        <TextBox DockPanel.Dock="Right" Width="200" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Padding="8,5"
+        <TextBox Style="{DynamicResource Ui.TextBox}" DockPanel.Dock="Right" Width="200" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Padding="8,5"
                  AutomationProperties.Name="Dashboard name" />
-        <TextBlock Text="Dashboard name" VerticalAlignment="Center" />
+        <TextBlock Text="Dashboard name" Style="{StaticResource BoxName}" />
       </DockPanel>
-      <CheckBox Content="Save as a new dashboard instead (keep the current one)" IsChecked="{Binding SaveAsNew}" Margin="0,12,0,0"
+      <CheckBox Style="{DynamicResource Ui.CheckBox}" Content="Save as a new dashboard instead (keep the current one)" IsChecked="{Binding SaveAsNew}" Margin="0,12,0,0"
                 Visibility="{Binding IsUpdate, Converter={StaticResource VisibleWhen}}" />
       <TextBlock c:LiveRegion.Says="Polite" Text="{Binding Error}" Foreground="{DynamicResource Skin.Critical}" Margin="0,12,0,0" TextWrapping="Wrap"
                  Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}" />

@@ -119,7 +119,12 @@ public sealed class DiagnosticsChecksTests : IDisposable
         Assert.True(settings.UpdateCheckEnabled && about.UpdateCheckEnabled);
         Assert.False(page.Checks.Single(c => c.Title == "New versions").HasAction);
         updates.ChecksDaily = false;
-        Assert.Contains($"SpaceDeck {DiagnosticsViewModel.AppVersion} · ", page.Checks.Single(c => c.Title == "Versions").Detail, StringComparison.Ordinal);
+        var versions = page.Checks.Single(c => c.Title == "Versions");
+        Assert.Contains($"SpaceDeck {DiagnosticsViewModel.AppVersion} · ", versions.Detail, StringComparison.Ordinal);
+        Assert.Equal(DiagnosticState.Info, versions.State); // the service's version isn't known yet
+        store.ServerVersion = "0.3.0";
+        page.Refresh();
+        Assert.Equal(DiagnosticState.Ok, page.Checks.Single(c => c.Title == "Versions").State);
     });
 
     [Fact]

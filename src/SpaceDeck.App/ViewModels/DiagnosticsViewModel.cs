@@ -746,7 +746,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
 
         Add(".NET", Environment.Version.ToString());
         Add("Windows", Environment.OSVersion.Version.ToString());
-        return new DiagnosticCheck("Versions", DiagnosticState.Ok, string.Join(" · ", parts));
+        return new DiagnosticCheck("Versions", _store.ServerVersion is null ? DiagnosticState.Info : DiagnosticState.Ok, string.Join(" · ", parts));
     }
 
     private static string? FileVersion(string path)

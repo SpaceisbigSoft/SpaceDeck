@@ -83,6 +83,39 @@ public sealed class DialogTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void MakeA_IsNotOnTheRowThatIsA_InTheNewLook(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        SensorInfo Info(string id, string name) => new(id, "lhm:/h", name, SensorKind.Power, "W", "lhm", null);
+        using var client = new CollectorClient("SpaceDeck.App.Tests.None");
+        var store = new SensorStore(client, new AppSettings(), new SensorCustomizationService());
+        store.ApplyCatalog(new SensorCatalog(1, [new HardwareInfo("lhm:/h", "RTX 3060 Ti", HardwareKind.Gpu, null, "lhm")], [Info("lhm:/a", "A"), Info("lhm:/b", "B")]));
+        using var model = new CalculatedSensorViewModel(store,
+            new SpaceDeck.Core.Calculated.CalculatedSensor { Name = "Sum", Inputs = ["lhm:/a", "lhm:/b"], Kind = SensorKind.Power });
+        Show(new CalculatedSensorWindow(model), window =>
+        {
+            string[] Offered() => [.. All<Button>(window).Where(b => b.Content is "Make A" && b.Visibility == Visibility.Visible)
+                .Select(b => ((SensorItem)b.DataContext).Id).Order(StringComparer.Ordinal)];
+            Assert.Equal(newLook ? ["lhm:/b"] : ["lhm:/a", "lhm:/b"], Offered());
+            model.MakeFirstCommand.Execute(store.SensorsById["lhm:/b"]);
+            window.UpdateLayout();
+            Assert.Equal(newLook ? ["lhm:/a"] : ["lhm:/a", "lhm:/b"], Offered());
+        });
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheSidebarBuilder_HasTheLooksControls(bool newLook) => WpfApp.Run(newLook, () =>
+        Show(new SidebarBuilderWindow(new SidebarBuilderViewModel(Store(), 3)), window =>
+        {
+            Assert.Same(window.FindResource("Ui.TextBox"), All<TextBox>(window).First(t => t.TemplatedParent is null).Style);
+            Assert.All(All<ComboBox>(window), c => Assert.Same(window.FindResource("Ui.ComboBox"), c.Style));
+            Assert.All(All<CheckBox>(window), c => Assert.Same(window.FindResource("Ui.CheckBox"), c.Style));
+        }));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void TheCalculatedSensorAndReplaceDialogs_HaveTheLooksControls(bool newLook) => WpfApp.Run(newLook, () =>
     {
         var store = Store();
