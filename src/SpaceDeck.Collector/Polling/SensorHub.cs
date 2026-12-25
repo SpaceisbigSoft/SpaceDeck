@@ -57,6 +57,20 @@ public sealed class SensorHub
     /// </summary>
     internal bool IsRepeating { get; set; }
 
+    /// <summary>
+    /// When the values being published now were read (<see cref="ISensorSource.ReadAt"/>, the oldest of the sources); null = now.
+    /// Asked from <see cref="ValuesPublished"/>, like <see cref="IsRepeating"/> and <see cref="IsHeldBack"/>.
+    /// </summary>
+    internal long? ReadAt { get; set; }
+
+    /// <summary>Whether the value at this place in the catalog is an older one, shown while a jump waits to be confirmed.</summary>
+    internal Func<int, bool> IsHeldBack { get; set; } = _ => false;
+
+    /// <summary>The sources are about to be closed (and mostly opened again): no readings until then. On the poll thread.</summary>
+    internal event Action? SourcesClosing;
+
+    internal void AnnounceSourcesClosing() => SourcesClosing?.Invoke();
+
     /// <summary>The last minutes of readings, kept so they survive a crash (null when off).</summary>
     public CrashRingRecorder? CrashRing { get; }
 

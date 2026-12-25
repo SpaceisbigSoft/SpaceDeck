@@ -17,8 +17,9 @@ namespace SpaceDeck.Core.Cooling;
 /// <param name="NowUnixMs">Now by the same clock (<see cref="CoolerRestartTimes.NowUnixMs"/>).</param>
 /// <param name="UptimeMs">Since the PC started: the only time that no clock has a say in.</param>
 /// <param name="CanRecord">Restarts can be written down, so the limits also hold after the collector restarts.</param>
+/// <param name="IsUnread">The restarts so far couldn't be read yet: <paramref name="RestartsUnixMs"/> says nothing.</param>
 public sealed record CoolerRestartFacts(int Coolers, PluginDeviceState State, TimeSpan SilentFor, bool IsSupported, int UsbDevices,
-    PumpCheck Pump, float? CpuCelsius, bool Running, IReadOnlyList<long> RestartsUnixMs, long NowUnixMs, long UptimeMs, bool CanRecord);
+    PumpCheck Pump, float? CpuCelsius, bool Running, IReadOnlyList<long> RestartsUnixMs, long NowUnixMs, long UptimeMs, bool CanRecord, bool IsUnread = false);
 
 /// <param name="Block">Why not, or <see cref="CoolerRestartBlock.None"/>.</param>
 /// <param name="AvailableAtUnixMs">When a time limit ends; null for the other reasons.</param>
@@ -89,6 +90,11 @@ public static class CoolerRestartRules
         if (!(cpu < MaxCpuCelsius))
         {
             return new(CoolerRestartBlock.CpuHot);
+        }
+
+        if (facts.IsUnread)
+        {
+            return new(CoolerRestartBlock.CannotReadTimes);
         }
 
         if (Limit(facts.RestartsUnixMs, facts.NowUnixMs, facts.UptimeMs) is { Block: not CoolerRestartBlock.None } limit)

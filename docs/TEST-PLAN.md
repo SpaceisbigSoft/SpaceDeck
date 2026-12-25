@@ -447,6 +447,9 @@ this order; stop at the first surprise. If the pump stops at any step, shut the 
 - [ ] **The limits' file:** with a cooler that answers, stop the service, put the word `x` into
       `%ProgramData%\SpaceDeck\cooler-usb-restarts.txt` and start it: the log says that the file can't be read. Delete
       the file and restart the service.
+- [ ] **"Restart sensors" and sleep within the watched minute:** only when the button was pressed anyway. Use "Restart
+      sensors", or put the PC to sleep and wake it, within a minute of the press: no pump alarm while the pump runs, and the
+      log's line "Pump during the cooler USB restart and the minute after" comes a minute after the readings are back.
 
 ### 9. Install-Collector.ps1 (for developers)
 On a test PC or a virtual machine, not on the owner's PC. Elevated PowerShell.

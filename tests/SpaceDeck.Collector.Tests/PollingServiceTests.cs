@@ -150,6 +150,28 @@ public sealed class PollingServiceTests : IDisposable
         Assert.False(_hub.HasPendingConfig);
     }
 
+    /// <summary>What the cooler restart asks of a poll: how old its values are, and when the sources go.</summary>
+    [Fact]
+    public async Task ThePoll_SaysWhenItRead_AndWhenTheSourcesClose()
+    {
+        var closing = 0;
+        _hub.SourcesClosing += () => Interlocked.Increment(ref closing);
+        var ages = new ConcurrentQueue<TimeSpan>();
+        _hub.ValuesPublished += _ => ages.Enqueue(System.Diagnostics.Stopwatch.GetElapsedTime(_hub.ReadAt!.Value));
+        _source.Delay = TimeSpan.FromMilliseconds(100);
+        using var service = Service();
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => ages.Count >= 2);
+        Assert.All(ages, a => Assert.True(a >= TimeSpan.FromMilliseconds(90), $"{a}")); // from before the read, not after it
+
+        _source.ReadAt = 5;
+        await Until(() => _hub.ReadAt == 5);
+        Assert.Equal(0, Volatile.Read(ref closing));
+        _hub.RequestRestartSensors();
+        await Until(() => Volatile.Read(ref closing) == 1);
+        await service.StopAsync(CancellationToken.None);
+    }
+
     [Fact]
     public async Task AnInfiniteReading_IsNoReading()
     {
@@ -459,6 +481,8 @@ public sealed class PollingServiceTests : IDisposable
         public float Value { get => _value; set => _value = value; }
 
         public TimeSpan Delay { get; set; }
+
+        public long? ReadAt { get; set; }
 
         public int Resumes => Volatile.Read(ref _resumes);
 

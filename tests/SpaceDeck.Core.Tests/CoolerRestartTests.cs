@@ -52,6 +52,7 @@ public class CoolerRestartTests
         // 6. The limits, and one at a time.
         Assert.Equal(CoolerRestartBlock.Running, Block(Fine with { Running = true }));
         Assert.Equal(CoolerRestartBlock.CannotRecord, Block(Fine with { CanRecord = false }));
+        Assert.Equal(CoolerRestartBlock.CannotReadTimes, Block(Fine with { CanRecord = false, IsUnread = true }));
     }
 
     [Fact]
@@ -213,6 +214,32 @@ public class CoolerRestartTests
         Assert.Equal(CoolerPumpAlarm.NoReading, watch.Alarm);
         watch.Add(S(44), 2900);
         Assert.Equal((CoolerPumpAlarm.None, S(41)), (watch.Alarm, watch.FirstReadingAt!.Value));
+    }
+
+    /// <summary>Somebody restarts the sensors again and again: a pump that is gone is still told.</summary>
+    [Fact]
+    public void PumpWatch_InterruptedAgainAndAgain_StillAlarms()
+    {
+        var watch = new PumpWatch(S(0));
+        watch.Add(S(5), 2900);
+        for (var s = 10; s < 135; s += 5)
+        {
+            watch.Interrupted(S(s), S(120));
+            watch.Check(S(s + 4.9));
+            Assert.Equal(CoolerPumpAlarm.None, watch.Alarm);
+        }
+
+        watch.Check(S(135));
+        Assert.Equal((CoolerPumpAlarm.NoReading, true), (watch.Alarm, watch.MayEnd));
+
+        // Read normally again, then lost without an interruption: that alarm stays.
+        watch.Add(S(136), 2900);
+        watch.Add(S(137), 2900);
+        Assert.Equal(CoolerPumpAlarm.None, watch.Alarm);
+        watch.Check(S(147));
+        watch.Add(S(148), 2900);
+        watch.Add(S(149), 2900);
+        Assert.Equal((CoolerPumpAlarm.NoReading, false), (watch.Alarm, watch.MayEnd));
     }
 
     // ---- Sensors and device --------------------------------------------------------------------------------------------
