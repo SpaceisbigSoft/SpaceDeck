@@ -34,7 +34,7 @@ public class SensorItemTests
         System.Globalization.CultureInfo.CurrentCulture = culture; // WpfApp.Run sets it back
         var pump = Pump();
         pump.Update(1250, 0, 1250, 2_000);
-        Assert.Equal(("1 250", "RPM"), (pump.DisplayNumber, pump.DisplayUnit));
+        Assert.Equal(("1\u00A0250", "RPM"), (pump.DisplayNumber, pump.DisplayUnit));
     });
 
     [Fact]

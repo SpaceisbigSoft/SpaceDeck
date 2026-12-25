@@ -338,7 +338,7 @@ public sealed partial class StatusLineService : ObservableObject
     private IReadOnlyList<StatusAlert> PastLimits(DateTime now)
     {
         var alerts = _alerts.Active.Select(a => new RaisedAlert(a.Sensor.Id, a.Level, a.Since, a.IsSilenced, a.Sensor.Id == AlertService.MonitoringId)).ToList();
-        var ofAlerts = _alerts.Active.ToDictionary(a => a.Sensor.Id, a => a.Sensor, StringComparer.Ordinal);
+        var ofAlerts = _alerts.Active.DistinctBy(a => a.Sensor.Id, StringComparer.Ordinal).ToDictionary(a => a.Sensor.Id, a => a.Sensor, StringComparer.Ordinal);
         var readings = new List<ShownReading>();
         foreach (var (sensor, tile, total) in _dashboards.Dashboards.SelectMany(d => d.Tiles).SelectMany(t => t.ShownReadings()))
         {

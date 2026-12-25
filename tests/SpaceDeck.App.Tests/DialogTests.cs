@@ -60,7 +60,8 @@ public sealed class DialogTests : IDisposable
         Assert.Equal("B (RTX 3060 Ti)", Assert.Single(model.Missing).Name);
         using (var errors = new BindingErrors())
         {
-            Show(new CalculatedSensorWindow(model), window => Assert.NotNull(Button(window, "Replace…")));
+            using var shown = new CalculatedSensorViewModel(store, sum, _ => null); // its own: a window that was never a dialog can't be closed by saving
+            Show(new CalculatedSensorWindow(shown), window => Assert.NotNull(Button(window, "Replace…")));
             errors.AssertNone();
         }
 

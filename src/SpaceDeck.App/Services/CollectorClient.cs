@@ -26,6 +26,7 @@ public sealed class CollectorClient : IDisposable
 
     private readonly string _pipeName;
     private readonly CancellationTokenSource _cts = new();
+    private int _disposed;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly ConcurrentDictionary<int, TaskCompletionSource<HistoryResponse>> _pendingHistory = new();
     private volatile Connection? _open;
@@ -142,6 +143,11 @@ public sealed class CollectorClient : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
         _cts.Cancel();
         try
         {

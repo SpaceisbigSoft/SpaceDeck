@@ -190,12 +190,12 @@ public sealed class RecordedFilesTests : IDisposable
         Assert.Null(recorder.Start("Stress: test?"));
         for (var i = 0; i < 3; i++)
         {
-            store.OnValues(Values(i));
+            _client.Received(Values(i));
             WpfApp.Settle();
         }
 
         var summary = recorder.Stop()!;
-        store.OnValues(Values(3)); // too late
+        _client.Received(Values(3)); // too late
         WpfApp.Settle();
 
         Assert.Equal((3, false, "Stress: test?"), (summary.Samples, summary.InProgress, summary.Name));
