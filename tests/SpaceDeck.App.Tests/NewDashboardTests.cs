@@ -147,6 +147,47 @@ public sealed class NewDashboardTests
         Assert.True(pc.Dashboards.Selected.MoveGroups);
     });
 
+    [Fact]
+    public void DiscardedChanges_CanBeUndone_WithoutEditingAgain() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var dashboard = Assert.Single(pc.Dashboards.Dashboards);
+        var before = dashboard.Name;
+        pc.Dashboards.IsEditing = true;
+        dashboard.Name = "Changed";
+
+        pc.Dashboards.DiscardChangesCommand.Execute(null);
+        Assert.Equal((before, false, true, "Changes discarded."),
+            (dashboard.Name, pc.Dashboards.IsEditing, pc.Dashboards.ShowLayoutSaved, pc.Dashboards.LayoutSavedText));
+        Assert.Equal(before, Assert.Single(pc.Repository.LoadAll()).Name);
+
+        pc.Dashboards.UndoCommand.Execute(null);
+        Assert.Equal(("Changed", false), (dashboard.Name, pc.Dashboards.ShowLayoutSaved));
+        Assert.Equal("Changed", Assert.Single(pc.Repository.LoadAll()).Name);
+
+        pc.Dashboards.IsEditing = true;
+        dashboard.Name = "Again";
+        pc.Dashboards.IsEditing = false;
+        Assert.Equal("Layout saved.", pc.Dashboards.LayoutSavedText);
+    });
+
+    [Fact]
+    public void AnArrowKeysMove_AndTheNextChange_AreTwoSteps() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var dashboard = Assert.Single(pc.Dashboards.Dashboards);
+        var tile = dashboard.Tiles[0];
+        var (id, row) = (tile.Id, tile.Spec.Row);
+        dashboard.Nudge(tile, CellRect.Of(tile.Spec) with { Row = row + 1 });
+        dashboard.Name = "Changed";
+
+        pc.Dashboards.UndoCommand.Execute(null);
+        Assert.NotEqual("Changed", dashboard.Name);
+        Assert.Equal(row + 1, dashboard.Document.Tiles.Single(t => t.Id == id).Row);
+        pc.Dashboards.UndoCommand.Execute(null);
+        Assert.Equal(row, dashboard.Document.Tiles.Single(t => t.Id == id).Row);
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
