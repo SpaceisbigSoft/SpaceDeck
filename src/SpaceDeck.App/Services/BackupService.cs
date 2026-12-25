@@ -72,8 +72,8 @@ public sealed partial class BackupService
     /// <summary>1 from a Hello of a collector with settings (v2+) until the first collector status after it.</summary>
     private int _awaitingStatus;
 
-    /// <summary>1 from sending the restored collector settings until the next status: before that they may not have arrived.</summary>
-    private int _restoreSent;
+    /// <summary>When the restored collector settings have arrived, and their file can go.</summary>
+    private readonly PendingDelivery _collectorRestore = new();
 
     public BackupService(CollectorClient client)
     {
@@ -84,16 +84,16 @@ public sealed partial class BackupService
         // status after Hello says whether it takes changes from this app at all (ChangesRefused).
         client.HelloReceived += hello =>
         {
-            Volatile.Write(ref _restoreSent, 0); // a new connection: sent again
+            _collectorRestore.Connected();
             Volatile.Write(ref _awaitingStatus, hello.ProtocolVersion >= ProtocolInfo.SettingsVersion ? 1 : 0);
         };
         client.CollectorStatusReceived += status =>
         {
             if (Interlocked.Exchange(ref _awaitingStatus, 0) == 1)
             {
-                _ = ApplyCollectorRestoreAsync(status.ChangesRefused);
+                _ = ApplyCollectorRestoreAsync(status.ChangesRefused, _collectorRestore.Connection);
             }
-            else if (Interlocked.Exchange(ref _restoreSent, 0) == 1)
+            else if (_collectorRestore.Reported())
             {
                 TryDelete(Path.Combine(AppSettings.Directory, CollectorRestoreFile));
             }
@@ -483,11 +483,10 @@ public sealed partial class BackupService
         var written = new List<string>();
         try
         {
-            var info = Inspect(pending); // still valid?
-
             // A power cut stopped this restore after it had put this PC's settings aside: a settings.json that is there now
             // is the backup's.
             putAside = SettingsPutAside(dir, note);
+            var info = Inspect(pending); // still valid?
             var currentFile = putAside ?? Path.Combine(dir, "settings.json");
             var currentSettings = File.Exists(currentFile) ? File.ReadAllText(currentFile) : null;
             if (putAside is null && currentSettings is not null)
@@ -602,9 +601,18 @@ public sealed partial class BackupService
                 TryDelete(path);
             }
 
+            // After a power cut this PC's files are in the folder of the first try: those go back, and what the first try had
+            // written in their place stays in this one's folder.
+            var original = Path.GetDirectoryName(putAside);
             var stuck = new List<string>();
+            var stuckIn = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (from, to) in moved)
             {
+                if (original is not null && File.Exists(Path.Combine(original, Path.GetRelativePath(dir, from))))
+                {
+                    continue;
+                }
+
                 try
                 {
                     File.Move(to, from, overwrite: true);
@@ -612,22 +620,37 @@ public sealed partial class BackupService
                 catch (Exception undo) when (undo is IOException or UnauthorizedAccessException)
                 {
                     stuck.Add(Path.GetFileName(from)); // still in before-restore
+                    stuckIn.Add(keep);
                 }
             }
 
-            TryDelete(note);
-            try
+            if (original is not null)
             {
-                File.Delete(pending);
+                foreach (var file in Directory.GetFiles(original, "*", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        var target = Path.Combine(dir, Path.GetRelativePath(original, file));
+                        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                        File.Copy(file, target, overwrite: true);
+                    }
+                    catch (Exception undo) when (undo is IOException or UnauthorizedAccessException)
+                    {
+                        stuck.Add(Path.GetFileName(file));
+                        stuckIn.Add(original);
+                    }
+                }
             }
-            catch (Exception del) when (del is IOException or UnauthorizedAccessException)
+
+            TryDelete(pending); // else the next start tries and reports again…
+            if (!File.Exists(pending) || !stuck.Contains("settings.json", StringComparer.OrdinalIgnoreCase))
             {
-                // Tried; the next start reports again.
+                TryDelete(note); // …and has to know then where this PC's settings are
             }
 
             return $"Couldn't restore the backup: {ex.Message} "
-                + (stuck.Count > 0 ? $"These files couldn't be put back: {string.Join(", ", stuck)}. They are in {keep}. Close SpaceDeck and copy them to {dir}."
-                    : putAside is not null ? $"Your files from before it are in {Path.GetDirectoryName(putAside)}."
+                + (stuck.Count > 0 ? $"These files couldn't be put back: {string.Join(", ", stuck)}. They are in {string.Join(" and ", stuckIn)}. Close SpaceDeck and copy them to {dir}."
+                    : original is not null ? $"Your files from before it were put back; a copy is in {original}."
                     : "Nothing was changed.");
         }
     }
@@ -677,7 +700,7 @@ public sealed partial class BackupService
     /// Sends restored collector settings (poll interval, sensor groups) and saves them on the collector side; or, when
     /// the collector takes no changes from this app (<paramref name="refused"/>), tells the user and drops them.
     /// </summary>
-    private async Task ApplyCollectorRestoreAsync(string? refused)
+    private async Task ApplyCollectorRestoreAsync(string? refused, int connection)
     {
         var path = Path.Combine(AppSettings.Directory, CollectorRestoreFile);
         if (!File.Exists(path))
@@ -699,6 +722,11 @@ public sealed partial class BackupService
                 Persist: true);
             if (request.PollIntervalMs is not null || request.StorageEnabled is not null || request.NetworkEnabled is not null || request.ControllersEnabled is not null)
             {
+                if (!_collectorRestore.Begin(connection))
+                {
+                    return; // the connection is gone: the next one says for itself whether it takes changes
+                }
+
                 if (refused is not null)
                 {
                     File.Delete(path);
@@ -707,16 +735,20 @@ public sealed partial class BackupService
                     return;
                 }
 
-                Volatile.Write(ref _restoreSent, 1); // its next status deletes the file
                 await _client.SetConfigAsync(request).ConfigureAwait(false);
-                return;
+                if (_collectorRestore.End(connection, isSent: true))
+                {
+                    TryDelete(path);
+                }
+
+                return; // else the service's next status deletes the file
             }
 
             File.Delete(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException)
         {
-            Volatile.Write(ref _restoreSent, 0);
+            _collectorRestore.End(connection, isSent: false);
 
             // Not connected after all: try again on the next connection. A damaged file (also a key that is in it twice) is dropped.
             if (ex is JsonException or ArgumentException)
@@ -821,7 +853,7 @@ public sealed partial class BackupService
             var isTooLarge = file.Length > MaxMediaBytes;
             if (isTooLarge || total + file.Length > MaxMediaTotalBytes)
             {
-                leftOut.Add($"{BackupReport.NameOfMedia(file.Name, setupTexts)} ({file.Length / (1024 * 1024)} MB, "
+                leftOut.Add($"{BackupReport.NameOfMedia(file.Name, setupTexts)} ({Math.Ceiling(file.Length / (1024d * 1024)):0} MB, "
                     + (isTooLarge ? $"more than {MaxMediaBytes / (1024 * 1024)} MB)" : $"over {MaxMediaTotalBytes / (1024 * 1024)} MB with the others)"));
                 continue;
             }

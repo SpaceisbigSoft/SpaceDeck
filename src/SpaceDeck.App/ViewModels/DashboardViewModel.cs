@@ -289,7 +289,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _services.Dialogs.ShowError($"Couldn't save the change, so nothing was changed: {ex.Message}");
+            _services.Dialogs.ShowError($"The change wasn't made, because it couldn't be saved: {ex.Message}");
             return false;
         }
 
