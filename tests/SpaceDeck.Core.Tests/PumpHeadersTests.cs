@@ -1,5 +1,6 @@
 using SpaceDeck.Core.Cooling;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Protocol;
 
 namespace SpaceDeck.Core.Tests;
 
@@ -41,6 +42,52 @@ public class PumpHeadersTests
         Assert.Equal((null, true, "Pump Fan"), (headers.Rpm, headers.IsHeldBack, headers.Name));
         headers.Look(Values(pump: null), S(2), i => i == 0); // not even an old speed
         Assert.Equal((null, false), (headers.Rpm, headers.IsHeldBack));
+    }
+
+    /// <summary>A second pump header that jumps must not hide one that surely stands still.</summary>
+    [Fact]
+    public void AStoppedPump_ShowsBesideAHeaderThatIsHeldBack()
+    {
+        var catalog = new SensorCatalog(1, Board.Hardware, [Sensor("Pump Fan", SensorKind.Fan), Sensor("Water Pump", SensorKind.Fan)]);
+        var headers = new PumpHeaders();
+        headers.SetSensors(catalog);
+        var watch = new PumpWatch(S(0));
+        foreach (var (second, noisy) in new[] { (1, 2000f), (2, 0f) }) // the held one may show the same speed, or a higher one
+        {
+            headers.Look([noisy, 0], S(second), i => i == 0);
+            Assert.Equal((0f, false, "Water Pump"), (headers.Rpm, headers.IsHeldBack, headers.Name));
+            watch.Add(S(second), headers.Rpm, headers.Name);
+        }
+
+        Assert.Equal((CoolerPumpAlarm.Slow, "Water Pump"), (watch.Alarm, watch.Header));
+
+        headers.Look([2000, 1200], S(3), i => i == 0); // no alarm by itself: the speed isn't known
+        Assert.Equal((null, true), (headers.Rpm, headers.IsHeldBack));
+        headers.Look([900, 2900], S(4), i => i == 0); // the low one is the old one
+        Assert.Equal((null, true), (headers.Rpm, headers.IsHeldBack));
+    }
+
+    /// <summary>Two noisy headers that take turns: without a sure speed there is an alarm, though each poll reads something.</summary>
+    [Fact]
+    public void SpeedsThatAreAlwaysHeldBack_AreAnAlarm()
+    {
+        var watch = new PumpWatch(S(0));
+        watch.Add(S(5), 2900);
+        watch.HeldBack(S(10), "Pump Fan");
+        watch.HeldBack(S(15), "Pump Fan");
+        watch.Check(S(19));
+        Assert.Equal(CoolerPumpAlarm.None, watch.Alarm); // that many are normal at 5 s polls
+        watch.HeldBack(S(20), "Pump Fan");
+        watch.HeldBack(S(25), "Pump Fan");
+        Assert.Equal((CoolerPumpAlarm.NoReading, "Pump Fan"), (watch.Alarm, watch.Header));
+
+        watch = new PumpWatch(S(0));
+        for (var s = 1; s <= 12; s++)
+        {
+            watch.HeldBack(S(s));
+        }
+
+        Assert.Equal(CoolerPumpAlarm.NoReading, watch.Alarm);
     }
 
     // ---- A board that repeats itself -----------------------------------------------------------------------------------
