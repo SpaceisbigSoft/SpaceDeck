@@ -89,6 +89,9 @@ public sealed class AnimationClip
     /// <summary>More than one frame, with time to show them.</summary>
     public bool IsAnimated => Frames.Count > 1 && Duration > TimeSpan.Zero;
 
+    /// <summary>What its pixels take in memory.</summary>
+    public long PixelBytes => Frames.Sum(f => (long)f.Pixels.Length);
+
     /// <summary>A still picture as a clip of one frame.</summary>
     public static AnimationClip Still(BgraImage image)
     {
@@ -302,6 +305,32 @@ public static class AnimationTimeline
 
     /// <summary>What browsers use for a GIF frame delay under 20 ms (most of those were made for 10 fps).</summary>
     public static readonly TimeSpan ShortDelayReplacement = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>A video further behind than this goes on from where it is instead of racing after the clock.</summary>
+    public static readonly TimeSpan LongestLag = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// How far to move a video's clock on: after the PC slept, or a stall, its next frame was due long ago. Zero for a small lag,
+    /// which is caught up.
+    /// </summary>
+    public static TimeSpan LagToSkip(TimeSpan now, TimeSpan due) => now - due > LongestLag ? now - due : TimeSpan.Zero;
+
+    /// <summary>
+    /// How many decoded clips to drop from a cache, the least recently used first, so that it keeps to both limits. The newest
+    /// one always stays: something shows it.
+    /// </summary>
+    /// <param name="bytes">Each clip's size, the least recently used first; 0 while it is being decoded.</param>
+    public static int ClipsToDrop(IReadOnlyList<long> bytes, int mostClips, long mostBytes)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        var (dropped, sum) = (0, bytes.Sum());
+        while (dropped < bytes.Count - 1 && (bytes.Count - dropped > mostClips || sum > mostBytes))
+        {
+            sum -= bytes[dropped++];
+        }
+
+        return dropped;
+    }
 
     /// <summary>A GIF frame delay, given in hundredths of a second, as a time: under 20 ms becomes 100 ms.</summary>
     public static TimeSpan GifDelay(int hundredths)
