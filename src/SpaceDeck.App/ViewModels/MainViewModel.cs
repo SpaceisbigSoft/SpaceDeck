@@ -157,6 +157,7 @@ public sealed partial class MainViewModel : ObservableObject
             UpdateBanner(); // whether the Lian Li plugin matters depends on the hardware
         };
         fans.ProfileSwitched += OnProfileSwitched;
+        fans.Refreshed += TakeInFanProfiles; // FanControl may start, or be chosen in Settings, long after SpaceDeck
         tray.NotificationClicked += Open;
         _alerts.Active.CollectionChanged += (_, _) => UpdateNotices();
         _automation.Evaluated += UpdateNotices; // every check: a pause starts, ends or moves
@@ -175,8 +176,10 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Keeps the header picker in step when a dashboard tile, automation or FanControl itself switches the profile.</summary>
-    private void OnProfileSwitched(string name)
+    internal void OnProfileSwitched(string name)
     {
+        FanProfileStatus = $"FanControl: {name}";
+        FanProfileProblem = null; // also when the picker shows this profile already: an earlier switch may have failed
         if (string.Equals(SelectedFanProfile, name, StringComparison.OrdinalIgnoreCase))
         {
             return;
@@ -191,8 +194,6 @@ public sealed partial class MainViewModel : ObservableObject
             }
 
             SelectedFanProfile = FanProfiles.FirstOrDefault(p => p.Equals(name, StringComparison.OrdinalIgnoreCase));
-            FanProfileStatus = $"FanControl: {name}";
-            FanProfileProblem = null;
         }
         finally
         {
@@ -357,22 +358,48 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Re-reads FanControl's configs (called when the picker opens) without switching anything.</summary>
     public void RefreshFanProfiles()
     {
+        _fans.Refresh(); // TakeInFanProfiles does the rest
+        if (FanControlAvailable)
+        {
+            FanProfileProblem = null;
+        }
+    }
+
+    /// <summary>The main window came to the front: the picker is off while FanControl isn't found, so opening it can't look again.</summary>
+    public void LookForFanControl()
+    {
+        if (!FanControlAvailable && !AppMode.IsReplay)
+        {
+            _fans.Refresh();
+        }
+    }
+
+    /// <summary>The service has looked for FanControl and its configs, whoever asked for it.</summary>
+    private void TakeInFanProfiles()
+    {
         _suppressProfileSwitch = true;
         try
         {
-            _fans.Refresh();
             // LastProfile follows FanControl's own record when it has one (a profile picked in FanControl itself).
             var current = _fans.LastProfile ?? SelectedFanProfile;
-            FillFanProfiles();
+            if (!FanProfiles.SequenceEqual(_fans.Configs.Select(c => c.Name), StringComparer.Ordinal))
+            {
+                FillFanProfiles(); // only then: the picker may be open
+            }
 
+            var wasAvailable = FanControlAvailable;
             FanControlAvailable = _fans.Install is not null && !AppMode.IsReplay;
             SelectedFanProfile = current is not null && FanProfiles.Contains(current) ? current : null;
             if (!FanControlAvailable)
             {
                 FanProfileStatus = AppMode.IsReplay ? "Replay" : "FanControl not found";
+                FanProfileProblem = AppMode.IsReplay ? null : "FanControl not found";
             }
-
-            FanProfileProblem = FanControlAvailable || AppMode.IsReplay ? null : "FanControl not found";
+            else if (!wasAvailable)
+            {
+                FanProfileStatus = null; // "not found" is over; why a switch failed stays
+                FanProfileProblem = null;
+            }
         }
         finally
         {

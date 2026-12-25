@@ -48,6 +48,7 @@ public partial class MainWindow : Window
         // Pages that poll pause while the window is hidden in the tray (or was never shown: started with Windows).
         _viewModel.SetWindowShown(false);
         IsVisibleChanged += (_, e) => _viewModel.SetWindowShown(e.NewValue is true);
+        Activated += (_, _) => _viewModel.LookForFanControl(); // perhaps just started
     }
 
     // Re-read FanControl's saved configs each time the picker opens, so new configs show up without a restart.

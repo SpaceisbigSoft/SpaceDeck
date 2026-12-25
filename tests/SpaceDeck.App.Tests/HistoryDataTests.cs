@@ -80,6 +80,23 @@ public sealed class HistoryDataTests : IDisposable
         Assert.Equal(summary.Start.ToUnixTimeMilliseconds(), presets[1].FromUnixMs);
     });
 
+    /// <summary>While <see cref="HistoryRangeViewModel.IsExporting"/> is set the button only cancels: it must never stay set.</summary>
+    [Fact]
+    public void AnExportToAnImpossiblePath_SaysSo_AndCanBeTriedAgain() => WpfApp.Run(() =>
+    {
+        var settings = new AppSettings();
+        var customizations = new SensorCustomizationService();
+        var store = new SensorStore(_client, settings, customizations);
+        var dialogs = new DialogService(store, settings, new FanProfileService(settings));
+        var history = new HistoryViewModel(store, settings, new SensorLinker(customizations, settings), dialogs, new RecordingsViewModel(new RecordingService(store), store, dialogs));
+
+        var export = history.Range.ExportToAsync([], new HistorySpan(0, 1000), Path.Combine(_folder, "a\0b.csv")); // an ArgumentException
+        Wait(export.ContinueWith(t => t.IsCompletedSuccessfully, TaskScheduler.Default));
+        Assert.True(export.IsCompletedSuccessfully);
+        Assert.False(history.Range.IsExporting);
+        Assert.StartsWith("Export failed", history.Range.ExportStatus, StringComparison.Ordinal);
+    });
+
     [Fact]
     public void ACalculatedSensor_IsLoadedByItsInputs_AlsoOneThatIsGone() => WpfApp.Run(() =>
     {
