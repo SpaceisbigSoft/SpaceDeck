@@ -1,4 +1,3 @@
-using System.Globalization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
 
@@ -7,25 +6,6 @@ namespace SpaceDeck.Core.Customization;
 /// <summary>One sensor of a device that is gone.</summary>
 /// <param name="Name">The name the hardware gave it, never the user's.</param>
 public sealed record GoneSensor(string Id, string Name, SensorKind Kind);
-
-/// <summary>What uses one sensor, counted.</summary>
-/// <param name="HasOwnLimits">The new sensor has alert limits of its own already: those stay, the old sensor's go.</param>
-public sealed record SensorUses(int Tiles = 0, bool Limits = false, bool HasOwnLimits = false, int Rules = 0, int Calculated = 0, bool History = false)
-{
-    public bool IsEmpty => Tiles == 0 && !Limits && Rules == 0 && Calculated == 0 && !History;
-
-    /// <summary>"2 tiles, alert limits, 1 switching rule".</summary>
-    public string Text => string.Join(", ", new[]
-    {
-        Count(Tiles, "tile"),
-        !Limits ? null : HasOwnLimits ? "alert limits (the new sensor keeps its own)" : "alert limits",
-        Count(Rules, "switching rule"),
-        Count(Calculated, "calculated sensor"),
-        History ? "History" : null,
-    }.OfType<string>());
-
-    private static string? Count(int n, string one) => n == 0 ? null : string.Create(CultureInfo.InvariantCulture, $"{n} {one}{(n == 1 ? "" : "s")}");
-}
 
 /// <summary>
 /// Finds, for all sensors of a graphics card (or board, processor, drive) that is gone, the same ones of its successor: the
@@ -53,13 +33,18 @@ public static class SensorCounterparts
         ArgumentNullException.ThrowIfNull(there);
         var result = new Dictionary<string, SensorCandidate>(StringComparer.Ordinal);
         var taken = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var old in gone)
+
+        // The ones with the same number first, or of several with one name another would take their place.
+        foreach (var sameNumber in new[] { true, false })
         {
-            var same = there.Where(c => c.Kind == old.Kind && Is(c.Name, old.Name) && !taken.Contains(c.Id)).ToList();
-            if ((same.Find(c => SensorMatcher.Tail(c.Id) == SensorMatcher.Tail(old.Id)) ?? same.FirstOrDefault()) is { } found)
+            foreach (var old in gone.Where(g => !result.ContainsKey(g.Id)))
             {
-                result[old.Id] = found;
-                taken.Add(found.Id);
+                if (there.FirstOrDefault(c => c.Kind == old.Kind && Is(c.Name, old.Name) && !taken.Contains(c.Id)
+                        && (!sameNumber || SensorMatcher.Tail(c.Id) == SensorMatcher.Tail(old.Id))) is { } found)
+                {
+                    result[old.Id] = found;
+                    taken.Add(found.Id);
+                }
             }
         }
 

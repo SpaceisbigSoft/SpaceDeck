@@ -1,0 +1,206 @@
+using System.Globalization;
+using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Automation;
+using SpaceDeck.Core.Calculated;
+
+namespace SpaceDeck.Core.Customization;
+
+/// <summary>What uses one sensor, and what happens to it when another sensor takes over.</summary>
+/// <param name="HasOwnLimits">The new sensor has alert limits of its own already: those stay, the old sensor's go.</param>
+/// <param name="Own">What the user changed about the sensor itself: "name", "correction".</param>
+/// <param name="HasOwnName">The same for that: the new sensor's own stays.</param>
+/// <param name="IsDisplaced">Without a counterpart, and another sensor's limits take this one's place.</param>
+/// <param name="IsNameDisplaced">The same for its name or correction.</param>
+public sealed record SensorUses(
+    int Tiles = 0, bool Limits = false, bool HasOwnLimits = false, int Rules = 0, int Calculated = 0, bool History = false,
+    string? Own = null, bool HasOwnName = false, bool IsDisplaced = false, bool IsNameDisplaced = false)
+{
+    public bool IsEmpty => Tiles == 0 && !HasSettings;
+
+    /// <summary>Something besides tiles.</summary>
+    public bool HasSettings => Limits || Rules > 0 || Calculated > 0 || History || Own is not null;
+
+    /// <summary>"2 tiles, alert limits, 1 switching rule".</summary>
+    public string Text => string.Join(", ", new[]
+    {
+        Count(Tiles, "tile"),
+        !Limits ? null : IsDisplaced ? "alert limits (removed)" : HasOwnLimits ? "alert limits (the new sensor keeps its own)" : "alert limits",
+        Count(Rules, "switching rule"),
+        Count(Calculated, "calculated sensor"),
+        History ? "History" : null,
+        Own is null ? null : IsNameDisplaced ? $"{Own} (removed)" : HasOwnName ? $"{Own} (the new sensor keeps its own)" : Own,
+    }.OfType<string>());
+
+    internal static string? Count(int n, string one) => n == 0 ? null : string.Create(CultureInfo.InvariantCulture, $"{n} {one}{(n == 1 ? "" : "s")}");
+}
+
+/// <summary>One sensor's settings go to another one.</summary>
+/// <param name="Only">
+/// The settings that were there when another device took the id (<see cref="SwappedSensor.Settings"/>); what was set since
+/// is the new sensor's and stays. Null = all.
+/// </param>
+public sealed record SensorMove(string From, string To, IReadOnlyCollection<string>? Only = null)
+{
+    internal bool Takes(string key) => Only is null || Only.Contains(key);
+}
+
+/// <summary>
+/// Everything that goes by a sensor's id outside the dashboards: alert limits, switching rules, calculated sensors, History,
+/// and the user's own name and correction. Many ids can move at once, also to each other's places.
+/// </summary>
+public sealed class SensorSettings
+{
+    private const string LimitsKey = "limits";
+    private const string HistoryKey = "history";
+    private const string OwnKey = "own";
+
+    private readonly List<AlertRule> _limits;
+    private readonly IReadOnlyList<AutomationRule> _rules;
+    private readonly IReadOnlyList<CalculatedSensor> _calculated;
+    private readonly List<string> _history;
+    private readonly Dictionary<string, SensorOverride> _own;
+
+    /// <summary>The lists themselves, not copies: <see cref="Move"/> changes them.</summary>
+    public SensorSettings(List<AlertRule> limits, IReadOnlyList<AutomationRule> rules, IReadOnlyList<CalculatedSensor> calculated, List<string> history,
+        Dictionary<string, SensorOverride> own)
+    {
+        _limits = limits;
+        _rules = rules;
+        _calculated = calculated;
+        _history = history;
+        _own = own;
+    }
+
+    private static string KeyOf(AutomationRule rule) => "rule:" + rule.Id;
+
+    private static string KeyOf(CalculatedSensor sensor) => "calc:" + sensor.Id;
+
+    /// <summary>What is set for this id now, one key each.</summary>
+    public IReadOnlyList<string> KeysOf(string id) =>
+    [
+        .. _limits.Exists(r => r.SensorId == id) ? new[] { LimitsKey } : [],
+        .. _history.Contains(id) ? new[] { HistoryKey } : [],
+        .. _own.ContainsKey(id) ? new[] { OwnKey } : [],
+        .. _rules.Where(r => r.SensorId == id).Select(KeyOf),
+        .. _calculated.Where(c => c.Inputs.Contains(id)).Select(KeyOf),
+    ];
+
+    /// <param name="only">As <see cref="SensorMove.Only"/>.</param>
+    /// <param name="moves">All that would move with it.</param>
+    /// <param name="stranded">See <see cref="Move"/>.</param>
+    public SensorUses UsesOf(string id, IReadOnlyCollection<string>? only, IReadOnlyList<SensorMove> moves, IReadOnlyList<SensorMove> stranded)
+    {
+        ArgumentNullException.ThrowIfNull(moves);
+        bool Has(string key) => only is null || only.Contains(key);
+        var limits = Has(LimitsKey) && _limits.Exists(r => r.SensorId == id);
+        var own = Has(OwnKey) ? _own.GetValueOrDefault(id) : null;
+        var (limitsGo, limitsLost) = Places(LimitsKey, _limits.Select(r => r.SensorId), moves, stranded);
+        var (ownGo, ownLost) = Places(OwnKey, _own.Keys, moves, stranded);
+        return new SensorUses(
+            Limits: limits,
+            HasOwnLimits: limits && limitsLost.Contains(id),
+            IsDisplaced: limits && limitsGo.Values.Contains(id) && !limitsGo.ContainsKey(id) && !limitsLost.Contains(id),
+            Rules: _rules.Count(r => r.SensorId == id && Has(KeyOf(r))),
+            Calculated: _calculated.Count(c => c.Inputs.Contains(id) && Has(KeyOf(c)) && (moves.All(m => m.From != id) || Inputs(c, moves).ContainsKey(id))),
+            History: _history.Contains(id) && Has(HistoryKey),
+            Own: own is null ? null : Words(own),
+            HasOwnName: own is not null && ownLost.Contains(id),
+            IsNameDisplaced: own is not null && ownGo.Values.Contains(id) && !ownGo.ContainsKey(id) && !ownLost.Contains(id));
+    }
+
+    /// <summary>Carries out all moves together, from how things are now.</summary>
+    /// <param name="stranded">
+    /// Ids another device has now, for whose old sensor there is no counterpart (To isn't used). Their old limits and names
+    /// make room for one that moves there.
+    /// </param>
+    public void Move(IReadOnlyList<SensorMove> moves, IReadOnlyList<SensorMove> stranded)
+    {
+        ArgumentNullException.ThrowIfNull(moves);
+        ArgumentNullException.ThrowIfNull(stranded);
+        var (limitsGo, limitsLost) = Places(LimitsKey, _limits.Select(r => r.SensorId), moves, stranded);
+        var limitsTaken = limitsGo.Values.ToHashSet(StringComparer.Ordinal);
+        _limits.RemoveAll(r => !limitsGo.ContainsKey(r.SensorId) && (limitsLost.Contains(r.SensorId) || limitsTaken.Contains(r.SensorId)));
+        foreach (var rule in _limits)
+        {
+            rule.SensorId = limitsGo.GetValueOrDefault(rule.SensorId, rule.SensorId);
+        }
+
+        var (ownGo, ownLost) = Places(OwnKey, _own.Keys, moves, stranded);
+        var moved = ownGo.Select(p => (Id: p.Value, Own: _own[p.Key])).ToList();
+        foreach (var id in ownGo.Keys.Concat(ownLost))
+        {
+            _own.Remove(id);
+        }
+
+        foreach (var (id, own) in moved)
+        {
+            _own[id] = own;
+        }
+
+        var targets = moves.ToDictionary(m => m.From, StringComparer.Ordinal);
+        foreach (var rule in _rules)
+        {
+            if (rule.SensorId is { } id && targets.TryGetValue(id, out var move) && move.Takes(KeyOf(rule)))
+            {
+                rule.SensorId = move.To;
+            }
+        }
+
+        foreach (var sensor in _calculated)
+        {
+            var inputs = Inputs(sensor, moves);
+            for (var i = 0; i < sensor.Inputs.Count; i++)
+            {
+                sensor.Inputs[i] = inputs.GetValueOrDefault(sensor.Inputs[i], sensor.Inputs[i]);
+            }
+        }
+
+        List<string> history = [.. _history.Select(id => targets.TryGetValue(id, out var move) && move.Takes(HistoryKey) ? move.To : id).Distinct(StringComparer.Ordinal)];
+        _history.Clear();
+        _history.AddRange(history);
+    }
+
+    /// <summary>
+    /// For things a sensor has only one of. Go: old id → new. Lost: ids whose thing goes because the new sensor has its own,
+    /// or another one got there first.
+    /// </summary>
+    private static (Dictionary<string, string> Go, HashSet<string> Lost) Places(string key, IEnumerable<string> having, IReadOnlyList<SensorMove> moves, IReadOnlyList<SensorMove> stranded)
+    {
+        var ids = having.ToHashSet(StringComparer.Ordinal);
+        var going = moves.Where(m => ids.Contains(m.From) && m.Takes(key)).ToList();
+        var taken = ids.Except(going.Select(m => m.From)).Except(stranded.Where(s => s.Takes(key)).Select(s => s.From)).ToHashSet(StringComparer.Ordinal);
+        var go = new Dictionary<string, string>(StringComparer.Ordinal);
+        var lost = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var move in going)
+        {
+            if (taken.Add(move.To))
+            {
+                go[move.From] = move.To;
+            }
+            else
+            {
+                lost.Add(move.From);
+            }
+        }
+
+        return (go, lost);
+    }
+
+    /// <summary>The inputs of a calculated sensor that change. One stays where the new sensor is an input already: A + A is no total.</summary>
+    private static Dictionary<string, string> Inputs(CalculatedSensor sensor, IReadOnlyList<SensorMove> moves)
+    {
+        var going = moves.Where(m => sensor.Inputs.Contains(m.From) && m.Takes(KeyOf(sensor))).DistinctBy(m => m.To).ToDictionary(m => m.From, m => m.To, StringComparer.Ordinal);
+        while (going.FirstOrDefault(g => sensor.Inputs.Exists(i => i == g.Value && !going.ContainsKey(i))) is { Key: { } blocked })
+        {
+            going.Remove(blocked); // its own place is taken again: look once more
+        }
+
+        return going;
+    }
+
+    private static string Words(SensorOverride own)
+    {
+        var words = new[] { string.IsNullOrWhiteSpace(own.Name) ? null : "name", own.HasCorrection ? "correction" : null, own.Hidden ? "hidden" : null }.OfType<string>().ToList();
+        return words.Count == 0 ? "name" : string.Join(" and ", words);
+    }
+}

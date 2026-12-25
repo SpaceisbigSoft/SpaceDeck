@@ -68,6 +68,9 @@ public sealed class SensorCustomizations
     /// <summary>The hardware ids whose name in <see cref="FirstHardware"/> is known to be right (<see cref="TiedHardware.Remember"/>).</summary>
     public HashSet<string> CheckedHardware { get; set; } = new(StringComparer.Ordinal);
 
+    /// <summary>Sensor ids another device has now, with what they were before (<see cref="SwappedSensors"/>).</summary>
+    public Dictionary<string, SwappedSensor> Swapped { get; set; } = new(StringComparer.Ordinal);
+
     /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? OtherKeys { get; set; }
@@ -164,6 +167,14 @@ public static class CustomizationStore
         c.FirstHardware = new Dictionary<string, string>(
             (c.FirstHardware ?? new Dictionary<string, string>()).Where(kv => !string.IsNullOrEmpty(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value)),
             StringComparer.Ordinal);
+        c.Swapped = new Dictionary<string, SwappedSensor>(
+            (c.Swapped ?? new Dictionary<string, SwappedSensor>()).Where(kv => !string.IsNullOrEmpty(kv.Key) && kv.Value is { Name: not null, Hardware: not null }),
+            StringComparer.Ordinal);
+        foreach (var swapped in c.Swapped.Values)
+        {
+            swapped.Settings ??= [];
+        }
+
         c.CheckedHardware = new HashSet<string>((c.CheckedHardware ?? []).Where(c.FirstHardware.ContainsKey), StringComparer.Ordinal);
         return c;
     }

@@ -76,6 +76,11 @@ public sealed partial class DashboardViewModel : ObservableObject
 
         linker.Relinked += moves =>
         {
+            if (moves.Count == 0)
+            {
+                return;
+            }
+
             if (_busy)
             {
                 Replace(); // part of a larger step
@@ -256,18 +261,50 @@ public sealed partial class DashboardViewModel : ObservableObject
     {
         SaveNudges(); // the list is made from the documents
         var key = (from.Id, from.Name, hardwareId);
-        if (_restDeclined.Contains(key) || Find() is not { } rest)
+        if (Find() is not { } rest || (rest.Swapped is null && _restDeclined.Contains(key)))
         {
+            return; // settings that go by a wrong reading are never kept quiet about
+        }
+
+        Carry(rest, Find, () => _restDeclined.Add(key));
+
+        RestOfDevice? Find() => RestOfDevice.Find(from, hardwareId, _services.Store, _settings, Documents());
+    }
+
+    private List<DashboardDocument> Documents() => [.. Dashboards.Select(d => d.Document)];
+
+    /// <summary>Said until the user decides: since a card was swapped, limits or rules go by another reading. Null = nothing to say.</summary>
+    public string? SwapNotice => _services.Store.Customizations.Swapped.Values.All(s => s.Settled) ? null : FindSwapped()?.Swapped?.Text;
+
+    /// <summary>"Check…" beside <see cref="SwapNotice"/>: the list, with everything else that still uses the old card.</summary>
+    public void CheckSwap()
+    {
+        SaveNudges();
+        if (FindSwapped() is { } rest)
+        {
+            Carry(rest, FindSwapped, () => { });
+        }
+    }
+
+    private RestOfDevice? FindSwapped() => RestOfDevice.FindSwapped(_services.Store, _settings, Documents());
+
+    /// <summary>Shows the list and does what the user says.</summary>
+    /// <param name="find">Makes the same list again, to see whether it still holds.</param>
+    private void Carry(RestOfDevice rest, Func<RestOfDevice?> find, Action declined)
+    {
+        var answer = _services.Dialogs.ReplaceRest(rest);
+        if (answer != RestAnswer.Replace)
+        {
+            declined();
+            if (answer == RestAnswer.Keep)
+            {
+                _services.Store.Customizations.Settle(rest.SwappedIds);
+            }
+
             return;
         }
 
-        if (!_services.Dialogs.ReplaceRest(rest))
-        {
-            _restDeclined.Add(key);
-            return;
-        }
-
-        if (!rest.IsSameAs(Find()))
+        if (!rest.IsSameAs(find()))
         {
             _services.Dialogs.ShowError("The sensors changed while the list was open. Nothing was replaced.");
             return;
@@ -281,10 +318,8 @@ public sealed partial class DashboardViewModel : ObservableObject
                 dashboard.Replace(rest);
             }
 
-            _services.Linker.RelinkAll(rest.Gone);
+            _services.Linker.Relink(rest);
         });
-
-        RestOfDevice? Find() => RestOfDevice.Find(from, hardwareId, _services.Store, _settings, [.. Dashboards.Select(d => d.Document)]);
     }
 
     /// <summary>A dashboard's own window asks for "Edit layout"; the main window goes there.</summary>

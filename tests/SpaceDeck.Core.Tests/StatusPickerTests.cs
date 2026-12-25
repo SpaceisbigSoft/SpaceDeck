@@ -25,6 +25,14 @@ public class StatusPickerTests
         CoolerRestart = new CoolerRestartMessage(CoolerRestartBlock.None),
     };
 
+    [Fact]
+    public void SettingsThatGoByAnotherReading_AreSaid_WithTheListBehindTheButton()
+    {
+        var report = StatusPicker.Pick(Input() with { Swapped = "RTX 4070 numbers its sensors differently." });
+        Assert.Equal((StatusSeverity.Warning, "RTX 4070 numbers its sensors differently.", StatusActionKind.CheckSwap), (report.Line.Severity, report.Line.Text, report.Line.Action!.Kind));
+        Assert.Equal(StatusActionKind.CheckSwap, Assert.Single(report.Alerts).Action!.Kind);
+    }
+
     private static DateTime At(int hour, int minute, int day = 22) => new(2026, 12, day, hour, minute, 0);
 
     private static List<StatusSensor> Many(int count, bool limits = true) =>

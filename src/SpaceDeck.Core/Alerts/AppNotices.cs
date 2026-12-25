@@ -24,6 +24,9 @@ public enum NoticeKind
     Storage,
     Alerts,
     PausedAutomation,
+
+    /// <summary>Limits or rules go by another reading since a card was swapped.</summary>
+    Swapped,
 }
 
 /// <summary>How much a collector or sensor-source problem matters next to the other notices.</summary>
@@ -96,6 +99,9 @@ public static class AppNotices
     /// <summary>A problem with the user's own files (settings not read or not saved), until the user closes it; null when none.</summary>
     public static AppNotice? ForStorage(string? problem) => problem is null ? null : new(NoticeSeverity.Warning, problem, "OK");
 
+    /// <summary>Settings that go by another reading since a card was swapped (<see cref="Customization.SwapNotice"/>), until the user decided; null when none.</summary>
+    public static AppNotice? ForSwapped(string? text) => text is null ? null : new(NoticeSeverity.Warning, text, "Check…");
+
     /// <summary>The status entry (and catalog source) of FanControl's Lian Li plugin.</summary>
     private const string PluginSource = "lianli";
 
@@ -132,10 +138,12 @@ public static class AppNotices
     /// </summary>
     /// <param name="system">The collector or sensor-source problem there is, or null.</param>
     /// <param name="alerts">The highest active alert level.</param>
-    public static NoticeKind Pick(SystemNoticeRank? system, bool storage, AlertLevel alerts, bool paused) =>
+    /// <param name="swapped">There is a <see cref="ForSwapped"/>: alerts may be about the wrong reading.</param>
+    public static NoticeKind Pick(SystemNoticeRank? system, bool storage, AlertLevel alerts, bool paused, bool swapped = false) =>
         system == SystemNoticeRank.NoReadings ? NoticeKind.System
         : alerts == AlertLevel.Critical && system != SystemNoticeRank.Replay ? NoticeKind.Alerts
         : storage ? NoticeKind.Storage
+        : swapped && system != SystemNoticeRank.Replay ? NoticeKind.Swapped
         : system is SystemNoticeRank.Replay or SystemNoticeRank.Error ? NoticeKind.System
         : alerts != AlertLevel.Normal ? NoticeKind.Alerts
         : system is not null ? NoticeKind.System

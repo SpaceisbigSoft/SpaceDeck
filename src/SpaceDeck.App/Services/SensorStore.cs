@@ -720,6 +720,11 @@ public sealed partial class SensorStore : ObservableObject
         }
 
         _customizations.RecordHardware(items); // first: it takes the names from before this list
+        if (!AppMode.IsReplay) // each replay is of another PC
+        {
+            _customizations.RecordSwapped(items, _settings);
+        }
+
         _customizations.RecordKnown(items);
         MotherboardName = catalog.Hardware.FirstOrDefault(h => h.Kind == HardwareKind.Motherboard)?.Name;
 

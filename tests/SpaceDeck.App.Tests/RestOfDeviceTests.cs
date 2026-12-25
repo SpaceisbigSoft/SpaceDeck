@@ -83,7 +83,7 @@ public sealed class RestOfDeviceTests
 
         public List<RestOfDevice> Asked { get; } = [];
 
-        public bool Answer { get; set; } = true;
+        public RestAnswer Answer { get; set; } = RestAnswer.Replace;
 
         public TileSpec Tile(string id) => Dashboards.Dashboards.SelectMany(d => d.Document.Tiles).Single(t => t.Id == id);
 
@@ -144,7 +144,7 @@ public sealed class RestOfDeviceTests
     [Fact]
     public void NotNow_ChangesNothing_AndIsNotAskedAgain() => WpfApp.Run(true, () =>
     {
-        using var pc = new Pc { Answer = false };
+        using var pc = new Pc { Answer = RestAnswer.NotNow };
         pc.NewAmdCard();
         pc.Linker.Relink(Nvidia + "/temperature/0", pc.Store.SensorsById[Amd + "/temperature/0"]);
         Assert.Equal(Nvidia, pc.Tile("s").Hardware);
@@ -169,12 +169,15 @@ public sealed class RestOfDeviceTests
         Assert.Equal(Amd + "/temperature/2", Assert.Single(pc.Settings.AlertRules).SensorId);
     });
 
-    /// <summary>The new card has the old one's ids, for other readings: tiles know their card, limits go by the id.</summary>
+    /// <summary>A card of the same maker with the old one's ids: core and hot spot have changed places.</summary>
+    private static void NewNvidiaCard(Pc pc, params (string Tail, string Name, SensorKind Kind)[] more) =>
+        pc.Catalog(2, Nvidia, "NVIDIA GeForce RTX 4070", [("temperature/0", "GPU Hot Spot", SensorKind.Temperature), ("temperature/2", "GPU Core", SensorKind.Temperature), .. more]);
+
     [Fact]
     public void ANewCardWithTheOldIds_DoesNotMixThemUp() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc();
-        pc.Catalog(2, Nvidia, "NVIDIA GeForce RTX 4070", ("temperature/0", "GPU Hot Spot", SensorKind.Temperature), ("temperature/2", "GPU Core", SensorKind.Temperature));
+        NewNvidiaCard(pc);
         var side = pc.Dashboards.Dashboards.Single(d => d.Id == "side");
         side.SetDevice(Assert.Single(side.Tiles), Nvidia);
 
@@ -182,7 +185,68 @@ public sealed class RestOfDeviceTests
         Assert.Equal([Nvidia + "/temperature/2"], pc.Tile("a").Sensors);
         Assert.Equal([Nvidia + "/temperature/2", Nvidia + "/temperature/0", Cpu + "/power/0"], pc.Tile("b").Sensors);
         Assert.NotNull(TileDevices.SensorFor(pc.Tile("b"), Nvidia + "/temperature/0", pc.Store));
+        Assert.Equal((Nvidia + "/temperature/0", 97), (Assert.Single(pc.Settings.AlertRules).SensorId, pc.Settings.AlertRules[0].WarningAbove)); // still the hot spot's
+        Assert.Equal("Hottest", pc.Customizations.Get(Nvidia + "/temperature/0")?.Name);
+        Assert.Null(pc.Customizations.Get(Nvidia + "/temperature/2"));
+    });
+
+    /// <summary>Nothing has to be missing for the limits to be wrong: it is said until the user decides.</summary>
+    [Fact]
+    public void LimitsThatWatchAnotherReading_AreSaid_UntilTheUserDecides() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc { Answer = RestAnswer.NotNow };
+        Assert.Null(pc.Dashboards.SwapNotice);
+        NewNvidiaCard(pc);
+        const string Said = "RTX 4070 numbers its sensors differently than RTX 3060 Ti: 1 alert limit and 1 other setting now go by another reading.";
+        Assert.Equal(Said, pc.Dashboards.SwapNotice);
+
+        pc.Dashboards.CheckSwap();
+        Assert.Equal(Said, pc.Dashboards.SwapNotice);
         Assert.Equal(Nvidia + "/temperature/2", Assert.Single(pc.Settings.AlertRules).SensorId);
+
+        pc.Answer = RestAnswer.Replace;
+        pc.Dashboards.CheckSwap();
+        Assert.Null(pc.Dashboards.SwapNotice);
+        Assert.Equal(Nvidia + "/temperature/0", Assert.Single(pc.Settings.AlertRules).SensorId);
+        Assert.Equal(2, pc.Asked.Count);
+    });
+
+    [Fact]
+    public void KeepAsItIs_ChangesNothing_AndIsTheEndOfIt() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc { Answer = RestAnswer.Keep };
+        NewNvidiaCard(pc);
+        pc.Dashboards.CheckSwap();
+        Assert.Null(pc.Dashboards.SwapNotice);
+        Assert.Equal(Nvidia + "/temperature/2", Assert.Single(pc.Settings.AlertRules).SensorId);
+        NewNvidiaCard(pc); // the next start
+        Assert.Null(pc.Dashboards.SwapNotice);
+    });
+
+    /// <summary>A sensor only the new card has was never the old one's: it is free to take over another maker's name.</summary>
+    [Fact]
+    public void TheNewCardsOwnSensors_AreCounterparts() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        NewNvidiaCard(pc, ("temperature/5", "GPU Memory", SensorKind.Temperature), ("load/4", "D3D 3D", SensorKind.Load));
+        pc.Dashboards.CheckSwap();
+        Assert.Equal(["GPU Package"], Assert.Single(pc.Asked).Unmatched);
+        Assert.Equal([Nvidia + "/temperature/5"], pc.Settings.HistorySensors);
+        Assert.Equal(Nvidia + "/load/4", pc.Settings.Automation.Rules[0].SensorId);
+    });
+
+    /// <summary>One id can't stand for two cards in a tile, so the list says which sensor goes.</summary>
+    [Fact]
+    public void ASensorPushedOutOfItsTile_IsNamedInTheList() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        pc.Catalog(2, Nvidia, "NVIDIA GeForce RTX 4070", ("temperature/2", "GPU Core", SensorKind.Temperature));
+        pc.Dashboards.CheckSwap();
+        var row = Assert.Single(Assert.Single(pc.Asked).Rows, r => r.NewName == "no match");
+        Assert.Equal("GPU Hot Spot", row.Name);
+        Assert.Contains("alert limits", row.Uses, StringComparison.Ordinal);
+        Assert.EndsWith("It goes from 1 tile: GPU Core has its number now.", row.Uses, StringComparison.Ordinal);
+        Assert.Equal([Nvidia + "/temperature/2", Cpu + "/power/0"], pc.Tile("b").Sensors);
     });
 
     [Fact]
@@ -204,7 +268,7 @@ public sealed class RestOfDeviceTests
     [InlineData(true)]
     public void TheList_IsShownBefore(bool newLook) => WpfApp.Run(newLook, () =>
     {
-        using var pc = new Pc { Answer = false };
+        using var pc = new Pc { Answer = RestAnswer.NotNow };
         pc.NewAmdCard();
         pc.Linker.Relink(Nvidia + "/temperature/0", pc.Store.SensorsById[Amd + "/temperature/0"]);
         var window = new ReplaceRestWindow(Assert.Single(pc.Asked)) { Left = -10000, Top = -10000, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual };
@@ -214,6 +278,7 @@ public sealed class RestOfDeviceTests
         Assert.Contains(All<TextBlock>(window), t => t.Text == "Also use RX 7800 XT wherever RTX 3060 Ti is missing?");
         Assert.Contains(All<TextBlock>(window), t => t.Text == "Temperature: 1 tile, alert limits");
         Assert.Single(All<Button>(window), b => Equals(b.Content, "Replace all"));
+        Assert.DoesNotContain(All<Button>(window), b => Equals(b.Content, "Keep as it is") && b.IsVisible); // no id was reused
         window.Close();
         BindingErrors.AssertNone(errors.Found.Where(e => !BindingErrors.IsWpfsOwn(e)));
     });

@@ -88,6 +88,16 @@ public class AppNoticesTests
     }
 
     [Fact]
+    public void ASwappedCard_GoesBeforeTheAlertsItMayHaveMixedUp()
+    {
+        Assert.Equal(NoticeKind.Swapped, AppNotices.Pick(null, storage: false, AlertLevel.Warning, paused: true, swapped: true));
+        Assert.Equal(NoticeKind.Alerts, AppNotices.Pick(null, storage: false, AlertLevel.Critical, paused: true, swapped: true));
+        Assert.Equal(NoticeKind.System, AppNotices.Pick(SystemNoticeRank.NoReadings, storage: false, AlertLevel.Normal, paused: false, swapped: true));
+        Assert.Equal("Check…", AppNotices.ForSwapped("x")?.ActionText);
+        Assert.Null(AppNotices.ForSwapped(null));
+    }
+
+    [Fact]
     public void Pick_NothingToShow() =>
         Assert.Equal(NoticeKind.None, AppNotices.Pick(null, storage: false, AlertLevel.Normal, paused: false));
 

@@ -992,10 +992,11 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
                 }
 
                 var from = TileDevices.Of(spec, id, store);
+                var kind = RestOfDevice.OldKindOf(id, store.Customizations);
                 TileDevices.Replace(spec, id, sensor);
                 Rebuild();
                 Save(LayoutStepNames.ReplaceSensor(name, sensor.Name));
-                if (from is not null)
+                if (from is not null && kind == sensor.Kind)
                 {
                     DeviceReplaced?.Invoke(from, sensor.HardwareId);
                 }

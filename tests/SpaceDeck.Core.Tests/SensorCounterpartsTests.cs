@@ -58,8 +58,7 @@ public class SensorCounterpartsTests
         var found = Match(
             [Gone("load/1", "D3D Copy", SensorKind.Load), Gone("load/2", "D3D Copy", SensorKind.Load), Gone("load/3", "D3D Copy", SensorKind.Load)],
             There("load/2", "D3D Copy", SensorKind.Load), There("load/5", "D3D Copy", SensorKind.Load));
-        Assert.Equal(2, found.Count);
-        Assert.Equal(2, found.Values.Distinct().Count());
+        Assert.Equal(new() { ["load/2"] = "load/2", ["load/1"] = "load/5" }, found); // the same number first
     }
 
     [Theory]

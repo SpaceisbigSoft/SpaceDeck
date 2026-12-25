@@ -174,7 +174,12 @@ public sealed class DialogService
     /// <summary>
     /// Lists what else used a device that is gone, and asks whether all of it is replaced too. Set in tests, where nobody can answer.
     /// </summary>
-    public Func<RestOfDevice, bool> ReplaceRest { get; set; } = rest => new ReplaceRestWindow(rest) { Owner = Owner }.ShowDialog() == true;
+    public Func<RestOfDevice, RestAnswer> ReplaceRest { get; set; } = rest =>
+    {
+        var window = new ReplaceRestWindow(rest) { Owner = Owner };
+        window.ShowDialog();
+        return window.Answer;
+    };
 
     /// <summary>Asks for a line of text. Null if cancelled or left blank.</summary>
     public string? Prompt(string title, string label, string initial)

@@ -45,13 +45,20 @@ public sealed class SensorLinker
         var known = _customizations.Known(oldId);
         var device = RestOfDevice.DeviceOf(oldId, _customizations);
         var isAlike = SensorMatcher.IsAlike(oldId, known, RelinkViewModel.CandidateOf(replacement));
-        if (isAlike)
+
+        // While the settings on the new id are still those of a sensor that is gone, none may join them: they couldn't be told
+        // apart. All of them are moved together, by the list that is offered next.
+        if (!isAlike || !_customizations.IsMeantForAnother(newId))
         {
-            _customizations.Move(oldId, newId);
+            if (isAlike)
+            {
+                _customizations.Move(oldId, newId);
+            }
+
+            MoveSettings(oldId, newId, isSameKind: known is null || known.Kind == replacement.Kind, isAlike);
+            _settings.Save();
         }
 
-        MoveSettings(oldId, newId, isSameKind: known is null || known.Kind == replacement.Kind, isAlike);
-        _settings.Save();
         Relinked?.Invoke([(oldId, newId)]);
         if (isAlike && device is not null)
         {
@@ -59,24 +66,19 @@ public sealed class SensorLinker
         }
     }
 
-    /// <summary>The same for many sensors, each with its counterpart on the same kind of hardware (<see cref="RestOfDevice.Gone"/>).</summary>
-    public void RelinkAll(IReadOnlyList<KeyValuePair<string, SensorItem>> replacements)
+    /// <summary>
+    /// The same for all sensors of a device at once, each with its counterpart (<see cref="RestOfDevice"/>), also where the new
+    /// device has the old one's ids. What the old sensors were stays known: tiles that undo brings back can still name them.
+    /// </summary>
+    public void Relink(RestOfDevice rest)
     {
-        ArgumentNullException.ThrowIfNull(replacements);
-        if (replacements.Count == 0)
-        {
-            return;
-        }
-
-        List<(string OldId, string NewId)> moves = [.. replacements.Select(r => (r.Key, r.Value.Id))];
-        _customizations.MoveAll(moves);
-        foreach (var (oldId, newId) in moves)
-        {
-            MoveSettings(oldId, newId, isSameKind: true, isAlike: true);
-        }
-
+        ArgumentNullException.ThrowIfNull(rest);
+        _customizations.SettingsOf(_settings).Move(rest.Moves, rest.Stranded);
         _settings.Save();
-        Relinked?.Invoke(moves);
+        _customizations.Settle(rest.SwappedIds);
+
+        // An id that is still there is another sensor's now: tiles are put right by their own card's name, not by the id.
+        Relinked?.Invoke([.. rest.Moves.Where(m => m.Only is null).Select(m => (m.From, m.To))]);
     }
 
     private void MoveSettings(string oldId, string newId, bool isSameKind, bool isAlike)

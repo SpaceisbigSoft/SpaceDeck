@@ -35,6 +35,8 @@ public sealed partial class MainViewModel : ObservableObject
     private Action? _bannerAction;
 
     /// <summary>The collector or sensor-source problem there is, or null; its rank decides what it goes before.</summary>
+    private readonly TrayService _tray;
+    private bool _toldSwap;
     private (string Text, string? ActionText, Action? Action, NoticeSeverity Severity, SystemNoticeRank Rank)? _systemNotice;
     private bool _suppressProfileSwitch;
 
@@ -103,6 +105,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         Status = status;
         _recorder = recorder;
+        _tray = tray;
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(settings);
         _store = store;
@@ -263,6 +266,9 @@ public sealed partial class MainViewModel : ObservableObject
             case StatusActionKind.Dismiss:
                 StorageNotices.Shared.Dismiss();
                 break;
+            case StatusActionKind.CheckSwap:
+                CheckSwap();
+                break;
             case StatusActionKind.StopRecording:
                 _recorder.StopByUser(); // or its rule would start another at once
                 break;
@@ -270,6 +276,12 @@ public sealed partial class MainViewModel : ObservableObject
                 _alerts.Silence(id);
                 break;
         }
+    }
+
+    private void CheckSwap()
+    {
+        Dashboards.CheckSwap();
+        UpdateNotices();
     }
 
     public ObservableCollection<string> FanProfiles { get; } = [];
@@ -567,7 +579,14 @@ public sealed partial class MainViewModel : ObservableObject
         var storage = AppNotices.ForStorage(StorageNotices.Shared.Current);
         var paused = AppNotices.ForPausedAutomation(_automation.IsHolding, rulesInUse, until);
 
-        switch (AppNotices.Pick(_systemNotice?.Rank, storage is not null, level, paused is not null))
+        var swapped = AppNotices.ForSwapped(Dashboards.SwapNotice);
+        if (swapped is not null && !_toldSwap)
+        {
+            _toldSwap = true; // the window may be in the tray; once per start until it is decided
+            _tray.Notify("Check your alert limits and rules", swapped.Text, critical: false, page: "alerts");
+        }
+
+        switch (AppNotices.Pick(_systemNotice?.Rank, storage is not null, level, paused is not null, swapped is not null))
         {
             case NoticeKind.System when _systemNotice is { } system:
                 // A lasting sensor-source error mustn't hide the alerts (with no readings or in a replay they're old).
@@ -581,6 +600,9 @@ public sealed partial class MainViewModel : ObservableObject
                 break;
             case NoticeKind.Storage:
                 Show(storage, StorageNotices.Shared.Dismiss); // "OK" shows whatever else there is
+                break;
+            case NoticeKind.Swapped:
+                Show(swapped, CheckSwap);
                 break;
             case NoticeKind.Alerts:
                 Show(AppNotices.ForAlerts(active), () => Open("alerts"));
