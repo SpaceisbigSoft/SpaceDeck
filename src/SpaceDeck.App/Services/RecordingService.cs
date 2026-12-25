@@ -89,11 +89,15 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
     /// <summary>How often the CSV and the summary reach the disk while recording: what a crash can cost.</summary>
     private static readonly TimeSpan SaveEvery = TimeSpan.FromSeconds(30);
 
+    /// <summary>How long stopping waits for a disk that doesn't answer: the window stands still meanwhile.</summary>
+    private static readonly TimeSpan StopPatience = TimeSpan.FromSeconds(5);
+
     private readonly SensorStore _store;
     private readonly Lock _gate = new();
     private RecordingSession? _session;
     private RecordingSensorStats[] _sensors = [];
     private RecordingSummary? _current;
+    private volatile string? _saveProblem;
 
     [ObservableProperty]
     private bool _isRecording;
@@ -170,6 +174,7 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
         }
 
         _sensors = [.. sensors.Select(s => new RecordingSensorStats(s.Id, s.Name, s.GroupName, s.Kind, s.Unit, null, null, null, 0, 0, s.OriginalName))];
+        _saveProblem = null;
         var line = new StringBuilder();
         var (first, columns) = (_current, _sensors);
         var session = new RecordingSession(
@@ -187,7 +192,7 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
                 return line.ToString();
             },
             () => csv.Flush(flushToDisk: true), // past Windows' own cache too: a blue screen loses what is still in it
-            progress => _ = SaveSummary(Summary(first, columns, progress, inProgress: true)), // failed: the next one may do better, and stopping says so
+            (progress, isFinal) => _saveProblem = SaveSummary(Summary(first, columns, progress, inProgress: !isFinal)), // stopping says what the last one said
             SaveEvery);
         lock (_gate)
         {
@@ -219,11 +224,11 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
             _session = null;
         }
 
-        var result = session.Finish(); // what is still waiting; mostly nothing
+        var result = session.Finish(StopPatience); // what is still waiting (mostly nothing), and the summary
         var lostEnd = result.Problem;
         var summary = Summary(current, _sensors, result, inProgress: false);
         _current = null;
-        if (SaveSummary(summary) is { } problem)
+        if (lostEnd is null && _saveProblem is { } problem)
         {
             StatusText = $"Couldn't save the summary: {problem}";
         }

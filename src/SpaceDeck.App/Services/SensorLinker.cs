@@ -1,4 +1,5 @@
 using SpaceDeck.App.ViewModels;
+using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Customization;
 
 namespace SpaceDeck.App.Services;
@@ -6,9 +7,10 @@ namespace SpaceDeck.App.Services;
 /// <summary>
 /// Points everything that used a sensor id at another one — dashboard tiles, alert rules, automation sensor rules,
 /// calculated-sensor inputs, the History page and the sensor's rename/correction — when hardware changed and the old
-/// sensor is gone. A switching rule and a calculated sensor go along only to the same kind of reading ("above 80" means nothing for
-/// a fan): otherwise they keep the missing one, and say so. What was set for the sensor itself (alert limits, name, correction) goes along only to the same kind of
-/// reading on the same kind of hardware; otherwise it stays with the old one, should that come back.
+/// sensor is gone. A switching rule and a calculated sensor go along only to the same kind of reading ("above 80" means
+/// nothing for a fan): otherwise they keep the missing one, and say so. So does a
+/// calculated sensor that has the new one already (A + A is no total) or would get another calculated one. What was set for
+/// the sensor itself (alert limits, name, correction) goes along only to the same kind of reading on the same kind of hardware; otherwise it stays with the old one, should that come back.
 /// </summary>
 public sealed class SensorLinker
 {
@@ -76,7 +78,7 @@ public sealed class SensorLinker
             automation.SensorId = newId;
         }
 
-        foreach (var calc in _settings.CalculatedSensors.Where(_ => isSameKind))
+        foreach (var calc in _settings.CalculatedSensors.Where(c => isSameKind && !CalculatedSensor.IsCalculated(newId) && !c.Inputs.Contains(newId)))
         {
             for (var i = 0; i < calc.Inputs.Count; i++)
             {

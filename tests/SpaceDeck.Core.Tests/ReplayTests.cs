@@ -99,6 +99,11 @@ public class ReplayTests
         source.Open();
         Assert.Contains("missing", source.StatusMessage, StringComparison.Ordinal);
 
+        using var single = Gzip(Good.Replace("{\"t\":1000,\"v\":[2]}", "{\"t\":10", StringComparison.Ordinal));
+        using var snapshot = new ReplaySource(SensorRecording.Read(single));
+        snapshot.Open();
+        Assert.Contains("missing", snapshot.StatusMessage, StringComparison.Ordinal); // one sample left looks like a report
+
         // A crash while recording: the file ends in the middle of the compressed data.
         var random = new Random(1);
         using var file = Gzip(Good + string.Concat(Enumerable.Range(2, 5000).Select(i => FormattableString.Invariant($"{{\"t\":{i * 1000},\"v\":[{random.Next()}]}}\n"))));

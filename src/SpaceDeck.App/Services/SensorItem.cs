@@ -28,7 +28,7 @@ public enum ValueLevel
 /// </summary>
 public sealed class SensorItem : ObservableObject
 {
-    /// <summary>One hour at the default 1 s poll interval; read more often, the older samples are thinned out to an hour all the same.</summary>
+    /// <summary>One hour at the default 1 s poll interval.</summary>
     public const int HistoryCapacity = 3600;
 
     // Fallback warning/critical points for temperatures that have no alert rule (rules drive Level otherwise).

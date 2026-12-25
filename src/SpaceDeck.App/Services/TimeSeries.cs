@@ -86,7 +86,14 @@ public sealed class TimeSeries
             _count = 0;
         }
 
-        Push(timeUnixMs, Sanitize(value));
+        _times[_head] = timeUnixMs;
+        _values[_head] = Sanitize(value);
+        _head = (_head + 1) % _times.Length;
+        if (_count < _times.Length)
+        {
+            _count++;
+        }
+
         _hasEnded = false;
         Changed?.Invoke();
     }

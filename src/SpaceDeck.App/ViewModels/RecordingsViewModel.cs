@@ -214,8 +214,10 @@ public sealed partial class RecordingsViewModel : ObservableObject
     internal static string NameOf(RecordingSensorStats sensor) =>
         sensor.Group.Length > 0 && sensor.Name is "Temperature" or "Composite Temperature" ? $"{sensor.Group} {sensor.Name}" : sensor.Name;
 
+    internal const string Unfinished = " · the end is missing (it couldn't be written)";
+
     private static string Ending(RecordingSummary summary, IReadOnlyList<CrashReport> crashes) =>
-        !summary.InProgress ? summary.Incomplete ? " · the end is missing (the disk was full or gone)" : ""
+        !summary.InProgress ? summary.Incomplete ? Unfinished : ""
         : CrashReports.EndedInCrash(crashes, summary.End.ToUnixTimeMilliseconds()) ? " · ended by a PC crash, see Stability"
         : " · ended unexpectedly";
 }
@@ -235,7 +237,7 @@ public sealed partial class RecordingSummaryViewModel : ObservableObject
         Summary = summary;
         Title = summary.Name;
         var period = Themes.SkinManager.NewLook ? RecordingRow.PeriodOf(summary) : $"{Appearance.When(summary.Start.LocalDateTime, isKept: true)} – {summary.End.LocalDateTime:t}";
-        Subtitle = $"{period} · {RecordingService.Format(summary.Duration)} · {summary.Samples:N0} samples";
+        Subtitle = $"{period} · {RecordingService.Format(summary.Duration)} · {summary.Samples:N0} samples{(summary.Incomplete ? RecordingsViewModel.Unfinished : "")}";
         Rows =
         [
             .. summary.Sensors
