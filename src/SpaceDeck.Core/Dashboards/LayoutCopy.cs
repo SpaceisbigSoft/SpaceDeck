@@ -17,7 +17,7 @@ public static partial class LayoutCopy
     /// <summary>Which minor version has started here before. Not .json, so it is no part of a backup or a restore.</summary>
     public const string MarkerFile = "layout-version.txt";
 
-    /// <summary>When a copy was first tried and not even its folder could be made: "0.3 2026-12-25T…Z". Goes with the copy.</summary>
+    /// <summary>When a copy that isn't finished was first tried: "0.3 2026-12-25T…Z". Goes with the copy.</summary>
     public const string FirstTryFile = "layout-copy-first-try.txt";
 
     /// <summary>The first version that keeps copies.</summary>
@@ -38,7 +38,7 @@ public static partial class LayoutCopy
     /// on, and the next one copies what is missing.
     /// </summary>
     /// <remarks>
-    /// Until it is complete the copy waits in a folder of its own, whose age says when the first try was. What was changed
+    /// Until it is complete the copy waits in a folder of its own, and <see cref="FirstTryFile"/> says when the first try was. What was changed
     /// after that was changed by the new version, so it is left out (and named) instead of being passed off as the old layout.
     /// </remarks>
     /// <param name="directory">SpaceDeck's settings folder.</param>
@@ -75,16 +75,12 @@ public static partial class LayoutCopy
             }
             else
             {
-                try
+                if (firstTry is null)
                 {
-                    Directory.CreateDirectory(Path.Combine(temp, "dashboards"));
-                }
-                catch (Exception ex) when (firstTry is null && ex is IOException or UnauthorizedAccessException)
-                {
-                    NoteFirstTry(tried, minor);
-                    throw;
+                    NoteFirstTry(tried, minor); // first of all: not even the folder may be possible
                 }
 
+                Directory.CreateDirectory(Path.Combine(temp, "dashboards"));
                 var until = DateTime.UtcNow + SafeJsonFile.DefaultRetry;
                 Exception? failed = null;
                 foreach (var file in dashboards.Prepend(settings))
@@ -127,8 +123,7 @@ public static partial class LayoutCopy
 
                 if (leftOut.Count > 0 && DashboardFiles(Path.Combine(temp, "dashboards")).Count == 0)
                 {
-                    DeleteFolder(temp); // nothing of the old layout is left to offer
-                    isNone = true;
+                    isNone = true; // nothing of the old layout is left to offer
                 }
                 else
                 {
@@ -145,13 +140,19 @@ public static partial class LayoutCopy
         try
         {
             SafeJsonFile.WriteAtomic(marker, minor.ToString());
+
+            // Not before: they say when the first try was, should the next start have to ask again.
+            DeleteFile(tried);
+            if (isNone)
+            {
+                DeleteFolder(temp);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // The copy itself says it was made. A new install without the marker makes one at a later start: harmless.
+            // The copy, if there is one, says it was made. A new install without the marker makes one at a later start: harmless.
         }
 
-        DeleteFile(tried);
         return isNone ? $"There is no copy of your layout from before {minor}.0: it was changed before SpaceDeck could copy it."
             : leftOut.Count == 0 ? null
             : $"The copy of your layout from before {minor}.0 is without {string.Join(", ", leftOut)}: changed or made before SpaceDeck could copy it.";

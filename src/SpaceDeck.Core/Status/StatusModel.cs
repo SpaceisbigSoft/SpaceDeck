@@ -180,14 +180,16 @@ public sealed record StatusAlert(
 public sealed record StatusMissing(string Name, string DashboardId, HardwareKind? Device = null);
 
 /// <summary>A calculated sensor with a limit or a fan rule on it that has no value, as one of its sensors gives none.</summary>
-/// <param name="Missing">Their names, those that aren't there at all first.</param>
-/// <param name="IsNotFound">One isn't there at all: another can take its place.</param>
-public sealed record StatusBlocked(string SensorId, string Name, IReadOnlyList<string> Missing, bool IsNotFound)
+/// <param name="NotFound">The names of those that aren't there at all: others can take their place.</param>
+/// <param name="Silent">The names of those that are there and give no reading.</param>
+public sealed record StatusBlocked(string SensorId, string Name, IReadOnlyList<string> NotFound, IReadOnlyList<string> Silent)
 {
     /// <summary>"No value. Not found: GPU Power."</summary>
     public string Reason => $"No value. {Why}";
 
-    internal string Why => $"{(IsNotFound ? "Not found" : "No reading")}: {string.Join(", ", Missing)}.";
+    internal string Why => string.Join(' ', new[] { Say("Not found", NotFound), Say("No reading", Silent) }.Where(s => s.Length > 0));
+
+    private static string Say(string what, IReadOnlyList<string> names) => names.Count == 0 ? "" : $"{what}: {string.Join(", ", names)}.";
 }
 
 /// <summary>The state the picker words. Times are local.</summary>

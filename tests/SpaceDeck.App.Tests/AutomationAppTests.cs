@@ -139,13 +139,18 @@ public sealed class AutomationAppTests : IDisposable
         Assert.Empty(BlockedSensors.InUse(store, new AutomationSettings(), []));
         Assert.Single(BlockedSensors.InUse(store, new AutomationSettings(), [new Core.Dashboards.TileSpec { Sensors = [total.SensorId], Critical = 90 }]));
         store.SensorsById[total.SensorId].Rule = new Core.Alerts.AlertRule { SensorId = total.SensorId, WarningAbove = 90 };
-        Assert.True(Assert.Single(BlockedSensors.InUse(store, new AutomationSettings(), [])).IsNotFound);
+        Assert.True(Assert.Single(BlockedSensors.InUse(store, new AutomationSettings(), [])).NotFound.Count == 1);
 
         // The highest of them goes on with the others.
         var highest = total.Clone();
         highest.Operation = CalcOperation.Max;
         store.SaveCalculated(highest);
         Assert.Null(BlockedSensors.Of(store, total.SensorId));
+
+        // Both kinds are named.
+        total.Inputs = ["lhm:/gone/temperature/0", Download];
+        store.SaveCalculated(total);
+        Assert.Equal("No value. Not found: lhm:/gone/temperature/0. No reading: Download.", BlockedSensors.Of(store, total.SensorId)!.Reason);
 
         // There, but it never delivered.
         total.Inputs = [Package, Download];
