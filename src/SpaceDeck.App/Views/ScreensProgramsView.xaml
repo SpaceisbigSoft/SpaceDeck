@@ -19,6 +19,8 @@
                              Status="{Binding Remote.Server.Status, Converter={StaticResource BesideSwitch}}">
           <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Remote.Enabled}" />
         </controls:SettingRow>
+        <controls:SettingRow Title="Windows calls this network public" Visibility="{Binding Remote.Server.IsOnPublicNetwork, Converter={StaticResource VisibleWhen}}"
+                             Problem="Turn this off outside your home network. At home, set the network to private in Windows, or its firewall may keep the other devices out." />
         <controls:SettingRow Title="/data.json" KeepsHelp="True" Help="For Home Assistant and everything else that reads LibreHardwareMonitor’s format."
                              Reason="{Binding Remote.Enabled, Converter={StaticResource ReasonUnless}, ConverterParameter='Turn on “Serve on the home network” first.'}">
           <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Remote.ServeLhmJson}" />

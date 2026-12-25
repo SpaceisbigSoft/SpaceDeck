@@ -74,6 +74,9 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
 
     private bool _reloadQueued; // UI thread only
 
+    /// <summary>Counts the questions about the network's place: only the newest answer counts. UI thread only.</summary>
+    private long _networkCheck;
+
     /// <summary>The extra port that serves only /data.json and /metrics while running; 0 = none.</summary>
     private volatile int _dataPort;
 
@@ -277,8 +280,12 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
 
     private async Task CheckNetworkAsync()
     {
+        var check = ++_networkCheck;
         var isPublic = await Task.Run(NetworkPlace.IsPublic); // Windows can take a moment to answer
-        IsOnPublicNetwork = isPublic && IsRunning;
+        if (check == _networkCheck) // else a newer check, or the end of the server, has the say
+        {
+            IsOnPublicNetwork = isPublic && IsRunning;
+        }
     }
 
     /// <summary>Asks, then unpairs the device.</summary>
@@ -363,6 +370,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         }
 
         IsRunning = false;
+        _networkCheck++;
         IsOnPublicNetwork = false;
     }
 
@@ -496,6 +504,10 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         await stream.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
     }
 
+    /// <summary>What a key may be asked for: nothing said = a browser, "data" = a program.</summary>
+    internal static bool IsKnownPurpose(string? purpose) =>
+        purpose is null || purpose.Trim().Equals("data", StringComparison.OrdinalIgnoreCase);
+
     internal async Task PairAsync(HttpContext ctx)
     {
         // JSON only: a cross-site form or no-cors fetch can't send it, so other web pages can't burn PIN attempts.
@@ -524,6 +536,13 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         catch (Exception ex) when (ex is JsonException or BadHttpRequestException)
         {
             request = null;
+        }
+
+        // A misspelled "for" must not become a key for everything. Before the PIN is looked at, so the answer says nothing about it.
+        if (!IsKnownPurpose(request?.For))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return;
         }
 
         var pin = Settings.Pin;
@@ -561,7 +580,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
                     TokenHash = RemoteTokens.Hash(token),
                     Paired = DateTimeOffset.Now,
                     LastSeen = DateTimeOffset.Now,
-                    DataOnly = string.Equals(request.For, "data", StringComparison.Ordinal),
+                    DataOnly = request.For is not null,
                 });
                 Settings.Pin = RemoteSettings.NewPin(); // one PIN, one device
                 _settings.Save();
@@ -580,7 +599,7 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
         }
 
         ctx.Response.ContentType = "application/json";
-        await ctx.Response.WriteAsync(JsonSerializer.Serialize(new { token }), ctx.RequestAborted);
+        await ctx.Response.WriteAsync(JsonSerializer.Serialize(new { token, dataOnly = request.For is not null }), ctx.RequestAborted);
     }
 
     /// <summary>
