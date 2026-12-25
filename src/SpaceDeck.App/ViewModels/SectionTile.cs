@@ -463,9 +463,11 @@ public static class Sections
             {
                 // The Vcore isn't here: it has no nominal value, and the processor's section shows it.
                 var rails = sensors.Where(s => s is { Kind: SensorKind.Voltage, HasNominal: true, IsHidden: false, IsAdvanced: false }).ToList();
-                // The power supply reports the same rails again, by the same names; one that the board doesn't have stays.
-                var ofTheBoard = rails.Where(s => s.HardwareKind != HardwareKind.Psu).Select(s => s.Nominal).ToHashSet();
-                rails.RemoveAll(s => s.HardwareKind == HardwareKind.Psu && ofTheBoard.Contains(s.Nominal));
+                // The power supply reports the same rails again, by the same names; one that the board doesn't have stays, also
+                // where another one has its voltage (a standby rail).
+                static string RailName(SensorItem rail) => rail.OriginalName.Replace(" ", "", StringComparison.Ordinal).TrimStart('+').ToUpperInvariant();
+                var ofTheBoard = rails.Where(s => s.HardwareKind != HardwareKind.Psu).Select(RailName).ToHashSet(StringComparer.Ordinal);
+                rails.RemoveAll(s => s.HardwareKind == HardwareKind.Psu && ofTheBoard.Contains(RailName(s)));
 
                 if (on.Contains("rails"))
                 {

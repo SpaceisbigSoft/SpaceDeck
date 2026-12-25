@@ -25,12 +25,20 @@ internal static class DialogRoom
             window.MinWidth = Math.Min(window.MinWidth, room.Width);
             window.MinHeight = Math.Min(window.MinHeight, room.Height);
             window.Width = Math.Min(window.Width, room.Width);
-            window.Height = Math.Min(window.Height, room.Height);
+            if (window.SizeToContent is SizeToContent.Manual or SizeToContent.Width) // else its MaxHeight limits it
+            {
+                window.Height = Math.Min(window.Height, room.Height);
+            }
         };
 
         // Centered over a window that is smaller than the dialog, it would reach outside.
         window.Loaded += (_, _) =>
         {
+            if (window.WindowStartupLocation == WindowStartupLocation.Manual)
+            {
+                return; // it was put there
+            }
+
             var room = Of(window);
             window.Left = Math.Clamp(window.Left, room.Left, Math.Max(room.Left, room.Right - window.ActualWidth));
             window.Top = Math.Clamp(window.Top, room.Top, Math.Max(room.Top, room.Bottom - window.ActualHeight));

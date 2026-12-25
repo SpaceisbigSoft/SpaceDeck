@@ -294,9 +294,10 @@ public sealed class PartLookTests
     [Fact]
     public void ARailOnlyThePowerSupplyReports_Stays() => WpfApp.Run(true, () =>
     {
-        using var pc = new Pc((Board, "+12V", SensorKind.Voltage, 12.1f), (Supply, "+12V", SensorKind.Voltage, 12.2f), (Supply, "+5V", SensorKind.Voltage, 5.02f));
+        using var pc = new Pc((Board, "+12V", SensorKind.Voltage, 12.1f), (Board, "5VSB", SensorKind.Voltage, 5.1f),
+            (Supply, "+12V", SensorKind.Voltage, 12.2f), (Supply, "+5V", SensorKind.Voltage, 5.02f));
         using var tile = new SectionTile(Part("voltages"), pc.Store);
-        Assert.Equal(["12.100 V", "5.020 V"], tile.Part.Rows.Select(r => r.Bar.Text));
+        Assert.Equal(["12.100 V", "5.100 V", "5.020 V"], tile.Part.Rows.Select(r => r.Bar.Text));
     });
 
     [Fact]

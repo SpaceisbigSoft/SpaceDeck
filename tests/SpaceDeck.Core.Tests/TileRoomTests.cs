@@ -41,11 +41,12 @@ public class TileRoomTests
     [Fact]
     public void AList_EndsWithAWholeRow()
     {
-        Assert.Equal(160, WholeRows.HeightOf(176, 40, 6, 240));
-        Assert.Equal(195, WholeRows.HeightOf(195, 40, 6, 240)); // the fifth row fits; only the gap after it doesn't
-        Assert.Equal(176, WholeRows.HeightOf(176, 40, 6, 160)); // all of it fits
-        Assert.Equal(30, WholeRows.HeightOf(30, 40, 6, 240)); // not even one: as before
-        Assert.Equal(176, WholeRows.HeightOf(176, 0, 6, 240));
+        Assert.Equal(160, WholeRows.HeightOf(176, 40, 6, 234));
+        Assert.Equal(195, WholeRows.HeightOf(195, 40, 6, 234)); // the fifth row fits; only the gap after it doesn't
+        Assert.Equal(176, WholeRows.HeightOf(176, 40, 6, 154)); // all of it fits
+        Assert.Equal(156, WholeRows.HeightOf(156, 40, 6, 154)); // also where a gap after the last row would not
+        Assert.Equal(30, WholeRows.HeightOf(30, 40, 6, 234)); // not even one: as before
+        Assert.Equal(176, WholeRows.HeightOf(176, 0, 6, 234));
     }
 
     [Theory]
@@ -53,6 +54,8 @@ public class TileRoomTests
     [InlineData("Pump", "Pump Fan", HardwareKind.SuperIo, false, "Pump")] // no other row of that name
     [InlineData("Pump", "Pump Fan", HardwareKind.SuperIo, true, "Pump Fan")]
     [InlineData("Pump", "Pump", HardwareKind.SuperIo, true, "Motherboard pump")]
+    [InlineData("Pump", "Pump", HardwareKind.Cooler, true, "Cooler pump")] // a second cooler's
+    [InlineData("Pump", "Pump", HardwareKind.Cooler, false, "Pump")]
     public void AFanCalledPump_HasAKeyOfItsOwn(string name, string original, HardwareKind hardware, bool hasPumpRow, string key) =>
         Assert.Equal(key, CoolingParts.FanKey(name, original, hardware, hasPumpRow));
 }
