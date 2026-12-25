@@ -184,7 +184,7 @@ public sealed partial class CoolerRestartViewModel : ObservableObject
         Content = content;
     }
 
-    private bool IsSilentWithOlderCollector() => _store.CoolerRestart is null && _store.CollectorStatus is not null
+    private bool IsSilentWithOlderCollector() => _store.CoolerRestart is null
         && _store.SourceStatuses.Any(CoolerRestartText.SaysCoolerIsSilent);
 
     private static string Time(DateTimeOffset at) => Core.Status.StatusNames.When(at.LocalDateTime, DateTime.Now, t => Appearance.Time(t));

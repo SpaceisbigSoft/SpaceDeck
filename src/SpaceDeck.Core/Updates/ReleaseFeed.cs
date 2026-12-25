@@ -205,9 +205,17 @@ public static partial class UpdateDownloadPolicy
     /// <summary>"SpaceDeck-0.2.0-x64.msi": a plain file name the updater can save without any path in it.</summary>
     public static bool IsInstallerName(string name) => InstallerNameRegex().IsMatch(name);
 
-    /// <summary>The version in an installer's name; null when it isn't one.</summary>
-    public static Version? InstallerVersion(string name) =>
-        IsInstallerName(name) ? ReleaseFeed.ParseVersion(name["SpaceDeck-".Length..^"-x64.msi".Length]) : null;
+    /// <summary>The version in a finished release's installer name; null for anything else, a test version (0.3.0-beta.1) included.</summary>
+    public static Version? InstallerVersion(string name)
+    {
+        if (!IsInstallerName(name))
+        {
+            return null;
+        }
+
+        var version = name["SpaceDeck-".Length..^"-x64.msi".Length];
+        return Version.TryParse(version, out _) ? ReleaseFeed.ParseVersion(version) : null;
+    }
 
     [GeneratedRegex(@"^SpaceDeck-[0-9A-Za-z.\-]{1,40}-x64\.msi$", RegexOptions.CultureInvariant)]
     private static partial Regex InstallerNameRegex();

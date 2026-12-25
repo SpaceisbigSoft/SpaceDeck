@@ -155,11 +155,12 @@ public static class CoolerRestartText
     /// </summary>
     private static string BeforeRestart(CoolerRestartMessage message, IFormatProvider culture)
     {
+        var it = message.LastRun?.PumpHeader is { } name && name != message.PumpHeader ? $"The {name} header" : "It";
         var last = message.PumpAlarm switch
         {
             CoolerPumpAlarm.None => "",
-            CoolerPumpAlarm.NoReading => " It couldn't be read for a while after the last restart.",
-            _ => message.LastRun?.PumpLowestRpm is { } lowest ? $" It dropped to {Rpm(lowest, culture)} RPM during the last restart." : " It slowed down during the last restart.",
+            CoolerPumpAlarm.NoReading => $" {it} couldn't be read for a while after the last restart.",
+            _ => message.LastRun?.PumpLowestRpm is { } lowest ? $" {it} dropped to {Rpm(lowest, culture)} RPM during the last restart." : $" {it} slowed down during the last restart.",
         };
         return message.PumpRpm is { } rpm
             ? $" The motherboard's {Header(message)} reads {Rpm(rpm, culture)} RPM.{last} Go on only if the cooler's pump is connected to that header."
@@ -168,6 +169,8 @@ public static class CoolerRestartText
 
     /// <summary>"Pump Fan header": what the number is from. Never "the pump": only the header's name says so.</summary>
     private static string Header(CoolerRestartMessage message) => message.PumpHeader is { } name ? $"{name} header" : "pump header";
+
+    private static string AlarmHeader(CoolerRestartMessage message) => message.LastRun?.PumpHeader is { } name ? $"{name} header" : Header(message);
 
     private static string Reason(CoolerRestartMessage message, Func<DateTimeOffset, string> time, TemperatureUnit unit, IFormatProvider culture)
     {
@@ -202,7 +205,7 @@ public static class CoolerRestartText
             CoolerRestartBlock.ClockUnsure => "The PC's clock was changed, so SpaceDeck can't tell how often it restarted the cooler in the last 24 hours."
                 + $" Check the date and time in Windows and leave the PC on.{available}",
             CoolerRestartBlock.CannotRecord => "SpaceDeck can't read or save when it last restarted the cooler, so it won't do it now."
-                + @" Free some disk space or delete C:\ProgramData\SpaceDeck\cooler-usb-restarts.txt, then restart the PC.",
+                + @" Free some disk space and wait a minute. If that doesn't help, delete C:\ProgramData\SpaceDeck\cooler-usb-restarts.txt, then restart the PC.",
             _ => "The cooler can't be restarted right now.", // a reason only a newer collector knows
         };
     }
@@ -212,13 +215,13 @@ public static class CoolerRestartText
         CoolerPumpAlarm.None => content,
         CoolerPumpAlarm.NoReading => content with
         {
-            Title = $"The {Header(message)} can't be read since the restart.",
+            Title = $"The {AlarmHeader(message)} can't be read since the restart.",
             Body = "Check the pump now. If you can't tell that it runs, shut the PC down.",
             IsPumpAlarm = true,
         },
         _ => content with
         {
-            Title = message.LastRun?.PumpLowestRpm is { } lowest ? $"The {Header(message)} dropped to {Rpm(lowest, culture)} RPM." : $"The {Header(message)} slowed down.",
+            Title = message.LastRun?.PumpLowestRpm is { } lowest ? $"The {AlarmHeader(message)} dropped to {Rpm(lowest, culture)} RPM." : $"The {AlarmHeader(message)} slowed down.",
             Body = "Check the pump now. If it doesn't speed up again, shut the PC down.",
             IsPumpAlarm = true,
         },
@@ -239,7 +242,7 @@ public static class CoolerRestartText
             lines.Add($"Not answering since: {Stamp(since)}");
         }
 
-        if (message.PumpHeader is { } header)
+        if ((message.LastRun?.PumpHeader ?? message.PumpHeader) is { } header)
         {
             lines.Add($"Pump header: {header}");
         }

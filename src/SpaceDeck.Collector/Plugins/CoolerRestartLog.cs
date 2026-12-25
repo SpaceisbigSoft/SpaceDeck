@@ -71,7 +71,8 @@ internal sealed class CoolerRestartLog
         var isDue = _times.Look(wallUnixMs, uptimeMs) || uptimeMs - _unwrittenSinceMs >= WriteAgainMs;
         if (isDue && _canRecord)
         {
-            // Without a restart there is nothing to write (a file without one would count as damaged): the next press finds out.
+            // Without a restart there is nothing to write (a file without one would count as damaged). The button comes back, and a press
+            // on a disk that is still full is refused again: none starts without being written down.
             _unwrittenSinceMs = _times.IsEmpty || TryWrite(_times) ? null : uptimeMs;
         }
     }

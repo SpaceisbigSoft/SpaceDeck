@@ -101,6 +101,9 @@ public sealed class CoolerScreenRunTests
         }
 
         Assert.Equal([10, 20, 40, 80, 160, 300, 300, 300], waits);
+        pause.Reset();
+        Assert.Equal(RetryPause.First, pause.AfterFailure(now)); // another picture was chosen
+        Assert.Equal(20, pause.AfterFailure(now).TotalSeconds);
         Assert.Equal(RetryPause.First, pause.AfterFailure(now + TimeSpan.FromMinutes(10))); // it had run meanwhile
     }
 
@@ -182,6 +185,22 @@ public sealed class CoolerScreenRunTests
         Assert.False(PixelTarget.Of(ArtModel.Example with { CpuLoad = null }, PixelGrowth.CpuLoad).HasReadings);
     }
 
+    [Theory]
+    [InlineData(PumpDisplayState.Warning, 0.5)]
+    [InlineData(PumpDisplayState.Critical, 1)]
+    public void A_coolant_alarm_shows_although_cpu_and_gpu_say_nothing(PumpDisplayState state, double alarm)
+    {
+        var there = ArtModel.Example.Readings;
+        var coolant = there.Others.First(o => o.Part == PumpDisplayPart.Coolant) with { State = state };
+        var model = ArtModel.Example with { CpuLoad = null, GpuLoad = null, Readings = there with { Main = coolant, Others = [] } };
+        foreach (var growth in Enum.GetValues<PixelGrowth>())
+        {
+            var target = PixelTarget.Of(model, growth);
+            Assert.True(target.HasReadings);
+            Assert.Equal((alarm, alarm), (target.Alarm, target.Load));
+        }
+    }
+
     [Fact]
     public void A_pump_that_stopped_reporting_stands_still()
     {
@@ -230,8 +249,13 @@ public sealed class CoolerScreenRunTests
         {
             Run(governor, 3, 200); // short bursts: each time the rise was too early
             Assert.Equal((240, 10), (governor.Size, governor.FramesPerSecond));
-            Run(governor, 65, 3);
+            Run(governor, 25, 3);
         }
+
+        Run(governor, 3, 200);
+        Run(governor, 30, 3);
+        Assert.Equal((240, 10), (governor.Size, governor.FramesPerSecond)); // it has learned to wait
+        Run(governor, 45, 3);
 
         Assert.Equal((480, 30), (governor.Size, governor.FramesPerSecond)); // in one step, not one of eight a time
     }

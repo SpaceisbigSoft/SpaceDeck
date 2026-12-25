@@ -18,16 +18,9 @@ public partial class ChooseRowsWindow : Window
         DataContext = model;
         InitializeComponent();
         Services.Appearance.Attach(this);
-        var room = SystemParameters.WorkArea;
-        Width = Math.Min(Width * Services.Appearance.Scale, room.Width);
-        MaxHeight = Math.Min(760 * Services.Appearance.Scale, room.Height - 16);
-        SourceInitialized += (_, _) =>
-        {
-            // The monitor it opens on may be a small one.
-            var here = Services.DialogRoom.Of(this);
-            (MinWidth, MinHeight) = (Math.Min(MinWidth, here.Width), Math.Min(MinHeight, here.Height));
-            (Width, MaxHeight) = (Math.Min(Width, here.Width), Math.Min(MaxHeight, here.Height));
-        };
+        MaxHeight = 760 * Services.Appearance.Scale;
+        Services.DialogRoom.Fit(this, growsWithText: true);
+        SourceInitialized += (_, _) => MaxHeight = Math.Min(MaxHeight, Services.DialogRoom.Of(this).Height - 16);
     }
 
     private void Up_Click(object sender, RoutedEventArgs e) => Move(sender, up: true);

@@ -207,6 +207,9 @@ public sealed class RetryPause
     private TimeSpan? _lastFailure;
     private TimeSpan _pause;
 
+    /// <summary>Something else is shown from now on: its first failure is a new one.</summary>
+    public void Reset() => _lastFailure = null;
+
     /// <param name="now">From any clock that only moves forward.</param>
     public TimeSpan AfterFailure(TimeSpan now)
     {

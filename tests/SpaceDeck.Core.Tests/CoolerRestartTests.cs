@@ -102,7 +102,7 @@ public class CoolerRestartTests
             Text(new(Silent(CoolerRestartBlock.ClockUnsure) with { AvailableAtUnixMs = 2 })).Body);
         Assert.Equal("The PC has just started. SpaceDeck waits 10 minutes before another restart. Available again at 10:26 PM.",
             Text(new(Silent(CoolerRestartBlock.PcJustStarted) with { AvailableAtUnixMs = 2 })).Body);
-        Assert.Contains(@"delete C:\ProgramData\SpaceDeck\cooler-usb-restarts.txt, then restart the PC.",
+        Assert.Contains(@"Free some disk space and wait a minute. If that doesn't help, delete C:\ProgramData\SpaceDeck\cooler-usb-restarts.txt, then restart the PC.",
             Text(new(Silent(CoolerRestartBlock.CannotRecord))).Body, StringComparison.Ordinal);
     }
 
@@ -383,6 +383,30 @@ public class CoolerRestartTests
         Assert.Contains("It dropped to 900 RPM during the last restart.", question.Body, StringComparison.Ordinal);
         Assert.Contains("couldn't be read", Text(new(message with { PumpAlarm = CoolerPumpAlarm.NoReading }, IsAsking: true)).Body, StringComparison.Ordinal);
         Assert.False(Text(new(message with { PumpAlarm = CoolerPumpAlarm.None }, IsAsking: true)).IsPumpAlarm);
+    }
+
+    /// <summary>With two pump headers the alarm belongs to the one that dropped, not to the slowest one now.</summary>
+    [Fact]
+    public void ThePumpAlarm_NamesItsOwnHeader()
+    {
+        var watch = new PumpWatch(S(0));
+        watch.Add(S(1), 900, "Water Pump");
+        watch.Add(S(2), 900, "Water Pump");
+        watch.Add(S(3), 2000, "AIO Pump");
+        Assert.Equal((CoolerPumpAlarm.Slow, "Water Pump"), (watch.Alarm, watch.Header));
+
+        var message = Silent(stage: CoolerRestartStage.StillNoAnswer) with
+        {
+            PumpHeader = "AIO Pump", PumpAlarm = watch.Alarm, LastRun = new CoolerRestartRun(1, 1, 0, 2000, 900, PumpHeader: watch.Header),
+        };
+        Assert.Equal("The Water Pump header dropped to 900 RPM.", Text(new(message)).Title);
+        Assert.Contains("AIO Pump header reads 2,910 RPM. The Water Pump header dropped to 900 RPM", Text(new(message, IsAsking: true)).Body, StringComparison.Ordinal);
+
+        watch = new PumpWatch(S(0));
+        watch.Add(S(1), 2000, "AIO Pump");
+        watch.Add(S(11), null, "Water Pump");
+        watch.Add(S(12), 2000, "AIO Pump");
+        Assert.Equal((CoolerPumpAlarm.NoReading, "Water Pump"), (watch.Alarm, watch.Header));
     }
 
     /// <summary>The pump may be on the CPU fan header (as some manuals say): then "it is at 0" would help nobody.</summary>

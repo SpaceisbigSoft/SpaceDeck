@@ -18,7 +18,7 @@ public sealed class PumpHeaders
     /// <summary>The lowest speed of the pump headers; null when one can't be read, there is none, or the board only repeats old values.</summary>
     public float? Rpm { get; private set; }
 
-    /// <summary>The header <see cref="Rpm"/> is from; null when the board has none named for a pump.</summary>
+    /// <summary>The header <see cref="Rpm"/> is from, or the one that can't be read; null when the board has none named for a pump.</summary>
     public string? Name { get; private set; }
 
     /// <summary>
@@ -56,7 +56,8 @@ public sealed class PumpHeaders
         var at = lowest is null ? -1 : Array.Find(_pumps, i => values[i] == lowest);
         if (_pumps.Length > 0)
         {
-            Name = _sensors[at < 0 ? _pumps[0] : at].Name;
+            // Without a speed: the header that has none.
+            Name = _sensors[at >= 0 ? at : _pumps.FirstOrDefault(i => i >= values.Count || values[i] is null, _pumps[0])].Name;
         }
 
         Rpm = frozen ? null : lowest;

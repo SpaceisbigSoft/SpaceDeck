@@ -55,6 +55,15 @@ public sealed class CoolerRestartViewModelTests : IDisposable
         Assert.False(_model.PrimaryCommand.CanExecute(null));
     }
 
+    /// <summary>"Fix…" is offered on the same word, so it never leads to a page without the panel.</summary>
+    [Fact]
+    public void AnOlderCollector_ThatHasntSentItsStatus_ShowsThePanelToo()
+    {
+        _store.SourceStatuses = [new SourceStatusEntry("lianli", SourceStatus.Error, "The cooler stopped answering 7 minutes ago.")];
+        Assert.True(CoolerRestartText.HasPanel(_store.CoolerRestart, _store.SourceStatuses));
+        Assert.True(_model.IsVisible);
+    }
+
     [Fact]
     public async Task Press_AsksFirst_CancelGoesBack()
     {

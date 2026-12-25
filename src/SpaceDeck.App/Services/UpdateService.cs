@@ -315,25 +315,24 @@ public sealed partial class UpdateService : ObservableObject
             var start = new ProcessStartInfo(msiexec) { UseShellExecute = false };
             start.ArgumentList.Add("/i");
             start.ArgumentList.Add(path);
-            AppLifetime.IsExiting = true; // from here on closing the window asks nothing
+            AppLifetime.IsInstallerOpening = true; // from here on closing the window asks nothing
             InstallStatus = "Opening the installer…";
             using (var opened = Process.Start(start))
             {
                 if (opened is not null && !await HasOpenedAsync(opened))
                 {
-                    AppLifetime.IsExiting = false;
                     ReleaseHeldInstaller();
                     InstallStatus = "The installer closed again without installing. Try again, or use the download page.";
                     return;
                 }
             }
 
+            AppLifetime.IsExiting = true;
             System.Windows.Application.Current?.Shutdown();
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or UnauthorizedAccessException
                                        or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            AppLifetime.IsExiting = false;
             ReleaseHeldInstaller();
             if (path is not null)
             {
@@ -349,6 +348,7 @@ public sealed partial class UpdateService : ObservableObject
         }
         finally
         {
+            AppLifetime.IsInstallerOpening = false;
             IsInstalling = false;
         }
     }

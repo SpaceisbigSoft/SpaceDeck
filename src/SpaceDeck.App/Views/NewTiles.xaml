@@ -33,6 +33,16 @@
     </Style.Triggers>
   </Style>
 
+  <!-- The same for rows with 6 px below each: not below the last one, or a list that just fits would scroll. -->
+  <Style x:Key="New.Scrolled.Gap" TargetType="FrameworkElement">
+    <Setter Property="Margin" Value="0,0,0,-6" />
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding ComputedVerticalScrollBarVisibility, RelativeSource={RelativeSource AncestorType=ScrollViewer}}" Value="Visible">
+        <Setter Property="Margin" Value="0,0,14,-6" />
+      </DataTrigger>
+    </Style.Triggers>
+  </Style>
+
   <Style x:Key="New.Text" TargetType="TextBlock">
     <Setter Property="FontFamily" Value="{DynamicResource Skin.Font.Body}" />
     <Setter Property="FontSize" Value="{DynamicResource Skin.Size.Body}" />
@@ -696,7 +706,7 @@
                    Visibility="{Binding HasReadings, Converter={StaticResource New.VisibleWhen}, ConverterParameter=invert}" />
         <c:ScrollStop AutomationProperties.Name="{Binding Title}" EndsWithWholeRow="True" RowGap="6">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-          <ItemsControl ItemsSource="{Binding Readings}" Style="{StaticResource New.Scrolled}" Focusable="False">
+          <ItemsControl ItemsSource="{Binding Readings}" Style="{StaticResource New.Scrolled.Gap}" Focusable="False">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <DockPanel Margin="0,0,0,6" Background="Transparent" ToolTip="{Binding Bar.ToolTip}">

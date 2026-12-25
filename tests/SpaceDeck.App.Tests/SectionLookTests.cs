@@ -437,6 +437,12 @@ public sealed class SectionLookTests
 
         Assert.Equal((BarState.Warning, true), (coolant.Mark, coolant.Bar!.IsInWords));
         Assert.Equal(BarState.Normal, Row(gpu.Section!.Look, "Temperature").Mark);
+
+        // FanControl was closed: no mark, as in the status line, but the row still says that there is no reading.
+        pc.Store.SourceStatuses = [new("lianli", SourceStatus.DeviceNotFound, "FanControl isn't running.")];
+        Assert.Equal((BarState.Normal, true), (coolant.Mark, coolant.Bar!.IsInWords));
+        pc.Store.SourceStatuses = [];
+        Assert.Equal(BarState.Warning, coolant.Mark);
         pc.Set(Cooler, "Coolant", SensorKind.Temperature, 29);
         Assert.Equal(BarState.Normal, coolant.Mark);
     });

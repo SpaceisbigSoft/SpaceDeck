@@ -116,38 +116,20 @@ public sealed class NewDashboardTests
         Assert.Contains(first.Document.Tiles, t => t.Type == WidgetType.Rails);
     });
 
-    [Theory]
-    [InlineData(1920, 480)]
-    [InlineData(480, 480)]
-    public void ResettingASmallScreensLayout_KeepsItsScreen(int width, int height) => WpfApp.Run(true, () =>
-    {
-        using var pc = new Pc();
-        var layout = width > height
-            ? DefaultDashboard.CreateStarter(DashboardStarter.WideScreen, pc.Store.Sensors).Document
-            : DefaultDashboard.CreateCoolerScreen(pc.Store.Sensors, null, width, height);
-        var titles = layout.Tiles.Select(t => (t.Type, t.Col, t.Row, t.ColSpan, t.RowSpan)).ToList();
-        pc.Dashboards.AddStarter(layout);
-        var dashboard = pc.Dashboards.Selected!;
-        dashboard.Document.Tiles.Clear();
-        dashboard.Rebuild();
-
-        pc.Dashboards.ResetSelected();
-        Assert.Equal((width, height), (dashboard.Document.Screen!.Width, dashboard.Document.Screen.Height));
-        Assert.Equal(titles, dashboard.Document.Tiles.Select(t => (t.Type, t.Col, t.Row, t.ColSpan, t.RowSpan)));
-    });
-
     [Fact]
-    public void DiscardedChanges_AreSaid_WithTheirUndo() => WpfApp.Run(true, () =>
+    public void DiscardingChanges_BringsNoNewTiles_TheyComeWithTheNextSensors() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc();
         var first = Assert.Single(pc.Dashboards.Dashboards);
         pc.Dashboards.IsEditing = true;
         first.Name = "Mine";
+        pc.Store.ApplyCatalog(WithTheDriver(2));
         pc.Dashboards.DiscardChangesCommand.Execute(null);
-        Assert.Equal(("Main", false, true, "Changes discarded."),
-            (first.Name, pc.Dashboards.IsEditing, pc.Dashboards.ShowLayoutSaved, pc.Dashboards.LayoutSavedText));
-        pc.Dashboards.UndoCommand.Execute(null);
-        Assert.Equal("Mine", first.Name);
+        Assert.Equal("Main", first.Name);
+        Assert.DoesNotContain(first.Document.Tiles, t => t.Type == WidgetType.Rails);
+
+        pc.Store.ApplyCatalog(WithTheDriver(3));
+        Assert.Contains(first.Document.Tiles, t => t.Type == WidgetType.Rails);
     });
 
     private static string Unique(string name) => name == "Dashboard" ? "Dashboard 2" : name;

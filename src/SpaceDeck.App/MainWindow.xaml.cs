@@ -78,7 +78,7 @@ public partial class MainWindow : Window
         ArgumentNullException.ThrowIfNull(e);
         var byUser = _closedByUser;
         _closedByUser = false;
-        switch (WindowClosing.Decide(AppLifetime.IsExiting, _settings.CloseToTray, _settings.CloseAnswered, byUser, IsVisible, AppMode.IsReplay))
+        switch (WindowClosing.Decide(AppLifetime.IsExiting || AppLifetime.IsInstallerOpening, _settings.CloseToTray, _settings.CloseAnswered, byUser, IsVisible, AppMode.IsReplay))
         {
             case CloseAction.Tray:
                 // Keep running in the tray (alerts keep working). Exit from the tray menu.

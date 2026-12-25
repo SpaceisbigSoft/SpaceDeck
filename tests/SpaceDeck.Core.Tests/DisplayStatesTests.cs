@@ -76,7 +76,7 @@ public class DisplayStatesTests
         Assert.NotEqual(Still(Of(ArtModel.Example)), signs[2]); // only the sign tells them apart
     }
 
-    /// <summary>What it grows with is missing, so it rests; an alarm still shows, and goes again.</summary>
+    /// <summary>What it grows with is missing, so it rests; with an alarm it grows with the heat meanwhile and shows the sign, and both go again.</summary>
     [Fact]
     public void ARestingDisplay_StillShowsAnAlarm()
     {
@@ -85,7 +85,7 @@ public class DisplayStatesTests
         var colours = new ArtPalette(design.Colours);
         var (calm, hot) = (PixelTarget.Of(ArtModel.Example with { GpuLoad = null }, PixelGrowth.GpuLoad), PixelTarget.Of(ArtModel.HotCoolant with { GpuLoad = null }, PixelGrowth.GpuLoad));
         Assert.Equal((false, PumpDisplayState.Normal), (calm.HasReadings, calm.Mark));
-        Assert.Equal((false, PumpDisplayState.Critical), (hot.HasReadings, hot.Mark));
+        Assert.Equal((true, PumpDisplayState.Critical), (hot.HasReadings, hot.Mark));
         var before = picture.Still(calm, colours).ToArray();
         Assert.True(picture.IsAtRest);
         Assert.NotEqual(before, picture.Next(hot, colours, 1));
