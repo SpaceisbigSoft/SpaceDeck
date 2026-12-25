@@ -40,6 +40,18 @@ function Remove-Folder([string]$Path) {
     Remove-Item -LiteralPath $Path -Recurse -Force
 }
 
+# Checked before anything is removed: a mistyped -InstallDir must not delete a folder that isn't the collector's.
+$InstallDir = [System.IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
+if (Test-Path -LiteralPath $InstallDir) {
+    $keep = @($env:SystemDrive, $env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $env:USERPROFILE) |
+        Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') }
+    $isEmpty = -not (Get-ChildItem -LiteralPath $InstallDir -Force | Select-Object -First 1)
+    $hasCollector = Test-Path -LiteralPath (Join-Path $InstallDir "SpaceDeck.Collector.exe") -PathType Leaf
+    if ($keep -contains $InstallDir -or $InstallDir -match '^[A-Za-z]:$' -or -not ($isEmpty -or $hasCollector)) {
+        throw "$InstallDir isn't a folder of the SpaceDeck collector (no SpaceDeck.Collector.exe in it); nothing was removed."
+    }
+}
+
 $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
 if ($service) {
     if ($service.Status -ne "Stopped") {
