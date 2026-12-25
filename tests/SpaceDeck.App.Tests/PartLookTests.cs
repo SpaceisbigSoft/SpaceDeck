@@ -21,6 +21,7 @@ public sealed class PartLookTests
     private const string Cpu = "lhm:/intelcpu/0";
     private const string Card = "lhm:/gpu-nvidia/0";
     private const string Ram = "lhm:/ram";
+    private const string SecondStick = "lhm:/memory/dimm/3";
     private const string Board = "lhm:/lpc/nct6687d/0";
     private const string Cooler = "lianli:/LianLi/0";
 
@@ -40,6 +41,7 @@ public sealed class PartLookTests
                 new(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm"),
                 new(Card, "NVIDIA GeForce RTX 3060 Ti", HardwareKind.Gpu, null, "lhm"),
                 new(Ram, "Total Memory", HardwareKind.Memory, null, "lhm"),
+                new(SecondStick, "Memory module #3", HardwareKind.Memory, null, "lhm"),
                 new(Board, "Nuvoton NCT6687D", HardwareKind.SuperIo, null, "lhm"),
                 new(Cooler, "Lian Li GA II LCD", HardwareKind.Cooler, null, "lianli"),
                 new(Supply, "Corsair HX1000i", HardwareKind.Psu, null, "lhm"),
@@ -303,9 +305,9 @@ public sealed class PartLookTests
     [Fact]
     public void SticksWithDifferentLimits_AreNotWithoutOne() => WpfApp.Run(true, () =>
     {
-        using var pc = new Pc((Ram, "DIMM #1", SensorKind.Temperature, 40), (Ram, "DIMM #3", SensorKind.Temperature, 41));
+        using var pc = new Pc((Ram, "DIMM #1", SensorKind.Temperature, 40), (SecondStick, "DIMM #3", SensorKind.Temperature, 41));
         pc[Ram, "DIMM #1", SensorKind.Temperature].Rule = new AlertRule { SensorId = "a", WarningAbove = 55 };
-        pc[Ram, "DIMM #3", SensorKind.Temperature].Rule = new AlertRule { SensorId = "b", WarningAbove = 60 };
+        pc[SecondStick, "DIMM #3", SensorKind.Temperature].Rule = new AlertRule { SensorId = "b", WarningAbove = 60 };
         using var tile = new SectionTile(Part("memory"), pc.Store);
         Assert.Contains("own limits per stick", tile.Part.ScaleNote, StringComparison.Ordinal);
         Assert.DoesNotContain("no limit set", tile.Part.ScaleNote, StringComparison.Ordinal);

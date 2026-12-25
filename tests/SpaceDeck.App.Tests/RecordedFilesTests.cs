@@ -185,6 +185,8 @@ public sealed class RecordedFilesTests : IDisposable
     public void ARecording_WritesARowPerSample_AndItsSummary() => WpfApp.Run(() =>
     {
         var store = new SensorStore(_client, new AppSettings(), new SensorCustomizationService());
+        _client.Received(new CatalogMessage(Catalog)); // the recording takes the list from the client
+        WpfApp.Settle();
         store.ApplyCatalog(Catalog);
         using var recorder = new RecordingService(store);
         Assert.Null(recorder.Start("Stress: test?"));
