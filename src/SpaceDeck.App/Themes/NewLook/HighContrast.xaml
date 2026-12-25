@@ -4,7 +4,13 @@
 
   <!-- New look of HighContrast: only what differs from Skins/HighContrast.xaml, which is loaded first and stays as it was (classic). -->
 
-  <SolidColorBrush x:Key="Skin.Line.Second" Color="#E6E6E6" />
+  <!-- Data is white, so that yellow and orange never stand side by side: yellow is only for what can be used, orange for warnings. -->
+  <SolidColorBrush x:Key="Skin.Fill" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Skin.Line" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Skin.Line.Second" Color="#ABABAB" />
+  <SolidColorBrush x:Key="Skin.Series.0" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Skin.Series.4" Color="#B4A7FF" />
+  <SolidColorBrush x:Key="Skin.Series.5" Color="#FFB3D9" />
 
   <!-- Skin.Rule where a line must stay behind others (unavailable controls, the line under tabs): white would stand out more than the control edge. -->
   <SolidColorBrush x:Key="Skin.Rule.Quiet" Color="#5B5B5B" />
