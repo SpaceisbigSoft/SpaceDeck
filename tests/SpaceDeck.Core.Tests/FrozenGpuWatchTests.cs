@@ -119,6 +119,26 @@ public class FrozenGpuWatchTests
         Assert.Empty(watch.Look(TempClockPowerLoad, Values(45, 1800, 120.5f, 30), S(61))); // it came back: a change
     }
 
+    [Theory]
+    [InlineData("lhm:/gpu-nvidia/0", "lhm:/gpu-intel-integrated/8086_a780")]
+    [InlineData("lhm:/gpu-amd/0", "lhm:/gpu-nvidia/0")]
+    [InlineData("lhm:/gpu-intel/56a0", "lhm:/gpu-amd/0")]
+    public void OfTwoCards_OnlyTheOneThatStopped_IsNamed(string stopped, string live)
+    {
+        SensorKind[] kinds = [SensorKind.Temperature, SensorKind.Clock, SensorKind.Power, SensorKind.Load];
+        var catalog = new SensorCatalog(1, [], [.. new[] { live, stopped }.SelectMany(id => kinds.Select(k => new SensorInfo($"{id}/{k}", id, k.ToString(), k, "", "lhm", null)))]);
+        var watch = new FrozenGpuWatch();
+        for (var t = 0; t <= 60; t++)
+        {
+            // The live one changes in one value a second, each kind in its turn.
+            var values = new float?[] { 45, 1800, 120.5f, 30, 71, 2505, 281.1f, 98 };
+            values[t % 4] += t;
+            Assert.Equal(t < 60 ? [] : [stopped], watch.Look(catalog, Values(values), S(t)));
+        }
+
+        Assert.Empty(watch.Look(catalog with { Version = 2 }, Values(45, 1800, 120.5f, 30, 71, 2505, 281.1f, 98), S(61))); // another list: from the start
+    }
+
     [Fact]
     public void Forget_StartsOver()
     {

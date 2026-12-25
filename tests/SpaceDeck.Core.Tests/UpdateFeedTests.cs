@@ -129,6 +129,45 @@ public class UpdateFeedTests
             new Uri($"https://github.com/SpaceisbigSoft/SpaceDeck/releases/download/v0.2.0/{Name}#x"), "v0.2.0", Name));
     }
 
+    /// <summary>One thing wrong at a time in the right link, in either file: the checksums decide what the installer may be.</summary>
+    [Theory]
+    [InlineData("https://", "http://")]
+    [InlineData("github.com", "github.com.evil.example")]
+    [InlineData("github.com", "evil.example")]
+    [InlineData("github.com", "github.com:8443")]
+    [InlineData("github.com", "user@github.com")]
+    [InlineData("github.com", "github.com@evil.example")]
+    [InlineData("github.com", "g\u0456thub.com")] // a Cyrillic i
+    public void AnAddressWithOneThingWrong_IsNotDownloadedFrom(string right, string wrong)
+    {
+        foreach (var broken in new[] { MsiAsset, SumsAsset })
+        {
+            var asset = broken.Replace(right, wrong, StringComparison.Ordinal);
+            Assert.NotEqual(broken, asset);
+            var release = Parse(Release(broken == MsiAsset ? asset + "," + SumsAsset : MsiAsset + "," + asset));
+            Assert.NotNull(release);
+            Assert.False(release.CanInstall);
+            Assert.Single(release.Assets);
+        }
+
+        // The same for where a download is redirected to.
+        const string Target = "https://github.com/a/b";
+        Assert.True(UpdateDownloadPolicy.IsAllowedAddress(new Uri(Target)));
+        Assert.False(UpdateDownloadPolicy.IsAllowedAddress(new Uri(Target.Replace(right, wrong, StringComparison.Ordinal))));
+    }
+
+    [Fact]
+    public void Checksum_file_takes_no_other_files_line_for_the_installers()
+    {
+        const string Name = "SpaceDeck-0.2.0-x64.msi";
+        var other = new string('f', 64);
+        Assert.Equal(Hash, Sha256Sums.Find($"{other}  {Name}.bak\n{other}  old/{Name}\n{other}  x{Name}\n{Hash}  {Name}\n", Name));
+        Assert.Null(Sha256Sums.Find($"{other}  {Name}.bak\n{other}  old/{Name}\n", Name));
+        Assert.Null(Sha256Sums.Find($"{new string('g', 64)}  {Name}", Name)); // no hex
+        Assert.Null(Sha256Sums.Find($"{Hash}0  {Name}", Name)); // too long
+        Assert.Null(Sha256Sums.Find("", Name));
+    }
+
     [Theory]
     [InlineData("https://github.com/SpaceisbigSoft/SpaceDeck/releases/tag/v0.2.0", true)]
     [InlineData("https://github.com/someone/SpaceDeck/releases/tag/v0.2.0", false)]

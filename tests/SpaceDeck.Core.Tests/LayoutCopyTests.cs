@@ -220,13 +220,16 @@ public sealed class LayoutCopyTests : IDisposable
         File.WriteAllText(Path.Combine(_dir, "dashboards", "broken.json"), "{ nope");
         File.WriteAllText(Path.Combine(_dir, "dashboards", "Main copy.json"), """{ "name": "By hand", "order": 5 }""");
         Assert.Null(Start(V030));
-        var files = Directory.GetFiles(Copy030, "*", SearchOption.AllDirectories);
+        var files = Contents();
 
         var (dashboards, unreadable) = LayoutCopy.ReadDashboards(Copy030);
         Assert.Equal(["Old", "By hand"], dashboards.Select(d => d.Name));
         Assert.Equal("main", dashboards[0].Id);
         Assert.Equal(1, unreadable);
-        Assert.Equal(files, Directory.GetFiles(Copy030, "*", SearchOption.AllDirectories));
+        Assert.Equal(files, Contents());
+
+        string[] Contents() => [.. Directory.GetFiles(Copy030, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+            .Select(f => f + " " + Convert.ToHexString(File.ReadAllBytes(f)))];
     }
 
     private string? Start(Version version) => LayoutCopy.BeforeFirstStart(_dir, version, text => "safe " + text);

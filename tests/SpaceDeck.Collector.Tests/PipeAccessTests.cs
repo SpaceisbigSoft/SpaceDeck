@@ -273,12 +273,17 @@ public sealed class PipeAccessTests : IAsyncLifetime
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var presses = 0;
-        _hub.CoolerUsbRestartRequested += press => presses += press is { SentUnixMs: 5 } && press.MayChange() ? 1 : 0;
+        CoolerRestartPress? last = null;
+        _hub.CoolerUsbRestartRequested += press =>
+        {
+            last = press;
+            Interlocked.Increment(ref presses); // every one, also one that the restarter would refuse
+        };
         _hub.PublishCoolerRestart(new CoolerRestartMessage(CoolerRestartBlock.Answering));
 
         await using var refused = await ConnectAsync(Refusal, timeout.Token);
         await ReadStatusAsync(refused, _ => true, timeout.Token);
-        await FrameCodec.WriteAsync(refused, new RestartCoolerUsbRequest(), timeout.Token);
+        await FrameCodec.WriteAsync(refused, new RestartCoolerUsbRequest(5), timeout.Token);
         Assert.Equal(Refusal, (await ReadStatusAsync(refused, s => s.ConfigError is not null, timeout.Token)).ConfigError);
         Assert.Equal(0, Volatile.Read(ref presses));
 
@@ -290,6 +295,8 @@ public sealed class PipeAccessTests : IAsyncLifetime
         {
             await Task.Delay(20, timeout.Token);
         }
+
+        Assert.Equal((1, 5L, true), (Volatile.Read(ref presses), last!.SentUnixMs, last.MayChange()));
     }
 
     [Fact]
