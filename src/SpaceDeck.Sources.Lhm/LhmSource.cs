@@ -130,11 +130,11 @@ public sealed class LhmSource : ISensorSource
 
         if (!elevated)
         {
-            SetStatus(SourceStatus.NotElevated, "Not running as administrator: motherboard, CPU and memory sensors will be missing.");
+            SetStatus(SourceStatus.NotElevated, Join("Not running as administrator: motherboard, CPU and memory sensors will be missing.", _options.Note));
         }
         else if (PawnIo is { State: PawnIoState.NotInstalled })
         {
-            SetStatus(SourceStatus.DriverMissing, PawnIo.Detail);
+            SetStatus(SourceStatus.DriverMissing, Join(PawnIo.Detail, _options.Note));
         }
         else
         {
@@ -168,8 +168,13 @@ public sealed class LhmSource : ISensorSource
             _pawnIoCheckedAt = _openedAt;
             if (_options.Motherboard)
             {
-                _isaBusLock = ChipLock.TryOpen(ChipLock.IsaBus);
-                _ecLock = ChipLock.TryOpen(ChipLock.EmbeddedController);
+                _isaBusLock = OpenLock(ChipLock.IsaBus);
+                _ecLock = OpenLock(ChipLock.EmbeddedController);
+            }
+
+            if (PawnIo is { State: PawnIoState.Stopped })
+            {
+                PawnIo = PawnIoDetector.Detect(); // LHM starts it on demand: only one that still doesn't run now is a problem
             }
 
             _modulesInstalled = CountInstalledModules(computer);
@@ -467,6 +472,17 @@ public sealed class LhmSource : ISensorSource
         {
             SetStatus(SourceStatus.Error, problem);
         }
+    }
+
+    private ChipLock? OpenLock(string name)
+    {
+        var chipLock = ChipLock.TryOpen(name, out var problem);
+        if (chipLock is null)
+        {
+            _notice = Join(_notice, $"The lock {name} can't be opened ({problem}), so a reading of its chip may be old while another program uses the chip.");
+        }
+
+        return chipLock;
     }
 
     private static string? Join(params string?[] sentences)

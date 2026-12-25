@@ -17,14 +17,15 @@ public sealed class ChipLockTests : IDisposable
     [Fact]
     public void ALockNobodyMade_IsNotCreated()
     {
-        Assert.Null(ChipLock.TryOpen(_name + ".none"));
+        Assert.Null(ChipLock.TryOpen(_name + ".none", out var problem));
+        Assert.Equal("it doesn't exist", problem); // for the log
         Assert.False(Mutex.TryOpenExisting(_name + ".none", out _));
     }
 
     [Fact]
     public void WhileHeldHere_TheSameThreadGetsItThroughAnotherHandle_AsLhmDoes()
     {
-        using var chip = ChipLock.TryOpen(_name)!;
+        using var chip = ChipLock.TryOpen(_name, out _)!;
         Assert.True(chip.TryEnter(TimeSpan.Zero));
 
         Assert.True(_others.WaitOne(10)); // LHM's own wait, on this thread
@@ -38,7 +39,7 @@ public sealed class ChipLockTests : IDisposable
     [Fact]
     public void HeldByAnother_IsAMiss_AndGoesToTheOneWhoWaits()
     {
-        using var chip = ChipLock.TryOpen(_name)!;
+        using var chip = ChipLock.TryOpen(_name, out _)!;
         using var held = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
         var other = new Thread(() =>
@@ -61,7 +62,7 @@ public sealed class ChipLockTests : IDisposable
     [Fact]
     public void AnOwnerThatEnded_LeavesItToUs()
     {
-        using var chip = ChipLock.TryOpen(_name)!;
+        using var chip = ChipLock.TryOpen(_name, out _)!;
         OnAnotherThread(() => _others.WaitOne(0)); // ends without giving it back
 
         Assert.True(chip.TryEnter(TimeSpan.FromSeconds(5)));
@@ -72,7 +73,7 @@ public sealed class ChipLockTests : IDisposable
     [Fact]
     public void ExitAll_GivesBackWhatAFailedReadLeft()
     {
-        using var chip = ChipLock.TryOpen(_name)!;
+        using var chip = ChipLock.TryOpen(_name, out _)!;
         Assert.True(chip.TryEnter(TimeSpan.Zero));
         Assert.True(_others.WaitOne(0));
 
@@ -86,7 +87,7 @@ public sealed class ChipLockTests : IDisposable
     public void Waits_AreLoggedOnceAnHour_TheFirstMissAtOnce()
     {
         var time = new ManualTimeProvider();
-        var log = new ChipWaitLog(time);
+        var log = new ChipWaitLog(time, "motherboard chip");
         log.Add(entered: true, TimeSpan.Zero);
         log.Add(entered: true, TimeSpan.FromMilliseconds(120));
         Assert.Null(log.Take());
@@ -96,7 +97,7 @@ public sealed class ChipLockTests : IDisposable
         Assert.Null(log.Take());
 
         time.Advance(ChipWaitLog.Every);
-        Assert.Equal("Motherboard chip, 4 reads in the last hour: 1 waited over 10 ms for another program and were read, 2 gave up and are blank (most in a row: 2); longest wait 250 ms.", log.Take());
+        Assert.Equal("The motherboard chip, 4 reads in the last hour: 1 waited over 10 ms for another program and were read, 2 gave up and are blank (most in a row: 2); longest wait 250 ms.", log.Take());
 
         log.Add(entered: true, TimeSpan.Zero);
         time.Advance(ChipWaitLog.Every);

@@ -36,8 +36,8 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
 
     private readonly Dictionary<IHardware, int> _failures = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<IHardware, int> _busy = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<HardwareType> _heldByOthers = [];
-    private readonly ChipWaitLog _waits = new(time ?? TimeProvider.System);
+    private readonly Dictionary<HardwareType, bool> _entered = []; // by lock: whether this update's first try got it
+    private readonly Dictionary<HardwareType, ChipWaitLog> _waits = [];
     private bool _allFailed;
     private readonly HashSet<string> _logged = new(StringComparer.Ordinal);
     private readonly List<string> _notices = [];
@@ -76,10 +76,7 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
     /// <summary>Lines for the log since the last call (each failing device once), or null.</summary>
     public string? TakeNotice()
     {
-        if (_waits.Take() is { } waits)
-        {
-            _notices.Add(waits);
-        }
+        _notices.AddRange(_waits.Values.Select(w => w.Take()).OfType<string>());
 
         if (_notices.Count == 0)
         {
@@ -95,7 +92,7 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
     public void Update(IEnumerable<IHardware> hardware, Func<IHardware, bool>? skip = null)
     {
         _slow.Clear();
-        _heldByOthers.Clear();
+        _entered.Clear();
         _allFailed = true;
         try
         {
@@ -168,14 +165,19 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
     /// <summary>Waits for the chip's lock, but not again in this update once another program kept it for the whole wait.</summary>
     private bool TryEnter(IChipLock chip, HardwareType type)
     {
-        var started = Stopwatch.GetTimestamp();
-        var entered = chip.TryEnter(_heldByOthers.Contains(type) ? TimeSpan.Zero : ChipWait);
-        _waits.Add(entered, Stopwatch.GetElapsedTime(started));
-        if (!entered)
+        if (_entered.TryGetValue(type, out var before))
         {
-            _heldByOthers.Add(type);
+            return chip.TryEnter(before ? ChipWait : TimeSpan.Zero); // another chip behind the same lock: not counted again
         }
 
+        var started = Stopwatch.GetTimestamp();
+        var entered = _entered[type] = chip.TryEnter(ChipWait);
+        if (!_waits.TryGetValue(type, out var log))
+        {
+            _waits[type] = log = new ChipWaitLog(time ?? TimeProvider.System, type == HardwareType.EmbeddedController ? "embedded controller" : "motherboard chip");
+        }
+
+        log.Add(entered, Stopwatch.GetElapsedTime(started));
         return entered;
     }
 
