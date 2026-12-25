@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using SpaceDeck.Core.Storage;
 
 namespace SpaceDeck.Collector;
 
@@ -46,20 +47,8 @@ public static partial class CollectorConfigFile
         Set(section, nameof(CollectorOptions.NetworkEnabled), JsonValue.Create(settings.NetworkEnabled));
         Set(section, nameof(CollectorOptions.ControllersEnabled), JsonValue.Create(settings.ControllersEnabled));
 
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + ".tmp";
-        try
-        {
-            File.WriteAllText(temp, root.ToJsonString(WriteOptions));
-            File.Move(temp, path, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temp))
-            {
-                File.Delete(temp);
-            }
-        }
+        // Flushed before it is put in place: a power cut must not leave an empty file (the collector wouldn't start).
+        SafeJsonFile.WriteAtomic(path, root.ToJsonString(WriteOptions));
     }
 
     /// <summary>The existing key, whatever its casing; replacing it in place avoids a duplicate key (which would stop
