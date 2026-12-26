@@ -155,7 +155,7 @@ The collector (not a replay) reads Windows' System log on its own thread pool wo
   PCIe device ("Primary Device Name") or the processor's APIC id and MCA bank. Counts: `WheaThisBoot` (since Windows
   started), `WheaInLogbook`, `WheaPerDay` (`WheaDayCount(Day "yyyy-MM-dd" local, Corrected, Fatal)`, newest first, days
   without events left out); `RecentWhea` holds the newest 200. `LogbookFromUnixMs` is 30 days back, or the oldest event
-  still in the System log when that's younger. "N hours clean" (the app) is the time since the newest of
+  still in the System log when that's younger. "N hours since the last hardware error" (the app) is the time since the newest of
   `LastWheaUnixMs`, `LastUnexpectedShutdownUnixMs` and `LogbookFromUnixMs`.
 - **Crash reports.** For every Kernel-Power 41 of the last 30 days without a full report, the collector matches the
   BugCheck 1001 (`Microsoft-Windows-WER-SystemErrorReporting`) and EventLog 6008 logged around the same start (up to
