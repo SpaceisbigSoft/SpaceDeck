@@ -121,7 +121,7 @@
                       </Grid.ColumnDefinitions>
                       <Rectangle Width="8" Height="2" HorizontalAlignment="Left" VerticalAlignment="Center" Fill="{DynamicResource Skin.Accent}"
                                  Visibility="{Binding IsChosen, Converter={StaticResource VisibleWhen}}" />
-                      <TextBlock Grid.Column="1" Text="{Binding Sensor.Name}" Style="{StaticResource Body}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{Binding Sensor.PickerName}" Style="{StaticResource Body}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                       <TextBlock Grid.Column="2" Text="{Binding Sensor.DisplayValue}" Style="{StaticResource Numeric}" Margin="10,0,0,0"
                                  FontSize="{DynamicResource Skin.Size.Small}" Foreground="{DynamicResource Skin.TextMuted}" VerticalAlignment="Center" />
                     </Grid>
@@ -142,11 +142,11 @@
                 <DataTemplate>
                   <Border BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="1" Padding="8,2,2,2" Margin="0,0,6,6">
                     <StackPanel Orientation="Horizontal">
-                      <TextBlock Text="{Binding Name}" Style="{StaticResource Caption}" Foreground="{DynamicResource Skin.Text}" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding PickerName}" Style="{StaticResource Caption}" Foreground="{DynamicResource Skin.Text}" VerticalAlignment="Center" />
                       <Button Content="×" Padding="6,0" Margin="4,0,0,0" Background="Transparent" BorderThickness="0"
                               Foreground="{DynamicResource Skin.TextMuted}"
                               Command="{Binding DataContext.RemoveCommand, ElementName=Root}" CommandParameter="{Binding}"
-                              AutomationProperties.Name="{Binding Name, StringFormat='Remove {0}'}" />
+                              AutomationProperties.Name="{Binding PickerName, StringFormat='Remove {0}'}" />
                     </StackPanel>
                   </Border>
                 </DataTemplate>

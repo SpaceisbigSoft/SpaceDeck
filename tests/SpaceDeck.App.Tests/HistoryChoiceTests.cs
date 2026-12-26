@@ -4,6 +4,7 @@ using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Automation;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.Tests;
@@ -77,20 +78,48 @@ public sealed class HistoryChoiceTests : IDisposable
     public void TwoSensorsOfOneName_SayTheirKind() => WpfApp.Run(true, () =>
     {
         var history = Make();
-        Assert.Equal(["CPU Package temperature", "GPU Core", "CPU Package power", "GPU Package"], history.Range.Rows.Select(r => r.Name));
-        Assert.StartsWith("CPU Package temperature, ", history.Range.Rows[0].SpokenName, StringComparison.Ordinal);
-        Assert.Equal("CPU Package", history.Range.Charts[0].Lines[0].Name); // under "Temperatures"
-        Assert.Equal(["CPU Package temperature", "CPU Package power", "GPU Core", "GPU Power", "GPU Package"], _store.Sensors.Select(s => s.PickerName));
+        Assert.Equal(["CPU package", "GPU core", "CPU power", "GPU Package"], history.Range.Rows.Select(r => r.Name));
+        Assert.StartsWith("CPU package, ", history.Range.Rows[0].SpokenName, StringComparison.Ordinal);
+        Assert.Equal("CPU package", history.Range.Charts[0].Lines[0].Name);
+        Assert.Equal(["CPU package", "CPU power", "GPU core", "GPU Power", "GPU Package"], _store.Sensors.Select(s => s.PickerName));
 
+        // A name the user gave both: the kind is added, in the page's list only while it has both.
+        _store.Customizations.Set("cpu/t", new SensorOverride { Name = "Chip" });
+        _store.Customizations.Set("cpu/w", new SensorOverride { Name = "Chip" });
+        Assert.Equal(["Chip temperature", "GPU core", "Chip power", "GPU Package"], history.Range.Rows.Select(r => r.Name));
+        Assert.Equal("Chip", history.Range.Charts[0].Lines[0].Name); // under "Temperatures"
+        Assert.True(SensorsViewModel.MatchesSearch(_store.SensorsById["cpu/t"], "chip temperature"));
         history.ToggleCommand.Execute(_store.SensorsById["cpu/w"]);
-        Assert.Equal("CPU Package", history.Range.Rows[0].Name); // alone in the list now
-        Assert.Equal("CPU Package temperature", _store.SensorsById["cpu/t"].PickerName);
+        Assert.Equal("Chip", history.Range.Rows[0].Name);
+        Assert.Equal("Chip temperature", _store.SensorsById["cpu/t"].PickerName);
 
         using var editor = new RuleEditorViewModel(_store, ["Quiet"], [], new AutomationRule { Trigger = TriggerKind.SensorAbove, SensorId = "cpu/w" });
-        Assert.Contains("CPU Package temperature", editor.Sensors.Select(s => s.Name));
-        Assert.Equal("CPU Package power", editor.SelectedChoice?.Name);
+        Assert.Contains("Chip temperature", editor.Sensors.Select(s => s.Name));
+        Assert.Equal("Chip power", editor.SelectedChoice?.Name);
         editor.SelectedChoice = editor.Sensors.Single(s => s.Sensor.Id == "gpu/t");
         Assert.Equal("gpu/t", editor.SelectedSensor?.Id);
+    });
+
+    [Fact]
+    public void TheClassicLook_KeepsThePlainNames_ExceptWhereNothingTellsThemApart() => WpfApp.Run(false, () =>
+    {
+        Make();
+        Assert.Equal(["CPU Package", "CPU Package", "GPU Core", "GPU Power", "GPU Package"], _store.Sensors.Select(s => s.PickerName));
+        using var editor = new RuleEditorViewModel(_store, ["Quiet"], [], new AutomationRule { Trigger = TriggerKind.SensorAbove, SensorId = "cpu/w" });
+        Assert.Equal("CPU Package power", editor.SelectedChoice?.Name); // that list has no values beside the names
+        SkinManager.Apply("MonochromeDark", newLook: true);
+        Assert.Equal("CPU power", _store.SensorsById["cpu/w"].PickerName);
+    });
+
+    [Fact]
+    public void ASearch_FindsTheWordsNamesEndIn() => WpfApp.Run(true, () =>
+    {
+        var info = new SensorInfo("f", "b", "System Fan #1", SensorKind.Fan, "RPM", "lhm", null);
+        SensorItem Item(SensorKind kind) => new(info with { Kind = kind }, "Board", HardwareKind.SuperIo, new DisplayOptions());
+        Assert.True(SensorsViewModel.MatchesSearch(Item(SensorKind.Fan), "system speed"));
+        Assert.True(SensorsViewModel.MatchesSearch(Item(SensorKind.Control), "duty"));
+        Assert.True(SensorsViewModel.MatchesSearch(Item(SensorKind.Throughput), "rate"));
+        Assert.False(SensorsViewModel.MatchesSearch(Item(SensorKind.Fan), "duty"));
     });
 
     [Fact]

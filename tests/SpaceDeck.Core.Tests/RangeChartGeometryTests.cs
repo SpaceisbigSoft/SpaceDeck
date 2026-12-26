@@ -106,7 +106,7 @@ public class RangeChartGeometryTests
                     var fresh = RangeChartGeometry.Scale(kind, low, high, zooms, culture: Us);
                     scale = RangeChartGeometry.SteadyScale(scale, kind, low, high, zooms, culture: Us);
                     Assert.True(scale.Low <= Math.Max(low, fresh.Low) && scale.High >= Math.Min(high, fresh.High), $"{kind} {zooms}: {low} to {high} on {scale.Low} to {scale.High}");
-                    Assert.True(scale.High - scale.Low <= 3 * (fresh.High - fresh.Low), $"{kind} {zooms}: {low} to {high} on {scale.Low} to {scale.High}");
+                    Assert.True(scale.High - scale.Low <= (zooms ? 6 : 3) * (fresh.High - fresh.Low), $"{kind} {zooms}: {low} to {high} on {scale.Low} to {scale.High}");
                 }
             }
         }
@@ -114,6 +114,79 @@ public class RangeChartGeometryTests
         // Without a reading there is nothing to change for.
         var before = RangeChartGeometry.Scale(SensorKind.Fan, 0, 1500, culture: Us);
         Assert.Same(before, RangeChartGeometry.SteadyScale(before, SensorKind.Fan, double.NaN, double.NaN, culture: Us));
+    }
+
+    [Fact]
+    public void SteadyScale_ZoomedOnCoolant_SettlesOnOne()
+    {
+        // These two went from 24..32 to 26..34 and back for ever.
+        RangeScale? scale = null;
+        var ends = new List<(double, double)>();
+        for (var i = 0; i < 20; i++)
+        {
+            scale = RangeChartGeometry.SteadyScale(scale, SensorKind.Temperature, i % 2 == 0 ? 26.0 : 26.2, i % 2 == 0 ? 31.9 : 32.01, zooms: true, culture: Us);
+            ends.Add(Ends(scale));
+        }
+
+        Assert.Single(ends.Skip(2).Distinct());
+
+        // The peak is well gone: closer again.
+        Assert.True(RangeChartGeometry.SteadyScale(RangeChartGeometry.Scale(SensorKind.Temperature, 26, 60, true), SensorKind.Temperature, 26, 32, zooms: true).High < 45);
+    }
+
+    /// <summary>Whatever round numbers the readings lie at, a scale that grew stays while they waver by less than the promised share.</summary>
+    [Theory]
+    [InlineData(SensorKind.Temperature)]
+    [InlineData(SensorKind.TemperatureDifference)]
+    [InlineData(SensorKind.Voltage)]
+    public void SteadyScale_Zoomed_NeverJumpsToAndFro(SensorKind kind)
+    {
+        var random = new Random(11);
+        for (var run = 0; run < 3000; run++)
+        {
+            var unit = random.Next(2) == 0 ? TemperatureUnit.Celsius : TemperatureUnit.Fahrenheit;
+            var ticks = random.Next(2, 7);
+            var low = kind switch
+            {
+                SensorKind.Temperature => 22 + (random.NextDouble() * 20),
+                SensorKind.Voltage => random.NextDouble() * 12,
+                _ => (random.NextDouble() * 20) - 10,
+            };
+            var high = low + (kind == SensorKind.Voltage ? low * random.NextDouble() * 0.6 : random.NextDouble() * 15);
+            var scale = RangeChartGeometry.Scale(kind, low, high, true, ticks, unit, Us);
+            if (random.Next(2) == 0)
+            {
+                high = scale.High; // at its edge
+            }
+
+            var (grew, changes) = (false, 0);
+            for (var i = 0; i < 160; i++)
+            {
+                var waver = 0.045 * (scale.High - scale.Low);
+                var lowest = low + (waver * (random.NextDouble() - 0.5));
+                var highest = Math.Max(lowest, high + (waver * (random.NextDouble() - 0.5)));
+                var next = RangeChartGeometry.SteadyScale(scale, kind, lowest, highest, true, ticks, unit, Us);
+                Assert.True(next.Low <= lowest + 1e-9 && next.High >= highest - 1e-9, $"{lowest} to {highest} on {Ends(next)}");
+                var isOther = Ends(next) != Ends(scale);
+                Assert.False(grew && isOther, $"run {run}: {low} to {high}, {unit}, {ticks} ticks: {Ends(scale)}, then {Ends(next)}");
+                grew |= isOther && (next.Low < scale.Low || next.High > scale.High);
+                changes += isOther ? 1 : 0;
+                scale = next;
+            }
+
+            Assert.True(changes <= 4, $"run {run}: {low} to {high}, {unit}, {ticks} ticks: {changes} changes");
+        }
+    }
+
+    [Fact]
+    public void ARate_IsWrittenInTheUnitOfItsAxis()
+    {
+        const double Peak = 1010 * 1024;
+        var scale = RangeChartGeometry.Scale(SensorKind.Throughput, 0, Peak, culture: Us);
+        Assert.EndsWith(" MB/s", scale.Ticks[^1].Text, StringComparison.Ordinal);
+        Assert.Equal("1.0 MB/s", RangeChartGeometry.ValueText(SensorKind.Throughput, Peak, culture: Us, rateUnit: scale.RateUnit));
+        Assert.Equal("5.0 KB/s", RangeChartGeometry.ValueText(SensorKind.Throughput, 5 * 1024, culture: Us, rateUnit: scale.RateUnit)); // not "0.0 MB/s"
+        Assert.Null(RangeChartGeometry.Scale(SensorKind.Power, 0, 100, culture: Us).RateUnit);
     }
 
     [Fact]

@@ -65,7 +65,7 @@
                   </Button.Visibility>
                 </Button>
                 <TextBlock Style="{StaticResource BoxName}" TextTrimming="CharacterEllipsis">
-                  <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding DisplayValue, Mode=OneWay}" Foreground="{DynamicResource Skin.TextMuted}" />
+                  <Run Text="{Binding PickerName, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding DisplayValue, Mode=OneWay}" Foreground="{DynamicResource Skin.TextMuted}" />
                 </TextBlock>
               </DockPanel>
             </DataTemplate>
@@ -163,7 +163,7 @@
                   <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <!-- Without a style of its own a button's text is black, also on a dark skin. -->
-                <TextBlock Text="{Binding Name}" Style="{StaticResource Body}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding PickerName}" Style="{StaticResource Body}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 <TextBlock Grid.Column="1" Text="{Binding DisplayValue}" Style="{StaticResource Numeric}" Margin="10,0,0,0"
                            FontSize="{DynamicResource Skin.Size.Small}" Foreground="{DynamicResource Skin.TextMuted}" VerticalAlignment="Center" />
               </Grid>

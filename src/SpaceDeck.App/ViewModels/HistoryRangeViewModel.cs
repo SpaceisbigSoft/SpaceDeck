@@ -69,10 +69,10 @@ public sealed partial class HistorySensorRow(SensorItem sensor) : ObservableObje
 
     /// <summary>With the kind where the list has another sensor of that name (<see cref="SensorNames"/>).</summary>
     [ObservableProperty]
-    private string _name = sensor.Name;
+    private string _name = sensor.ListName;
 
     [ObservableProperty]
-    private string _spokenName = sensor.Name;
+    private string _spokenName = sensor.ListName;
 
     /// <summary>Its line, lowest to highest and limits stand out on its chart.</summary>
     [ObservableProperty]
@@ -641,7 +641,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
     private static bool IsCoolant(SensorItem sensor) => sensor.Kind == SensorKind.Temperature
         && (sensor.HardwareKind == HardwareKind.Cooler || sensor.OriginalName.Contains("Coolant", StringComparison.OrdinalIgnoreCase));
 
-    private static IReadOnlyList<string> NamesOf(IEnumerable<SensorItem> sensors) => SensorNames.Distinct(sensors.Select(s => (s.Name, s.Kind)));
+    private static IReadOnlyList<string> NamesOf(IEnumerable<SensorItem> sensors) => SensorNames.Distinct(sensors.Select(s => (s.ListName, s.Kind)));
 
     private void ShowLines()
     {
@@ -687,7 +687,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
                 isCritical,
                 isBelow ? $"{(isCritical ? "Critical" : "Warns")} at or below {UnitFormatter.Format(sensor.Kind, (float)value, _store.TemperatureUnit)}" : null,
                 sensor.Id == History.Focus?.Id ? null : sensor.Id,
-                owners.Count == sensors.Count ? null : string.Join(", ", owners.Select(s => s.Name)));
+                owners.Count == sensors.Count ? null : string.Join(", ", owners.Select(s => s.ListName)));
         }
     }
 

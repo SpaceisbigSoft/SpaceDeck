@@ -39,7 +39,7 @@ public sealed class DialogTests : IDisposable
         using var model = new CalculatedSensorViewModel(Store(), null);
         Show(new CalculatedSensorWindow(model), window =>
         {
-            var name = Assert.Single(All<TextBlock>(window), t => t.Text == "CPU Package");
+            var name = Assert.Single(All<TextBlock>(window), t => t.Text.Equals("CPU Package", StringComparison.OrdinalIgnoreCase)); // "CPU package" in the new look
             Assert.Same(window.FindResource("Skin.Text"), name.Foreground);
         });
     });

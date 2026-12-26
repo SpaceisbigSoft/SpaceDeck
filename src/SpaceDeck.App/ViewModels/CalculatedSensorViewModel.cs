@@ -120,7 +120,7 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
             ? $"There is no result while an input has no reading: {string.Join(", ", silent)}." : "");
 
     private List<string> SilentInputs() =>
-        [.. Chosen.Where(c => c.Value is not { } v || float.IsNaN(v)).Select(c => c.Name).Concat(Missing.Select(m => m.Name))];
+        [.. Chosen.Where(c => c.Value is not { } v || float.IsNaN(v)).Select(c => c.PickerName).Concat(Missing.Select(m => m.Name))];
 
     /// <summary>
     /// The inputs to save: the chosen ones, with inputs that aren't present right now (device unplugged, collector not
@@ -346,8 +346,8 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
 
     private string DefaultName() => SelectedOperation.Operation switch
     {
-        CalcOperation.Sum => string.Join(" + ", Chosen.Take(3).Select(c => c.Name)),
-        CalcOperation.Difference => string.Join(" − ", Chosen.Take(3).Select(c => c.Name)),
+        CalcOperation.Sum => string.Join(" + ", Chosen.Take(3).Select(c => c.PickerName)),
+        CalcOperation.Difference => string.Join(" − ", Chosen.Take(3).Select(c => c.PickerName)),
         CalcOperation.Average => $"Average of {Chosen.Count}",
         CalcOperation.Max => $"Highest of {Chosen.Count}",
         _ => $"Lowest of {Chosen.Count}",
@@ -376,8 +376,6 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
             return Chosen.Contains(item);
         }
 
-        return string.IsNullOrWhiteSpace(SearchText)
-            || SearchText.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(w =>
-                item.Name.Contains(w, StringComparison.OrdinalIgnoreCase) || item.GroupName.Contains(w, StringComparison.OrdinalIgnoreCase));
+        return SensorsViewModel.MatchesSearch(item, SearchText);
     }
 }

@@ -82,8 +82,8 @@ public sealed partial class RuleEditorViewModel : ObservableObject, IDisposable
         RunningApps = runningApps;
         var sensors = store.Sensors.Where(s => !s.IsHidden || s.Id == _rule.SensorId)
             .OrderBy(s => s.GroupName, StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-        Sensors = [.. sensors.Zip(SensorNames.Distinct(sensors.Select(s => (s.Name, s.Kind, s.GroupName))), (s, name) => new RuleSensor(s, name))];
+            .ThenBy(s => s.ListName, StringComparer.CurrentCultureIgnoreCase).ToList();
+        Sensors = [.. sensors.Zip(SensorNames.Distinct(sensors.Select(s => (s.ListName, s.Kind, s.GroupName))), (s, name) => new RuleSensor(s, name))];
 
         _valueKind = _rule.SensorId is { } used ? store.KindOf(used) : null;
         Name = _rule.Name;

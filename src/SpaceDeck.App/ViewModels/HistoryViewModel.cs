@@ -512,8 +512,8 @@ public sealed partial class HistoryViewModel : ObservableObject
         _guest = _own.Contains(sensor) ? null : sensor;
         ShowSensors();
         Hint = _guest is null ? null
-            : _own.Count >= MaxSeries ? $"{sensor.Name} is shown in place of {_own[^1].Name} until you leave this page."
-            : $"{sensor.Name} is shown until you leave this page.";
+            : _own.Count >= MaxSeries ? $"{sensor.ListName} is shown in place of {_own[^1].ListName} until you leave this page."
+            : $"{sensor.ListName} is shown until you leave this page.";
         Focus = sensor;
         OnPropertyChanged(nameof(Focus));
         if (IsLongWindow)
@@ -587,13 +587,6 @@ public sealed partial class HistoryViewModel : ObservableObject
         foreach (var sensor in _store.Sensors)
         {
             sensor.IsCharted = Legend.Any(e => e.Sensor == sensor);
-        }
-
-        // Among those that can be in the list: what it leaves out can't be mixed up there.
-        var listed = _store.Sensors.Where(s => !s.IsAdvanced && (!s.IsHidden || s.IsCharted)).ToList();
-        foreach (var (sensor, name) in listed.Zip(SensorNames.Distinct(listed.Select(s => (s.Name, s.Kind, s.GroupName)))))
-        {
-            sensor.PickerName = name;
         }
 
         IsFull = Legend.Count >= MaxSeries;
