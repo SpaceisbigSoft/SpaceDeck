@@ -398,7 +398,9 @@ files are).
       the sidebar, alert limits, switching rules, calculated sensors and History; one undo brings back the tiles.
 - [ ] **New card of the same maker:** set alert limits and a switching rule on the old card's hot spot, then swap. If the new
       card numbers its sensors differently, a warning says so in both looks and from the tray. "Check…" lists what moves;
-      "Replace all" puts limits and rules back on the hot spot, "Keep as it is" ends the warning.
+      "Replace all" puts limits and rules back on the hot spot, "Keep as it is" ends the warning. A limit changed since the
+      swap stays where it is. If the new card has no hot spot, the warning stays after "Replace all" until the limit and the
+      rule are changed, removed or kept.
 
 ### 6. Monitors and windows (both looks)
 - [ ] **Back on their monitor:** put a dashboard window and the sidebar on the second monitor. (1) Switch that monitor

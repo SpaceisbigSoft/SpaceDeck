@@ -31,6 +31,9 @@ public sealed class AlertRule
 
     public bool HasLimits => WarningAbove is not null || CriticalAbove is not null || WarningBelow is not null || CriticalBelow is not null;
 
+    public bool HasSameLimits(AlertRule? other) => other is not null && WarningAbove == other.WarningAbove && CriticalAbove == other.CriticalAbove
+        && WarningBelow == other.WarningBelow && CriticalBelow == other.CriticalBelow;
+
     public AlertRule Clone() => new()
     {
         SensorId = SensorId,

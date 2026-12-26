@@ -13,9 +13,19 @@ public partial class ReplaceRestWindow : Window
         InitializeComponent();
         Appearance.Attach(this);
         DialogRoom.Fit(this);
-        Question.Text = rest.OldDevice == rest.NewDevice
+        Question.Text = !rest.CanReplace ? "Some settings go by another reading"
+            : rest.IsMoved ? $"Move the settings of {rest.NewDevice} along with it?"
+            : rest.OldDevice == rest.NewDevice
             ? $"Also replace the other missing sensors of {rest.NewDevice}?"
             : $"Also use {rest.NewDevice} wherever {rest.OldDevice} is missing?";
+        if (!rest.CanReplace)
+        {
+            // Nothing to replace them with. The notice stays until they are changed or kept.
+            Title = "Settings for another reading";
+            WhatHappens.Text = "Change or remove them where you set them, or keep them as they are.";
+            ReplaceAll.Visibility = Visibility.Collapsed;
+        }
+
         SwapText.Text = rest.Swapped?.Text;
         SwapText.Visibility = Keep.Visibility = rest.Swapped is null ? Visibility.Collapsed : Visibility.Visible;
         Unmatched.Text = $"Not on {rest.NewDevice}, so still missing: {string.Join(", ", rest.Unmatched)}.";

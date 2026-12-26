@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Automation;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Formatting;
 
 namespace SpaceDeck.App.ViewModels;
@@ -299,6 +300,11 @@ public sealed partial class AutomationViewModel : ObservableObject
         if (index >= 0)
         {
             Settings.Rules[index] = edited;
+            if (edited.SensorId is { } id)
+            {
+                _store.Customizations.Claim(id, SensorSettings.KeyOf(edited)); // saved for this reading, whatever had its number before
+            }
+
             Save();
             RebuildRows();
         }

@@ -59,8 +59,14 @@ public sealed class RestOfDevice
     /// <summary>Reused ids whose old sensor has no counterpart.</summary>
     public IReadOnlyList<SensorMove> Stranded { get; private init; } = [];
 
-    /// <summary>The reused ids this list decides about.</summary>
-    public IReadOnlyList<string> SwappedIds { get; private init; } = [];
+    /// <summary>What was set on reused ids for the old sensors, which this list decides about, and which of the moves is for it.</summary>
+    public IReadOnlyList<(SwappedSensor Entry, SensorMove Move)> Decides { get; private init; } = [];
+
+    /// <summary>"Replace all" would change something. Else the list only says what still goes by another reading.</summary>
+    public bool CanReplace { get; private init; }
+
+    /// <summary>The old device is still there, with other numbers.</summary>
+    public bool IsMoved { get; private init; }
 
     /// <summary>Some of these go by another reading now; null when none does.</summary>
     public SwapNotice? Swapped { get; private init; }
@@ -86,12 +92,13 @@ public sealed class RestOfDevice
         return customizations.Swapped.TryGetValue(sensorId, out var swapped) ? swapped.Kind : customizations.Known(sensorId)?.Kind ?? SensorMatcher.KindFromId(sensorId);
     }
 
-    /// <summary>The first device whose settings go by another reading, since its ids went to another one; null when there is none.</summary>
+    /// <summary>A device whose settings go by another reading, since its ids went to another one; null when there is none.</summary>
     public static RestOfDevice? FindSwapped(SensorStore store, AppSettings settings, IReadOnlyList<DashboardDocument> dashboards)
     {
         ArgumentNullException.ThrowIfNull(store);
         return store.IsSettling ? null
-            : Undecided(store).Select(g => Find(g.From, g.To, store, settings, dashboards)).FirstOrDefault(r => r?.Swapped is not null);
+            : Undecided(store).Select(g => Find(g.From, g.To, store, settings, dashboards)).OfType<RestOfDevice>()
+                .Where(r => r.Swapped is not null).MaxBy(r => r.CanReplace); // one that nothing can be done about here must not hide another
     }
 
     /// <summary>What is left to replace; null when there is nothing, or when the old device is still there.</summary>
@@ -130,12 +137,12 @@ public sealed class RestOfDevice
         }
 
         var sensors = new Dictionary<string, SensorItem>(StringComparer.Ordinal);
-        var olds = new List<(GoneSensor Old, SensorItem? New, SwappedSensor? Swapped)>();
+        var olds = new List<(GoneSensor Old, SensorItem? New, SwappedSensor? Swapped, bool IsFirst)>();
         foreach (var (device, to) in devices)
         {
-            var isFirst = olds.Count == 0 && device == from;
+            var isFirst = device == from;
             var gone = GoneOf(device, store, tiles);
-            var matches = SensorCounterparts.Match(gone, [.. store.Sensors.Where(s => s.HardwareId == to).Select(RelinkViewModel.CandidateOf)]);
+            var matches = SensorCounterparts.Match(gone, [.. store.Sensors.Where(s => s.HardwareId == to).Select(RelinkViewModel.CandidateOf)], store.Customizations.Chosen);
             foreach (var old in gone)
             {
                 var replacement = matches.TryGetValue(old.Id, out var match) ? store.SensorsById[match.Id] : null;
@@ -144,26 +151,38 @@ public sealed class RestOfDevice
                     sensors[old.Id] = replacement;
                 }
 
-                var swapped = store.Customizations.Swapped.GetValueOrDefault(old.Id);
-                olds.Add((old, replacement, swapped is { Settled: false } && TiedHardware.IsSame(swapped.Hardware, device.Name) ? swapped : null));
+                olds.Add((old, replacement, store.Customizations.SwappedAt(old.Id).FirstOrDefault(e => !e.Settled && TiedHardware.IsSame(e.Hardware, device.Name)), isFirst));
+            }
+        }
+
+        // Another device's sensors the user replaced by one of these: what couldn't join the undecided settings there waits (SensorSettings.Replace).
+        foreach (var (oldId, newId) in store.Customizations.Chosen)
+        {
+            if (!store.SensorsById.ContainsKey(oldId) && store.Customizations.IsMeantForAnother(newId) && store.SensorsById.TryGetValue(newId, out var chosen)
+                && devices.Exists(d => d.To == chosen.HardwareId) && !olds.Exists(o => o.Old.Id == oldId) && store.Customizations.Known(oldId) is { } known)
+            {
+                olds.Add((new(oldId, known.Name, known.Kind), chosen, null, false));
             }
         }
 
         // What another device's id carries moves only when it is known to be the old one's.
-        var movable = olds.Where(o => o.Swapped is not null || !store.SensorsById.ContainsKey(o.Old.Id)).DistinctBy(o => o.Old.Id).ToList();
-        List<SensorMove> moves = [.. movable.Where(o => o.New is not null).Select(o => new SensorMove(o.Old.Id, o.New!.Id, o.Swapped?.Settings))];
-        List<SensorMove> stranded = [.. movable.Where(o => o.New is null && o.Swapped is not null).Select(o => new SensorMove(o.Old.Id, o.Old.Id, o.Swapped!.Settings))];
-        var movableIds = movable.Select(o => o.Old.Id).ToHashSet(StringComparer.Ordinal);
+        var movable = olds.Where(o => o.Swapped is not null || !store.SensorsById.ContainsKey(o.Old.Id)).DistinctBy(o => (o.Old.Id, o.Swapped))
+            .Select(o => (o.New, o.Swapped, Move: new SensorMove(o.Old.Id, o.New?.Id ?? o.Old.Id, o.Swapped?.Settings))).ToList();
+        List<SensorMove> moves = [.. movable.Where(o => o.New is not null).Select(o => o.Move)];
+        List<SensorMove> stranded = [.. movable.Where(o => o.New is null && o.Swapped is not null).Select(o => o.Move)];
         var set = store.Customizations.SettingsOf(settings);
 
         var rows = new List<(SensorKind Kind, RestRow Row)>();
         var unmatched = new List<string>();
         var (limits, rules, others) = (0, 0, 0);
-        foreach (var (old, replacement, swapped) in olds.DistinctBy(o => o.Old.Id))
+        var canReplace = false;
+
+        // An id is in here twice when the card was swapped twice: the settings are the first card's, the tiles the second's.
+        foreach (var (old, replacement, swapped, isFirst) in olds.DistinctBy(o => (o.Old.Id, o.Swapped)))
         {
             var isThere = store.SensorsById.TryGetValue(old.Id, out var taker);
-            var missingIn = tiles.Where(t => IsMissingIn(t, old.Id, from, store)).ToList();
-            var uses = (movableIds.Contains(old.Id) ? set.UsesOf(old.Id, swapped?.Settings, moves, stranded) : new SensorUses()) with { Tiles = missingIn.Count };
+            var missingIn = isThere && !isFirst ? [] : tiles.Where(t => IsMissingIn(t, old.Id, from, store)).ToList();
+            var uses = (swapped is not null || !isThere ? set.UsesOf(old.Id, swapped?.Settings, moves, stranded) : new SensorUses()) with { Tiles = missingIn.Count };
             if (uses.IsEmpty)
             {
                 continue;
@@ -173,7 +192,7 @@ public sealed class RestOfDevice
             {
                 limits += uses.Limits ? 1 : 0;
                 rules += uses.Rules;
-                others += uses.Calculated + (uses.History ? 1 : 0) + (uses.Own is null ? 0 : 1);
+                others += uses.Calculated + uses.Blocked + (uses.History ? 1 : 0) + (uses.Own is null ? 0 : 1);
             }
 
             var name = !isThere && store.Customizations.Get(old.Id)?.Name is { Length: > 0 } own ? own : old.Name;
@@ -182,6 +201,7 @@ public sealed class RestOfDevice
                 var isSame = replacement.Id == old.Id; // the same number and reading: only tiles don't know it yet
                 if (!isSame || uses.Tiles > 0)
                 {
+                    canReplace |= !(uses with { Blocked = 0 }).IsEmpty;
                     rows.Add((old.Kind, new RestRow(name, replacement.OriginalName, $"{SensorWords.For(old.Kind)}: {(isSame ? new SensorUses(uses.Tiles) : uses).Text}")));
                 }
 
@@ -220,18 +240,26 @@ public sealed class RestOfDevice
 
         var newDevice = DisplayNames.Short(there[0].GroupName);
         var sections = tiles.Count(t => IsSectionOf(t, from, hardwareId, store));
+        canReplace |= sections > 0;
         if (rows.Count == 0 && sections == 0)
         {
             return null;
         }
 
+        if (!canReplace && limits + rules + others == 0)
+        {
+            return null; // only calculated sensors that can't follow: they say themselves that an input is missing
+        }
+
         return new RestOfDevice(from, hardwareId, newDevice)
         {
+            CanReplace = canReplace,
+            IsMoved = now is not null && now != from.Id,
             Sensors = sensors,
             Moves = moves,
             Stranded = stranded,
-            SwappedIds = [.. movable.Where(o => o.Swapped is not null).Select(o => o.Old.Id)],
-            Swapped = limits + rules + others == 0 ? null : new SwapNotice(from.Name is { } oldName ? DisplayNames.Short(oldName) : "the old one", TakerOf(from, store) ?? newDevice, limits, rules, others),
+            Decides = [.. movable.Where(o => o.Swapped is not null).Select(o => (o.Swapped!, o.Move))],
+            Swapped = limits + rules + others == 0 ? null : new SwapNotice(from.Name is { } oldName ? DisplayNames.Short(oldName) : "the old one", TakerOf(from, store) ?? newDevice, limits, rules, others, IsMoved: now is not null && now != from.Id),
             Unmatched = [.. unmatched.Distinct(StringComparer.OrdinalIgnoreCase).Order(ByName)],
             Rows =
             [
@@ -256,8 +284,9 @@ public sealed class RestOfDevice
     /// <summary>The devices with undecided settings, and where their sensors are now: on the device that has their ids, or where they moved.</summary>
     private static List<(TileDevice From, string To)> Undecided(SensorStore store) =>
     [
-        .. store.Customizations.Swapped.Where(p => !p.Value.Settled && store.SensorsById.ContainsKey(p.Key))
-            .Select(p => new TileDevice(store.SensorsById[p.Key].HardwareId, p.Value.Hardware, store.SensorsById[p.Key].HardwareKind))
+        .. store.Customizations.Swapped.Keys.Where(store.SensorsById.ContainsKey)
+            .SelectMany(id => store.Customizations.SwappedAt(id).Where(e => !e.Settled)
+                .Select(e => new TileDevice(store.SensorsById[id].HardwareId, e.Hardware, store.SensorsById[id].HardwareKind)))
             .Distinct().OrderBy(d => d.Id, StringComparer.Ordinal).Select(d => (d, IdNow(d, store) ?? d.Id)),
     ];
 
@@ -292,7 +321,7 @@ public sealed class RestOfDevice
             {
                 continue; // it still has it
             }
-            else if (customizations.Swapped.TryGetValue(id, out var swapped) && TiedHardware.IsSame(from.Name, swapped.Hardware))
+            else if (customizations.SwappedAt(id).FirstOrDefault(e => TiedHardware.IsSame(from.Name, e.Hardware)) is { } swapped)
             {
                 gone.Add(new(id, swapped.Name, swapped.Kind));
             }

@@ -230,6 +230,62 @@ public sealed class RestOfDeviceTests
     });
 
     [Fact]
+    public void ALimitCorrectedForTheNewCard_StaysWhereItIs() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var tray = WpfApp.SilentTray();
+        using var alerts = new AlertService(pc.Store, pc.Settings, tray, pc.Linker, new NtfyService(pc.Settings));
+        NewNvidiaCard(pc);
+        alerts.SetCustomRule(new AlertRule { SensorId = Nvidia + "/temperature/2", Enabled = false, WarningAbove = 97 });
+        Assert.Contains("1 alert limit", pc.Dashboards.SwapNotice, StringComparison.Ordinal); // only switched off: still the old card's
+        alerts.SetCustomRule(new AlertRule { SensorId = Nvidia + "/temperature/2", WarningAbove = 83 });
+        Assert.EndsWith(": 1 other setting now goes by another reading.", pc.Dashboards.SwapNotice, StringComparison.Ordinal);
+        pc.Dashboards.CheckSwap();
+        Assert.Equal((Nvidia + "/temperature/2", 83), (Assert.Single(pc.Settings.AlertRules).SensorId, pc.Settings.AlertRules[0].WarningAbove));
+        Assert.Equal("Hottest", pc.Customizations.Get(Nvidia + "/temperature/0")?.Name);
+        Assert.Null(pc.Dashboards.SwapNotice);
+    });
+
+    /// <summary>The new card has no hot spot: its limits can't move anywhere, so "Replace all" is not the end of it.</summary>
+    [Fact]
+    public void WhatHasNoCounterpart_IsSaidUntilItIsChangedOrKept() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        pc.Settings.Automation.Rules.Add(new AutomationRule { Id = "hot", SensorId = Nvidia + "/temperature/2", Threshold = 90 });
+        pc.Catalog(2, Nvidia, "NVIDIA GeForce RTX 5080", ("temperature/0", "GPU Core", SensorKind.Temperature), ("temperature/2", "GPU VRM", SensorKind.Temperature));
+        const string Said = "RTX 5080 numbers its sensors differently than RTX 3060 Ti: 1 alert limit, 1 switching rule and 1 other setting now go by another reading.";
+        Assert.Equal(Said, pc.Dashboards.SwapNotice);
+        pc.Dashboards.CheckSwap();
+        Assert.True(pc.Asked[0].CanReplace); // the tiles
+        Assert.Equal(Said, pc.Dashboards.SwapNotice);
+
+        pc.Answer = RestAnswer.Keep;
+        pc.Dashboards.CheckSwap();
+        Assert.Null(pc.Dashboards.SwapNotice);
+        Assert.Equal(Nvidia + "/temperature/2", pc.Settings.Automation.Rules[1].SensorId);
+    });
+
+    [Fact]
+    public void ReplacedByHand_WhileTheListWaits_TheRuleGoesAlong_AndTheLimitsAreOfferedAgain() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc { Answer = RestAnswer.NotNow };
+        pc.Settings.AlertRules.Add(new AlertRule { SensorId = Nvidia + "/temperature/3", WarningAbove = 105 });
+        pc.Settings.Automation.Rules.Add(new AutomationRule { Id = "memory", SensorId = Nvidia + "/temperature/3", Threshold = 100 });
+        pc.Catalog(2, Nvidia, "NVIDIA GeForce RTX 4070", ("temperature/0", "GPU Hot Spot", SensorKind.Temperature), ("temperature/2", "GPU Memory", SensorKind.Temperature));
+        pc.Linker.Relink(Nvidia + "/temperature/3", pc.Store.SensorsById[Nvidia + "/temperature/2"]);
+
+        Assert.Equal(Nvidia + "/temperature/2", pc.Settings.Automation.Rules[1].SensorId); // at once, also after "Not now"
+        Assert.Equal(Nvidia + "/temperature/3", pc.Settings.AlertRules[1].SensorId); // no room yet: the hot spot's are there
+        Assert.NotNull(pc.Dashboards.SwapNotice);
+
+        pc.Answer = RestAnswer.Replace;
+        pc.Dashboards.CheckSwap();
+        Assert.Equal([(Nvidia + "/temperature/0", 97), (Nvidia + "/temperature/2", 105)], pc.Settings.AlertRules.Select(r => (r.SensorId, r.WarningAbove!.Value)));
+        Assert.Equal(Nvidia + "/temperature/2", pc.Settings.Automation.Rules[1].SensorId);
+        Assert.Null(pc.Dashboards.SwapNotice);
+    });
+
+    [Fact]
     public void KeepAsItIs_ChangesNothing_AndIsTheEndOfIt() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc { Answer = RestAnswer.Keep };
@@ -299,6 +355,27 @@ public sealed class RestOfDeviceTests
         Assert.DoesNotContain(All<Button>(window), b => Equals(b.Content, "Keep as it is") && b.IsVisible); // no id was reused
         window.Close();
         BindingErrors.AssertNone(errors.Found.Where(e => !BindingErrors.IsWpfsOwn(e)));
+    });
+
+    /// <summary>Many names that have no match, in the smallest window: the rows are there all the same.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALongListOfMissingNames_LeavesTheRowsTheirRoom(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        using var pc = new Pc { Answer = RestAnswer.NotNow };
+        pc.Catalog(2, Nvidia, Card, [("temperature/0", "GPU Core", SensorKind.Temperature), ("temperature/2", "GPU Hot Spot", SensorKind.Temperature),
+            .. Enumerable.Range(10, 80).Select(i => ($"load/{i}", $"A load with a long name {i}", SensorKind.Load))]);
+        pc.Settings.HistorySensors.AddRange(Enumerable.Range(10, 80).Select(i => $"{Nvidia}/load/{i}"));
+        pc.NewAmdCard();
+        pc.Linker.Relink(Nvidia + "/temperature/0", pc.Store.SensorsById[Amd + "/temperature/0"]);
+        var rest = Assert.Single(pc.Asked);
+        Assert.True(rest.Unmatched.Count >= 80);
+        var window = new ReplaceRestWindow(rest) { Left = -10000, Top = -10000, Width = 400, Height = 320, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual };
+        window.Show();
+        WpfApp.Settle();
+        Assert.True(Assert.Single(All<ScrollViewer>(window)).ViewportHeight > 40);
+        window.Close();
     });
 
     private static IEnumerable<T> All<T>(DependencyObject root)

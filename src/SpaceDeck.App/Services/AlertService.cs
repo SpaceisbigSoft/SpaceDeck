@@ -4,6 +4,7 @@ using System.IO;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.History;
 using SpaceDeck.Core.Model;
@@ -206,6 +207,11 @@ public sealed class AlertService : IDisposable
     public void SetCustomRule(AlertRule rule)
     {
         ArgumentNullException.ThrowIfNull(rule);
+        if (!rule.HasSameLimits(CustomRuleFor(rule.SensorId)))
+        {
+            _store.Customizations.Claim(rule.SensorId, SensorSettings.LimitsKey); // not the old card's any more
+        }
+
         _settings.AlertRules.RemoveAll(r => r.SensorId == rule.SensorId);
         _settings.AlertRules.Add(rule);
         _settings.Save();
@@ -218,6 +224,7 @@ public sealed class AlertService : IDisposable
     {
         if (_settings.AlertRules.RemoveAll(r => r.SensorId == sensorId) > 0)
         {
+            _store.Customizations.Claim(sensorId, SensorSettings.LimitsKey);
             _settings.Save();
             Rebuild();
             RulesChanged?.Invoke();

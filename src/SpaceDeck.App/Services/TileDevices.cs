@@ -88,12 +88,11 @@ public static class TileDevices
         ArgumentNullException.ThrowIfNull(sensorId);
         ArgumentNullException.ThrowIfNull(from);
         ArgumentNullException.ThrowIfNull(store);
-        if (store.Customizations.Known(sensorId) is not { } known)
+        if (store.Customizations.Known(sensorId) is not { } known || store.Customizations.NameOn(sensorId, from.Name) is not { } name)
         {
             return null;
         }
 
-        var name = known.FirstName ?? known.Name;
         var matches = store.Sensors.Where(s => s.HardwareId == hardwareId && s.Kind == known.Kind && s.OriginalName.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
         var sameId = sensorId.StartsWith(from.Id, StringComparison.Ordinal) ? hardwareId + sensorId[from.Id.Length..] : null;
         return matches.FirstOrDefault(s => s.Id == sameId) ?? matches.FirstOrDefault();

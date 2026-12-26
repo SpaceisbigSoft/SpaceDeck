@@ -27,12 +27,25 @@ public static class SensorCounterparts
     /// <summary>Old id → the new device's sensor. One without a counterpart is left out.</summary>
     /// <param name="gone">All known sensors of the old device, used or not: each keeps its exact counterpart from the others.</param>
     /// <param name="there">The new device's sensors.</param>
-    public static IReadOnlyDictionary<string, SensorCandidate> Match(IReadOnlyCollection<GoneSensor> gone, IReadOnlyCollection<SensorCandidate> there)
+    /// <param name="chosen">Old id → new id, picked by the user (<see cref="SensorCustomizations.Chosen"/>): no other old name gets those.</param>
+    public static IReadOnlyDictionary<string, SensorCandidate> Match(
+        IReadOnlyCollection<GoneSensor> gone, IReadOnlyCollection<SensorCandidate> there, IReadOnlyDictionary<string, string>? chosen = null)
     {
         ArgumentNullException.ThrowIfNull(gone);
         ArgumentNullException.ThrowIfNull(there);
         var result = new Dictionary<string, SensorCandidate>(StringComparer.Ordinal);
         var taken = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var old in gone)
+        {
+            if (chosen?.GetValueOrDefault(old.Id) is { } id && there.FirstOrDefault(c => c.Id == id && c.Kind == old.Kind) is { } picked)
+            {
+                result[old.Id] = picked;
+                if (Is(picked.Name, old.Name))
+                {
+                    taken.Add(id);
+                }
+            }
+        }
 
         // The ones with the same number first, or of several with one name another would take their place.
         foreach (var sameNumber in new[] { true, false })
@@ -47,6 +60,9 @@ public static class SensorCounterparts
                 }
             }
         }
+
+        // A sensor picked for another reading (there is no hot spot, so the core) goes to its own old one too, but to no lookalike.
+        taken.UnionWith(result.Values.Select(c => c.Id));
 
         // The old names in the order of the list too: of "GPU Power" and "GPU Core" the first gets the only "GPU Package".
         foreach (var (kind, names) in GpuNames)
