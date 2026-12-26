@@ -272,6 +272,36 @@ public class DeviceUpdaterTests
     }
 
     [Fact]
+    public void AnAmdCpusVoltage_ThatWasNeverAnythingBut1550_IsNoReading()
+    {
+        var tctl = new FakeSensor(SensorType.Temperature, "Core (Tctl/Tdie)");
+        var core = new FakeSensor(SensorType.Voltage, "Core (SVI2 TFN)");
+        var soc = new FakeSensor(SensorType.Voltage, "SoC (SVI2 TFN)");
+        var vid = new FakeSensor(SensorType.Voltage, "Core #1 VID");
+        var cpu = new FakeHardware("Ryzen", "amdcpu", "0") { HardwareType = HardwareType.Cpu, Sensors = [tctl, core, soc, vid] };
+        void Update(float volts)
+        {
+            cpu.OnUpdate = () =>
+            {
+                tctl.Write(60);
+                core.Write(volts);
+                soc.Write((float)1.550); // as LHM works it out from a register that holds 0
+                vid.Write(1.55f);
+            };
+            _updater.Update([cpu]);
+        }
+
+        Update(1.55f);
+        Assert.True(_updater.IsBlank(cpu, core) && _updater.IsBlank(cpu, soc));
+        Update(1.1f);
+        Assert.False(_updater.IsBlank(cpu, core));
+        Update(1.55f); // the register works, so this is a voltage
+        Assert.False(_updater.IsBlank(cpu, core));
+        Assert.True(_updater.IsBlank(cpu, soc));
+        Assert.False(_updater.IsBlank(cpu, vid) || _updater.IsBlank(cpu, tctl));
+    }
+
+    [Fact]
     public void AnAmdCpuWithoutTemperatures_AndAnIntelOne_AreNeverTakenForOld()
     {
         var amd = new FakeHardware("Ryzen", "amdcpu", "0") { HardwareType = HardwareType.Cpu, Sensors = [new FakeSensor(SensorType.Load)] };

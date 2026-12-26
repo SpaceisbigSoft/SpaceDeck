@@ -11,7 +11,13 @@ namespace SpaceDeck.Sources.Lhm;
 /// <remarks>Not thread-safe: the hardware thread uses it.</remarks>
 internal sealed class AmdCpuRead(IHardware cpu)
 {
+    /// <summary>What LibreHardwareMonitor makes of a voltage register that holds 0.</summary>
+    private const float NoVoltage = 1.55f;
+
     private readonly HashSet<ISensor> _blank = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>SVI2 voltages that have read something else than <see cref="NoVoltage"/> since the hardware was opened.</summary>
+    private readonly HashSet<ISensor> _measured = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>
     /// The last read didn't write the processor's own temperature, although it has a value: that is from an earlier read, and so
@@ -46,6 +52,22 @@ internal sealed class AmdCpuRead(IHardware cpu)
         else if (!written)
         {
             _blank.UnionWith(sensors.Where(IsSvi2)); // also at the first read, before there is any temperature
+        }
+        else
+        {
+            // Laptop and newer Threadripper processors have no such register: 1.550 V for ever. One that works passes with any
+            // value, 1.550 V too, as soon as it has read another one.
+            foreach (var voltage in sensors.Where(IsSvi2))
+            {
+                if (voltage.Value is { } v && v != NoVoltage)
+                {
+                    _measured.Add(voltage);
+                }
+                else if (!_measured.Contains(voltage))
+                {
+                    _blank.Add(voltage);
+                }
+            }
         }
     }
 
