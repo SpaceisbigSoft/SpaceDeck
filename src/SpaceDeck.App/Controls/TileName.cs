@@ -56,7 +56,20 @@ public sealed class TileName : Decorator
     public static readonly DependencyProperty TextProperty = DependencyProperty.Register(nameof(Text), typeof(string), typeof(TileName),
         new FrameworkPropertyMetadata("", FrameworkPropertyMetadataOptions.AffectsMeasure));
 
-    private (string Text, double Width) _wrapped;
+    /// <summary>
+    /// The words that may come beside the name with a state, one per line. Room for them counts from the start, so that a
+    /// warning doesn't push the name onto a second line and the bar down.
+    /// </summary>
+    public static readonly DependencyProperty WordsProperty = DependencyProperty.Register(nameof(Words), typeof(string), typeof(TileName),
+        new FrameworkPropertyMetadata("", FrameworkPropertyMetadataOptions.AffectsMeasure));
+
+    public static readonly DependencyProperty BesideProperty = DependencyProperty.Register(nameof(Beside), typeof(double), typeof(TileName),
+        new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.AffectsMeasure));
+
+    /// <summary>The least room this name had in this tile and type.</summary>
+    private double _least = double.PositiveInfinity;
+    private (string Text, double Tile, Size Line) _leastFor;
+    private double _laidWidth = double.PositiveInfinity;
 
     public string Text
     {
@@ -64,11 +77,18 @@ public sealed class TileName : Decorator
         set => SetValue(TextProperty, value);
     }
 
-    /// <summary>
-    /// What always stands beside the name. With it, a word that comes there with a state doesn't decide whether the name
-    /// takes a second line, so nothing below moves.
-    /// </summary>
-    public double Beside { get; set; }
+    public string Words
+    {
+        get => (string)GetValue(WordsProperty);
+        set => SetValue(WordsProperty, value);
+    }
+
+    /// <summary>What stands beside the name in every state, besides <see cref="Words"/>.</summary>
+    public double Beside
+    {
+        get => (double)GetValue(BesideProperty);
+        set => SetValue(BesideProperty, value);
+    }
 
     /// <summary>The longest end of a name that fits, from the start of a word where one does.</summary>
     internal static string CutFront(string text, Func<string, bool> fits)
@@ -86,7 +106,7 @@ public sealed class TileName : Decorator
             }
         }
 
-        for (var i = text.LastIndexOf(' ') + 2; i < text.Length; i++)
+        for (var i = Math.Max(1, text.LastIndexOf(' ') + 1); i < text.Length; i++)
         {
             if (!char.IsLowSurrogate(text[i]) && fits(Cut + text[i..]))
             {
@@ -116,24 +136,39 @@ public sealed class TileName : Decorator
 
         var line = Try(text, false, unlimited);
         var cut = text;
+        var lines = 1;
+        _laidWidth = double.PositiveInfinity;
         if (!double.IsInfinity(constraint.Width))
         {
             var width = constraint.Width;
             var tile = (double)GetValue(TileStack.NameWidthProperty);
+            var wraps = false;
+            if (tile > 0)
+            {
+                if (_leastFor != (text, tile, line))
+                {
+                    (_leastFor, _least) = ((text, tile, line), double.PositiveInfinity);
+                }
 
-            // Once on two lines it stays there: a value beside it that gets a digit less must not move what is below.
-            var wraps = tile > 0 && (line.Width > (Beside > 0 ? tile - Beside : width) || _wrapped == (text, tile));
+                // Once on two lines it stays there: a value beside it that gets a digit less must not move what is below.
+                var free = Words is { Length: > 0 } words ? tile - Beside - Try(words, false, unlimited).Width : width;
+                _least = Math.Max(0, Math.Min(_least, Math.Min(width, free)));
+                wraps = line.Width > _least;
+            }
+
             if (wraps)
             {
-                _wrapped = (text, tile);
-                cut = CutFront(text, words => Try(words, true, new Size(width, double.PositiveInfinity)).Height < line.Height * 2.5);
+                width = line.Width > width ? width : _least; // still two lines where it would fit on one just now
+                cut = CutFront(text, end => Try(end, true, new Size(width, double.PositiveInfinity)).Height < line.Height * 2.5);
+                lines = 2;
             }
             else
             {
-                cut = CutFront(text, words => Try(words, false, unlimited).Width <= width);
+                cut = CutFront(text, end => Try(end, false, unlimited).Width <= width);
             }
 
-            Try(cut, wraps, new Size(width, double.PositiveInfinity));
+            _laidWidth = width;
+            Try(cut, lines > 1, new Size(width, double.PositiveInfinity));
         }
 
         if (cut == text)
@@ -145,6 +180,13 @@ public sealed class TileName : Decorator
             AutomationProperties.SetName(shown, text);
         }
 
-        return shown.DesiredSize;
+        return new Size(shown.DesiredSize.Width, Math.Max(shown.DesiredSize.Height, line.Height * lines));
+    }
+
+    /// <summary>The TextBlock breaks its lines anew for the width it is given: the one they were measured with.</summary>
+    protected override Size ArrangeOverride(Size arrangeSize)
+    {
+        Child?.Arrange(new Rect(0, 0, Math.Min(arrangeSize.Width, _laidWidth), arrangeSize.Height));
+        return arrangeSize;
     }
 }

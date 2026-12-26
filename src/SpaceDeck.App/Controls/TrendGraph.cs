@@ -250,11 +250,18 @@ public sealed partial class TrendGraph : FrameworkElement, IPixelGridElement
         }));
     }
 
-    /// <summary>The number of the line at <see cref="Limit"/>, the first upper limit: "85" of "warns at 85, critical from 95"; else empty.</summary>
-    internal static string NumberOf(string limitText) => UpperLimit().Match(limitText).Groups[1].Value;
+    /// <summary>The number of the line at <see cref="Limit"/>, the first upper limit, else the first lower one: "85" of "warns at 85, critical from 95"; empty without one.</summary>
+    internal static string NumberOf(string? limitText)
+    {
+        var upper = UpperLimit().Match(limitText ?? "");
+        return (upper.Success ? upper : LowerLimit().Match(limitText ?? "")).Groups[1].Value;
+    }
 
     [GeneratedRegex("(?: at | from | above )(.+?)(?:, |$)", RegexOptions.CultureInvariant)]
     private static partial Regex UpperLimit();
+
+    [GeneratedRegex(" below (.+?)(?:, |$)", RegexOptions.CultureInvariant)]
+    private static partial Regex LowerLimit();
 
     /// <summary>
     /// Where the texts of the scale's ends start (y): inside the graph, centred on their lines when the limit's number is too

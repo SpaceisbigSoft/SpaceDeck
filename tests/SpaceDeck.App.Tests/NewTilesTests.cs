@@ -722,8 +722,11 @@ public sealed class NewTilesTests : IDisposable
     [InlineData("warns below 500 or above 1,500", "1,500")]
     [InlineData("warns below 500, critical from 2,000", "2,000")]
     [InlineData("warns at 80 %", "80 %")]
+    [InlineData("warns below 500", "500")]
+    [InlineData("warns below 500, critical below 300", "500")]
     [InlineData("no limit set", "")]
-    public void AGraphsLimit_HasTheNumberOfItsLine(string words, string number) => Assert.Equal(number, TrendGraph.NumberOf(words));
+    [InlineData(null, "")]
+    public void AGraphsLimit_HasTheNumberOfItsLine(string? words, string number) => Assert.Equal(number, TrendGraph.NumberOf(words));
 
     /// <summary>A graph from 0 to 119 px with numbers 16 px high in 12 px type.</summary>
     [Theory]
@@ -742,25 +745,21 @@ public sealed class NewTilesTests : IDisposable
     [InlineData("NVIDIA GeForce RTX 3060 Ti hot spot temperature", 24, "… hot spot temperature")]
     [InlineData("Front temperature", 6, "…ature")]
     [InlineData("Temperature", 6, "…ature")]
+    [InlineData("GPU Fan", 4, "…Fan")]
     [InlineData("Fan", 0, "…")]
     public void ALongName_IsCutAtTheFront(string name, int room, string shown) => Assert.Equal(shown, TileName.CutFront(name, words => words.Length <= room));
 
-    /// <summary>A long name: two lines where the tile has room below its bar, else one that keeps its end; a state's word moves nothing.</summary>
+    /// <summary>A long name: two lines where the tile has room below its bar, else one that keeps its end.</summary>
     [Fact]
     public void ALongNamesEnd_IsAlwaysShown() => WpfApp.Run(true, () =>
     {
         const string name = "NVIDIA GeForce RTX 3060 Ti hot spot temperature";
-        var normal = Shown(WidgetType.BigNumber, 4, name);
-        Assert.Equal((name, true), (normal.Text, normal.Lines > 1.5));
-        _store.SensorsById[Package].Rule = new AlertRule { SensorId = Package, WarningAbove = 60 };
-        var warning = Shown(WidgetType.BigNumber, 4, name);
-        Assert.EndsWith("hot spot temperature", warning.Text, StringComparison.Ordinal);
-        Assert.Equal(normal.Lines, warning.Lines, 2);
-
+        var tall = Shown(WidgetType.BigNumber, 4, name);
+        Assert.Equal((name, true), (tall.Text, tall.Lines > 1.5));
         Assert.True(Shown(WidgetType.Bar, 4, name).Lines > 1.5);
-        foreach (var type in new[] { WidgetType.BigNumber, WidgetType.Bar })
+        foreach (var (type, rows) in new[] { (WidgetType.BigNumber, 2), (WidgetType.Bar, 2), (WidgetType.Gauge, 5) })
         {
-            var flat = Shown(type, 2, name);
+            var flat = Shown(type, rows, name);
             Assert.StartsWith("…", flat.Text, StringComparison.Ordinal);
             Assert.EndsWith("temperature", flat.Text, StringComparison.Ordinal);
             Assert.True(flat.Lines < 1.5);
@@ -793,6 +792,57 @@ public sealed class NewTilesTests : IDisposable
         }
     });
 
+    /// <summary>
+    /// The shortest name that takes a second line while the value beside it is long, or while a warning's word is there: it is
+    /// whole, and stays on two lines without them, so the bar below doesn't move.
+    /// </summary>
+    [Theory]
+    [InlineData(WidgetType.Bar, Fan, 1120, 999)]
+    [InlineData(WidgetType.BigNumber, Package, 69, 50)]
+    public void ANameOnTwoLines_StaysThere(WidgetType type, string sensor, int withMore, int withLess) => WpfApp.Run(true, () =>
+    {
+        _store.SensorsById[Package].Rule = new AlertRule { SensorId = Package, WarningAbove = 60 };
+        using var tile = Tile(type, 3, 4, sensor);
+        BindingErrors.AssertNone(WpfApp.Show(
+            () =>
+            {
+                var resources = (ResourceDictionary)Application.LoadComponent(new Uri("/SpaceDeck;component/Views/NewTiles.xaml", UriKind.Relative));
+                var shown = new ContentControl { Content = tile, ContentTemplate = (DataTemplate)resources["New.Tile." + type] };
+                shown.Resources.MergedDictionaries.Add(resources);
+                return shown;
+            },
+            (3 * GridLayout.ColumnPitchPx) - GridLayout.GapPx,
+            (4 * GridLayout.RowPitchPx) - GridLayout.GapPx,
+            view =>
+            {
+                var name = Assert.Single(Within<TileName>(view));
+                var text = Assert.IsType<TextBlock>(name.Child);
+                var ruler = Within<Ruler>(view).First();
+                var second = 61;
+                (string Text, bool IsOnTwo, double Bar, BarState State) With(int value)
+                {
+                    Read(sensor, value, second++);
+                    view.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                    view.UpdateLayout();
+                    return (text.Text, text.ActualHeight > text.FontSize * text.FontFamily.LineSpacing * 1.5, ruler.TranslatePoint(default, view).Y, tile.Reading!.Bar.State);
+                }
+
+                var words = "Front ";
+                var before = With(withMore);
+                while (words.Length < 200 && !before.IsOnTwo && !before.Text.StartsWith('…'))
+                {
+                    name.Text = words += "i";
+                    before = With(withMore);
+                }
+
+                Assert.Equal((words, true), (before.Text, before.IsOnTwo));
+                var between = With(withLess);
+                Assert.Equal((words, true, before.Bar), (between.Text, between.IsOnTwo, between.Bar));
+                Assert.Equal(before, With(withMore));
+                Assert.Equal(type == WidgetType.Bar ? (BarState.Normal, BarState.Normal) : (BarState.Warning, BarState.Normal), (before.State, between.State));
+            }));
+    });
+
     /// <summary>A graph's name has the room of a symbol that isn't there; when the symbol comes, the value stays where it was.</summary>
     [Fact]
     public void AGraphsValue_StaysWhenItsSymbolComes() => WpfApp.Run(true, () =>
@@ -821,9 +871,4 @@ public sealed class NewTilesTests : IDisposable
                 Assert.Equal((before.Name - 18, before.Value), (after.Name, after.Value));
             }));
     });
-
-    private static IEnumerable<T> Within<T>(DependencyObject root)
-        where T : DependencyObject =>
-        Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root)).Select(i => VisualTreeHelper.GetChild(root, i))
-            .SelectMany(child => child is T found ? Within<T>(child).Prepend(found) : Within<T>(child));
 }
