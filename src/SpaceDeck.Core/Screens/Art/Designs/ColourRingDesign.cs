@@ -1,3 +1,4 @@
+using System.Globalization;
 using static SpaceDeck.Core.Screens.Art.Designs.OwnRings;
 
 namespace SpaceDeck.Core.Screens.Art.Designs;
@@ -24,8 +25,11 @@ internal sealed class ColourRingDesign : IArtDesign
     private const double BarHeight = 14;
     private const double StripeStep = 28;
 
-    /// <summary>A coolant's critical limit is at half its scale: red up to the end would look like an alarm on a good day.</summary>
-    private const double LongestZone = 0.15;
+    /// <summary>In °C. Coolant is seldom above 45: on a bar up to 100, half would be red on a good day.</summary>
+    private const double CoolantEnd = 60;
+
+    /// <summary>In °C, from the highest limit to the end of the coolant's bar: less red would hardly be seen.</summary>
+    private const double LeastRed = 5;
 
     private static readonly ArtPath Track = Arc(0, 1);
     private static readonly ArtPath Stripes = MakeStripes();
@@ -89,7 +93,7 @@ internal sealed class ColourRingDesign : IArtDesign
         c.Rect(Left, 274, Width, 3, p.Follow("#283954", "track"));
         for (var i = 0; i < others.Count; i++)
         {
-            DrawRow(c, m, p, others[i], 309 + (65 * i) + (32.5 * (3 - others.Count))); // fewer rows stand in the middle
+            DrawRow(c, m, p, WithCoolantEnd(others[i]), 309 + (65 * i) + (32.5 * (3 - others.Count))); // fewer rows stand in the middle
         }
     }
 
@@ -166,6 +170,31 @@ internal sealed class ColourRingDesign : IArtDesign
         Write(c, text, CentreX, top + 28, 26, ArtFont.InterSemiBold, p.Readable(p["numbers"], fill, 4.5), ArtAnchor.Middle, 424);
     }
 
+    /// <summary>
+    /// The coolant on a bar up to 60 °C, or to the next ten that leaves room above a higher limit. Any other reading, and a
+    /// scale that doesn't go from 0 to 100 °C, stays as it is.
+    /// </summary>
+    private static PumpDisplayValue WithCoolantEnd(PumpDisplayValue row)
+    {
+        var scale = new TemperatureScale(row);
+        if (row.Part != PumpDisplayPart.Coolant || !row.HasScale || Math.Abs(scale.Celsius(0)) > 0.01 || Math.Abs(scale.Celsius(1) - 100) > 0.01)
+        {
+            return row;
+        }
+
+        var highest = Math.Round(100 * Math.Max(row.Warning ?? 0, row.Critical ?? 0), 3); // rounded, or 55 + 5 may be a hair above 60
+        var end = Math.Clamp(Math.Ceiling((highest + LeastRed) / 10) * 10, CoolantEnd, 100);
+        double? Moved(double? share) => share * 100 / end;
+        return row with
+        {
+            Fraction = Math.Min(1, row.Fraction * 100 / end),
+            Peak = row.Peak is { } peak ? Math.Min(1, peak * 100 / end) : null,
+            Warning = Moved(row.Warning),
+            Critical = Moved(row.Critical),
+            MaximumText = (scale.IsFahrenheit ? (end * 9 / 5) + 32 : end).ToString("0", CultureInfo.CurrentCulture),
+        };
+    }
+
     /// <param name="baseline">Of its texts; the bar is 11 below.</param>
     private static void DrawRow(IArtCanvas c, ArtModel m, ArtPalette p, PumpDisplayValue row, double baseline)
     {
@@ -184,9 +213,8 @@ internal sealed class ColourRingDesign : IArtDesign
 
         var top = baseline + 11;
         c.Rect(Left, top, Width, BarHeight, p["track"]);
-        foreach (var (from, end, colour) in Zones(row, ground))
+        foreach (var (from, to, colour) in Zones(row, ground))
         {
-            var to = row.Part == PumpDisplayPart.Coolant && end >= 1 ? Math.Min(end, from + LongestZone) : end;
             c.Rect(Left + (Width * from), top, Width * (to - from), BarHeight, ground.Mix(colour, 0.4));
             c.Rect(Left + (Width * from), top, Width * (to - from), 5, colour);
             c.Rect(Left + (Width * from) - 1.5, top, 3, BarHeight, ground);

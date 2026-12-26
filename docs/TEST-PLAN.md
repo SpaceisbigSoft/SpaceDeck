@@ -173,7 +173,7 @@ reads "On · N fps · X KB" while frames go out at a frame rate, else "On · …
       orange frame of the screen's shape (6 × 11 cells), the caption under it, and beside it the live preview of what the
       cooler shows, upright, updating as tiles move. Tiles inside the frame can't be dragged past its right edge; one
       dragged below it disappears from the cooler. The dashboard … menu's "Square layout for a cooler screen" marks any
-      dashboard so it is edited this way.
+      dashboard so it is edited this way (new look: the check box "Square layout" in "Edit layout").
 - [ ] **Default layout:** Settings → Cooler screen → "Reset to default layout…" on the existing "Cooler screen"
       dashboard: after the confirmation, CPU temperature large across the top, GPU and coolant side by side (new look: coolant first), pump across
       the bottom, filling the screen, readable at arm's length. Another dashboard, a skin, the background and the name
@@ -352,6 +352,15 @@ files are).
 - [ ] **Sensors:** headings sort; search; the buttons and the three dots in a row; double-click renames and a right
       click opens the menu; scrolling is smooth with all sensors shown. "Limit…": Enter or leaving the box saves, a
       wrong number is refused in words.
+- [ ] **Headings of the tables:** All sensors says "Sensor / Type" over the first column, and a click on either word sorts
+      by it. Voltages and Fans & pump say only "Sensor".
+- [ ] **History:** "Earlier" and "Later" go to the time before and after; "Zoom out" stands apart from them, and is gray
+      while nothing is zoomed. "Warns at…" and "Critical from…" stand in a margin at the right of the charts, at their
+      line and never on a curve. All charts have the same margin, so the times line up; in a narrow window the words are
+      shorter and the tooltip has them in full.
+- [ ] **Buttons in Edit layout:** go from Main to the "Cooler screen" dashboard: every button stays in its place, with the
+      size ("480 × 480") as a small note beside "Square layout". A tab that can't move further has its "Move tab left" or
+      "Move tab right" gray. In a narrow window the rows wrap and nothing is cut off.
 - [ ] **Edit layout:** choose a tile in the first row and at the right edge: its buttons can be reached. Arrows, Shift
       and arrows, Enter, Delete. Undo names the step, also a long one, without moving anything. "Discard changes". After
       Done: "Layout saved." with Undo.
@@ -362,6 +371,13 @@ files are).
       rows are grey and say why. The list of looks has its headings.
 - [ ] **Screens:** the sidebar's switches work; the cooler preview is right; Phone shows PIN and address; Other monitors
       lists the windows with their monitor, and "Open" and "Bring to front" work.
+- [ ] **Choosing a cooler display** (Screens → Cooler screen): the page opens at the group of the display in use and shows
+      one group at a time, without a scroll bar of its own. Looking at another group changes nothing on the cooler; a click
+      on a display shows at once there and in the preview beside the list. The preview stays in view.
+- [ ] **Cooler preview:** before anything was sent since the start it says "No picture sent yet". When the readings stop, or
+      the screen is turned off, it shows the last picture sent, dimmed, with "Last sent" and the time.
+- [ ] **Color ring:** the coolant's bar ends at 60 °C ("/ 60 °C", with °F "/ 140 °F") and its red part goes to the end;
+      the graphics card's still ends at 100. With a critical limit of 65 °C it ends at 70. Put the limit back.
 - [ ] **Cooler screen:** normal, hot and a stopped pump tile readable from your chair. Stop the collector: one picture
       with dashes and "No readings since…", then a black screen after about 20 s (at once, without that picture, when the service itself stops); start it: the dashboard is
       back.
@@ -393,8 +409,13 @@ files are).
 - [ ] **Not found:** import a dashboard from another PC: the status line names what isn't found, "Show dashboard" opens
       it. "Choose card…", "for all" and "Replace sensor…" each say in the undo button what they did, and undo takes them
       back.
-- [ ] **New graphics card:** after a swap to another maker's card, replace one missing sensor (or "Choose card…" for all
-      tiles). A list of everything else that used the old card opens once. "Replace all" changes tiles on every dashboard,
+- [ ] **Missing graphics card** (new look, a dashboard with tiles of a card this PC doesn't have): the status line has a
+      warning sign and says "Graphics card not found:", its name and how many tiles have no readings. The tiles that show
+      only this card say "Not found" in gray, without a button; "Edit layout" can still change a single sensor. "Choose
+      card…" is only there when the PC has another card. "Remove its tiles…" asks first; Cancel changes nothing, and Undo
+      brings the tiles back.
+- [ ] **New graphics card:** after a swap to another maker's card, replace one missing sensor (in "Edit layout", or "Choose
+      card…" in the status line for all tiles). A list of everything else that used the old card opens once. "Replace all" changes tiles on every dashboard,
       the sidebar, alert limits, switching rules, calculated sensors and History; one undo brings back the tiles.
 - [ ] **New card of the same maker:** set alert limits and a switching rule on the old card's hot spot, then swap. If the new
       card numbers its sensors differently, a warning says so in both looks and from the tray. "Check…" lists what moves;
