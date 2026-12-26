@@ -8,6 +8,52 @@
     <themes:VisibleWhenConverter x:Key="VisibleWhen" />
     <controls:ReasonUnlessConverter x:Key="ReasonUnless" />
     <controls:PlainWordsConverter x:Key="PlainWords" />
+
+    <!-- The last picture sent (a CoolerScreenViewModel): dimmed with its time once nothing is sent any more, words before the first. -->
+    <DataTemplate x:Key="LastPicture">
+      <Grid>
+        <Image x:Name="Picture" Source="{Binding SentPicture}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Cooler screen preview" />
+        <TextBlock Text="No picture sent yet" Style="{DynamicResource Ui.Label}" Foreground="{DynamicResource Skin.TextMuted}" Margin="8" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   TextAlignment="Center" TextWrapping="Wrap" Visibility="{Binding SentPicture, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+        <Border VerticalAlignment="Bottom" Padding="4" Background="{DynamicResource Skin.Background}" Visibility="{Binding PictureNote, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Text="{Binding PictureNote}" Style="{DynamicResource Ui.Caption}" Foreground="{DynamicResource Skin.Text}" TextAlignment="Center" TextWrapping="Wrap" />
+        </Border>
+      </Grid>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding IsPictureOld}" Value="True">
+          <Setter TargetName="Picture" Property="Opacity" Value="0.4" />
+        </DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- A group in the row of choices: a list's item that looks like Ui.Segment, so that the arrow keys choose. -->
+    <Style x:Key="GroupChoice" TargetType="ListBoxItem">
+      <Setter Property="OverridesDefaultStyle" Value="True" />
+      <Setter Property="FocusVisualStyle" Value="{DynamicResource Ui.FocusRing}" />
+      <Setter Property="FontFamily" Value="{DynamicResource Skin.Font.Body}" />
+      <Setter Property="FontSize" Value="{DynamicResource Skin.Size.Body}" />
+      <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border Background="{TemplateBinding Background}" Padding="12,0" CornerRadius="3">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="{DynamicResource Skin.Hover}" />
+        </Trigger>
+        <Trigger Property="IsSelected" Value="True">
+          <Setter Property="Background" Value="{DynamicResource Skin.Accent}" />
+          <Setter Property="Foreground" Value="{DynamicResource Skin.OnAccent}" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
   </UserControl.Resources>
   <!-- Screens → Cooler screen: the USB connection when the cooler stopped answering, then every option of the classic Settings → Cooler screen. -->
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -32,14 +78,10 @@
             <DataTemplate>
               <StackPanel>
                 <Border Style="{DynamicResource NewPages.BlockTitle}"><TextBlock Text="{Binding Title}" Style="{DynamicResource Ui.Heading}" /></Border>
-                <controls:SettingRow Title="Use this screen" Status="{Binding Status, Converter={StaticResource PlainWords}}" Help="At the right: the last frame sent, upright.">
+                <controls:SettingRow Title="Use this screen" Status="{Binding Status, Converter={StaticResource PlainWords}}" Help="At the right: the last picture sent, upright.">
                   <StackPanel Orientation="Horizontal">
-                    <Border Width="136" Height="136" Margin="0,0,24,0" BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="1" Background="{DynamicResource Skin.Background}">
-                      <Grid>
-                        <Image views:PreviewWatch.IsOn="True" Source="{Binding Preview}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Cooler screen preview" />
-                        <TextBlock Text="Preview" Style="{DynamicResource Ui.Caption}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Visibility="{Binding Preview, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
-                      </Grid>
+                    <Border views:PreviewWatch.IsOn="True" Width="136" Height="136" Margin="0,0,24,0" BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="1" Background="{DynamicResource Skin.Background}">
+                      <ContentControl Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource LastPicture}" />
                     </Border>
                     <CheckBox Style="{DynamicResource Ui.Switch}" VerticalAlignment="Center" IsChecked="{Binding Enabled}" AutomationProperties.Name="Use this screen" />
                   </StackPanel>
@@ -68,21 +110,45 @@
 
                 <!-- A ready-made display -->
                 <StackPanel Visibility="{Binding IsDisplayMode, Converter={StaticResource VisibleWhen}}">
-                  <controls:SettingRow Title="Display" Help="Most show CPU and GPU, many also coolant and pump. The pictures are examples; your own readings are in the preview above." />
-                  <views:PumpDisplayPicker Margin="0,0,0,16" />
-                  <controls:SettingRow Title="Grows with" Help="There is no text on this display: load and warnings show in the picture, and a critical reading is written over it. The higher of CPU and GPU counts for “Load and temperature”."
-                                       Visibility="{Binding IsGrowingDisplay, Converter={StaticResource VisibleWhen}}">
-                    <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Growths}" SelectedItem="{Binding GrowsWith}" DisplayMemberPath="Label" />
-                  </controls:SettingRow>
-                  <controls:SettingRow Title="Motion" Help="{Binding MotionNote}"
-                                       Visibility="{Binding IsMovingDisplay, Converter={StaticResource VisibleWhen}}">
-                    <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Motions}" SelectedItem="{Binding Motion}" DisplayMemberPath="Label" />
-                  </controls:SettingRow>
-                  <controls:SettingRow Title="Colors" Help="Kept for each display. Warnings stay amber and critical readings red."
-                                       Visibility="{Binding Colours.HasSlots, Converter={StaticResource VisibleWhen}}" />
-                  <StackPanel Visibility="{Binding Colours.HasSlots, Converter={StaticResource VisibleWhen}}">
-                    <views:PumpColoursView Margin="0,0,0,16" DataContext="{Binding Colours}" />
-                  </StackPanel>
+                  <controls:SettingRow Title="Display" Help="Most show CPU and GPU, many also coolant and pump. The pictures are examples; your own readings are in the preview." />
+                  <Border Style="{DynamicResource Ui.Segments}" Margin="0,0,0,16">
+                    <ListBox ItemsSource="{Binding DisplayGroups}" SelectedItem="{Binding DisplayGroup}" ItemContainerStyle="{StaticResource GroupChoice}" AutomationProperties.Name="Group of displays">
+                      <ListBox.Template><ControlTemplate TargetType="ListBox"><ItemsPresenter /></ControlTemplate></ListBox.Template>
+                      <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
+                    </ListBox>
+                  </Border>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*" />
+                      <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                      <TextBlock Style="{DynamicResource Ui.Caption}" Margin="0,0,0,8" TextWrapping="Wrap" Text="No text on these displays: a sign on the picture shows a warning or missing readings."
+                                 Visibility="{Binding IsWordlessGroup, Converter={StaticResource VisibleWhen}}" />
+                      <views:PumpDisplayPicker IsOneGroup="True" Margin="0,0,0,16" />
+                      <controls:SettingRow Title="Grows with" Help="There is no text on this display: load and warnings show in the picture, and a critical reading is written over it. The higher of CPU and GPU counts for “Load and temperature”."
+                                           Visibility="{Binding IsGrowingDisplay, Converter={StaticResource VisibleWhen}}">
+                        <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Growths}" SelectedItem="{Binding GrowsWith}" DisplayMemberPath="Label" />
+                      </controls:SettingRow>
+                      <controls:SettingRow Title="Motion" Help="{Binding MotionNote}"
+                                           Visibility="{Binding IsMovingDisplay, Converter={StaticResource VisibleWhen}}">
+                        <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Motions}" SelectedItem="{Binding Motion}" DisplayMemberPath="Label" />
+                      </controls:SettingRow>
+                      <controls:SettingRow Title="Colors" Help="Kept for each display. Warnings stay amber and critical readings red."
+                                           Visibility="{Binding Colours.HasSlots, Converter={StaticResource VisibleWhen}}" />
+                      <StackPanel Visibility="{Binding Colours.HasSlots, Converter={StaticResource VisibleWhen}}">
+                        <views:PumpColoursView Margin="0,0,0,16" DataContext="{Binding Colours}" />
+                      </StackPanel>
+                    </StackPanel>
+                    <controls:StaysInView Grid.Column="1" Margin="24,0,0,0" Visibility="{Binding IsWide, RelativeSource={RelativeSource AncestorType=views:ScreensCoolerView}, Converter={StaticResource VisibleWhen}}">
+                      <StackPanel>
+                        <TextBlock Text="{Binding PictureTitle}" Style="{DynamicResource Ui.Label}" FontWeight="SemiBold" />
+                        <Border Width="208" Height="208" Margin="0,8,0,0" BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="1" Background="{DynamicResource Skin.Background}">
+                          <ContentControl Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource LastPicture}" />
+                        </Border>
+                      </StackPanel>
+                    </controls:StaysInView>
+                  </Grid>
                 </StackPanel>
 
                 <!-- Both are drawn from the readings; a display that moves takes them every second -->

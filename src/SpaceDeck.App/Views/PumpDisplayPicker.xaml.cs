@@ -1,8 +1,11 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using SpaceDeck.App.ViewModels;
 
 namespace SpaceDeck.App.Views;
 
@@ -12,6 +15,28 @@ public partial class PumpDisplayPicker : UserControl
     public PumpDisplayPicker()
     {
         InitializeComponent();
+    }
+
+    /// <summary>
+    /// Shows only the displays of the group looked at (<see cref="CoolerScreenViewModel.ShownDisplays"/>), without a heading or a scroll
+    /// bar of its own; else all of them, by group. Set once, in XAML.
+    /// </summary>
+    public bool IsOneGroup
+    {
+        get;
+        set
+        {
+            field = value;
+            if (value)
+            {
+                List.GroupStyle.Clear();
+                List.MaxHeight = double.PositiveInfinity;
+                List.Margin = new Thickness(-4, 0, -4, 0); // the displays' own margin
+                List.Template = (ControlTemplate)FindResource("WithoutScrollBar");
+                List.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(nameof(CoolerScreenViewModel.ShownDisplays)));
+                List.SetBinding(Selector.SelectedItemProperty, new Binding(nameof(CoolerScreenViewModel.ShownDisplay)));
+            }
+        }
     }
 
     /// <summary>Also when it only appears later, with "A ready-made display" chosen: its items are there after the next layout.</summary>
