@@ -55,6 +55,63 @@ public sealed class PublishedReadingsTests : IDisposable
         Assert.Equal(new float?[] { 41, 65 }, last.Max);
     }
 
+    [Fact]
+    public async Task ImpossibleTemperaturesAndWatts_OfProcessorAndCard_AreNoReading_AndNoLowestOrHighest()
+    {
+        var source = Of(
+            (HardwareKind.Cpu, "AMD Ryzen 9 7950X", SensorKind.Temperature, "CCD2 (Tdie)", -305),
+            (HardwareKind.Cpu, "AMD Ryzen 9 7950X", SensorKind.Power, "Package", 65000),
+            (HardwareKind.Gpu, "AMD Radeon RX 7900 XTX", SensorKind.Temperature, "GPU Hot Spot", 4294967295),
+            (HardwareKind.Gpu, "AMD Radeon RX 7900 XTX", SensorKind.Factor, "Fullscreen FPS", -1),
+            (HardwareKind.SuperIo, "Nuvoton NCT6798D", SensorKind.Temperature, "Temperature #6", 216));
+
+        var last = await Poll(source);
+
+        Assert.Equal(new float?[] { null, null, null, null, 216 }, last.Values);
+        Assert.Equal(last.Values, last.Min);
+        Assert.Equal(last.Values, last.Max);
+    }
+
+    /// <summary>An Intel and NVIDIA PC at full load and at its edges: nothing of it is left out or changed.</summary>
+    [Fact]
+    public async Task EveryReadingOfAnIntelAndNvidiaPc_IsPublishedAsItWasRead()
+    {
+        const string cpu = "Intel Core i9-14900K", gpu = "NVIDIA GeForce RTX 4090", board = "Nuvoton NCT6798D";
+        (HardwareKind Kind, string Device, SensorKind Sensor, string Name, float Value)[] readings =
+        [
+            (HardwareKind.Cpu, cpu, SensorKind.Voltage, "CPU Core", 1.55f),
+            (HardwareKind.Cpu, cpu, SensorKind.Voltage, "P-Core #1", 0),
+            (HardwareKind.Cpu, cpu, SensorKind.Power, "CPU Package", 420),
+            (HardwareKind.Cpu, cpu, SensorKind.Power, "CPU Graphics", 0),
+            (HardwareKind.Cpu, cpu, SensorKind.Clock, "P-Core #1", 6000),
+            (HardwareKind.Cpu, cpu, SensorKind.Temperature, "CPU Package", 115),
+            (HardwareKind.Cpu, cpu, SensorKind.Temperature, "P-Core #1", 0),
+            (HardwareKind.Cpu, cpu, SensorKind.Temperature, "P-Core #1 Distance to TjMax", -15),
+            (HardwareKind.Cpu, cpu, SensorKind.Load, "CPU Total", 100),
+            (HardwareKind.Gpu, gpu, SensorKind.Temperature, "GPU Core", 90),
+            (HardwareKind.Gpu, gpu, SensorKind.Temperature, "GPU Memory Junction", 110),
+            (HardwareKind.Gpu, gpu, SensorKind.Power, "GPU Package", 600),
+            (HardwareKind.Gpu, gpu, SensorKind.Load, "GPU Power", 133),
+            (HardwareKind.Gpu, gpu, SensorKind.Load, "D3D 3D", 97),
+            (HardwareKind.Gpu, gpu, SensorKind.Fan, "GPU Fan 1", 0),
+            (HardwareKind.Gpu, gpu, SensorKind.SmallData, "GPU Memory Used", 24564),
+            (HardwareKind.Gpu, gpu, SensorKind.Throughput, "GPU PCIe Rx", 3.1e10f),
+            (HardwareKind.SuperIo, board, SensorKind.Temperature, "Temperature #5", -62),
+            (HardwareKind.SuperIo, board, SensorKind.Temperature, "Temperature #6", 216),
+            (HardwareKind.SuperIo, board, SensorKind.Voltage, "Vcore", 1.55f),
+            (HardwareKind.Memory, "DIMM #1", SensorKind.Temperature, "DIMM #1", 48),
+            (HardwareKind.Cooler, "Lian Li", SensorKind.Temperature, "Coolant", 38),
+            (HardwareKind.Psu, "Corsair", SensorKind.Power, "Total", 2100),
+        ];
+
+        var last = await Poll(Of([.. readings]));
+
+        var read = readings.Select(r => (float?)r.Value).ToArray();
+        Assert.Equal(read, last.Values);
+        Assert.Equal(read, last.Min);
+        Assert.Equal(read, last.Max);
+    }
+
     private sealed class Factory(ISensorSource source) : ISensorSourceFactory
     {
         public IReadOnlyList<ISensorSource> Create(CollectorOptions options) => [source];
