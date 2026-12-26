@@ -593,8 +593,8 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
     }
 
-    /// <summary>The dashboard made in this session before the first readings: which pump turns wasn't known then.</summary>
-    private DashboardDocumentViewModel? _pumpIsOpen;
+    /// <summary>The dashboard made in this session before the first readings: which fans and pumps turn wasn't known then.</summary>
+    private DashboardDocumentViewModel? _madeNow;
 
     /// <summary>The embedded controller hasn't given a reading yet, so a section of the motherboard may lack its rows.</summary>
     private bool _boardIsOpen;
@@ -610,37 +610,42 @@ public sealed partial class DashboardViewModel : ObservableObject
             }
         }
 
-        if (_pumpIsOpen is { } first && (!Dashboards.Contains(first) || ChoosePump(first) || !_services.Store.IsSettling))
+        if (_madeNow is { } first && (!Dashboards.Contains(first) || !_services.Store.IsSettling || ChooseFans(first)))
         {
-            _pumpIsOpen = null;
+            if (!_services.Store.IsSettling && Dashboards.Contains(first))
+            {
+                ChooseFans(first);
+            }
+
+            _madeNow = null;
         }
     }
 
     /// <summary>
-    /// Shows the pump that turns in place of an empty header, on the dashboard that was only just made and that nobody has changed.
-    /// Without one the header's tile goes once a pump has had its time to start. True when nothing is left to do.
+    /// On the dashboard that was only just made and that nobody has changed: the pump that turns in place of an empty header, and with
+    /// more headers than most boards have, those that turn first. Once a pump has had its time to start, the tile of one that never
+    /// turned goes. True when nobody may choose any more.
     /// </summary>
-    private bool ChoosePump(DashboardDocumentViewModel dashboard)
+    private bool ChooseFans(DashboardDocumentViewModel dashboard)
     {
-        var sensors = _services.Store.Sensors;
-        var pump = DefaultDashboard.PumpToShow(DefaultDashboard.Pumps(sensors));
-        if (pump is null ? _services.Store.IsSettling : pump.Value is null)
-        {
-            return false;
-        }
-
+        var store = _services.Store;
         if (IsEditing || dashboard.HasUnsavedNudges || !AutomaticLayout.IsUntouched(dashboard.Document))
         {
             return true;
         }
 
-        var made = DefaultDashboard.Create(sensors, topRows: DefaultDashboard.TopRowsOf(dashboard.Document));
+        if (store.IsSettling && store.Sensors.Any(s => s.Kind == SensorKind.Fan && s.HardwareKind != HardwareKind.Gpu && s.Value is null))
+        {
+            return false; // not all at first and the rest a moment later
+        }
+
+        var made = DefaultDashboard.Create(store.Sensors, topRows: DefaultDashboard.TopRowsOf(dashboard.Document), keepsPump: store.IsSettling);
         if (!made.Tiles.Select(t => string.Join(' ', t.Sensors)).SequenceEqual(dashboard.Document.Tiles.Select(t => string.Join(' ', t.Sensors))))
         {
             SetAutomatic(dashboard, made);
         }
 
-        return true;
+        return false;
     }
 
     private static void SetAutomatic(DashboardDocumentViewModel dashboard, DashboardDocument made)
@@ -657,7 +662,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         if (Dashboards.Count == 0 && _services.Store.Sensors.Count > 0)
         {
             Selected = Add(MakeAutomatically());
-            _pumpIsOpen = Selected;
+            _madeNow = Selected;
             _history.Track(Capture()); // not a step: there was nothing before it
             return;
         }

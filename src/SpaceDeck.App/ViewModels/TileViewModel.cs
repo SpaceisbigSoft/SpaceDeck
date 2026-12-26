@@ -96,7 +96,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
             ? [.. store.Sensors.Where(s => s.Kind == Core.Model.SensorKind.Throughput && !s.IsHidden
                                             && s.HardwareKind is Core.Model.HardwareKind.Network or Core.Model.HardwareKind.Storage)]
             : [.. _chosen.OfType<SensorItem>()];
-        Readings = [.. sensors.Select(s => new TileReading(s, spec, store.Display))];
+        Readings = [.. sensors.Select(s => new TileReading(s, spec, store.Display) { Chip = spec.Type is WidgetType.Fans or WidgetType.Rails ? BoardChips.Of(s, sensors) : null })];
         MissingCount = _chosen.Count(s => s is null);
         _store = store;
         for (var i = 0; i < _chosen.Count && store.Sensors.Count > 0; i++)
@@ -137,7 +137,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
                 break;
             case WidgetType.Fans:
                 var all = FanRow.Build(store.Sensors).ToList();
-                FanRows = [.. sensors.Select(s => all.FirstOrDefault(r => r.Fan == s) ?? new FanRow(s, null))];
+                FanRows = [.. sensors.Select(s => new FanRow(s, all.FirstOrDefault(r => r.Fan == s)?.Duty) { Chip = BoardChips.Of(s, sensors) })];
                 break;
         }
 

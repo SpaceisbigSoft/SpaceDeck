@@ -22,7 +22,10 @@ public sealed class FanRow
 
     public SensorItem? Duty { get; }
 
-    public string Name => Fan.ListName;
+    public string Name => BoardChips.Named(Fan.ListName, Chip);
+
+    /// <summary>The motherboard's chip it is on, where the tile has another of its name; not on the Fans page, which is grouped by chip.</summary>
+    public string? Chip { get; init; }
 
     public string GroupName => Fan.GroupName;
 

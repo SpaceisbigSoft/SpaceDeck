@@ -18,7 +18,8 @@ public static class DefaultDashboard
 {
     /// <param name="topRows">How high the first row is; null = as the current look has it (<see cref="TopRowsOf"/> for one there already is).</param>
     /// <param name="as030">With the sensors 0.3.0 would have chosen: tells what is new on the PC from what is only chosen differently now.</param>
-    public static DashboardDocument Create(IReadOnlyList<SensorItem> sensors, string name = "Main", int? topRows = null, bool as030 = false)
+    /// <param name="keepsPump">A pump header where nothing has turned keeps its tile: it may still start.</param>
+    public static DashboardDocument Create(IReadOnlyList<SensorItem> sensors, string name = "Main", int? topRows = null, bool as030 = false, bool keepsPump = false)
     {
         ArgumentNullException.ThrowIfNull(sensors);
         var doc = new DashboardDocument { Name = name };
@@ -70,7 +71,7 @@ public static class DefaultDashboard
             ?? sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Battery && s.Kind == SensorKind.Level);
         var batteryRate = sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Battery && s.Kind == SensorKind.Power);
         var pumps = Pumps(sensors);
-        var pump = as030 ? pumps.FirstOrDefault() : PumpToShow(pumps);
+        var pump = as030 ? pumps.FirstOrDefault() : PumpToShow(pumps) ?? (keepsPump ? pumps.FirstOrDefault() : null);
         var system = Pick(sensors, HardwareKind.SuperIo, SensorKind.Temperature, ["System", "Motherboard", "MB"], anyFallback: false)
             ?? (as030 ? null : Pick(sensors, HardwareKind.SuperIo, SensorKind.Temperature, ["System #1"], anyFallback: false) // Gigabyte
                 ?? Pick(sensors, HardwareKind.EmbeddedController, SensorKind.Temperature, ["Motherboard"], anyFallback: false)); // ASUS
@@ -98,6 +99,11 @@ public static class DefaultDashboard
 
         // Below those: rails · fans · temperature chart, 4 columns each.
         var rails = sensors.Where(s => s is { Kind: SensorKind.Voltage, HasNominal: true }).ToList();
+        if (!as030 && rails.Find(s => !s.HasTolerance && s.HardwareKind == HardwareKind.SuperIo) is { } cmos)
+        {
+            rails.RemoveAll(s => s != cmos && !s.HasTolerance && s.HardwareKind == HardwareKind.SuperIo); // a second chip measures the same one again
+        }
+
         var vcore = Pick(sensors, HardwareKind.SuperIo, SensorKind.Voltage, ["Vcore", "CPU Vcore", "CPU Core", "VCORE"], anyFallback: false)
             ?? sensors.FirstOrDefault(s => s is { Kind: SensorKind.Voltage, HardwareKind: HardwareKind.SuperIo }
                 && s.OriginalName.Contains("Vcore", StringComparison.OrdinalIgnoreCase) && !s.OriginalName.Contains("SoC", StringComparison.OrdinalIgnoreCase))
@@ -107,11 +113,12 @@ public static class DefaultDashboard
             rails.Add(vcore);
         }
 
-        // Built before the first readings arrive, so every header is included; remove idle ones in edit mode. Eight, as most boards
+        // Built before the first readings arrive, so every header is included; remove idle ones in edit mode. Eight at first, as most boards
         // have at most; one with more (MSI's X870 and B850: ten) shows all of its own.
         var headers = sensors.Count(s => s is { Kind: SensorKind.Fan, HardwareKind: HardwareKind.Motherboard or HardwareKind.SuperIo or HardwareKind.EmbeddedController });
         var fans = FanRow.Build(sensors)
             .OrderBy(r => r.Fan.HardwareKind == HardwareKind.Gpu)
+            .ThenBy(r => !as030 && headers > MostFans && Sections.HasTurned(r.Fan) == false) // so many that some are surely empty: those last
             .Take(as030 ? MostFans : Math.Clamp(headers, MostFans, MostHeaders))
             .Select(r => r.Fan)
             .ToList();

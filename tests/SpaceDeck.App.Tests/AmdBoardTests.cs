@@ -195,6 +195,26 @@ public sealed class AmdBoardTests
         Assert.Equal("System Fan #6", pc.NameOf(fans.Sensors[^1]));
     });
 
+    /// <summary>Gigabyte's X670E AORUS MASTER: LibreHardwareMonitor has no names for its two chips.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TwoChipsWithoutNames_AreToldApart_AndWhatTurnsComesFirst(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        const string A = "ITE IT8689E", B = "ITE IT87952E";
+        using var pc = new Pc("Gigabyte X670E AORUS MASTER", [Cpu,
+            .. Fans(A, ("Fan #1", 1200), ("Fan #2", 0), ("Fan #3", 800), ("Fan #4", 0), ("Fan #5", 0), ("Fan #6", 0)), new(A, Chip, SensorKind.Voltage, 8, "CMOS Battery", 3.1f),
+            .. Fans(B, ("Fan #1", 0), ("Fan #2", 0), ("Fan #3", 1130)), new(B, Chip, SensorKind.Voltage, 8, "CMOS Battery", 3.05f)]);
+        pc.Read();
+        var tiles = pc.Dashboards.Dashboards[0].Tiles;
+        var fans = tiles.Single(t => t.Spec.Type == WidgetType.Fans);
+        string[] expected = ["Fan #1 · IT8689E", "Fan #3 · IT8689E", "Fan #3 · IT87952E", "Fan #2 · IT8689E", "Fan #4", "Fan #5", "Fan #6", "Fan #1 · IT87952E", "Fan #2 · IT87952E"];
+        Assert.Equal(expected, fans.Readings.Select(r => r.Name));
+        Assert.Equal(expected, fans.FanRows.Select(r => r.Name));
+        var battery = Assert.Single(tiles.Single(t => t.Spec.Type == WidgetType.Rails).Readings);
+        Assert.Equal((A, "CMOS Battery"), (battery.Sensor.HardwareId, battery.Name));
+    });
+
     [Fact]
     public void APumpWhoseDutyHasAnotherName_StillHasIt() => WpfApp.Run(true, () =>
     {
