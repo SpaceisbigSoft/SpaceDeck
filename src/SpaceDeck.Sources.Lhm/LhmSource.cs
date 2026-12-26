@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using LibreHardwareMonitor.Hardware;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
@@ -119,6 +118,18 @@ public sealed class LhmSource : ISensorSource
     /// <summary>Opens LibreHardwareMonitor (tests: one that fails).</summary>
     internal Action<Computer> OpenComputer { get; init; } = static computer => computer.Open();
 
+    /// <summary>The devices it found (tests: made-up ones).</summary>
+    internal Func<Computer, IEnumerable<IHardware>> HardwareOf { get; init; } = static computer => computer.Hardware;
+
+    /// <summary>Looks for the PawnIO driver (tests).</summary>
+    internal Func<PawnIoInfo> DetectPawnIo { get; init; } = PawnIoDetector.Detect;
+
+    /// <summary>Whether this process may use the driver (tests).</summary>
+    internal Func<bool> IsElevated { get; init; } = Elevation.IsElevated;
+
+    /// <summary>The clock (tests).</summary>
+    internal TimeProvider Time { get; init; } = TimeProvider.System;
+
     /// <summary>After opening failed it is tried again this long after the first failure, then no more: each failed try can leave a little behind in LHM.</summary>
     internal RedetectSchedule OpenRetries { get; init; } = new([TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10)]);
 
@@ -136,8 +147,8 @@ public sealed class LhmSource : ISensorSource
         // Check prerequisites first, but open regardless: GPU (vendor APIs) and some other
         // sensors still work without PawnIO or admin rights, and a partial view beats none.
         // The GPU reader needs neither: the collector's own source says what is missing without them.
-        PawnIo = _options.GpusOnly ? null : PawnIoDetector.Detect();
-        var elevated = _options.GpusOnly || Elevation.IsElevated();
+        PawnIo = _options.GpusOnly ? null : DetectPawnIo();
+        var elevated = _options.GpusOnly || IsElevated();
 
         if (!elevated)
         {
@@ -175,7 +186,7 @@ public sealed class LhmSource : ISensorSource
             computer.HardwareRemoved += OnHardwareChanged;
             OpenComputer(computer);
             _computer = computer;
-            _openedAt = Stopwatch.GetTimestamp();
+            _openedAt = Time.GetTimestamp();
             _pawnIoCheckedAt = _openedAt;
             if (_options.Motherboard)
             {
@@ -183,14 +194,14 @@ public sealed class LhmSource : ISensorSource
                 _ecLock = OpenLock(ChipLock.EmbeddedController);
             }
 
-            if (_options.Cpu && !_options.GpusOnly && computer.Hardware.Any(DeviceUpdater.IsAmdCpu))
+            if (_options.Cpu && !_options.GpusOnly && HardwareOf(computer).Any(DeviceUpdater.IsAmdCpu))
             {
                 _pciLock = OpenLock(ChipLock.PciBus);
             }
 
             if (PawnIo is { State: PawnIoState.Stopped })
             {
-                PawnIo = PawnIoDetector.Detect(); // LHM starts it on demand: only one that still doesn't run now is a problem
+                PawnIo = DetectPawnIo(); // LHM starts it on demand: only one that still doesn't run now is a problem
             }
 
             _modulesInstalled = CountInstalledModules(computer);
@@ -218,7 +229,7 @@ public sealed class LhmSource : ISensorSource
                 Release(computer);
             }
 
-            _openFailedAt ??= Stopwatch.GetTimestamp();
+            _openFailedAt ??= Time.GetTimestamp();
             SetStatus(SourceStatus.Error, $"LibreHardwareMonitor failed to open: {ex.Message}"
                 + (OpenRetries.IsFinished ? " Try \"Restart sensors\" in Diagnostics, or restart the PC." : " Trying again shortly."));
         }
@@ -253,7 +264,7 @@ public sealed class LhmSource : ISensorSource
     /// <summary>After a failed open: opens again when the next try is due.</summary>
     private void OpenAgainIfDue()
     {
-        if (_disposed || _openFailedAt is not { } failedAt || !OpenRetries.IsDue(Stopwatch.GetElapsedTime(failedAt), missing: true))
+        if (_disposed || _openFailedAt is not { } failedAt || !OpenRetries.IsDue(Time.GetElapsedTime(failedAt), missing: true))
         {
             return;
         }
@@ -279,7 +290,7 @@ public sealed class LhmSource : ISensorSource
         }
 
         CheckPawnIoAgain();
-        if (_options.Cpu && !_options.GpusOnly && !WantsReopen && _clock.WentBack(DateTime.UtcNow, Stopwatch.GetElapsedTime(_openedAt)))
+        if (_options.Cpu && !_options.GpusOnly && !WantsReopen && _clock.WentBack(Time.GetUtcNow().UtcDateTime, Time.GetElapsedTime(_openedAt)))
         {
             WantsReopen = true;
             _notice = "The PC's clock was set back; reopening the hardware, or the processor's watts would stand still until the clock catches up.";
@@ -294,7 +305,7 @@ public sealed class LhmSource : ISensorSource
             else if (_options.Motherboard)
             {
                 var missing = IsSuperIoMissing(_computer);
-                var sinceOpen = Stopwatch.GetElapsedTime(_openedAt);
+                var sinceOpen = Time.GetElapsedTime(_openedAt);
                 var afterResume = _lookAfterResume && _superIoSchedule.IsDueAfterResume(sinceOpen, missing);
                 _lookAfterResume = false;
                 if (_superIoSchedule.IsDue(sinceOpen, missing) | afterResume)
@@ -433,7 +444,7 @@ public sealed class LhmSource : ISensorSource
         }
         catch (Exception ex)
         {
-            _motherboardFailedAt = Stopwatch.GetTimestamp();
+            _motherboardFailedAt = Time.GetTimestamp();
             if (_motherboardProblem is null)
             {
                 _notice = $"Turning the motherboard group back on failed, retrying every {MotherboardRetry.TotalSeconds:0} s: {ex}"; // logged once
@@ -446,7 +457,7 @@ public sealed class LhmSource : ISensorSource
 
     private void RetryMotherboard(Computer computer)
     {
-        if (Stopwatch.GetElapsedTime(_motherboardFailedAt) < MotherboardRetry || !TryMotherboardOn(computer))
+        if (Time.GetElapsedTime(_motherboardFailedAt) < MotherboardRetry || !TryMotherboardOn(computer))
         {
             return;
         }
@@ -462,13 +473,13 @@ public sealed class LhmSource : ISensorSource
         // Installed but not running at the start: also looked at again, while there is no processor temperature.
         var stopped = _openStatus == SourceStatus.Ok && !_cpuTemperatureSeen && PawnIo is { State: PawnIoState.Stopped };
         if ((_openStatus != SourceStatus.DriverMissing && !stopped) || WantsReopen
-            || Stopwatch.GetElapsedTime(_pawnIoCheckedAt) < PawnIoRecheck)
+            || Time.GetElapsedTime(_pawnIoCheckedAt) < PawnIoRecheck)
         {
             return;
         }
 
-        _pawnIoCheckedAt = Stopwatch.GetTimestamp();
-        var pawnIo = PawnIoDetector.Detect();
+        _pawnIoCheckedAt = Time.GetTimestamp();
+        var pawnIo = DetectPawnIo();
         if (stopped)
         {
             if (pawnIo.State == PawnIoState.Running)
@@ -498,8 +509,8 @@ public sealed class LhmSource : ISensorSource
     /// <summary>The top-level hardware this source reads and lists: all of it, or only the GPUs (<see cref="LhmOptions.GpusOnly"/>).</summary>
     private IEnumerable<IHardware> Roots(Computer computer) =>
         _options.GpusOnly
-            ? computer.Hardware.Where(h => LhmMapping.ToHardwareKind(h.HardwareType) == HardwareKind.Gpu)
-            : computer.Hardware;
+            ? HardwareOf(computer).Where(h => LhmMapping.ToHardwareKind(h.HardwareType) == HardwareKind.Gpu)
+            : HardwareOf(computer);
 
     private void OnHardwareChanged(IHardware hardware) => _catalogDirty = true;
 
@@ -556,7 +567,7 @@ public sealed class LhmSource : ISensorSource
     /// </summary>
     private void LookForGaps(Computer computer)
     {
-        var open = Stopwatch.GetElapsedTime(_openedAt);
+        var open = Time.GetElapsedTime(_openedAt);
         if (_options.GpusOnly || _openStatus != SourceStatus.Ok)
         {
             return;
@@ -615,7 +626,7 @@ public sealed class LhmSource : ISensorSource
         for (var i = 0; i < _sensors.Length; i++)
         {
             var sensor = _sensors[i];
-            count += sensor.SensorType == SensorType.Temperature && sensor.Value is { } v && !float.IsNaN(v) && which(_owners[i], sensor) ? 1 : 0;
+            count += sensor.SensorType == SensorType.Temperature && sensor.Value is { } v && !float.IsNaN(v) && !_devices.IsBlank(_owners[i], sensor) && which(_owners[i], sensor) ? 1 : 0;
         }
 
         return count;

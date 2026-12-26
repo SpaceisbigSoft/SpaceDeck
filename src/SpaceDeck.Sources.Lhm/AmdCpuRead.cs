@@ -6,6 +6,7 @@ namespace SpaceDeck.Sources.Lhm;
 /// Tells which of an AMD processor's sensors hold a reading of the last read. LibreHardwareMonitor reads the processor's
 /// temperature, watts and SVI2 voltages only while it has the PCI bus lock. Without it the first two keep their old values
 /// without a word, and the voltages come out as 1.550 V, which is what its formula makes of a register it didn't read.
+/// Without a working PawnIO driver every register reads 0 and LibreHardwareMonitor takes that for a reading: 0 °C, 0 W, 1.55 V.
 /// </summary>
 /// <remarks>Not thread-safe: the hardware thread uses it.</remarks>
 internal sealed class AmdCpuRead(IHardware cpu)
@@ -38,7 +39,11 @@ internal sealed class AmdCpuRead(IHardware cpu)
         var known = sensors.Where(s => IsOwnTemperature(s) && s.Value is { } v && float.IsFinite(v)).ToList();
         var written = known.Exists(s => s.Min is not null);
         KeptOldTemperatures = known.Count > 0 && !written;
-        if (!written)
+        if (written && known.Exists(IsRegisterZero))
+        {
+            _blank.UnionWith(sensors.Where(s => s.SensorType != SensorType.Load)); // the loads come from Windows
+        }
+        else if (!written)
         {
             _blank.UnionWith(sensors.Where(IsSvi2)); // also at the first read, before there is any temperature
         }
@@ -47,6 +52,12 @@ internal sealed class AmdCpuRead(IHardware cpu)
     /// <summary>"Core (Tctl/Tdie)", or "Core (Tctl)" and "Core (Tdie)".</summary>
     private static bool IsOwnTemperature(ISensor sensor) =>
         sensor.SensorType == SensorType.Temperature && sensor.Name.StartsWith("Core (T", StringComparison.Ordinal);
+
+    /// <summary>
+    /// The temperature register read exactly 0: it wasn't read. "Core (Tdie)" is that value less a fixed offset, so it doesn't tell.
+    /// A processor cooled to exactly 0.0 °C loses one reading by this.
+    /// </summary>
+    private static bool IsRegisterZero(ISensor sensor) => sensor.Name is "Core (Tctl/Tdie)" or "Core (Tctl)" && sensor.Value == 0;
 
     /// <summary>"Core (SVI2 TFN)" and "SoC (SVI2 TFN)".</summary>
     private static bool IsSvi2(ISensor sensor) =>

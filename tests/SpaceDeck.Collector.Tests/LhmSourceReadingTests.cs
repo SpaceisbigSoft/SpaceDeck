@@ -1,0 +1,128 @@
+using LibreHardwareMonitor.Hardware;
+using SpaceDeck.Core.Model;
+using SpaceDeck.Sources.Lhm;
+using SpaceDeck.Sources.Lhm.SystemChecks;
+
+namespace SpaceDeck.Collector.Tests;
+
+/// <summary>What a source passes on of made-up devices that behave as LibreHardwareMonitor's do.</summary>
+public class LhmSourceReadingTests
+{
+    private static readonly LhmOptions CpuOnly = new() { Gpu = false, Motherboard = false, Memory = false, Psu = false, Battery = false };
+
+    private readonly Clock _time = new();
+    private PawnIoInfo _pawnIo = new(PawnIoState.Running, "PawnIO", null, new Version(2, 2));
+
+    private LhmSource Open(params IHardware[] devices)
+    {
+        var source = new LhmSource(CpuOnly)
+        {
+            OpenComputer = static _ => { },
+            HardwareOf = _ => devices,
+            DetectPawnIo = () => _pawnIo,
+            IsElevated = static () => true,
+            Time = _time,
+        };
+        source.Open();
+        return source;
+    }
+
+    private static Dictionary<string, float?> Read(LhmSource source)
+    {
+        source.Update();
+        source.TryRefreshCatalog();
+        var readings = new SensorReading[source.Catalog.Sensors.Count];
+        source.Read(readings);
+        return source.Catalog.Sensors.Zip(readings).ToDictionary(x => $"{x.First.Kind} {x.First.Name}", x => x.Second.Value);
+    }
+
+    /// <summary>A processor with these sensors; <paramref name="values"/> are written at every read.</summary>
+    private static FakeHardware Cpu(string maker, params (SensorType Type, string Name, Func<float> Value)[] values)
+    {
+        var sensors = values.Select((v, i) => new FakeSensor(v.Type, v.Name, i, maker, "0")).ToArray();
+        return new FakeHardware("Processor", maker, "0")
+        {
+            HardwareType = HardwareType.Cpu,
+            Sensors = sensors,
+            OnUpdate = () =>
+            {
+                for (var i = 0; i < sensors.Length; i++)
+                {
+                    sensors[i].Write(values[i].Value());
+                }
+            },
+        };
+    }
+
+    [Theory]
+    [InlineData("Core (Tctl/Tdie)", null, 0f)] // nearly every Ryzen
+    [InlineData("Core (Tctl)", "Core (Tdie)", -10f)] // 2700X
+    public void AnAmdProcessorTheDriverDoesntRead_IsBlank_ButItsLoad_AndADriverThatStartsLaterIsUsed(string tctl, string? tdie, float offset)
+    {
+        _pawnIo = new PawnIoInfo(PawnIoState.Stopped, "PawnIO", "stopped", new Version(2, 2));
+        var temperature = 0f;
+        var cpu = Cpu("amdcpu",
+        [
+            (SensorType.Temperature, tctl, () => temperature),
+            .. tdie is null ? [] : new (SensorType, string, Func<float>)[] { (SensorType.Temperature, tdie, () => temperature + offset) },
+            (SensorType.Power, "Package", () => temperature == 0 ? 0 : 88),
+            (SensorType.Voltage, "Core #1 VID", () => temperature == 0 ? 1.55f : 1.1f),
+            (SensorType.Clock, "Cores (Average)", () => temperature == 0 ? 0 : 4500),
+            (SensorType.Load, "CPU Total", () => 20),
+        ]);
+        using var source = Open(cpu);
+
+        var read = Read(source);
+        Assert.Equal(20f, read["Load CPU Total"]);
+        Assert.All(read.Where(r => r.Key != "Load CPU Total"), r => Assert.Null(r.Value));
+
+        _time.Advance(HardwareGaps.SettledAfter);
+        source.Update();
+        Assert.Contains("the PawnIO driver is installed but isn't running", source.StatusMessage, StringComparison.Ordinal);
+        Assert.False(source.WantsReopen);
+
+        _pawnIo = _pawnIo with { State = PawnIoState.Running };
+        _time.Advance(LhmSource.PawnIoRecheck);
+        source.Update();
+        Assert.True(source.WantsReopen);
+
+        temperature = 55; // what the reopened hardware reads
+        read = Read(source);
+        Assert.Equal(55f, read[$"Temperature {tctl}"]);
+        Assert.Equal(88f, read["Power Package"]);
+        Assert.DoesNotContain(read, r => r.Value is null);
+    }
+
+    [Fact]
+    public void AnIntelProcessor_IsPassedOnUnchanged_WhateverItReads()
+    {
+        var cpu = Cpu("intelcpu",
+            (SensorType.Temperature, "CPU Package", () => 0),
+            (SensorType.Temperature, "Core Max", () => 100),
+            (SensorType.Temperature, "P-Core #1 Distance to TjMax", () => 0),
+            (SensorType.Voltage, "CPU Core", () => 1.55f),
+            (SensorType.Voltage, "P-Core #1", () => 0),
+            (SensorType.Power, "CPU Package", () => 0),
+            (SensorType.Clock, "P-Core #1", () => 6000),
+            (SensorType.Load, "CPU Total", () => 100));
+        using var source = Open(cpu);
+
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(new float?[] { 1.55f, 0, 0, 6000, 0, 100, 0, 100 }, Read(source).Values); // in the list's order
+        }
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        private long _ticks;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => _ticks;
+
+        public override DateTimeOffset GetUtcNow() => new(_ticks, TimeSpan.Zero);
+
+        public void Advance(TimeSpan by) => _ticks += by.Ticks;
+    }
+}
