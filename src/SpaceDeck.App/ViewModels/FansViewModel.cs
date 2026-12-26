@@ -50,11 +50,16 @@ public sealed class FanRow
             if (!controls.TryGetValue((fan.HardwareId, fan.OriginalName), out var duty) && fan.HardwareKind == HardwareKind.SuperIo)
             {
                 var id = Core.Dashboards.FullSpeedLearner.ControlIdFor(fan.Id);
-                duty = controls.Values.FirstOrDefault(c => c.Id == id && !fans.Exists(f => f != fan && f.HardwareId == c.HardwareId && c.OriginalName.StartsWith(f.OriginalName, StringComparison.OrdinalIgnoreCase)));
+                duty = controls.Values.FirstOrDefault(c => c.Id == id
+                    && (IsNamedFor(c, fan) || !fans.Exists(f => f.HardwareId == c.HardwareId && IsNamedFor(c, f))));
             }
 
             yield return new FanRow(fan, duty);
         }
+
+        // "CPU Fan PWM Control" for "CPU Fan"; "System Fan #10 Control" not for "System Fan #1".
+        static bool IsNamedFor(SensorItem control, SensorItem fan) =>
+            $"{control.OriginalName} ".StartsWith($"{fan.OriginalName} ", StringComparison.OrdinalIgnoreCase);
     }
 }
 
