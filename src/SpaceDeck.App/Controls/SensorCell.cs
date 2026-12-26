@@ -344,6 +344,12 @@ public sealed class SensorCell : FrameworkElement
             ReadingStates.LostChanged += OnLostChanged;
         }
 
+        ReadingStates.FullLoadChanged -= OnStateChanged;
+        if (on && Part is (SensorPart.Name or SensorPart.Limit or SensorPart.Detail))
+        {
+            ReadingStates.FullLoadChanged += OnStateChanged; // a mark can run out while the reading stays the same
+        }
+
         _heard = on ? Sensor : null;
         _heardDuty = Part is SensorPart.Duty or SensorPart.Detail ? _heard?.Duty : null;
         if (_heard is not null)
@@ -388,6 +394,14 @@ public sealed class SensorCell : FrameworkElement
     }
 
     private void OnLostChanged() => ShowNew();
+
+    private void OnStateChanged(string id)
+    {
+        if (id == _heard?.Id)
+        {
+            ShowNew();
+        }
+    }
 
     private void ShowNew()
     {

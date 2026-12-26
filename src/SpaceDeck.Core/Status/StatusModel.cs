@@ -173,6 +173,12 @@ public sealed record StatusAlert(
     /// </summary>
     public bool IsSectionLimit { get; init; }
 
+    /// <summary>
+    /// Still marked and counted, but the reading has been a little inside its limit for some seconds (<see cref="ReadingFacts.Held"/>):
+    /// the sentence says "back at".
+    /// </summary>
+    public bool IsJustBack { get; init; }
+
     /// <summary>Stands for all cores of the processor that are past its limit.</summary>
     public bool IsOneOfTheCores { get; init; }
 

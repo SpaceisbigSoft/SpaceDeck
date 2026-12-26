@@ -49,15 +49,17 @@ public sealed class AlertRule
     /// The level a value is at right now. <paramref name="hysteresis"/> (≥ 0) loosens every limit by that fraction of
     /// its magnitude; trackers use it to decide when a level has clearly ended.
     /// </summary>
-    public AlertLevel Classify(double value, double hysteresis = 0)
+    public AlertLevel Classify(double value, double hysteresis = 0) => Classify(value, hysteresis, nominal: null);
+
+    private AlertLevel Classify(double value, double hysteresis, double? nominal)
     {
         if (!Enabled || double.IsNaN(value))
         {
             return AlertLevel.Normal;
         }
 
-        static bool AtOrAbove(double v, double? limit, double? low, double h) => limit is { } l && v >= l - Margin(l, low, h);
-        static bool AtOrBelow(double v, double? limit, double? high, double h) => limit is { } l && v <= l + Margin(l, high, h);
+        bool AtOrAbove(double v, double? limit, double? low, double h) => limit is { } l && v >= l - Margin(l, low, nominal, h);
+        bool AtOrBelow(double v, double? limit, double? high, double h) => limit is { } l && v <= l + Margin(l, high, nominal, h);
 
         if (AtOrAbove(value, CriticalAbove, CriticalBelow, hysteresis) || AtOrBelow(value, CriticalBelow, CriticalAbove, hysteresis))
         {
@@ -76,7 +78,8 @@ public sealed class AlertRule
     /// The level for a value whose level was <paramref name="held"/> until now: a higher one counts at once, a lower one only
     /// when the value is clearly back, by the margin that also ends an alert.
     /// </summary>
-    public AlertLevel Classify(double value, AlertLevel held)
+    /// <param name="nominal">A voltage rail's nominal value: back is a fifth of the way there, however large the voltage itself is.</param>
+    public AlertLevel Classify(double value, AlertLevel held, double? nominal = null)
     {
         var now = Classify(value);
         if (held <= now)
@@ -84,18 +87,20 @@ public sealed class AlertRule
             return now;
         }
 
-        var loose = Classify(value, AlertTracker.DefaultHysteresis); // never lower than now
+        var loose = Classify(value, AlertTracker.DefaultHysteresis, nominal); // never lower than now
         return loose < held ? loose : held;
     }
 
     /// <summary>
-    /// At most a quarter of the way to the limit on the other side: with 11.8 and 12.2 V the two margins would meet, and nothing
-    /// in between would count as back.
+    /// At most a tenth of the way to the limit on the other side, or a fifth of the way to the nominal value: 2 % of 11.4 V is
+    /// more than a third of what lies between a good +12 V and its limit. With 11.8 and 12.2 V the two margins would even meet, and
+    /// nothing in between would count as back.
     /// </summary>
-    private static double Margin(double limit, double? opposite, double fraction)
+    private static double Margin(double limit, double? opposite, double? nominal, double fraction)
     {
         var margin = Math.Max(Math.Abs(limit) * fraction, fraction > 0 ? 0.01 : 0);
-        return opposite is { } other ? Math.Min(margin, Math.Abs(limit - other) / 4) : margin;
+        margin = opposite is { } other ? Math.Min(margin, Math.Abs(limit - other) / 10) : margin;
+        return nominal is { } n ? Math.Min(margin, Math.Abs(limit - n) / 5) : margin;
     }
 
     /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
