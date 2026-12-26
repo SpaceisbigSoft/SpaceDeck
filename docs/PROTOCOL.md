@@ -87,7 +87,8 @@ USB device. The collector does that when the user presses the button, and only t
 their tests in `src/SpaceDeck.Core/Cooling`). It never opens the cooler and sends nothing to it: it runs
 `%SystemRoot%\System32\pnputil.exe /restart-device <instance id>`, with an id from Windows' own list of present USB devices.
 
-Every check must hold at the moment of the press; a missing reading counts as a failed check:
+Every check must hold at the moment of the press, and once more after the restart was written down (6.), right before Windows
+is asked; a missing reading counts as a failed check:
 
 1. The FanControl plugin reports exactly one cooler, with a screen (it lists one for products 0416:7391 and 0416:7395 only), and
    Windows lists exactly one such USB device (`USB\VID_0416&PID_7395\…` or `…7391\…`, the whole device, not an interface).
@@ -106,6 +107,7 @@ Every check must hold at the moment of the press; a missing reading counts as a 
    are written to `%ProgramData%\SpaceDeck\cooler-usb-restarts.txt` before they start (in one step, so a full disk can't
    empty the file), so this holds across service and PC restarts. When that can't be written, or the file holds anything but
    those times, there is no restart (a failed write is tried again after a minute; to allow it again, delete the file and restart the service; the log and the app name it).
+   A press that fails the second look counts as a restart all the same.
    A file that can't be opened at the moment is tried again every 10 s; until then `Block` is `CannotReadTimes`.
 
    The limits don't follow the PC's clock (`CoolerRestartTimes`). While the PC runs, a restart's age grows by the time since
