@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.Core.Customization;
 
@@ -45,8 +46,10 @@ public static partial class TiedHardware
 
         var (a, b) = (Model(remembered!), Model(now!));
         return a == b
-            || (IsSeries(remembered!) && b.StartsWith(a, StringComparison.Ordinal)) // "RX 7900 Series" may well be the RX 7900 XTX
-            || (IsSeries(now!) && a.StartsWith(b, StringComparison.Ordinal));
+            || (IsSeries(remembered!) && b.StartsWith(a + " ", StringComparison.Ordinal)) // "RX 7900 Series" may well be the RX 7900 XTX, "RX 570 Series" no RX 5700
+            || (IsSeries(now!) && a.StartsWith(b + " ", StringComparison.Ordinal))
+            || (a == Vega && b.StartsWith("vega ", StringComparison.Ordinal)) // "Radeon RX Vega" is what some drivers call both
+            || (b == Vega && a.StartsWith("vega ", StringComparison.Ordinal));
     }
 
     /// <summary>Only the maker's name ("NVIDIA"): the driver isn't ready, and which device this is can't be told.</summary>
@@ -56,19 +59,22 @@ public static partial class TiedHardware
     /// <summary>One names its model, the other is a full name without one: <see cref="IsSame"/> says yes, but it can be another device.</summary>
     public static bool IsUnsure(string? a, string? b) => IsRealName(a) != IsRealName(b) && !IsBareName(a) && !IsBareName(b);
 
-    /// <summary>The name says which model it is: it has a number of three digits or more ("Radeon Graphics", "Vega 8" don't).</summary>
-    public static bool IsRealName(string? name) => name is not null && Model(name).Split(' ').Any(t => t.Count(char.IsAsciiDigit) >= 3);
+    /// <summary>The name says which model it is: it has a number of three digits or more ("Radeon Graphics", "Vega 8" don't), or is one of AMD's cards without: Vega and VII.</summary>
+    public static bool IsRealName(string? name) => name is not null && Model(name).Split(' ').Any(t => t is Vega or "vii" || t.Count(char.IsAsciiDigit) >= 3);
+
+    private const string Vega = "vega";
 
     /// <summary>"NVIDIA GeForce RTX 3060Ti Laptop GPU" → "3060 ti": the parts with a digit, and what makes a model another one after them.</summary>
     private static string Model(string name)
     {
         var text = Noise().Replace(name.ToLowerInvariant(), " ");
         text = GluedVariant().Replace(text, "$1 $2");
+        var isCard = !GpuNames.IsIntegrated(name);
         var parts = new List<string>();
         var afterNumber = false;
         foreach (var token in text.Split([' ', '-', '_', '/', ',', '®', '™', '\t', '\u00A0'], StringSplitOptions.RemoveEmptyEntries))
         {
-            afterNumber = token.Any(char.IsAsciiDigit) || (afterNumber && Variants.Contains(token));
+            afterNumber = token.Any(char.IsAsciiDigit) || (isCard && token is Vega or "vii") || (afterNumber && Variants.Contains(token));
             if (afterNumber)
             {
                 parts.Add(token);

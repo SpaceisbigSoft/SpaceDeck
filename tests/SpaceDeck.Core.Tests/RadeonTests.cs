@@ -76,6 +76,20 @@ public sealed class RadeonTests
         Assert.Equal((95, 105), TemperatureLimits.For(HardwareKind.Gpu, name, "GPU Hot Spot", "id"));
     }
 
+    [Theory]
+    [InlineData("Radeon RX 570 Series", "AMD Radeon RX 5700 XT", false)]
+    [InlineData("AMD Radeon RX 7900 Series", "AMD Radeon RX 7900 XTX", true)]
+    [InlineData("AMD Radeon VII", "AMD Radeon RX 9070 XT", false)]
+    [InlineData("Radeon RX Vega 56", "Radeon RX Vega 64", false)]
+    [InlineData("Radeon RX Vega", "Radeon RX Vega 64", true)]
+    [InlineData("Radeon RX Vega 64", "AMD Radeon RX 6800", false)]
+    [InlineData("AMD Radeon(TM) Vega 8 Graphics", "AMD Radeon(TM) Graphics", true)] // in the processor: neither says a model
+    public void AnotherRadeon_IsTold(string before, string now, bool isSame)
+    {
+        Assert.Equal(isSame, TiedHardware.IsSame(before, now));
+        Assert.Equal(isSame, TiedHardware.IsSame(now, before));
+    }
+
     [Fact]
     public void WhatACardDoesNotReport_IsNotReplacedByAnother()
     {
