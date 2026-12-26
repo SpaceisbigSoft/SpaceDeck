@@ -305,7 +305,7 @@ public sealed partial class AlertsViewModel : ObservableObject
     public StatusLineService Status { get; }
 
     /// <summary>"Active now" without a row. While readings are waited for nothing was checked, so nothing is said to be fine.</summary>
-    public string NothingActiveText => Status.Line.Severity == StatusSeverity.Waiting ? "Waiting for readings." : "Nothing needs attention.";
+    public string NothingActiveText => Status.Line.Severity == StatusSeverity.Waiting ? "Waiting for readings." : NothingRightNowText;
 
     /// <summary>The classic page's "Right now" without a row. From the store: the status line rests in that look.</summary>
     public string NothingRightNowText => _store.IsStale ? $"{_store.StaleText ?? "No data"}."
@@ -315,6 +315,15 @@ public sealed partial class AlertsViewModel : ObservableObject
         : LimitsWithoutSensor() ?? WarningTexts.Nothing;
 
     /// <summary>Limits that are on and can't warn, as their sensor isn't there. Not from <see cref="MissingRules"/>: the search shortens that.</summary>
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName == nameof(NothingRightNowText))
+        {
+            OnPropertyChanged(nameof(NothingActiveText));
+        }
+    }
+
     private string? LimitsWithoutSensor()
     {
         var missing = _settings.AlertRules.Where(r => r is { Enabled: true, HasLimits: true } && !_store.SensorsById.ContainsKey(r.SensorId))

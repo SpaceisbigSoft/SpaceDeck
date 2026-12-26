@@ -817,6 +817,7 @@ public class PagesTests
         app.Store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: false);
         Assert.Equal("Switched off: My card. Its limits don’t work.", app.Alerts.NothingRightNowText);
 
+        Assert.Equal(app.Alerts.NothingRightNowText, app.Alerts.NothingActiveText); // the new look says the same
         app.Alerts.Alerts.SetCustomRule(new AlertRule { SensorId = card, WarningAbove = 80, Enabled = false });
         Assert.Equal("Nothing needs attention.", app.Alerts.NothingRightNowText);
     });
