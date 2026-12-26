@@ -317,7 +317,7 @@
 
   <DataTemplate x:Key="New.Tile.BigNumber">
     <Border Style="{StaticResource New.Frame}">
-      <ContentControl Content="{Binding}" Focusable="False">
+      <ContentControl Content="{Binding}" Focusable="False" Margin="{Binding ContentMargin}">
         <ContentControl.Style>
           <Style TargetType="ContentControl">
             <Setter Property="ContentTemplate" Value="{StaticResource New.Number}" />

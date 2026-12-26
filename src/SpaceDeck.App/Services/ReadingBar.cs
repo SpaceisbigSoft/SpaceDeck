@@ -126,7 +126,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
     [ObservableProperty]
     private string _widestText = "";
 
-    /// <summary>A big number tile keeps room for this number, unit and peak (<see cref="ReadingText.WidestTile"/>), so its size never changes with the reading.</summary>
+    /// <summary>A big number tile keeps room for this number, unit and peak (<see cref="ReadingText.WidestTile"/>), so its size never changes with the reading. Empty for other tiles.</summary>
     [ObservableProperty]
     private string _roomNumber = "";
 
@@ -323,10 +323,10 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         RowText = IsLive ? _sensor.Kind == SensorKind.Throughput ? Text : RowOf(facts, value) : state.ShortText;
         WidestText = _sensor.Kind == SensorKind.Fan ? ReadingState.StoppedFan.Text
             : RowOf(facts, scale.HasScale ? (float)scale.Maximum : _sensor.Max ?? value);
-        var room = ReadingText.WidestTile(_sensor.Kind, scale.HasScale ? scale.Minimum : null, scale.HasScale ? scale.Maximum : null,
-            _sensor.Min, _sensor.Max, _tile?.Decimals, _sensor.HasNominal, _display.TemperatureUnit);
-        (RoomNumber, RoomUnit) = Split(room);
-        RoomPeak = "Peak " + (_sensor.Kind == SensorKind.Throughput ? room : RoomNumber);
+        if (_tile?.Type == WidgetType.BigNumber)
+        {
+            RefreshRoom(scale);
+        }
 
         PeakText = _sensor.Max is { } max && float.IsFinite(max) ? "Peak " + Bare(max) : "";
         LowText = _sensor.Min is { } min && float.IsFinite(min) ? "Low " + Bare(min) : "";
@@ -340,6 +340,24 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
             scale.FullLimitText.Length > 0 ? char.ToUpper(scale.FullLimitText[0], CultureInfo.CurrentCulture) + scale.FullLimitText[1..] : null,
             ExtremesToolTip);
         RefreshRow(facts, scale, value, state);
+    }
+
+    /// <summary>What the room was last worked out from: a reading within its peaks changes none of it.</summary>
+    private (double Start, double End, float? Min, float? Max, int? Decimals, TemperatureUnit Unit)? _roomFor;
+
+    private void RefreshRoom(ReadingScale scale)
+    {
+        var from = (scale.HasScale ? scale.Minimum : double.NaN, scale.HasScale ? scale.Maximum : double.NaN,
+            _sensor.Min, _sensor.Max, _tile?.Decimals, _display.TemperatureUnit);
+        if (_roomFor is { } last && last.Equals(from))
+        {
+            return;
+        }
+
+        _roomFor = from;
+        var room = ReadingText.WidestTile(_sensor.Kind, from.Item1, from.Item2, _sensor.Min, _sensor.Max, _tile?.Decimals, _sensor.HasNominal, _display.TemperatureUnit);
+        (RoomNumber, RoomUnit) = Split(room);
+        RoomPeak = "Peak " + (_sensor.Kind == SensorKind.Throughput ? room : RoomNumber);
     }
 
     /// <summary>"95 of 172 W" and "6.8 of 8 GB" where the maximum means something; else just the value.</summary>

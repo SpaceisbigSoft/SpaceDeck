@@ -50,15 +50,18 @@ public sealed partial class TileViewModel
     /// <summary>Around the large number, inside its Viewbox: in three rows the digits' own empty space may lie over the lines above and below.</summary>
     public Thickness HeroMargin => RowSpan == 3 && IsNewNumber ? ThreeRowNumber.Margin : default;
 
+    /// <summary>Around a big number tile's content: with High contrast's large text three rows need a part of the frame's padding.</summary>
+    public Thickness ContentMargin => RowSpan == 3 && IsNewNumber ? ThreeRowNumber.Content : default;
+
     /// <summary>
-    /// The large number of a tile with three rows: as large as with four. Where the skin's frame leaves too little room, the
-    /// lines move into the digits' empty space first; only then does the number get smaller (High contrast).
+    /// The large number of a tile with three rows: as large as with four. Where the skin leaves too little room, the lines move
+    /// into the digits' empty space first, then into the frame's padding; only then does the number get smaller.
     /// </summary>
-    private static (double Size, Thickness Margin) ThreeRowNumber
+    private static (double Size, Thickness Margin, Thickness Content) ThreeRowNumber
     {
         get
         {
-            const double above = 6, below = 8; // what there is to spare besides the 8 px of the template
+            const double above = 8, below = 9, padding = 6; // what there is to spare besides the 8 px of the template
             static double Spacing(string font) => (Application.Current?.TryFindResource(font) as FontFamily)?.LineSpacing ?? 1.33;
             var text = Spacing("Skin.Font.Body");
             var title = Math.Max(19, Math.Ceiling(SkinManager.Double("Skin.Size.Body", 14) * text));
@@ -66,9 +69,11 @@ public sealed partial class TileViewModel
             var room = (3 * GridLayout.RowPitchPx) - GridLayout.GapPx - FrameHeight - title - scale + 8;
 
             var line = Spacing("Skin.Font.Display");
-            var size = Math.Min(SkinManager.Double("Skin.Size.Hero", 52), Math.Floor((room + above + below) / line));
-            var share = Math.Clamp((Math.Ceiling(size * line) - room) / (above + below), 0, 1);
-            return (size, new Thickness(0, -above * share, 0, -below * share));
+            var size = Math.Min(SkinManager.Double("Skin.Size.Hero", 52), Math.Floor((room + above + below + (2 * padding)) / line));
+            var missing = Math.Max(0, Math.Ceiling(size * line) - room);
+            var share = Math.Min(1, missing / (above + below));
+            var trim = Math.Clamp((missing - above - below) / 2, 0, padding);
+            return (size, new Thickness(0, -above * share, 0, -below * share), new Thickness(0, -trim, 0, -trim));
         }
     }
 
@@ -290,6 +295,7 @@ public sealed partial class TileViewModel
             case nameof(HeroSize):
                 OnPropertyChanged(nameof(UnitSize));
                 OnPropertyChanged(nameof(HeroMargin));
+                OnPropertyChanged(nameof(ContentMargin));
                 break;
             case nameof(Row):
                 OnPropertyChanged(nameof(IsTopRow));

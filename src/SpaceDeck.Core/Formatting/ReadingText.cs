@@ -38,7 +38,7 @@ public static class ReadingText
     /// A text as wide as <see cref="Tile"/> gets for this reading ("8,888 RPM", "888 °C", "88.88 V"): a big number keeps room
     /// for it. It goes by the number of digits, so a new peak only changes it when it is longer than such a reading usually gets.
     /// </summary>
-    /// <param name="scaleStart">The ends of its scale, when it has one.</param>
+    /// <param name="scaleStart">The ends of its scale; null or NaN without one.</param>
     /// <param name="lowest">The lowest and highest reading so far.</param>
     public static string WidestTile(SensorKind kind, double? scaleStart, double? scaleEnd, float? lowest, float? highest, int? decimals = null, bool isRail = false,
         TemperatureUnit temperatureUnit = TemperatureUnit.Celsius, IFormatProvider? culture = null)
@@ -60,8 +60,15 @@ public static class ReadingText
         static float Finite(double? value) => value is { } v && double.IsFinite(v) ? (float)v : 0;
         string Text(float value) => Tile(kind, value, decimals, isRail, temperatureUnit, culture);
         var high = Text(Math.Max(usual, Math.Max(Finite(scaleEnd), Finite(highest))));
-        var low = Text(Math.Min(Finite(scaleStart), Finite(lowest))); // "-12.10 V" is longer than "-11.20 V" of the other end
-        return string.Concat((low.Length > high.Length ? low : high).Select(c => char.IsAsciiDigit(c) ? '8' : c)); // tabular digits are all equally wide
+        var least = Math.Min(Finite(scaleStart), Finite(lowest));
+        var low = Text(least); // a rail's "-12.10 V"
+
+        // Watts below ten have a decimal: "-9.5 W" is wider than both "-10 W" and "888 W".
+        var small = kind == SensorKind.Power && least < 0 ? Text(Math.Max(least, -9.9f)) : low;
+        return string.Concat(new[] { high, low, small }.MaxBy(WidthOf)!.Select(c => char.IsAsciiDigit(c) ? '8' : c)); // tabular digits are all equally wide
+
+        // Roughly, in tenths of a digit; the unit is the same in all of them.
+        static int WidthOf(string text) => text.Sum(c => char.IsAsciiDigit(c) ? 10 : c is '-' or '\u2212' ? 8 : 4);
     }
 
     /// <summary>
