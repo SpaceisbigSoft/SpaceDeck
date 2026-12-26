@@ -354,7 +354,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         : !IsMissing ? ReadingState.Live
         : _store.Sensors.Count == 0 ? ReadingState.WaitingForSensors
         : Spec.Sensors.Count == 0 ? ReadingState.NotChosen
-        : _store.StateOfMissing(_missing[0].Hardware, _missingDevice);
+        : _store.StateOfMissing(_missing.Count > 0 ? _missing[0].Hardware : ReadingState.KindOfId(Spec.Sensors[0]), _missingDevice); // none: made before the sensor list came
 
     private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
     {

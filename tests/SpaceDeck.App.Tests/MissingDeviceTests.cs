@@ -57,6 +57,20 @@ public sealed class MissingDeviceTests : IDisposable
         Assert.True(section.State.CanChooseAnother);
     }
 
+    /// <summary>At a start the tiles are there before the sensor list, and are asked once more when it comes, before they are made again.</summary>
+    [Fact]
+    public void ATileMadeBeforeTheSensorList_CanSayItsState_WhenItComes() => WpfApp.Run(true, () =>
+    {
+        using var tile = new TileViewModel(new TileSpec { Type = WidgetType.BigNumber, Sensors = [Id(1) + "/temperature/0"] }, _store, null!, fillNumbers: true);
+        var screen = tile.Screen; // the cooler's picture looks at the state with every change of the store
+        Assert.Equal(ReadingStateKind.Waiting, tile.State.Kind);
+        Cards(1, Other);
+        _store.IsStale = !_store.IsStale;
+        Assert.Equal("Waiting for the graphics card", screen.Message);
+        _store.ShowSettling(false);
+        Assert.Equal(ReadingStateKind.NotFound, tile.State.Kind);
+    });
+
     [Fact]
     public void AnotherCardWithTheSameId_IsNotShown()
     {

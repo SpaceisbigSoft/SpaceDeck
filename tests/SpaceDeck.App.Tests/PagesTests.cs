@@ -819,6 +819,7 @@ public class PagesTests
         app.Store.ShowSettling(false);
         app.Alerts.SearchText = "cpu"; // the search doesn't hide it here
         Assert.Equal("Not found: My card. Its limits don’t work.", app.Alerts.NothingRightNowText);
+        app.Status.Line = new StatusLine(StatusSeverity.Calm, ""); // rests in this look, so it still waits
         Assert.Equal(app.Alerts.NothingRightNowText, app.Alerts.NothingActiveText); // the new look says the same
 
         app.Store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: false);
@@ -1136,7 +1137,7 @@ public class PagesTests
             WpfApp.Settle();
             Status.Alerts.Clear();
             var graph = new StatusAction(StatusActionKind.ShowGraph, "Show graph", "lhm:/cpu/0");
-            Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("a", AlertLevel.Critical, "CPU package is 97 °C, critical from 95 °C.", "Since 9:12 PM.", graph with { Kind = StatusActionKind.Silence }, null) { Graph = graph }) { Hardware = "CPU" });
+            Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("a", AlertLevel.Critical, "CPU package is 97 °C, critical from 95 °C.", "Since 9:12 PM.", new StatusAction(StatusActionKind.Silence, "Silence until it clears", "lhm:/cpu/0"), null) { Graph = graph }) { Hardware = "CPU" });
             Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("b", AlertLevel.Critical, "P-Core 5 is 97 °C, critical from 95 °C.", "Since 9:12 PM.", null, "Silenced until it clears")));
             Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("c", AlertLevel.Warning, "GPU hot spot is 96 °C, warns at 95.", "Warnings send no reminders.", graph, null)));
         }

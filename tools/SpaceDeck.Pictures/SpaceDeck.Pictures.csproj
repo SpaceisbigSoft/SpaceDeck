@@ -19,6 +19,11 @@
     <DefineConstants>$(DefineConstants);NEW_LOOK</DefineConstants>
   </PropertyGroup>
 
+  <!-- The switches for memory temperatures and graphics cards came after 0.3.0 (Make-Pictures.ps1 -Tag v0.3.0). -->
+  <PropertyGroup Condition="Exists('..\..\src\SpaceDeck.Core\Status\SwitchedOffGroups.cs')">
+    <DefineConstants>$(DefineConstants);GROUP_SWITCHES</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\..\src\SpaceDeck.App\SpaceDeck.App.csproj" />
