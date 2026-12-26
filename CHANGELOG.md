@@ -6,7 +6,7 @@ About → Updates.
 
 ## [Unreleased]
 
-## [0.3.0] - unreleased
+## [0.3.0] - 2026-12-25
 
 A new look, a much better History, and displays for the cooler screen. **Updating doesn't change your look or your dashboards.**
 To get the new look, choose any entry without "classic" under Settings → Display → Look. A new installation starts
