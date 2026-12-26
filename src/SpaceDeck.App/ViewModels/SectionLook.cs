@@ -133,8 +133,8 @@ public sealed class SectionLookRow : ObservableObject
         // The per-core rows (they have a column for each number switched on, so a clock is never alone with a "–").
         var isCore = row.Values.OfType<SectionValue>().Any(v => v.Reading.Sensor.HardwareKind == HardwareKind.Cpu) && Sections.IsCoreRow(row.Key);
         var hasPeak = spec.PeakRows?.Contains(row.Key) == true;
-        var hasNeighbor = row.Values.OfType<SectionValue>().Count() > 1;
-        SectionCell? Cell(SectionValue? value) => value is null ? null : new SectionCell(value, row.Total, spec, store, isCore, hasPeak, hasNeighbor);
+        var isInColumns = row.V1 is not null || row.V2 is not null;
+        SectionCell? Cell(SectionValue? value) => value is null ? null : new SectionCell(value, row.Total, spec, store, isCore, hasPeak, isInColumns);
         Bar = Cell(row.WideBar);
         First = Cell(row.V1);
         Second = Cell(row.V2);
@@ -176,8 +176,8 @@ public sealed class SectionLookRow : ObservableObject
     /// <summary>The symbol: the worst state of the row's readings. One that stopped although its device is always there is a problem too.</summary>
     public BarState Mark => Cells.Select(c => c.IsLost && c.State.State < BarState.Warning ? BarState.Warning : c.State.State).Where(s => s is BarState.Warning or BarState.Critical).DefaultIfEmpty(BarState.Normal).Max();
 
-    /// <summary>How many of the numbers' columns the row reaches over from the right edge: a processor's cores have two or three.</summary>
-    internal int ColumnCount => First is not null ? 3 : Second is not null ? 2 : 1;
+    /// <summary>Its numbers stand in columns with other rows' (a processor's cores), not alone at the right edge.</summary>
+    internal bool IsInColumns => First is not null || Second is not null;
 
     internal IReadOnlyList<SectionCell> Cells { get; } = [];
 }
@@ -192,7 +192,7 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
     private readonly SensorStore _store;
     private readonly bool _isCore;
     private readonly bool _hasPeak;
-    private readonly bool _hasNeighbor;
+    private readonly bool _isInColumns;
     private readonly SensorItem? _package;
     private readonly CalmShare _calm = new();
 
@@ -207,7 +207,7 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
 
     /// <summary>Holds the number's column, so nothing moves when a number gets longer. It never gets shorter again.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShortWidest))]
+    [NotifyPropertyChangedFor(nameof(ShortWidest), nameof(LeastWidest))]
     private string _widest = "";
 
     [ObservableProperty]
@@ -231,7 +231,7 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
     [ObservableProperty]
     private Brush? _line;
 
-    internal SectionCell(SectionValue value, IReadOnlyList<SensorItem>? total, TileSpec spec, SensorStore store, bool isCore, bool hasPeak, bool hasNeighbor)
+    internal SectionCell(SectionValue value, IReadOnlyList<SensorItem>? total, TileSpec spec, SensorStore store, bool isCore, bool hasPeak, bool isInColumns)
     {
         _value = value;
         _total = total;
@@ -240,7 +240,7 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
         _store = store;
         _isCore = isCore;
         _hasPeak = hasPeak && value.IsBar;
-        _hasNeighbor = hasNeighbor;
+        _isInColumns = isInColumns;
         _package = ReadingStates.LimitsFrom(Sensor);
         Widest = WidestText();
         value.PropertyChanged += OnValueChanged;
@@ -257,6 +257,19 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
 
     /// <summary>The same for <see cref="ShortText"/>.</summary>
     public string ShortWidest => Sensor.Kind == SensorKind.Clock ? SectionText.ShortClock(8888) : Widest;
+
+    /// <summary>
+    /// The same in the narrow sidebar's columns. There 100 % and 100 °C, which are rare, reach into the space before them
+    /// (<see cref="ShortGap"/>): a third digit kept free would cost a core's name its number.
+    /// </summary>
+    public string LeastWidest => HasRareThirdDigit ? ShortWidest.Replace("888 ", "88 ", StringComparison.Ordinal) : ShortWidest;
+
+    /// <summary>The space before the number there; a clock has the sign's.</summary>
+    public Thickness ShortGap => new(Sensor.Kind == SensorKind.Clock ? 0 : Sensor.Kind == SensorKind.Temperature && !HasRareThirdDigit ? 2 : 8, 0, 0, 0);
+
+    /// <summary>In °F a warm core always has three digits.</summary>
+    private bool HasRareThirdDigit => Sensor.Kind == SensorKind.Load
+        || (Sensor.Kind == SensorKind.Temperature && _store.Display.TemperatureUnit != TemperatureUnit.Fahrenheit);
 
     /// <summary>The bar's fill, 0–1; NaN without a reading. It follows the reading calmly; past a limit it is the reading itself.</summary>
     public double Fraction => _value.Fraction is var share && (!double.IsFinite(share) || !double.IsFinite(_calm.Value)
@@ -290,8 +303,8 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
     {
         _value.ToolTip,
 
-        // Beside another number there is only room for a dash.
-        _hasNeighbor && IsInWords ? Sensor.State.ShortText : "",
+        // In a column there is only room for a dash, and in the narrow sidebar for "0 RPM".
+        IsInWords && (_isInColumns || IsStopped) ? Sensor.State.ShortText : "",
 
         // The row shows full load by the bar's color alone.
         State.State == BarState.FullLoad ? ReadingStates.WordsOf(State.State, Sensor, ReadingStates.FactsOf(Sensor, _spec, Total())) : "",
@@ -340,13 +353,13 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
         IsLost = !_store.IsStale && Sensor.State.Kind == ReadingStateKind.NoReading
             && LostReadings.IsProblem(Sensor.HardwareKind, Sensor.HardwareId, Sensor.Kind, _store.SourceStatuses, _store.CollectorStatus);
         IsInWords = !_store.IsStale && (IsStopped || (!hasValue && !Sensor.State.HasValue));
-        Text = IsInWords && !_hasNeighbor ? Sensor.State.ShortText : !hasValue ? SectionText.Dash : NumberText();
-        if (hasValue && Text.Length > Widest.Length)
+        Text = IsInWords && !_isInColumns ? Sensor.State.ShortText : !hasValue ? SectionText.Dash : NumberText();
+        if (hasValue && !IsInWords && Text.Length > Widest.Length)
         {
             Widest = WidestText() is var usual && usual.Length >= Text.Length ? usual : Text; // more than was ever seen here
         }
 
-        ShortText = !IsInWords && Sensor.Kind == SensorKind.Clock ? SectionText.ShortClock(Sensor.Value) : Text;
+        ShortText = !IsInWords && Sensor.Kind == SensorKind.Clock ? SectionText.ShortClock(Sensor.Value) : IsStopped ? NumberText() : Text;
         IsStrong = hasValue && !IsInWords && (isMarked || !_isCore);
         TextBrush = SkinManager.Brush(!hasValue ? "Skin.TextFaint" : InkKey(isMarked));
         Line = isMarked && !_value.IsBar ? SkinManager.Brush(State.State == BarState.Critical ? "Skin.Critical" : "Skin.Warning") : null;

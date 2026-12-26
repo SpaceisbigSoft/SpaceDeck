@@ -24,7 +24,7 @@ public sealed class SidebarColumnsTests
     };
 
     /// <summary>Shows a sidebar with a processor, a graphics card and a cooler, whose group has no bars.</summary>
-    private static void Show(double width, bool stacked, Action<SectionLookTests.Pc, DashboardCanvas, Action> look, Action<SectionLookTests.Pc, TileSpec>? change = null) => WpfApp.Run(true, () =>
+    private static void Show(double width, bool stacked, Action<SectionLookTests.Pc, DashboardCanvas, Action> look, Action<SectionLookTests.Pc, TileSpec>? change = null, bool isSidebar = true) => WpfApp.Run(true, () =>
     {
         using var pc = new SectionLookTests.Pc();
         var gpu = Section("gpu", 10, "Temperature", "VRAM used", "Load", "Fan");
@@ -33,7 +33,7 @@ public sealed class SidebarColumnsTests
         change?.Invoke(pc, cpu);
         var document = new DashboardDocument { Name = "Sidebar", Tiles = [cpu, gpu, Section("cooling", 20)] };
         var settings = new AppSettings();
-        settings.Sidebar.DashboardId = document.Id;
+        settings.Sidebar.DashboardId = isSidebar ? document.Id : null;
         var folder = Path.Combine(AppSettings.Directory, "dashboards");
         var repository = new DashboardRepository(folder);
         repository.Save(document);
@@ -93,7 +93,7 @@ public sealed class SidebarColumnsTests
         settle();
         Assert.All(All<SectionView>(canvas), v => Assert.Equal(width < 200, v.IsNarrow));
         var before = Places();
-        Assert.Equal(2, before.Clocks.Count);
+        Assert.Equal((2, 12), (before.Clocks.Count, before.Names.Count));
 
         pc.Set(Cpu, "CPU Package", SensorKind.Power, 100);
         settle();
@@ -113,7 +113,11 @@ public sealed class SidebarColumnsTests
             pc.Store.SensorsById[SectionLookTests.Pc.Id(Cpu, "CPU Package", SensorKind.Power)].Update(null, 95, 95, now);
         }
 
+        // A fan that is switched off.
+        pc.Store.SensorsById[SectionLookTests.Pc.Id(Card, "GPU Fan", SensorKind.Fan)].Duty = Off();
+        pc.Set(Card, "GPU Fan", SensorKind.Fan, 0);
         settle();
+        Assert.Contains(All<TextBlock>(canvas), t => t.IsVisible && t.Text == (width < 200 ? "0 RPM" : "0 RPM, stopped"));
         Assert.Contains(All<TextBlock>(canvas), t => t.IsVisible && t.Text == "–");
         Assert.Contains(All<TextBlock>(canvas), t => t.IsVisible && t.Text == "No reading");
         Same();
@@ -123,30 +127,54 @@ public sealed class SidebarColumnsTests
             var now = Places();
             Assert.Equal(before.Clocks, now.Clocks);
             Assert.Equal(before.Bars, now.Bars);
+            Assert.Equal(before.Names, now.Names);
+            Assert.Equal(before.Marks, now.Marks);
         }
 
-        (List<double> Clocks, List<(double, double)> Bars) Places() => (
+        (List<double> Clocks, List<(double, double)> Bars, List<(double, double)> Names, List<double> Marks) Places() => (
             [.. All<TextBlock>(canvas).Where(t => t.IsVisible && t.Text.EndsWith("Hz", StringComparison.Ordinal)).Select(t => Left(t, canvas))],
-            [.. All<StepBar>(canvas).Where(b => b.IsVisible).Select(b => (Left(b, canvas), Right(b, canvas)))]);
+            [.. All<StepBar>(canvas).Where(b => b.IsVisible).Select(b => (Left(b, canvas), Right(b, canvas))).Distinct()], // one that stands still has none
+            [.. Names(canvas).Select(n => (Left(n, canvas), Right(n, canvas)))],
+            [.. All<StateMark>(canvas).Select(m => Left(m, canvas))]);
     });
 
-    /// <summary>A core's name is whole and nothing runs over the edge, also with a third number or in a tile with a frame.</summary>
+    /// <summary>Nothing runs over the edge, into its neighbor or into the sign, and nothing moves, however many numbers a core has and however long a name is.</summary>
     [Theory]
-    [InlineData(230)]
-    [InlineData(262)]
-    [InlineData(348)]
-    public void CoresWithThreeNumbers_StayInside(double width) => Show(width, true, (pc, canvas, settle) =>
+    [InlineData(176, false)]
+    [InlineData(230, false)]
+    [InlineData(262, true)]
+    [InlineData(348, true)]
+    [InlineData(420, true)]
+    [InlineData(520, true)]
+    public void CoresWithThreeNumbers_StayInside(double width, bool hasLongName) => Show(width, true, (pc, canvas, settle) =>
     {
         var view = All<SectionView>(canvas).First();
-        Assert.Contains(All<TextBlock>(view), t => t.IsVisible && t.Text == "12 %");
-        Assert.All(All<TextBlock>(view).Where(t => t.IsVisible), t => Assert.True(Right(t, view) <= view.ActualWidth + 1, t.Text));
-        Assert.All(All<StateMark>(view), m => Assert.True(Left(m, view) >= 20));
+        var before = Check("9 %");
+        pc.Set(Cpu, "P-Core #1", SensorKind.Load, 100);
+        pc.Set(Cpu, "P-Core #1", SensorKind.Temperature, 100); // past its limit: bold
+        settle();
+        Assert.Equal(before, Check("100 %"));
+
+        double Check(string load)
+        {
+            Assert.All(All<TextBlock>(view).Where(t => t.IsVisible), t => Assert.True(Right(t, view) <= view.ActualWidth + 1, t.Text));
+            var core = Names(view).First();
+            var numbers = All<TextBlock>(core.TemplatedParent).Where(t => t.IsVisible && t != core).OrderBy(t => Left(t, view)).ToList();
+            Assert.Equal((3, load), (numbers.Count, numbers[2].Text));
+            var mark = All<StateMark>(core.TemplatedParent).Single();
+            Assert.True(Left(mark, view) >= Right(core, view) + 2.9, "The sign touches the name.");
+            Assert.True(Left(numbers[0], view) >= Left(mark, view) + 11.9, "The clock covers the sign.");
+            Assert.True(Left(numbers[1], view) >= Right(numbers[0], view), "The temperature covers the clock.");
+            Assert.True(Left(numbers[2], view) >= Right(numbers[1], view), "The load covers the temperature.");
+            return Left(numbers[0], view);
+        }
     }, (pc, cpu) =>
     {
         cpu.Rows = ["core_clock", "core_temp", "core_load", "temp", "load", "power"];
+        cpu.Labels = hasLongName ? new Dictionary<string, string> { ["Power"] = LongName } : null;
         (string Name, SensorKind Kind, float Value)[] sensors =
         [
-            ("P-Core #1", SensorKind.Clock, 5400), ("P-Core #1", SensorKind.Temperature, 56), ("P-Core #1", SensorKind.Load, 12),
+            ("P-Core #1", SensorKind.Clock, hasLongName ? 12000 : 5400), ("P-Core #1", SensorKind.Temperature, 56), ("P-Core #1", SensorKind.Load, 9),
             ("CPU Package", SensorKind.Temperature, 69), ("CPU Total", SensorKind.Load, 34), ("CPU Package", SensorKind.Power, 95),
         ];
         pc.Store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm")],
@@ -158,8 +186,38 @@ public sealed class SidebarColumnsTests
     });
 
     [Fact]
-    public void AnotherDashboard_KeepsItsColumnsPerGroup() => WpfApp.Run(true, () =>
-        Assert.False(new DashboardCanvas().SharesColumns));
+    public void InTheNarrowSidebar_NoNameTouchesItsSign() => Show(176, true, (pc, canvas, settle) =>
+    {
+        foreach (var name in Names(canvas))
+        {
+            Assert.True(Left(All<StateMark>(name.TemplatedParent).Single(), canvas) >= Right(name, canvas) + 2.9, name.Text);
+        }
+    });
+
+    /// <summary>The same groups on another dashboard: each has the columns its own names need.</summary>
+    [Fact]
+    public void AnotherDashboard_KeepsItsColumnsPerGroup() => Show(262, false, (pc, canvas, settle) =>
+    {
+        Assert.False(canvas.SharesColumns);
+        var starts = All<SectionView>(canvas).Select(v => All<StepBar>(v).Where(b => b.IsVisible).Select(b => Left(b, v)).Distinct().ToList()).ToList();
+        Assert.Equal([1, 1, 0], starts.Select(s => s.Count));
+        Assert.NotEqual(starts[0][0], starts[1][0]);
+    }, isSidebar: false);
+
+    /// <summary>"0 RPM, stopped" is no number: it stands over the bar's place and widens nothing.</summary>
+    [Fact]
+    public void AStoppedFansWords_DontWidenTheNumbers() => WpfApp.Run(true, () =>
+    {
+        using var pc = new SectionLookTests.Pc();
+        using var tile = new TileViewModel(Section("gpu", 0, "Fan"), pc.Store, null!);
+        var cell = tile.Section!.Look.Rows.First(r => r.Row.Key == "Fan").Bar!;
+        var fan = pc.Store.SensorsById[SectionLookTests.Pc.Id(Card, "GPU Fan", SensorKind.Fan)];
+        fan.Duty = Off();
+        var widest = cell.Widest;
+        pc.Set(Card, "GPU Fan", SensorKind.Fan, 0);
+        Assert.Equal(("0 RPM, stopped", "0 RPM", widest), (cell.Text, cell.ShortText, cell.Widest));
+        Assert.Contains("stopped", cell.ToolTip, StringComparison.Ordinal);
+    });
 
     /// <summary>Made before the first reading: the column grows with the number once, and never shrinks.</summary>
     [Fact]
@@ -175,6 +233,14 @@ public sealed class SidebarColumnsTests
         pc.Set(Cpu, "CPU Package", SensorKind.Power, 90);
         Assert.Equal(widest, cell.Widest);
     });
+
+    /// <summary>A fan's duty of 0 %.</summary>
+    private static SensorItem Off()
+    {
+        var duty = new SensorItem(new SensorInfo("duty", Card, "GPU Fan", SensorKind.Control, "", "lhm", null), "", HardwareKind.Gpu, new DisplayOptions());
+        duty.Update(0, 0, 0, DateTimeOffset.Now.ToUnixTimeMilliseconds());
+        return duty;
+    }
 
     private static IEnumerable<TextBlock> Names(DependencyObject root) => All<TextBlock>(root).Where(t => t.IsVisible && t.DataContext is SectionLookRow { Kind: not SectionRowKind.Heading } row && t.Text == row.Label);
 
