@@ -19,9 +19,6 @@ public static partial class PartRules
     /// <summary>The CMOS battery's row, whatever the board calls it.</summary>
     public const string CmosBattery = "CMOS battery";
 
-    /// <summary>Clocks this close to the highest one (1 %) count as the same.</summary>
-    private const double SameClock = 0.99;
-
     [GeneratedRegex("^(?<type>[PE]-)?Core (?<number>[0-9]+)$", RegexOptions.CultureInvariant)]
     private static partial Regex CoreRow();
 
@@ -146,7 +143,10 @@ public static partial class PartRules
         return spec.PeakRows is { } rows ? rows.Contains(key) : nominal is null && key is not ("Memory clock" or "Available");
     }
 
-    /// <summary>"5,677 MHz" when all run alike, else "up to 4,382 MHz"; a dash while none has a reading, empty without cores.</summary>
+    /// <summary>
+    /// The fastest core's: "up to 5,677 MHz"; a dash while none has a reading, empty without cores. Also while all run alike:
+    /// they do from one second to the next, and "up to" came and went. A single core has nothing to be the highest of.
+    /// </summary>
     public static string ClockText(IReadOnlyList<float?> megahertz, IFormatProvider? culture = null)
     {
         ArgumentNullException.ThrowIfNull(megahertz);
@@ -161,9 +161,8 @@ public static partial class PartRules
             return UnitFormatter.Missing; // as in the rows around it
         }
 
-        var highest = known.Max();
-        var text = SectionText.Of(SensorKind.Clock, highest, null, null, TemperatureUnit.Celsius, culture);
-        return known.Min() >= highest * SameClock ? text : "up to " + text;
+        var text = SectionText.Of(SensorKind.Clock, known.Max(), null, null, TemperatureUnit.Celsius, culture);
+        return megahertz.Count == 1 ? text : "up to " + text;
     }
 
     /// <summary>Which cores stand out as the hottest: those that show the highest number. None when all of them show the same.</summary>

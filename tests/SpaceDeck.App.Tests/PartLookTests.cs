@@ -101,7 +101,7 @@ public sealed class PartLookTests
 
         Assert.Equal(["P-cores", "E-cores"], part.CoreGroups.Select(g => g.Title));
         var (p, e) = (part.CoreGroups[0], part.CoreGroups[1]);
-        Assert.Equal(("5,677 MHz", "up to 4,382 MHz"), (p.ClockText, e.ClockText));
+        Assert.Equal(("up to 5,677 MHz", "up to 4,382 MHz"), (p.ClockText, e.ClockText));
         Assert.Equal(["1", "2"], p.Cores.Select(c => c.Number));
         Assert.Equal([false, true], p.Cores.Select(c => c.IsHottest));
         Assert.All(e.Cores, c => Assert.False(c.IsHottest)); // both the same
@@ -139,7 +139,7 @@ public sealed class PartLookTests
         using var pc = new Pc([(Cpu, "Core (Tctl/Tdie)", SensorKind.Temperature, 61), .. Enumerable.Range(1, 32).Select(i => (Cpu, $"Core #{i}", SensorKind.Clock, (float?)4500))]);
         using var tile = new SectionTile(Part("cpu"), pc.Store);
         var cores = Assert.Single(tile.Part.CoreGroups);
-        Assert.Equal(("Cores", 32, "4,500 MHz", ""), (cores.Title, cores.Cores.Count, cores.ClockText, cores.PeakText));
+        Assert.Equal(("Cores", 32, "up to 4,500 MHz", ""), (cores.Title, cores.Cores.Count, cores.ClockText, cores.PeakText));
         Assert.Equal("32", cores.Cores[31].Number);
         Assert.Null(cores.Cores[0].Temperature);
         Assert.Equal(["Temperature"], tile.Part.Big.Select(r => r.Key));
