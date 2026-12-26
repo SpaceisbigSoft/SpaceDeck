@@ -306,7 +306,7 @@ public static class DashboardStarters
     private static List<Part> GraphicsCards(IReadOnlyList<StarterSensor> sensors, List<string> leftOut)
     {
         var all = GpusByImportance(sensors).Where(g => g.Any(s => s.Kind is SensorKind.Temperature or SensorKind.Load or SensorKind.Power or SensorKind.SmallData)).ToList();
-        var shown = all.Where((g, i) => i == 0 || g.Any(s => s.Kind == SensorKind.Temperature)).ToList();
+        var shown = all.Where((g, i) => i == 0 || (g.Any(s => s.Kind == SensorKind.Temperature) && !GpuNames.IsAmdIntegrated(g[0].HardwareName))).ToList();
         leftOut.AddRange(all.Except(shown).Select(g => g[0].HardwareName));
         return [.. shown.Select(g => new Part("gpu", g[0].HardwareName, CardRows(g), g[0].HardwareId, g[0].HardwareName))];
     }

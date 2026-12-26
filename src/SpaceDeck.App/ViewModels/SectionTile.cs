@@ -165,7 +165,7 @@ public static class Sections
         var gpus = DefaultDashboard.GpusByImportance(sensors);
         for (var i = 0; i < gpus.Count; i++)
         {
-            var hasTemp = gpus[i].Any(s => s.Kind == SensorKind.Temperature);
+            var hasTemp = gpus[i].Any(s => s.Kind == SensorKind.Temperature) && !GpuNames.IsAmdIntegrated(gpus[i][0].GroupName);
             result.Add(new SectionCandidate(Gpu, gpus[i][0].HardwareId, $"GPU · {gpus[i][0].GroupName}", i == 0 || hasTemp));
         }
 

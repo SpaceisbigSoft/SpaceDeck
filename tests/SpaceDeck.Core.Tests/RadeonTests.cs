@@ -42,6 +42,15 @@ public sealed class RadeonTests
         }
     }
 
+    [Fact]
+    public void BesideACard_AStarterLeavesTheGraphicsInTheProcessorOut()
+    {
+        var both = DashboardStarters.Create(DashboardStarter.WideScreen, [.. Graphics(), .. Rx580()]);
+        Assert.Equal([Card], both.Document.Tiles.Select(t => t.Hardware));
+        Assert.Equal(["AMD Radeon(TM) Graphics"], both.NoRoom);
+        Assert.Equal([Chip], DashboardStarters.Create(DashboardStarter.WideScreen, Graphics()).Document.Tiles.Select(t => t.Hardware)); // alone they are shown
+    }
+
     [Theory]
     [InlineData("AMD Radeon(TM) 890M Graphics", 512, 505, BarState.Normal)]
     [InlineData("AMD Radeon(TM) Graphics", 512, 450, BarState.Normal)]

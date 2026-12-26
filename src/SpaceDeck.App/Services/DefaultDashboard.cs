@@ -27,7 +27,7 @@ public static class DefaultDashboard
 
         var gpus = GpusByImportance(sensors);
         var gpu = gpus.FirstOrDefault() ?? new List<SensorItem>();
-        var gpu2 = gpus.Skip(1).FirstOrDefault(g => g.Any(s => s.Kind == SensorKind.Temperature));
+        var gpu2 = gpus.Skip(1).FirstOrDefault(g => g.Any(s => s.Kind == SensorKind.Temperature) && !GpuNames.IsAmdIntegrated(g[0].GroupName));
 
         var cpuTemp = Pick(sensors, HardwareKind.Cpu, SensorKind.Temperature, CpuTemperatureNames);
         var gpuTemp = Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, GpuTemperatureNames);

@@ -17,6 +17,12 @@ public static partial class GpuNames
         return IntegratedPattern().IsMatch(plain);
     }
 
+    /// <summary>
+    /// AMD's graphics in the processor. They report a temperature whether they are used or not (Intel's mostly report none), so
+    /// beside a card a new dashboard leaves them out.
+    /// </summary>
+    public static bool IsAmdIntegrated(string? name) => IsIntegrated(name) && name!.Contains("Radeon", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>AMD's name for how busy the memory is; NVIDIA's "GPU Memory" load is how full it is.</summary>
     public const string MemoryActivity = "GPU Memory Activity";
 
