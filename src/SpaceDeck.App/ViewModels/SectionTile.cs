@@ -422,8 +422,8 @@ public static class Sections
                 var board = sensors.Where(s => s.HardwareKind == HardwareKind.SuperIo && !s.IsHidden && !s.IsAdvanced).ToList();
 
                 // An embedded controller has some more on ASUS boards (chipset, voltage converters, the chipset's fan) and all there is
-                // on Framework's. What the chip has under the same name stays the chip's, and an input without a probe is left out.
-                var ofTheChip = sensors.Where(s => s.HardwareKind == HardwareKind.SuperIo).Select(s => (s.Kind, s.OriginalName)).ToHashSet();
+                // on Framework's. What the chip reads under the same name stays the chip's, also when the user hid it, and an input without a probe is left out.
+                var ofTheChip = sensors.Where(s => s.HardwareKind == HardwareKind.SuperIo && s.HasDelivered).Select(s => (s.Kind, s.OriginalName)).ToHashSet();
                 board.AddRange(sensors.Where(s => s.HardwareKind == HardwareKind.EmbeddedController && !s.IsHidden && !s.IsAdvanced
                     && s.HasDelivered && !ofTheChip.Contains((s.Kind, s.OriginalName))));
                 if (on.Contains("temps"))
