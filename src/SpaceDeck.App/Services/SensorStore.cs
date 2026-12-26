@@ -505,7 +505,11 @@ public sealed partial class SensorStore : ObservableObject
     public IReadOnlyList<SwitchedOffGroup> SwitchedOff { get; private set; } = [];
 
     /// <param name="kind">Null for a sensor or device that isn't in the list.</param>
-    public bool IsSwitchedOff(HardwareKind hardware, SensorKind? kind = null) => SwitchedOffGroups.For(_switches, hardware, kind) is not null;
+    public bool IsSwitchedOff(HardwareKind hardware, SensorKind? kind = null) => SwitchFor(hardware, kind) is not null;
+
+    /// <summary>The switch that keeps it from being read, or null.</summary>
+    /// <param name="kind">Null for a sensor or device that isn't in the list.</param>
+    public SwitchedOffGroup? SwitchFor(HardwareKind hardware, SensorKind? kind = null) => SwitchedOffGroups.For(_switches, hardware, kind);
 
     /// <summary>What to say for a device or sensor that isn't in the list: switched off, still waited for, or not found.</summary>
     /// <param name="device">The device's short name, or null.</param>
@@ -527,6 +531,11 @@ public sealed partial class SensorStore : ObservableObject
         if (!off.SequenceEqual(SwitchedOff))
         {
             SwitchedOff = off;
+            foreach (var item in AllItems)
+            {
+                item.SetSwitchedOff(IsSwitchedOff(item.HardwareKind, item.Kind));
+            }
+
             OnPropertyChanged(nameof(SwitchedOff));
         }
     }
@@ -787,6 +796,7 @@ public sealed partial class SensorStore : ObservableObject
             }
 
             _seen[item.Id] = item;
+            item.SetSwitchedOff(IsSwitchedOff(item.HardwareKind, item.Kind));
             item.SetSettling(IsSettling);
         }
 

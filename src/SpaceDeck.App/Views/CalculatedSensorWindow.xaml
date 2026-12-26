@@ -80,9 +80,10 @@
                         AutomationProperties.Name="{Binding Name, StringFormat='Remove {0}'}" />
                 <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Replace…" Padding="8,2"
                         Command="{Binding DataContext.ReplaceMissingCommand, ElementName=Root}" CommandParameter="{Binding}"
-                        AutomationProperties.Name="{Binding Name, StringFormat='Replace {0}'}" />
+                        AutomationProperties.Name="{Binding Name, StringFormat='Replace {0}'}"
+                        Visibility="{Binding CanReplace, Mode=OneTime, Converter={StaticResource VisibleWhen}}" />
                 <TextBlock Style="{StaticResource BoxName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}">
-                  <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  missing" Foreground="{DynamicResource Skin.TextMuted}" />
+                  <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding Note, Mode=OneTime}" Foreground="{DynamicResource Skin.TextMuted}" />
                 </TextBlock>
               </DockPanel>
             </DataTemplate>
