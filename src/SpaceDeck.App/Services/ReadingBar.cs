@@ -78,6 +78,14 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
     [ObservableProperty]
     private string _limitText = "";
 
+    /// <summary>The longest <see cref="StateText"/> this reading can have, except a warning's: "Full load", "Stopped" or empty.</summary>
+    [ObservableProperty]
+    private string _calmWord = "";
+
+    /// <summary>The same with a warning's words, one per line.</summary>
+    [ObservableProperty]
+    private string _stateWords = "";
+
     /// <summary>Only one limit, where both don't fit: the first, or the critical one once it is critical.</summary>
     [ObservableProperty]
     private string _shortLimitText = "";
@@ -248,6 +256,9 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         var scale = ReadingStates.ScaleOf(facts, _display);
 
         State = bar;
+        CalmWord = ReadingRules.FullLoadPercentOf(facts) is not null ? ReadingRules.TextOf(BarState.FullLoad, _sensor.Kind) : _sensor.Kind == SensorKind.Fan ? "Stopped" : "";
+        StateWords = ReadingRules.LimitsOf(facts) is null ? CalmWord
+            : string.Join('\n', ReadingRules.TextOf(BarState.Warning, _sensor.Kind), ReadingRules.TextOf(BarState.Critical, _sensor.Kind), CalmWord);
         StateText = state.Kind == ReadingStateKind.StoppedFan ? "Stopped" : ReadingStates.WordsOf(bar, _sensor, facts);
         var position = scale.PositionOf(value) ?? double.NaN;
         Position = _sensor.Kind == SensorKind.Fan && _tile?.ScaleMax is null ? FanScale.ShownShare(_sensor, position) : position;

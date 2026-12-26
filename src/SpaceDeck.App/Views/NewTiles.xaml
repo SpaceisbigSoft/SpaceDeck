@@ -67,6 +67,17 @@
     <Setter Property="TextTrimming" Value="None" />
   </Style>
 
+  <!-- A number tile's: beside it the symbol's room with its word's gap (27 px), and the word. A narrow tile has no word for a warning. -->
+  <Style x:Key="New.NumberName" TargetType="c:TileName">
+    <Setter Property="Beside" Value="27" />
+    <Setter Property="Words" Value="{Binding Reading.Bar.StateWords}" />
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding IsNarrow}" Value="True">
+        <Setter Property="Words" Value="{Binding Reading.Bar.CalmWord}" />
+      </DataTrigger>
+    </Style.Triggers>
+  </Style>
+
   <!-- A list's heading: 5 px to the first row. -->
   <Style x:Key="New.ListTitle" TargetType="TextBlock" BasedOn="{StaticResource New.Title}">
     <Setter Property="Margin" Value="0,0,0,5" />
@@ -139,7 +150,7 @@
       <DockPanel MinHeight="19">
         <!-- Two rows have no room for large words. -->
         <TextBlock x:Name="SmallWord" DockPanel.Dock="Right" Text="{Binding StateWord}" Style="{StaticResource New.Text}" Margin="8,0,0,0" Visibility="Collapsed" />
-        <c:TileName Text="{Binding Title}" Beside="27"><TextBlock Style="{StaticResource New.Name}" /></c:TileName>
+        <c:TileName Text="{Binding Title}" Style="{StaticResource New.NumberName}"><TextBlock Style="{StaticResource New.Name}" /></c:TileName>
       </DockPanel>
       <Viewbox x:Name="Word" Margin="0,13,0,9" HorizontalAlignment="Right" StretchDirection="DownOnly">
         <TextBlock Text="{Binding StateWord}" Style="{StaticResource New.Hero}" FontSize="{DynamicResource Skin.Size.Large}" />
@@ -268,8 +279,7 @@
     <c:TileStack Background="Transparent" ToolTip="{Binding Reading.Bar.ToolTip}">
       <DockPanel MinHeight="19">
         <ContentPresenter DockPanel.Dock="Right" VerticalAlignment="Top" Content="{Binding Reading.Bar}" ContentTemplate="{StaticResource New.StateCorner}" />
-        <!-- Beside it: the symbol's room, and its word's gap. -->
-        <c:TileName Text="{Binding Title}" Beside="27"><TextBlock Style="{StaticResource New.Name}" /></c:TileName>
+        <c:TileName Text="{Binding Title}" Style="{StaticResource New.NumberName}"><TextBlock Style="{StaticResource New.Name}" /></c:TileName>
       </DockPanel>
       <!-- The digits' own empty space above lies over the title's line. -->
       <Grid Margin="0,-8,0,0">
@@ -404,7 +414,7 @@
       <DockPanel Background="Transparent" ToolTip="{Binding Reading.Bar.ToolTip}">
         <DockPanel DockPanel.Dock="Top" MinHeight="19">
           <ContentPresenter DockPanel.Dock="Right" Content="{Binding Reading.Bar}" ContentTemplate="{StaticResource New.StateCorner}" />
-          <TextBlock Style="{StaticResource New.Title}" />
+          <c:TileName Text="{Binding Title}"><TextBlock Style="{StaticResource New.Name}" /></c:TileName>
         </DockPanel>
         <TextBlock DockPanel.Dock="Bottom" Text="{Binding StateLine}" Style="{StaticResource New.SmallStrong}" HorizontalAlignment="Center"
                    TextAlignment="Center" TextWrapping="Wrap" TextTrimming="None"
