@@ -198,6 +198,7 @@ public class SwappedSensorsTests
         Assert.Equal("RTX 4070 numbers its sensors differently than RTX 3060 Ti: 2 alert limits, 1 switching rule and 3 other settings now go by another reading.",
             new SwapNotice("RTX 3060 Ti", "RTX 4070", 2, 1, 3).Text);
         Assert.Equal("RTX 4070 has the sensor numbers RTX 3060 Ti had: 1 switching rule now goes by another reading.", new SwapNotice("RTX 3060 Ti", "RTX 4070", 0, 1, 0, IsMoved: true).Text);
+        Assert.Equal("RTX 4070 replaced RTX 3060 Ti: 1 other setting still waits for your answer.", new SwapNotice("RTX 3060 Ti", "RTX 4070", 0, 0, 1, IsWaiting: true).Text);
     }
 
     private sealed class Pc
@@ -290,6 +291,107 @@ public class SwappedSensorsTests
         Assert.Equal(["calc:c"], pc.Settings.LeftBy(moves[0], moves, [])); // so nothing is decided about it
         pc.Settings.Move(moves, []);
         Assert.Equal([A, B, C], pc.Calculated[0].Inputs);
+    }
+
+    private static SwappedSensor SwapCoreAndHotSpot(SensorCustomizations data, Pc pc)
+    {
+        Start(data, pc.Settings.KeysOf, new(A, "GPU Core", SensorKind.Temperature, Old), new(B, "GPU Hot Spot", SensorKind.Temperature, Old));
+        NextStart(data, pc);
+        return data.Swapped[A];
+    }
+
+    private static bool NextStart(SensorCustomizations data, Pc pc) =>
+        Start(data, pc.Settings.KeysOf, new(A, "GPU Hot Spot", SensorKind.Temperature, New), new(B, "GPU Core", SensorKind.Temperature, New));
+
+    /// <summary>The new sensor still has the old one's name, and the user hides it: the name moves on, the hiding stays.</summary>
+    [Fact]
+    public void HidingTheNewSensor_NeverHidesTheOther()
+    {
+        var data = new SensorCustomizations();
+        var pc = new Pc { Own = { [A] = new SensorOverride { Name = "Chip" }, [B] = new SensorOverride { Offset = 2, Hidden = true } } };
+        var entry = SwapCoreAndHotSpot(data, pc);
+        Assert.Equal(["hidden", "own"], data.Swapped[B].Settings.Order());
+        pc.Own[A] = new SensorOverride { Name = "Chip", Hidden = true };
+        pc.Own[B] = new SensorOverride { Offset = 2 }; // and shows the other one
+        SwappedSensors.Claim(data, A, [SensorSettings.HiddenKey]);
+        SwappedSensors.Claim(data, B, [SensorSettings.HiddenKey]);
+        pc.Settings.Move([new(A, B, entry.Settings), new(B, A, data.Swapped[B].Settings)], []);
+        Assert.Equal(("Chip", 0, false), (pc.Own[B].Name, pc.Own[B].Offset, pc.Own[B].Hidden));
+        Assert.Equal((null, 2, true), (pc.Own[A].Name, pc.Own[A].Offset, pc.Own[A].Hidden));
+    }
+
+    [Fact]
+    public void WhatWasHiddenBeforeTheSwap_MovesOn()
+    {
+        var pc = new Pc { Own = { [A] = new SensorOverride { Hidden = true }, [B] = new SensorOverride { Name = "New" } } };
+        SensorMove[] moves = [new(A, B, ["hidden"])];
+        Assert.Equal("hidden", pc.Settings.UsesOf(A, ["hidden"], moves, []).Text);
+        pc.Settings.Move(moves, []);
+        Assert.Equal((B, "New", true), (Assert.Single(pc.Own).Key, pc.Own[B].Name, pc.Own[B].Hidden));
+    }
+
+    [Fact]
+    public void ACalculationTheUserCorrected_IsNotTurnedBack()
+    {
+        var data = new SensorCustomizations();
+        var pc = new Pc { Calculated = { new CalculatedSensor { Id = "c", Inputs = [B, A] } } };
+        SwapCoreAndHotSpot(data, pc);
+        var edited = new CalculatedSensor { Id = "c", Inputs = [A, B] };
+        Assert.Empty(SensorSettings.ChangedInputs(pc.Calculated[0], new CalculatedSensor { Id = "c", Name = "Renamed", Inputs = [B, A] }));
+        foreach (var id in SensorSettings.ChangedInputs(pc.Calculated[0], edited))
+        {
+            SwappedSensors.Claim(data, id, [SensorSettings.KeyOf(edited)]);
+        }
+
+        pc.Calculated[0] = edited;
+        pc.Settings.Move([new(A, B, data.Swapped[A].Settings), new(B, A, data.Swapped[B].Settings)], []);
+        Assert.Equal([A, B], pc.Calculated[0].Inputs);
+        Assert.True(data.Swapped[A].Settled && data.Swapped[B].Settled);
+    }
+
+    [Fact]
+    public void WhatTheUserTookAway_IsNoOldSetting_WhenItIsSetAgain()
+    {
+        var data = new SensorCustomizations();
+        var pc = new Pc { History = { A } };
+        var entry = SwapCoreAndHotSpot(data, pc);
+        Assert.False(entry.Settled);
+        pc.History.Clear();
+        Assert.True(NextStart(data, pc));
+        Assert.True(entry.Settled);
+        pc.History.Add(A);
+        Assert.False(NextStart(data, pc));
+        Assert.Empty(SwappedSensors.MeantForAnother(data, A));
+    }
+
+    /// <summary>The processor's graphics got the card's number for good. Its name says no model, but its readings are others.</summary>
+    [Fact]
+    public void AChipWithoutAModelInItsName_IsAnotherDevice_WhenItsReadingsAreOthers()
+    {
+        const string Core = "lhm:/gpu-amd/0/temperature/0";
+        const string Spot = "lhm:/gpu-amd/0/temperature/1";
+        const string Card = "AMD Radeon RX 6800";
+        const string Chip = "AMD Radeon(TM) Graphics";
+        static SensorNow[] Gpu(string hardware, string second) => [new(Core, "GPU Core", SensorKind.Temperature, hardware), new(Spot, second, SensorKind.Temperature, hardware)];
+        var data = new SensorCustomizations();
+        Start(data, _ => ["limits"], Gpu(Card, "GPU Hot Spot"));
+        Assert.True(Start(data, _ => ["limits"], Gpu(Chip, "GPU VR SoC")));
+        Assert.Equal((Chip, Card, false), (data.Known[Spot].Hardware, data.Swapped[Spot].Hardware, data.Swapped[Spot].Settled));
+        Assert.True(data.Swapped[Core].Settled); // the same reading
+        Assert.False(Start(data, _ => ["limits"], Gpu(Chip, "GPU VR SoC"))); // the next start
+        Assert.False(Start(data, _ => ["limits"], Gpu("AMD", "GPU Hot Spot"))); // no driver
+        Assert.False(data.Swapped[Spot].Settled);
+        Start(data, _ => ["limits"], Gpu(Card, "GPU Hot Spot")); // back
+        Assert.Empty(SwappedSensors.MeantForAnother(data, Spot));
+
+        data = new SensorCustomizations(); // one card that is only named differently now and then
+        Start(data, _ => ["limits"], Gpu(Card, "GPU Hot Spot"));
+        foreach (var name in new[] { Chip, "AMD", Card, "AMD", Chip })
+        {
+            Assert.False(Start(data, _ => ["limits"], Gpu(name, "GPU Hot Spot")));
+        }
+
+        Assert.Empty(data.Swapped);
     }
 
     [Fact]

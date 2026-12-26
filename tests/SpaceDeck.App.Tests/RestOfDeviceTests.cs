@@ -285,6 +285,41 @@ public sealed class RestOfDeviceTests
         Assert.Null(pc.Dashboards.SwapNotice);
     });
 
+    /// <summary>"Keep as it is" is about the new card's numbers. What waits on a sensor that is gone is asked about after that.</summary>
+    [Fact]
+    public void KeepAsItIs_LeavesTheOfferForWhatWaits() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc { Answer = RestAnswer.NotNow };
+        pc.Customizations.Set(Nvidia + "/temperature/3", new SensorOverride { Name = "Memory" });
+        pc.Catalog(2, Nvidia, "NVIDIA GeForce RTX 4070", ("temperature/0", "GPU Hot Spot", SensorKind.Temperature), ("temperature/2", "GPU Memory", SensorKind.Temperature));
+        pc.Linker.Relink(Nvidia + "/temperature/3", pc.Store.SensorsById[Nvidia + "/temperature/2"]);
+        Assert.Equal("Memory", pc.Customizations.Get(Nvidia + "/temperature/3")?.Name); // "Hottest" has its place
+
+        pc.Answer = RestAnswer.Keep;
+        pc.Dashboards.CheckSwap();
+        Assert.Equal("RTX 4070 replaced RTX 3060 Ti: 1 other setting still waits for your answer.", pc.Dashboards.SwapNotice);
+
+        pc.Customizations.Set(Nvidia + "/temperature/2", null); // now there is room
+        pc.Answer = RestAnswer.Replace;
+        pc.Dashboards.CheckSwap();
+        Assert.Equal("Memory", pc.Customizations.Get(Nvidia + "/temperature/2")?.Name);
+        Assert.Null(pc.Dashboards.SwapNotice);
+    });
+
+    [Fact]
+    public void TheProcessorsGraphicsWithTheCardsNumbers_IsNoticed() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        const string Radeon = "AMD Radeon RX 6800";
+        pc.Catalog(2, Amd, Radeon, ("temperature/0", "GPU Hot Spot", SensorKind.Temperature), ("temperature/1", "GPU Core", SensorKind.Temperature));
+        pc.Settings.AlertRules.Add(new AlertRule { SensorId = Amd + "/temperature/1", WarningAbove = 88 });
+        pc.Catalog(3, Amd, "AMD Radeon(TM) Graphics", ("temperature/0", "GPU Core", SensorKind.Temperature), ("temperature/1", "GPU VR SoC", SensorKind.Temperature));
+        Assert.Equal("Radeon Graphics numbers its sensors differently than RX 6800: 1 alert limit now goes by another reading.", pc.Dashboards.SwapNotice);
+        pc.Dashboards.CheckSwap();
+        Assert.Equal(88, Assert.Single(pc.Settings.AlertRules, r => r.SensorId == Amd + "/temperature/0").WarningAbove);
+        Assert.Null(pc.Dashboards.SwapNotice);
+    });
+
     [Fact]
     public void KeepAsItIs_ChangesNothing_AndIsTheEndOfIt() => WpfApp.Run(true, () =>
     {

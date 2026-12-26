@@ -62,6 +62,9 @@ public sealed class RestOfDevice
     /// <summary>What was set on reused ids for the old sensors, which this list decides about, and which of the moves is for it.</summary>
     public IReadOnlyList<(SwappedSensor Entry, SensorMove Move)> Decides { get; private init; } = [];
 
+    /// <summary>Missing sensors that were replaced by hand while the new one had settings of its own: theirs are still here.</summary>
+    public IReadOnlyList<string> Waiting { get; private init; } = [];
+
     /// <summary>"Replace all" would change something. Else the list only says what still goes by another reading.</summary>
     public bool CanReplace { get; private init; }
 
@@ -97,7 +100,7 @@ public sealed class RestOfDevice
     {
         ArgumentNullException.ThrowIfNull(store);
         return store.IsSettling ? null
-            : Undecided(store).Select(g => Find(g.From, g.To, store, settings, dashboards)).OfType<RestOfDevice>()
+            : Undecided(store).Concat(StillWaiting(store, settings)).Select(g => Find(g.From, g.To, store, settings, dashboards)).OfType<RestOfDevice>()
                 .Where(r => r.Swapped is not null).MaxBy(r => r.CanReplace); // one that nothing can be done about here must not hide another
     }
 
@@ -128,7 +131,7 @@ public sealed class RestOfDevice
         // Settings that move onto an id whose own old settings are undecided: those must move in the same go.
         var tiles = dashboards.SelectMany(d => d.Tiles).ToList();
         List<(TileDevice From, string To)> devices = [(from, hardwareId)];
-        var undecided = Undecided(store).Where(g => !(g.From.Id == from.Id && TiedHardware.IsSame(g.From.Name, from.Name))).ToList();
+        var undecided = Undecided(store).Where(g => !(g.From.Id == from.Id && TiedHardware.IsSame(g.From.Name, from.Name) && !TiedHardware.IsUnsure(g.From.Name, from.Name))).ToList();
         for (var i = 0; i < devices.Count; i++)
         {
             var to = devices[i].To;
@@ -151,14 +154,15 @@ public sealed class RestOfDevice
                     sensors[old.Id] = replacement;
                 }
 
-                olds.Add((old, replacement, store.Customizations.SwappedAt(old.Id).FirstOrDefault(e => !e.Settled && TiedHardware.IsSame(e.Hardware, device.Name)), isFirst));
+                olds.Add((old, replacement, store.Customizations.SwappedAt(old.Id).FirstOrDefault(e => !e.Settled && SwappedSensors.IsOf(e, device.Name)), isFirst));
             }
         }
 
         // Another device's sensors the user replaced by one of these: what couldn't join the undecided settings there waits (SensorSettings.Replace).
+        var set = store.Customizations.SettingsOf(settings);
         foreach (var (oldId, newId) in store.Customizations.Chosen)
         {
-            if (!store.SensorsById.ContainsKey(oldId) && store.Customizations.IsMeantForAnother(newId) && store.SensorsById.TryGetValue(newId, out var chosen)
+            if (!store.SensorsById.ContainsKey(oldId) && set.IsWaiting(oldId) && store.SensorsById.TryGetValue(newId, out var chosen)
                 && devices.Exists(d => d.To == chosen.HardwareId) && !olds.Exists(o => o.Old.Id == oldId) && store.Customizations.Known(oldId) is { } known)
             {
                 olds.Add((new(oldId, known.Name, known.Kind), chosen, null, false));
@@ -170,12 +174,13 @@ public sealed class RestOfDevice
             .Select(o => (o.New, o.Swapped, Move: new SensorMove(o.Old.Id, o.New?.Id ?? o.Old.Id, o.Swapped?.Settings))).ToList();
         List<SensorMove> moves = [.. movable.Where(o => o.New is not null).Select(o => o.Move)];
         List<SensorMove> stranded = [.. movable.Where(o => o.New is null && o.Swapped is not null).Select(o => o.Move)];
-        var set = store.Customizations.SettingsOf(settings);
 
         var rows = new List<(SensorKind Kind, RestRow Row)>();
         var unmatched = new List<string>();
         var (limits, rules, others) = (0, 0, 0);
         var canReplace = false;
+        var waiting = new List<string>();
+        var (waitingLimits, waitingOthers) = (0, 0);
 
         // An id is in here twice when the card was swapped twice: the settings are the first card's, the tiles the second's.
         foreach (var (old, replacement, swapped, isFirst) in olds.DistinctBy(o => (o.Old.Id, o.Swapped)))
@@ -192,7 +197,14 @@ public sealed class RestOfDevice
             {
                 limits += uses.Limits ? 1 : 0;
                 rules += uses.Rules;
-                others += uses.Calculated + uses.Blocked + (uses.History ? 1 : 0) + (uses.Own is null ? 0 : 1);
+                others += uses.Calculated + uses.Blocked + (uses.History ? 1 : 0) + (uses.Own is null ? 0 : 1) + (uses.Hidden ? 1 : 0);
+            }
+
+            if (!isThere && replacement is not null && store.Customizations.Chosen.GetValueOrDefault(old.Id) == replacement.Id && set.IsWaiting(old.Id))
+            {
+                waiting.Add(old.Id);
+                waitingLimits += uses.Limits ? 1 : 0;
+                waitingOthers += (uses.History ? 1 : 0) + (uses.Own is null ? 0 : 1) + (uses.Hidden ? 1 : 0);
             }
 
             var name = !isThere && store.Customizations.Get(old.Id)?.Name is { Length: > 0 } own ? own : old.Name;
@@ -251,15 +263,20 @@ public sealed class RestOfDevice
             return null; // only calculated sensors that can't follow: they say themselves that an input is missing
         }
 
+        var oldDevice = from.Name is { } oldName ? DisplayNames.Short(oldName) : "the old one";
+        var isMoved = now is not null && now != from.Id;
         return new RestOfDevice(from, hardwareId, newDevice)
         {
+            Waiting = waiting,
             CanReplace = canReplace,
-            IsMoved = now is not null && now != from.Id,
+            IsMoved = isMoved,
             Sensors = sensors,
             Moves = moves,
             Stranded = stranded,
             Decides = [.. movable.Where(o => o.Swapped is not null).Select(o => (o.Swapped!, o.Move))],
-            Swapped = limits + rules + others == 0 ? null : new SwapNotice(from.Name is { } oldName ? DisplayNames.Short(oldName) : "the old one", TakerOf(from, store) ?? newDevice, limits, rules, others, IsMoved: now is not null && now != from.Id),
+            Swapped = limits + rules + others > 0 ? new SwapNotice(oldDevice, TakerOf(from, store) ?? newDevice, limits, rules, others, isMoved)
+                : waiting.Count > 0 ? new SwapNotice(oldDevice, newDevice, waitingLimits, 0, waitingOthers, IsWaiting: true)
+                : null,
             Unmatched = [.. unmatched.Distinct(StringComparer.OrdinalIgnoreCase).Order(ByName)],
             Rows =
             [
@@ -290,6 +307,18 @@ public sealed class RestOfDevice
             .Distinct().OrderBy(d => d.Id, StringComparer.Ordinal).Select(d => (d, IdNow(d, store) ?? d.Id)),
     ];
 
+    /// <summary>The devices of sensors that were replaced by hand and whose settings couldn't go along, also when the rest is decided.</summary>
+    private static List<(TileDevice From, string To)> StillWaiting(SensorStore store, AppSettings settings)
+    {
+        var set = store.Customizations.SettingsOf(settings);
+        return
+        [
+            .. store.Customizations.Chosen.Where(c => !store.SensorsById.ContainsKey(c.Key) && store.SensorsById.ContainsKey(c.Value) && set.IsWaiting(c.Key))
+                .Select(c => (From: DeviceOf(c.Key, store.Customizations), To: store.SensorsById[c.Value].HardwareId))
+                .Where(g => g.From is not null).Select(g => (g.From!, g.To)).Distinct(),
+        ];
+    }
+
     private static string? IdNow(TileDevice device, SensorStore store) =>
         TiedHardware.Resolve(device.Id, device.Name, store.Sensors.Select(s => (s.HardwareId, s.GroupName)).Distinct());
 
@@ -317,13 +346,14 @@ public sealed class RestOfDevice
                     gone.Add(new(id, known.Name, known.Kind));
                 }
             }
+            else if (!TiedHardware.IsBareName(taker.GroupName) && customizations.SwappedAt(id).FirstOrDefault(e => SwappedSensors.IsOf(e, from.Name)) is { } swapped
+                && (isElsewhere || TiedHardware.IsUnsure(from.Name, taker.GroupName)))
+            {
+                gone.Add(new(id, swapped.Name, swapped.Kind)); // also where the taker's name says no model, and could be the old one's
+            }
             else if (!isElsewhere)
             {
                 continue; // it still has it
-            }
-            else if (customizations.SwappedAt(id).FirstOrDefault(e => TiedHardware.IsSame(from.Name, e.Hardware)) is { } swapped)
-            {
-                gone.Add(new(id, swapped.Name, swapped.Kind));
             }
             else if (tiles.Exists(t => IsMissingIn(t, id, from, store)))
             {

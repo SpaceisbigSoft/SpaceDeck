@@ -50,11 +50,29 @@ public static class SwappedSensors
         ArgumentNullException.ThrowIfNull(settingsOf);
         List<SensorNow> all = [.. sensors];
         var changed = false;
+        var verdicts = new Dictionary<(string?, string), bool>();
+        bool IsAnother(string before, SensorNow now)
+        {
+            if (!TiedHardware.IsUnsure(before, now.Hardware))
+            {
+                return !IsSameDevice(before, now.Hardware);
+            }
+
+            // Told once per device, before anything about it changes.
+            var hardwareId = SensorCounterparts.HardwareIdOf(now.Id);
+            if (!verdicts.TryGetValue((hardwareId, before), out var isAnother))
+            {
+                verdicts[(hardwareId, before)] = isAnother = hardwareId is not null && HasOtherSensors(data, hardwareId, before, all);
+            }
+
+            return isAnother;
+        }
+
         foreach (var now in all)
         {
             var known = data.Known.GetValueOrDefault(now.Id);
             var before = Of(data, now.Id).ToList();
-            if (IsUnnamed(known?.Hardware, now.Hardware) || before.Exists(e => IsUnnamed(e.Hardware, now.Hardware)))
+            if (IsNotReady(known?.Hardware, now.Hardware) || before.Exists(e => IsNotReady(e.Hardware, now.Hardware)))
             {
                 continue; // which card this is can't be told until its driver is ready
             }
@@ -62,9 +80,9 @@ public static class SwappedSensors
             changed |= data.Chosen.Remove(now.Id); // it is back, or its number is another sensor's
 
             // The old one is back, and its settings fit again.
-            var back = before.Where(e => !e.Settled && IsSameDevice(e.Hardware, now.Hardware)).ToList();
+            var back = before.Where(e => !e.Settled && !IsAnother(e.Hardware, now)).ToList();
             before.RemoveAll(back.Contains);
-            if (known is not null && !IsSameDevice(known.Hardware, now.Hardware))
+            if (known is not null && IsAnother(known.Hardware, now))
             {
                 // What wasn't an earlier one's was set for the one that is gone now.
                 var there = settingsOf(now.Id);
@@ -87,7 +105,17 @@ public static class SwappedSensors
             }
             else if (back.Count == 0)
             {
-                continue; // the same one as last time
+                // The same one as last time. What the user took away since is no old setting any more, should it be set again.
+                foreach (var entry in before.Where(e => !e.Settled))
+                {
+                    if (entry.Settings.RemoveAll(k => !settingsOf(now.Id).Contains(k)) > 0)
+                    {
+                        entry.Settled = entry.Settings.Count == 0;
+                        changed = true;
+                    }
+                }
+
+                continue;
             }
 
             for (var i = 0; i < before.Count; i++)
@@ -116,7 +144,7 @@ public static class SwappedSensors
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(now);
         var known = data.Known.GetValueOrDefault(now.Id);
-        if (IsUnnamed(known?.Hardware, now.Hardware)
+        if (IsNotReady(known?.Hardware, now.Hardware)
             || (known is not null && known.Name == now.Name && known.Kind == now.Kind && known.Hardware == now.Hardware))
         {
             return false; // a card that only says "NVIDIA" would pass for any other afterwards: the last real name stays
@@ -139,7 +167,7 @@ public static class SwappedSensors
             return null;
         }
 
-        bool Is(string other) => TiedHardware.IsRealName(hardware) && TiedHardware.IsRealName(other) && IsSameDevice(other, hardware!);
+        bool Is(string other) => other.Equals(hardware, StringComparison.OrdinalIgnoreCase) || (TiedHardware.IsRealName(hardware) && TiedHardware.IsRealName(other) && IsSameDevice(other, hardware!));
         return Of(data, id).FirstOrDefault(e => Is(e.Hardware))?.Name ?? (Is(known.Hardware) ? known.Name : known.FirstName ?? known.Name);
     }
 
@@ -172,41 +200,60 @@ public static class SwappedSensors
 
         // The old device is still there and only has another number (two cards found in another order): its settings follow it.
         // Not its twin that was there all along.
-        if (TiedHardware.IsRealName(entry.Hardware)
-            && all.Exists(s => TiedHardware.IsRealName(s.Hardware) && IsSameDevice(s.Hardware, entry.Hardware) && SensorCounterparts.HardwareIdOf(s.Id) is { } id && id != hardwareId
-                && !(data.Known.TryGetValue(s.Id, out var known) && IsSameDevice(known.Hardware, entry.Hardware))))
+        if (!TiedHardware.IsBareName(entry.Hardware)
+            && all.Exists(s => IsNamed(s.Hardware, entry.Hardware) && SensorCounterparts.HardwareIdOf(s.Id) is { } id && id != hardwareId
+                && !(data.Known.TryGetValue(s.Id, out var known) && IsNamed(known.Hardware, entry.Hardware))))
         {
             return false;
         }
 
         // The same answer as the list gives: of "GPU Core" and "GPU Package" one can be the other, unless the new card has both.
-        var gone = new List<GoneSensor> { new(now.Id, entry.Name, entry.Kind) };
-        foreach (var (id, known) in data.Known)
-        {
-            if (id == now.Id || SensorCounterparts.HardwareIdOf(id) != hardwareId)
-            {
-                continue;
-            }
-
-            if (IsSameDevice(known.Hardware, entry.Hardware))
-            {
-                gone.Add(new(id, known.Name, known.Kind));
-            }
-            else if (Of(data, id).FirstOrDefault(e => IsSameDevice(e.Hardware, entry.Hardware)) is { } earlier)
-            {
-                gone.Add(new(id, earlier.Name, earlier.Kind));
-            }
-        }
-
+        List<GoneSensor> gone = [new(now.Id, entry.Name, entry.Kind), .. SensorsOf(data, hardwareId, entry.Hardware).Where(s => s.Id != now.Id)];
         HardwareKind? kind = SensorMatcher.Family(now.Id) == "gpu" ? HardwareKind.Gpu : null;
         var there = all.Where(s => SensorCounterparts.HardwareIdOf(s.Id) == hardwareId).Select(s => new SensorCandidate(s.Id, s.Name, s.Kind, s.Hardware, kind)).ToList();
         return SensorCounterparts.Match(gone, there).GetValueOrDefault(now.Id)?.Id == now.Id;
     }
 
+    /// <summary>What is known of a device that has or had this hardware id.</summary>
+    private static List<GoneSensor> SensorsOf(SensorCustomizations data, string hardwareId, string hardware)
+    {
+        var sensors = new List<GoneSensor>();
+        foreach (var (id, known) in data.Known.Where(k => SensorCounterparts.HardwareIdOf(k.Key) == hardwareId))
+        {
+            if (IsNamed(known.Hardware, hardware))
+            {
+                sensors.Add(new(id, known.Name, known.Kind));
+            }
+            else if (Of(data, id).FirstOrDefault(e => IsNamed(e.Hardware, hardware)) is { } earlier)
+            {
+                sensors.Add(new(id, earlier.Name, earlier.Kind));
+            }
+        }
+
+        return sensors;
+    }
+
+    /// <summary>
+    /// A graphics chip in the processor ("AMD Radeon(TM) Graphics") that got a card's number: its name doesn't tell, but it has
+    /// another reading under one of the numbers. The same card under another name has the same ones.
+    /// </summary>
+    private static bool HasOtherSensors(SensorCustomizations data, string hardwareId, string before, List<SensorNow> all) =>
+        SensorsOf(data, hardwareId, before).Exists(old => all.Exists(s => s.Id == old.Id && (s.Kind != old.Kind || !s.Name.Equals(old.Name, StringComparison.OrdinalIgnoreCase))));
+
+    /// <summary>The entry is about the device of this name; null = unknown, so it may be.</summary>
+    public static bool IsOf(SwappedSensor entry, string? hardware)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return hardware is null || IsNamed(entry.Hardware, hardware);
+    }
+
+    /// <summary>The same model, or neither says one.</summary>
+    private static bool IsNamed(string a, string b) => IsSameDevice(a, b) && !TiedHardware.IsUnsure(a, b);
+
     private static bool IsSameDevice(string a, string b) => TiedHardware.IsSame(a, b); // also when a name says no model
 
     /// <summary>The device had a real name before and has none now.</summary>
-    private static bool IsUnnamed(string? before, string now) => TiedHardware.IsRealName(before) && !TiedHardware.IsRealName(now);
+    private static bool IsNotReady(string? before, string now) => !TiedHardware.IsBareName(before) && TiedHardware.IsBareName(now);
 }
 
 /// <summary>What is said while settings go by another reading than the one they were made for.</summary>
@@ -215,7 +262,8 @@ public static class SwappedSensors
 /// <param name="Rules">Switching rules.</param>
 /// <param name="Others">Calculated sensors, History's sensors, names and corrections.</param>
 /// <param name="IsMoved">The old device is still there, with other numbers.</param>
-public sealed record SwapNotice(string OldDevice, string NewDevice, int Limits, int Rules, int Others, bool IsMoved = false)
+/// <param name="IsWaiting">Nothing goes by another reading: these are still on sensors that were replaced by hand, because the new ones had their own.</param>
+public sealed record SwapNotice(string OldDevice, string NewDevice, int Limits, int Rules, int Others, bool IsMoved = false, bool IsWaiting = false)
 {
     /// <summary>"RTX 4070 numbers its sensors differently than RTX 3060 Ti: 1 alert limit and 1 switching rule now go by another reading."</summary>
     public string Text
@@ -224,6 +272,11 @@ public sealed record SwapNotice(string OldDevice, string NewDevice, int Limits, 
         {
             var parts = new[] { SensorUses.Count(Limits, "alert limit"), SensorUses.Count(Rules, "switching rule"), SensorUses.Count(Others, "other setting") }.OfType<string>().ToList();
             var list = parts.Count == 1 ? parts[0] : $"{string.Join(", ", parts.SkipLast(1))} and {parts[^1]}";
+            if (IsWaiting)
+            {
+                return $"{NewDevice} replaced {OldDevice}: {list} still {(Limits + Rules + Others == 1 ? "waits" : "wait")} for your answer.";
+            }
+
             var why = IsMoved ? $"{NewDevice} has the sensor numbers {OldDevice} had" : $"{NewDevice} numbers its sensors differently than {OldDevice}";
             return $"{why}: {list} now {(Limits + Rules + Others == 1 ? "goes" : "go")} by another reading.";
         }

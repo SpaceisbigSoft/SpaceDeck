@@ -59,12 +59,17 @@ public sealed class SensorCustomizationService
     /// <summary>Saves (or clears, when empty) a sensor's customization.</summary>
     public void Set(string sensorId, SensorOverride? value)
     {
-        // A name or correction the user changed is this sensor's, not that of the one that had the number before. Hiding says nothing about them.
+        // What the user changed is this sensor's, not that of the one that had the number before. Hiding says nothing about the name.
         var before = Get(sensorId) ?? new SensorOverride();
         var after = value ?? new SensorOverride();
         if ((before.Name, before.Scale, before.Offset) != (after.Name, after.Scale, after.Offset))
         {
             SwappedSensors.Claim(_data, sensorId, [SensorSettings.OwnKey]);
+        }
+
+        if (before.Hidden != after.Hidden)
+        {
+            SwappedSensors.Claim(_data, sensorId, [SensorSettings.HiddenKey]);
         }
 
         if (value is null || value.IsEmpty)
@@ -85,7 +90,7 @@ public sealed class SensorCustomizationService
         _data.Overrides.Clear();
         foreach (var id in _data.Swapped.Keys)
         {
-            SwappedSensors.Claim(_data, id, [SensorSettings.OwnKey]);
+            SwappedSensors.Claim(_data, id, [SensorSettings.OwnKey, SensorSettings.HiddenKey]);
         }
 
         Save();
@@ -132,6 +137,19 @@ public sealed class SensorCustomizationService
 
     /// <summary>See <see cref="SensorCustomizations.Chosen"/>.</summary>
     public IReadOnlyDictionary<string, string> Chosen => _data.Chosen;
+
+    /// <summary>What is left on these missing sensors can stay there: nothing more is said about it.</summary>
+    public void ForgetChosen(IEnumerable<string> oldIds)
+    {
+        ArgumentNullException.ThrowIfNull(oldIds);
+        foreach (var id in oldIds)
+        {
+            _data.Chosen.Remove(id);
+        }
+
+        Save();
+        Changed?.Invoke(null);
+    }
 
     /// <summary>See <see cref="SwappedSensors.NameOn"/>.</summary>
     public string? NameOn(string sensorId, string? hardware) => SwappedSensors.NameOn(_data, sensorId, hardware);
@@ -198,7 +216,7 @@ public sealed class SensorCustomizationService
         foreach (var (id, o) in profile.Overrides)
         {
             _data.Overrides[id] = o.Clone();
-            SwappedSensors.Claim(_data, id, [SensorSettings.OwnKey]);
+            SwappedSensors.Claim(_data, id, [SensorSettings.OwnKey, SensorSettings.HiddenKey]);
         }
 
         Save();

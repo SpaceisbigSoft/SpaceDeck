@@ -697,8 +697,13 @@ public sealed partial class HistoryViewModel : ObservableObject
     private void Save()
     {
         // Charted sensors that are missing right now (a graphics card after a driver crash) stay for when they return.
-        _settings.HistorySensors = KeptOrder.MergeKept(
-            _settings.HistorySensors, [.. _own.Select(s => s.Id)], _store.SensorsById.ContainsKey);
+        var before = _settings.HistorySensors;
+        _settings.HistorySensors = KeptOrder.MergeKept(before, [.. _own.Select(s => s.Id)], _store.SensorsById.ContainsKey);
+        foreach (var id in _settings.HistorySensors.Except(before))
+        {
+            _store.Customizations.Claim(id, SensorSettings.HistoryKey); // wanted for what it is now, whatever had its number before
+        }
+
         _settings.HistoryIsEmpty = _settings.HistorySensors.Count == 0;
         _settings.Save();
     }
