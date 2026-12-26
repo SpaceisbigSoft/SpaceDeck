@@ -3,6 +3,7 @@ using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
@@ -338,35 +339,42 @@ public sealed partial class StatusLineService : ObservableObject
                 s.IsLost ? s.LastReading : null, _watch.Limited.Contains(s.Id)))];
     }
 
-    /// <summary>When each graphics card was last in the sensor list, by its short name.</summary>
-    private readonly Dictionary<string, long> _cardSeenMs = new(StringComparer.Ordinal);
+    /// <summary>When each graphics card was last in the sensor list.</summary>
+    private readonly Dictionary<(string Id, string Name), long> _cardSeenMs = [];
 
     /// <summary>The clock for <see cref="_cardSeenMs"/>; tests move it.</summary>
     internal Func<long> ClockMs { get; set; } = () => Environment.TickCount64;
 
     private void NoteCards()
     {
-        foreach (var name in _store.Sensors.Where(s => s.HardwareKind == HardwareKind.Gpu).Select(s => s.GroupName).Distinct(StringComparer.Ordinal))
+        foreach (var card in _store.Sensors.Where(s => s.HardwareKind == HardwareKind.Gpu).Select(s => (s.HardwareId, s.GroupName)).Distinct())
         {
-            _cardSeenMs[DisplayNames.Short(name)] = ClockMs();
+            _cardSeenMs[card] = ClockMs();
         }
     }
 
     /// <summary>As long as after a start (<see cref="DeviceWait"/>), which the store itself waits out.</summary>
-    private bool IsJustGone(string card) => _cardSeenMs.TryGetValue(card, out var seen) && ClockMs() - seen < DeviceWait.DurationMs;
+    private bool IsJustGone(TileDevice card) =>
+        TiedHardware.Resolve(card.Id, card.Name, _cardSeenMs.Where(c => ClockMs() - c.Value < DeviceWait.DurationMs).Select(c => c.Key), _store.Customizations.FirstHardware) is not null;
 
     /// <summary>What tiles show without a reading: what isn't there, and what is there but switched off (a memory stick's temperature).</summary>
-    private List<StatusMissing> Missing() => [.. _dashboards.Dashboards.SelectMany(d => d.Tiles.SelectMany(t => t.MissingHardware
-        .Select(m => new StatusMissing(m.Name, d.Id, t.ReplaceableDevice)
-        {
-            SwitchedOff = _store.SwitchFor(m.Hardware)?.Name,
-            TileId = t.Id,
-            IsCard = m.IsCard && Themes.SkinManager.NewLook, // the classic look's Warnings tile says it as before
-            IsWholeTile = m.IsCard && t.GoneCard == m.Name,
-            IsJustGone = m.IsCard && IsJustGone(m.Name),
-        })
+    private List<StatusMissing> Missing() => [.. _dashboards.Dashboards.SelectMany(d => d.Tiles.SelectMany(t => MissingIn(t, d.Id)
         .Concat(t.ShownReadings().Select(r => r.Sensor).Where(IsSwitchedOff)
             .Select(s => new StatusMissing(NameOf(s), d.Id) { SwitchedOff = _store.SwitchFor(s.HardwareKind, s.Kind)?.Name }))))];
+
+    private IEnumerable<StatusMissing> MissingIn(TileViewModel tile, string dashboardId)
+    {
+        var whole = tile.GoneCard;
+        foreach (var (name, hardware, card) in tile.MissingHardware)
+        {
+            var missing = new StatusMissing(name, dashboardId, tile.ReplaceableDevice) { SwitchedOff = _store.SwitchFor(hardware)?.Name, TileId = tile.Id };
+            yield return card is null || !Themes.SkinManager.NewLook ? missing // the classic look's Warnings tile says it as before
+                : missing with
+                {
+                    Device = card.HasOther ? HardwareKind.Gpu : null, CardId = card.Device.Key, IsWholeTile = whole?.Key == card.Device.Key, IsJustGone = IsJustGone(card.Device),
+                };
+        }
+    }
 
     /// <summary>Not only one that is lost: after a restart of the service it hasn't delivered yet.</summary>
     private bool IsSwitchedOff(SensorItem sensor) => !RealReading.Is(sensor.Value) && _store.IsSwitchedOff(sensor.HardwareKind, sensor.Kind);

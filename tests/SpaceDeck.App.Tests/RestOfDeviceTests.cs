@@ -132,19 +132,20 @@ public sealed class RestOfDeviceTests
     {
         using var pc = new Pc();
         var main = pc.Dashboards.Dashboards.Single(d => d.Id == "main");
-        Assert.Empty(main.TilesOf("RTX 3060 Ti"));
+        const string card = Nvidia + " RTX 3060 Ti";
+        Assert.Empty(main.TilesOf(card));
         pc.NewAmdCard();
-        var tiles = main.TilesOf("RTX 3060 Ti");
+        var tiles = main.TilesOf(card);
         Assert.Equal(["a"], tiles.Select(t => t.Id)); // "b" shows the processor too
         Assert.Equal("Remove the tile of RTX 3060 Ti from the dashboard \"Main\"? Tiles that also show other sensors stay. Tiles on other dashboards stay."
-            + " Undo can bring it back until you close SpaceDeck.", pc.Dashboards.RemoveQuestion("RTX 3060 Ti", main));
+            + " Undo can bring it back until you close SpaceDeck.", pc.Dashboards.RemoveQuestion(card, main));
 
         // The button in the status line asks for this card, first at a tile of its own.
         TileViewModel? asked = null;
-        main.ChooseDeviceRequested += t => asked = t;
-        main.AskForDevice("GT 1030");
+        main.ChooseDeviceRequested += (t, _) => asked = t;
+        main.AskForDevice(Nvidia + " GT 1030");
         Assert.Null(asked);
-        main.AskForDevice("RTX 3060 Ti");
+        main.AskForDevice(card);
         Assert.Equal("a", asked?.Id);
 
         main.RemoveTiles(tiles, SpaceDeck.Core.Dashboards.LayoutStepNames.RemoveDevice(1, "RTX 3060 Ti"));

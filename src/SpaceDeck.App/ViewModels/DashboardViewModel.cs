@@ -345,27 +345,31 @@ public sealed partial class DashboardViewModel : ObservableObject
     }
 
     /// <summary>"Remove its tiles…" in the status line: takes a missing graphics card's tiles off one dashboard, after asking.</summary>
+    /// <param name="card"><see cref="TileDevice.Key"/>.</param>
     public void RemoveTilesOf(string card, string? dashboardId)
     {
-        if (Dashboards.FirstOrDefault(d => d.Id == dashboardId) is not { } dashboard || dashboard.TilesOf(card).Select(t => t.Id).ToList() is not { Count: > 0 } asked
+        if (Dashboards.FirstOrDefault(d => d.Id == dashboardId) is not { } dashboard || dashboard.TilesOf(card) is not { Count: > 0 } before
             || !_services.Dialogs.Confirm(RemoveQuestion(card, dashboard)))
         {
             return;
         }
 
         // The card may have come back while the question was open.
+        var asked = before.Select(t => t.Id).ToList();
         if (dashboard.TilesOf(card).Where(t => asked.Contains(t.Id)).ToList() is { Count: > 0 } tiles)
         {
-            dashboard.RemoveTiles(tiles, LayoutStepNames.RemoveDevice(tiles.Count, card));
+            dashboard.RemoveTiles(tiles, LayoutStepNames.RemoveDevice(tiles.Count, tiles[0].GoneCard!.ShortName));
         }
     }
 
     internal string RemoveQuestion(string card, DashboardDocumentViewModel dashboard)
     {
-        var count = dashboard.TilesOf(card).Count;
-        var mixed = dashboard.Tiles.Any(t => t.GoneCard is null && t.MissingNames.Contains(card));
-        var elsewhere = Dashboards.Any(d => d != dashboard && d.Tiles.Any(t => t.MissingNames.Contains(card)));
-        return $"Remove {(count == 1 ? "the tile" : $"the {count} tiles")} of {card} from the dashboard \"{dashboard.Name}\"?"
+        var tiles = dashboard.TilesOf(card);
+        var count = tiles.Count;
+        bool Uses(TileViewModel tile) => tile.MissingCards.Any(c => c.Device.Key == card);
+        var mixed = dashboard.Tiles.Any(t => !tiles.Contains(t) && Uses(t));
+        var elsewhere = Dashboards.Any(d => d != dashboard && d.Tiles.Any(Uses));
+        return $"Remove {(count == 1 ? "the tile" : $"the {count} tiles")} of {tiles[0].GoneCard!.ShortName} from the dashboard \"{dashboard.Name}\"?"
             + (mixed ? " Tiles that also show other sensors stay." : "")
             + (elsewhere ? " Tiles on other dashboards stay." : "")
             + $" Undo can bring {(count == 1 ? "it" : "them")} back until you close SpaceDeck.";

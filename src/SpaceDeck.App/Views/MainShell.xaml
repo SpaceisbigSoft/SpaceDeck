@@ -309,32 +309,83 @@
         </Border.Style>
         <DockPanel>
           <c:StateMark DockPanel.Dock="Left" State="{Binding Status.Line.Severity}" Margin="0,0,14,0" VerticalAlignment="Center" />
-          <Button DockPanel.Dock="Right" Content="{Binding StatusLineSecondAction.Text}" Margin="4,0,0,0" VerticalAlignment="Center"
-                  Command="{Binding RunStatusActionCommand}" CommandParameter="{Binding StatusLineSecondAction}" Style="{DynamicResource Ui.Button.Quiet}"
-                  Visibility="{Binding StatusLineSecondAction, Converter={StaticResource VisibleWhen}}" />
-          <!-- Two buttons, one shown: the button that repairs what the line is about is filled. -->
-          <Button DockPanel.Dock="Right" Content="{Binding StatusLineAction.Text}" Margin="16,0,0,0" VerticalAlignment="Center"
-                  Command="{Binding RunStatusActionCommand}" CommandParameter="{Binding StatusLineAction}" Style="{DynamicResource Ui.Button.Filled}"
-                  Visibility="{Binding StatusLineAction.IsRepair, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}" />
-          <Button DockPanel.Dock="Right" Content="{Binding StatusLineAction.Text}" Margin="16,0,0,0" VerticalAlignment="Center"
-                  Command="{Binding RunStatusActionCommand}" CommandParameter="{Binding StatusLineAction}" Style="{DynamicResource Ui.Button}"
-                  Visibility="{Binding StatusLineAction.IsRepair, Converter={StaticResource VisibleWhen}, ConverterParameter=invert, FallbackValue=Collapsed}" />
-          <TextBlock Text="{Binding Status.Line.Text}" ToolTip="{Binding Status.Line.Text}" c:LiveRegion.Says="Polite" FontSize="{DynamicResource Skin.Size.Body}"
-                     TextWrapping="Wrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
-            <TextBlock.Style>
-              <Style TargetType="TextBlock">
-                <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
-                <Style.Triggers>
-                  <DataTrigger Binding="{Binding Status.Line.Severity}" Value="Calm">
-                    <Setter Property="Foreground" Value="{DynamicResource Skin.TextMuted}" />
-                  </DataTrigger>
-                  <DataTrigger Binding="{Binding Status.Line.Severity}" Value="Waiting">
-                    <Setter Property="Foreground" Value="{DynamicResource Skin.TextMuted}" />
-                  </DataTrigger>
-                </Style.Triggers>
-              </Style>
-            </TextBlock.Style>
-          </TextBlock>
+          <!-- The sentence and its buttons, on a height that never changes: where they are too long together, the short sentence and then a symbol for the second button. -->
+          <c:StatusLineRow x:Name="LineRow">
+            <TextBlock x:Name="LineText" Text="{Binding Status.Line.Text}" ToolTip="{Binding Status.Line.Text}" c:LiveRegion.Says="Polite" FontSize="{DynamicResource Skin.Size.Body}"
+                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                  <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Status.Line.Severity}" Value="Calm">
+                      <Setter Property="Foreground" Value="{DynamicResource Skin.TextMuted}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Status.Line.Severity}" Value="Waiting">
+                      <Setter Property="Foreground" Value="{DynamicResource Skin.TextMuted}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Fit, ElementName=LineRow}" Value="1">
+                      <Setter Property="Visibility" Value="Hidden" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Fit, ElementName=LineRow}" Value="2">
+                      <Setter Property="Visibility" Value="Hidden" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+            <TextBlock x:Name="LineShortText" Text="{Binding StatusLineShortText}" ToolTip="{Binding Status.Line.Text}" c:LiveRegion.Says="Polite" FontSize="{DynamicResource Skin.Size.Body}"
+                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                  <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Fit, ElementName=LineRow}" Value="0">
+                      <Setter Property="Visibility" Value="Hidden" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+            <!-- Two buttons, one shown: the button that repairs what the line is about is filled. -->
+            <Grid VerticalAlignment="Center">
+              <Button Content="{Binding StatusLineAction.Text}" Margin="16,0,0,0"
+                      Command="{Binding RunStatusActionCommand}" CommandParameter="{Binding StatusLineAction}" Style="{DynamicResource Ui.Button.Filled}"
+                      Visibility="{Binding StatusLineAction.IsRepair, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}" />
+              <Button Content="{Binding StatusLineAction.Text}" Margin="16,0,0,0"
+                      Command="{Binding RunStatusActionCommand}" CommandParameter="{Binding StatusLineAction}" Style="{DynamicResource Ui.Button}"
+                      Visibility="{Binding StatusLineAction.IsRepair, Converter={StaticResource VisibleWhen}, ConverterParameter=invert, FallbackValue=Collapsed}" />
+            </Grid>
+            <Border VerticalAlignment="Center">
+              <Border.Style>
+                <Style TargetType="Border">
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Fit, ElementName=LineRow}" Value="2">
+                      <Setter Property="Visibility" Value="Hidden" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Border.Style>
+              <Button Content="{Binding StatusLineSecondAction.Text}" Margin="4,0,0,0"
+                      Command="{Binding RunStatusActionCommand}" CommandParameter="{Binding StatusLineSecondAction}" Style="{DynamicResource Ui.Button.Quiet}"
+                      Visibility="{Binding StatusLineSecondAction, Converter={StaticResource VisibleWhen}}" />
+            </Border>
+            <Border VerticalAlignment="Center">
+              <Border.Style>
+                <Style TargetType="Border">
+                  <Setter Property="Visibility" Value="Hidden" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Fit, ElementName=LineRow}" Value="2">
+                      <Setter Property="Visibility" Value="Visible" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Border.Style>
+              <Button Content="&#xE74D;" FontFamily="{DynamicResource IconFont}" Margin="4,0,0,0" ToolTip="{Binding StatusLineSecondAction.Text}"
+                      AutomationProperties.Name="{Binding StatusLineSecondAction.Text}"
+                      Command="{Binding RunStatusActionCommand}" CommandParameter="{Binding StatusLineSecondAction}" Style="{DynamicResource Ui.Button.Quiet}"
+                      Visibility="{Binding StatusLineSecondAction, Converter={StaticResource VisibleWhen}}" />
+            </Border>
+          </c:StatusLineRow>
         </DockPanel>
       </Border>
 

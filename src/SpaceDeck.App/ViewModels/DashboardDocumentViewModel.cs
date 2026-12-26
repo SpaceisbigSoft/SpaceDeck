@@ -774,7 +774,8 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     /// sensor the device doesn't have stays as it is.
     /// </summary>
     /// <param name="all">Also every other one of this dashboard that was set to the same missing device.</param>
-    public void SetDevice(TileViewModel tile, string? hardwareId, bool all = false)
+    /// <param name="missing">Which of the tile's missing devices; null = the one its own button is for.</param>
+    public void SetDevice(TileViewModel tile, string? hardwareId, bool all = false, TileDevice? missing = null)
     {
         ArgumentNullException.ThrowIfNull(tile);
         SaveNudges();
@@ -785,9 +786,9 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
 
         var name = NameOf(tile);
         var store = _services.Store;
-        var from = DeviceOf(tile);
-        var wantsAll = hardwareId is not null && (all || CountFor(tile, hardwareId) <= 1); // else the user chose this tile alone
-        List<TileSpec> specs = all && hardwareId is not null ? SetToSameDevice(tile, hardwareId) : [tile.Spec];
+        var from = missing ?? DeviceOf(tile);
+        var wantsAll = hardwareId is not null && (all || CountFor(tile, hardwareId, from) <= 1); // else the user chose this tile alone
+        List<TileSpec> specs = all && hardwareId is not null ? SetToSameDevice(tile, hardwareId, from) : [tile.Spec];
         foreach (var spec in specs)
         {
             if (spec.Type == WidgetType.Section)
@@ -857,24 +858,30 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     }
 
     /// <summary>How many of this dashboard's tiles and sections "for all" would set to this device.</summary>
-    public int CountFor(TileViewModel tile, string hardwareId) => SetToSameDevice(tile, hardwareId).Count;
+    public int CountFor(TileViewModel tile, string hardwareId, TileDevice? missing = null) => SetToSameDevice(tile, hardwareId, missing).Count;
 
-    /// <summary>"Choose card…" in the status line: the view shows the choices for this tile.</summary>
-    public event Action<TileViewModel>? ChooseDeviceRequested;
+    /// <summary>"Choose card…" in the status line: the view shows the choices for this tile, and for this one of its missing devices.</summary>
+    public event Action<TileViewModel, TileDevice?>? ChooseDeviceRequested;
 
     /// <summary>Asks for another card or processor for the first tile whose own is gone.</summary>
-    /// <param name="card">Only for this graphics card, by its short name; first for a tile that shows nothing else.</param>
+    /// <param name="card">Only for this graphics card (<see cref="TileDevice.Key"/>), first for a tile that shows nothing else.</param>
     public void AskForDevice(string? card = null)
     {
-        if (Tiles.Where(t => t.ReplaceableDevice is not null && (card is null || t.MissingNames.Contains(card)))
-            .OrderBy(t => card is not null && t.GoneCard != card).FirstOrDefault() is { } tile)
+        if (card is null)
         {
-            ChooseDeviceRequested?.Invoke(tile);
+            if (Tiles.FirstOrDefault(t => t.ReplaceableDevice is not null) is { } first)
+            {
+                ChooseDeviceRequested?.Invoke(first, null);
+            }
+        }
+        else if (Tiles.Where(t => t.MissingCards.Any(c => c.HasOther && c.Device.Key == card)).OrderBy(t => t.GoneCard?.Key != card).FirstOrDefault() is { } tile)
+        {
+            ChooseDeviceRequested?.Invoke(tile, tile.MissingCards.First(c => c.Device.Key == card).Device);
         }
     }
 
     /// <summary>What <see cref="SetDevice"/> can set this tile to.</summary>
-    public IReadOnlyList<Option<string?>> DevicesFor(TileViewModel tile)
+    public IReadOnlyList<Option<string?>> DevicesFor(TileViewModel tile, TileDevice? missing = null)
     {
         ArgumentNullException.ThrowIfNull(tile);
         var store = _services.Store;
@@ -883,7 +890,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return Sections.Devices(tile.Spec.Section, store.Sensors);
         }
 
-        return DeviceOf(tile) is { } device
+        return (missing ?? DeviceOf(tile)) is { } device
             ? [.. Sections.Devices(device.Kind == Core.Model.HardwareKind.Cpu ? "cpu" : "gpu", store.Sensors)
                 .Where(d => d.Value is { } id && TileDevices.Replacements(tile.Spec, device, id, store).Count > 0)]
             : [];
@@ -893,18 +900,18 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     private TileDevice? DeviceOf(TileViewModel tile) => TileDevices.Of(tile.Spec, _services.Store) ?? tile.MissingDevice;
 
     /// <summary>"Another sensor…" for a tile whose device is gone: asks for any sensor.</summary>
-    public void ChooseSensor(TileViewModel tile)
+    public void ChooseSensor(TileViewModel tile, TileDevice? missing = null)
     {
         ArgumentNullException.ThrowIfNull(tile);
-        FixSensors(tile);
+        FixSensors(tile, missing);
     }
 
     /// <summary>This dashboard's tiles and sections set to the same missing device that can be set to this one instead.</summary>
-    private List<TileSpec> SetToSameDevice(TileViewModel tile, string hardwareId)
+    private List<TileSpec> SetToSameDevice(TileViewModel tile, string hardwareId, TileDevice? from)
     {
         ArgumentNullException.ThrowIfNull(tile);
         var store = _services.Store;
-        return DeviceOf(tile) is not { } missing ? []
+        return (from ?? DeviceOf(tile)) is not { } missing ? []
             : [.. Document.Tiles.Where(t => t.Type == WidgetType.Section
                 ? TileDevices.Of(t, store) is { } device && TileDevices.IsSame(missing, device)
                 : TileDevices.Replacements(t, missing, hardwareId, store).Count > 0)];
@@ -946,7 +953,8 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     }
 
     /// <summary>The tiles that show nothing but this graphics card, which is gone (<see cref="TileViewModel.GoneCard"/>).</summary>
-    internal IReadOnlyList<TileViewModel> TilesOf(string card) => [.. Tiles.Where(t => t.GoneCard == card)];
+    /// <param name="card"><see cref="TileDevice.Key"/>.</param>
+    internal IReadOnlyList<TileViewModel> TilesOf(string card) => [.. Tiles.Where(t => t.GoneCard?.Key == card)];
 
     /// <summary>Removes tiles together, as one step.</summary>
     internal void RemoveTiles(IReadOnlyList<TileViewModel> tiles, string step)
@@ -974,16 +982,19 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     [RelayCommand]
     private void FixSensors(TileViewModel? tile)
     {
-        if (tile is null)
+        if (tile is not null)
         {
-            return;
+            FixSensors(tile, null);
         }
+    }
 
+    private void FixSensors(TileViewModel tile, TileDevice? device)
+    {
         SaveNudges();
         var store = _services.Store;
         var spec = tile.Spec;
         var name = NameOf(tile);
-        foreach (var id in spec.Sensors.Where(id => TileDevices.SensorFor(spec, id, store) is null).Distinct().ToList())
+        foreach (var id in tile.SensorsToReplace(device))
         {
             if (!spec.Sensors.Contains(id) || TileDevices.SensorFor(spec, id, store) is not null)
             {

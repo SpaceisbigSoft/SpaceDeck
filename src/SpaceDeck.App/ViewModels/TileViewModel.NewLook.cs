@@ -46,23 +46,47 @@ public sealed partial class TileViewModel
     /// Some, not all, of the tile's sensors are gone, and not just switched off. Not for a graphics card's: the status line has
     /// the buttons for the whole card.
     /// </summary>
-    public bool NeedsRepair => !IsMissing && !IsWaiting && _missing.Exists(m => !IsCard(m) && !_store.IsSwitchedOff(m.Hardware));
+    public bool NeedsRepair => !IsMissing && !IsWaiting && MissesOthers;
 
-    /// <summary>The missing sensor is a graphics card's, and it is known which one's.</summary>
-    private static bool IsCard((string Name, string? Device, string StatusName, HardwareKind Hardware) missing) =>
-        missing.Hardware == HardwareKind.Gpu && missing.Device is not null && missing.StatusName == missing.Device;
+    /// <summary>Something is gone that isn't a missing graphics card's: that has a button on the tile.</summary>
+    private bool MissesOthers => _missing.Exists(m => m.Card is null && !_store.IsSwitchedOff(m.Hardware));
+
+    /// <summary>The graphics cards of this tile that are gone.</summary>
+    /// <param name="HasOther">This PC has another one that the tile can be set to.</param>
+    internal sealed record MissingCard(TileDevice Device, bool HasOther);
+
+    private IReadOnlyList<MissingCard>? _missingCards;
+
+    /// <summary>Looked for once: a change of the sensor list makes the tiles again.</summary>
+    internal IReadOnlyList<MissingCard> MissingCards => _store.Sensors.Count == 0 ? [] : _missingCards ??= FindMissingCards();
+
+    private List<MissingCard> FindMissingCards()
+    {
+        var there = _store.Sensors.Where(s => s.HardwareKind == HardwareKind.Gpu).Select(s => s.HardwareId).Distinct().ToList();
+        if (Section is not null)
+        {
+            return Section.MissingName is not null && TileDevices.Of(Spec, _store) is { Kind: HardwareKind.Gpu, Name: not null } device ? [new(device, there.Count > 0)] : [];
+        }
+
+        return [.. _missing.Select(m => m.Card).OfType<TileDevice>().DistinctBy(c => c.Key)
+            .Select(c => new MissingCard(c, there.Exists(id => TileDevices.Replacements(Spec, c, id, _store).Count > 0)))];
+    }
 
     /// <summary>
-    /// New look: the graphics card that isn't found (nor switched off, nor waited for) and that everything in this tile comes from,
-    /// by its short name; else null. The status line counts and removes these tiles.
+    /// New look: the graphics card that isn't found (nor switched off, nor waited for) and that everything in this tile comes
+    /// from; else null. The status line removes these tiles.
     /// </summary>
-    internal string? GoneCard => !SkinManager.NewLook || State is not { Kind: ReadingStateKind.NotFound } state ? null
-        : Section is not null ? Sections.DeviceKind(Spec.Section) == HardwareKind.Gpu ? state.Device : null
-        : _missing.Count > 0 && _missing.TrueForAll(m => IsCard(m) && m.Device == _missing[0].Device) ? _missing[0].Device
-        : null;
+    internal TileDevice? GoneCard => IsQuiet && MissingCards is [var only] && _missing.TrueForAll(m => m.Card is not null) ? only.Device : null;
 
-    /// <summary>The status line speaks for this tile: "Not found" and the card's name, quiet and without a button.</summary>
-    public bool IsQuiet => GoneCard is not null;
+    /// <summary>Nothing is left of this tile, and the status line speaks for it: "Not found" and the card's name, quiet and without a button.</summary>
+    public bool IsQuiet => SkinManager.NewLook && !IsWaiting && MissingCards.Count > 0 && !_store.IsSwitchedOff(HardwareKind.Gpu)
+        && (Section is not null || (IsMissing && !MissesOthers));
+
+    /// <summary>The sensors that "Replace sensor…" asks about: not those of a missing card beside others, which has its own button.</summary>
+    /// <param name="device">Only this device's.</param>
+    internal IReadOnlyList<string> SensorsToReplace(TileDevice? device) =>
+        [.. _missing.Where(m => device is not null ? TileDevices.IsSame(device, TileDevices.Of(Spec, m.Id, _store)) : !SkinManager.NewLook || !MissesOthers || m.Card is null)
+            .Select(m => m.Id).Distinct()];
 
     /// <summary>A section's button for a device that is gone.</summary>
     public bool OffersDevice => State.CanChooseAnother && !IsQuiet;
@@ -95,7 +119,7 @@ public sealed partial class TileViewModel
     };
 
     /// <summary>With <see cref="NeedsRepair"/>: a card is gone and there is another, so the button is the one a tile without any reading has.</summary>
-    public bool RepairsDevice => _hasOtherDevice && !_missing.Exists(IsCard);
+    public bool RepairsDevice => _hasOtherDevice && !_isDeviceAGoneCard;
 
     /// <summary>The graphics card or processor that is gone, when this PC has another one to choose; else null.</summary>
     internal HardwareKind? ReplaceableDevice =>
@@ -103,9 +127,9 @@ public sealed partial class TileViewModel
             && (Section is null ? _hasOtherDevice : _store.Sensors.Any(s => s.HardwareKind == kind)) ? kind : null;
 
     /// <summary><see cref="MissingNames"/>, each with its kind of hardware: that may be switched off.</summary>
-    internal IEnumerable<(string Name, HardwareKind Hardware, bool IsCard)> MissingHardware =>
-        Section is not null ? MissingNames.Select(name => (name, Sections.DeviceKind(Spec.Section) ?? HardwareKind.Other, GoneCard == name))
-            : _missing.Select(m => (m.StatusName, m.Hardware, IsCard(m)));
+    internal IEnumerable<(string Name, HardwareKind Hardware, MissingCard? Card)> MissingHardware =>
+        Section is not null ? MissingNames.Select(name => (name, Sections.DeviceKind(Spec.Section) ?? HardwareKind.Other, MissingCards.FirstOrDefault()))
+            : _missing.Select(m => (m.StatusName, m.Hardware, m.Card is { } card ? MissingCards.FirstOrDefault(c => c.Device.Key == card.Key) : null));
 
     /// <summary>The rails with a scale around their nominal value.</summary>
     public IReadOnlyList<TileReading> RailRows => [.. Readings.Where(r => r.Bar.IsDeviation)];
