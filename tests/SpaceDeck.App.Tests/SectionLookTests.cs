@@ -383,6 +383,14 @@ public sealed class SectionLookTests
         list.SaveCommand.Execute(null);
         Assert.Equal(85, list.Result!.Warning);
 
+        // A box that wasn't touched gives back exactly what it had, and a number that only °F makes too large is none.
+        var exact = new TileEditorViewModel(pc.Store, new TileSpec { Type = WidgetType.BigNumber, Sensors = [temperature], Warning = 29.4567891, Critical = 95 });
+        exact.SaveCommand.Execute(null);
+        Assert.Equal((29.4567891, 95), (exact.Result!.Warning, exact.Result.Critical));
+        var huge = new TileEditorViewModel(pc.Store, new TileSpec { Type = WidgetType.BigNumber, Sensors = [temperature] }) { CriticalText = 1.7e308.ToString(System.Globalization.CultureInfo.CurrentCulture) };
+        huge.SaveCommand.Execute(null);
+        Assert.Null(huge.Result);
+
         // Made for a sensor that is gone.
         var gone = new TileEditorViewModel(pc.Store, new TileSpec { Type = WidgetType.BigNumber, Sensors = ["gone"], Warning = 85 });
         gone.PickCommand.Execute(gone.Rows.First(r => r.Sensor.Id == temperature));

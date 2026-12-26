@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Services.Media;
 using SpaceDeck.App.Themes;
+using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
@@ -405,13 +406,14 @@ public sealed partial class TileEditorViewModel : ObservableObject
         var now = ConvertsToFahrenheit;
         if (_isInFahrenheit is { } before && before != now)
         {
-            (ScaleMinText, ScaleMaxText) = (Changed(ScaleMinText), Changed(ScaleMaxText));
-            (WarningText, CriticalText) = (Changed(WarningText), Changed(CriticalText));
+            (ScaleMinText, ScaleMaxText) = (Changed(ScaleMinText, _existing?.ScaleMin), Changed(ScaleMaxText, _existing?.ScaleMax));
+            (WarningText, CriticalText) = (Changed(WarningText, _existing?.Warning), Changed(CriticalText, _existing?.Critical));
         }
 
         _isInFahrenheit = now;
 
-        string Changed(string text) => Parse(text) is { } v ? Format(now ? (v * 9 / 5) + 32 : (v - 32) * 5 / 9) : text;
+        string Changed(string text, double? saved) =>
+            LimitText.TryRead(text, saved, !now, CultureInfo.CurrentCulture, out var value) && value is not null ? Show(value, now) : text;
     }
 
     /// <summary>Set by the dialog when Save succeeds.</summary>
@@ -490,22 +492,22 @@ public sealed partial class TileEditorViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanSave))]
     private void Save()
     {
-        if (!TryNumber(ScaleMinText, LookWords.Pick("Scale minimum", "“Scale from”"), out var scaleMin, HasScale)
-            || !TryNumber(ScaleMaxText, LookWords.Pick("Scale maximum", "“Scale to”"), out var scaleMax, HasScale)
-            || !TryNumber(WarningText, LookWords.Pick("Warning", "“Warns at”"), out var warning, HasNumberSettings)
-            || !TryNumber(CriticalText, LookWords.Pick("Critical", "“Critical from”"), out var critical, HasNumberSettings))
+        if (!TryNumber(ScaleMinText, LookWords.Pick("Scale minimum", "“Scale from”"), _existing?.ScaleMin, out var scaleMin, HasScale)
+            || !TryNumber(ScaleMaxText, LookWords.Pick("Scale maximum", "“Scale to”"), _existing?.ScaleMax, out var scaleMax, HasScale)
+            || !TryNumber(WarningText, LookWords.Pick("Warning", "“Warns at”"), _existing?.Warning, out var warning, HasNumberSettings)
+            || !TryNumber(CriticalText, LookWords.Pick("Critical", "“Critical from”"), _existing?.Critical, out var critical, HasNumberSettings))
         {
             return;
         }
 
         if (!HasScale)
         {
-            (scaleMin, scaleMax) = InOrder(Parse(ScaleMinText), Parse(ScaleMaxText), mayBeEqual: false);
+            (scaleMin, scaleMax) = InOrder(scaleMin, scaleMax, mayBeEqual: false);
         }
 
         if (!NeedsSensors)
         {
-            (warning, critical) = InOrder(Parse(WarningText), Parse(CriticalText), mayBeEqual: true);
+            (warning, critical) = InOrder(warning, critical, mayBeEqual: true);
         }
 
         if (HasSection && !Bars.Check(out var problem))
@@ -538,11 +540,11 @@ public sealed partial class TileEditorViewModel : ObservableObject
             HardwareName = !HasSection ? null : SectionHardware is { } device && device == _missingDevice ? _existing?.HardwareName : Sections.DeviceName(SectionHardware?.Value, _store.Sensors),
             Rows = HasSection ? SectionOptions.Where(o => o.IsChecked).Select(o => o.Key).ToList() : null,
             WindowSeconds = Window.Value,
-            ScaleMin = ToCelsius(scaleMin),
-            ScaleMax = ToCelsius(scaleMax),
+            ScaleMin = scaleMin,
+            ScaleMax = scaleMax,
             Decimals = Decimals.Value,
-            Warning = ToCelsius(warning),
-            Critical = ToCelsius(critical),
+            Warning = warning,
+            Critical = critical,
             Accent = Bars.Accent.Value,
             ShowMinMax = ShowMinMax,
             Media = IsImage ? MediaPath : null,
@@ -642,11 +644,11 @@ public sealed partial class TileEditorViewModel : ObservableObject
         LabelText = spec.Text ?? "";
         Window = Windows.FirstOrDefault(w => w.Value == spec.WindowSeconds) ?? Windows[1];
         _isInFahrenheit = ConvertsToFahrenheit;
-        ScaleMinText = Format(FromCelsius(spec.ScaleMin));
-        ScaleMaxText = Format(FromCelsius(spec.ScaleMax));
+        ScaleMinText = Show(spec.ScaleMin, ConvertsToFahrenheit);
+        ScaleMaxText = Show(spec.ScaleMax, ConvertsToFahrenheit);
         Decimals = DecimalOptions.FirstOrDefault(d => d.Value == spec.Decimals) ?? DecimalOptions[0];
-        WarningText = Format(FromCelsius(spec.Warning));
-        CriticalText = Format(FromCelsius(spec.Critical));
+        WarningText = Show(spec.Warning, ConvertsToFahrenheit);
+        CriticalText = Show(spec.Critical, ConvertsToFahrenheit);
         Bars.Load(spec);
         ShowMinMax = spec.ShowMinMax;
         Metric = Metrics.FirstOrDefault(m => m.Value == spec.Metric) ?? Metrics[0];
@@ -728,22 +730,12 @@ public sealed partial class TileEditorViewModel : ObservableObject
         return SensorsViewModel.MatchesSearch(item, SearchText);
     }
 
+    /// <summary>Reads a box, as it is saved: temperatures in °C, also after the sensor was taken off the tile.</summary>
+    /// <param name="saved">What the box was filled from (<see cref="LimitText.TryRead"/>).</param>
     /// <param name="isShown">False: this kind of tile doesn't have the box, so what is wrong in it is left out and stops nothing.</param>
     private bool TryNumber(string text, string what, out double? value, bool isShown)
     {
-        value = null;
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return true;
-        }
-
-        value = Parse(text);
-        if (value is not null)
-        {
-            return true;
-        }
-
-        if (!isShown)
+        if (LimitText.TryRead(text, saved, _isInFahrenheit == true, CultureInfo.CurrentCulture, out value) || !isShown)
         {
             return true;
         }
@@ -752,19 +744,11 @@ public sealed partial class TileEditorViewModel : ObservableObject
         return false;
     }
 
-    private static double? Parse(string text) =>
-        double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out var parsed) && double.IsFinite(parsed) ? parsed : null;
-
     /// <summary>Two numbers nobody sees: both are dropped when they contradict each other.</summary>
     private static (double? Low, double? High) InOrder(double? low, double? high, bool mayBeEqual) =>
         low is { } l && high is { } h && (h < l || (h == l && !mayBeEqual)) ? (null, null) : (low, high);
 
-    /// <summary>In the unit the numbers were written in, also after its sensor was taken off the tile.</summary>
-    private double? ToCelsius(double? shown) => shown is { } v && _isInFahrenheit == true ? (v - 32) * 5 / 9 : shown;
-
-    private double? FromCelsius(double? celsius) => celsius is { } v && ConvertsToFahrenheit ? (v * 9 / 5) + 32 : celsius;
-
-    private static string Format(double? value) => value?.ToString("0.###", CultureInfo.CurrentCulture) ?? "";
+    private static string Show(double? value, bool isFahrenheit) => LimitText.Show(value, isFahrenheit, CultureInfo.CurrentCulture);
 
     private string UnitOf(SensorItem sensor)
     {
