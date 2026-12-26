@@ -125,7 +125,20 @@
                     <StackPanel>
                       <TextBlock Style="{DynamicResource Ui.Caption}" Margin="0,0,0,8" TextWrapping="Wrap" Text="No text on these displays: a sign on the picture shows a warning or missing readings."
                                  Visibility="{Binding IsWordlessGroup, Converter={StaticResource VisibleWhen}}" />
-                      <views:PumpDisplayPicker IsOneGroup="True" Margin="0,0,0,16" />
+                      <Grid Margin="0,0,0,16">
+                        <views:PumpDisplayPicker IsOneGroup="True" RoomAbove="{Binding RoomAbove, RelativeSource={RelativeSource AncestorType=views:ScreensCoolerView}}" />
+                        <!-- A narrow page: over the displays, which scroll away under it. -->
+                        <controls:StaysInView Gap="0" Visibility="{Binding RoomAbove, RelativeSource={RelativeSource AncestorType=views:ScreensCoolerView}, Converter={StaticResource VisibleWhen}}">
+                          <Border Height="128" Padding="0,8" Background="{DynamicResource Skin.Background}">
+                            <StackPanel Orientation="Horizontal">
+                              <Border Width="112" BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="1">
+                                <ContentControl Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource LastPicture}" />
+                              </Border>
+                              <TextBlock Text="{Binding PictureTitle}" Style="{DynamicResource Ui.Label}" FontWeight="SemiBold" Margin="16,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                          </Border>
+                        </controls:StaysInView>
+                      </Grid>
                       <controls:SettingRow Title="Grows with" Help="There is no text on this display: load and warnings show in the picture, and a critical reading is written over it. The higher of CPU and GPU counts for “Load and temperature”."
                                            Visibility="{Binding IsGrowingDisplay, Converter={StaticResource VisibleWhen}}">
                         <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Growths}" SelectedItem="{Binding GrowsWith}" DisplayMemberPath="Label" />

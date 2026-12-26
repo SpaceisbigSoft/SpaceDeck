@@ -10,9 +10,6 @@ namespace SpaceDeck.App.Controls;
 /// </summary>
 public sealed class StaysInView : Decorator
 {
-    /// <summary>Between the top of the page's visible part and the content.</summary>
-    private const double Gap = 8;
-
     private readonly TranslateTransform _move = new();
     private ScrollViewer? _page;
 
@@ -37,6 +34,9 @@ public sealed class StaysInView : Decorator
         Unloaded += (_, _) => Leave();
         SizeChanged += (_, _) => Place();
     }
+
+    /// <summary>Between the top of the page's visible part and the content.</summary>
+    public double Gap { get; set; } = 8;
 
     public override UIElement? Child
     {
