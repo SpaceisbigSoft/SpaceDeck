@@ -518,7 +518,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
             foreach (var words in (string[])[full, shorter])
             {
                 var text = Text(words, LabelBrush);
-                if (text.Width + 12 <= right - left)
+                if (RangeTextPlacer.PlaceGap(layout.Plot, left, right, text.Width, text.Height, taken) is { } box)
                 {
                     // In the middle, or under the words of a limit there.
                     var middle = new RangeBox((left + right - text.Width) / 2, layout.Plot.Top + ((layout.Plot.Height - text.Height) / 2), text.Width, text.Height);

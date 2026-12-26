@@ -151,6 +151,32 @@ public sealed class RangeTextPlacer(RangeBox plot, IReadOnlyList<RangeInk> lines
     }
 
     /// <summary>
+    /// Where a gap's words go: in its middle, or where other words stand there, right under or above these. Null = no room.
+    /// </summary>
+    /// <param name="left">Where the gap begins, <paramref name="right"/> where it ends.</param>
+    public static RangeBox? PlaceGap(RangeBox plot, double left, double right, double width, double height, IReadOnlyList<RangeBox> taken)
+    {
+        ArgumentNullException.ThrowIfNull(taken);
+        const double Side = 6;
+        if (width + (2 * Side) > right - left)
+        {
+            return null;
+        }
+
+        var middle = new RangeBox((left + right - width) / 2, plot.Top + ((plot.Height - height) / 2), width, height);
+        foreach (var top in taken.Select(t => t.Bottom).Concat(taken.Select(t => t.Top - height)).OrderBy(t => Math.Abs(t - middle.Top)).Prepend(middle.Top))
+        {
+            var box = middle with { Top = top };
+            if (plot.Contains(box) && !taken.Any(box.Overlaps))
+            {
+                return box;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// A place for the text at a line's highest point, beside it: above, else right, left or below, else a little further. The
     /// dashed lines of limits and the upright ones of marks don't count. Only where other texts have all of these places it goes
     /// further away. Null = the readings are too dense, or nothing is free: the dot alone then says where it was.

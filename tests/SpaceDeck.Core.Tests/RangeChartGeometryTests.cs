@@ -484,7 +484,11 @@ public class RangeChartGeometryTests
         for (var count = 2; count < 40; count++)
         {
             var values = Enumerable.Range(0, count).Select(i => 40f + (i * 1.4f)).ToArray();
-            var peak = Placer([Ink(values)], limits).PlacePeak(400, 170 - (values[^1] * 1.5), 90, 16);
+            var y = 170 - (values[^1] * 1.5);
+            var peak = Placer([Ink(values)], limits).PlacePeak(400, y, 90, 16);
+
+            // Only a point among the limits' words may go without: a line from it to words elsewhere would strike these out.
+            Assert.True(peak is not null || y < limits[^1].Bottom, $"no words at {y}");
             Assert.DoesNotContain(limits, l => peak is { } place && place.Box.Overlaps(l));
         }
     }
@@ -537,6 +541,23 @@ public class RangeChartGeometryTests
             [M(HistoryMarkKind.Crash, 500), M(HistoryMarkKind.Warning, 100), M(HistoryMarkKind.Critical, 115), M(HistoryMarkKind.Recording, -50, 130), M(HistoryMarkKind.Warning, 5000)],
             0, 1000, 20);
         Assert.Equal([(0, HistoryMarkKind.Recording, 1), (100, HistoryMarkKind.Critical, 2), (500, HistoryMarkKind.Crash, 1)], groups.Select(g => (g.AtUnixMs, g.Kind, g.Marks.Count)));
+    [Fact]
+    public void PlaceGap_StandsInTheMiddle_OrBesideOtherWords()
+    {
+        // The plot is 150 high from 20 on: the middle of 16 high words is at 87.
+        Assert.Equal(new RangeBox(150, 87, 100, 16), RangeTextPlacer.PlaceGap(Plot, 100, 300, 100, 16, []));
+        Assert.Null(RangeTextPlacer.PlaceGap(Plot, 100, 210, 100, 16, []));
+        Assert.Equal(96, RangeTextPlacer.PlaceGap(Plot, 100, 300, 100, 16, [new(0, 80, 400, 16)])?.Top); // right under
+
+        // No room under them: above. Before, the gap had no words then.
+        Assert.Equal(64, RangeTextPlacer.PlaceGap(Plot, 100, 300, 100, 16, [new(0, 80, 400, 80)])?.Top);
+
+        // Long words don't fit beside a limit's, short ones do: the caller tries them next.
+        RangeBox[] full = [new(220, 20, 180, 150)];
+        Assert.Null(RangeTextPlacer.PlaceGap(Plot, 0, 400, 100, 16, full));
+        Assert.Equal(87, RangeTextPlacer.PlaceGap(Plot, 0, 400, 30, 16, full)?.Top);
+    }
+
     }
 
     [Fact]
