@@ -698,7 +698,7 @@ public class PagesTests
         var limits = range.Charts[0].Limits;
         Assert.Equal(2, range.Charts[0].Lines.Count);
         Assert.All(limits.Where(l => l.Value == 85), l => Assert.Null(l.Names));
-        Assert.Equal("CPU Package", Assert.Single(limits, l => l.Value == 95).Names);
+        Assert.Equal("CPU package", Assert.Single(limits, l => l.Value == 95).Names);
         Assert.Equal(app.Store.SensorsById["lhm:/cpu/2"].Name, Assert.Single(limits, l => l.Value == 100).Names);
     });
 

@@ -206,12 +206,12 @@ public sealed class SensorItem : ObservableObject
     private string? _pickerName;
 
     /// <summary>
-    /// The name in History's list to choose from: with the kind where its device has another kind of sensor under the same name
-    /// (<see cref="Core.Formatting.SensorNames"/>). Set with <see cref="IsCharted"/>.
+    /// <see cref="ListName"/> in the lists to choose a sensor from: with the kind where its device has another kind of sensor under
+    /// the same name (<see cref="SensorNames"/>). The store sets it; in the classic look it is the plain name.
     /// </summary>
     public string PickerName
     {
-        get => _pickerName ?? Name;
+        get => _pickerName ?? ListName;
         internal set => SetProperty(ref _pickerName, value);
     }
 

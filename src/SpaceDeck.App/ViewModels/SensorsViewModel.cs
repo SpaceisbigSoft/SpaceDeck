@@ -212,7 +212,7 @@ public sealed partial class SensorsViewModel : ObservableObject
 
     /// <summary>
     /// The sensor search used across the app: every word must appear somewhere in the display name, the hardware's
-    /// name for it, the group or the kind ("cpu temp", "fan 3", "12v"). Blank matches everything.
+    /// name for it, the group or the kind ("cpu temp", "fan 3", "12v", also as names in lists end: "speed", "duty"). Blank matches everything.
     /// </summary>
     internal static bool MatchesSearch(SensorItem item, string? search)
     {
@@ -226,8 +226,10 @@ public sealed partial class SensorsViewModel : ObservableObject
         {
             if (!item.Name.Contains(word, StringComparison.OrdinalIgnoreCase)
                 && !item.OriginalName.Contains(word, StringComparison.OrdinalIgnoreCase)
+                && !item.PickerName.Contains(word, StringComparison.OrdinalIgnoreCase)
                 && !item.GroupName.Contains(word, StringComparison.OrdinalIgnoreCase)
-                && !item.Kind.ToString().Contains(word, StringComparison.OrdinalIgnoreCase))
+                && !item.Kind.ToString().Contains(word, StringComparison.OrdinalIgnoreCase)
+                && !SensorNames.IsKindSearched(item.Kind, word))
             {
                 return false;
             }

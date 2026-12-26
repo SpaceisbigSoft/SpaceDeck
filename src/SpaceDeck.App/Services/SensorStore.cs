@@ -163,6 +163,7 @@ public sealed partial class SensorStore : ObservableObject
         _freshnessTimer.Start();
         Appearance.Changed += RefreshStates; // 12- or 24-hour clock
         Themes.SkinManager.NewLookChanged += (_, _) => _ = NameSticksAsync();
+        Themes.SkinManager.NewLookChanged += (_, _) => NameForPickers();
         Appearance.Changed += () => OnPropertyChanged(nameof(MinMaxSinceText));
         Themes.SkinManager.NewLookChanged += (_, _) => OnPropertyChanged(nameof(MinMaxSinceText));
         Themes.SkinManager.SkinChanged += () =>
@@ -241,6 +242,7 @@ public sealed partial class SensorStore : ObservableObject
     private void RebuildCalculated()
     {
         BuildCalculated();
+        NameForPickers();
         CatalogApplied?.Invoke();
         QueueCalculated();
     }
@@ -625,6 +627,7 @@ public sealed partial class SensorStore : ObservableObject
             item.ApplyOverride(_customizations.Get(sensorId));
         }
 
+        NameForPickers();
         CustomizationApplied?.Invoke(sensorId);
         if (sensorId is null || _settings.CalculatedSensors.Exists(c => c.Inputs.Contains(sensorId)))
         {
@@ -847,6 +850,7 @@ public sealed partial class SensorStore : ObservableObject
             .GroupBy(h => h.Id, StringComparer.Ordinal)
             .Select(g => g.First())
             .Select(h => new ScreenTarget(h.Id, h.Name, h.Screen!.Width, h.Screen.Height))];
+        NameForPickers();
         CatalogApplied?.Invoke();
         _ = BackfillHistoryAsync(catalog.Version, items);
     }
@@ -873,7 +877,29 @@ public sealed partial class SensorStore : ObservableObject
         var installed = await Task.Run(() => MemoryModules.All);
         if (Themes.SkinManager.NewLook && NameSticks(installed))
         {
+            NameForPickers();
             CustomizationApplied?.Invoke(null); // tiles and lists took the names over already
+        }
+    }
+
+    /// <summary>
+    /// The names in the lists to choose from (<see cref="SensorItem.PickerName"/>). Hidden sensors aren't in them, so none is told
+    /// apart from those. The classic look keeps the plain names.
+    /// </summary>
+    private void NameForPickers()
+    {
+        var shown = Sensors.Where(s => !s.IsHidden).ToList();
+        var names = Themes.SkinManager.NewLook
+            ? SensorNames.Distinct(shown.Select(s => (s.ListName, s.Kind, s.HardwareId)))
+            : [.. shown.Select(s => s.Name)];
+        foreach (var (sensor, name) in shown.Zip(names))
+        {
+            sensor.PickerName = name;
+        }
+
+        foreach (var sensor in Sensors.Where(s => s.IsHidden))
+        {
+            sensor.PickerName = sensor.ListName;
         }
     }
 
