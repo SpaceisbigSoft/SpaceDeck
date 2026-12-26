@@ -35,6 +35,8 @@ public static class TemperatureLimits
                 hasBattery && !ProcessorLimits.IsDesktopIntel(hardwareName) ? (97, 100) : (85, 95),
             HardwareKind.Cpu when Is(name, "Core (Tctl/Tdie)") || Is(name, "Core (Tdie)") || Is(name, "Core (Tctl)") || Is(name, "CCDs Max (Tdie)") =>
                 ProcessorLimits.Ryzen(hardwareName),
+            // In the processor, which runs at 95 °C and more on purpose.
+            HardwareKind.Gpu when Is(name, "GPU Core") && GpuNames.IsAmdIntegrated(hardwareName) => (100, 105),
             HardwareKind.Gpu when Is(name, "GPU Core") => (80, 88),
             HardwareKind.Gpu when Is(name, "GPU Hot Spot") => (95, 105),
             HardwareKind.Gpu when Is(name, "GPU Memory") => (95, 105), // AMD memory junction

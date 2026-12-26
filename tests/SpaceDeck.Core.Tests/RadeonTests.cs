@@ -1,3 +1,4 @@
+using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
@@ -61,6 +62,18 @@ public sealed class RadeonTests
         var facts = new ReadingFacts($"{Card}/smalldata/0", SensorKind.SmallData, HardwareKind.Gpu, "GPU Memory Used", name) { Maximum = total, MaximumIsReal = true };
         Assert.Equal(expected, ReadingRules.Decide(facts, used, isFullLoad: false).State);
         Assert.Equal(NearMaximum.FillingUp, ReadingRules.NearMaximumOf(facts)); // "505 of 512 MB" stays
+    }
+
+    [Theory]
+    [InlineData("AMD Radeon(TM) 890M Graphics", 100, 105)]
+    [InlineData("AMD Radeon(TM) Graphics", 100, 105)]
+    [InlineData("AMD Radeon RX 9070 XT", 80, 88)]
+    [InlineData("NVIDIA GeForce RTX 3060 Ti", 80, 88)]
+    [InlineData("Intel UHD Graphics 770", 80, 88)]
+    public void GraphicsInTheProcessor_GetAsHotAsIt(string name, double warning, double critical)
+    {
+        Assert.Equal((warning, critical), TemperatureLimits.For(HardwareKind.Gpu, name, "GPU Core", "id"));
+        Assert.Equal((95, 105), TemperatureLimits.For(HardwareKind.Gpu, name, "GPU Hot Spot", "id"));
     }
 
     [Fact]
