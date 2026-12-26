@@ -32,6 +32,13 @@
     <MajorUpgrade Schedule="afterInstallInitialize"
                   DowngradeErrorMessage="A newer version of SpaceDeck is already installed. Uninstall it first to go back to an older version. Then check in its Settings that it starts with Windows, if you want that." />
 
+    <!--
+      "a": install every file, whatever version the one on the PC has. Windows decides which files to skip before the old
+      SpaceDeck is removed, so a library whose file version went down (MessagePack 3.1.13 says 3.1.0.0, 3.1.12 said 3.1.12.0)
+      would be skipped, then removed with the old version, and be missing. Only our own folder is concerned.
+    -->
+    <Property Id="REINSTALLMODE" Value="amus" />
+
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <!--
