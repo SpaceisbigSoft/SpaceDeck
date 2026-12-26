@@ -1129,6 +1129,37 @@ public class PagesTests
         Assert.False(MainViewModel.LeadsHere(checks, new("alerts"), _ => false));
     }
 
+    /// <summary>In the narrowest window, with the largest letters: the time shown keeps its room while it loads, and wraps before it is cut off.</summary>
+    [Theory]
+    [InlineData("AmberCrt")]
+    [InlineData("HighContrast")]
+    public void History_TheTimeShown_IsNeverCutOff(string skin) => WpfApp.Run(true, () =>
+    {
+        SkinManager.Apply(skin, newLook: true);
+        using var app = new TestApp();
+        app.Fill();
+        app.Show("history", 632, content =>
+        {
+            var range = app.History.Range;
+            range.IsShown = false;
+            var shown = Descendants(content).OfType<TextBlock>().Single(t => t.Name == "ShownTime");
+            var loading = Descendants(content).OfType<TextBlock>().First(t => t.Text == "Loading…");
+            range.RangeText = "Yesterday, 6:14 to 6:17 PM";
+            range.IsLoading = false;
+            WpfApp.Settle();
+            var (room, oneLine) = (shown.ActualWidth, shown.ActualHeight);
+
+            range.IsLoading = true;
+            WpfApp.Settle();
+            Assert.True(loading.IsVisible);
+            Assert.Equal((room, oneLine), (shown.ActualWidth, shown.ActualHeight));
+
+            range.RangeText = "Dec 22, 2025, 11:55:10 PM to Dec 23, 2025, 12:04:20 AM, and longer than any";
+            WpfApp.Settle();
+            Assert.True(shown.ActualHeight > oneLine * 1.5);
+        });
+    });
+
     private static HistoryLine Line(string id, long from, float low, float average, float high) =>
         new(id, [new HistoryPoint(from + 1000, average, low, high), new HistoryPoint(from + 3000, average, low, high)])
         {
