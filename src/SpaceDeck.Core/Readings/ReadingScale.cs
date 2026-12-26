@@ -115,7 +115,7 @@ public sealed record ReadingScale
             Written.Clear();
         }
 
-        return Written[key] = Make(reading, limits, unit, culture);
+        return Written.GetOrAdd(key, Make(reading, limits, unit, culture)); // not written over: another thread may have just made it
     }
 
     /// <summary>Everything a scale is made from. The number format by itself: two cultures of one name can write numbers differently.</summary>

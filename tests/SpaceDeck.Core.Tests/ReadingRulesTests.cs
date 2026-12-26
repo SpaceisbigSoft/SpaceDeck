@@ -238,7 +238,8 @@ public sealed class ReadingRulesTests
         var rule = new AlertRule { WarningAbove = 85, CriticalAbove = 95 };
         var facts = CpuTemperature() with { Rule = rule };
         var scale = ReadingScale.Of(facts, culture: Us);
-        Assert.Same(scale, ReadingScale.Of(facts with { Held = AlertLevel.Critical }, culture: Us));
+        Assert.Contains(Enumerable.Range(0, 50), _ => // other tests use the store too, and it is emptied when full
+            ReferenceEquals(ReadingScale.Of(facts, culture: Us), ReadingScale.Of(facts with { Held = AlertLevel.Critical }, culture: Us)));
         Assert.NotEqual(scale, ReadingScale.Of(facts, TemperatureUnit.Fahrenheit, Us));
         Assert.Equal("0", ReadingScale.Of(facts, culture: Us).MinimumText);
         rule.WarningAbove = 82.5; // the same object, changed
@@ -246,6 +247,23 @@ public sealed class ReadingRulesTests
         var comma = (CultureInfo)Us.Clone(); // the same name with the user's own decimal sign
         comma.NumberFormat.NumberDecimalSeparator = ",";
         Assert.Equal("warns at 82,5, critical from 95", ReadingScale.Of(facts, culture: comma).Words.Full);
+    }
+
+    /// <summary>Asked for by two threads at once, a scale isn't written over: both get the same one.</summary>
+    [Fact]
+    public void AScaleAskedForTwiceAtOnce_IsOne()
+    {
+        var facts = CpuTemperature() with { Rule = new AlertRule { WarningAbove = 85, CriticalAbove = 95 } };
+        var different = 0;
+        for (var i = 0; i < 2000; i++)
+        {
+            var one = facts with { TileMaximum = 200 + (i / 4096.0) };
+            var both = new ReadingScale[2];
+            Parallel.For(0, 2, n => both[n] = ReadingScale.Of(one, culture: Us));
+            different += ReferenceEquals(both[0], both[1]) ? 0 : 1;
+        }
+
+        Assert.InRange(different, 0, 20); // not none: the store is emptied when full, now and then just between the two
     }
 
     [Fact]

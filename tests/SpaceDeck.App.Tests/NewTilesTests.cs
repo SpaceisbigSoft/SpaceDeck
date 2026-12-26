@@ -846,10 +846,12 @@ public sealed class NewTilesTests : IDisposable
         Assert.True(Shown(WidgetType.Bar, 4, name).Lines > 1.5);
         foreach (var (type, rows) in new[] { (WidgetType.BigNumber, 2), (WidgetType.Bar, 2), (WidgetType.Gauge, 5) })
         {
+            // Two rows have room for a second line in some fonts (Segoe UI) and not in others; a gauge never has one.
             var flat = Shown(type, rows, name);
-            Assert.StartsWith("…", flat.Text, StringComparison.Ordinal);
             Assert.EndsWith("temperature", flat.Text, StringComparison.Ordinal);
-            Assert.True(flat.Lines < 1.5);
+            Assert.Equal(flat.Lines > 1.5, flat.Text == name);
+            Assert.True(flat.Lines > 1.5 || flat.Text.StartsWith('…'), $"{type}: {flat}");
+            Assert.True(type != WidgetType.Gauge || flat.Lines < 1.5, $"{type}: {flat}");
         }
 
         var brief = Shown(WidgetType.BigNumber, 4, "Hot spot");
