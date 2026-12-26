@@ -136,8 +136,98 @@ public sealed class DashboardFitTests
             Settle(shown);
             var usual = pc.Dashboards.Dashboards[0].Tiles[0].RowLabelWidth;
             var name = Descendants<TextBlock>(shown).First(t => t.Text == "System Fan #1");
-            Assert.Equal(isSidebar ? usual : Math.Round(usual * (1228 / 12.0) / 86), name.MaxWidth);
+            Assert.Equal(isSidebar ? usual : Math.Round(usual * 602 / 504), name.MaxWidth);
         }));
+    });
+
+    /// <summary>A list saved twelve columns wide, in windows of four to seven: its names take their share of the tile as it is drawn.</summary>
+    [Theory]
+    [InlineData(400)]
+    [InlineData(630)]
+    public void ANameInAWideList_LeavesRoomForItsBar_InANarrowWindow(double room) => WpfApp.Run(true, () =>
+    {
+        var list = Tile(0, 0, 12, 5);
+        (list.Type, list.Sensors) = (WidgetType.List, [Board + "/fan/1", Board + "/fan/2"]);
+        using var pc = new Pc(2, new DashboardDocument { Name = "List", Tiles = [list] });
+        Show(pc.Dashboards.Dashboards[0], room, 700, (_, panel) =>
+        {
+            Assert.Equal(room, Bounds(panel)[0].Width);
+            Assert.InRange(Descendants<TextBlock>(panel).First(t => t.Text == "System Fan #1").MaxWidth, room * 0.35, room * 0.37);
+        });
+    });
+
+    /// <summary>In a window of its own an ordinary dashboard has 32 px on both sides; a layout made for a screen is where it always was.</summary>
+    [Theory]
+    [InlineData(false, 16)]
+    [InlineData(true, 32)]
+    public void AWindowOfItsOwn_HasItsMargins(bool isScreenLayout, double right) => WpfApp.Run(true, () =>
+    {
+        var document = MainPage();
+        document.Screen = isScreenLayout ? new DashboardScreen() : null;
+        using var pc = new Pc(0, document);
+        var window = new DashboardWindow(new DashboardWindowState(), () => { }, pc.Dashboards.Dashboards[0], () => pc.Dashboards.Dashboards, pc.Store);
+        try
+        {
+            WpfApp.Settle();
+            Assert.Equal(new Thickness(32, 26, right, 20), ((FrameworkElement)window.FindName("DashCanvas")).Margin);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public void AGroupThatIsRemoved_OrOutOfSight_IsNotWatched() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(8, Parts());
+        var dashboard = pc.Dashboards.Dashboards[0];
+        DashboardGridPanel? unloaded = null;
+        var looks = 0;
+        Show(dashboard, 1216, 900, (canvas, panel) =>
+        {
+            Drop();
+            dashboard.DeleteTileCommand.Execute(dashboard.Tiles[0]);
+            Settle(canvas);
+            Assert.Equal((0, false), panel.Watched);
+
+            pc.Dashboards.UndoCommand.Execute(null);
+            pc.HasFans(8);
+            Settle(canvas);
+            Drop();
+            foreach (var tile in dashboard.Tiles.ToList())
+            {
+                dashboard.DeleteTileCommand.Execute(tile);
+            }
+
+            Settle(canvas);
+            Assert.Equal((0, false), panel.Watched);
+
+            pc.Dashboards.UndoCommand.Execute(null);
+            pc.Dashboards.UndoCommand.Execute(null);
+            pc.Dashboards.UndoCommand.Execute(null);
+            pc.Dashboards.UndoCommand.Execute(null);
+            pc.HasFans(8);
+            Settle(canvas);
+            Drop();
+            unloaded = panel;
+            panel.Now = () =>
+            {
+                looks++;
+                return DateTime.UtcNow;
+            };
+
+            void Drop()
+            {
+                pc.HasFans(5);
+                Settle(canvas);
+                Assert.Equal((1, true), panel.Watched); // it keeps the room of the fans that went
+            }
+        });
+        WpfApp.Settle();
+        looks = 0;
+        WpfApp.Show(() => new Button(), 100, 100, other => other.InvalidateArrange()); // a layout elsewhere
+        Assert.Equal((0, (0, false)), (looks, unloaded!.Watched));
     });
 
     [Fact]

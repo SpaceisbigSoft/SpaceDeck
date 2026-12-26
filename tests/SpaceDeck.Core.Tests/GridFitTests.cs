@@ -103,4 +103,23 @@ public class GridFitTests
         Assert.True(Update(5, 951, setup: "b"));
         Assert.Equal(5, held.Rows);
     }
+
+    /// <summary>Eight rows, then seven, then four: each step down waits its own minute, so the seventh row isn't gone after a second.</summary>
+    [Fact]
+    public void EveryFurtherDrop_WaitsAMinuteOfItsOwn()
+    {
+        var held = new HeldRows();
+        var start = new DateTime(2026, 1, 1);
+        int After(double seconds, int needed)
+        {
+            held.Update(needed, "a", isWaiting: false, start.AddSeconds(seconds));
+            return held.Rows;
+        }
+
+        Assert.Equal([8, 8, 8, 7, 7, 4], [After(0, 8), After(0, 7), After(59, 4), After(60, 4), After(118, 4), After(119, 4)]);
+        Assert.False(held.IsHolding);
+
+        // Up again in between: only what is higher still counts on.
+        Assert.Equal([9, 9, 9, 6, 6], [After(200, 9), After(210, 3), After(220, 6), After(270, 6), After(400, 6)]);
+    }
 }

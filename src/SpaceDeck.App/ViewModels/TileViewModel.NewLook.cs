@@ -128,7 +128,7 @@ public sealed partial class TileViewModel
         }
     }
 
-    /// <summary>The widest a row's name gets; the bar keeps the rest. Where the columns stretch, the view takes as much more (<see cref="StretchedConverter"/>).</summary>
+    /// <summary>The widest a row's name gets; the bar keeps the rest. Where the columns stretch, the view fits it to the tile as it is drawn (<see cref="StretchedConverter"/>).</summary>
     public double RowLabelWidth => Math.Round(((ColSpan * GridLayout.ColumnPitchPx) - GridLayout.GapPx) * 0.36);
 
     /// <summary>The graph's lines: ink, then dashed grey; more than two get the skin's colours. The tile's own colour comes first.</summary>

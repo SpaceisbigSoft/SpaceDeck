@@ -56,7 +56,7 @@
           <TextBlock VerticalAlignment="Center" FontSize="{DynamicResource Skin.Size.Small}" Foreground="{DynamicResource Skin.TextMuted}" TextWrapping="Wrap">
             <TextBlock.Style>
               <Style TargetType="TextBlock">
-                <Setter Property="Text" Value="Only when you resize it. Tiles keep their size. Off keeps every tile in place." />
+                <Setter Property="Text" Value="Only when you resize it. Off keeps every tile in place." />
                 <Style.Triggers>
                   <DataTrigger Binding="{Binding Selected.IsScreenLayout}" Value="True">
                     <Setter Property="Text" Value="Not for a layout with a frame: its tiles stay inside." />
