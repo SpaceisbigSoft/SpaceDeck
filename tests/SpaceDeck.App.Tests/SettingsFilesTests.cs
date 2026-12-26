@@ -2,6 +2,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Text.Json.Nodes;
 using SpaceDeck.App.Services;
+using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Layout;
 using SpaceDeck.Core.Storage;
@@ -55,6 +56,15 @@ public sealed class SettingsFilesTests : IDisposable
         File.WriteAllText(SettingsPath, "{ nope");
         File.Delete(SettingsPath + ".bak");
         Assert.False(AppSettings.Load().NewLook);
+    }
+
+    [Fact]
+    public void OnlyANewInstallIsLightOrDarkLikeWindows()
+    {
+        Assert.Equal(SkinManager.WindowsUsesLightTheme() ? "Monochrome" : "MonochromeDark", AppSettings.Load().Skin);
+
+        File.WriteAllText(SettingsPath, "{}"); // an update without a choice of its own keeps what it showed
+        Assert.Equal("Monochrome", AppSettings.Load().Skin);
     }
 
     [Fact]

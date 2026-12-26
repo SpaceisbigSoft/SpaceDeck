@@ -7,7 +7,7 @@
 .DESCRIPTION
     1. With -PreviousMsi (an older release), installs that first, so step 2 is an upgrade. Settings of the service and of
        the app are written and history is collected: after the upgrade and after uninstalling they must still be there.
-    2. Installs -Msi, then checks: one SpaceDeck entry in Apps at the new version, the SpaceDeckCollector service
+    2. Installs -Msi, then checks: every file of the MSI is there, one SpaceDeck entry in Apps at the new version, the SpaceDeckCollector service
        Running, its pipe answering, and %ProgramData%\SpaceDeck locked down (Users may only read).
     3. Uninstalls, then checks: the "start with Windows" entry, the service, the Apps entry and C:\Program Files\SpaceDeck are gone, and
        %ProgramData%\SpaceDeck (settings, history, logs) is still there.
@@ -74,7 +74,10 @@ function Test-Pipe {
         $pipe.Connect(5000)
         $buffer = [byte[]]::new(1)
         $read = $pipe.ReadAsync($buffer, 0, 1)
-        return $read.Wait(10000) -and $read.Result -eq 1
+        $answered = $read.Wait(10000)
+        if ($answered -and $read.Result -eq 1) { return $true }
+        Write-Host "Pipe connected, but $(if ($answered) { 'closed again' } else { 'nothing came for 10 s' })."
+        return $false
     } catch {
         Write-Host "Pipe not answering yet: $($_.Exception.Message)"
         return $false
@@ -111,6 +114,25 @@ function Assert-Installed([version]$Expected) {
         })
     if ($open.Count -gt 0) { throw "$dataDir lets $($open.IdentityReference -join ', ') write." }
     Write-Host "$dataDir is locked down."
+}
+
+# Every file in the MSI is on the PC with the MSI's content: an upgrade can leave one out (see REINSTALLMODE in Package.wxs).
+function Assert-AllFiles([string]$Package) {
+    $unpacked = Join-Path ([System.IO.Path]::GetTempPath()) "SpaceDeck-msi-$([guid]::NewGuid().ToString('N'))"
+    $p = Start-Process -FilePath msiexec.exe -Wait -PassThru -ArgumentList @('/a', "`"$Package`"", '/qn', "TARGETDIR=`"$unpacked`"")
+    if ($p.ExitCode -ne 0) { throw "msiexec /a failed with exit code $($p.ExitCode)." }
+    $exe = @(Get-ChildItem -LiteralPath $unpacked -Recurse -File -Filter SpaceDeck.exe)
+    if ($exe.Count -ne 1) { throw "Expected one SpaceDeck.exe in the unpacked MSI, found $($exe.Count)." }
+    $root = $exe[0].DirectoryName
+    $files = @(Get-ChildItem -LiteralPath $root -Recurse -File)
+    $wrong = @(foreach ($file in $files) {
+            $name = [System.IO.Path]::GetRelativePath($root, $file.FullName)
+            $installed = Join-Path $installDir $name
+            if (-not (Test-Path -LiteralPath $installed)) { "$name (missing)" }
+            elseif ((Get-FileHash -LiteralPath $installed).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) { "$name (another version)" }
+        })
+    if ($wrong.Count -gt 0) { throw "$($wrong.Count) of $($files.Count) files aren't as in the MSI: $(($wrong | Select-Object -First 20) -join ', ')." }
+    Write-Host "All $($files.Count) files of the MSI are installed."
 }
 
 # Something to lose: settings of the service and of the app, and the history the old version has saved so far.
@@ -174,6 +196,7 @@ try {
     } else {
         Invoke-Msiexec '/i' $Msi 'install.log'
     }
+    Assert-AllFiles $Msi
     Assert-Installed $version
     if (-not (Test-StartupEntry)) { throw 'Installing took away the "start with Windows" entry.' }
     if ($userData) { Assert-UserData $userData 'After the upgrade' }
@@ -196,6 +219,9 @@ try {
     $logs = Join-Path $dataDir 'logs'
     if (Test-Path -LiteralPath $logs) {
         Copy-Item -Path (Join-Path $logs 'collector-*.log') -Destination $LogDir -ErrorAction SilentlyContinue
+        # Its end in this output too, so nobody has to download it first.
+        Get-ChildItem -LiteralPath $logs -Filter 'collector-*.log' | Sort-Object LastWriteTime | Select-Object -Last 1 |
+            Get-Content -Tail 80 | ForEach-Object { Write-Host "  $_" }
     }
     throw
 }

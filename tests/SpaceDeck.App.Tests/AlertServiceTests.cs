@@ -1,5 +1,4 @@
 using System.IO;
-using System.Runtime.CompilerServices;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Model;
@@ -112,7 +111,7 @@ public sealed class AlertServiceTests
             var settings = Settings = new AppSettings { AlertsEnabled = false, NewLimitsPending = isUpdate };
             var customizations = new SensorCustomizationService();
             Store = new SensorStore(_client, settings, customizations);
-            var tray = (TrayService)RuntimeHelpers.GetUninitializedObject(typeof(TrayService)); // no icon; nothing here notifies
+            var tray = WpfApp.SilentTray();
             Alerts = new AlertService(Store, settings, tray, new SensorLinker(customizations, settings), new NtfyService(settings));
             Store.ApplyCatalog(new SensorCatalog(1, [new HardwareInfo("lhm:/memory/dimm/0", "Memory stick", HardwareKind.Memory, null, "lhm")],
             [

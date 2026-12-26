@@ -1,5 +1,4 @@
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -882,7 +881,7 @@ public class PagesTests
             var dialogs = new DialogService(Store, Settings, fans);
             var linker = new SensorLinker(customizations, Settings);
             var phone = new NtfyService(Settings);
-            var tray = (TrayService)RuntimeHelpers.GetUninitializedObject(typeof(TrayService)); // no icon on this PC; nothing here notifies
+            var tray = WpfApp.SilentTray();
             _alertService = new AlertService(Store, Settings, tray, linker, phone);
             var recorder = new RecordingService(Store);
             var automation = new AutomationService(Settings, fans, Store, _alertService, recorder);

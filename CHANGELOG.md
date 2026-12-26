@@ -30,24 +30,29 @@ Good to know before you update:
 - **Known problem: moving pictures can hang the cooler's USB connection** (Lian Li GA II LCD). The screen freezes and the
   coolant reading is gone; the pump went on in every hang so far. It can also happen with the GIFs and videos of 0.2.x.
   There is no cure yet, so the new displays stand still at first, and moving ones are marked experimental. "Restart
-  cooler USB" brought the cooler back in three real hangs. If it doesn't, shut the PC down.
-<!-- LEAD: when the plugin's commit is pinned, take the arrow and the comment signs off the next lines, put the number in,
-and delete this note. A version can't be published while it is here (scripts/Test-ReleaseReady.ps1).
-- **The FanControl plugin in this release is 2.0.???.** New since 0.2.3:
+  cooler USB" brought the cooler back in four real hangs. If it doesn't, shut the PC down.
+- **The FanControl plugin in this release is 2.0.242.** New since 0.2.3:
   - It doesn't cure the hanging USB connection. Plug the cooler's USB cable straight into a USB 2.0 header on the
     motherboard, not into a hub or splitter.
   - If the cooler refuses pictures, the plugin stops sending them for a while, and the coolant, pump and fan readings go on.
   - Fan curves stay with the right fans however long the PC was off, and when a hub moves to another USB port.
   - A leftover pump control of the GA II LCD, which did nothing, is gone from FanControl. The pump's speed is still shown.
+    FanControl then says that the sensor "…/ch1/ctl" is missing, for each profile that still has it: click Cancel, look
+    whether the pump's real control (the motherboard's pump header) is on, and save the profile.
   - A wireless receiver that has failed is reset, and wireless fans get their speed before their lighting.
-  - Saved ring colors are no longer lost while their file is in use, and a failing device no longer fills the log.
--->
+  - A wireless receiver that sends a broken list is asked again at once, so the log no longer fills with "list failed".
+  - Saved ring colors are no longer lost while their file is in use or when FanControl is closed abruptly, and a failing
+    device no longer fills the log.
+  - The cooler's screen recovers when SpaceDeck's service stalls in the middle of a picture, and FanControl closes faster
+    when an OpenRGB program hangs.
 - **Before you install the plugin, update FanControl to V245 or newer** (an older one then shows no sensors at all) and close
   L-Connect. **Afterwards look at the Lian Li controls in FanControl:** they can come back switched off and without
   their curves. Switch them on, choose the curves again, save the profile, and look at the fan and pump speeds. The
   motherboard's pump header needs a curve with a minimum of 60 %.
 - Let radiator fans follow the higher of coolant and CPU temperature (a Mix curve with Max in FanControl). When the cooler
   hangs, the coolant reading is gone, and a curve that uses only that no longer controls the fans.
+- The installer can say once or twice that a restart is required, because SpaceDeck's background service is still running then.
+  Carry on: in our test no restart was needed.
 - Smart App Control in Windows 11 can block the installer, as it isn't code-signed yet, and has no "Run anyway".
 - Not tried on a real PC yet: windows returning after sleep.
 
@@ -136,7 +141,7 @@ In both looks:
 - The setup checklist (Diagnostics, or Settings → Troubleshooting in the new look) says that readings have
   stopped, since when, and what to do. It says "Everything is set up" only when the processor temperature and the motherboard are
   really read, lists all versions, and offers a daily check for new ones.
-- A new installation takes over Windows' text size (up to 125 %).
+- A new installation starts light or dark, as Windows is set, and takes over Windows' text size (up to 125 %).
 - The fan profile choice "Keep the previous profile" is now "Go back to the previous profile", which is what it does.
 - Dates read the same everywhere, in the order Windows uses: "Dec 17" in the US, "17 Dec" in Britain.
 - Past alerts are kept for a year. The CSV export says on every row whether it is a reading or an average.

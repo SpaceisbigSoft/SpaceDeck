@@ -1,5 +1,4 @@
 using System.IO;
-using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
 using SpaceDeck.App.Remote;
 using SpaceDeck.App.Services;
@@ -98,7 +97,7 @@ public sealed class FanProfilePickerTests : IDisposable
     {
         var services = new ServiceCollection();
         services.AddSingleton(settings).AddSingleton(fans).AddSingleton(client);
-        services.AddSingleton((TrayService)RuntimeHelpers.GetUninitializedObject(typeof(TrayService))); // no icon on this PC; nothing here notifies
+        services.AddSingleton(WpfApp.SilentTray());
         services.AddSingleton(new DashboardRepository(Path.Combine(AppSettings.Directory, "dashboards")));
         foreach (var type in new[]
         {

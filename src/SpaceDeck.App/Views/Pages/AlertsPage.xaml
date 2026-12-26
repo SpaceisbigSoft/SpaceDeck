@@ -108,7 +108,7 @@
                 <DockPanel Margin="0,8,0,0" Visibility="{Binding Blocked, Converter={StaticResource VisibleWhen}}">
                   <c:StateMark DockPanel.Dock="Left" State="Info" VerticalAlignment="Center" Margin="0,0,8,0" />
                   <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Replace…" Command="{Binding ReplaceInputCommand}"
-                          VerticalAlignment="Center" Margin="12,0,0,0" AutomationProperties.HelpText="{Binding Blocked}"
+                          VerticalAlignment="Center" Margin="12,0,0,0" AutomationProperties.HelpText="{Binding Blocked, TargetNullValue=''}"
                           Visibility="{Binding CanReplaceInput, Converter={StaticResource VisibleWhen}}" />
                   <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Blocked, StringFormat='{}{0} These limits don’t work.'}" VerticalAlignment="Center" />
                 </DockPanel>

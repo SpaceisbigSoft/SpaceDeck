@@ -1,9 +1,12 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 
 namespace SpaceDeck.App.Tests;
@@ -44,6 +47,18 @@ internal static class WpfApp
             }
         });
         error?.Throw();
+    }
+
+    /// <summary>
+    /// The app's tray service without its icon on this PC. What it is asked to show goes nowhere: Windows shows balloons only for
+    /// a visible icon. Something may well be: "Monitoring stopped" comes after a minute, and a slow run takes longer.
+    /// </summary>
+    public static TrayService SilentTray()
+    {
+        var tray = (TrayService)RuntimeHelpers.GetUninitializedObject(typeof(TrayService));
+        var icon = typeof(TrayService).GetField("_icon", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        icon.SetValue(tray, Activator.CreateInstance(icon.FieldType)); // a NotifyIcon starts invisible
+        return tray;
     }
 
     /// <summary>Layout, bindings, Loaded and whatever they started.</summary>

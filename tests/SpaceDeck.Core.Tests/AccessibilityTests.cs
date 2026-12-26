@@ -127,6 +127,10 @@ public class AccessibilityTests
     [InlineData(0, 1.0)]
     public void ANewInstallation_StartsWithWindowsTextSize(int percent, double scale) => Assert.Equal(scale, WindowsAids.FirstScale(percent));
 
+    [Fact]
+    public void ANewInstallation_IsLightOrDark_LikeWindows() =>
+        Assert.Equal(("Monochrome", "MonochromeDark"), (WindowsAids.FirstSkin(true), WindowsAids.FirstSkin(false)));
+
     [Theory]
     [InlineData("CPU", SensorKind.Temperature, HardwareKind.SuperIo, "Measured by the motherboard")]
     [InlineData("CPU Package", SensorKind.Temperature, HardwareKind.Cpu, "This is the one to watch")]

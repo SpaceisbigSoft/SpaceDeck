@@ -32,4 +32,7 @@ public static class WindowsAids
         >= 110 => 1.1,
         _ => 1.0,
     };
+
+    /// <summary>The skin of a new installation: light or dark, as Windows shows its apps. Never asked again later.</summary>
+    public static string FirstSkin(bool windowsIsLight) => windowsIsLight ? "Monochrome" : "MonochromeDark";
 }
