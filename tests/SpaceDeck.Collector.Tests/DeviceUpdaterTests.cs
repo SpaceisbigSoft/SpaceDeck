@@ -261,6 +261,29 @@ public class DeviceUpdaterTests
         Assert.False(_updater.IsBlank(cpu, other));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WithoutTheLock_OnlyWhatWasWrittenNowIsNew(bool isEveryCoreRead)
+    {
+        FakeSensor tctl = new(SensorType.Temperature, "Core (Tctl/Tdie)"), load = new(SensorType.Load, "CPU Total");
+        FakeSensor[] table = [new(SensorType.Temperature, "SoC"), new(SensorType.Power, "SOC Power"), new(SensorType.Current, "TDC"), new(SensorType.Clock, "Fabric")];
+        FakeSensor[] always = [new(SensorType.Voltage, "Core #1 VID"), new(SensorType.Clock, "Bus Speed")];
+        FakeSensor[] core1 = [new(SensorType.Clock, "Core #1"), new(SensorType.Factor, "Core #1")];
+        FakeSensor core2 = new(SensorType.Clock, "Core #2");
+        FakeSensor[] derived = [new(SensorType.Clock, "Core #1 (Effective)"), new(SensorType.Clock, "Cores (Average)"), new(SensorType.Clock, "Cores (Average Effective)")];
+        FakeSensor[] all = [tctl, load, .. table, .. always, .. core1, core2, .. derived];
+        var cpu = new FakeHardware("Ryzen", "amdcpu", "0") { HardwareType = HardwareType.Cpu, Sensors = all, OnUpdate = () => Array.ForEach(all, s => s.Write(50)) };
+        _updater.Update([cpu]);
+        Assert.All(all, s => Assert.False(_updater.IsBlank(cpu, s)));
+
+        cpu.OnUpdate = () => Array.ForEach([.. always, .. isEveryCoreRead ? core1 : [], core2, .. derived], s => s.Write(50)); // no Tctl, no table
+        _updater.Update([cpu]);
+
+        FakeSensor[] shown = [load, .. always, .. isEveryCoreRead ? [.. core1, core2, .. derived] : Array.Empty<FakeSensor>()];
+        Assert.Equal(shown.ToHashSet(), all.Where(s => !_updater.IsBlank(cpu, s)).ToHashSet());
+    }
+
     [Fact]
     public void AnAmdCpusTemperatureThatAloneReadsZero_BlanksOnlyWhatIsReadWithIt()
     {
