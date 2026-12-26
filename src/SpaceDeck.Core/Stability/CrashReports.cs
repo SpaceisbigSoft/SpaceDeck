@@ -206,7 +206,11 @@ public static class CrashReports
     {
         ArgumentNullException.ThrowIfNull(report);
         var tops = new[] { SensorKind.Temperature, SensorKind.Power }
-            .Select(kind => MeasuredSensors(report).Where(s => s.Kind == kind && s.Max is not null).MaxBy(s => s.Max))
+            .Select(kind =>
+            {
+                var measured = MeasuredSensors(report).Where(s => s.Kind == kind && s.Max is not null).ToList();
+                return (kind == SensorKind.Temperature ? CpuTemperatures.WithoutMisleading(measured, s => s.Name, s => s.Hardware) : measured).MaxBy(s => s.Max);
+            })
             .OfType<CrashSensorPeak>().ToList();
         var names = SensorNames.Distinct(tops.Select(s => (s.Name, s.Kind)));
         return tops.Count == 0 ? null : string.Join(" · ", tops.Zip(names, (top, name) => $"{name} max {UnitFormatter.Format(top.Kind, top.Max, unit, culture)}"));

@@ -41,6 +41,11 @@ public static class SectionText
             return "888" + NumberFormatInfo.GetInstance(culture ?? CultureInfo.CurrentCulture).NumberDecimalSeparator + "8 MB/s";
         }
 
+        if (kind == SensorKind.TimeSpan)
+        {
+            return UnitFormatter.WidestDuration;
+        }
+
         double usual = kind switch
         {
             SensorKind.Temperature or SensorKind.Load or SensorKind.Control or SensorKind.Level => 100,

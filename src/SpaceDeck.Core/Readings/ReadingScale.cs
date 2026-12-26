@@ -337,13 +337,13 @@ public sealed record ReadingScale
         : kind == SensorKind.TemperatureDifference ? value * 9 / 5
         : value;
 
-    private static string Limit(SensorKind kind, double value, TemperatureUnit unit, IFormatProvider culture) => kind == SensorKind.Throughput
+    private static string Limit(SensorKind kind, double value, TemperatureUnit unit, IFormatProvider culture) => kind is SensorKind.Throughput or SensorKind.TimeSpan
         ? UnitFormatter.Format(kind, (float)value, unit, culture)
         : Shown(kind, value, unit).ToString(kind == SensorKind.Voltage ? "0.###" : "#,0.#", culture);
 
     private static string End(SensorKind kind, double value, TemperatureUnit unit, IFormatProvider culture)
     {
-        if (kind == SensorKind.Throughput && value != 0)
+        if (kind is SensorKind.Throughput or SensorKind.TimeSpan && value != 0)
         {
             return UnitFormatter.Format(kind, (float)value, unit, culture);
         }

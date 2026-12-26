@@ -136,6 +136,7 @@ public sealed partial class RuleEditorViewModel : ObservableObject, IDisposable
     {
         SensorKind.Temperature => _store.TemperatureUnit == TemperatureUnit.Fahrenheit ? "°F" : "°C",
         SensorKind.Throughput => "MB/s",
+        SensorKind.TimeSpan => "s", // shown as "33 min"
         { } kind => SelectedSensor?.DisplayUnit ?? UnitOf(kind),
         null => "",
     };

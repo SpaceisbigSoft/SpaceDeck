@@ -49,6 +49,11 @@ public static class ReadingText
             return "8888" + NumberFormatInfo.GetInstance(culture ?? CultureInfo.CurrentCulture).NumberDecimalSeparator + "8 MB/s";
         }
 
+        if (kind == SensorKind.TimeSpan)
+        {
+            return UnitFormatter.WidestDuration;
+        }
+
         var usual = kind switch
         {
             SensorKind.Fan or SensorKind.Clock => 1000,

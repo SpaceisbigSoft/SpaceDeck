@@ -23,6 +23,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     private long _sequence;
     private float? _pump = 2910;
     private float? _cpu = 41;
+    private float? _wrongCpu;
     private bool _mayChange = true;
     private bool _board;
     private bool _frozen;
@@ -89,7 +90,7 @@ public sealed class CoolerUsbRestarterTests : IDisposable
     private ValuesMessage Poll()
     {
         _volts = _frozen ? _volts : 1.2f + (++_sequence % 5 * 0.008f);
-        float?[] values = _board ? [_pump, _cpu, 1480, _volts, 12.1f, 5.04f, 3.36f, 1.05f, 1.8f] : [_pump, _cpu];
+        float?[] values = _board ? [_pump, _cpu, 1480, _volts, 12.1f, 5.04f, 3.36f, 1.05f, 1.8f] : _wrongCpu is not null ? [_pump, _cpu, _wrongCpu] : [_pump, _cpu];
         return new ValuesMessage(1, ++_sequence, 0, values, new float?[values.Length], new float?[values.Length]);
     }
 
@@ -1056,6 +1057,28 @@ public sealed class CoolerUsbRestarterTests : IDisposable
                 new SensorInfo("cpufan", "chip", "CPU Fan", SensorKind.Fan, "RPM", "lhm", null),
                 .. Enumerable.Range(1, 6).Select(i => new SensorInfo($"v{i}", "chip", $"Voltage #{i}", SensorKind.Voltage, "V", "lhm", null)),
             ]));
+    }
+
+    /// <summary>A Ryzen 9 7950X: its power controller says 111 °C now and then. Without the real temperature everything counts.</summary>
+    [Fact]
+    public void AWrongCpuTemperature_StopsNoRestart_WhileTheRealOneIsThere()
+    {
+        _wrongCpu = 111;
+        _hub.PublishCatalog(new SensorCatalog(1,
+            [new HardwareInfo("chip", "NCT6701D", HardwareKind.SuperIo, null, "lhm"), new HardwareInfo("cpu", "AMD Ryzen 9 7950X", HardwareKind.Cpu, null, "lhm")],
+            [
+                new SensorInfo("pump", "chip", "Pump Fan", SensorKind.Fan, "RPM", "lhm", null),
+                new SensorInfo("tctl", "cpu", "Core (Tctl/Tdie)", SensorKind.Temperature, "°C", "lhm", null),
+                new SensorInfo("package", "cpu", "Package", SensorKind.Temperature, "°C", "lhm", null),
+            ]));
+        Hang();
+        Assert.Equal((CoolerRestartBlock.None, 41), (State.Block, State.CpuCelsius));
+        _cpu = null;
+        Run(1);
+        Assert.Equal((CoolerRestartBlock.CpuHot, 111), (State.Block, State.CpuCelsius));
+        _cpu = 82;
+        Run(6); // numbers alone are sent every five seconds
+        Assert.Equal((CoolerRestartBlock.CpuHot, 82), (State.Block, State.CpuCelsius));
     }
 
     [Fact]

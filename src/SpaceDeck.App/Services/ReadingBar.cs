@@ -333,6 +333,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         IsLive = state.Kind == ReadingStateKind.Live;
         RowText = IsLive ? _sensor.Kind == SensorKind.Throughput ? Text : RowOf(facts, value) : state.ShortText;
         WidestText = _sensor.Kind == SensorKind.Fan ? ReadingState.StoppedFan.Text
+            : _sensor.Kind == SensorKind.TimeSpan ? UnitFormatter.WidestDuration
             : RowOf(facts, scale.HasScale ? (float)scale.Maximum : _sensor.Max ?? value);
         if (_tile?.Type == WidgetType.BigNumber)
         {
@@ -368,7 +369,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         _roomFor = from;
         var room = ReadingText.WidestTile(_sensor.Kind, from.Item1, from.Item2, _sensor.Min, _sensor.Max, _tile?.Decimals, _sensor.HasNominal, _display.TemperatureUnit);
         (RoomNumber, RoomUnit) = Split(room);
-        RoomPeak = "Peak " + (_sensor.Kind == SensorKind.Throughput ? room : RoomNumber);
+        RoomPeak = "Peak " + (_sensor.Kind is SensorKind.Throughput or SensorKind.TimeSpan ? room : RoomNumber);
     }
 
     /// <summary>"95 of 172 W" and "6.8 of 8 GB" where the maximum means something; else just the value.</summary>
@@ -390,8 +391,8 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Without its unit, which stands beside the large number; transfer rates change theirs, so they keep it.</summary>
-    private string Bare(float value) => _sensor.Kind == SensorKind.Throughput ? Format(value) : Split(Format(value)).Number;
+    /// <summary>Without its unit, which stands beside the large number; transfer rates and times change theirs, so they keep it.</summary>
+    private string Bare(float value) => _sensor.Kind is SensorKind.Throughput or SensorKind.TimeSpan ? Format(value) : Split(Format(value)).Number;
 
     private string? ReachedText(string word, float? value, DateTimeOffset? at)
     {

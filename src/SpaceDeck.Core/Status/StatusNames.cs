@@ -16,6 +16,7 @@ public static class StatusNames
         // The hardware gives a load, a power and a temperature the same name.
         "CPU Package" when kind == SensorKind.Power => "CPU power",
         "CPU Package" => "CPU package",
+        "Package" when kind == SensorKind.Power && hardware == HardwareKind.Cpu => "CPU power", // AMD's name for the same
         "GPU Core" when kind == SensorKind.Load => "GPU load",
         "GPU Core" when kind == SensorKind.Clock => "GPU core clock",
         "GPU Core" => "GPU core",
@@ -25,7 +26,8 @@ public static class StatusNames
         "GPU Hot Spot" => "GPU hot spot",
         "GPU Memory" => "GPU memory",
         "GPU Memory Junction" => "GPU memory junction",
-        "Core (Tctl/Tdie)" or "Core (Tdie)" or "Core (Tctl)" when hardware == HardwareKind.Cpu => "CPU temperature",
+        "Core (Tctl/Tdie)" or "Core (Tdie)" when hardware == HardwareKind.Cpu => "CPU temperature",
+        CpuTemperatures.OffsetName when hardware == HardwareKind.Cpu => "CPU control temperature", // stands above the real one beside it
 
         // A drive's only name for it is "Temperature": say which drive.
         "Temperature" or "Composite Temperature" when kind == SensorKind.Temperature => $"{hardwareName} temperature",
@@ -46,6 +48,7 @@ public static class StatusNames
     public static string InList(string originalName, SensorKind kind, HardwareKind hardware) => originalName switch
     {
         "CPU Package" or "GPU Core" or "GPU Package" or "GPU Power" or "GPU Hot Spot" or "GPU Memory Junction" or "Pump" or "Pump Fan" => For(originalName, kind, hardware, ""),
+        "Package" when kind == SensorKind.Power => For(originalName, kind, hardware, ""),
         _ => originalName,
     };
 

@@ -144,7 +144,7 @@ public static class CoolerScreenLayout
 
     private static bool Has(ScreenSensor sensor, string text) => sensor.OriginalName.Contains(text, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The first sensor matching a name in order; otherwise any non-advanced one of that kind.</summary>
+    /// <summary>The first sensor matching a name in order; otherwise any non-advanced one of that kind that isn't another part's.</summary>
     private static ScreenSensor? PickNamed(IReadOnlyList<ScreenSensor> sensors, HardwareKind hardware, SensorKind kind, IReadOnlyList<string> names)
     {
         foreach (var name in names)
@@ -155,6 +155,7 @@ public static class CoolerScreenLayout
             }
         }
 
-        return sensors.FirstOrDefault(s => s.HardwareKind == hardware && s.Kind == kind && !s.IsAdvanced);
+        return sensors.FirstOrDefault(s => s.HardwareKind == hardware && s.Kind == kind && !s.IsAdvanced
+            && !(hardware == HardwareKind.Cpu && CpuTemperatures.IsOtherPart(s.OriginalName)));
     }
 }

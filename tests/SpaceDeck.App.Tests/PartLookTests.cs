@@ -563,4 +563,45 @@ public sealed class PartLookTests
             .Select(i => VisualTreeHelper.GetChild(root, i))
             .SelectMany(child => child is TextBlock text ? [text.Text] : Texts(child));
     });
+
+    /// <summary>AMD has no temperature per core: the clocks stand at the edge, not beside a hole. The classic look keeps its columns.</summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public void CoresWithoutTemperatures_HaveNoColumnForThem(bool newLook, int columns) => WpfApp.Run(newLook, () =>
+    {
+        using var pc = new Pc((Cpu, "Core (Tctl/Tdie)", SensorKind.Temperature, 61), (Cpu, "Core #1", SensorKind.Clock, 4500), (Cpu, "Core #2", SensorKind.Clock, 4400));
+        var spec = new TileSpec { Type = WidgetType.Section, Section = "cpu", Rows = ["core_clock", "core_temp", "temp"] };
+        var rows = Sections.Plan(spec, pc.Store.Sensors).Rows;
+        Assert.Equal([columns, columns, columns], rows.Select(r => r.Values.Count));
+        Assert.Equal(["Core 1", "Core 2", "Temperature"], rows.Select(r => r.Label));
+        Assert.Equal("Core (Tctl/Tdie)", rows[2].Values[^1]?.OriginalName);
+    });
+
+    [Theory]
+    [InlineData("Core (SVI2 TFN)")]
+    [InlineData("VDDCR")]
+    public void ARyzensOwnVoltage_IsTheVcore_WhereTheBoardHasNone(string name) => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc((Cpu, "Core (Tctl/Tdie)", SensorKind.Temperature, 61), (Cpu, "Core #1 VID", SensorKind.Voltage, 0.4f), (Cpu, "VDDCR SoC", SensorKind.Voltage, 1.05f), (Cpu, name, SensorKind.Voltage, 1.1f));
+        Assert.Equal(name, Sections.Plan(Part("cpu"), pc.Store.Sensors).Rows.Single(r => r.Key == "Vcore").Values[0]?.OriginalName);
+        var rails = DefaultDashboard.Create(pc.Store.Sensors).Tiles.Single(t => t.Type == WidgetType.Rails);
+        Assert.Equal([pc[Cpu, name, SensorKind.Voltage].Id], rails.Sensors);
+    });
+
+    [Fact]
+    public void AnotherPartsTemperature_IsNeverCalledTheProcessors() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc((Cpu, "SoC", SensorKind.Temperature, 41), (Cpu, "GFX", SensorKind.Temperature, 42), (Cpu, "IOD Hotspot", SensorKind.Temperature, 43), (Cpu, "L3 (CCD1)", SensorKind.Temperature, 44));
+        Assert.DoesNotContain(DefaultDashboard.Create(pc.Store.Sensors).Tiles, t => t.Title == "CPU");
+        Assert.Null(DefaultDashboard.PickForCooler(pc.Store.Sensors, null).Cpu);
+        Assert.Empty(DefaultDashboard.CreateStarter(Core.Dashboards.DashboardStarter.SquareScreen, pc.Store.Sensors).Document.Tiles);
+    });
+
+    [Fact]
+    public void AnUnknownTemperatureOfTheProcessor_StillStandsForIt() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc((Cpu, "SoC", SensorKind.Temperature, 41), (Cpu, "Core #1", SensorKind.Temperature, 50));
+        Assert.Equal("Core #1", DefaultDashboard.PickForCooler(pc.Store.Sensors, null).Cpu?.OriginalName);
+    });
 }

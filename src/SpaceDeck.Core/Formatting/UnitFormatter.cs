@@ -46,7 +46,7 @@ public static class UnitFormatter
             SensorKind.Data => string.Create(culture, $"{v:F1} GB"),
             SensorKind.SmallData => string.Create(culture, $"{v:N0} MB"),
             SensorKind.Throughput => Rate(v, RateUnitOf(v, null), culture),
-            SensorKind.TimeSpan => string.Create(culture, $"{v:N0} s"),
+            SensorKind.TimeSpan => Duration(v, culture),
             SensorKind.Energy => string.Create(culture, $"{v:N0} mWh"),
             SensorKind.Noise => string.Create(culture, $"{v:F1} dBA"),
             SensorKind.Timing => string.Create(culture, $"{v:G4}"),
@@ -56,12 +56,12 @@ public static class UnitFormatter
 
     /// <summary>
     /// Like <see cref="Format"/> but with a fixed number of decimals (a dashboard tile setting). Throughput keeps its
-    /// automatic B/s…GB/s scaling. Null <paramref name="decimals"/> means the default precision.
+    /// automatic B/s…GB/s scaling, and a time its hours and minutes. Null <paramref name="decimals"/> means the default precision.
     /// </summary>
     public static string Format(SensorKind kind, float? value, int? decimals, TemperatureUnit temperatureUnit = TemperatureUnit.Celsius, IFormatProvider? culture = null)
     {
         var text = Format(kind, value, temperatureUnit, culture);
-        if (decimals is not { } d || text == Missing || kind == SensorKind.Throughput || value is not { } v)
+        if (decimals is not { } d || text == Missing || kind is SensorKind.Throughput or SensorKind.TimeSpan || value is not { } v)
         {
             return text;
         }
@@ -74,6 +74,25 @@ public static class UnitFormatter
         var space = text.IndexOf(' ', StringComparison.Ordinal);
         var unit = space < 0 ? "" : text[space..];
         return shown.ToString("N" + Math.Clamp(d, 0, 4).ToString(CultureInfo.InvariantCulture), culture) + unit;
+    }
+
+    /// <summary>As wide as <see cref="Duration"/> usually gets.</summary>
+    public const string WidestDuration = "88\u00A0h\u00A088 min";
+
+    /// <summary>
+    /// Seconds as people say them: "45 s", "33 min", "1 h 54 min", "3 d 4 h". What has begun but isn't over doesn't count, as on a
+    /// clock. Only the last space is a plain one: the text before it is the number, the text after it the unit.
+    /// </summary>
+    public static string Duration(float seconds, IFormatProvider? culture = null)
+    {
+        culture = Grouped(culture);
+        var all = (long)Math.Round(Math.Abs((double)seconds));
+        var sign = seconds < 0 && all > 0 ? "-" : "";
+        var (days, hours, minutes) = (all / 86_400, all / 3_600 % 24, all / 60 % 60);
+        return all < 60 ? string.Create(culture, $"{sign}{all} s")
+            : all < 3_600 ? string.Create(culture, $"{sign}{minutes} min")
+            : days == 0 ? string.Create(culture, $"{sign}{hours}\u00A0h\u00A0{minutes} min")
+            : string.Create(culture, $"{sign}{days:N0}\u00A0d\u00A0{hours} h");
     }
 
     /// <summary>"°C", "RPM": the unit <see cref="Format(SensorKind, float?, TemperatureUnit, IFormatProvider?)"/> writes; empty for a kind without one. A speed's changes with its size, so it has none here.</summary>

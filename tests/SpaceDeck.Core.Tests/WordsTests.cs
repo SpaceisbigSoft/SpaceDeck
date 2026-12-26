@@ -16,6 +16,8 @@ public class WordsTests
     [InlineData("Pump", SensorKind.Fan, HardwareKind.Cooler, "Cooler pump")]
     [InlineData("CPU Package", SensorKind.Temperature, HardwareKind.Cpu, "CPU package")]
     [InlineData("CPU Package", SensorKind.Power, HardwareKind.Cpu, "CPU power")]
+    [InlineData("Package", SensorKind.Power, HardwareKind.Cpu, "CPU power")] // AMD
+    [InlineData("Package", SensorKind.Temperature, HardwareKind.Cpu, "Package")]
     [InlineData("GPU Core", SensorKind.Load, HardwareKind.Gpu, "GPU load")]
     [InlineData("GPU Package", SensorKind.Power, HardwareKind.Gpu, "GPU power")]
     [InlineData("GPU Power", SensorKind.Load, HardwareKind.Gpu, "GPU power load")] // NVIDIA: in percent, beside the watts
@@ -109,4 +111,9 @@ public class WordsTests
     {
         Others = [.. readings.Others.Select(o => o.Part == PumpDisplayPart.Gpu ? o with { Number = "61", Fraction = 0.61 } : o)],
     };
+
+    [Fact]
+    public void AnOldRyzensTwoTemperatures_HaveTwoNames() =>
+        Assert.Equal(["CPU temperature", "CPU temperature", "CPU control temperature"],
+            new[] { "Core (Tctl/Tdie)", "Core (Tdie)", "Core (Tctl)" }.Select(n => StatusNames.For(n, SensorKind.Temperature, HardwareKind.Cpu, "")));
 }

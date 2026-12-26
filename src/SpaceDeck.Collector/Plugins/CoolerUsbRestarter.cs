@@ -84,6 +84,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
     private readonly PumpHistory _pump = new();
     private readonly PumpHeaders _headers = new();
     private int[] _cpuTemperatures = [];
+    private (int Misleading, int Real)[] _misleading = [];
     private int _catalogVersion = -1;
     private float? _cpu;
     private PumpWatch? _watch;
@@ -277,6 +278,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
             _catalogVersion = catalog.Version;
             _headers.SetSensors(catalog);
             _cpuTemperatures = CoolerRestartSensors.CpuTemperatures(catalog);
+            _misleading = CoolerRestartSensors.MisleadingCpuTemperatures(catalog);
         }
     }
 
@@ -323,7 +325,7 @@ internal sealed partial class CoolerUsbRestarter : BackgroundService
             }
 
             var rpm = _headers.Rpm; // null also while the board only repeats old values, or a jump waits to be confirmed
-            _cpu = known ? CoolerRestartSensors.Highest(values.Values, _cpuTemperatures) : null;
+            _cpu = known ? CoolerRestartSensors.HottestCpu(values.Values, _cpuTemperatures, _misleading) : null;
             _pump.Add(rpm is null ? Now : ReadAt(), rpm);
             if (_cpu is not null)
             {

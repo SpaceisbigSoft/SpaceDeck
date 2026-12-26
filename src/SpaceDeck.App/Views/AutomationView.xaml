@@ -70,7 +70,7 @@
                      Text="Checked top to bottom: the first active rule wins. A filled dot marks rules whose condition is true right now." />
           <TextBlock Style="{StaticResource Caption}" Margin="0,14,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Visibility="{Binding HasNoRules, Converter={StaticResource VisibleWhen}}"
-                     Text="No rules yet. Example: while eldenring.exe is running → your gaming config; when CPU Package ≥ 85 °C for 20 s → a louder config." />
+                     Text="No rules yet. Example: while eldenring.exe is running → your gaming config; when the CPU temperature is ≥ 85 °C for 20 s → a louder config." />
           <ItemsControl ItemsSource="{Binding Rules}" Margin="0,8,0,0">
             <ItemsControl.ItemTemplate>
               <DataTemplate>

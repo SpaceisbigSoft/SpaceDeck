@@ -9,6 +9,8 @@ public class DisplayNamesTests
     [InlineData("13th Gen Intel(R) Core(TM) i7-13700K", "Core i7-13700K")]
     [InlineData("Intel(R) Core(TM) i5-8400 CPU @ 2.80GHz", "Core i5-8400")]
     [InlineData("AMD Ryzen 9 7950X 16-Core Processor", "Ryzen 9 7950X")]
+    [InlineData("AMD Ryzen Threadripper PRO 7995WX 96-Cores", "Ryzen Threadripper PRO 7995WX")]
+    [InlineData("AMD Ryzen Threadripper 7980X 64-Cores", "Ryzen Threadripper 7980X")]
     [InlineData("AMD Ryzen 5 5600G with Radeon Graphics", "Ryzen 5 5600G")]
     [InlineData("NVIDIA GeForce RTX 3060 Ti", "RTX 3060 Ti")]
     [InlineData("NVIDIA NVIDIA GeForce GTX 1080", "GTX 1080")]

@@ -25,6 +25,7 @@ public sealed class LhmSource : ISensorSource
     private ChipLock? _ecLock;
     private ChipLock? _pciLock;
     private volatile bool _catalogDirty;
+    private readonly Svi2Voltages _svi2 = new();
 
     // Every device (and sub-device) whose SensorAdded/SensorRemoved we listen to. LHM adds a sensor only once it has
     // read a value for it: a Super I/O chip whose first read was skipped (another program, such as FanControl, held
@@ -304,6 +305,7 @@ public sealed class LhmSource : ISensorSource
             }
 
             ReadDevices(_computer);
+            _catalogDirty |= Voltages(_computer).Any(s => _svi2.IsBack(LhmMapping.SensorId(s), s.Name, s.Value));
             SetProblem(_motherboardProblem ?? _devices.Problem);
             LookForGaps(_computer);
         }
@@ -352,6 +354,12 @@ public sealed class LhmSource : ISensorSource
         {
             var s = _sensors[i];
             // A device that failed still holds its last values: blank, not frozen.
+            if (s.SensorType == SensorType.Voltage && _owners[i].HardwareType == HardwareType.Cpu && Svi2Voltages.IsEmpty(s.Name, s.Value))
+            {
+                into[i] = new SensorReading(null, null, null); // a missed look at the register
+                continue;
+            }
+
             into[i] = new SensorReading(_devices.HasFailed(_owners[i]) ? null : s.Value, s.Min, s.Max);
         }
     }
@@ -637,6 +645,10 @@ public sealed class LhmSource : ISensorSource
         }
     }
 
+    /// <summary>The processors' voltages, also those left out of the list.</summary>
+    private static IEnumerable<ISensor> Voltages(Computer computer) => computer.Hardware.Where(h => h.HardwareType == HardwareType.Cpu)
+        .SelectMany(h => h.Sensors).Where(s => s.SensorType == SensorType.Voltage);
+
     private void RebuildCatalog()
     {
         _catalogDirty = false;
@@ -663,6 +675,11 @@ public sealed class LhmSource : ISensorSource
                 // RemoveAt(0) once full). SpaceDeck keeps its own history, so turn LHM's off (zero also clears it).
                 sensor.ValuesTimeWindow = TimeSpan.Zero;
                 var kind = LhmMapping.ToSensorKind(sensor.SensorType);
+                if (kind == SensorKind.Voltage && hwKind == HardwareKind.Cpu && _svi2.LeavesOut(LhmMapping.SensorId(sensor), sensor.Name, sensor.Value))
+                {
+                    continue;
+                }
+
                 var nominal = kind == SensorKind.Voltage ? VoltageRails.InferNominal(sensor.Name) : null;
                 var sensorName = DisplayNames.Sanitize(sensor.Name, $"{kind} #{sensor.Index + 1}");
                 sensorInfos.Add(new SensorInfo(LhmMapping.SensorId(sensor), hwId, sensorName, kind, Units.For(kind), Name, nominal));

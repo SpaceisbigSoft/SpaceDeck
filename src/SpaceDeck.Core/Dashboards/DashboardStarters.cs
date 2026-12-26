@@ -391,7 +391,8 @@ public static class DashboardStarters
     private static StarterSensor? Pick(IEnumerable<StarterSensor> sensors, HardwareKind hardware, SensorKind kind, IReadOnlyList<string> names)
     {
         var all = sensors.Where(s => s.HardwareKind == hardware && s.Kind == kind).ToList();
-        return names.Select(n => all.FirstOrDefault(s => Is(s, n))).FirstOrDefault(s => s is not null) ?? all.FirstOrDefault(s => !s.IsExtra);
+        return names.Select(n => all.FirstOrDefault(s => Is(s, n))).FirstOrDefault(s => s is not null) ?? all.FirstOrDefault(s => !s.IsExtra
+            && !(hardware == HardwareKind.Cpu && kind == SensorKind.Temperature && CpuTemperatures.IsOtherPart(s.OriginalName)));
     }
 
     private static bool Is(StarterSensor sensor, string name) => sensor.OriginalName.Equals(name, StringComparison.OrdinalIgnoreCase);

@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Readings;
 
@@ -48,8 +49,8 @@ public sealed partial class ReadingBar
         var isCardMemory = _sensor.HardwareKind == HardwareKind.Gpu && _sensor.Kind is SensorKind.Data or SensorKind.SmallData;
         var widest = scale.HasScale ? (float)scale.Maximum : _sensor.Max ?? value;
         ValueText = isCardMemory ? RowOf(facts, value) : Text;
-        WidestValue = isCardMemory ? RowOf(facts, widest) : Format(widest);
-        WidestNumber = Split(Format(widest)).Number;
+        WidestValue = isCardMemory ? RowOf(facts, widest) : _sensor.Kind == SensorKind.TimeSpan ? UnitFormatter.WidestDuration : Format(widest);
+        WidestNumber = Split(_sensor.Kind == SensorKind.TimeSpan ? UnitFormatter.WidestDuration : Format(widest)).Number;
         WordsText = IsLive ? "" : state.Text;
         IsLost = ReadingStates.IsLostProblem(_sensor);
         DeviationText = IsDeviation ? _sensor.SpacedDeviationText : "";

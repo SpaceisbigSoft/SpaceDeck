@@ -86,6 +86,8 @@ public sealed class RecordingServiceTests : IDisposable
         }
 
         RecordingSensorStats[] four = [Of("Temperature", "Samsung 990", 5), Of("CPU Package", "CPU", 60), Of("GPU Core", "GPU", 1), Of("Hot Spot", "GPU", 2)];
+        RecordingSensorStats Peak(string name, double max) => new(name, name, "Ryzen 9 7950X", SensorKind.Temperature, "°C", 30, 40, max, 0, 0);
+        Assert.StartsWith("Peaks: Core (Tctl/Tdie) 96.0 °C · CCD1 (Tdie) 95.0 °C | ", Alerts(Peak("Package", 111), Peak("Core (Tctl/Tdie)", 96), Peak("CCD1 (Tdie)", 95)), StringComparison.Ordinal);
         Assert.Contains("| Past limits: CPU Package, Samsung 990 Temperature and 2 more |", Alerts(four), StringComparison.Ordinal);
         Assert.Equal("Peaks: Samsung 990 Temperature 70.0 °C | Past limits: Samsung 990 Temperature | Peaks: Temperature 70.0 °C | 1 sensor past limits", Alerts(four[0]));
     });
