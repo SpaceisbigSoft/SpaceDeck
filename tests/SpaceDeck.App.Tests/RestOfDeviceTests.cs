@@ -137,7 +137,7 @@ public sealed class RestOfDeviceTests
         Assert.Equal(("RTX 3060 Ti", "RX 7800 XT"), (rest.OldDevice, rest.NewDevice));
         Assert.Empty(rest.Unmatched);
         Assert.Contains(rest.Rows, r => r is { Name: "Graphics card sections", Uses: "1 tile" });
-        Assert.Contains(rest.Rows, r => r is { Name: "Hottest", NewName: "GPU Hot Spot", Uses: "Temperature: 1 tile, alert limits" });
+        Assert.Contains(rest.Rows, r => r is { Name: "Hottest", NewName: "GPU Hot Spot", Uses: "Temperature: 1 tile, alert limits, name" });
         Assert.Contains(rest.Rows, r => r is { Name: "GPU Memory Junction", NewName: "GPU Memory", Uses: "Temperature: History" });
         Assert.Contains(rest.Rows, r => r is { Name: "GPU Core", Uses: "Load: 1 switching rule" });
         Assert.Contains(rest.Rows, r => r is { Name: "GPU Package", Uses: "Power: 1 calculated sensor" });
@@ -385,7 +385,7 @@ public sealed class RestOfDeviceTests
         window.Show();
         WpfApp.Settle();
         Assert.Contains(All<TextBlock>(window), t => t.Text == "Also use RX 7800 XT wherever RTX 3060 Ti is missing?");
-        Assert.Contains(All<TextBlock>(window), t => t.Text == "Temperature: 1 tile, alert limits");
+        Assert.Contains(All<TextBlock>(window), t => t.Text == "Temperature: 1 tile, alert limits, name");
         Assert.Single(All<Button>(window), b => Equals(b.Content, "Replace all"));
         Assert.DoesNotContain(All<Button>(window), b => Equals(b.Content, "Keep as it is") && b.IsVisible); // no id was reused
         window.Close();

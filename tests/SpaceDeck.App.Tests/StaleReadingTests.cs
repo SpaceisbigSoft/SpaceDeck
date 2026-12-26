@@ -197,7 +197,7 @@ public class StaleReadingTests
 
     /// <summary>A transfer rate around 1 MB/s keeps its unit wherever the reading stands.</summary>
     [Fact]
-    public void ARate_KeepsItsUnit()
+    public void ARate_KeepsItsUnit() => WpfApp.Run(() => // for the numbers of en-US
     {
         var item = Item(SensorKind.Throughput, "B/s");
         var texts = new[] { 1_048_576f, 1_047_000, 1_060_000, 700_000 }.Select((value, i) =>
@@ -206,5 +206,5 @@ public class StaleReadingTests
             return item.DisplayValue;
         }).ToArray();
         Assert.Equal(["1.0 MB/s", "1.0 MB/s", "1.0 MB/s", "683.6 KB/s"], texts);
-    }
+    });
 }
