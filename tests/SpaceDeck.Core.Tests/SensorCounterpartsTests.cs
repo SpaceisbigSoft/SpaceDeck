@@ -61,6 +61,17 @@ public class SensorCounterpartsTests
         Assert.Equal(new() { ["load/2"] = "load/2", ["load/1"] = "load/5" }, found); // the same number first
     }
 
+    /// <summary>One was replaced by hand: its new sensor is no other's, unless that one has the very same name.</summary>
+    [Fact]
+    public void WhatTheUserPicked_IsKept()
+    {
+        GoneSensor[] gone = [Gone("power/1", "GPU Core", SensorKind.Power), Gone("power/2", "GPU Power", SensorKind.Power), Gone("temperature/0", "GPU Core", SensorKind.Temperature), Gone("temperature/2", "GPU Hot Spot", SensorKind.Temperature)];
+        SensorCandidate[] there = [There("power/3", "GPU Package", SensorKind.Power), There("temperature/0", "GPU Core", SensorKind.Temperature)];
+        Dictionary<string, string> chosen = new() { [Old + "/power/1"] = New + "/power/3", [Old + "/temperature/2"] = New + "/temperature/0" };
+        var found = SensorCounterparts.Match(gone, there, chosen).ToDictionary(p => p.Key[(Old.Length + 1)..], p => p.Value.Id[(New.Length + 1)..]);
+        Assert.Equal(new() { ["power/1"] = "power/3", ["temperature/2"] = "temperature/0", ["temperature/0"] = "temperature/0" }, found);
+    }
+
     [Theory]
     [InlineData("lhm:/gpu-nvidia/0/temperature/0", "lhm:/gpu-nvidia/0")]
     [InlineData("lhm:/lpc/nct6687d/0/fan/3", "lhm:/lpc/nct6687d/0")]

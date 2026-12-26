@@ -11,14 +11,15 @@ namespace SpaceDeck.Core.Customization;
 /// <param name="HasOwnName">The same for that: the new sensor's own stays.</param>
 /// <param name="IsDisplaced">Without a counterpart, and another sensor's limits take this one's place.</param>
 /// <param name="IsNameDisplaced">The same for its name or correction.</param>
+/// <param name="Blocked">Calculated sensors that keep the old one: they have the new sensor already, and A + A is no total.</param>
 public sealed record SensorUses(
     int Tiles = 0, bool Limits = false, bool HasOwnLimits = false, int Rules = 0, int Calculated = 0, bool History = false,
-    string? Own = null, bool HasOwnName = false, bool IsDisplaced = false, bool IsNameDisplaced = false)
+    string? Own = null, bool HasOwnName = false, bool IsDisplaced = false, bool IsNameDisplaced = false, int Blocked = 0)
 {
     public bool IsEmpty => Tiles == 0 && !HasSettings;
 
     /// <summary>Something besides tiles.</summary>
-    public bool HasSettings => Limits || Rules > 0 || Calculated > 0 || History || Own is not null;
+    public bool HasSettings => Limits || Rules > 0 || Calculated > 0 || Blocked > 0 || History || Own is not null;
 
     /// <summary>"2 tiles, alert limits, 1 switching rule".</summary>
     public string Text => string.Join(", ", new[]
@@ -27,6 +28,7 @@ public sealed record SensorUses(
         !Limits ? null : IsDisplaced ? "alert limits (removed)" : HasOwnLimits ? "alert limits (the new sensor keeps its own)" : "alert limits",
         Count(Rules, "switching rule"),
         Count(Calculated, "calculated sensor"),
+        Count(Blocked, "calculated sensor") is { } blocked ? $"{blocked} (not changed, the new sensor is in it already)" : null,
         History ? "History" : null,
         Own is null ? null : IsNameDisplaced ? $"{Own} (removed)" : HasOwnName ? $"{Own} (the new sensor keeps its own)" : Own,
     }.OfType<string>());
@@ -50,9 +52,11 @@ public sealed record SensorMove(string From, string To, IReadOnlyCollection<stri
 /// </summary>
 public sealed class SensorSettings
 {
-    private const string LimitsKey = "limits";
-    private const string HistoryKey = "history";
-    private const string OwnKey = "own";
+    public const string LimitsKey = "limits";
+    public const string HistoryKey = "history";
+
+    /// <summary>The user's own name and correction.</summary>
+    public const string OwnKey = "own";
 
     private readonly List<AlertRule> _limits;
     private readonly IReadOnlyList<AutomationRule> _rules;
@@ -71,7 +75,11 @@ public sealed class SensorSettings
         _own = own;
     }
 
-    private static string KeyOf(AutomationRule rule) => "rule:" + rule.Id;
+    public static string KeyOf(AutomationRule rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        return "rule:" + rule.Id;
+    }
 
     private static string KeyOf(CalculatedSensor sensor) => "calc:" + sensor.Id;
 
@@ -101,11 +109,104 @@ public sealed class SensorSettings
             HasOwnLimits: limits && limitsLost.Contains(id),
             IsDisplaced: limits && limitsGo.Values.Contains(id) && !limitsGo.ContainsKey(id) && !limitsLost.Contains(id),
             Rules: _rules.Count(r => r.SensorId == id && Has(KeyOf(r))),
-            Calculated: _calculated.Count(c => c.Inputs.Contains(id) && Has(KeyOf(c)) && (moves.All(m => m.From != id) || Inputs(c, moves).ContainsKey(id))),
+            Calculated: _calculated.Count(c => c.Inputs.Contains(id) && Has(KeyOf(c)) && !IsBlocked(c, id, moves)),
+            Blocked: _calculated.Count(c => c.Inputs.Contains(id) && Has(KeyOf(c)) && IsBlocked(c, id, moves)),
             History: _history.Contains(id) && Has(HistoryKey),
             Own: own is null ? null : Words(own),
             HasOwnName: own is not null && ownLost.Contains(id),
             IsNameDisplaced: own is not null && ownGo.Values.Contains(id) && !ownGo.ContainsKey(id) && !ownLost.Contains(id));
+    }
+
+    /// <summary>What <see cref="Move"/> would leave on the old number: it still goes by the wrong reading afterwards, and the user has to know.</summary>
+    /// <param name="move">One of <paramref name="moves"/> or <paramref name="stranded"/>.</param>
+    public IReadOnlyList<string> LeftBy(SensorMove move, IReadOnlyList<SensorMove> moves, IReadOnlyList<SensorMove> stranded)
+    {
+        ArgumentNullException.ThrowIfNull(move);
+        ArgumentNullException.ThrowIfNull(moves);
+        var id = move.From;
+        var here = KeysOf(id).Where(move.Takes);
+        if (moves.Contains(move))
+        {
+            var blocked = _calculated.Where(c => IsBlocked(c, id, moves)).Select(KeyOf).ToHashSet(StringComparer.Ordinal);
+            return [.. here.Where(blocked.Contains)];
+        }
+
+        var limitsGone = Places(LimitsKey, _limits.Select(r => r.SensorId), moves, stranded).Go.ContainsValue(id);
+        var ownGone = Places(OwnKey, _own.Keys, moves, stranded).Go.ContainsValue(id);
+        return [.. here.Where(k => !(k == LimitsKey && limitsGone) && !(k == OwnKey && ownGone))];
+    }
+
+    /// <summary>
+    /// The user put one sensor in the place of a missing one. What can't join what is on the new number, because that is still
+    /// meant for a sensor that is gone, waits on the old one for the list that decides about both.
+    /// </summary>
+    /// <param name="isSameKind">The same kind of reading: a rule's or a calculation's value makes sense.</param>
+    /// <param name="isAlike">See <see cref="SensorMatcher.IsAlike"/>: the limits, name and correction do too.</param>
+    /// <param name="reserved">What is meant for another on the new number (<see cref="SwappedSensors.MeantForAnother"/>).</param>
+    /// <returns>What the new number has now because the user wanted it (<see cref="SwappedSensors.Claim"/>).</returns>
+    public IReadOnlyCollection<string> Replace(string from, string to, bool isSameKind, bool isAlike, IReadOnlyCollection<string> reserved)
+    {
+        ArgumentNullException.ThrowIfNull(reserved);
+        var arrived = new HashSet<string>(StringComparer.Ordinal);
+        if (isAlike && _limits.Find(r => r.SensorId == from) is { } limits)
+        {
+            if (!_limits.Exists(r => r.SensorId == to))
+            {
+                limits.SensorId = to;
+                arrived.Add(LimitsKey);
+            }
+            else if (!reserved.Contains(LimitsKey))
+            {
+                _limits.Remove(limits); // the new sensor's own stay
+            }
+        }
+
+        if (isAlike && _own.TryGetValue(from, out var own))
+        {
+            if (_own.TryAdd(to, own))
+            {
+                _own.Remove(from);
+                arrived.Add(OwnKey);
+            }
+            else if (!reserved.Contains(OwnKey))
+            {
+                _own.Remove(from);
+            }
+        }
+
+        var index = _history.IndexOf(from);
+        if (index >= 0)
+        {
+            if (!_history.Contains(to))
+            {
+                _history[index] = to;
+                arrived.Add(HistoryKey);
+            }
+            else if (!isAlike || !reserved.Contains(HistoryKey))
+            {
+                _history.RemoveAt(index);
+                arrived.Add(HistoryKey);
+            }
+        }
+
+        // Read straight from the settings on every check and frame (the automation engine restarts a rule's timers when its SensorId changes).
+        foreach (var rule in _rules.Where(r => isSameKind && r.SensorId == from))
+        {
+            rule.SensorId = to;
+            arrived.Add(KeyOf(rule));
+        }
+
+        foreach (var sensor in _calculated.Where(c => isSameKind && !CalculatedSensor.IsCalculated(to) && c.Inputs.Contains(from) && !c.Inputs.Contains(to)))
+        {
+            for (var i = 0; i < sensor.Inputs.Count; i++)
+            {
+                sensor.Inputs[i] = sensor.Inputs[i] == from ? to : sensor.Inputs[i];
+            }
+
+            arrived.Add(KeyOf(sensor));
+        }
+
+        return arrived;
     }
 
     /// <summary>Carries out all moves together, from how things are now.</summary>
@@ -137,12 +238,14 @@ public sealed class SensorSettings
             _own[id] = own;
         }
 
-        var targets = moves.ToDictionary(m => m.From, StringComparer.Ordinal);
+        // An id can be in two moves, of two cards that both had it: each takes its own settings.
+        var targets = moves.ToLookup(m => m.From, StringComparer.Ordinal);
+        string Target(string id, string key) => targets[id].FirstOrDefault(m => m.Takes(key))?.To ?? id;
         foreach (var rule in _rules)
         {
-            if (rule.SensorId is { } id && targets.TryGetValue(id, out var move) && move.Takes(KeyOf(rule)))
+            if (rule.SensorId is { } id)
             {
-                rule.SensorId = move.To;
+                rule.SensorId = Target(id, KeyOf(rule));
             }
         }
 
@@ -155,7 +258,7 @@ public sealed class SensorSettings
             }
         }
 
-        List<string> history = [.. _history.Select(id => targets.TryGetValue(id, out var move) && move.Takes(HistoryKey) ? move.To : id).Distinct(StringComparer.Ordinal)];
+        List<string> history = [.. _history.Select(id => Target(id, HistoryKey)).Distinct(StringComparer.Ordinal)];
         _history.Clear();
         _history.AddRange(history);
     }
@@ -186,10 +289,13 @@ public sealed class SensorSettings
         return (go, lost);
     }
 
+    private static bool IsBlocked(CalculatedSensor sensor, string id, IReadOnlyList<SensorMove> moves) =>
+        moves.Any(m => m.From == id && m.Takes(KeyOf(sensor))) && !Inputs(sensor, moves).ContainsKey(id);
+
     /// <summary>The inputs of a calculated sensor that change. One stays where the new sensor is an input already: A + A is no total.</summary>
     private static Dictionary<string, string> Inputs(CalculatedSensor sensor, IReadOnlyList<SensorMove> moves)
     {
-        var going = moves.Where(m => sensor.Inputs.Contains(m.From) && m.Takes(KeyOf(sensor))).DistinctBy(m => m.To).ToDictionary(m => m.From, m => m.To, StringComparer.Ordinal);
+        var going = moves.Where(m => sensor.Inputs.Contains(m.From) && m.Takes(KeyOf(sensor))).DistinctBy(m => m.To).DistinctBy(m => m.From).ToDictionary(m => m.From, m => m.To, StringComparer.Ordinal);
         while (going.FirstOrDefault(g => sensor.Inputs.Exists(i => i == g.Value && !going.ContainsKey(i))) is { Key: { } blocked })
         {
             going.Remove(blocked); // its own place is taken again: look once more
