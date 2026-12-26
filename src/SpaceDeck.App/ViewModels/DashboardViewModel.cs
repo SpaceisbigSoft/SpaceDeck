@@ -630,7 +630,8 @@ public sealed partial class DashboardViewModel : ObservableObject
             return false;
         }
 
-        var made = DefaultDashboard.Create(_services.Store.Sensors);
+        // An older version's first row is higher; what is already on screen keeps its size.
+        var made = DefaultDashboard.Create(_services.Store.Sensors, topRows: DefaultDashboard.TopRowsOf(dashboard.Document));
         if (!AutomaticLayout.ShouldComplete(dashboard.Document, made))
         {
             return false;
