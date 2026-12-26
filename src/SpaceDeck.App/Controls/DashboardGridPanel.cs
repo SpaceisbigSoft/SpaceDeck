@@ -70,11 +70,23 @@ public sealed class DashboardGridPanel : Panel
     /// <summary>What the growing tiles needed at the last measuring.</summary>
     private readonly List<(TileViewModel Tile, int Rows, int Width)> _needed = [];
 
+    /// <summary>
+    /// The highest each growing tile was shown in this layout and room. It only goes up, so the columns chosen by it
+    /// (<see cref="GridLayout.ColumnsToFill"/>) can't go back and forth, nor change for a fan that drops out.
+    /// </summary>
+    private readonly Dictionary<string, int> _highest = new(StringComparer.Ordinal);
+
+    /// <summary>The last choice of columns, and what it was made for; 0 = to be made.</summary>
+    private (CellRect[] Layout, int Fitting, int Columns) _fill = ([], 0, 0);
+
+    /// <summary>Measured since <see cref="HoldRows"/> last looked.</summary>
+    private bool _wasMeasured;
+
     /// <summary>The time for <see cref="HoldRows"/>; tests have their own.</summary>
     internal Func<DateTime> Now { get; set; } = () => DateTime.UtcNow;
 
     /// <summary>How many groups' heights are kept, and whether the timer runs that gives room back; for the tests.</summary>
-    internal (int Groups, bool IsTiming) Watched => (_held.Count, _holdTimer?.IsEnabled == true);
+    internal (int Groups, bool IsTiming) Watched => (Math.Max(_held.Count, _needed.Count), _holdTimer?.IsEnabled == true);
 
     private DispatcherTimer? _holdTimer;
     private bool _isStretched;
@@ -91,7 +103,7 @@ public sealed class DashboardGridPanel : Panel
         {
             LayoutUpdated -= OnLayoutUpdated; // Loaded can come twice
             LayoutUpdated += OnLayoutUpdated;
-            HoldRows(); // for the layout before it
+            InvalidateMeasure(); // what it needs was forgotten when it went out of sight
         };
         Unloaded += (_, _) =>
         {
@@ -100,11 +112,18 @@ public sealed class DashboardGridPanel : Panel
         };
     }
 
-    private void OnLayoutUpdated(object? sender, EventArgs e) => HoldRows();
+    private void OnLayoutUpdated(object? sender, EventArgs e)
+    {
+        if (_wasMeasured) // else it was another layout; the timer does the rest
+        {
+            HoldRows();
+        }
+    }
 
     private void StopHolding()
     {
         _held.Clear();
+        _needed.Clear();
         _holdTimer?.Stop();
     }
 
@@ -209,6 +228,7 @@ public sealed class DashboardGridPanel : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         _needed.Clear();
+        _wasMeasured = true;
         if (Stacked)
         {
             _isStretched = false;
@@ -248,7 +268,7 @@ public sealed class DashboardGridPanel : Panel
         _isStretched = FitsWindow && SkinManager.NewLook;
         if (_isStretched && _columns < GridLayout.Columns)
         {
-            _columns = GridLayout.ColumnsToFill(layout, _columns);
+            _columns = ColumnsToFill(layout, _columns);
         }
 
         _cells = _columns == GridLayout.Columns ? layout : [.. GridLayout.Reflow(layout, _columns)];
@@ -282,6 +302,23 @@ public sealed class DashboardGridPanel : Panel
 
         rows += ExtraRows;
         return new Size(Math.Min(width, (_columns * _pitch) - GridLayout.GapPx), rows == 0 ? 0 : (rows * RowPitch) - GridLayout.GapPx);
+    }
+
+    private int ColumnsToFill(CellRect[] layout, int fitting)
+    {
+        if (_fill.Fitting != fitting || !_fill.Layout.AsSpan().SequenceEqual(layout))
+        {
+            _highest.Clear();
+            _fill = (layout, fitting, 0);
+        }
+
+        if (_fill.Columns == 0)
+        {
+            var spans = InternalChildren.Cast<UIElement>().Select(c => Grows(c, out var tile) ? _highest.GetValueOrDefault(tile.Id) : 0).ToList();
+            _fill.Columns = GridLayout.ColumnsToFill(layout, fitting, spans);
+        }
+
+        return _fill.Columns;
     }
 
     /// <summary>Before the tiles are measured (<see cref="StretchProperty"/>).</summary>
@@ -342,6 +379,7 @@ public sealed class DashboardGridPanel : Panel
     {
         if (_needed.Count == 0)
         {
+            _wasMeasured = false;
             StopHolding();
             return;
         }
@@ -351,6 +389,7 @@ public sealed class DashboardGridPanel : Panel
             return; // comes again
         }
 
+        _wasMeasured = false;
         foreach (var gone in _held.Keys.Where(id => !_needed.Exists(n => n.Tile.Id == id)).ToList())
         {
             _held.Remove(gone);
@@ -361,6 +400,16 @@ public sealed class DashboardGridPanel : Panel
             if (!_held.TryGetValue(tile.Id, out var held))
             {
                 _held[tile.Id] = held = new HeldRows();
+            }
+
+            if (rows > _highest.GetValueOrDefault(tile.Id))
+            {
+                _highest[tile.Id] = rows;
+                if (_columns < GridLayout.Columns)
+                {
+                    _fill.Columns = 0; // chosen again with this height
+                    InvalidateMeasure();
+                }
             }
 
             var before = held.Rows;

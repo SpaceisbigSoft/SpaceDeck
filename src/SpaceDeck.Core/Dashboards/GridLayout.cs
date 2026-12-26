@@ -163,7 +163,8 @@ public static class GridLayout
     /// of them; a seventh would stay an empty strip.
     /// </summary>
     /// <param name="fitting">How many columns of the usual width fit.</param>
-    public static int ColumnsToFill(IReadOnlyList<CellRect> layout, int fitting)
+    /// <param name="rowSpans">The rows some tiles are shown with (<see cref="Grow"/>): the page's length counts with them.</param>
+    public static int ColumnsToFill(IReadOnlyList<CellRect> layout, int fitting, IReadOnlyList<int> rowSpans)
     {
         ArgumentNullException.ThrowIfNull(layout);
         fitting = Math.Max(1, fitting);
@@ -172,7 +173,7 @@ public static class GridLayout
         var leastEmpty = double.PositiveInfinity;
         for (var columns = fitting; columns > 0 && layout.Count > 0; columns--)
         {
-            var cells = Reflow(layout, columns);
+            var cells = Grow(Reflow(layout, columns), rowSpans);
             var rows = cells.Max(c => c.Bottom);
             var empty = 1 - (cells.Sum(c => (double)c.ColSpan * c.RowSpan) / ((double)columns * rows));
             if (columns == fitting)
