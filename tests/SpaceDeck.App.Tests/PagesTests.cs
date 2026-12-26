@@ -120,6 +120,57 @@ public class PagesTests
         Assert.All(views, v => Assert.Empty(v.SortDescriptions));
     });
 
+    /// <summary>"Sensor / Type" over the one column that holds both; only "Sensor" where every row has the same type.</summary>
+    [Fact]
+    public void TheHeadingOfTheNames_SortsByEitherWord_AndHasNoTypeWhereAllAreAlike() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        app.Show("sensors", 1040, content =>
+        {
+            Assert.Equal(["Sensor", "/", "Type"], NameHeading(content));
+            var type = Head(content, "Kind");
+            var stroke = Descendants(content).OfType<TextBlock>().Single(t => t.IsVisible && t.Text == "/");
+            Assert.False(System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(stroke).IsControlElement()); // not read out
+            Assert.Equal("Sort by type", AutomationProperties.GetName(type));
+            Assert.True(type.Focusable && type.IsTabStop);
+
+            Click(type);
+            Assert.Equal(["Sensor", "/", "Type ↑"], NameHeading(content));
+            Assert.Equal("Type, sorted upwards", AutomationProperties.GetName(type));
+            Assert.Equal("Kind", Assert.Single(app.Sensors.View.SortDescriptions).PropertyName);
+
+            Click(Head(content, "Name"));
+            Assert.Equal(["Sensor ↑", "/", "Type"], NameHeading(content));
+            Assert.Equal("Sort by type", AutomationProperties.GetName(type));
+            Assert.Equal("Name", Assert.Single(app.Sensors.View.SortDescriptions).PropertyName);
+            Click(type);
+        });
+        foreach (var page in new[] { "fans", "voltages" })
+        {
+            app.Show(page, 1040, content =>
+            {
+                Assert.Equal(["Sensor"], NameHeading(content)); // and no sort by type comes along from All sensors
+                Click(Head(content, "Name"));
+                Assert.Equal(["Sensor ↑"], NameHeading(content));
+            });
+        }
+
+        app.Show("sensors", 1040, content => Assert.Equal(["Sensor", "/", "Type ↑"], NameHeading(content))); // kept
+
+        static Button Head(FrameworkElement content, string sortsBy) =>
+            Descendants(content).OfType<Button>().Single(b => b.IsVisible && b.Tag is string tag && tag == sortsBy);
+
+        static void Click(Button button)
+        {
+            button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, button));
+            WpfApp.Settle();
+        }
+
+        static List<string> NameHeading(FrameworkElement content) =>
+            [.. Descendants((Panel)VisualTreeHelper.GetParent(Head(content, "Name"))).OfType<TextBlock>().Where(t => t.IsVisible).Select(t => t.Text)];
+    });
+
     [Fact]
     public void AHeldArrowKey_SavesOnce_AndNothingIsLost() => WpfApp.Run(true, () =>
     {

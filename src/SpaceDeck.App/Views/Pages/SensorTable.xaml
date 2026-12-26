@@ -24,7 +24,18 @@
       <c:TableRow x:Name="Headings" Height="32">
         <StackPanel Orientation="Horizontal">
           <Button Style="{DynamicResource Ui.ColumnHead}" Content="Sensor" Tag="Name" Click="Sort_Click" />
-          <Button Style="{DynamicResource Ui.ColumnHead}" Content="Type" Tag="Kind" Click="Sort_Click" Margin="16,0,0,0" />
+          <!-- The type is the small line under the name, so both words are one heading: "Sensor / Type". -->
+          <StackPanel x:Name="TypeHeading" Orientation="Horizontal">
+            <Control Focusable="False" VerticalAlignment="Center" Margin="4,0">
+              <Control.Template>
+                <!-- In a template, so a screen reader doesn't stop at the stroke. -->
+                <ControlTemplate>
+                  <TextBlock Style="{DynamicResource Ui.Caption}" Text="/" />
+                </ControlTemplate>
+              </Control.Template>
+            </Control>
+            <Button Style="{DynamicResource Ui.ColumnHead}" Content="Type" Tag="Kind" Click="Sort_Click" />
+          </StackPanel>
         </StackPanel>
         <Button Style="{DynamicResource Ui.ColumnHead}" Content="Now" Tag="Value" Click="Sort_Click" />
         <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding ExtraHeading, ElementName=Root}" TextWrapping="NoWrap" VerticalAlignment="Center" />

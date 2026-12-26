@@ -32,7 +32,7 @@
                  Text="The scale reaches from 8 % below to 8 % above the nominal voltage. The wide part is the allowed 5 %, the thin mark the nominal voltage." />
     </Border>
 
-    <p:SensorTable x:Name="Table" ItemsSource="{Binding View}" Actions="{Binding Sensors}" Empty="{Binding Empty}" ExtraHeading="Off nominal" ExtraInWords="Deviation">
+    <p:SensorTable x:Name="Table" ItemsSource="{Binding View}" Actions="{Binding Sensors}" Empty="{Binding Empty}" ExtraHeading="Off nominal" ExtraInWords="Deviation" OneType="True">
       <p:SensorTable.ExtraTemplate>
         <DataTemplate>
           <Grid>

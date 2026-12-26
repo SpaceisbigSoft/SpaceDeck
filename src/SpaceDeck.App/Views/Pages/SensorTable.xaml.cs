@@ -83,6 +83,13 @@ public partial class SensorTable : UserControl
     /// <summary>What the line under the name says while that column doesn't fit (a graph has no words).</summary>
     public MissingColumns ExtraInWords { get; set; }
 
+    /// <summary>Every row has the same type, so the heading is only "Sensor".</summary>
+    public bool OneType
+    {
+        get => TypeHeading.Visibility != Visibility.Visible;
+        set => TypeHeading.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     /// <summary>The column between "Now" and "Lowest" fits, so a page can explain what is drawn there.</summary>
     public bool ShowsExtra
     {
@@ -193,7 +200,7 @@ public partial class SensorTable : UserControl
     /// <summary>An arrow after the heading that sorts.</summary>
     private void ShowOrder()
     {
-        foreach (var heading in Headings.Children.OfType<Panel>().SelectMany(p => p.Children.OfType<Button>()).Concat(Headings.Children.OfType<Button>()))
+        foreach (var heading in Headings.Children.OfType<Panel>().Append(TypeHeading).SelectMany(p => p.Children.OfType<Button>()).Concat(Headings.Children.OfType<Button>()))
         {
             if (heading is { Tag: string property, Content: string text })
             {
