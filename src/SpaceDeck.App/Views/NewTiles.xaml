@@ -338,7 +338,6 @@
           <TextBlock>
             <TextBlock.Style>
               <Style TargetType="TextBlock" BasedOn="{StaticResource New.Title}">
-                <Setter Property="Text" Value="{Binding LineTitle}" />
                 <Style.Triggers>
                   <!-- Three rows or less have no line to spare. -->
                   <DataTrigger Binding="{Binding IsShort}" Value="False">

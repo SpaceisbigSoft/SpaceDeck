@@ -106,6 +106,11 @@ public sealed class DialogTests : IDisposable
             new SpaceDeck.Core.Calculated.CalculatedSensor { Name = "Sum", Inputs = ["lhm:/a", "lhm:/b"], Kind = SensorKind.Power });
         Show(new CalculatedSensorWindow(model), window =>
         {
+            Assert.Equal(newLook ? [] : ["lhm:/a", "lhm:/b"], Offered()); // the order of a sum changes nothing
+            Assert.Equal(!newLook, model.InputsLabel.Contains("the first one is A", StringComparison.Ordinal));
+            model.SelectedOperation = model.Operations.First(o => o.Operation == SpaceDeck.Core.Calculated.CalcOperation.Difference);
+            window.UpdateLayout();
+            Assert.Contains("the first one is A", model.InputsLabel, StringComparison.Ordinal);
             string[] Offered() => [.. All<Button>(window).Where(b => b.Content is "Make A" && b.Visibility == Visibility.Visible)
                 .Select(b => ((SensorItem)b.DataContext).Id).Order(StringComparer.Ordinal)];
             Assert.Equal(newLook ? ["lhm:/b"] : ["lhm:/a", "lhm:/b"], Offered());

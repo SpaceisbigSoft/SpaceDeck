@@ -459,7 +459,7 @@ public sealed class AlertService : IDisposable
                 if (Active.FirstOrDefault(a => a.Sensor.Id == id) is { } alert)
                 {
                     var text = id == MonitoringId ? StoppedText() : Format(alert.Sensor, alert.Sensor.Value ?? double.NaN);
-                    Queue($"{(repeat ? "Still critical" : "Critical")}: {alert.Sensor.Name}", $"{text}, since {Since(alert)}\n{alert.Sensor.GroupName}", critical: true, id, repeat);
+                    Queue($"{(repeat ? "Still critical" : "Critical")}: {alert.Sensor.ListName}", $"{text}, since {Since(alert)}\n{alert.Sensor.GroupName}", critical: true, id, repeat);
                 }
             }
 
@@ -470,7 +470,7 @@ public sealed class AlertService : IDisposable
                 {
                     var text = id == MonitoringId ? StoppedText() : Format(alert.Sensor, alert.Sensor.Value ?? double.NaN);
                     var body = $"{text}, since {Since(alert)}\n{alert.Sensor.GroupName}{(repeat ? "\n" + StopRemindersText : "")}";
-                    _ = PublishToPhoneAsync($"{(repeat ? "Still critical" : "Critical")}: {alert.Sensor.Name}", body, critical: true, repeat, [id]);
+                    _ = PublishToPhoneAsync($"{(repeat ? "Still critical" : "Critical")}: {alert.Sensor.ListName}", body, critical: true, repeat, [id]);
                 }
             }
         }
@@ -572,7 +572,7 @@ public sealed class AlertService : IDisposable
     private void Report(SensorItem sensor, AlertLevel from, AlertLevel to, string message, bool notify, string? hint = null,
         (double Limit, bool IsBelow)? crossed = null, double? value = null)
     {
-        var entry = new AlertEvent(DateTime.Now, sensor.Name, sensor.GroupName, from, to, message) { GroupHeading = sensor.GroupHeading };
+        var entry = new AlertEvent(DateTime.Now, sensor.ListName, sensor.GroupName, from, to, message) { GroupHeading = sensor.GroupHeading };
         Log.Insert(0, entry);
         while (Log.Count > MaxLogEntries)
         {
@@ -581,7 +581,7 @@ public sealed class AlertService : IDisposable
 
         // Before the text log: the first time, this takes over what the log holds.
         Past.Append(new PastAlertEvent(
-            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), sensor.Id, OneLine(sensor.Name), OneLine(sensor.GroupName), from, to, OneLine(message),
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), sensor.Id, OneLine(sensor.ListName), OneLine(sensor.GroupName), from, to, OneLine(message),
             crossed is null ? null : sensor.Kind, value, crossed?.Limit, crossed?.IsBelow == true));
         AppendToFile(entry);
 
@@ -623,11 +623,11 @@ public sealed class AlertService : IDisposable
 
         if (entry.IsRaise && (to == AlertLevel.Critical || _settings.AlertNotifyWarnings))
         {
-            Queue($"{to}: {sensor.Name}", $"{message}\n{sensor.GroupName}{(hint is null ? "" : "\n" + hint)}", to == AlertLevel.Critical, sensor.Id);
+            Queue($"{to}: {sensor.ListName}", $"{message}\n{sensor.GroupName}{(hint is null ? "" : "\n" + hint)}", to == AlertLevel.Critical, sensor.Id);
         }
         else if (to == AlertLevel.Normal && _settings.AlertNotifyCleared)
         {
-            Queue($"Back to normal: {sensor.Name}", $"{message}\n{sensor.GroupName}", critical: false);
+            Queue($"Back to normal: {sensor.ListName}", $"{message}\n{sensor.GroupName}", critical: false);
         }
     }
 

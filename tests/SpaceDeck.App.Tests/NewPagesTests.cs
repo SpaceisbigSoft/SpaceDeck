@@ -298,6 +298,34 @@ public sealed class NewPagesTests : IDisposable
     });
 
     [Fact]
+    public void AboveTheShortcuts_NothingSaysThatTheyApplyAtOnce() => WpfApp.Run(true, () =>
+    {
+        var settings = new Pages().Settings;
+        var told = new List<string?>();
+        settings.PropertyChanged += (_, e) => told.Add(e.PropertyName);
+        Assert.Equal("Changes apply at once.", settings.ApplyText);
+        Assert.True(settings.Show(SettingsIndex.Shortcuts));
+        Assert.Equal("A shortcut applies with Enter or Apply, or when you leave its box.", settings.ApplyText);
+        Assert.Contains(nameof(SettingsPageViewModel.ApplyText), told);
+    });
+
+    /// <summary>The same switch is on two tabs: what needs it says so on both.</summary>
+    [Fact]
+    public void WithoutTheHomeNetwork_ThePhoneTabsSettingsSayWhatTheyNeed() => WpfApp.Run(() =>
+    {
+        var pages = new Pages();
+        Assert.True(pages.Screens.Show(SettingsIndex.PhoneTab));
+        var host = new ContentControl { Content = pages.Screens.SelectedTab.Page };
+        var window = Show(host, "MonochromeDark", 900);
+        foreach (var title in new[] { "Paired devices may switch the fan profile", "Port" })
+        {
+            Assert.Equal("Turn on “Serve on the home network” first.", Assert.Single(All<SettingRow>(host), r => r.Title == title).Reason);
+        }
+
+        window.Close();
+    });
+
+    [Fact]
     public void ACoolerThatDoesntAnswer_IsNotDrawnFor() => WpfApp.Run(true, () =>
     {
         var pages = new Pages();

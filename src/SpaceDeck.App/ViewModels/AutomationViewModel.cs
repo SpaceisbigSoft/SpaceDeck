@@ -20,6 +20,13 @@ public sealed partial class AutomationRuleRow : ObservableObject
     [ObservableProperty]
     private string _summary = "";
 
+    /// <summary>False for the first rule, and the other one for the last: nothing would happen.</summary>
+    [ObservableProperty]
+    private bool _canMoveUp;
+
+    [ObservableProperty]
+    private bool _canMoveDown;
+
     /// <summary>What a missing sensor does to the rule; null while there is nothing to say.</summary>
     [ObservableProperty]
     private string? _problem;
@@ -112,7 +119,7 @@ public sealed partial class AutomationRuleRow : ObservableObject
                 }
 
                 var threshold = UnitFormatter.Format(sensor.Kind, (float)rule.Threshold, store.TemperatureUnit);
-                return $"When {sensor.Name} {sign} {threshold} for {rule.ForSeconds} s";
+                return $"When {sensor.ListName} {sign} {threshold} for {rule.ForSeconds} s";
         }
     }
 }
@@ -371,7 +378,16 @@ public sealed partial class AutomationViewModel : ObservableObject
 
         (Settings.Rules[index], Settings.Rules[target]) = (Settings.Rules[target], Settings.Rules[index]);
         Rules.Move(index, target);
+        MarkEnds();
         Save();
+    }
+
+    private void MarkEnds()
+    {
+        for (var i = 0; i < Rules.Count; i++)
+        {
+            (Rules[i].CanMoveUp, Rules[i].CanMoveDown) = (i > 0, i < Rules.Count - 1);
+        }
     }
 
     private void RebuildRows()
@@ -382,6 +398,7 @@ public sealed partial class AutomationViewModel : ObservableObject
             Rules.Add(new AutomationRuleRow(rule, _store, Save));
         }
 
+        MarkEnds();
         OnPropertyChanged(nameof(HasNoRules));
         UpdateActive();
     }

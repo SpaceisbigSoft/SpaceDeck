@@ -91,6 +91,12 @@ public sealed record StatusAlertRow(string SensorId, AlertLevel Level, string Te
     /// <summary>Only the first sentence of <see cref="Detail"/>, "Since 9:12 PM.", where the whole doesn't fit; empty when it says none.</summary>
     public string Since { get; init; } = "";
 
+    /// <summary>
+    /// The chart, beside a button that silences or "Silenced until it clears": the worst rows have the way to the curve too.
+    /// Null where <see cref="Action"/> is that button already, or there is no curve.
+    /// </summary>
+    public StatusAction? Graph { get; init; }
+
     /// <summary>For the symbol: what is neither a warning nor critical has the ring of information.</summary>
     public StatusSeverity Mark => Level switch
     {

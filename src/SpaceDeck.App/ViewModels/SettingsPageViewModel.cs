@@ -77,9 +77,13 @@ public sealed partial class SettingsPageViewModel : ObservableObject, IPageWithP
             if (value is not null && SetProperty(ref _selectedGroup, value))
             {
                 OnPropertyChanged(nameof(OpenPart));
+                OnPropertyChanged(nameof(ApplyText));
             }
         }
     }
+
+    /// <summary>When a change counts, above the open group. A shortcut is typed letter by letter, so it can't be at once.</summary>
+    public string ApplyText => SelectedGroup.Key == SettingsIndex.Shortcuts ? "A shortcut applies with Enter or Apply, or when you leave its box." : "Changes apply at once.";
 
     // ── Going to a setting ────────────────────────────────────────────
 

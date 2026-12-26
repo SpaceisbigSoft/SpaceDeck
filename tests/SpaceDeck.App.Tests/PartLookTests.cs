@@ -222,9 +222,9 @@ public sealed class PartLookTests
     {
         using var pc = new Pc((Cooler, "Pump", SensorKind.Fan, 2127), (Board, "Pump Fan", SensorKind.Fan, 2100), (Board, "Pump Fan", SensorKind.Control, 100));
         var header = pc[Board, "Pump Fan", SensorKind.Fan].Id;
-        Assert.Equal([("Pump", "Cooler pump"), ("Pump Fan", "Motherboard pump")], Rows(Part("cooling")));
+        Assert.Equal([("Pump", "Cooler pump"), ("Pump Fan", "Board pump")], Rows(Part("cooling")));
         var choices = new ChooseRowsViewModel(pc.Store, Part("cooling"), "Cooling");
-        Assert.Equal(["Cooler pump", "Motherboard pump"], choices.Rows.Select(r => r.Name));
+        Assert.Equal(["Cooler pump", "Board pump"], choices.Rows.Select(r => r.Name));
         choices.Rows[0].HasPeak = false;
         Assert.Null(choices.Result().Labels);
 
@@ -232,21 +232,29 @@ public sealed class PartLookTests
         var own = Part("cooling");
         (own.Labels, own.HiddenRows) = (new() { ["Pump Fan"] = "Radiator" }, ["Pump"]);
         Assert.Equal([("Pump Fan", "Radiator")], Rows(own));
-        Assert.Equal([null], ShortNames(own)); // a name the user gave has no short form
         pc.Store.Customizations.Set(header, new() { Name = "Loop" });
-        Assert.Equal([("Pump", "Pump"), ("Loop", "Loop")], Rows(Part("cooling")));
+        Assert.Equal([("Pump", "Cooler pump"), ("Loop", "Loop")], Rows(Part("cooling")));
         pc.Store.Customizations.Set(header, new() { Name = "Pump" });
-        Assert.Equal([("Pump", "Cooler pump"), ("Pump Fan", "Motherboard pump")], Rows(Part("cooling"))); // keys of their own: hiding one leaves the other
-        Assert.Equal([null, "Board pump"], ShortNames(Part("cooling")));
+        Assert.Equal([("Pump", "Cooler pump"), ("Pump Fan", "Board pump")], Rows(Part("cooling"))); // keys of their own: hiding one leaves the other
 
-        // A name the user gave has no short form, even this one.
-        pc.Store.Customizations.Set(header, new() { Name = "Motherboard pump" });
-        Assert.Equal([null, null], ShortNames(Part("cooling")));
+        // The user's name for the cooler's pump is kept in its row too.
+        pc.Store.Customizations.Set(pc[Cooler, "Pump", SensorKind.Fan].Id, new() { Name = "Loop pump" });
+        Assert.Equal(("Pump", "Loop pump"), Rows(Part("cooling"))[0]);
+        pc.Store.Customizations.Set(pc[Cooler, "Pump", SensorKind.Fan].Id, null);
 
-        IReadOnlyList<string?> ShortNames(TileSpec spec)
+        // The same name in a list of sensors and on a tile, also on one that 0.3.0 saved with its word for it; the user's own stay.
+        var fan = pc[Board, "Pump Fan", SensorKind.Fan];
+        Assert.Equal("Pump", fan.ListName);
+        pc.Store.Customizations.Set(header, null);
+        Assert.Equal(("Board pump", "Cooler pump"), (fan.ListName, pc[Cooler, "Pump", SensorKind.Fan].ListName));
+        Assert.Equal(["Board pump", "Board pump", "Radiator"], new[] { null, "Motherboard pump", "Radiator" }.Select(TitleOf));
+        SpaceDeck.App.Themes.SkinManager.Apply("MonochromeDark", newLook: false);
+        Assert.Equal(("Pump Fan", "Motherboard pump"), (fan.ListName, TitleOf("Motherboard pump")));
+
+        string TitleOf(string? saved)
         {
-            using var tile = new SectionTile(spec, pc.Store);
-            return [.. tile.Part.Rows.Select(r => r.ShortLabel)];
+            using var tile = new TileViewModel(new TileSpec { Type = WidgetType.Sparkline, Title = saved, Sensors = [header] }, pc.Store, null!);
+            return tile.Title;
         }
 
         (string, string)[] Rows(TileSpec spec)
@@ -453,7 +461,7 @@ public sealed class PartLookTests
         }
     });
 
-    /// <summary>A cooler with a pump of its own beside the motherboard's header "Pump Fan", which the rows call "Motherboard pump".</summary>
+    /// <summary>A cooler with a pump of its own beside the motherboard's header "Pump Fan", which the rows call "Board pump" (classic: "Motherboard pump").</summary>
     private static Pc TwoPumps() => new((Cooler, "Coolant", SensorKind.Temperature, 26), (Cooler, "Pump", SensorKind.Fan, 2127), (Board, "Pump Fan", SensorKind.Fan, 2900));
 
     private static TileSpec CoolingList() => new() { Type = WidgetType.Section, Section = "cooling" };
@@ -466,7 +474,7 @@ public sealed class PartLookTests
         choices.Load(CoolingList());
         choices.Show(CoolingList());
         var header = choices.Rows.First(r => r.Automatic == "Pump Fan");
-        Assert.Equal("Motherboard pump", header.AutomaticName);
+        Assert.Equal("Board pump", header.AutomaticName);
         Assert.Equal(["Pump Fan"], Labels(" Pump Fan ")!.Values);
 
         var spec = CoolingList();
@@ -474,7 +482,7 @@ public sealed class PartLookTests
         using var tile = new SectionTile(spec, pc.Store);
         Assert.Equal(["Coolant", "Cooler pump", "Pump Fan"], tile.Rows.Select(r => r.Label));
 
-        Assert.Null(Labels("Motherboard pump"));
+        Assert.Null(Labels("Board pump"));
         Assert.Null(Labels(" "));
 
         // The same once its option is switched off and the row isn't listed.
@@ -516,10 +524,11 @@ public sealed class PartLookTests
             dashboard.SetRowHidden(dashboard.Tiles[0], "Gone", hidden: true);
 
             var menu = SectionRowMenu.Items(dashboard, dashboard.Tiles[0], null).OfType<MenuItem>().First(i => i.Header is "Show hidden row");
-            Assert.Equal(["Motherboard pump", "Water", "Old fan", "Show all"], menu.Items.OfType<MenuItem>().Select(i => (string)i.Header));
+            var pump = newLook ? "Board pump" : "Motherboard pump";
+            Assert.Equal([pump, "Water", "Old fan", "Show all"], menu.Items.OfType<MenuItem>().Select(i => (string)i.Header));
 
             dashboard.SetRowHidden(dashboard.Tiles[0], "Pump Fan", hidden: false);
-            Assert.Equal(["hide Motherboard pump", "hide Water", "hide Old fan", "show Motherboard pump"], steps);
+            Assert.Equal([$"hide {pump}", "hide Water", "hide Old fan", $"show {pump}"], steps);
             Assert.Equal(["Coolant", "Gone"], document.Tiles[0].HiddenRows!); // saved by the key as before
         }
         finally

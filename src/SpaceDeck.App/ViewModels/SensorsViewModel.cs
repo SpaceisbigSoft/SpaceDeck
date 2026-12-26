@@ -31,7 +31,7 @@ public sealed partial class SensorsViewModel : ObservableObject
     [ObservableProperty]
     private int _visibleCount;
 
-    /// <summary>"Sensors shown: 157, 1 calculated": the status line counts no calculated ones, so the two agree.</summary>
+    /// <summary>"Sensors shown: 156, and 1 calculated": the status line counts no calculated ones, so the two agree.</summary>
     [ObservableProperty]
     private string _countText = "";
 
@@ -181,7 +181,7 @@ public sealed partial class SensorsViewModel : ObservableObject
         View.Refresh();
         VisibleCount = View.Cast<object>().Count();
         var calculated = View.Cast<SensorItem>().Count(s => s.HardwareId == "calc");
-        CountText = $"Sensors shown: {VisibleCount}" + (calculated > 0 ? $", {calculated} calculated" : "");
+        CountText = SensorWords.Shown(VisibleCount, calculated);
         Empty = VisibleCount > 0 ? null : SensorWords.Empty(SensorWords.OneOf(Category), SearchText, Category != Categories[0]);
     }
 

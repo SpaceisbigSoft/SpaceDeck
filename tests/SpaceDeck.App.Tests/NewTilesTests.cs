@@ -420,7 +420,7 @@ public sealed class NewTilesTests : IDisposable
             Tile(WidgetType.BigNumber, 3, 4, "lhm:/gpu-nvidia/0/temperature/0"),
             Tile(WidgetType.BigNumber, 2, 4, "lhm:/gpu-nvidia/0/temperature/0"),
             Tile(WidgetType.Sparkline, 2, 4, Power),
-            new TileViewModel(new TileSpec { Type = WidgetType.Sparkline, ColSpan = 2, RowSpan = 4, Sensors = [Fan], Title = "Motherboard pump" }, _store, null!),
+            new TileViewModel(new TileSpec { Type = WidgetType.Sparkline, ColSpan = 2, RowSpan = 4, Sensors = [Fan], Title = "Front radiator fan" }, _store, null!),
             Tile(WidgetType.Bar, 3, 2, Power),
             Tile(WidgetType.Gauge, 3, 5, Package),
             Tile(WidgetType.Rails, 4, 5, Rail, Battery),
@@ -481,7 +481,7 @@ public sealed class NewTilesTests : IDisposable
         button.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         Assert.True(button.DesiredSize.Width <= room, $"The button in {skin}: {button.DesiredSize.Width} > {room}");
 
-        var title = Assert.Single(narrow.SelectMany(Within<TextBlock>), t => t.Text == "Motherboard pump");
+        var title = Assert.Single(narrow.SelectMany(Within<TextBlock>), t => t.Text == "Front radiator fan");
         var (width, height) = (title.ActualWidth, title.ActualHeight);
         title.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         Assert.True(title.DesiredSize.Width <= width + 0.5 || height > title.DesiredSize.Height * 1.5, $"The name in {skin}: {title.DesiredSize.Width} > {width}");

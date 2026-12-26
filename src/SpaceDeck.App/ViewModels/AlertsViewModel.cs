@@ -141,7 +141,7 @@ public sealed partial class AlertRuleRow : ObservableObject
         var off = _saved.Clone();
         off.Enabled = false;
         Save(off);
-        _owner.SetError(this, $"{Sensor.Name}: the alert is off. Limits must be numbers (or blank for none), so the last valid ones are kept.");
+        _owner.SetError(this, $"{Sensor.ListName}: the alert is off. Limits must be numbers (or blank for none), so the last valid ones are kept.");
     }
 
     partial void OnWarningAboveChanged(string value) => Commit();
@@ -163,7 +163,7 @@ public sealed partial class AlertRuleRow : ObservableObject
         if (!TryParse(WarningAbove, _saved.WarningAbove, out var wa) || !TryParse(CriticalAbove, _saved.CriticalAbove, out var ca)
             || !TryParse(WarningBelow, _saved.WarningBelow, out var wb) || !TryParse(CriticalBelow, _saved.CriticalBelow, out var cb))
         {
-            _owner.SetError(this, $"{Sensor.Name}: limits must be numbers (or blank for none). Not saved.");
+            _owner.SetError(this, $"{Sensor.ListName}: limits must be numbers (or blank for none). Not saved.");
             return false;
         }
 
@@ -174,8 +174,8 @@ public sealed partial class AlertRuleRow : ObservableObject
                 || (wb is { } warnBelow && cb is { } critBelow && critBelow > warnBelow)))
         {
             _owner.SetError(this, Themes.LookWords.Pick(
-                $"{Sensor.Name}: the critical limit must be past the warning one (higher for ≥, lower for ≤). Not saved.",
-                $"{Sensor.Name}: “Critical from” can’t be lower than “Warns at”, and “Critical at or below” can’t be higher than “Warns at or below”. Not saved."));
+                $"{Sensor.ListName}: the critical limit must be past the warning one (higher for ≥, lower for ≤). Not saved.",
+                $"{Sensor.ListName}: “Critical from” can’t be lower than “Warns at”, and “Critical at or below” can’t be higher than “Warns at or below”. Not saved."));
             return false;
         }
 

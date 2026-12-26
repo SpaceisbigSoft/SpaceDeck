@@ -39,7 +39,7 @@ public static class CoolingParts
     public static string FanKey(string name, string originalName, HardwareKind hardware, bool hasPumpRow) =>
         !hasPumpRow || name != PumpKey ? name
         : originalName != PumpKey ? originalName
-        : StatusNames.Pump(hardware) ?? name;
+        : StatusNames.ClassicPump(hardware) ?? name;
 
     /// <summary>
     /// The pump (the cooler's before a header of that name) and the driven fans. Empty headers are left out; a cooler's own

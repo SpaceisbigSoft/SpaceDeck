@@ -67,7 +67,7 @@ Screens; the display settings are Settings → Look.
       collector; GPU tiles live with the same sensors as before. End `SpaceDeck.GpuHost.exe` (elevated Task Manager): the
       collector keeps running, GPU tiles go blank, the log says "GPU reader crashed (exit code …), restarting in 1 s.",
       and they come back within a few seconds. End it 5 times within 10 minutes: an error line says it isn't started
-      again, Diagnostics shows "Sensor source: gpu" with the reason; restarting the service brings the GPU back.
+      again, Diagnostics shows "Sensor source: gpu" (new look: "Graphics card") with the reason; restarting the service brings the GPU back.
 - [ ] `"GpuReader": "InCollector"` and `"Off"` in `collector.json` (then restart the service): no `SpaceDeck.GpuHost.exe`;
       GPU sensors read by the collector, or none.
 - [ ] Settings → Troubleshooting → **Graphics cards** off: `SpaceDeck.GpuHost.exe` ends, GPU tiles go blank, the checklist names it under

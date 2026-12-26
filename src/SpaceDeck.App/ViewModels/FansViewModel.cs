@@ -22,7 +22,7 @@ public sealed class FanRow
 
     public SensorItem? Duty { get; }
 
-    public string Name => Fan.Name;
+    public string Name => Fan.ListName;
 
     public string GroupName => Fan.GroupName;
 

@@ -76,6 +76,14 @@ public static class UnitFormatter
         return shown.ToString("N" + Math.Clamp(d, 0, 4).ToString(CultureInfo.InvariantCulture), culture) + unit;
     }
 
+    /// <summary>"°C", "RPM": the unit <see cref="Format(SensorKind, float?, TemperatureUnit, IFormatProvider?)"/> writes; empty for a kind without one. A speed's changes with its size, so it has none here.</summary>
+    public static string UnitOf(SensorKind kind, TemperatureUnit temperatureUnit = TemperatureUnit.Celsius)
+    {
+        var text = kind == SensorKind.Throughput ? "" : Format(kind, 0f, temperatureUnit, CultureInfo.InvariantCulture);
+        var space = text.IndexOf(' ', StringComparison.Ordinal);
+        return space < 0 ? "" : text[(space + 1)..];
+    }
+
     /// <summary>
     /// The culture for numbers, whose thousands never have a plain space between them (Windows lets the user type one): the
     /// first plain space in a text is where the unit begins, and a line may break there.

@@ -192,15 +192,15 @@ public sealed class SensorCell : FrameworkElement
         switch (part)
         {
             case SensorPart.Name:
-                return (sensor.Name, sensor.IsHidden, LevelOf(sensor));
+                return (sensor.ListName, sensor.IsHidden, LevelOf(sensor));
             case SensorPart.Now:
                 return sensor.State.Kind == ReadingStateKind.Live ? (sensor.DisplayValue, false, AlertLevel.Normal) : (sensor.State.ShortText, true, AlertLevel.Normal);
             case SensorPart.Lowest:
-                return (SensorWords.WithoutUnit(sensor.Kind, sensor.DisplayMin), false, AlertLevel.Normal);
+                return (sensor.DisplayMin, false, AlertLevel.Normal);
             case SensorPart.Highest:
-                return (SensorWords.WithoutUnit(sensor.Kind, sensor.DisplayMax), false, AlertLevel.Normal);
+                return (sensor.DisplayMax, false, AlertLevel.Normal);
             case SensorPart.Limit:
-                return (LimitOf(sensor), true, AlertLevel.Normal);
+                return (SensorWords.LimitInFull(LimitOf(sensor), UnitOf(sensor)), true, AlertLevel.Normal);
             case SensorPart.Duty:
                 return (DutyOf(sensor) ?? "", false, AlertLevel.Normal);
             case SensorPart.Deviation:
@@ -277,6 +277,10 @@ public sealed class SensorCell : FrameworkElement
     private static string DetailOf(SensorItem sensor, string? stalled, MissingColumns missing, bool inFull)
     {
         var limit = missing.HasFlag(MissingColumns.Limit) ? LimitOf(sensor) : null;
+        if (inFull && limit is not null)
+        {
+            limit = SensorWords.LimitInFull(limit, UnitOf(sensor)); // the line itself has no room for the unit
+        }
 
         // Voltages: both numbers must be readable in a narrow row, and the page holds nothing but voltages.
         var saysType = inFull || !missing.HasFlag(MissingColumns.Limit | MissingColumns.Deviation);
@@ -292,6 +296,8 @@ public sealed class SensorCell : FrameworkElement
             ],
             inFull);
     }
+
+    private static string UnitOf(SensorItem sensor) => UnitFormatter.UnitOf(sensor.Kind, sensor.Display.TemperatureUnit);
 
     private const string NoLimit = "no limit set";
 

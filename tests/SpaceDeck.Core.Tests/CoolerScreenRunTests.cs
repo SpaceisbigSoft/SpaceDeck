@@ -140,7 +140,7 @@ public sealed class CoolerScreenRunTests
     {
         Assert.All(ArtDesigns.All, d => Assert.NotEqual(PumpDisplayUses.Other, PumpDisplayUses.Of(d.Id)));
         Assert.Equal(PumpDisplayUses.Other, PumpDisplayUses.Of("from-the-future"));
-        Assert.Equal([0, 5], new[] { PumpDisplayUses.Cooling, PumpDisplayUses.Growing }.Select(PumpDisplayUses.PlaceOf));
+        Assert.Equal([0, 6], new[] { PumpDisplayUses.Cooling, PumpDisplayUses.Growing }.Select(PumpDisplayUses.PlaceOf));
         foreach (var design in ArtDesigns.All.Where(d => PumpDisplayUses.Of(d.Id) is PumpDisplayUses.Cooling or PumpDisplayUses.Loop))
         {
             var canvas = new SvgArtCanvas();

@@ -5,6 +5,7 @@ using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Readings;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.Services;
 
@@ -75,6 +76,9 @@ public sealed class SensorItem : ObservableObject
     /// <summary>What it is called without a rename: a memory stick by its slot in the new look, else the hardware's own name.</summary>
     public string AutomaticName => _slotName ?? OriginalName;
 
+    /// <summary>The name in lists and on tiles: in the new look spelled as sentences have it (<see cref="StatusNames.InList"/>), unless the user gave one.</summary>
+    public string ListName => !Themes.SkinManager.NewLook || IsRenamed || HardwareId == "calc" ? Name : StatusNames.InList(AutomaticName, Kind, HardwareKind);
+
     /// <summary>
     /// "DIMM 2", numbered as the sidebar does (<see cref="MemorySlots.StickNames"/>); null = the hardware's own name. True when
     /// the shown name changed.
@@ -89,6 +93,7 @@ public sealed class SensorItem : ObservableObject
         }
 
         OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(ListName));
         return true;
     }
 
@@ -415,6 +420,7 @@ public sealed class SensorItem : ObservableObject
         if (Name != oldName)
         {
             OnPropertyChanged(nameof(Name));
+            OnPropertyChanged(nameof(ListName));
             OnPropertyChanged(nameof(IsRenamed));
         }
 

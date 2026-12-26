@@ -633,6 +633,8 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
                 continue;
             }
 
+            var title = Themes.LookWords.Pick($"Sensor source: {source.Source}", SourceWords.Title(source.Source));
+
             // A GPU reader that is down, backing off, found no GPU or reads frozen values: reopening is the fix.
             var isGpu = source.Source == GpuSourceName;
             var restart = isGpu && CanRestartSensors ? RestartSensorsCommand : null;
@@ -640,26 +642,26 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             {
                 case SourceStatus.Ok when source.Message is { Length: > 0 } note && source.Source == MainSourceName:
                     // It reads, but not everything: the message says what is missing (0.3.0).
-                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Info, note);
+                    yield return new DiagnosticCheck(title, DiagnosticState.Info, note);
                     break;
                 case SourceStatus.Ok when isGpu && source.Message is { } note:
-                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Info, note,
+                    yield return new DiagnosticCheck(title, DiagnosticState.Info, note,
                         restart is null ? null : "Restart sensors", restart);
                     break;
                 case SourceStatus.Ok when HasNoReadings:
-                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Info, "Reports no problem, but no readings arrive.");
+                    yield return new DiagnosticCheck(title, DiagnosticState.Info, "Reports no problem, but no readings arrive.");
                     break;
                 case SourceStatus.Ok:
-                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Ok, "Reading hardware normally.");
+                    yield return new DiagnosticCheck(title, DiagnosticState.Ok, "Reading hardware normally.");
                     break;
                 case SourceStatus.NotElevated:
-                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Error,
+                    yield return new DiagnosticCheck(title, DiagnosticState.Error,
                         source.Message ?? "The collector isn't running as administrator, so many sensors are missing. Install it as a service, or start it from an elevated terminal.");
                     break;
                 case SourceStatus.DriverMissing:
                     break; // covered by the PawnIO check
                 default:
-                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Warning, source.Message ?? source.Status.ToString(),
+                    yield return new DiagnosticCheck(title, DiagnosticState.Warning, source.Message ?? source.Status.ToString(),
                         restart is null ? null : "Restart sensors", restart);
                     break;
             }
@@ -870,6 +872,8 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             sb.AppendLine($"Collector: {(s.IsService ? "service" : "terminal")}, {(s.IsElevated ? "admin" : "not admin")}, every {s.PollIntervalMs} ms, storage {s.StorageEnabled}, network {s.NetworkEnabled}, controllers {s.ControllersEnabled}, memory temperatures {s.MemoryTemperaturesEnabled?.ToString() ?? "unknown"}, graphics cards {s.GpuEnabled?.ToString() ?? "unknown"}");
         }
 
+        // The checks name the sources in plain words; who reads this report goes by their short names.
+        sb.AppendLine($"Sensor sources: {string.Join(", ", _store.SourceStatuses.Select(source => $"{source.Source} {source.Status}"))}");
         foreach (var check in Checks)
         {
             sb.AppendLine($"[{check.StateText}] {check.Title}: {check.Detail}");

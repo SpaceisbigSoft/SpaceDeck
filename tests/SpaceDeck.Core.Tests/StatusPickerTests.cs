@@ -132,7 +132,7 @@ public class StatusPickerTests
     public void OneAlert()
     {
         Check(Input() with { Alerts = [HotSpot()] }, StatusSeverity.Warning,
-            "GPU hot spot is 96 °C, warns at 95. Since 9:10 PM.", "Show graph", "1 warning");
+            "GPU hot spot is 96 °C, warns at 95 °C. Since 9:10 PM.", "Show graph", "1 warning");
         Assert.Equal("hot", StatusPicker.Pick(Input() with { Alerts = [HotSpot()] }).Line.Action?.SensorId);
     }
 
@@ -142,7 +142,7 @@ public class StatusPickerTests
         var core = Package() with { SensorId = "core", Name = "P-Core 5", Since = At(21, 13) };
         var input = Input() with { Alerts = [HotSpot(), core, Package()] };
 
-        Check(input, StatusSeverity.Critical, "CPU package is 97 °C, critical from 95. Since 9:12 PM. 2 more alerts.", "Show all", "2 critical, 1 warning");
+        Check(input, StatusSeverity.Critical, "CPU package is 97 °C, critical from 95 °C. Since 9:12 PM. 2 more alerts.", "Show all", "2 critical, 1 warning");
         Assert.Equal(new StatusBadge(AlertLevel.Critical, "2 critical"), StatusPicker.Pick(input).Badge);
         Assert.Equal(new StatusBadge(AlertLevel.Warning, "1 warning"), StatusPicker.Pick(Input() with { Alerts = [HotSpot()] }).Badge);
         Assert.Null(StatusPicker.Pick(Input()).Badge);
@@ -152,16 +152,16 @@ public class StatusPickerTests
     public void Since_HasTheDateWhenOlder()
     {
         Check(Input() with { Alerts = [HotSpot() with { Since = At(21, 14, day: 21) }] }, StatusSeverity.Warning,
-            "GPU hot spot is 96 °C, warns at 95. Since Dec 21, 9:14 PM.", "Show graph", "1 warning");
+            "GPU hot spot is 96 °C, warns at 95 °C. Since Dec 21, 9:14 PM.", "Show graph", "1 warning");
         Assert.Equal("Dec 31, 2025, 21:14", StatusNames.When(new(2025, 12, 31, 21, 14, 0), Now, t => t.ToString("HH:mm", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture));
     }
 
     [Theory]
-    [InlineData(SensorKind.Voltage, 11.28, 12.6, 11.4, "Rail is 11.28 V, warns at or below 11.4.")]
-    [InlineData(SensorKind.Voltage, 12.63, 12.6, 11.4, "Rail is 12.63 V, warns at 12.6.")]
-    [InlineData(SensorKind.Fan, 0d, null, 1200d, "Rail is 0 RPM, warns at or below 1,200.")]
-    [InlineData(SensorKind.Fan, 1200d, null, 1200d, "Rail is 1,200 RPM, warns at or below 1,200.")]
-    [InlineData(SensorKind.Load, 91.4, 80d, null, "Rail is 91 %, warns at 80.")]
+    [InlineData(SensorKind.Voltage, 11.28, 12.6, 11.4, "Rail is 11.28 V, warns at or below 11.4 V.")]
+    [InlineData(SensorKind.Voltage, 12.63, 12.6, 11.4, "Rail is 12.63 V, warns at 12.6 V.")]
+    [InlineData(SensorKind.Fan, 0d, null, 1200d, "Rail is 0 RPM, warns at or below 1,200 RPM.")]
+    [InlineData(SensorKind.Fan, 1200d, null, 1200d, "Rail is 1,200 RPM, warns at or below 1,200 RPM.")]
+    [InlineData(SensorKind.Load, 91.4, 80d, null, "Rail is 91 %, warns at 80 %.")]
     public void Alert_NamesTheLimitItIsPast(SensorKind kind, double value, double? above, double? below, string text)
     {
         var alert = new StatusAlert("x", "Rail", kind, AlertLevel.Warning, value, new AlertRule { WarningAbove = above, WarningBelow = below }, At(21, 10));
@@ -171,7 +171,7 @@ public class StatusPickerTests
 
     [Fact]
     public void Alert_InFahrenheit() =>
-        Assert.Equal("GPU hot spot is 205 °F, warns at 203.",
+        Assert.Equal("GPU hot spot is 205 °F, warns at 203 °F.",
             StatusPicker.Pick(Input() with { Alerts = [HotSpot()], TemperatureUnit = TemperatureUnit.Fahrenheit }).Alerts[0].Text);
 
     [Fact]
@@ -184,7 +184,7 @@ public class StatusPickerTests
         Check(input with { Alerts = [HotSpot()] }, StatusSeverity.Warning,
             "No coolant reading since 10:16 PM. The motherboard’s Pump Fan header reads 2,910 RPM. Also 1 alert.", "Fix…", "1 warning, 1 missing");
         Check(input with { Alerts = [HotSpot(), Package()] }, StatusSeverity.Critical,
-            "CPU package is 97 °C, critical from 95. Since 9:12 PM. No coolant reading since 10:16 PM. 1 more problem.", "Show all", "1 critical, 1 warning, 1 missing");
+            "CPU package is 97 °C, critical from 95 °C. Since 9:12 PM. No coolant reading since 10:16 PM. 1 more problem.", "Show all", "1 critical, 1 warning, 1 missing");
     }
 
     /// <summary>"Fix…" only where the panel has something to offer.</summary>
@@ -220,22 +220,22 @@ public class StatusPickerTests
     public void AFullDrive_WaitsBehindEverythingElse()
     {
         var full = Input() with { Alerts = [FullDrive()] };
-        Check(full, StatusSeverity.Critical, "Samsung 990 PRO used space is 91 %, critical from 90.", "Show graph", "1 critical");
+        Check(full, StatusSeverity.Critical, "Samsung 990 PRO used space is 91 %, critical from 90 %.", "Show graph", "1 critical");
         Check(full with { Sensors = [.. Many(3), .. LostCooler(At(22, 16)), Pump] }, StatusSeverity.Warning,
             "No coolant reading since 10:16 PM. The motherboard’s Pump Fan header reads 2,910 RPM. Also 1 alert.", "Fix…", "1 critical, 1 missing");
         Check(full with { Sources = [new("history", SourceStatus.Error, "disk full")] }, StatusSeverity.Critical,
             "History isn’t being saved to disk. Also 1 alert.", "Show checks", "1 critical");
         Check(full with { Alerts = [FullDrive(), HotSpot()] }, StatusSeverity.Warning,
-            "GPU hot spot is 96 °C, warns at 95. Since 9:10 PM. 1 more alert.", "Show all", "1 critical, 1 warning");
+            "GPU hot spot is 96 °C, warns at 95 °C. Since 9:10 PM. 1 more alert.", "Show all", "1 critical, 1 warning");
         Check(full with { Alerts = [FullDrive(), HotSpot(94) with { IsHeld = true, Raised = AlertLevel.Warning }] }, StatusSeverity.Info,
-            "GPU hot spot is back at 94 °C, warns at 95. Its alert ends once it is clearly back. Also 1 alert.", "Show graph", "1 critical");
+            "GPU hot spot is back at 94 °C, warns at 95 °C. Its alert ends once it is clearly back. Also 1 alert.", "Show graph", "1 critical");
 
         var warm = Input() with { Alerts = [FullDrive(81)] };
         Check(warm with { Recording = ("Heaven", At(21, 40)) }, StatusSeverity.Info, "Recording “Heaven” since 9:40 PM. Also 1 alert.", "Stop recording", "1 warning");
         Check(warm with { RulesPaused = true }, StatusSeverity.Info, "Automatic fan switching is paused. Also 1 alert.", "Resume", "1 warning");
         Check(warm with { Missing = [new("RTX 3060 Ti", "main")] }, StatusSeverity.Info, "Not found: RTX 3060 Ti. Also 1 alert.", "Show dashboard", "1 warning, 1 missing");
         Check(warm with { IsSettling = true, Missing = [new("RTX 3060 Ti", "main")] }, StatusSeverity.Waiting, "Waiting for RTX 3060 Ti. Also 1 alert.", null, "1 warning");
-        Check(warm with { ServiceAge = -1 }, StatusSeverity.Warning, "Samsung 990 PRO used space is 81 %, warns at 80.", "Show graph", "1 warning");
+        Check(warm with { ServiceAge = -1 }, StatusSeverity.Warning, "Samsung 990 PRO used space is 81 %, warns at 80 %.", "Show graph", "1 warning");
         Assert.Equal("Sends no notifications.", Assert.Single(StatusPicker.Pick(warm).Alerts).Detail);
         Check(Input() with { Alerts = [FullDrive(79) with { IsHeld = true }], RulesPaused = true }, StatusSeverity.Info,
             "Automatic fan switching is paused.", "Resume", "Back within limits");
@@ -283,7 +283,7 @@ public class StatusPickerTests
         sensors[1] = sensors[1] with { Id = "pkg", IsLost = true, Value = null, LastReading = At(21, 20) };
 
         Check(Input() with { Sensors = sensors, Alerts = [Package() with { IsLost = true, LastReading = At(21, 20) }] }, StatusSeverity.Critical,
-            "No CPU package reading since 9:20 PM. It was 97 °C, critical from 95.", "Show graph", "1 critical");
+            "No CPU package reading since 9:20 PM. It was 97 °C, critical from 95 °C.", "Show graph", "1 critical");
     }
 
     [Theory]
@@ -328,7 +328,7 @@ public class StatusPickerTests
         Check(paused, StatusSeverity.Info, "Automatic fan switching is paused.", "Resume", "All within limits");
         Check(paused with { PausedUntil = At(23, 30) }, StatusSeverity.Info, "Automatic fan switching is paused until 11:30 PM.", "Resume", "All within limits");
         Check(paused with { Recording = ("Heaven", At(21, 40)) }, StatusSeverity.Info, "Recording “Heaven” since 9:40 PM.", "Stop recording", "All within limits");
-        Check(paused with { Alerts = [HotSpot()] }, StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95. Since 9:10 PM.", "Show graph", "1 warning");
+        Check(paused with { Alerts = [HotSpot()] }, StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95 °C. Since 9:10 PM.", "Show graph", "1 warning");
         Check(Input() with { ServiceAge = -1 }, StatusSeverity.Info,
             "SpaceDeck’s background service is older than the app, so some features are off.", "Show checks", "All within limits");
     }
@@ -358,7 +358,7 @@ public class StatusPickerTests
         Check(Input() with { Sources = [driver], Alerts = [HotSpot()] }, StatusSeverity.Critical,
             "The PawnIO driver isn’t installed, so motherboard and CPU readings are missing. Also 1 alert.", "Get PawnIO", "Some readings missing");
         Check(Input() with { Sources = [driver], Alerts = [Package()] }, StatusSeverity.Critical,
-            "CPU package is 97 °C, critical from 95. Since 9:12 PM. 1 more problem.", "Show all", "1 critical");
+            "CPU package is 97 °C, critical from 95 °C. Since 9:12 PM. 1 more problem.", "Show all", "1 critical");
         Check(Input() with { Sources = [new("lhm", SourceStatus.NotElevated, "Not running as administrator.")] }, StatusSeverity.Info,
             "The background service doesn’t run as administrator, so motherboard, CPU and memory readings are missing.", "Show checks", "Some readings missing");
         Check(Input() with { Sources = [new("lianli", SourceStatus.DeviceNotFound, "FanControl isn't running.")] }, StatusSeverity.Info,
@@ -393,7 +393,7 @@ public class StatusPickerTests
         Assert.Equal(StatusSeverity.Info, StatusPicker.Pick(input).Header.Severity);
 
         // Nor does it hide or count towards what is really wrong.
-        Check(input with { Alerts = [HotSpot()] }, StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95. Since 9:10 PM.", "Show graph", "1 warning");
+        Check(input with { Alerts = [HotSpot()] }, StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95 °C. Since 9:10 PM.", "Show graph", "1 warning");
     }
 
     [Theory]
@@ -428,7 +428,7 @@ public class StatusPickerTests
         var input = Input() with { IsSettling = true, Sensors = [.. Many(3), .. Silent(HardwareKind.Cpu, "Intel Core i9-14900K")], Missing = [new("RTX 3060 Ti", "main")] };
         Check(input, StatusSeverity.Waiting, "Waiting for Core i9-14900K and RTX 3060 Ti.", null, "Waiting for readings");
         Check(Input() with { IsSettling = true }, StatusSeverity.Calm, "All 270 sensors reading, the one with a limit is within it.", null, "All within limits");
-        Check(input with { Alerts = [HotSpot()] }, StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95. Since 9:10 PM.", "Show graph", "1 warning");
+        Check(input with { Alerts = [HotSpot()] }, StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95 °C. Since 9:10 PM.", "Show graph", "1 warning");
     }
 
     [Fact]
@@ -454,7 +454,7 @@ public class StatusPickerTests
         // Named also behind what the user started himself, and counted beside alerts.
         Check(one with { Recording = ("Heaven", At(21, 40)) }, StatusSeverity.Info,
             "Recording “Heaven” since 9:40 PM. Not found: RTX 3060 Ti.", "Stop recording", "Not found: RTX 3060 Ti");
-        Check(one with { Alerts = [HotSpot()] }, StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95. Since 9:10 PM.", "Show graph", "1 warning, 1 missing");
+        Check(one with { Alerts = [HotSpot()] }, StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95 °C. Since 9:10 PM.", "Show graph", "1 warning, 1 missing");
     }
 
     [Fact]
@@ -464,10 +464,10 @@ public class StatusPickerTests
 
         Assert.Equal(
             [
-                new("pkg", AlertLevel.Critical, "CPU package is 97 °C, critical from 95.", "Since 9:12 PM. Silencing stops reminders. The mark stays.",
-                    new(StatusActionKind.Silence, "Silence until it clears", "pkg"), null) { Since = "Since 9:12 PM." },
-                new("p5", AlertLevel.Critical, "P-Core 5 is 97 °C, critical from 95.", "Since 9:13 PM.", null, "Silenced until it clears") { Since = "Since 9:13 PM." },
-                new("hot", AlertLevel.Warning, "GPU hot spot is 96 °C, warns at 95.", "Since 9:10 PM. Warnings send no reminders.",
+                new("pkg", AlertLevel.Critical, "CPU package is 97 °C, critical from 95 °C.", "Since 9:12 PM. Silencing stops reminders. The mark stays.",
+                    new(StatusActionKind.Silence, "Silence until it clears", "pkg"), null) { Since = "Since 9:12 PM.", Graph = new(StatusActionKind.ShowGraph, "Show graph", "pkg") },
+                new("p5", AlertLevel.Critical, "P-Core 5 is 97 °C, critical from 95 °C.", "Since 9:13 PM.", null, "Silenced until it clears") { Since = "Since 9:13 PM.", Graph = new(StatusActionKind.ShowGraph, "Show graph", "p5") },
+                new("hot", AlertLevel.Warning, "GPU hot spot is 96 °C, warns at 95 °C.", "Since 9:10 PM. Warnings send no reminders.",
                     new(StatusActionKind.ShowGraph, "Show graph", "hot"), null) { Since = "Since 9:10 PM." },
             ],
             alerts);
@@ -497,13 +497,13 @@ public class StatusPickerTests
         };
         var report = StatusPicker.Pick(input);
 
-        Assert.Equal(("CPU package is 97 °C, critical from 95. Since 9:12 PM. No coolant reading since 10:16 PM. 2 more problems.", "Show all"), (report.Line.Text, report.Line.Action?.Text));
+        Assert.Equal(("CPU package is 97 °C, critical from 95 °C. Since 9:12 PM. No coolant reading since 10:16 PM. 2 more problems.", "Show all"), (report.Line.Text, report.Line.Action?.Text));
         Assert.Equal(
             [
-                (StatusSeverity.Critical, "CPU package is 97 °C, critical from 95.", "Silence until it clears"),
+                (StatusSeverity.Critical, "CPU package is 97 °C, critical from 95 °C.", "Silence until it clears"),
                 (StatusSeverity.Warning, "The settings couldn’t be read.", "OK"),
                 (StatusSeverity.Warning, "No coolant reading since 10:16 PM. The motherboard’s Pump Fan header reads 2,910 RPM.", "Fix…"),
-                (StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95.", "Show graph"),
+                (StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95 °C.", "Show graph"),
                 (StatusSeverity.Info, "Not found: RTX 3060 Ti.", "Show dashboard"),
             ],
             report.Alerts.Select(a => (a.Mark, a.Text, a.Action?.Text)));
@@ -520,7 +520,7 @@ public class StatusPickerTests
         var coolant = Cooler("Coolant", SensorKind.Temperature, At(22, 16));
         var alert = new StatusAlert(coolant.Id, "Coolant", SensorKind.Temperature, AlertLevel.Critical, 61, new AlertRule { CriticalAbove = 60 }, At(22, 15), IsLost: true, LastReading: At(22, 16));
         Check(Input() with { Sensors = [.. Many(3), coolant], Alerts = [alert] }, StatusSeverity.Critical,
-            "No Coolant reading since 10:16 PM. It was 61 °C, critical from 60.", "Fix…", "1 critical");
+            "No Coolant reading since 10:16 PM. It was 61 °C, critical from 60 °C.", "Fix…", "1 critical");
     }
 
     [Fact]
@@ -545,7 +545,7 @@ public class StatusPickerTests
     [InlineData("GPU Memory", SensorKind.Clock, HardwareKind.Gpu, "GPU memory clock")]
     [InlineData("CPU Package", SensorKind.Power, HardwareKind.Cpu, "CPU power")]
     [InlineData("Pump", SensorKind.Fan, HardwareKind.Cooler, "Cooler pump")]
-    [InlineData("Pump Fan", SensorKind.Fan, HardwareKind.SuperIo, "Motherboard pump")]
+    [InlineData("Pump Fan", SensorKind.Fan, HardwareKind.SuperIo, "Board pump")]
     [InlineData("Pump Fan #2", SensorKind.Fan, HardwareKind.SuperIo, "Pump Fan #2")]
     [InlineData("Pump Fan", SensorKind.Control, HardwareKind.SuperIo, "Pump Fan")]
     public void Names_SayWhichReadingItIs(string original, SensorKind kind, HardwareKind hardware, string expected)
@@ -566,9 +566,9 @@ public class StatusPickerTests
     public void AHotProcessor_AndASilentCooler_AreSaidTogether()
     {
         var input = Input() with { Sensors = [Processor, .. LostCooler(At(22, 16))], Alerts = [Package()] };
-        Check(input, StatusSeverity.Critical, "CPU package is 97 °C, critical from 95. Since 9:12 PM. No coolant reading since 10:16 PM.", "Fix…", "1 critical, 1 missing");
+        Check(input, StatusSeverity.Critical, "CPU package is 97 °C, critical from 95 °C. Since 9:12 PM. No coolant reading since 10:16 PM.", "Fix…", "1 critical, 1 missing");
         Check(input with { Alerts = [Package(), HotSpot()] }, StatusSeverity.Critical,
-            "CPU package is 97 °C, critical from 95. Since 9:12 PM. No coolant reading since 10:16 PM. 1 more problem.", "Show all", "1 critical, 1 warning, 1 missing");
+            "CPU package is 97 °C, critical from 95 °C. Since 9:12 PM. No coolant reading since 10:16 PM. 1 more problem.", "Show all", "1 critical, 1 warning, 1 missing");
     }
 
     /// <summary>Hot coolant has an alert of its own (45 and 50 °C by default), and it stays when the cooler goes silent.</summary>
@@ -582,7 +582,7 @@ public class StatusPickerTests
         var coolant = new StatusAlert(cooler[1].Id, "Coolant", SensorKind.Temperature, level, 51, new AlertRule { WarningAbove = 45, CriticalAbove = 50 },
             At(sinceHour, 0), IsLost: true, LastReading: At(22, 16));
         var input = Input() with { Sensors = [Processor, .. cooler], Alerts = [coolant, Package()] };
-        const string Both = "CPU package is 97 °C, critical from 95. Since 9:12 PM. No coolant reading since 10:16 PM.";
+        const string Both = "CPU package is 97 °C, critical from 95 °C. Since 9:12 PM. No coolant reading since 10:16 PM.";
         Check(input, StatusSeverity.Critical, Both, "Fix…", header);
         Assert.Equal("pkg", StatusPicker.Pick(input).Alerts[0].SensorId);
         Assert.Equal(Both + " 1 more problem.", StatusPicker.Pick(input with { Alerts = [coolant, Package(), HotSpot()] }).Line.Text);
