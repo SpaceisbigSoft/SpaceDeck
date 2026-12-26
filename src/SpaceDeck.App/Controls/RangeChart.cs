@@ -589,8 +589,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
             .Select(i => (Index: i, Point: layout.Extremes[i]!.Value.Highest))
             .Select(p => (p.Index, p.Point, X: layout.X(p.Point.AtUnixMs), Y: layout.Y(RangeLineData.SpreadOf(p.Point).High))).ToList();
         taken.AddRange(peaks.Select(p => new RangeBox(p.X - DotRadius, p.Y - DotRadius, 2 * DotRadius, 2 * DotRadius)));
-        var marks = _marks.Select(m => Snap(layout.X(Math.Max(FromUnixMs, m.Group.AtUnixMs)))).ToList();
-        var placer = new RangeTextPlacer(plot, [.. Enumerable.Range(0, Data.Length).Select(drawn.Ink)], [.. limits.Select(l => l.Y)], marks, taken);
+        var placer = new RangeTextPlacer(plot, [.. Enumerable.Range(0, Data.Length).Select(drawn.Ink)], taken);
         foreach (var (index, point, x, y) in peaks)
         {
             var value = PeakValueText(RangeLineData.SpreadOf(point).High);
@@ -607,7 +606,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
                 {
                     _places[key] = place.Index;
                     DrawLeader(dc, place, BrushOf(index));
-                    DrawOnPage(dc, layout, text, new Point(place.Box.Left + Side, place.Box.Top));
+                    DrawOnPage(dc, layout, limits, text, new Point(place.Box.Left + Side, place.Box.Top));
                     break;
                 }
             }
@@ -670,13 +669,13 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     }
 
     /// <summary>
-    /// A text with a thin edge in the page's color around its letters, and a gap in a line of the grid or of a mark behind it:
+    /// A text with a thin edge in the page's color around its letters, and a gap in a line of the grid, a limit or a mark behind it:
     /// in High contrast that line is white and struck the words out.
     /// </summary>
-    private void DrawOnPage(DrawingContext dc, Layout layout, FormattedText text, Point at)
+    private void DrawOnPage(DrawingContext dc, Layout layout, List<LimitWords> limits, FormattedText text, Point at)
     {
         var width = text.WidthIncludingTrailingWhitespace;
-        foreach (var y in layout.Scale.Ticks.Select(t => Snap(layout.Y(t.Value))).Where(y => y > at.Y && y < at.Y + text.Height))
+        foreach (var y in layout.Scale.Ticks.Select(t => Snap(layout.Y(t.Value))).Concat(limits.Select(l => l.Y)).Where(y => y > at.Y && y < at.Y + text.Height))
         {
             dc.DrawRectangle((Brush)GetValue(GroundProperty), null, new Rect(at.X - 2, y - 1.5, width + 4, 3));
         }
