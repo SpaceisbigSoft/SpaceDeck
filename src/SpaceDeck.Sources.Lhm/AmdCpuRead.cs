@@ -44,7 +44,7 @@ internal sealed class AmdCpuRead(IHardware cpu)
     /// <summary>LHM sets a sensor's lowest value again whenever it writes the sensor: the mark for a new one. SpaceDeck keeps its own lowest values.</summary>
     public void Starting()
     {
-        foreach (var sensor in cpu.Sensors.Where(s => IsOwnTemperature(s) || IsChiplet(s)))
+        foreach (var sensor in cpu.Sensors.Where(s => s.SensorType != SensorType.Load))
         {
             sensor.ResetMin();
         }
@@ -67,7 +67,14 @@ internal sealed class AmdCpuRead(IHardware cpu)
         }
         else if (!written)
         {
-            _blank.UnionWith(sensors.Where(IsBehindLock)); // also at the first read, before there is any temperature
+            // Also at the first read, before there is any temperature. The program that has the bus may have kept the power controller's
+            // table from LHM too, and a core's counters can fail by themselves: only what was surely written now is new.
+            _blank.UnionWith(sensors.Where(s => s.SensorType != SensorType.Load && (s.Min is null || IsSvi2(s))));
+            var clocks = sensors.Where(IsCoreClock).ToList();
+            if (clocks.Exists(s => s.Min is null && !s.Name.EndsWith(')')))
+            {
+                _blank.UnionWith(clocks); // LHM writes the effective clocks and the averages each time, also from a core's old numbers
+            }
         }
         else
         {
@@ -134,7 +141,10 @@ internal sealed class AmdCpuRead(IHardware cpu)
     /// <summary>"Core #1 VID": from a register that never is 0 for every core while the driver works.</summary>
     private static bool IsCoreVoltage(ISensor sensor) => sensor.SensorType == SensorType.Voltage && sensor.Name.EndsWith(" VID", StringComparison.Ordinal);
 
-    /// <summary>What LHM reads or writes only while it has the PCI bus lock. All the rest of the processor is new without it.</summary>
+    /// <summary>"Core #1", "Core #1 (Effective)", "Cores (Average)", "Cores (Average Effective)".</summary>
+    private static bool IsCoreClock(ISensor sensor) => sensor.SensorType == SensorType.Clock && sensor.Name.StartsWith("Core", StringComparison.Ordinal);
+
+    /// <summary>What LHM reads or writes only while it has the PCI bus lock.</summary>
     private static bool IsBehindLock(ISensor sensor) =>
         IsOwnTemperature(sensor) || IsChiplet(sensor) || IsSvi2(sensor) || (sensor.SensorType == SensorType.Power && sensor.Name == "Package");
 
