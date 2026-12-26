@@ -379,6 +379,23 @@ public sealed class AmdBoardTests
         Assert.Equal(expected, pc.PumpTile);
     });
 
+    /// <summary>A fan's speed counts only after a few readings, the temperatures at once.</summary>
+    [Fact]
+    public void AnEmbeddedControllersFanThatComesLater_JoinsTheMotherboardSection() => WpfApp.Run(() =>
+    {
+        Reading[] board = Crosshair(null);
+        Reading[] first = [.. board.Select(r => r.Name == "Chipset Fan" ? r with { Value = null } : r)];
+        using var pc = new Pc("ASUS ROG CROSSHAIR VIII HERO", first);
+        pc.First.Tiles = [new TileSpec { Type = WidgetType.Section, Section = "motherboard" }];
+        pc.Dashboards.Dashboards[0].Rebuild();
+        pc.Read();
+        pc.Read(board);
+        Assert.Contains("Chipset Fan", pc.Dashboards.Dashboards[0].Tiles[0].Section!.Rows.Select(r => r.Label));
+        var tile = pc.Dashboards.Dashboards[0].Tiles[0];
+        pc.Read(board);
+        Assert.Same(tile, pc.Dashboards.Dashboards[0].Tiles[0]); // the empty probes bring no more of it
+    });
+
     /// <summary>Gigabyte's MA790X-DS4 has two duties for the processor's fan, the second under the number of another fan.</summary>
     [Fact]
     public void ADutyNamedForAnotherFan_IsNotTaken() => WpfApp.Run(true, () =>

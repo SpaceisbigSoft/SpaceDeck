@@ -596,14 +596,16 @@ public sealed partial class DashboardViewModel : ObservableObject
     /// <summary>The dashboard made or completed in this session before the first readings: which fans and pumps turn wasn't known then.</summary>
     private DashboardDocumentViewModel? _madeNow;
 
-    /// <summary>The embedded controller hasn't given a reading yet, so a section of the motherboard may lack its rows.</summary>
-    private bool _boardIsOpen;
+    /// <summary>
+    /// The embedded controller's sensors without a reading yet: a section of the motherboard lacks their rows. A probe that isn't there
+    /// stays in it.
+    /// </summary>
+    private List<SensorItem> _boardAwaited = [];
 
     private void OnValuesApplied()
     {
-        if (_boardIsOpen && !IsEditing && _services.Store.Sensors.Any(s => s.HardwareKind == HardwareKind.EmbeddedController && s.HasDelivered))
+        if (!IsEditing && _boardAwaited.RemoveAll(s => s.HasDelivered) > 0)
         {
-            _boardIsOpen = false;
             foreach (var dashboard in Dashboards.Where(d => d.Document.Tiles.Exists(t => t.Type == WidgetType.Section && t.Section == Sections.Motherboard.Key)))
             {
                 dashboard.Rebuild();
@@ -657,7 +659,7 @@ public sealed partial class DashboardViewModel : ObservableObject
 
     private void OnCatalogApplied()
     {
-        _boardIsOpen = _services.Store.Sensors.Any(s => s.HardwareKind == HardwareKind.EmbeddedController && !s.HasDelivered);
+        _boardAwaited = [.. _services.Store.Sensors.Where(s => s.HardwareKind == HardwareKind.EmbeddedController && !s.HasDelivered)];
         if (Dashboards.Count == 0 && _services.Store.Sensors.Count > 0)
         {
             Selected = Add(MakeAutomatically());
