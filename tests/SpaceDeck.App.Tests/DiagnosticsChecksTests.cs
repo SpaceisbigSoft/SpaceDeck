@@ -88,6 +88,10 @@ public sealed class DiagnosticsChecksTests : IDisposable
         page.Refresh();
         Assert.Contains(page.Checks, c => c is { State: DiagnosticState.Info, Detail: "One memory module is missing." });
         Assert.NotEqual("Everything is set up.", Summary(page));
+
+        store.SourceStatuses = [new SourceStatusEntry("lianli", SourceStatus.Error, "The cooler stopped answering 5 minutes ago.")];
+        page.Refresh();
+        Assert.StartsWith("SpaceDeck works, but it gets no readings from the cooler.", Summary(page), StringComparison.Ordinal);
     });
 
     // Without the driver or the service on the PC of the tests an earlier line is a problem: look past it.
