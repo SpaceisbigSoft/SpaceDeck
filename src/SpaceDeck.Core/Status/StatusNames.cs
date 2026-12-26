@@ -18,6 +18,7 @@ public static class StatusNames
         "CPU Package" => "CPU package",
         "GPU Core" when kind == SensorKind.Load => "GPU load",
         "GPU Core" when kind == SensorKind.Clock => "GPU core clock",
+        "GPU Core" when kind == SensorKind.Power => "GPU core power", // AMD's, a part of the card's
         "GPU Core" => "GPU core",
         "GPU Package" when kind == SensorKind.Power => "GPU power",
         "GPU Power" when kind == SensorKind.Load => "GPU power load", // NVIDIA: percent of the card's limit, beside the watts

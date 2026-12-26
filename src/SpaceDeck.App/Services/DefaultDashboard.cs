@@ -39,6 +39,9 @@ public static class DefaultDashboard
         var cpuLoad = Pick(sensors, HardwareKind.Cpu, SensorKind.Load, ["CPU Total"]);
         var gpuLoad = Pick(gpu, HardwareKind.Gpu, SensorKind.Load, ["GPU Core", "D3D 3D"]);
 
+        var gpuPower = Pick(gpu, HardwareKind.Gpu, SensorKind.Power, [.. GpuNames.PowerOrCoreNames], anyFallback: false);
+        var hotSpot = Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, ["GPU Hot Spot"], anyFallback: false);
+
         // Row 0: headline numbers, 3 columns each. The new look's need three rows; the classic number would shrink in them.
         var top = topRows ?? (Themes.SkinManager.NewLook ? 3 : 4);
         var col = 0;
@@ -68,9 +71,9 @@ public static class DefaultDashboard
         foreach (var (title, sensor) in new[]
                  {
                      ("CPU power", Pick(sensors, HardwareKind.Cpu, SensorKind.Power, ["CPU Package", "Package"], anyFallback: false)),
-                     ("GPU power", Pick(gpu, HardwareKind.Gpu, SensorKind.Power, ["GPU Package", "GPU Power", "GPU Core"])),
-                     ("GPU hot spot", Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, ["GPU Hot Spot"], anyFallback: false)),
-                     ("GPU 2", gpu2 is null ? null : Pick(gpu2, HardwareKind.Gpu, SensorKind.Temperature, GpuTemperatureNames)),
+                     (gpuPower?.OriginalName == GpuNames.CorePower ? "GPU core power" : "GPU power", gpuPower),
+                     ("GPU hot spot", hotSpot == gpuTemp ? null : hotSpot),
+                     ("GPU 2", gpu2 is null ? null : Pick(gpu2, HardwareKind.Gpu, SensorKind.Temperature, GpuTemperatureNames, anyFallback: false)),
                      ("Battery", battery),
                      ("Battery power", batteryRate),
                      (pump is not null && Themes.SkinManager.NewLook ? Core.Status.StatusNames.Pump(pump.HardwareKind) ?? "Pump" : "Pump", pump),

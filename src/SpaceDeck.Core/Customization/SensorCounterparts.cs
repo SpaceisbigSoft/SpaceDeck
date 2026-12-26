@@ -19,7 +19,7 @@ public static class SensorCounterparts
         (SensorKind.Temperature, CoolerScreenLayout.GpuTemperatureNames),
         (SensorKind.Temperature, ["GPU Memory Junction", "GPU Memory"]), // NVIDIA's and AMD's name
         (SensorKind.Load, ["GPU Core", "D3D 3D"]),
-        (SensorKind.Power, ["GPU Package", "GPU Power", "GPU Core"]),
+        (SensorKind.Power, Model.GpuNames.PowerOrCoreNames),
         (SensorKind.SmallData, ["GPU Memory Used", "D3D Dedicated Memory Used"]), // the driver's own reading or Windows'
         (SensorKind.SmallData, ["GPU Memory Total", "D3D Dedicated Memory Total"]),
         (SensorKind.Fan, ["GPU Fan", "GPU Fan 1"]), // numbered where there are several

@@ -63,6 +63,28 @@ public sealed class RadeonTests
         Assert.Equal(NearMaximum.FillingUp, ReadingRules.NearMaximumOf(facts)); // "505 of 512 MB" stays
     }
 
+    [Fact]
+    public void WhatACardDoesNotReport_IsNotReplacedByAnother()
+    {
+        var parts = Gpu(Card, "Radeon", (SensorKind.Temperature, ["GPU Memory", "GPU VR SoC"]), (SensorKind.Load, ["GPU Memory Activity"]), (SensorKind.Power, ["GPU SoC"]));
+        Assert.Null(CoolerScreenLayout.Pick(ForScreen(parts), null).Gpu); // the memory's temperature isn't "GPU core"
+        Assert.Empty(DashboardStarters.Create(DashboardStarter.SquareScreen, parts).Document.Tiles);
+        var wide = DashboardStarters.Create(DashboardStarter.WideScreen, parts); // nor is there a section without rows
+        Assert.Empty(wide.Document.Tiles);
+        Assert.Contains("graphics card", wide.Missing);
+    }
+
+    [Theory]
+    [InlineData("GPU Core", SensorKind.Power, "GPU core power")]
+    [InlineData("GPU Core", SensorKind.Temperature, "GPU core")]
+    [InlineData("GPU Core", SensorKind.Voltage, "GPU core")]
+    [InlineData("GPU Package", SensorKind.Power, "GPU power")]
+    public void WattsAndTemperature_HaveTwoNames(string original, SensorKind kind, string expected)
+    {
+        Assert.Equal(expected, StatusNames.For(original, kind, HardwareKind.Gpu, ""));
+        Assert.Equal(expected, StatusNames.InList(original, kind, HardwareKind.Gpu));
+    }
+
     /// <summary>How busy a Radeon's memory is has a name of its own; on other cards the same name means how full it is.</summary>
     [Fact]
     public void MemoryActivity_IsNeverTheMemoryInUse()

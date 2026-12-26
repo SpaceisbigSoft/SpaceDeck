@@ -23,6 +23,15 @@ public static partial class GpuNames
     /// </summary>
     public static bool IsAmdIntegrated(string? name) => IsIntegrated(name) && name!.Contains("Radeon", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The watts of the whole card or chip, best first. "GPU Core" is only a part of them, "GPU SoC" another.</summary>
+    public static IReadOnlyList<string> PowerNames { get; } = ["GPU Package", "GPU Power", "GPU PPT"];
+
+    /// <summary>The same, then the core's, for where the reading is called what it is.</summary>
+    public static IReadOnlyList<string> PowerOrCoreNames { get; } = [.. PowerNames, CorePower];
+
+    /// <summary>The core's watts have the name of its temperature.</summary>
+    public const string CorePower = "GPU Core";
+
     /// <summary>AMD's name for how busy the memory is; NVIDIA's "GPU Memory" load is how full it is.</summary>
     public const string MemoryActivity = "GPU Memory Activity";
 

@@ -680,7 +680,7 @@ public sealed partial class HistoryViewModel : ObservableObject
             [
                 .. sensors,
                 DefaultDashboard.Pick(_store.Sensors, HardwareKind.Cpu, SensorKind.Power, ["CPU Package", "Package", "CPU PPT"], anyFallback: false),
-                .. gpus.Select(gpu => DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Power, ["GPU Package", "GPU Power", "GPU Core"], anyFallback: false)),
+                .. gpus.Select(gpu => DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Power, [.. GpuNames.PowerOrCoreNames], anyFallback: false)),
             ];
         }
 

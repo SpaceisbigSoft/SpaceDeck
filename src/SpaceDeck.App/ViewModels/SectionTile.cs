@@ -306,12 +306,12 @@ public static class Sections
             {
                 var gpu = Hardware(spec, sensors, HardwareKind.Gpu, firstNames);
                 name = gpu.FirstOrDefault()?.GroupName;
-                Row("temp", "Temperature", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, DefaultDashboard.GpuTemperatureNames));
+                Row("temp", "Temperature", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, DefaultDashboard.GpuTemperatureNames, anyFallback: false));
                 Row("hotspot", "Hot spot", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, ["GPU Hot Spot"], anyFallback: false));
-                Row("core_clock", "Core clock", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Clock, ["GPU Core"]));
+                Row("core_clock", "Core clock", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Clock, ["GPU Core"], anyFallback: false));
                 Row("mem_clock", "Memory clock", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Clock, ["GPU Memory"], anyFallback: false));
                 // Load, VRAM, power and fan together at the end: the rows most often shown as bars.
-                Row("load", "Load", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Load, ["GPU Core", "D3D 3D"]));
+                Row("load", "Load", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Load, ["GPU Core", "D3D 3D"], anyFallback: false));
                 var vram = DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.SmallData, ["GPU Memory Used", "D3D Dedicated Memory Used"], anyFallback: false);
                 // Its total is the matching "... Total" sensor of the same card ("GPU Memory Total", "D3D Dedicated Memory Total").
                 var vramTotal = vram is null
@@ -323,7 +323,11 @@ public static class Sections
                     rows.Add(new SectionRowPlan("VRAM used", [vram], Total: vramTotal is null ? null : [vramTotal]));
                 }
 
-                Row("power", "Power", DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Power, ["GPU Package", "GPU Power", "GPU Core"]));
+                if (on.Contains("power") && DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Power, [.. GpuNames.PowerOrCoreNames], anyFallback: false) is { } watts)
+                {
+                    rows.Add(new SectionRowPlan(watts.OriginalName == GpuNames.CorePower ? "Core power" : "Power", [watts], DefaultLabel: "Power"));
+                }
+
                 Row("fan", "Fan",
                     gpu.FirstOrDefault(s => s.Kind == SensorKind.Fan)
                     ?? gpu.FirstOrDefault(s => s.Kind == SensorKind.Control));
