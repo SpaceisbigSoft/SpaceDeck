@@ -6,6 +6,7 @@ using SpaceDeck.App.Services;
 using SpaceDeck.Core.Automation;
 using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -34,7 +35,12 @@ public sealed partial class AutomationRuleRow : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanReplace))]
     private bool _isInputGone;
 
-    public bool CanReplace => IsSensorGone || IsInputGone;
+    /// <summary>The sensor isn't there because reading its kind of device is switched off: nothing has to take its place.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanReplace))]
+    private bool _isSensorSwitchedOff;
+
+    public bool CanReplace => (IsSensorGone && !IsSensorSwitchedOff) || IsInputGone;
 
     public AutomationRuleRow(AutomationRule rule, SensorStore store, Action save)
     {
@@ -78,12 +84,14 @@ public sealed partial class AutomationRuleRow : ObservableObject
 
         // Not before the first list of sensors came.
         IsSensorGone = Rule is { IsSensorRule: true, SensorId: { } id } && store.SensorsById.Count > 0 && !store.SensorsById.ContainsKey(id);
+        IsSensorSwitchedOff = IsSensorGone && store.IsSwitchedOff(ReadingState.KindOfId(Rule.SensorId!));
+        var what = IsSensorSwitchedOff ? "Its sensor is switched off" : "Its sensor gives no reading";
         var blocked = Rule.IsSensorRule ? BlockedSensors.Of(store, Rule.SensorId) : null;
         IsInputGone = blocked is { NotFound.Count: > 0 };
         Problem = !Rule.Enabled || !(isWithoutReading || IsSensorGone || blocked is not null) ? null
-            : (!isActive ? "Its sensor gives no reading, so the rule can’t turn on."
-            : AutomationEngine.IsCoolingRule(Rule.Trigger, store.KindOf(Rule.SensorId ?? "")) ? "Its sensor gives no reading. The rule stays on, so the cooling doesn’t drop."
-            : "Its sensor gives no reading, so the rule is about to turn off.")
+            : (!isActive ? $"{what}, so the rule can’t turn on."
+            : AutomationEngine.IsCoolingRule(Rule.Trigger, store.KindOf(Rule.SensorId ?? "")) ? $"{what}. The rule stays on, so the cooling doesn’t drop."
+            : $"{what}, so the rule is about to turn off.")
             + (blocked is null ? "" : $" {blocked.Name}: {blocked.Reason}");
     }
 
@@ -104,7 +112,7 @@ public sealed partial class AutomationRuleRow : ObservableObject
                 {
                     // Its name and unit as they were when it was last there.
                     var known = rule.SensorId is { } id ? store.Customizations.Known(id) : null;
-                    var name = known is null ? "a missing sensor" : $"{known.Name} (missing, {known.Hardware})";
+                    var name = known is null ? "a missing sensor" : $"{known.Name} ({(store.IsSwitchedOff(ReadingState.KindOfId(rule.SensorId!)) ? "switched off" : "missing")}, {known.Hardware})";
                     var value = rule.SensorId is { } missing && store.KindOf(missing) is { } kind
                         ? UnitFormatter.Format(kind, (float)rule.Threshold, store.TemperatureUnit)
                         : rule.Threshold.ToString("0.##", CultureInfo.CurrentCulture);
@@ -161,7 +169,7 @@ public sealed partial class AutomationViewModel : ObservableObject
         store.CatalogApplied += RefreshSummaries;
         store.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(SensorStore.TemperatureUnit))
+            if (e.PropertyName is nameof(SensorStore.TemperatureUnit) or nameof(SensorStore.SwitchedOff))
             {
                 RefreshSummaries();
             }

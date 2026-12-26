@@ -1215,15 +1215,15 @@ public sealed class SectionTile : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// The section as a whole: live while anything in it has a value, else "Not found" (its device is gone), "Waiting for
+    /// The section as a whole: live while anything in it has a value, else "Not found" (its device is gone), "Switched off", "Waiting for
     /// the graphics card" or "No reading since…".
     /// </summary>
     public ReadingState State { get; private set; }
 
     internal SectionPlan Plan => _plan;
 
-    /// <summary>In place of the rows when there are none. The classic look has words of its own only where a device is gone.</summary>
-    public string EmptyText => State.HasValue || (!SkinManager.NewLook && (!_plan.IsMissing || _store.Sensors.Count == 0))
+    /// <summary>In place of the rows when there are none. The classic look has words of its own only where a device is gone or switched off.</summary>
+    public string EmptyText => State.HasValue || (!SkinManager.NewLook && State.Kind != ReadingStateKind.SwitchedOff && (!_plan.IsMissing || _store.Sensors.Count == 0))
         ? "Nothing to show: no matching sensors, or every row is switched off."
         : State.TextWithDevice;
 
@@ -1245,11 +1245,18 @@ public sealed class SectionTile : ObservableObject, IDisposable
             return ReadingState.WaitingForSensors;
         }
 
+        var name = plan.MissingName is { } missing ? DisplayNames.Short(missing) : null;
         var device = Sections.DeviceKind(plan.Kind.Key);
+        var shown = device ?? (plan.Kind == Sections.Storage ? HardwareKind.Storage : plan.Kind == Sections.Network ? HardwareKind.Network : null);
+        if (plan.Rows.Count == 0 && shown is { } hardware && store.IsSwitchedOff(hardware) && store.Sensors.All(s => s.HardwareKind != hardware))
+        {
+            return ReadingState.SwitchedOff(name);
+        }
+
         if (plan.IsMissing || (plan.Rows.Count == 0 && device is { } kind && store.Sensors.All(s => s.HardwareKind != kind)))
         {
             return store.IsSettling ? ReadingState.WaitingFor(device!.Value)
-                : plan.IsMissing ? ReadingState.NotFound(plan.MissingName is { } name ? DisplayNames.Short(name) : null)
+                : plan.IsMissing ? ReadingState.NotFound(name)
                 : ReadingState.Live; // automatic, and this PC has none: nothing is missing
         }
 
@@ -1274,7 +1281,7 @@ public sealed class SectionTile : ObservableObject, IDisposable
 
     private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(SensorStore.IsSettling))
+        if (e.PropertyName is nameof(SensorStore.IsSettling) or nameof(SensorStore.SwitchedOff))
         {
             UpdateState();
         }

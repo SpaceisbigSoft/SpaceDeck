@@ -164,7 +164,7 @@ public sealed partial class ScreenLook : ObservableObject, IDisposable
     {
         if (e.PropertyName == nameof(TileViewModel.State))
         {
-            Refresh(); // a missing device: "Waiting…" became "Not found"
+            Refresh(); // a missing device: "Waiting…" became "Not found" or "Switched off"
         }
     }
 }

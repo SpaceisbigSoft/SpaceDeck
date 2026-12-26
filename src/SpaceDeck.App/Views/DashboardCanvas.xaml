@@ -615,7 +615,7 @@
           <StackPanel Visibility="{Binding ShowsRepairs, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}, Converter={StaticResource VisibleWhen}}">
             <TextBlock Text="The hardware may have changed. Pick the sensor that replaces it, or remove this tile." Style="{StaticResource Caption}"
                        Foreground="{DynamicResource Skin.TextFaint}" TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0"
-                       Visibility="{Binding IsWaiting, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+                       Visibility="{Binding AsksForSensor, Converter={StaticResource VisibleWhen}}" />
             <Button Content="Choose another…" HorizontalAlignment="Left" Margin="0,10,0,0" Padding="12,4" Click="ChooseDevice_Click"
                     Visibility="{Binding CanChooseDevice, Converter={StaticResource VisibleWhen}}" />
             <Button Content="Replace sensor…" HorizontalAlignment="Left" Margin="0,10,0,0" Padding="12,4"
@@ -854,7 +854,7 @@
                             Command="{Binding DataContext.FixSensorsCommand, ElementName=Root}" CommandParameter="{Binding}">
                       <Button.Visibility>
                         <MultiBinding Converter="{StaticResource PartialMissing}">
-                          <Binding Path="MissingCount" />
+                          <Binding Path="GoneCount" />
                           <Binding Path="IsMissing" />
                           <Binding Path="IsWaiting" />
                           <Binding Path="EditMode" ElementName="Root" />

@@ -9,6 +9,7 @@ using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Readings;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.Services;
 
@@ -489,7 +490,38 @@ public sealed partial class SensorStore : ObservableObject
     /// </summary>
     public string? CollectorChangesRefused => CollectorStatus?.ChangesRefused;
 
-    partial void OnCollectorStatusChanged(CollectorStatusMessage? value) => NotifyCollectorFeatures();
+    /// <summary>The last word on the switches. Kept while the connection is down, or every tile would ask for another card then.</summary>
+    private CollectorStatusMessage? _switches;
+
+    /// <summary>What isn't read because its switch is off.</summary>
+    public IReadOnlyList<SwitchedOffGroup> SwitchedOff { get; private set; } = [];
+
+    /// <param name="kind">Null for a sensor or device that isn't in the list.</param>
+    public bool IsSwitchedOff(HardwareKind hardware, SensorKind? kind = null) => SwitchedOffGroups.For(_switches, hardware, kind) is not null;
+
+    /// <summary>What to say for a device or sensor that isn't in the list: switched off, still waited for, or not found.</summary>
+    /// <param name="device">The device's short name, or null.</param>
+    public ReadingState StateOfMissing(HardwareKind hardware, string? device) =>
+        IsSwitchedOff(hardware) ? ReadingState.SwitchedOff(device)
+        : IsSettling ? ReadingState.WaitingFor(hardware)
+        : ReadingState.NotFound(device);
+
+    partial void OnCollectorStatusChanged(CollectorStatusMessage? value)
+    {
+        NotifyCollectorFeatures();
+        if (value is null)
+        {
+            return;
+        }
+
+        _switches = value;
+        var off = SwitchedOffGroups.Of(value);
+        if (!off.SequenceEqual(SwitchedOff))
+        {
+            SwitchedOff = off;
+            OnPropertyChanged(nameof(SwitchedOff));
+        }
+    }
 
     partial void OnCollectorProtocolVersionChanged(int value) => NotifyCollectorFeatures();
 

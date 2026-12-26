@@ -310,7 +310,7 @@ function showNoData(since, status) {
   ended = true;
   for (const id in bars) for (const b of bars[id]) {
     b[0] = 0; b[1] = null; b[7] = ""; // state, position, words for the state
-    if (b[8] !== "Not found") b[8] = b[9] = null; // "0 RPM, stopped" is old too
+    if (b[8] !== "Not found" && b[8] !== "Switched off") b[8] = b[9] = null; // "0 RPM, stopped" is old too
   }
   held = {};
   for (const id in values) values[id] = [null, "–", 0, values[id][3], values[id][4]];

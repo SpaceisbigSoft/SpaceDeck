@@ -274,6 +274,7 @@ public sealed partial class AlertsViewModel : ObservableObject
             else if (e.PropertyName == nameof(SensorStore.CollectorStatus))
             {
                 FindMissingRules(); // or "Switched off"
+                FindBlocked();
                 OnPropertyChanged(nameof(NothingRightNowText));
             }
             else if (e.PropertyName is nameof(SensorStore.IsStale) or nameof(SensorStore.StaleText) or nameof(SensorStore.LastUpdate) or nameof(SensorStore.SourceStatuses))
@@ -307,14 +308,13 @@ public sealed partial class AlertsViewModel : ObservableObject
     /// <summary>"Active now" without a row. While readings are waited for nothing was checked, so nothing is said to be fine.</summary>
     public string NothingActiveText => Status.Line.Severity == StatusSeverity.Waiting ? "Waiting for readings." : NothingRightNowText;
 
-    /// <summary>The classic page's "Right now" without a row. From the store: the status line rests in that look.</summary>
+    /// <summary>The classic page's "Right now" without a row: what keeps limits from warning, or that all is well. From the store: the status line rests in that look.</summary>
     public string NothingRightNowText => _store.IsStale ? $"{_store.StaleText ?? "No data"}."
         : _store.LastUpdate is null ? "Waiting for readings."
         : AppNotices.SourceProblem(_store.SourceStatuses, _store.Hardware) is { Status: SourceStatus.Error, Message: { Length: > 0 } problem } ? problem // as in the bar above
         : Rows.FirstOrDefault(r => r.Blocked is not null) is { } row ? $"{row.Sensor.Name}: {row.Blocked} Its limits don’t work."
         : LimitsWithoutSensor() ?? WarningTexts.Nothing;
 
-    /// <summary>Limits that are on and can't warn, as their sensor isn't there. Not from <see cref="MissingRules"/>: the search shortens that.</summary>
     protected override void OnPropertyChanged(PropertyChangedEventArgs e)
     {
         base.OnPropertyChanged(e);
@@ -324,6 +324,7 @@ public sealed partial class AlertsViewModel : ObservableObject
         }
     }
 
+    /// <summary>Limits that are on and can't warn, as their sensor isn't there. Not from <see cref="MissingRules"/>: the search shortens that.</summary>
     private string? LimitsWithoutSensor()
     {
         var missing = _settings.AlertRules.Where(r => r is { Enabled: true, HasLimits: true } && !_store.SensorsById.ContainsKey(r.SensorId))

@@ -15,8 +15,12 @@ public sealed record TileDevice(string Id, string? Name, HardwareKind Kind);
 /// </summary>
 public static class TileDevices
 {
-    /// <summary>Behind a missing device's name in a list: "RTX 3060 Ti (not found)". The classic look keeps its words from 0.2.3.</summary>
-    public static string NotFoundNote => Themes.SkinManager.NewLook ? "not found" : "not found right now";
+    /// <summary>Behind a missing device's name in a list: "RTX 3060 Ti (not found)", or "(switched off)". The classic look keeps its words from 0.2.3.</summary>
+    public static string MissingNote(SensorStore store, HardwareKind? kind)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        return kind is { } hardware && store.IsSwitchedOff(hardware) ? "switched off" : Themes.SkinManager.NewLook ? "not found" : "not found right now";
+    }
 
     public static bool IsSingleSensor(WidgetType type) => !TileSpec.NeedsNoSensor(type) && !TileSpec.IsMultiSensor(type);
 

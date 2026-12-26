@@ -3,6 +3,7 @@ using SpaceDeck.App.Services;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Protocol;
 
 namespace SpaceDeck.App.Tests;
 
@@ -164,6 +165,58 @@ public sealed class MissingDeviceTests : IDisposable
         using var again = new TileViewModel(chosen, _store, null!);
         Assert.Equal(2, again.Readings.Count);
         Assert.Empty(again.MissingRows);
+    }
+
+    private void Switch(bool graphics = true, bool drives = true) => _store.CollectorStatus =
+        new CollectorStatusMessage(1000, drives, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: graphics);
+
+    private void OnlyABoard(int version) => _store.ApplyCatalog(new SensorCatalog(version, [new HardwareInfo("x", "Board", HardwareKind.SuperIo, null, "lhm")],
+        [new SensorInfo("x/fan/1", "x", "Fan #1", SensorKind.Fan, "RPM", "lhm", null)]));
+
+    /// <summary>The user did it: nothing is missing, and there is no other card to choose.</summary>
+    [Fact]
+    public void ACardThatIsSwitchedOff_IsCalledThat_WithoutAButton()
+    {
+        Cards(1, Card);
+        OnlyABoard(2);
+        using var tile = new TileViewModel(Number(), _store, null!);
+        using var list = new TileViewModel(new TileSpec { Type = WidgetType.List, Sensors = [Id(0) + "/temperature/0", "x/fan/1"] }, _store, null!);
+        using var section = new SectionTile(Section(Id(0)), _store);
+        using var automatic = new SectionTile(Section(null), _store);
+        var told = new List<string?>();
+        tile.PropertyChanged += (_, e) => told.Add(e.PropertyName);
+
+        Switch(graphics: false); // still in the first half minute: not waited for either
+        Assert.Contains(nameof(TileViewModel.CanReplace), told);
+        AssertOff();
+
+        _store.ShowSettling(false);
+        AssertOff();
+        _store.CollectorStatus = null; // the connection is down: no other word yet
+        AssertOff();
+
+        Switch();
+        Assert.Equal(("Sensor not found", true, 1), (tile.MissingText, tile.CanReplace, list.GoneCount));
+        Assert.Equal("Not found: RTX 3060 Ti", section.EmptyText);
+
+        void AssertOff()
+        {
+            Assert.Equal(("Switched off: RTX 3060 Ti", false, false, false), (tile.MissingText, tile.CanReplace, tile.CanChooseDevice, tile.AsksForSensor));
+            Assert.Equal((0, false, "Switched off"), (list.GoneCount, list.NeedsRepair, Assert.Single(list.MissingRows).State.ShortText));
+            Assert.Equal(("Switched off: RTX 3060 Ti", false), (section.EmptyText, section.State.CanChooseAnother));
+            Assert.Equal("Switched off", automatic.EmptyText);
+        }
+    }
+
+    [Fact]
+    public void ADrivesSection_SaysThatDrivesAreSwitchedOff()
+    {
+        OnlyABoard(1);
+        _store.ShowSettling(false);
+        using var drives = new SectionTile(new TileSpec { Type = WidgetType.Section, Section = "storage" }, _store);
+        Assert.StartsWith("Nothing to show", drives.EmptyText, StringComparison.Ordinal);
+        Switch(drives: false);
+        Assert.Equal("Switched off", drives.EmptyText);
     }
 
     [Fact]

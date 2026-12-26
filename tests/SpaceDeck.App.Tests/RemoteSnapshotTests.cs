@@ -6,6 +6,7 @@ using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.Tests;
@@ -110,7 +111,6 @@ public sealed class RemoteSnapshotTests : IDisposable
         Assert.Equal(["t", "rev", "fp", "v"], json.RootElement.EnumerateObject().Select(p => p.Name));
     }
 
-    /// <summary>The samples are copied on the UI thread and written on another, while readings go on.</summary>
     /// <summary>A repeated value is shown, but the page's graph must not draw a point for it.</summary>
     [Fact]
     public void ARepeatedValue_IsMarked()
@@ -140,6 +140,7 @@ public sealed class RemoteSnapshotTests : IDisposable
         Assert.Equal(("Switched off", "RTX 3060 Ti"), (row[8].GetString(), row[9].GetString()));
     }
 
+    /// <summary>The samples are copied on the UI thread and written on another, while readings go on.</summary>
     [Fact]
     public async Task History_IsWrittenOffTheUiThreadFromACopy()
     {

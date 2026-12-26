@@ -104,6 +104,8 @@ public class StatusPickerTests
 
         Check(Input() with { Blocked = [gone with { NotFound = [], Silent = ["GPU Power"] }] }, StatusSeverity.Info,
             "CPU + GPU power has no value, so its limits and rules don’t work. No reading: GPU Power.", null, "CPU + GPU power: no value");
+        Check(Input() with { Blocked = [gone with { NotFound = [], SwitchedOff = ["GPU Power"] }] }, StatusSeverity.Info,
+            "CPU + GPU power has no value, so its limits and rules don’t work. Switched off: GPU Power.", "Show checks", "CPU + GPU power: no value"); // nothing to replace
         Check(Input() with { Blocked = [gone, gone with { SensorId = "calc:y" }] }, StatusSeverity.Info,
             "CPU + GPU power has no value, so its limits and rules don’t work. Not found: GPU Power.", "Replace…", "2 without a value");
         Assert.Empty(StatusPicker.Pick(Input() with { Blocked = [gone], IsSettling = true }).Alerts); // still waited for

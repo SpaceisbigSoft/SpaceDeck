@@ -50,6 +50,7 @@ public sealed partial class SectionChoice : ObservableObject
         Candidate = candidate;
         Existing = existing;
         IsMissing = isMissing;
+        Label = isMissing ? $"{candidate.Label} ({TileDevices.MissingNote(store, Sections.DeviceKind(candidate.Kind.Key))})" : candidate.Label;
         IsChecked = editing ? existing is not null : candidate.Recommended;
         Options = SectionOptionChoice.For(candidate.Kind, existing?.Rows, existing?.Layout);
 
@@ -90,7 +91,7 @@ public sealed partial class SectionChoice : ObservableObject
     /// <summary>The section stays as it is until its hardware is back (or the user unticks it).</summary>
     public bool IsMissing { get; }
 
-    public string Label => IsMissing ? $"{Candidate.Label} ({TileDevices.NotFoundNote})" : Candidate.Label;
+    public string Label { get; }
 
     public string Glyph => Candidate.Kind.Glyph;
 

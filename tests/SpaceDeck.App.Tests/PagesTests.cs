@@ -597,6 +597,10 @@ public class PagesTests
         Assert.Null(app.History.NotFoundText);
         app.Store.ShowSettling(false);
         Assert.Equal("Not found: My card, a sensor", app.History.NotFoundText);
+        Assert.True(app.History.CanReplaceMissing);
+        app.Settings.HistorySensors = ["lhm:/gpu-nvidia/0/temperature/0", "lhm:/cpu/0", "lhm:/gpu/1"];
+        app.Store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: false);
+        Assert.Equal(("Not found: a sensor · Switched off: a sensor", true), (app.History.NotFoundText, app.History.CanReplaceMissing));
         Assert.Equal(["lhm:/cpu/0"], app.History.Legend.Select(e => e.Sensor.Id));
         app.History.ToggleCommand.Execute(app.Store.SensorsById["lhm:/lpc/fan/0"]);
         Assert.Contains("lhm:/gpu/1", app.Settings.HistorySensors);
@@ -813,11 +817,11 @@ public class PagesTests
         app.Store.ShowSettling(false);
         app.Alerts.SearchText = "cpu"; // the search doesn't hide it here
         Assert.Equal("Not found: My card. Its limits don’t work.", app.Alerts.NothingRightNowText);
+        Assert.Equal(app.Alerts.NothingRightNowText, app.Alerts.NothingActiveText); // the new look says the same
 
         app.Store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: false);
         Assert.Equal("Switched off: My card. Its limits don’t work.", app.Alerts.NothingRightNowText);
 
-        Assert.Equal(app.Alerts.NothingRightNowText, app.Alerts.NothingActiveText); // the new look says the same
         app.Alerts.Alerts.SetCustomRule(new AlertRule { SensorId = card, WarningAbove = 80, Enabled = false });
         Assert.Equal("Nothing needs attention.", app.Alerts.NothingRightNowText);
     });

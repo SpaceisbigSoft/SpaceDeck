@@ -53,6 +53,8 @@ public class ReadingStateTests
         var state = ReadingState.NotFound("RTX 3060 Ti");
         Assert.Equal(("Not found", "Not found: RTX 3060 Ti", true), (state.Text, state.TextWithDevice, state.CanChooseAnother));
         Assert.Equal("Not found", ReadingState.NotFound(null).TextWithDevice);
+        var off = ReadingState.SwitchedOff("RTX 3060 Ti");
+        Assert.Equal(("Switched off", "Switched off: RTX 3060 Ti", false, false), (off.ShortText, off.TextWithDevice, off.CanChooseAnother, off.HasValue));
         Assert.False(Sensor().CanChooseAnother);
     }
 

@@ -194,7 +194,8 @@
         <!-- Chosen sensors that aren't there, a removed graphics card's: they stay chosen. -->
         <WrapPanel Margin="4,4,0,0" Visibility="{Binding History.NotFoundText, Converter={StaticResource VisibleWhen}}">
           <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding History.NotFoundText}" VerticalAlignment="Center" Margin="0,0,12,4" />
-          <Button Style="{DynamicResource Ui.Button.Small}" Content="Replace sensor…" Command="{Binding History.ReplaceMissingCommand}" Margin="0,0,0,4" />
+          <Button Style="{DynamicResource Ui.Button.Small}" Content="Replace sensor…" Command="{Binding History.ReplaceMissingCommand}" Margin="0,0,0,4"
+                  Visibility="{Binding History.CanReplaceMissing, Converter={StaticResource VisibleWhen}}" />
         </WrapPanel>
 
         <!-- The sensors: which line is whose, and the numbers of the time shown. The headings carry the widest texts, unseen, so

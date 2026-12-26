@@ -191,10 +191,13 @@ public sealed record StatusMissing(string Name, string DashboardId, HardwareKind
 /// <param name="Silent">The names of those that are there and give no reading.</param>
 public sealed record StatusBlocked(string SensorId, string Name, IReadOnlyList<string> NotFound, IReadOnlyList<string> Silent)
 {
+    /// <summary>The names of those that aren't read because they are switched off: nothing has to take their place.</summary>
+    public IReadOnlyList<string> SwitchedOff { get; init; } = [];
+
     /// <summary>"No value. Not found: GPU Power."</summary>
     public string Reason => $"No value. {Why}";
 
-    internal string Why => string.Join(' ', new[] { Say("Not found", NotFound), Say("No reading", Silent) }.Where(s => s.Length > 0));
+    internal string Why => string.Join(' ', new[] { Say("Not found", NotFound), Say("Switched off", SwitchedOff), Say("No reading", Silent) }.Where(s => s.Length > 0));
 
     private static string Say(string what, IReadOnlyList<string> names) => names.Count == 0 ? "" : $"{what}: {string.Join(", ", names)}.";
 }

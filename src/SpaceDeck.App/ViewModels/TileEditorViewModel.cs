@@ -666,7 +666,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
             if (Sections.IsGone(spec, _store.Sensors, _store.Customizations.FirstHardware, out var missingName))
             {
                 // Not there right now: keep it rather than silently switching to the main one.
-                _missingDevice = new Option<string?>($"{(missingName is null ? "Saved hardware" : DisplayNames.Short(missingName))} ({TileDevices.NotFoundNote})", spec.Hardware);
+                _missingDevice = new Option<string?>($"{(missingName is null ? "Saved hardware" : DisplayNames.Short(missingName))} ({TileDevices.MissingNote(_store, Sections.DeviceKind(spec.Section))})", spec.Hardware);
                 SectionHardwareOptions = [.. SectionHardwareOptions, _missingDevice];
                 SectionHardware = _missingDevice;
             }
@@ -733,7 +733,7 @@ public sealed partial class TileEditorViewModel : ObservableObject
     /// <summary>Reads a box, as it is saved: temperatures in °C, also after the sensor was taken off the tile.</summary>
     /// <param name="saved">What the box was filled from (<see cref="LimitText.TryRead"/>).</param>
     /// <param name="isShown">False: this kind of tile doesn't have the box, so what is wrong in it is left out and stops nothing.</param>
-    private bool TryNumber(string text, string what, out double? value, bool isShown)
+    private bool TryNumber(string text, string what, double? saved, out double? value, bool isShown)
     {
         if (LimitText.TryRead(text, saved, _isInFahrenheit == true, CultureInfo.CurrentCulture, out value) || !isShown)
         {
