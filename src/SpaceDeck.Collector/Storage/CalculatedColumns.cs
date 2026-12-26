@@ -11,13 +11,19 @@ namespace SpaceDeck.Collector.Storage;
 /// </summary>
 internal sealed class CalculatedColumns
 {
+    /// <summary>How soon a list that couldn't be saved is tried again.</summary>
+    internal static readonly TimeSpan SaveAgainAfter = TimeSpan.FromMinutes(1);
+
     private readonly string _path;
+    private readonly TimeProvider _time;
     private readonly Dictionary<string, int> _index = new(StringComparer.Ordinal);
     private CalculatedColumn[] _columns;
     private CalculatedColumn[]? _requested;
+    private long? _unsavedSince; // when saving the columns failed last; null once the file has them
 
-    public CalculatedColumns(string directory)
+    public CalculatedColumns(string directory, TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _path = Path.Combine(directory, "calculated.json");
         _columns = Load(_path);
     }
@@ -28,22 +34,34 @@ internal sealed class CalculatedColumns
     /// <summary>True when a request changed the columns since the last call.</summary>
     public bool TakeChange()
     {
-        if (Interlocked.Exchange(ref _requested, null) is not { } requested || Ids(requested).SequenceEqual(Ids(_columns)))
+        var requested = Interlocked.Exchange(ref _requested, null);
+        if (requested is null || Ids(requested).SequenceEqual(Ids(_columns)))
         {
+            if (_unsavedSince is { } failed && (requested is not null || _time.GetElapsedTime(failed) >= SaveAgainAfter))
+            {
+                Save();
+            }
+
             return false;
         }
 
         _columns = requested;
+        Save();
+        return true;
+    }
+
+    private void Save()
+    {
         try
         {
-            SafeJsonFile.WriteAtomic(_path, JsonSerializer.Serialize(requested));
+            SafeJsonFile.WriteAtomic(_path, JsonSerializer.Serialize(_columns));
+            _unsavedSince = null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // They are recorded all the same; the app asks again when it next connects.
+            // They are recorded all the same, and saved later: the next start must not go on with the old ones.
+            _unsavedSince = _time.GetTimestamp();
         }
-
-        return true;
     }
 
     /// <summary>The columns to store for a catalog with these sensors.</summary>
