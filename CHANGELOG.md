@@ -91,6 +91,7 @@ In the new look only:
   memory's clock or a reading that stands too high.
 - Limits: Ryzen 9 9950X3D2, Ryzen 8000G and 8000F and Ryzen AI 400G warn at 94 °C, critical at 100 °C; before, they didn't
   warn in time. Ryzen 1600X, 1700X, 1800X and 2700X and the first Threadrippers no longer warn 10 to 27 °C too early.
+  Their higher-standing "Core (Tctl)" is no longer colored as too hot either.
 - Clearer names and hints: "CPU power" instead of "Package", and a core voltage on PCs whose board doesn't report one.
 - With more than 64 threads, loads aren't listed twice and small charts no longer show another sensor's past.
 
@@ -116,6 +117,7 @@ In the new look only:
 - The setup checklist no longer warns about FanControl's Lian Li plugin on PCs that never had such a cooler.
 - An alert on a calculated sensor ends when a graphics card or drive it needs is switched off.
 - Impossible temperatures and watts of processors and graphics cards are left out.
+- A graphics card found before its driver was ready gets its full name once the driver has it.
 - The Alerts pages say when a limit can't work because its sensor is missing, instead of "Nothing needs attention".
 - An alert with an upper and a lower limit close together now ends once the reading is back between them.
 - Changing one limit no longer rounds the sensor's other limits.
