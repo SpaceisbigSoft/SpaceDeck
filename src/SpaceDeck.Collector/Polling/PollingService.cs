@@ -581,10 +581,12 @@ public sealed partial class PollingService : BackgroundService
             _reopenDue = true;
         }
 
-        if (request.GpuEnabled is { } gpus && gpus != _settings.ReadsGpus)
+        if (request.GpuEnabled is { } gpus)
         {
+            // Also when "GpuReader": "Off" already kept them off: the switch itself is what gets saved.
+            var wereRead = _settings.ReadsGpus;
             _settings.SwitchGpus(gpus);
-            _reopenDue = true;
+            _reopenDue |= _settings.ReadsGpus != wereRead;
         }
 
         string? configError = null;

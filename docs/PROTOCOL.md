@@ -87,7 +87,8 @@ USB device. The collector does that when the user presses the button, and only t
 their tests in `src/SpaceDeck.Core/Cooling`). It never opens the cooler and sends nothing to it: it runs
 `%SystemRoot%\System32\pnputil.exe /restart-device <instance id>`, with an id from Windows' own list of present USB devices.
 
-Every check must hold at the moment of the press; a missing reading counts as a failed check:
+Every check must hold at the moment of the press, and once more after the restart was written down (6.), right before Windows
+is asked; a missing reading counts as a failed check:
 
 1. The FanControl plugin reports exactly one cooler, with a screen (it lists one for products 0416:7391 and 0416:7395 only), and
    Windows lists exactly one such USB device (`USB\VID_0416&PID_7395\…` or `…7391\…`, the whole device, not an interface).
@@ -106,6 +107,7 @@ Every check must hold at the moment of the press; a missing reading counts as a 
    are written to `%ProgramData%\SpaceDeck\cooler-usb-restarts.txt` before they start (in one step, so a full disk can't
    empty the file), so this holds across service and PC restarts. When that can't be written, or the file holds anything but
    those times, there is no restart (a failed write is tried again after a minute; to allow it again, delete the file and restart the service; the log and the app name it).
+   A press that fails the second look counts as a restart all the same.
    A file that can't be opened at the moment is tried again every 10 s; until then `Block` is `CannotReadTimes`.
 
    The limits don't follow the PC's clock (`CoolerRestartTimes`). While the PC runs, a restart's age grows by the time since
@@ -245,7 +247,7 @@ Optional file `%ProgramData%\SpaceDeck\collector.json`:
 - `CrashRecorderEnabled` keeps the last minutes of readings for crash reports (a few hundred bytes written through to the disk every 2 s); off, reports still show what Windows logged, without readings.
 - `ControllersEnabled` stays **false** on machines where FanControl (or its plugins) owns USB fan/AIO controllers.
 - `GpuEnabled`: `false` reads no GPUs. The app's switch; `GpuReader` keeps how they are read when they are on. Switching on in the app also replaces a `"GpuReader": "Off"`.
-- `GpuReader` says where GPUs are read: `SeparateProcess` (default) in the GPU reader child process, which the collector restarts after a crash in a GPU driver library such as NVIDIA's NVML; `InCollector` in the collector itself (such a crash then ends the collector); `Off` not at all. Set in the file, and read when the collector starts. The app only ever replaces `Off`, with `SeparateProcess`, when graphics cards are switched on there; that works at once. Restoring a backup doesn't: with `Off` in the backup's file its `"GpuEnabled": true` is left out. See [GPU-READER.md](GPU-READER.md).
+- `GpuReader` says where GPUs are read: `SeparateProcess` (default) in the GPU reader child process, which the collector restarts after a crash in a GPU driver library such as NVIDIA's NVML; `InCollector` in the collector itself (such a crash then ends the collector); `Off` not at all. Set in the file, and read when the collector starts. The app only ever replaces `Off`, with `SeparateProcess`, when graphics cards are switched on there; that works at once. Restoring a backup doesn't: with `Off` in the backup's file or in this PC's, its `"GpuEnabled": true` is left out. See [GPU-READER.md](GPU-READER.md).
 - `MemoryTemperaturesEnabled`: `false` leaves the memory modules' temperatures blank and off the memory bus (SMBus), which other programs (FanControl, RGB tools) use too and whose lock LibreHardwareMonitor waits for without a limit. For PCs whose log shows slow or stuck polls at a DIMM. The modules' other values stay. The app has a switch for it.
 - The app's Settings page edits `PollIntervalMs` and the sensor groups (drives, network, USB controllers, memory temperatures, GPUs) through `SetConfigRequest(Persist: true)`; the collector rewrites the file atomically.
 - A file the collector can't read or bind (a syntax error, a duplicate key, `"PollIntervalMs": "fast"`) is ignored: the service starts on its defaults and logs the error. (A bad `Logging:LogLevel` value still stops it.)

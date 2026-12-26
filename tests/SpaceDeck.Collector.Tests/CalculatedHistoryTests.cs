@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Pipes;
 using Microsoft.Extensions.Logging.Abstractions;
 using SpaceDeck.Collector.Pipe;
@@ -48,11 +49,13 @@ public sealed class CalculatedHistoryTests : IDisposable
         }
     }
 
+    private static HistorySource Source =>
+        new("calc:1", null, new CalculatedSensor { Inputs = ["a", "b"] }, [new("a"), new("b", raw => [.. raw.Select(v => v * 2)])], Sum.StoredId());
+
     private static async Task<HistoryLine> Load(SensorHub hub, long from, long to, long now)
     {
-        var source = new HistorySource("calc:1", null, new CalculatedSensor { Inputs = ["a", "b"] }, [new("a"), new("b", raw => [.. raw.Select(v => v * 2)])], Sum.StoredId());
         var data = await new HistoryRangeLoader((r, _) => Task.FromResult(HistoryQuery.Answer(hub, r, now)))
-            .LoadAsync([source], from, to, 600, new HistoryReach(HistoryReach.YearMs, true), now);
+            .LoadAsync([Source], from, to, 600, new HistoryReach(HistoryReach.YearMs, true), now);
         return data!.Lines[0];
     }
 
@@ -105,6 +108,20 @@ public sealed class CalculatedHistoryTests : IDisposable
         Assert.Equal(((40 * 500) + (20 * 165)) / 60f, line.Average, 0.5);
         Assert.Equal(120, line.Lowest!.Value.Low);
         Assert.False((await Load(hub, Start + Hour, Start + (2 * Hour), now)).FromAverages);
+
+        // The CSV file says "1 h average", so it must be the hour's too, not that of its last 20 minutes. By then only hours are left.
+        _disk!.Dispose();
+        foreach (var file in Directory.GetFiles(_folder, "*.sdh").Where(f => !Path.GetFileName(f).StartsWith("hour-", StringComparison.Ordinal)))
+        {
+            File.Delete(file);
+        }
+
+        hub = Open();
+        using var csv = new StringWriter();
+        var rows = await HistoryCsv.WriteAsync((r, _) => Task.FromResult(HistoryQuery.Answer(hub, r, now)), [Source], Start, Start + (2 * Hour) - 1, csv,
+            t => ((t - Start) / Hour).ToString(CultureInfo.InvariantCulture), v => Math.Round(v ?? 0).ToString(CultureInfo.InvariantCulture));
+        Assert.Equal(2, rows);
+        Assert.Equal(["0,388,1 h average", "1,165,1 h average"], csv.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
     }
 
     [Theory]
@@ -141,6 +158,43 @@ public sealed class CalculatedHistoryTests : IDisposable
         Assert.Equal([5f, isStillRecorded ? 5f : null], recorded);
         await client.DisposeAsync();
         await session;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AListThatCouldntBeSaved_IsSavedLater(bool isAskedAgain)
+    {
+        var clock = new Clock();
+        var columns = new CalculatedColumns(Directory.CreateDirectory(_folder).FullName, clock);
+        var file = Path.Combine(_folder, "calculated.json");
+        Directory.CreateDirectory(file); // a folder where the file should go
+        columns.Request([Sum]);
+        Assert.True(columns.TakeChange());
+        Directory.Delete(file);
+        Assert.False(columns.TakeChange());
+        Assert.False(File.Exists(file)); // not at every reading
+
+        if (isAskedAgain)
+        {
+            columns.Request([Sum]); // the app connects again
+        }
+        else
+        {
+            clock.Now += (long)CalculatedColumns.SaveAgainAfter.TotalMilliseconds;
+        }
+
+        Assert.False(columns.TakeChange()); // the same columns
+        Assert.Equal(3, new CalculatedColumns(_folder).SetSensors(["a"]).Length);
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        public long Now { get; set; }
+
+        public override long TimestampFrequency => 1000;
+
+        public override long GetTimestamp() => Now;
     }
 
     [Fact]
