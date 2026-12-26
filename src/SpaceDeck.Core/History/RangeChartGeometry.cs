@@ -95,7 +95,7 @@ public static class RangeChartGeometry
             return Ticks(low, high, step, ShownUnit.Of(kind, unit, high), culture);
         }
 
-        var shown = ShownUnit.Of(kind, unit, Math.Max(Math.Abs(lowest), Math.Abs(highest)));
+        var shown = ShownUnit.Of(kind, unit, Math.Max(Math.Abs(lowest), Math.Abs(highest)), nextUnitFrom: 1000);
         var from = shown.ToShown(lowest);
         var to = shown.ToShown(highest);
         if (zooms && hasReadings)
@@ -451,13 +451,16 @@ public static class RangeChartGeometry
     private readonly record struct ShownUnit(double Factor, double Offset, string Unit)
     {
         /// <param name="largest">The largest value on the scale: it decides between KB/s and MB/s.</param>
-        public static ShownUnit Of(SensorKind kind, TemperatureUnit unit, double largest)
+        /// <param name="nextUnitFrom">
+        /// 1000 for a scale: up to 1,023 KB/s it would end at 1,500 KB/s, and at 1,024 already at 1 MB/s, so the line would jump.
+        /// </param>
+        public static ShownUnit Of(SensorKind kind, TemperatureUnit unit, double largest, double nextUnitFrom = 1024)
         {
             if (kind == SensorKind.Throughput)
             {
                 string[] units = ["B/s", "KB/s", "MB/s", "GB/s"];
                 var power = 0;
-                while (largest >= 1024 && power < units.Length - 1)
+                while (largest >= nextUnitFrom && power < units.Length - 1)
                 {
                     largest /= 1024;
                     power++;

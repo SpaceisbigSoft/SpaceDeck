@@ -59,6 +59,26 @@ public static class SparklineScale
     }
 
     /// <summary>
+    /// Lowest and highest of smoothed readings, oldest first, for the scale; NaN when there are none. The newest doesn't
+    /// count while there are others: it isn't smoothed yet, so a spike of one reading would squash the line for a second. One
+    /// that lasts counts with the next reading.
+    /// </summary>
+    public static (float Min, float Max) RangeOf(ReadOnlySpan<float> smoothed)
+    {
+        var (min, max) = (float.NaN, float.NaN);
+        for (var i = 0; i < smoothed.Length; i++)
+        {
+            if (!float.IsNaN(smoothed[i]) && (i < smoothed.Length - 1 || float.IsNaN(min)))
+            {
+                min = float.IsNaN(min) ? smoothed[i] : Math.Min(min, smoothed[i]);
+                max = float.IsNaN(max) ? smoothed[i] : Math.Max(max, smoothed[i]);
+            }
+        }
+
+        return (min, max);
+    }
+
+    /// <summary>
     /// Median-of-three smoothing for display: removes one-sample spikes and tach jitter but keeps steps. NaN is a gap;
     /// a point next to a gap, and the first and newest points, stay as they are (so the line ends at the current
     /// reading). <paramref name="result"/> must be at least as long as <paramref name="values"/>.

@@ -97,4 +97,41 @@ public class SparklineScaleTests
     [Fact]
     public void Smooth_RejectsAShortResult() =>
         Assert.Throws<ArgumentException>(() => SparklineScale.Smooth(new float[3], new float[2]));
+
+    /// <summary>45, 45, 62, 45 °C, one reading a second: the scale stays through the spike and after it.</summary>
+    [Fact]
+    public void RangeOf_ASpikeOfOneReading_LeavesTheScaleAlone()
+    {
+        float[] values = [45, 45, 45, 62, 45, 45];
+        for (var count = 3; count <= values.Length; count++)
+        {
+            Assert.Equal((45, 45), RangeAfter(values, count));
+        }
+    }
+
+    [Fact]
+    public void RangeOf_ARealRise_CountsFromItsSecondReading()
+    {
+        float[] values = [45, 45, 45, 62, 63, 63];
+        Assert.Equal((45, 45), RangeAfter(values, 4));
+        Assert.Equal((45, 62), RangeAfter(values, 5));
+        Assert.Equal((45, 63), RangeAfter(values, 6));
+    }
+
+    [Fact]
+    public void RangeOf_AFirstReading_IsAllThereIs()
+    {
+        Assert.Equal((62, 62), SparklineScale.RangeOf([62]));
+        Assert.Equal((62, 62), SparklineScale.RangeOf([float.NaN, 62]));
+        Assert.Equal((45, 45), SparklineScale.RangeOf([45, float.NaN]));
+        Assert.True(float.IsNaN(SparklineScale.RangeOf([float.NaN, float.NaN]).Min));
+        Assert.True(float.IsNaN(SparklineScale.RangeOf([]).Max));
+    }
+
+    private static (float, float) RangeAfter(float[] values, int count)
+    {
+        var smooth = new float[count];
+        SparklineScale.Smooth(values.AsSpan(0, count), smooth);
+        return SparklineScale.RangeOf(smooth);
+    }
 }
