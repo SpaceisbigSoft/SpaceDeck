@@ -117,6 +117,11 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     private readonly Dictionary<(string SensorId, bool HasName), int> _places = [];
     private (RangeBox Plot, long From, long Length) _placesFor;
 
+    /// <summary>The scale on screen and what it is for, so that it doesn't jump while readings come in.</summary>
+    private RangeScale? _scale;
+    private (SensorKind Kind, TemperatureUnit Unit, bool Zooms, int MaxTicks, string Sensors) _scaleFor;
+    private (long From, long Length) _scaleTime;
+
     private Point _pointer = new(double.NaN, double.NaN);
     private RangeSelection? _selection;
     private long? _anchor;
@@ -520,14 +525,8 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
                 var text = Text(words, LabelBrush);
                 if (RangeTextPlacer.PlaceGap(layout.Plot, left, right, text.Width, text.Height, taken) is { } box)
                 {
-                    // In the middle, or under the words of a limit there.
-                    var middle = new RangeBox((left + right - text.Width) / 2, layout.Plot.Top + ((layout.Plot.Height - text.Height) / 2), text.Width, text.Height);
-                    foreach (var box in taken.Select(t => middle with { Top = t.Bottom }).Prepend(middle).Where(b => layout.Plot.Contains(b) && !taken.Exists(b.Overlaps)).Take(1).ToList())
-                    {
-                        dc.DrawText(text, new Point(box.Left, box.Top));
-                        taken.Add(box);
-                    }
-
+                    dc.DrawText(text, new Point(box.Left, box.Top));
+                    taken.Add(box);
                     break;
                 }
             }
@@ -577,7 +576,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     {
         var plot = layout.Plot;
         var length = ToUnixMs - FromUnixMs;
-        if (_placesFor.Plot != plot || Math.Abs(length - _placesFor.Length) > length / 100 || Math.Abs(FromUnixMs - _placesFor.From) > length / 10)
+        if (_placesFor.Plot != plot || IsOtherTime((_placesFor.From, _placesFor.Length)))
         {
             _places.Clear(); // another size or time: chosen anew
         }
@@ -653,6 +652,22 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
             }).ToList();
         var boxes = RangeTextPlacer.PlaceLimits(plot, [.. limits.Select(l => (l.Y, l.Text.Width + Beside))], layout.TextHeight);
         return [.. limits.Zip(boxes, (words, box) => words with { Box = box })];
+    }
+
+    /// <summary>Another piece of time was chosen; not the same one that moved on with the readings.</summary>
+    private bool IsOtherTime((long From, long Length) before)
+    {
+        var length = ToUnixMs - FromUnixMs;
+        return Math.Abs(length - before.Length) > length / 100 || Math.Abs(FromUnixMs - before.From) > length / 10;
+    }
+
+    private RangeScale ScaleFor(double lowest, double highest, double limit, int maxTicks)
+    {
+        var what = (Kind, TemperatureUnit, ZoomsScale, maxTicks, string.Join('\n', Data.Select(d => d.Line.SensorId)));
+        var before = what == _scaleFor && !IsOtherTime(_scaleTime) ? _scale : null;
+        _scaleFor = what;
+        _scaleTime = (FromUnixMs, ToUnixMs - FromUnixMs);
+        return _scale = RangeChartGeometry.SteadyScale(before, Kind, lowest, highest, ZoomsScale, maxTicks, TemperatureUnit, limit: limit);
     }
 
     private sealed record LimitWords(RangeChartLimit Limit, double Y, FormattedText Text, RangeBox? Box);
@@ -1191,14 +1206,11 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
             var known = extremes.OfType<(HistoryPoint Lowest, HistoryPoint Highest)>().ToList();
             double lowest = known.Count == 0 ? double.NaN : known.Min(e => RangeLineData.SpreadOf(e.Lowest).Low);
             double highest = known.Count == 0 ? double.NaN : known.Max(e => RangeLineData.SpreadOf(e.Highest).High);
-            if (!chart.ZoomsScale && known.Count > 0)
-            {
-                // All limits, also those of the other lines: the scale must not change under the pointer.
-                highest = (chart.Limits ?? []).Select(l => l.Value).Where(double.IsFinite).Append(highest).Max();
-            }
 
+            // All limits, also those of the other lines: the scale must not change under the pointer.
+            var limit = (chart.Limits ?? []).Select(l => l.Value).Where(double.IsFinite).DefaultIfEmpty(double.NaN).Max();
             var clock = RangeChart.Clock;
-            var scale = RangeChartGeometry.Scale(chart.Kind, lowest, highest, chart.ZoomsScale, Math.Clamp((int)(plot.Height / (2.2 * height)) + 1, 2, 6), chart.TemperatureUnit);
+            var scale = chart.ScaleFor(lowest, highest, limit, Math.Clamp((int)(plot.Height / (2.2 * height)) + 1, 2, 6));
             var widest = chart.Text("12:30 PM", chart.LabelBrush).Width;
             var times = RangeChartGeometry.TimeTicks(from, to, Math.Clamp((int)(plot.Width / (widest + 24)), 2, 14), clock);
             return new Layout(plot, from, to, scale, times, RangeChartGeometry.CommonGaps(data.Select(d => d.Gaps(from, to))), extremes, clock, height);

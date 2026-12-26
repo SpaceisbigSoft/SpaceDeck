@@ -52,7 +52,68 @@ public class RangeChartGeometryTests
     {
         Assert.Equal((0, 125), Ends(RangeChartGeometry.Scale(SensorKind.Temperature, 31, 104, culture: Us)));
         Assert.Equal((-25, 100), Ends(RangeChartGeometry.Scale(SensorKind.Temperature, -3, 40, culture: Us)));
-        static (double, double) Ends(RangeScale s) => (s.Low, s.High);
+    }
+
+    [Theory]
+    [InlineData(SensorKind.Temperature)]
+    [InlineData(SensorKind.Load)]
+    public void Scale_FromZeroToAHundred_StaysForATenthMore(SensorKind kind)
+    {
+        Assert.Equal((0, 100), Ends(RangeChartGeometry.Scale(kind, -0.1, 100.1, culture: Us)));
+        Assert.Equal(1, RangeChartGeometry.Scale(kind, 0, 100.1, culture: Us).PositionOf(100.1)); // drawn at the edge
+        Assert.Equal((0, 125), Ends(RangeChartGeometry.Scale(kind, 0, 112, culture: Us))); // a graphics card's share of its power limit
+        Assert.Equal((0, 100), Ends(RangeChartGeometry.Scale(kind, 0, 60, culture: Us, limit: 100)));
+        Assert.Equal((0, 125), Ends(RangeChartGeometry.Scale(kind, 0, 60, culture: Us, limit: 100.5))); // a limit must be on it
+    }
+
+    private static (double Low, double High) Ends(RangeScale scale) => (scale.Low, scale.High);
+
+    /// <summary>The scale after each of these peaks, one after the other.</summary>
+    private static double[] Tops(SensorKind kind, double limit, params double[] peaks)
+    {
+        RangeScale? scale = null;
+        return [.. peaks.Select(p => (scale = RangeChartGeometry.SteadyScale(scale, kind, 30, p, culture: Us, limit: limit)).High)];
+    }
+
+    [Fact]
+    public void SteadyScale_GrowsAtOnce_AndShrinksOnlyWhenThePeakIsWellGone()
+    {
+        Assert.Equal([100, 100, 125, 125, 125, 125, 100, 100], Tops(SensorKind.Temperature, double.NaN, 99.9, 100.1, 101.5, 100.9, 101.5, 96, 90, 100.1));
+        Assert.Equal([125, 125, 100], Tops(SensorKind.Temperature, 100, 104, 99, 90)); // a limit at the edge doesn't hold the longer one
+        Assert.Equal([100, 125, 125, 100], Tops(SensorKind.Load, double.NaN, 99, 103, 99, 60));
+
+        // Watts: a round number above the highest, likewise.
+        var tops = Tops(SensorKind.Power, double.NaN, 299, 301, 299, 301, 290, 150);
+        Assert.Equal(300, tops[0]);
+        Assert.True(tops[1] > 300);
+        Assert.Equal([tops[1], tops[1], tops[1], tops[1]], tops[1..5]);
+        Assert.True(tops[5] < 300);
+    }
+
+    [Fact]
+    public void SteadyScale_NeverCutsReadingsOff_AndEndsLikeAFreshOne()
+    {
+        foreach (var kind in new[] { SensorKind.Temperature, SensorKind.Load, SensorKind.Power, SensorKind.Clock, SensorKind.Throughput, SensorKind.Voltage })
+        {
+            foreach (var zooms in new[] { false, true })
+            {
+                RangeScale? scale = null;
+                var random = new Random(7);
+                for (var i = 0; i < 2000; i++)
+                {
+                    var low = random.NextDouble() * 60;
+                    var high = low + (random.NextDouble() * 180);
+                    var fresh = RangeChartGeometry.Scale(kind, low, high, zooms, culture: Us);
+                    scale = RangeChartGeometry.SteadyScale(scale, kind, low, high, zooms, culture: Us);
+                    Assert.True(scale.Low <= Math.Max(low, fresh.Low) && scale.High >= Math.Min(high, fresh.High), $"{kind} {zooms}: {low} to {high} on {scale.Low} to {scale.High}");
+                    Assert.True(scale.High - scale.Low <= 3 * (fresh.High - fresh.Low), $"{kind} {zooms}: {low} to {high} on {scale.Low} to {scale.High}");
+                }
+            }
+        }
+
+        // Without a reading there is nothing to change for.
+        var before = RangeChartGeometry.Scale(SensorKind.Fan, 0, 1500, culture: Us);
+        Assert.Same(before, RangeChartGeometry.SteadyScale(before, SensorKind.Fan, double.NaN, double.NaN, culture: Us));
     }
 
     [Fact]
@@ -477,6 +538,23 @@ public class RangeChartGeometryTests
     }
 
     [Fact]
+    public void PlaceGap_StandsInTheMiddle_OrBesideOtherWords()
+    {
+        // The plot is 150 high from 20 on: the middle of 16 high words is at 87.
+        Assert.Equal(new RangeBox(150, 87, 100, 16), RangeTextPlacer.PlaceGap(Plot, 100, 300, 100, 16, []));
+        Assert.Null(RangeTextPlacer.PlaceGap(Plot, 100, 210, 100, 16, []));
+        Assert.Equal(96, RangeTextPlacer.PlaceGap(Plot, 100, 300, 100, 16, [new(0, 80, 400, 16)])?.Top); // right under
+
+        // No room under them: above. Before, the gap had no words then.
+        Assert.Equal(64, RangeTextPlacer.PlaceGap(Plot, 100, 300, 100, 16, [new(0, 80, 400, 80)])?.Top);
+
+        // Long words don't fit beside a limit's, short ones do: the caller tries them next.
+        RangeBox[] full = [new(220, 20, 180, 150)];
+        Assert.Null(RangeTextPlacer.PlaceGap(Plot, 0, 400, 100, 16, full));
+        Assert.Equal(87, RangeTextPlacer.PlaceGap(Plot, 0, 400, 30, 16, full)?.Top);
+    }
+
+    [Fact]
     public void PlacePeak_GivesWayToTheLimits_WhateverIsRead()
     {
         // Readings that climb through the words' place, one more each time: the peak's text goes elsewhere.
@@ -541,23 +619,6 @@ public class RangeChartGeometryTests
             [M(HistoryMarkKind.Crash, 500), M(HistoryMarkKind.Warning, 100), M(HistoryMarkKind.Critical, 115), M(HistoryMarkKind.Recording, -50, 130), M(HistoryMarkKind.Warning, 5000)],
             0, 1000, 20);
         Assert.Equal([(0, HistoryMarkKind.Recording, 1), (100, HistoryMarkKind.Critical, 2), (500, HistoryMarkKind.Crash, 1)], groups.Select(g => (g.AtUnixMs, g.Kind, g.Marks.Count)));
-    [Fact]
-    public void PlaceGap_StandsInTheMiddle_OrBesideOtherWords()
-    {
-        // The plot is 150 high from 20 on: the middle of 16 high words is at 87.
-        Assert.Equal(new RangeBox(150, 87, 100, 16), RangeTextPlacer.PlaceGap(Plot, 100, 300, 100, 16, []));
-        Assert.Null(RangeTextPlacer.PlaceGap(Plot, 100, 210, 100, 16, []));
-        Assert.Equal(96, RangeTextPlacer.PlaceGap(Plot, 100, 300, 100, 16, [new(0, 80, 400, 16)])?.Top); // right under
-
-        // No room under them: above. Before, the gap had no words then.
-        Assert.Equal(64, RangeTextPlacer.PlaceGap(Plot, 100, 300, 100, 16, [new(0, 80, 400, 80)])?.Top);
-
-        // Long words don't fit beside a limit's, short ones do: the caller tries them next.
-        RangeBox[] full = [new(220, 20, 180, 150)];
-        Assert.Null(RangeTextPlacer.PlaceGap(Plot, 0, 400, 100, 16, full));
-        Assert.Equal(87, RangeTextPlacer.PlaceGap(Plot, 0, 400, 30, 16, full)?.Top);
-    }
-
     }
 
     [Fact]
