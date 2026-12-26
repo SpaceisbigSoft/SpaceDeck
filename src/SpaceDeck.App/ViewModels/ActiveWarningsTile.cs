@@ -61,7 +61,7 @@ public sealed partial class ActiveWarning(string key) : ObservableObject
 public sealed partial class ActiveWarningsTile : ObservableObject, IDisposable
 {
     /// <summary>The status needs the dashboards, so tiles can be there before it: they find it here once it is.</summary>
-    private static (StatusLineService Status, Action<StatusAction> Run, Action<SensorItem> EditLimit)? _source;
+    private static (StatusLineService Status, Action<StatusAction> Run, Action<SensorItem> EditLimit, Func<string?>? LimitsWithoutSensor)? _source;
 
     private static event Action? Attached;
 
@@ -108,12 +108,13 @@ public sealed partial class ActiveWarningsTile : ObservableObject, IDisposable
     /// <summary>Call once at startup, and again for another store (tests).</summary>
     /// <param name="run">Does what a button says (<see cref="MainViewModel.RunStatusActionCommand"/>).</param>
     /// <param name="editLimit">Opens the limits of a sensor.</param>
-    public static void Attach(StatusLineService status, Action<StatusAction> run, Action<SensorItem> editLimit)
+    /// <param name="limitsWithoutSensor">The Alerts page's sentence about limits that can't warn, or null.</param>
+    public static void Attach(StatusLineService status, Action<StatusAction> run, Action<SensorItem> editLimit, Func<string?>? limitsWithoutSensor = null)
     {
         ArgumentNullException.ThrowIfNull(status);
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(editLimit);
-        _source = (status, run, editLimit);
+        _source = (status, run, editLimit, limitsWithoutSensor);
         Attached?.Invoke();
     }
 
@@ -181,6 +182,11 @@ public sealed partial class ActiveWarningsTile : ObservableObject, IDisposable
         MoreText = WarningTexts.More(rows.Count, _shown.Count);
 
         var calm = _status is null ? new StatusLine(StatusSeverity.Waiting, "Waiting for sensors.") : WarningTexts.Calm(_status.Line);
+        if (rows.Count == 0 && calm.Severity == StatusSeverity.Calm && _source?.LimitsWithoutSensor?.Invoke() is { } unwatched)
+        {
+            calm = new(StatusSeverity.Info, unwatched); // not "nothing": a limit can't warn
+        }
+
         CalmText = calm.Text;
         CalmMark = calm.Severity;
     }

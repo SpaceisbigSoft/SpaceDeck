@@ -234,7 +234,8 @@ public partial class App : Application
                     window.RestoreFromTray(); // the tile can be on the sidebar or in a window of its own
                 }
             },
-            sensor => _services.GetRequiredService<SensorsViewModel>().EditLimitCommand.Execute(sensor));
+            sensor => _services.GetRequiredService<SensorsViewModel>().EditLimitCommand.Execute(sensor),
+            _services.GetRequiredService<AlertsViewModel>().LimitsWithoutSensor);
         if (AppMode.IsReplay)
         {
             window.Title = $"SpaceDeck — replay of {AppMode.ReplayName}";

@@ -338,7 +338,7 @@ public sealed partial class AlertsViewModel : ObservableObject
     /// Limits that are on and can't warn, as their sensor isn't there or is switched off (a memory stick's stays in the list then).
     /// Not from <see cref="MissingRules"/>: the search shortens that. A replay may be of another PC, which has other sensors.
     /// </summary>
-    private string? LimitsWithoutSensor()
+    internal string? LimitsWithoutSensor()
     {
         if (AppMode.IsReplay)
         {
