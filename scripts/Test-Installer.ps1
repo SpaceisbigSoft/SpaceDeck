@@ -74,7 +74,10 @@ function Test-Pipe {
         $pipe.Connect(5000)
         $buffer = [byte[]]::new(1)
         $read = $pipe.ReadAsync($buffer, 0, 1)
-        return $read.Wait(10000) -and $read.Result -eq 1
+        $answered = $read.Wait(10000)
+        if ($answered -and $read.Result -eq 1) { return $true }
+        Write-Host "Pipe connected, but $(if ($answered) { 'closed again' } else { 'nothing came for 10 s' })."
+        return $false
     } catch {
         Write-Host "Pipe not answering yet: $($_.Exception.Message)"
         return $false
@@ -196,6 +199,9 @@ try {
     $logs = Join-Path $dataDir 'logs'
     if (Test-Path -LiteralPath $logs) {
         Copy-Item -Path (Join-Path $logs 'collector-*.log') -Destination $LogDir -ErrorAction SilentlyContinue
+        # Its end in this output too, so nobody has to download it first.
+        Get-ChildItem -LiteralPath $logs -Filter 'collector-*.log' | Sort-Object LastWriteTime | Select-Object -Last 1 |
+            Get-Content -Tail 80 | ForEach-Object { Write-Host "  $_" }
     }
     throw
 }
