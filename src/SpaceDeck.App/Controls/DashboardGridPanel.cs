@@ -1,15 +1,22 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
+using SpaceDeck.App.Themes;
+using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Dashboards;
 
 namespace SpaceDeck.App.Controls;
 
 /// <summary>
-/// Lays tiles out on a 12-column grid of fixed-size cells (see <see cref="GridLayout"/>), so tiles keep their size
-/// whatever the window width; extra width stays empty. Each child says where it goes with the attached
-/// Col/Row/ColSpan/RowSpan properties. When the window is too narrow for 12 columns: with <see cref="Reflow"/> on
-/// (viewing), tiles keep their size and wrap into as many columns as fit; with it off (editing), the grid shrinks to fit.
+/// Lays tiles out on a 12-column grid of fixed-size cells (see <see cref="GridLayout"/>). Each child says where it goes with
+/// the attached Col/Row/ColSpan/RowSpan properties. When the window is too narrow for 12 columns: with <see cref="Reflow"/> on
+/// (viewing), tiles wrap into fewer columns; with it off (editing), the grid shrinks to fit. In the new look the columns
+/// stretch to the width that is there (<see cref="FitsWindow"/>); else tiles keep their size and extra width stays empty.
 /// </summary>
+/// <remarks>
+/// The scroll bar beside it can't make it flicker: in the Fluent theme that lies over the content, so the width here is the
+/// same with it and without it.
+/// </remarks>
 public sealed class DashboardGridPanel : Panel
 {
     public static readonly DependencyProperty ColProperty = DependencyProperty.RegisterAttached(
@@ -43,11 +50,49 @@ public sealed class DashboardGridPanel : Panel
     public static readonly DependencyProperty FitsContentProperty = DependencyProperty.RegisterAttached(
         "FitsContent", typeof(bool), typeof(DashboardGridPanel), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsParentMeasure));
 
+    /// <summary>
+    /// The dashboard is fitted to its window (new look): the columns stretch to its width, and a group that grows with its rows
+    /// (<see cref="TileViewModel.GrowsWithRows"/>) shows them all. Off for a screen layout and the cooler's picture.
+    /// </summary>
+    public static readonly DependencyProperty FitsWindowProperty = DependencyProperty.Register(
+        nameof(FitsWindow), typeof(bool), typeof(DashboardGridPanel), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsMeasure));
+
+    /// <summary>How much wider the columns are than usual, for what is inside the tiles; 1 where they don't stretch.</summary>
+    public static readonly DependencyProperty StretchProperty = DependencyProperty.RegisterAttached(
+        "Stretch", typeof(double), typeof(DashboardGridPanel), new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.Inherits));
+
+    /// <summary>By tile id, for the tiles are made again whenever the list of sensors changes.</summary>
+    private readonly Dictionary<string, HeldRows> _held = new(StringComparer.Ordinal);
+
+    /// <summary>What the growing tiles needed at the last measuring.</summary>
+    private readonly List<(TileViewModel Tile, int Rows, int Width)> _needed = [];
+
+    /// <summary>The time for <see cref="HoldRows"/>; tests have their own.</summary>
+    internal Func<DateTime> Now { get; set; } = () => DateTime.UtcNow;
+
+    private DispatcherTimer? _holdTimer;
+    private bool _isStretched;
     private double _keptRoom = double.PositiveInfinity;
     private CellRect[] _cells = [];
     private Rect[] _stacked = [];
     private int _columns = GridLayout.Columns;
     private double _pitch = GridLayout.ColumnPitchPx;
+
+    public DashboardGridPanel()
+    {
+        LayoutUpdated += (_, _) => HoldRows();
+        Unloaded += (_, _) => _holdTimer?.Stop();
+    }
+
+    public bool FitsWindow
+    {
+        get => (bool)GetValue(FitsWindowProperty);
+        set => SetValue(FitsWindowProperty, value);
+    }
+
+    public static double GetStretch(DependencyObject element) => (double)element.GetValue(StretchProperty);
+
+    public static void SetStretch(DependencyObject element, double value) => element.SetValue(StretchProperty, value);
 
     public bool Reflow
     {
@@ -122,17 +167,28 @@ public sealed class DashboardGridPanel : Panel
     public Rect CellBounds(CellRect cells)
     {
         var pitch = ColumnPitch;
+        var left = cells.Col * pitch;
+        var right = cells.Right * pitch;
+        if (_isStretched)
+        {
+            // Whole pixels: every gap is as wide as the others, and the edges of all rows are in line.
+            (left, right) = (Math.Round(left), Math.Round(right));
+        }
+
         return new Rect(
-            cells.Col * pitch,
+            left,
             cells.Row * RowPitch,
-            Math.Max(0, (cells.ColSpan * pitch) - GridLayout.GapPx),
+            Math.Max(0, right - left - GridLayout.GapPx),
             Math.Max(0, (cells.RowSpan * RowPitch) - GridLayout.GapPx));
     }
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        _needed.Clear();
         if (Stacked)
         {
+            _isStretched = false;
+            ClearValue(StretchProperty);
             return MeasureStacked(availableSize);
         }
 
@@ -165,6 +221,12 @@ public sealed class DashboardGridPanel : Panel
             layout[i] = new CellRect(GetCol(child), GetRow(child), Math.Max(1, GetColSpan(child)), Math.Max(1, GetRowSpan(child)));
         }
 
+        _isStretched = FitsWindow && SkinManager.NewLook;
+        if (_isStretched && _columns < GridLayout.Columns)
+        {
+            _columns = GridLayout.ColumnsToFill(layout, _columns);
+        }
+
         _cells = _columns == GridLayout.Columns ? layout : [.. GridLayout.Reflow(layout, _columns)];
         if (MoveGroups && Reflow && GroupFlow.ColumnsFor(width) is > GridLayout.Columns and var wide)
         {
@@ -175,16 +237,112 @@ public sealed class DashboardGridPanel : Panel
             _columns = _cells.Aggregate(GridLayout.Columns, (right, cell) => Math.Max(right, cell.Right));
         }
 
+        if (_isStretched)
+        {
+            _pitch = Math.Max(8, (Math.Floor(width) + GridLayout.GapPx) / _columns);
+        }
+
+        SetStretch(this, _isStretched ? _pitch / GridLayout.ColumnPitchPx : 1);
+        ShowAllRows();
+
         var rows = 0;
         for (var i = 0; i < children.Count; i++)
         {
-            var bounds = CellBounds(_cells[i]);
-            children[i].Measure(bounds.Size);
+            if (!Grows(children[i], out _))
+            {
+                children[i].Measure(CellBounds(_cells[i]).Size);
+            }
+
             rows = Math.Max(rows, _cells[i].Bottom);
         }
 
         rows += ExtraRows;
         return new Size(Math.Min(width, (_columns * _pitch) - GridLayout.GapPx), rows == 0 ? 0 : (rows * RowPitch) - GridLayout.GapPx);
+    }
+
+    /// <summary>Not while editing: tiles are dragged on the layout as it is saved.</summary>
+    private bool Grows(UIElement child, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out TileViewModel? tile)
+    {
+        tile = (child as FrameworkElement)?.DataContext as TileViewModel;
+        return _isStretched && Reflow && tile is { GrowsWithRows: true };
+    }
+
+    /// <summary>
+    /// Makes the tiles that grow with their rows as many whole grid rows high as those take. They are measured without a limit
+    /// and stay so: then they have no scroll bar, and a row more or less always comes here.
+    /// </summary>
+    private void ShowAllRows()
+    {
+        var children = InternalChildren;
+        var spans = _cells.Select(c => c.RowSpan).ToArray();
+        for (var i = 0; i < children.Count; i++)
+        {
+            if (Grows(children[i], out var tile))
+            {
+                var width = CellBounds(_cells[i]).Width;
+                children[i].Measure(new Size(width, double.PositiveInfinity));
+                var needed = (int)Math.Ceiling((children[i].DesiredSize.Height + GridLayout.GapPx) / RowPitch);
+                _needed.Add((tile, needed, (int)width));
+                spans[i] = Math.Max(needed, _held.TryGetValue(tile.Id, out var held) ? held.Rows : 0);
+            }
+        }
+
+        if (_needed.Count > 0)
+        {
+            _cells = [.. GridLayout.Grow(_cells, spans)];
+        }
+    }
+
+    /// <summary>
+    /// After a layout, when the groups have their final sizes: remembers how high they are, and gives room back once it wasn't
+    /// needed for a while (<see cref="HeldRows"/>).
+    /// </summary>
+    internal void HoldRows()
+    {
+        if (_needed.Count == 0)
+        {
+            if (_held.Count > 0 && !(Reflow && InternalChildren.Count == 0))
+            {
+                _held.Clear();
+                _holdTimer?.Stop();
+            }
+
+            return;
+        }
+
+        if (!IsMeasureValid)
+        {
+            return; // comes again
+        }
+
+        foreach (var (tile, rows, width) in _needed)
+        {
+            if (!_held.TryGetValue(tile.Id, out var held))
+            {
+                _held[tile.Id] = held = new HeldRows();
+            }
+
+            var before = held.Rows;
+            if (held.Update(rows, (width, tile.RowsSetup), tile.IsWaiting, Now()) && held.Rows < before)
+            {
+                InvalidateMeasure();
+            }
+        }
+
+        if (IsLoaded && _needed.Exists(n => _held[n.Tile.Id].IsHolding))
+        {
+            if (_holdTimer is null)
+            {
+                _holdTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+                _holdTimer.Tick += (_, _) => HoldRows();
+            }
+
+            _holdTimer.Start();
+        }
+        else
+        {
+            _holdTimer?.Stop();
+        }
     }
 
     protected override Size ArrangeOverride(Size finalSize)

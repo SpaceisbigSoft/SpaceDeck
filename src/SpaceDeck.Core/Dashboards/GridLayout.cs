@@ -28,7 +28,10 @@ public static class GridLayout
 
     public const int RowPitchPx = RowHeightPx + GapPx;
 
-    /// <summary>Column width in device-independent pixels. Fixed, so tiles keep their size when the window grows.</summary>
+    /// <summary>
+    /// The usual column width in device-independent pixels: how many columns fit a window goes by it, and screen layouts have
+    /// exactly it. In the new look the columns of any other dashboard then stretch to the width that is there.
+    /// </summary>
     public const int ColumnWidthPx = 74;
 
     public const int ColumnPitchPx = ColumnWidthPx + GapPx;
@@ -149,6 +152,63 @@ public static class GridLayout
             placed.Add(spot);
             result[i] = spot;
             cursorRow = spot.Row;
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// How many columns to <see cref="Reflow"/> into before they are stretched to the window's width: of the counts that fit,
+    /// the one that leaves the least empty beside the tiles without making the page longer. Two tiles of three columns fill six
+    /// of them; a seventh would stay an empty strip.
+    /// </summary>
+    /// <param name="fitting">How many columns of the usual width fit.</param>
+    public static int ColumnsToFill(IReadOnlyList<CellRect> layout, int fitting)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        fitting = Math.Max(1, fitting);
+        var best = fitting;
+        var longest = int.MaxValue;
+        var leastEmpty = double.PositiveInfinity;
+        for (var columns = fitting; columns > 0 && layout.Count > 0; columns--)
+        {
+            var cells = Reflow(layout, columns);
+            var rows = cells.Max(c => c.Bottom);
+            var empty = 1 - (cells.Sum(c => (double)c.ColSpan * c.RowSpan) / ((double)columns * rows));
+            if (columns == fitting)
+            {
+                longest = rows;
+            }
+
+            if (rows <= longest && empty < leastEmpty - 1e-9)
+            {
+                (best, leastEmpty) = (columns, empty);
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// Shows some tiles higher than they are saved: whatever starts below such a tile moves down by as much, all columns alike,
+    /// so tiles side by side stay so and none overlaps another. Of tiles that grow side by side the one that grows most counts.
+    /// The saved layout is not changed.
+    /// </summary>
+    /// <param name="rowSpans">Per tile the rows it needs; no more than it has = it stays as it is.</param>
+    public static IReadOnlyList<CellRect> Grow(IReadOnlyList<CellRect> layout, IReadOnlyList<int> rowSpans)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        ArgumentNullException.ThrowIfNull(rowSpans);
+        var result = layout.ToArray();
+        var grown = new List<int>();
+        foreach (var i in Enumerable.Range(0, layout.Count).OrderBy(i => layout[i].Row))
+        {
+            var down = grown.Where(g => layout[g].Bottom <= layout[i].Row).Select(g => result[g].Bottom - layout[g].Bottom).DefaultIfEmpty(0).Max();
+            result[i] = layout[i] with { Row = layout[i].Row + down, RowSpan = Math.Max(layout[i].RowSpan, rowSpans[i]) };
+            if (rowSpans[i] > layout[i].RowSpan)
+            {
+                grown.Add(i);
+            }
         }
 
         return result;
