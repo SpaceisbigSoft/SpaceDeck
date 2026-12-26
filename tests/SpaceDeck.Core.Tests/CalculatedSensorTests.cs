@@ -53,34 +53,48 @@ public class CalculatedSensorTests
     }
 
     [Theory]
-    [InlineData(CalcOperation.Max, 60, 97, 97, null, false)] // the read one is the highest: as good as new
+    [InlineData(CalcOperation.Max, 60.0, 97.0, 97.0, 97.0, true)] // a held one may be higher by now
     [InlineData(CalcOperation.Max, 98.0, 97.0, 98.0, 97.0, true)]
-    [InlineData(CalcOperation.Min, 60, 20, 20, null, false)]
+    [InlineData(CalcOperation.Min, 60.0, 20.0, 20.0, 20.0, true)]
     [InlineData(CalcOperation.Sum, 60, 97, 157, null, true)]
     [InlineData(CalcOperation.Average, 60, 60, 60, null, true)]
     public void WithARepeatedInput(CalcOperation operation, double repeated, double read, double value, double? readNow, bool isRepeated)
     {
         var sensor = new CalculatedSensor { Operation = operation, Inputs = ["a", "b"] };
         Assert.Equal(new MarkedResult(value, readNow, isRepeated), sensor.Evaluate([repeated, read], [true, false]));
+        Assert.Equal(readNow == value, sensor.Evaluate([repeated, read], [true, false]).IsRead); // a number to keep all the same
         Assert.Equal(new MarkedResult(value, null, false), sensor.Evaluate([repeated, read], [false, false]));
     }
 
-    /// <summary>Highest of CPU and GPU, limit 95: the graphics card's own reading raises it, whatever the held one is.</summary>
-    [Fact]
-    public void TheReadInputs_ProveALimit_ButNeverLowerAnAlert()
+    /// <summary>Highest of CPU and GPU: the processor's 99 is read every fourth second and held between, the card is live.</summary>
+    [Theory]
+    [InlineData(70)]
+    [InlineData(85)] // past the warning by itself: that must not start the critical count over
+    [InlineData(96)]
+    public void AHeldInput_CanRaiseAnAlert_ButNotEndOne(double gpu)
     {
-        var rule = new SpaceDeck.Core.Alerts.AlertRule { WarningAbove = 85, CriticalAbove = 95 };
+        var sensor = new CalculatedSensor { Operation = CalcOperation.Max, Inputs = ["cpu", "gpu"] };
+        var rule = new SpaceDeck.Core.Alerts.AlertRule { WarningAbove = 80, CriticalAbove = 95 };
         var tracker = new SpaceDeck.Core.Alerts.AlertTracker("calc:max");
-        Assert.True(tracker.IsProvenBy(rule, 96, 97));
-        Assert.False(tracker.IsProvenBy(rule, 60, 97));
-        Assert.False(tracker.IsProvenBy(rule, null, 97));
-        for (var i = 0; i < 3; i++)
+        void Feed(int second, double cpu, double card, bool isHeld)
         {
-            tracker.Update(rule, 96, i);
+            var result = sensor.Evaluate([cpu, card], [isHeld, false]);
+            _ = result.IsRepeated ? tracker.Repeat(rule, result.Value, second * 1000) : tracker.Update(rule, result.Value, second * 1000, 1000);
         }
 
-        Assert.False(tracker.IsProvenBy(rule, 86, 97)); // a warning proves nothing about the critical alert that is on
-        Assert.False(new SpaceDeck.Core.Alerts.AlertTracker("x").IsProvenBy(new() { CriticalAbove = -20 }, -10, -90)); // times -1: the true one is lower still
+        for (var i = 0; i < 3; i++)
+        {
+            Feed(i, 99, gpu, i % 4 != 0);
+        }
+
+        Assert.Equal(SpaceDeck.Core.Alerts.AlertLevel.Critical, tracker.Level);
+        Feed(3, 70, 75, false);
+        for (var i = 4; i < 60; i++)
+        {
+            Feed(i, 70, 75, true); // the card is live and the highest: the processor may be hot again
+        }
+
+        Assert.Equal(SpaceDeck.Core.Alerts.AlertLevel.Critical, tracker.Level);
     }
 
     [Theory]

@@ -256,7 +256,7 @@ public sealed class SensorItem : ObservableObject
 
     /// <summary>
     /// <see cref="Value"/> is an earlier one, shown again because a hardware read is late (<see cref="Core.Protocol.ValuesMessage.Held"/>).
-    /// It is shown like any other, but alerts, what is learned and the graphs wait for the next real one.
+    /// It is shown like any other, but it ends no alert, and what is learned and the graphs wait for the next real one.
     /// </summary>
     public bool IsRepeated { get; private set; }
 
@@ -268,9 +268,6 @@ public sealed class SensorItem : ObservableObject
 
     /// <summary><see cref="Value"/> when it was read just now; null while it is only repeated. For whatever judges or learns from it.</summary>
     public float? ValueNow => IsRepeated ? null : Value;
-
-    /// <summary>With a repeated result of a calculated maximum or minimum: that of the inputs read now (<see cref="Core.Calculated.MarkedResult.ReadNow"/>).</summary>
-    public float? ReadNow { get; private set; }
 
     private bool _hadReading;
     private int _missedReadings;
@@ -484,11 +481,10 @@ public sealed class SensorItem : ObservableObject
         return result;
     }
 
-    internal void Update(float? value, float? min, float? max, long timestampUnixMs, bool isRepeated = false, float? readNow = null)
+    internal void Update(float? value, float? min, float? max, long timestampUnixMs, bool isRepeated = false)
     {
         IsRepeated = isRepeated && value is not null;
         UpdatedMs = timestampUnixMs;
-        ReadNow = IsRepeated && readNow is { } now && _correction is { } correction ? (float)correction.Apply(now) : IsRepeated ? readNow : null;
         if (_correction is { } c)
         {
             value = value is { } v && !float.IsNaN(v) ? (float)c.Apply(v) : value;
@@ -645,7 +641,6 @@ public sealed class SensorItem : ObservableObject
     {
         History.AddGap();
         IsRepeated = false;
-        ReadNow = null;
         _held.Forget();
         var wasStale = IsStale;
         _missedReadings = SensorAdvisories.StaleAfterMissedReadings;

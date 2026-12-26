@@ -390,14 +390,14 @@ public sealed partial class SensorStore : ObservableObject
             var result = def.Evaluate(_calcInputs, _calcRepeated);
             float? value = result.Value is { } v && double.IsFinite(v) ? (float)v : null;
             var (min, max) = _calcRange[i];
-            if (value is { } f && !result.IsRepeated)
+            if (value is { } f && result.IsRead)
             {
                 min = float.IsNaN(min) ? f : Math.Min(min, f);
                 max = float.IsNaN(max) ? f : Math.Max(max, f);
                 _calcRange[i] = (min, max);
             }
 
-            _calcItems[i].Update(value, float.IsNaN(min) ? null : min, float.IsNaN(max) ? null : max, timestampUnixMs, result.IsRepeated, (float?)result.ReadNow);
+            _calcItems[i].Update(value, float.IsNaN(min) ? null : min, float.IsNaN(max) ? null : max, timestampUnixMs, result.IsRepeated);
         }
     }
 

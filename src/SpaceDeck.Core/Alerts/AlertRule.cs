@@ -130,6 +130,9 @@ public sealed class AlertTracker
     private int _warningClears;
     private int _criticalClears;
 
+    /// <summary>When the last reading or held number past a limit came.</summary>
+    private long _lastPast;
+
     public AlertTracker(string sensorId)
     {
         SensorId = sensorId;
@@ -146,24 +149,42 @@ public sealed class AlertTracker
     public double Hysteresis { get; init; } = DefaultHysteresis;
 
     /// <summary>
-    /// A repeated maximum or minimum still proves that a limit is passed when the inputs read now pass it by themselves: then
-    /// <paramref name="readNow"/> counts as the reading. Only for a level as high as the one there is, so it never lowers one.
+    /// Feeds a number that is only shown again because a hardware read is late. It counts towards raising, twice: the collector
+    /// waits a second for the read and leaves out the repeat that would follow at once. It never ends anything and takes no
+    /// reading's count away. So a stuck read right after the first readings past a limit doesn't hold the alert back.
     /// </summary>
-    /// <param name="shown">The result with the repeated inputs; it must be past the same limit, or the read ones prove nothing.</param>
-    public bool IsProvenBy(AlertRule rule, double? readNow, double? shown)
+    public AlertTransition? Repeat(AlertRule rule, double? value, long timestampUnixMs)
     {
         ArgumentNullException.ThrowIfNull(rule);
-        if (readNow is not { } now || shown is not { } all)
+        return value is { } v && double.IsFinite(v) ? Raise(rule.Classify(v), v, timestampUnixMs, 2) : null;
+    }
+
+    /// <summary>Adds to the runs of the levels this value has reached, and raises when that is enough.</summary>
+    private AlertTransition? Raise(AlertLevel now, double value, long timestampUnixMs, int count)
+    {
+        if (now == AlertLevel.Normal)
         {
-            return false;
+            return null;
         }
 
-        var level = rule.Classify(now);
-        return level > AlertLevel.Normal && level >= Level && level <= rule.Classify(all);
+        _lastPast = timestampUnixMs;
+        _warningRun += _warningRun == 0 ? 1 : count; // the first one is only one
+        if (now == AlertLevel.Critical)
+        {
+            _criticalRun += _criticalRun == 0 ? 1 : count;
+        }
+
+        return _criticalRun >= RaiseSamples && Level < AlertLevel.Critical ? Move(AlertLevel.Critical, value, timestampUnixMs)
+            : _warningRun >= RaiseSamples && Level < AlertLevel.Warning ? Move(AlertLevel.Warning, value, timestampUnixMs)
+            : null;
     }
 
     /// <summary>Feeds one reading. Returns a transition when the confirmed level changes, else null.</summary>
-    public AlertTransition? Update(AlertRule? rule, double? value, long timestampUnixMs)
+    /// <param name="intervalMs">
+    /// The poll interval, when it is known: a reading that comes much later than that counts for the repeat between too
+    /// (<see cref="Repeat"/>), or reads that are always slow would raise an alert later than quick ones.
+    /// </param>
+    public AlertTransition? Update(AlertRule? rule, double? value, long timestampUnixMs, int intervalMs = 0)
     {
         if (rule is null || !rule.Enabled || !rule.HasLimits)
         {
@@ -183,23 +204,15 @@ public sealed class AlertTracker
 
         // Separate runs per level, so a reading bouncing between warning and critical still raises (to warning).
         var now = rule.Classify(v);
-        _warningRun = now >= AlertLevel.Warning ? _warningRun + 1 : 0;
-        _criticalRun = now >= AlertLevel.Critical ? _criticalRun + 1 : 0;
-        if (now > Level)
+        _warningRun = now >= AlertLevel.Warning ? _warningRun : 0;
+        _criticalRun = now >= AlertLevel.Critical ? _criticalRun : 0;
+        var isLate = intervalMs > 0 && timestampUnixMs - _lastPast > intervalMs * 1.5;
+        var raised = Raise(now, v, timestampUnixMs, isLate ? 2 : 1);
+        if (raised is not null || now > Level)
         {
             _warningClears = 0;
             _criticalClears = 0;
-            if (_criticalRun >= RaiseSamples && Level < AlertLevel.Critical)
-            {
-                return Move(AlertLevel.Critical, v, timestampUnixMs);
-            }
-
-            if (_warningRun >= RaiseSamples && Level < AlertLevel.Warning)
-            {
-                return Move(AlertLevel.Warning, v, timestampUnixMs);
-            }
-
-            return null;
+            return raised;
         }
 
         var loose = rule.Classify(v, Hysteresis);

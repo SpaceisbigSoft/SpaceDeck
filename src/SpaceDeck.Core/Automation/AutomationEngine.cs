@@ -18,7 +18,8 @@ namespace SpaceDeck.Core.Automation;
 /// <param name="KindOf">What a sensor measures, also one that is gone; null = judged by its id.</param>
 /// <param name="IsRepeated">
 /// The sensor's value is an earlier one, shown again while a hardware read is late: its rules stay as they are and their
-/// seconds stand still, or one cool reading before a stall would lower the cooling. Null = none is.
+/// seconds stand still, or one cool reading before a stall would lower the cooling. Only a cooling rule that is about to turn
+/// on goes on and does. Null = none is.
 /// </param>
 public sealed record AutomationInputs(
     DateTimeOffset Now,
@@ -390,18 +391,19 @@ public sealed class AutomationEngine
             return state.Active;
         }
 
-        if (rule.SensorId is { } sensorId && input.IsRepeated?.Invoke(sensorId) == true)
+        var value = rule.SensorId is null ? null : input.SensorValue(rule.SensorId);
+        if (rule.SensorId is { } sensorId && input.IsRepeated?.Invoke(sensorId) == true
+            && !(isCooling && !state.Active && value is { } held && IsPast(held))) // more cooling doesn't wait for the read
         {
             state.ChangingSince += _passed;
             return state.Active;
         }
 
-        var value = rule.SensorId is null ? null : input.SensorValue(rule.SensorId);
         bool condition;
         if (value is { } v && !double.IsNaN(v))
         {
             state.MissingSince = null;
-            condition = rule.Trigger == TriggerKind.SensorAbove ? v >= rule.Threshold : v <= rule.Threshold;
+            condition = IsPast(v);
         }
         else
         {
@@ -428,6 +430,8 @@ public sealed class AutomationEngine
         }
 
         return state.Active;
+
+        bool IsPast(double v) => rule.Trigger == TriggerKind.SensorAbove ? v >= rule.Threshold : v <= rule.Threshold;
 
         void NoteMissing()
         {
