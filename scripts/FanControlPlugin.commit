@@ -1,4 +1,4 @@
 # The SpaceisbigSoft/SpaceDeck.FanControl.LianLi commit that SpaceDeck releases build and ship (a full 40-character SHA,
 # normally the head of the fork's spacedeck branch). Read by scripts/Build-FanControlPlugin.ps1. To ship a newer plugin,
 # replace the line below in a pull request; see README, "Releasing".
-c966236483240898d11c3266313e7f4bcd3731ea
+7ae535fcfb31979d37b887d59f6491fbb6273e10

@@ -31,7 +31,7 @@ Good to know before you update:
   coolant reading is gone; the pump went on in every hang so far. It can also happen with the GIFs and videos of 0.2.x.
   There is no cure yet, so the new displays stand still at first, and moving ones are marked experimental. "Restart
   cooler USB" brought the cooler back in four real hangs. If it doesn't, shut the PC down.
-- **The FanControl plugin in this release is 2.0.241.** New since 0.2.3:
+- **The FanControl plugin in this release is 2.0.242.** New since 0.2.3:
   - It doesn't cure the hanging USB connection. Plug the cooler's USB cable straight into a USB 2.0 header on the
     motherboard, not into a hub or splitter.
   - If the cooler refuses pictures, the plugin stops sending them for a while, and the coolant, pump and fan readings go on.
