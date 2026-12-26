@@ -173,6 +173,124 @@ public sealed class RangeChartTests
         });
     });
 
+    /// <summary>A peak at the right edge, right under, on and over a limit: its words stand in the plot, the limits' beside it.</summary>
+    [Theory]
+    [InlineData(82)]
+    [InlineData(85)]
+    [InlineData(94)]
+    public void APeakAtTheRightEdge_NeverMeetsTheLimitsWords(float peak) => WpfApp.Run(true, () => WpfApp.Show(
+        () =>
+        {
+            var chart = Make();
+            chart.Lines = [new RangeChartLine(new HistoryLine("a", [.. Enumerable.Range(0, 101).Select(i => new HistoryPoint(From + (i * Minute), i == 100 ? peak : 40, 40, i == 100 ? peak : 40))]), "A", 0)];
+            return chart;
+        },
+        900, 220, view =>
+        {
+            var chart = (RangeChart)view;
+            var words = Assert.Single(chart.PeakBoxes);
+            Assert.True(words.Right <= chart.PlotBox!.Value.Right);
+            Assert.Equal(2, chart.ShownLimits.Count);
+            Assert.All(chart.ShownLimits, l => Assert.True(l.Box!.Value.Left > chart.PlotBox!.Value.Right));
+            Assert.DoesNotContain(chart.ShownLimits, l => l.Box!.Value.Overlaps(words));
+        }));
+
+    /// <summary>Another line, unit or text size: words, tooltip and room follow at the next layout, in the lane too.</summary>
+    [Fact]
+    public void Limits_FollowTheLineTheUnitAndTheTextSize() => WpfApp.Run(true, () =>
+    {
+        var chart = Make();
+        chart.Height = 200;
+        chart.Limits = [new(85, SensorId: "a", Names: "A"), new(95, IsCritical: true, SensorId: "b", Names: "B")];
+        var span = new Border();
+        TimeLane.SetStart(span, From);
+        TimeLane.SetEnd(span, To);
+        var lane = new TimeLane { FromUnixMs = From, ToUnixMs = To, Height = 20, Children = { span } };
+        void Page() => chart.PageLimits = lane.PageLimits = [.. chart.Limits!.Select(l => RangeLimitText.Of(l, chart.Kind, chart.TemperatureUnit))];
+        Page();
+        WpfApp.Show(() => new StackPanel { Children = { lane, chart } }, 900, 240, view =>
+        {
+            void Says(string words, string tip)
+            {
+                view.UpdateLayout();
+                Assert.Equal((words, tip), (Assert.Single(chart.ShownLimits).Text.Text, chart.LimitTip));
+                Assert.Equal(chart.PlotBox!.Value.Right, span.TranslatePoint(new Point(span.ActualWidth, 0), lane).X);
+            }
+
+            Says("Warns at 85 °C", "Warns at 85 °C (A)");
+            chart.ActiveSensorId = "b";
+            Says("Critical from 95 °C", "Critical from 95 °C (B)");
+            chart.ActiveSensorId = null;
+            Says("Warns at 85 °C", "Warns at 85 °C (A)");
+            chart.TemperatureUnit = TemperatureUnit.Fahrenheit;
+            Page();
+            Says("Warns at 185 °F", "Warns at 185 °F (A)");
+            var before = chart.PlotBox!.Value;
+            chart.LabelSize = lane.LabelSize = 16;
+            Says("Warns at 185 °F", "Warns at 185 °F (A)");
+            Assert.True(chart.PlotBox!.Value.Right < before.Right);
+        });
+    });
+
+    /// <summary>Large text on a narrow page: the words go, never the chart.</summary>
+    [Fact]
+    public void ANarrowChartWithLargeText_KeepsItsPlot() => WpfApp.Run(true, () =>
+    {
+        foreach (var width in (double[])[180, 220, 260, 320])
+        {
+            var chart = Make();
+            (chart.LabelSize, chart.Height) = (20, 200);
+            var span = new Border();
+            TimeLane.SetStart(span, From);
+            TimeLane.SetEnd(span, To);
+            var lane = new TimeLane { FromUnixMs = From, ToUnixMs = To, LabelSize = 20, Height = 20, Children = { span } };
+            lane.PageLimits = [.. chart.Limits!.Select(l => RangeLimitText.Of(l, chart.Kind, chart.TemperatureUnit))];
+            WpfApp.Show(() => new StackPanel { Children = { lane, chart } }, width, 240, _ =>
+            {
+                Assert.True(chart.PlotBox is { Width: >= 40 }, $"no plot at {width}");
+                Assert.All(chart.ShownLimits, l => Assert.True(l.Box is not { } box || box.Right <= width));
+                Assert.Equal(chart.PlotBox!.Value.Right, span.TranslatePoint(new Point(span.ActualWidth, 0), lane).X, 6);
+            });
+        }
+    });
+
+    [Theory]
+    [InlineData(300)]
+    [InlineData(420)]
+    [InlineData(900)]
+    public void TheReadout_LeavesTheLimitsWordsFree(double width) => WpfApp.Run(true, () => WpfApp.Show(
+        () =>
+        {
+            var chart = Make();
+            chart.Lines = [chart.Lines![0] with { Name = "A sensor with quite a long name on a long board" }, chart.Lines[1]];
+            return chart;
+        },
+        width, 220, view =>
+        {
+            var chart = (RangeChart)view;
+            var words = chart.ShownLimits.Min(l => l.Box!.Value.Left);
+            foreach (var part in (double[])[0, 0.3, 0.5, 0.7, 1])
+            {
+                chart.HoverUnixMs = From + (long)(part * (To - From));
+                chart.UpdateLayout();
+                Assert.InRange(chart.ReadoutBox.Right, 1, words);
+                Assert.True(chart.ReadoutBox.Left >= 0);
+            }
+        }));
+
+    [Fact]
+    public void LimitsWords_AreMeasuredOnce() => WpfApp.Run(true, () => WpfApp.Show(Make, 900, 220, view =>
+    {
+        var chart = (RangeChart)view;
+        var before = RangeMargin.Measured;
+        chart.Limits = [.. chart.Limits!];
+        chart.ToUnixMs += Minute;
+        chart.UpdateLayout();
+        view.Width = 700;
+        chart.UpdateLayout();
+        Assert.Equal(before, RangeMargin.Measured);
+    }));
+
     [Fact]
     public void Keys_ReadSelectAndZoom() => WpfApp.Run(() => WpfApp.Show(Make, 900, 220, view =>
     {
