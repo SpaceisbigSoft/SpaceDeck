@@ -28,6 +28,10 @@ public sealed class ReadingTextWidestTests
         var us = CultureInfo.GetCultureInfo("en-US");
         Assert.Equal("888.8 °C", ReadingText.WidestTile(SensorKind.Temperature, 0, 100, 30, 80, decimals: 1, culture: us));
         Assert.Equal("-88.88 V", ReadingText.WidestTile(SensorKind.Voltage, -13.2, -10.8, -12.1f, -12.05f, isRail: true, culture: us));
+        Assert.Equal("-8.8 W", ReadingText.WidestTile(SensorKind.Power, 0, 60, -10, 45, culture: us)); // a battery that discharges
+        Assert.Equal("-8.8 W", ReadingText.WidestTile(SensorKind.Power, null, double.NaN, -9.5f, 45, culture: us));
+        Assert.Equal("-888 W", ReadingText.WidestTile(SensorKind.Power, 0, 60, -120, 45, culture: us));
+        Assert.Equal("888 °C", ReadingText.WidestTile(SensorKind.Temperature, 0, 100, -12, 80, culture: us));
         Assert.Equal("888 °F", ReadingText.WidestTile(SensorKind.Temperature, 0, 100, 30, 80, temperatureUnit: TemperatureUnit.Fahrenheit, culture: us));
     }
 }

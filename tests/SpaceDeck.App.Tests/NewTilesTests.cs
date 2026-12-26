@@ -388,7 +388,7 @@ public sealed class NewTilesTests : IDisposable
         foreach (var (columns, rows, sensor, readings) in new[]
                  {
                      (2, 4, Fan, new[] { 999f, 1012, 998, 1139, 720 }), (2, 3, Fan, [999, 1012, 720]), (3, 3, Fan, [999, 1012, 720]),
-                     (2, 4, Power, [99, 101, 9.5f, 172]), (2, 4, Package, [99, 100, 9]),
+                     (2, 4, Power, [99, 101, 9.5f, 172]), (2, 4, Power, [-10, -9.5f, 120]), (2, 4, Package, [99, 100, 9]),
                  })
         {
             using var tile = Tile(WidgetType.BigNumber, columns, rows, sensor);
@@ -396,9 +396,12 @@ public sealed class NewTilesTests : IDisposable
             var places = new List<(double Bar, double Digits)>(); // the bar by the texts below it, which are there without a scale too
             foreach (var reading in readings)
             {
-                Read(sensor, reading, 70 + places.Count);
+                var seen = readings.Take(places.Count + 1).ToList();
+                _store.SensorsById[sensor].Update(reading, seen.Min(), seen.Max(), (70 + places.Count) * 1000);
                 Settle(root);
                 var number = Within<TextBlock>(Assert.Single(Within<Viewbox>(root))).Single(t => t.Visibility == Visibility.Visible);
+                Assert.Equal(reading.ToString(Math.Abs(reading) < 9.95f && sensor == Power ? "0.0" : "N0", System.Globalization.CultureInfo.CurrentCulture) + tile.Reading!.Bar.Unit,
+                    string.Concat(number.Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text)));
                 places.Add((Assert.Single(Within<RulerLabels>(root)).TransformToAncestor(root).Transform(default).Y,
                     number.TransformToAncestor(root).TransformBounds(new Rect(number.RenderSize)).Height));
             }
@@ -407,7 +410,7 @@ public sealed class NewTilesTests : IDisposable
         }
     });
 
-    /// <summary>The default dashboard's first row: three rows hold the number of a tile with four, in every skin; High contrast's largest may give way a little.</summary>
+    /// <summary>The default dashboard's first row: three rows hold the number of a tile with four, in every skin.</summary>
     [Fact]
     public void ThreeRows_HoldTheLargeNumber() => WpfApp.Run(true, () =>
     {
@@ -420,7 +423,7 @@ public sealed class NewTilesTests : IDisposable
             {
                 using var tile = Tile(WidgetType.BigNumber, 3, 3, sensor);
                 var share = tile.HeroSize / tall.HeroSize; // not quite 1 with Wine's higher letters
-                Assert.True(share >= (skin == "HighContrast" ? 0.75 : 0.95), $"{skin}: {tile.HeroSize} of {tall.HeroSize}");
+                Assert.True(share >= 0.95, $"{skin}: {tile.HeroSize} of {tall.HeroSize}");
                 var root = Shown(tile, skin == "Fluent" ? "FluentDark" : skin);
                 Assert.True(root.DesiredSize.Height <= (3 * GridLayout.RowPitchPx) - GridLayout.GapPx + 0.5, $"{skin}: {root.DesiredSize.Height}");
             }
@@ -432,6 +435,21 @@ public sealed class NewTilesTests : IDisposable
         SkinManager.Apply("MonochromeDark", newLook: false);
         Assert.Equal(37.5, quiet.HeroSize); // the classic look as before
     });
+
+    /// <summary>Only a big number tile works out the room it keeps, and only when its peaks or scale change.</summary>
+    [Fact]
+    public void OnlyABigNumber_KeepsRoom()
+    {
+        using var list = Tile(WidgetType.List, 4, 5, Fan);
+        using var tile = Tile(WidgetType.BigNumber, 3, 4, Fan);
+        var (row, bar) = (list.Readings[0].Bar, tile.Reading!.Bar);
+        Assert.Equal(("", "", "8,888", " RPM", "Peak 8,888"), (row.RoomNumber, row.RoomPeak, bar.RoomNumber, bar.RoomUnit, bar.RoomPeak));
+        var room = bar.RoomPeak;
+        _store.SensorsById[Fan].Update(1000, 1120, 1120, 61_000);
+        Assert.Same(room, bar.RoomPeak);
+        _store.SensorsById[Fan].Update(12_000, 1000, 12_000, 62_000);
+        Assert.Equal("88,888", bar.RoomNumber);
+    }
 
     private static ContentPresenter Shown(TileViewModel tile, string skin)
     {
