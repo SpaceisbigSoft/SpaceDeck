@@ -1,5 +1,6 @@
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Readings;
 
 namespace SpaceDeck.Core.Tests;
 
@@ -37,5 +38,17 @@ public sealed class RadeonTests
             Assert.Equal([$"{Card}/Temperature/GPU Core"], DashboardStarters.Create(DashboardStarter.SquareScreen, sensors).Document.Tiles.SelectMany(t => t.Sensors));
             Assert.Equal(Card, DashboardStarters.Create(DashboardStarter.WideScreen, sensors).Document.Tiles[0].Hardware);
         }
+    }
+
+    [Theory]
+    [InlineData("AMD Radeon(TM) 890M Graphics", 512, 505, BarState.Normal)]
+    [InlineData("AMD Radeon(TM) Graphics", 512, 450, BarState.Normal)]
+    [InlineData("Radeon RX 580 Series", 8192, 7900, BarState.Critical)]
+    [InlineData("NVIDIA GeForce RTX 3060 Ti", 8192, 7000, BarState.Warning)]
+    public void FullVideoMemory_IsAWarningOnlyOnACard(string name, double total, double used, BarState expected)
+    {
+        var facts = new ReadingFacts($"{Card}/smalldata/0", SensorKind.SmallData, HardwareKind.Gpu, "GPU Memory Used", name) { Maximum = total, MaximumIsReal = true };
+        Assert.Equal(expected, ReadingRules.Decide(facts, used, isFullLoad: false).State);
+        Assert.Equal(NearMaximum.FillingUp, ReadingRules.NearMaximumOf(facts)); // "505 of 512 MB" stays
     }
 }

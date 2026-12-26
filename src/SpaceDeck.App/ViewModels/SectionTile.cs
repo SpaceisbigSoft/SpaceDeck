@@ -833,6 +833,7 @@ public sealed class SectionValue : ObservableObject, IDisposable
     /// a fan running steadily would look "at maximum" (2026-12-05, every uncalibrated board fan showed red).
     /// </summary>
     private bool HasRealMaximum => _bar is { } bar && SectionColours.AppliesTo(bar.Kind)
+        && !(Kind == SensorKind.SmallData && ReadingRules.IsShareOfRam(Reading.Sensor.HardwareKind, Reading.Sensor.GroupName))
         && (bar.Kind != SectionBars.FansKey || Kind != SensorKind.Fan || FanScale.MaxFor(Reading.Sensor).Source == FanMaxSource.Calibration);
 
     /// <summary>
