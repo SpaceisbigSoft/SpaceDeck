@@ -1,8 +1,11 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.History;
+using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.Controls;
 
@@ -15,8 +18,49 @@ public sealed record RangeChartLine(HistoryLine Line, string Name, int ColourInd
 /// <param name="Value">In the sensor's base unit (°C).</param>
 /// <param name="Text">Null = "Warns at 85 °C", "Critical from 95 °C".</param>
 /// <param name="SensorId">Set = shown only while this sensor's line is the active one.</param>
-/// <param name="Names">Whose limit it is, said after the text; null where nobody has to ask.</param>
+/// <param name="Names">Whose limit it is, said in the tooltip; null where nobody has to ask.</param>
 public sealed record RangeChartLimit(double Value, bool IsCritical = false, string? Text = null, string? SensorId = null, string? Names = null);
+
+/// <summary>What a limit is called in the margin beside the plot.</summary>
+/// <param name="Short">Where the page is too narrow for <paramref name="Full"/>.</param>
+public sealed record RangeLimitText(string Full, string Short)
+{
+    public static RangeLimitText Of(RangeChartLimit limit, SensorKind kind, TemperatureUnit unit)
+    {
+        ArgumentNullException.ThrowIfNull(limit);
+        return new(limit.Text ?? RangeChartGeometry.LimitText(kind, limit.Value, limit.IsCritical, unit), RangeChartGeometry.LimitValueText(kind, limit.Value, unit));
+    }
+}
+
+/// <summary>The room right of the plot, worked out the same way by every chart and lane of a page, so that their times stay in line.</summary>
+internal static class RangeMargin
+{
+    /// <summary>Without limits: half a time's words may stand out there.</summary>
+    public const double Least = 10;
+
+    /// <summary>Between the plot and a limit's sign.</summary>
+    public const double Gap = 8;
+
+    /// <summary>A limit's sign.</summary>
+    public const double Mark = 10;
+
+    /// <summary>What stands before the words.</summary>
+    public const double BeforeWords = Mark + 5;
+
+    /// <param name="limits">All limits of the page, also those that show only while their line is the active one: nothing moves under the pointer.</param>
+    /// <param name="width">Of the whole chart. Words that would take more than a quarter of it are shortened.</param>
+    public static double WidthFor(IEnumerable<RangeLimitText> limits, double width, FontFamily font, double size, double pixelsPerDip)
+    {
+        double Of(string words) => Gap + BeforeWords + Text(words, font, size, Brushes.Black, pixelsPerDip).Width + 2;
+        var widest = limits.Select(l => Of(l.Full) is var full && full <= width / 4 ? full : Of(l.Short)).DefaultIfEmpty(0).Max();
+        var step = Math.Max(1, size);
+        return widest == 0 ? Least : Math.Ceiling(Math.Ceiling(widest / step) * step); // in steps: another digit moves nothing
+    }
+
+    public static FormattedText Text(string text, FontFamily font, double size, Brush brush, double pixelsPerDip) => new(
+        text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+        new Typeface(font, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), Math.Max(1, size), brush, pixelsPerDip);
+}
 
 /// <summary>A piece of time picked on a chart, from before to.</summary>
 public sealed record RangeSelection(long FromUnixMs, long ToUnixMs);

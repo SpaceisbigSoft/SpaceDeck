@@ -282,9 +282,14 @@ public static class RangeChartGeometry
     /// <summary>"Warns at 85 °C", "Critical from 95 °C".</summary>
     public static string LimitText(SensorKind kind, double value, bool isCritical, TemperatureUnit unit = TemperatureUnit.Celsius, IFormatProvider? culture = null)
     {
-        culture ??= CultureInfo.CurrentCulture;
+        return $"{(isCritical ? "Critical from" : "Warns at")} {LimitValueText(kind, value, unit, culture)}";
+    }
+
+    /// <summary>The limit alone, "85 °C": beside its sign, where there is no room for the words.</summary>
+    public static string LimitValueText(SensorKind kind, double value, TemperatureUnit unit = TemperatureUnit.Celsius, IFormatProvider? culture = null)
+    {
         var shown = ShownUnit.Of(kind, unit, Math.Abs(value));
-        return $"{(isCritical ? "Critical from" : "Warns at")} {shown.WithUnit(shown.ToShown(value).ToString("#,0.###", culture))}";
+        return shown.WithUnit(shown.ToShown(value).ToString("#,0.###", culture ?? CultureInfo.CurrentCulture));
     }
 
     /// <summary>The times to print below a chart, on round times of the clock and the calendar, at most about <paramref name="maxTicks"/>.</summary>

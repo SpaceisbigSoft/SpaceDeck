@@ -259,6 +259,7 @@ public class RangeChartGeometryTests
         Assert.Equal("190 °F", RangeChartGeometry.ValueText(SensorKind.Temperature, 87.6, TemperatureUnit.Fahrenheit, culture: Us));
         Assert.Equal("142 W", RangeChartGeometry.ValueText(SensorKind.Power, 142.3, culture: Us));
         Assert.Equal("Warns at 85 °C", RangeChartGeometry.LimitText(SensorKind.Temperature, 85, false, culture: Us));
+        Assert.Equal("85 °C", RangeChartGeometry.LimitValueText(SensorKind.Temperature, 85, culture: Us));
         Assert.Equal("Critical from 203 °F", RangeChartGeometry.LimitText(SensorKind.Temperature, 95, true, TemperatureUnit.Fahrenheit, Us));
     }
 
@@ -529,8 +530,7 @@ public class RangeChartGeometryTests
             var points = Enumerable.Range(0, 361).Select(i => P(i * Minute, Math.Max(36 + (i % 5), 81 - (20 * Math.Abs(i - 94))))).ToArray();
             var ink = RangeInk.Of(Line(Minute, points), plot, 0, 360 * Minute, scale);
             var (x, y) = (plot.Left + (94 / 360.0 * plot.Width), YOf(81));
-            var limits = RangeTextPlacer.PlaceLimits(plot, [(YOf(95), 194), (YOf(85), 175)], 16).OfType<RangeBox>();
-            var place = new RangeTextPlacer(plot, [ink], [.. limits, new RangeBox(x - 3, y - 3, 6, 6)]).PlacePeak(x, y, 160, 16)!.Value;
+            var place = new RangeTextPlacer(plot, [ink], [new RangeBox(x - 3, y - 3, 6, 6)]).PlacePeak(x, y, 160, 16)!.Value;
             Assert.Equal((0, -22, -80, null), (place.Index, Math.Round(place.Box.Top - y, 6), Math.Round(place.Box.Left - x, 6), place.Leader));
         }
     }
@@ -550,64 +550,55 @@ public class RangeChartGeometryTests
         Assert.NotNull(far.Value.Leader);
     }
 
+    /// <summary>Right of <see cref="Plot"/>, half a text higher.</summary>
+    private static readonly RangeBox Margin = new(408, 12, 120, 162);
+
     /// <summary>Tops of 16 high words at lines of these heights.</summary>
-    private static double?[] LimitTops(RangeBox plot, params double[] heights) =>
-        [.. RangeTextPlacer.PlaceLimits(plot, [.. heights.Select(y => (y, 100.0))], 16).Select(b => b?.Top)];
+    private static double?[] LimitTops(RangeBox margin, params double[] heights) =>
+        [.. RangeTextPlacer.PlaceLimits(margin, [.. heights.Select(y => (y, 100.0))], 16).Select(b => b?.Top)];
 
     [Fact]
-    public void PlaceLimits_StandAtTheRightEdge_UnderTheirLines() =>
-        Assert.Equal(
-            [new RangeBox(210, 28, 190, 16), new RangeBox(230, 45, 170, 16)],
-            RangeTextPlacer.PlaceLimits(Plot, [(27.5, 190), (44.5, 170)], 16));
-
-    [Fact]
-    public void PlaceLimits_StandTheSame_WithAndWithoutMarks()
+    public void PlaceLimits_StandBesideThePlot_LevelWithTheirLines()
     {
-        // The strip for the marks takes 22 from the plot's top: the words keep their edge and stand as far under their lines.
-        double YOf(RangeBox plot, double value) => plot.Bottom - (value / 100 * plot.Height);
-        foreach (var plot in (RangeBox[])[new(67, 8, 960, 188), new(67, 30, 960, 166)])
-        {
-            var (critical, warning) = (YOf(plot, 95), YOf(plot, 85));
-            var boxes = RangeTextPlacer.PlaceLimits(plot, [(critical, 194), (warning, 175)], 16);
-            Assert.Equal([(1027, 0.5), (1027, 0.5)], boxes.Zip([critical, warning], (b, y) => (b!.Value.Right, Math.Round(b.Value.Top - y, 6))));
-        }
+        var boxes = RangeTextPlacer.PlaceLimits(Margin, [(27.5, 115), (54.5, 95)], 16);
+        Assert.Equal([new RangeBox(408, 19.5, 115, 16), new RangeBox(408, 46.5, 95, 16)], boxes);
+        Assert.All(boxes, b => Assert.False(b!.Value.Overlaps(Plot))); // where the curve is
     }
 
     [Fact]
-    public void PlaceLimits_CloseTogether_AreStacked()
+    public void PlaceLimits_CloseTogether_MoveApartEvenly()
     {
-        Assert.Equal([40.5, 56.5, 72.5, 120.5], LimitTops(Plot, 40, 44, 50, 120));
-        Assert.Equal([40.5, 56.5], LimitTops(Plot, 40, 40));
+        Assert.Equal([30, 46, 112], LimitTops(Margin, 44, 48, 120)); // 2 off would do for one: both share it
+        Assert.Equal([24, 40], LimitTops(Margin, 40, 40));
+        Assert.Equal([44, 60, 76], LimitTops(Margin, 60, 68, 76)); // three in one block
 
         // A little nearer moves them a little: nothing jumps.
-        for (var second = 60.0; second > 40; second -= 0.5)
+        for (var second = 80.0; second > 40; second -= 0.5)
         {
-            Assert.InRange(LimitTops(Plot, 40, second)[1]!.Value - LimitTops(Plot, 40, second - 0.5)[1]!.Value, 0, 0.5);
+            foreach (var (a, b) in LimitTops(Margin, 40, second).Zip(LimitTops(Margin, 40, second - 0.5)))
+            {
+                Assert.InRange(Math.Abs(a!.Value - b!.Value), 0, 0.5);
+            }
         }
     }
 
     [Fact]
-    public void PlaceLimits_NearThePlotsBottom_StandAboveTheirLine()
+    public void PlaceLimits_NeverLeaveTheMargin()
     {
-        Assert.Equal([143.5], LimitTops(Plot, 160)); // the plot ends at 170
-        Assert.Equal([60.5, 143.5], LimitTops(Plot, 60, 160));
-        Assert.Equal([127.5, 143.5], LimitTops(Plot, 150, 160));
-    }
-
-    [Fact]
-    public void PlaceLimits_InASmallPlot_NeverOverlapNorLeaveIt()
-    {
+        Assert.Equal([12, 28], LimitTops(Margin, 20, 22));
+        Assert.Equal([158], LimitTops(Margin, 170));
+        Assert.Equal([142, 158], LimitTops(Margin, 168, 170));
         foreach (var height in (double[])[30, 40, 60, 100])
         {
-            var plot = new RangeBox(0, 10, 200, height);
-            var boxes = RangeTextPlacer.PlaceLimits(plot, [.. Enumerable.Range(0, 5).Select(i => (10 + (i * height / 4), 150.0))], 16).OfType<RangeBox>().ToList();
+            var margin = new RangeBox(200, 10, 160, height);
+            var boxes = RangeTextPlacer.PlaceLimits(margin, [.. Enumerable.Range(0, 5).Select(i => (10 + (i * height / 4), 150.0))], 16).OfType<RangeBox>().ToList();
             Assert.Equal(Math.Min(5, (int)(height / 16)), boxes.Count);
-            Assert.All(boxes, b => Assert.True(plot.Contains(b)));
-            Assert.All(boxes.Zip(boxes.Skip(1)), pair => Assert.False(pair.First.Overlaps(pair.Second)));
+            Assert.All(boxes, b => Assert.InRange(b.Top, 10, 10 + height - 16 + 1e-6));
+            Assert.All(boxes.Zip(boxes.Skip(1)), pair => Assert.True(pair.Second.Top >= pair.First.Bottom - 1e-6));
         }
 
-        // Narrow: words as wide as the plot fit, wider ones are left out and take no place from the others.
-        Assert.Equal([null, new RangeBox(0, 28.5, 120, 16)], RangeTextPlacer.PlaceLimits(new RangeBox(0, 10, 120, 100), [(20, 121), (28, 120)], 16));
+        // Wider than the margin: left out, and takes no place from the others.
+        Assert.Equal([null, new RangeBox(408, 20, 120, 16)], RangeTextPlacer.PlaceLimits(Margin, [(20, 121), (28, 120)], 16));
     }
 
     [Fact]
@@ -628,19 +619,15 @@ public class RangeChartGeometryTests
     }
 
     [Fact]
-    public void PlacePeak_GivesWayToTheLimits_WhateverIsRead()
+    public void PlacePeak_StaysOutOfTheLimitsMargin_WhateverIsRead()
     {
-        // Readings that climb through the words' place, one more each time: the peak's text goes elsewhere.
-        var limits = RangeTextPlacer.PlaceLimits(Plot, [(27.5, 190), (44.5, 170)], 16).OfType<RangeBox>().ToArray();
+        // Readings that climb to the right edge, one more each time.
         for (var count = 2; count < 40; count++)
         {
             var values = Enumerable.Range(0, count).Select(i => 40f + (i * 1.4f)).ToArray();
-            var y = 170 - (values[^1] * 1.5);
-            var peak = Placer([Ink(values)], limits).PlacePeak(400, y, 90, 16);
-
-            // Only a point among the limits' words may go without: a line from it to words elsewhere would strike these out.
-            Assert.True(peak is not null || y < limits[^1].Bottom, $"no words at {y}");
-            Assert.DoesNotContain(limits, l => peak is { } place && place.Box.Overlaps(l));
+            var peak = Placer([Ink(values)]).PlacePeak(400, 170 - (values[^1] * 1.5), 90, 16);
+            Assert.NotNull(peak);
+            Assert.False(peak.Value.Box.Overlaps(Margin));
         }
     }
 

@@ -93,6 +93,86 @@ public sealed class RangeChartTests
         },
         width, 220));
 
+    /// <summary>The words of the limits stand right of the plot, where no curve comes; the sensor's name is in their tooltip.</summary>
+    [Fact]
+    public void Limits_StandBesideThePlot() => WpfApp.Run(true, () =>
+    {
+        RangeChart With(params RangeChartLimit[] limits)
+        {
+            var chart = Make();
+            chart.Limits = limits;
+            return chart;
+        }
+
+        foreach (var height in (double[])[100, 220])
+        {
+            WpfApp.Show(() => With(new(85, Names: "CPU Package"), new(88, IsCritical: true)), 900, height, view =>
+            {
+                var chart = (RangeChart)view;
+                var plot = chart.PlotBox!.Value;
+                var boxes = chart.ShownLimits.Select(l => l.Box!.Value).ToList();
+                Assert.Equal([88d, 85d], chart.ShownLimits.Select(l => l.Limit.Value));
+                Assert.All(boxes, b => Assert.True(b.Left > plot.Right && b.Right <= chart.ActualWidth));
+                Assert.False(boxes[0].Overlaps(boxes[1]));
+                Assert.All(chart.ShownLimits, l => Assert.DoesNotContain("CPU Package", l.Text.Text, StringComparison.Ordinal));
+                Assert.StartsWith("Warns at", chart.ShownLimits[1].Text.Text, StringComparison.Ordinal);
+                Assert.Equal("Warns at 85 °C (CPU Package)", chart.LimitTip);
+
+                chart.Limits = [];
+                chart.UpdateLayout();
+                Assert.Equal(chart.ActualWidth - 10, chart.PlotBox!.Value.Right); // nothing wasted
+                Assert.Null(chart.LimitTip);
+            });
+        }
+
+        // More than fit beside a low chart: the tooltip has the others.
+        WpfApp.Show(() => With(new(95), new(90), new(85), new(80), new(75), new(70)), 900, 100, view =>
+        {
+            var chart = (RangeChart)view;
+            Assert.Null(chart.ShownLimits[^1].Box);
+            Assert.EndsWith("Warns at 70 °C", chart.LimitTip, StringComparison.Ordinal);
+        });
+
+        // Narrow: the number alone, the words in the tooltip.
+        WpfApp.Show(() => With(new RangeChartLimit(85)), 300, 220, view =>
+        {
+            var chart = (RangeChart)view;
+            Assert.Equal(("85 °C", "Warns at 85 °C"), (Assert.Single(chart.ShownLimits).Text.Text, chart.LimitTip));
+            Assert.NotNull(chart.ShownLimits[0].Box);
+        });
+    });
+
+    /// <summary>The room follows the page's limits, not the line under the pointer, and is the same in a chart without any and in the lane.</summary>
+    [Theory]
+    [InlineData(300)]
+    [InlineData(900)]
+    public void Times_StandInLine_WithLimitsInOneChartOnly(double width) => WpfApp.Run(true, () =>
+    {
+        var one = Make();
+        one.Limits = [new(85, SensorId: "b")];
+        var other = Make();
+        other.Limits = null;
+        IReadOnlyList<RangeLimitText> page = [RangeLimitText.Of(one.Limits[0], SensorKind.Temperature, TemperatureUnit.Celsius)];
+        (one.PageLimits, other.PageLimits) = (page, page);
+        var span = new Border();
+        TimeLane.SetStart(span, From);
+        TimeLane.SetEnd(span, To);
+        var lane = new TimeLane { FromUnixMs = From, ToUnixMs = To, PageLimits = page, Height = 20, Children = { span } };
+        (one.Height, other.Height) = (100, 100);
+        WpfApp.Show(() => new StackPanel { Children = { lane, one, other } }, width, 240, _ =>
+        {
+            var plot = one.PlotBox!.Value;
+            Assert.True(plot.Right < width - 40);
+            Assert.Equal(plot.Right, other.PlotBox!.Value.Right);
+            Assert.Equal((plot.Left, plot.Right), (span.TranslatePoint(default, lane).X, span.TranslatePoint(new Point(span.ActualWidth, 0), lane).X));
+            Assert.Empty(one.ShownLimits);
+            one.ActiveSensorId = "b";
+            one.UpdateLayout();
+            Assert.Single(one.ShownLimits);
+            Assert.Equal(plot, one.PlotBox);
+        });
+    });
+
     [Fact]
     public void Keys_ReadSelectAndZoom() => WpfApp.Run(() => WpfApp.Show(Make, 900, 220, view =>
     {
