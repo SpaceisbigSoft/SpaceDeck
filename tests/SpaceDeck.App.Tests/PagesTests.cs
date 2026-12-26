@@ -117,6 +117,7 @@ public class PagesTests
         app.Store.ConnectionState = ConnectionState.Connected;
         var now = 1_000_000L;
         app.Status.ClockMs = () => now;
+        GoneCardTests.ForgetNotices();
         const string card = "lhm:/gpu-nvidia/0", board = "lhm:/lpc";
         HardwareInfo[] hardware = [new(board, "Board", HardwareKind.SuperIo, null, "lhm"), new(card, "NVIDIA GeForce RTX 3060 Ti", HardwareKind.Gpu, null, "lhm")];
         SensorInfo[] sensors = [new("fan", board, "Fan #1", SensorKind.Fan, "RPM", "lhm", null), new(card + "/temperature/0", card, "GPU Core", SensorKind.Temperature, "°C", "lhm", null)];

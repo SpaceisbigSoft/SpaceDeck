@@ -246,7 +246,7 @@ public sealed class NewTilesTests : IDisposable
         using var all = Tile(WidgetType.List, 4, 4, gone);
         using var some = Tile(WidgetType.List, 4, 4, Package, gone);
 
-        Assert.All([number, all], t => Assert.Equal((true, "RTX 3060 Ti", false, false), (t.IsQuiet, t.GoneCard, t.CanChooseDevice, t.CanReplace)));
+        Assert.All([number, all], t => Assert.Equal((true, "RTX 3060 Ti", false, false), (t.IsQuiet, t.GoneCard?.ShortName, t.CanChooseDevice, t.CanReplace)));
         Assert.Equal(("Not found", "RTX 3060 Ti"), (number.StateWord, number.StateLine));
         AssertDrawnQuietly(number);
         Assert.Equal((false, null, false), (some.IsQuiet, some.GoneCard, some.NeedsRepair)); // it stays when the card's tiles are removed
@@ -628,7 +628,7 @@ public sealed class NewTilesTests : IDisposable
         var all = Within(panel).ToList();
         Assert.All(all.OfType<Button>(), b => Assert.Equal(0, b.ActualHeight));
         Assert.All(all.OfType<Ruler>(), r => Assert.Equal(Visibility.Collapsed, r.Visibility));
-        Assert.Contains(all.OfType<TextBlock>(), t => t is { Text: "Not found", FontSize: 20, ActualHeight: > 0 });
+        Assert.Contains(all.OfType<TextBlock>(), t => t is { Text: "Not found", ActualHeight: > 0 } && t.FontSize == (double)panel.FindResource("Skin.Size.Heading"));
         Assert.Contains(all.OfType<TextBlock>(), t => t is { Text: "RTX 3060 Ti", ActualHeight: > 0 });
     }
 

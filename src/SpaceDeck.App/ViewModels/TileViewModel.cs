@@ -45,8 +45,17 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     /// <summary>The tile's sensors in the order they were chosen; null for one that isn't there.</summary>
     private readonly IReadOnlyList<SensorItem?> _chosen = [];
 
-    /// <summary>The missing ones: sensor id, name, device (short) and what kind of device it is.</summary>
-    private readonly List<(string Name, string? Device, string StatusName, HardwareKind Hardware)> _missing = [];
+    /// <summary>One that isn't there.</summary>
+    /// <param name="Device">Its device's short name.</param>
+    /// <param name="StatusName">What the status line calls it.</param>
+    /// <param name="Hardware">What kind of device it is.</param>
+    /// <param name="Card">Its graphics card, when that is gone as a whole; null while only the sensor is.</param>
+    private sealed record MissingSensor(string Id, string Name, string? Device, string StatusName, HardwareKind Hardware, TileDevice? Card);
+
+    private readonly List<MissingSensor> _missing = [];
+
+    /// <summary><see cref="MissingDevice"/> is a graphics card that is gone: in the new look the status line has its button.</summary>
+    private readonly bool _isDeviceAGoneCard;
 
     /// <summary>A sensor's id is there, but another processor or graphics card has it now.</summary>
     private readonly bool _isTaken;
@@ -94,8 +103,15 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         {
             if (_chosen[i] is null)
             {
-                _missing.Add(Describe(spec, spec.Sensors[i], store));
-                MissingDevice ??= TileDevices.Of(spec, spec.Sensors[i], store);
+                var missing = Describe(spec, spec.Sensors[i], store);
+                _missing.Add(missing);
+                if (TileDevices.Of(spec, spec.Sensors[i], store) is { } of
+                    && (MissingDevice is null || (SkinManager.NewLook && _isDeviceAGoneCard && missing.Card is null))) // the tile's button is for this one
+                {
+                    MissingDevice = of;
+                    _isDeviceAGoneCard = missing.Card is not null;
+                }
+
                 _isTaken |= store.SensorsById.ContainsKey(spec.Sensors[i]);
             }
         }
@@ -331,7 +347,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     public IEnumerable<string> MissingNames =>
         Section is not null ? Section.MissingName is { } device ? [device] : [] : _missing.Select(m => m.StatusName);
 
-    private static (string Name, string? Device, string StatusName, HardwareKind Hardware) Describe(TileSpec spec, string id, SensorStore store)
+    private static MissingSensor Describe(TileSpec spec, string id, SensorStore store)
     {
         var known = store.Customizations.Known(id);
         var device = TileDevices.Of(spec, id, store);
@@ -341,7 +357,9 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         var status = device is not null && hardware is not null ? hardware
             : name is null ? "a sensor"
             : Core.Status.StatusNames.For(name, known!.Kind, kind, hardware ?? "");
-        return (name ?? "Sensor", hardware, status.Trim(), kind);
+        var card = device is { Kind: HardwareKind.Gpu } && hardware is not null && TileDevices.IdNow(device, store) is null
+            ? device with { Name = device.Name ?? known?.Hardware } : null;
+        return new(id, name ?? "Sensor", hardware, status.Trim(), kind, card);
     }
 
     /// <summary>
@@ -396,13 +414,13 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>The tile's sensors are gone (not just never chosen, switched off, or without a reading), so "Replace sensor…" makes sense.</summary>
-    public bool CanReplace => GoneCount > 0 && !IsWaiting && Spec.Sensors.Count > 0 && !CanChooseDevice && !IsQuiet;
+    public bool CanReplace => (SkinManager.NewLook ? MissesOthers : GoneCount > 0) && !IsWaiting && Spec.Sensors.Count > 0 && !CanChooseDevice;
 
     /// <summary>
     /// The tile's processor or graphics card is gone: "Choose another…" offers the ones there are (and any other sensor). In the
     /// new look not without another one: "Replace sensor…" then says what there is to do.
     /// </summary>
-    public bool CanChooseDevice => (SkinManager.NewLook ? _hasOtherDevice : _hasDevice) && State.CanChooseAnother && !KeepsClassicWords && !IsQuiet;
+    public bool CanChooseDevice => (SkinManager.NewLook ? _hasOtherDevice && !_isDeviceAGoneCard : _hasDevice) && State.CanChooseAnother && !KeepsClassicWords;
 
     public string MissingText => !KeepsClassicWords || State.Kind == ReadingStateKind.SwitchedOff ? State.TextWithDevice
         : _store.Sensors.Count == 0 ? "Waiting for sensors…"

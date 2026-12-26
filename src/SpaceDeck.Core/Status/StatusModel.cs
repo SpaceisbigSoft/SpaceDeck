@@ -71,7 +71,7 @@ public enum StatusActionKind
 /// <summary>A button beside a message.</summary>
 public sealed record StatusAction(StatusActionKind Kind, string Text, string? SensorId = null, string? DashboardId = null)
 {
-    /// <summary>The missing graphics card it is about ("RTX 3060 Ti"), or null.</summary>
+    /// <summary>The missing graphics card it is about (<see cref="StatusMissing.CardId"/>), or null.</summary>
     public string? Device { get; init; }
 
     /// <summary>It repairs what the message is about: the one kind of button that is drawn filled.</summary>
@@ -83,7 +83,11 @@ public sealed record StatusAction(StatusActionKind Kind, string Text, string? Se
 }
 
 /// <summary>A message with its mark and its button; only a graphics card that isn't found can have a second one.</summary>
-public sealed record StatusLine(StatusSeverity Severity, string Text, StatusAction? Action = null, StatusAction? Second = null);
+public sealed record StatusLine(StatusSeverity Severity, string Text, StatusAction? Action = null, StatusAction? Second = null)
+{
+    /// <summary>The same in fewer words, for where the buttons leave too little room; null = there is none.</summary>
+    public string? ShortText { get; init; }
+}
 
 /// <summary>The menu's mark on Alerts: "1 warning", "2 critical".</summary>
 public sealed record StatusBadge(AlertLevel Level, string Text);
@@ -206,13 +210,16 @@ public sealed record StatusMissing(string Name, string DashboardId, HardwareKind
     /// <summary>The tile, for counting: one can miss several sensors.</summary>
     public string? TileId { get; init; }
 
-    /// <summary>It is a graphics card, called by its name: that one is a warning, everything else that is gone only information.</summary>
-    public bool IsCard { get; init; }
+    /// <summary>
+    /// It is a graphics card, and this says which: two can have the same name. That one is a warning, everything else that is
+    /// gone (null) only information.
+    /// </summary>
+    public string? CardId { get; init; }
 
-    /// <summary>With <see cref="IsCard"/>: the tile shows nothing but this card.</summary>
+    /// <summary>With <see cref="CardId"/>: the tile shows nothing but this card.</summary>
     public bool IsWholeTile { get; init; }
 
-    /// <summary>With <see cref="IsCard"/>: it was there a moment ago (<see cref="DeviceWait.DurationMs"/>) and may come back, so no warning yet.</summary>
+    /// <summary>With <see cref="CardId"/>: it was there a moment ago (<see cref="DeviceWait.DurationMs"/>) and may come back, so no warning yet.</summary>
     public bool IsJustGone { get; init; }
 }
 

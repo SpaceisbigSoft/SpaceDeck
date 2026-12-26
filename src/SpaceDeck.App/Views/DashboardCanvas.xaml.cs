@@ -496,15 +496,15 @@ public partial class DashboardCanvas : UserControl
     internal void ChooseDevice(FrameworkElement? button) => ChooseDevice(button, button?.DataContext as TileViewModel);
 
     /// <summary>From the status line, on the page only: the choices open at the button that asked for them.</summary>
-    private void OnChooseDeviceRequested(TileViewModel tile)
+    private void OnChooseDeviceRequested(TileViewModel tile, TileDevice? missing)
     {
         if (IsEditable && IsVisible && !Stacked && ShowsRepairs)
         {
-            ChooseDevice(Keyboard.FocusedElement as System.Windows.Controls.Primitives.ButtonBase ?? (FrameworkElement)this, tile);
+            ChooseDevice(Keyboard.FocusedElement as System.Windows.Controls.Primitives.ButtonBase ?? (FrameworkElement)this, tile, missing);
         }
     }
 
-    private void ChooseDevice(FrameworkElement? button, TileViewModel? tile)
+    private void ChooseDevice(FrameworkElement? button, TileViewModel? tile, TileDevice? missing = null)
     {
         if (button is null || tile is null || DataContext is not DashboardDocumentViewModel dashboard)
         {
@@ -523,12 +523,12 @@ public partial class DashboardCanvas : UserControl
             menu.Items.Add(item);
         }
 
-        var devices = dashboard.DevicesFor(tile);
+        var devices = dashboard.DevicesFor(tile, missing);
         foreach (var device in devices)
         {
-            if (device.Value is { } id && dashboard.CountFor(tile, id) is > 1 and var count)
+            if (device.Value is { } id && dashboard.CountFor(tile, id, missing) is > 1 and var count)
             {
-                Add($"{device.Label}, for all {count} tiles set to {tile.State.Device ?? "the missing one"}", () => dashboard.SetDevice(tile, id, all: true));
+                Add($"{device.Label}, for all {count} tiles set to {missing?.ShortName ?? tile.State.Device ?? "the missing one"}", () => dashboard.SetDevice(tile, id, all: true, missing));
             }
         }
 
@@ -540,12 +540,12 @@ public partial class DashboardCanvas : UserControl
 
         foreach (var device in devices)
         {
-            Add(device.Label, () => dashboard.SetDevice(tile, device.Value));
+            Add(device.Label, () => dashboard.SetDevice(tile, device.Value, missing: missing));
         }
 
         if (tile.Section is null)
         {
-            Add("Another sensor…", () => dashboard.ChooseSensor(tile));
+            Add("Another sensor…", () => dashboard.ChooseSensor(tile, missing));
         }
 
         menu.IsOpen = true;

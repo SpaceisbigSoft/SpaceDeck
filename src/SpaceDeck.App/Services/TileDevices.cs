@@ -7,7 +7,13 @@ namespace SpaceDeck.App.Services;
 
 /// <summary>The processor or graphics card a tile was set to.</summary>
 /// <param name="Name">Its name when it was chosen or first seen; null when unknown.</param>
-public sealed record TileDevice(string Id, string? Name, HardwareKind Kind);
+public sealed record TileDevice(string Id, string? Name, HardwareKind Kind)
+{
+    public string ShortName => Core.Formatting.DisplayNames.Short(Name ?? "");
+
+    /// <summary>Tells two cards of the same model apart, and two that had the same id one after the other.</summary>
+    public string Key => $"{Id} {ShortName}";
+}
 
 /// <summary>
 /// Which processor or graphics card a tile's sensors belong to, and whether that one is still there

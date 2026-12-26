@@ -105,18 +105,15 @@ public static class StatusPicker
                 others == 0 ? silent?.Action ?? LooksAt(firstAlert, input) : new(StatusActionKind.ShowAll, "Show all"));
         }
 
-        if (bad.Count > 0)
+        // A card can stay away for months: what the user started himself, or has to read once, doesn't wait behind it but names it.
+        var cards = bad.Where(p => p.IsCard).Select(p => p.Name).ToList();
+        var isBusy = input.Recording is not null || input.RulesPaused || (input.NewLimits is not null && input.Blocked.Count == 0);
+        if (bad.Count > cards.Count || (cards.Count > 0 && (firstAlert is not null || !isBusy)))
         {
-            // Read once and gone; a card can stay away for months, so this doesn't wait behind it.
-            if (input.NewLimits is { } limits && input.Blocked.Count == 0 && alerts.Count == 0 && bad.TrueForAll(p => p.IsCard))
-            {
-                return new(StatusSeverity.Warning, $"{limits} {string.Join(' ', bad.Select(p => p.Text))}", new(StatusActionKind.ShowLimits, "Show limits"));
-            }
-
             var more = alerts.Count == 0 && bad.Count == 1 ? ""
                 : bad.Count == 1 ? $" Also {Count(alerts.Count, "alert")}."
                 : $" {Count(alerts.Count + bad.Count - 1, "more problem")}.";
-            return new(bad[0].Severity, bad[0].Text + more, bad[0].Action, bad[0].Second);
+            return new(bad[0].Severity, bad[0].Text + more, bad[0].Action, bad[0].Second) { ShortText = bad[0].ShortText is { } brief ? brief + more : null };
         }
 
         // All that is left of them are those with a section's limit: counted behind everything that goes before them.
@@ -126,9 +123,9 @@ public static class StatusPicker
             return Back(returned, filling);
         }
 
-        // From here nothing is wrong. What isn't found is always named, also behind something the user started himself.
+        // From here nothing else is wrong. What isn't found is always named, also behind something the user started himself.
         var missing = input.IsSettling ? null : NotFound(input);
-        var also = (missing is null ? "" : " " + missing.Text) + filling;
+        var also = (cards.Count == 0 ? "" : $" Graphics card{(cards.Count == 1 ? "" : "s")} not found: {List(cards)}.") + (missing is null ? "" : " " + missing.Text) + filling;
         if (input.Recording is { } recording)
         {
             return new(StatusSeverity.Info, $"Recording “{recording.Name}” since {When(recording.Since, input)}.{also}", new(StatusActionKind.StopRecording, "Stop recording"));
@@ -148,7 +145,7 @@ public static class StatusPicker
         // Not behind what isn't found, which can stay so for months: that is named along with it. A limit that doesn't work goes first.
         if (input.NewLimits is { } news && input.Blocked.Count == 0)
         {
-            return new(StatusSeverity.Info, news + also + (problems.Count == 0 ? "" : " " + problems[0].Text), new(StatusActionKind.ShowLimits, "Show limits"));
+            return new(StatusSeverity.Info, news + also + (problems.Find(p => !p.IsCard) is { } other ? " " + other.Text : ""), new(StatusActionKind.ShowLimits, "Show limits"));
         }
 
         if ((missing ?? problems.FirstOrDefault()) is { } information)
@@ -246,7 +243,8 @@ public static class StatusPicker
         if (!input.IsSettling)
         {
             problems.AddRange(lost.Select(g => new Problem(g.Severity, Sentence(g, input), ActionFor(g, input), g.First.HardwareId)));
-            problems.AddRange(Gone(input).Where(IsLostCard).GroupBy(m => m.Name, StringComparer.Ordinal).Select(g => LostCard([.. g], input)));
+            problems.AddRange(Gone(input).Where(IsLostCard).GroupBy(m => m.CardId, StringComparer.Ordinal)
+                .OrderByDescending(g => g.Any(m => m.DashboardId == input.OpenDashboardId)).Select(g => LostCard([.. g], input)));
 
             // Information, as with "Not found": but nobody would notice that a warning can't come any more.
             problems.AddRange(input.Blocked.Select(b => new Problem(StatusSeverity.Info, $"{b.Name} has no value, so its limits and rules don’t work. {b.Why}",
@@ -286,13 +284,13 @@ public static class StatusPicker
         var here = gone.Where(m => m.DashboardId == input.OpenDashboardId).ToList();
         var action = here.Count == 0 ? new StatusAction(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: gone[0].DashboardId)
             : here.Find(m => m.Device is not null) is { } device
-                ? new(StatusActionKind.ChooseDevice, device.Device == HardwareKind.Cpu ? "Choose processor…" : "Choose card…", DashboardId: device.DashboardId)
+                ? new(StatusActionKind.ChooseDevice, device.Device == HardwareKind.Cpu ? "Choose processor…" : "Choose card…", DashboardId: device.DashboardId) { Device = device.CardId }
             : null;
         return new(StatusSeverity.Info, $"Not found: {List(Names(gone))}.", action, "missing");
     }
 
     /// <summary>Not one that dropped out a moment ago: a driver that starts again must not flash a warning.</summary>
-    private static bool IsLostCard(StatusMissing missing) => missing is { IsCard: true, IsJustGone: false };
+    private static bool IsLostCard(StatusMissing missing) => missing is { CardId: not null, IsJustGone: false };
 
     /// <summary>
     /// "Graphics card not found: RTX 3060 Ti. 5 tiles have no readings." A card that vanishes by itself is a fault worth seeing. On a
@@ -300,28 +298,29 @@ public static class StatusPicker
     /// </summary>
     private static Problem LostCard(List<StatusMissing> card, StatusInput input)
     {
-        var name = card[0].Name;
+        var (name, id) = (card[0].Name, card[0].CardId);
         var here = card.Where(m => m.DashboardId == input.OpenDashboardId).ToList();
         var counted = here.Count > 0 ? here : card;
         var whole = Tiles(counted.Where(m => m.IsWholeTile));
         List<StatusAction> actions = here.Count == 0
-            ? [new(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: card[0].DashboardId) { Device = name }]
+            ? [new(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: card[0].DashboardId) { Device = id }]
             : [];
         if (here.Exists(m => m.Device == HardwareKind.Gpu))
         {
-            actions.Add(new(StatusActionKind.ChooseDevice, "Choose card…", DashboardId: here[0].DashboardId) { Device = name });
+            actions.Add(new(StatusActionKind.ChooseDevice, "Choose card…", DashboardId: here[0].DashboardId) { Device = id });
         }
 
         if (here.Count > 0 && whole > 0)
         {
-            actions.Add(new(StatusActionKind.RemoveTiles, "Remove its tiles…", DashboardId: here[0].DashboardId) { Device = name });
+            actions.Add(new(StatusActionKind.RemoveTiles, "Remove its tiles…", DashboardId: here[0].DashboardId) { Device = id });
         }
 
         var tiles = whole > 0 ? $"{Count(whole, "tile")} {(whole == 1 ? "has" : "have")} no readings."
-            : $"Some readings are missing in {Count(Tiles(counted), "tile")}." + (actions.Count == 0 ? " Change that in “Edit layout”." : "");
-        return new(StatusSeverity.Warning, $"Graphics card not found: {name}. {tiles}", actions.ElementAtOrDefault(0), "card:" + name)
+            : $"Readings are missing in {Count(Tiles(counted), "tile")}." + (actions.Count == 0 ? " Change that in “Edit layout”." : "");
+        return new(StatusSeverity.Warning, $"Graphics card not found: {name}. {tiles}", actions.ElementAtOrDefault(0), "card:" + id)
         {
-            Second = actions.ElementAtOrDefault(1), IsCard = true,
+            Second = actions.ElementAtOrDefault(1), IsCard = true, Name = name,
+            ShortText = $"{name} not found. " + (whole > 0 ? $"{Count(whole, "tile")} empty." : tiles),
         };
 
         static int Tiles(IEnumerable<StatusMissing> missing) => missing.Select(m => (m.DashboardId, m.TileId)).Distinct().Count();
@@ -725,6 +724,11 @@ public static class StatusPicker
     private sealed record Problem(StatusSeverity Severity, string Text, StatusAction? Action, string Key, bool CostsReadings = false)
     {
         public StatusAction? Second { get; init; }
+
+        public string? ShortText { get; init; }
+
+        /// <summary>With <see cref="IsCard"/>: the card's.</summary>
+        public string Name { get; init; } = "";
 
         /// <summary>A graphics card that isn't found.</summary>
         public bool IsCard { get; init; }

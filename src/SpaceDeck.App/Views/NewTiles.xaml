@@ -197,7 +197,7 @@
       <!-- Its graphics card is gone: the status line says so, with the buttons for all its tiles. -->
       <DataTrigger Binding="{Binding IsQuiet}" Value="True">
         <Setter TargetName="Line" Property="Visibility" Value="Collapsed" />
-        <Setter TargetName="LargeWord" Property="FontSize" Value="20" />
+        <Setter TargetName="LargeWord" Property="FontSize" Value="{DynamicResource Skin.Size.Heading}" />
         <Setter TargetName="LargeWord" Property="Foreground" Value="{DynamicResource Skin.TextFaint}" />
         <Setter TargetName="SmallWord" Property="Foreground" Value="{DynamicResource Skin.TextFaint}" />
         <Setter TargetName="Words" Property="Foreground" Value="{DynamicResource Skin.TextFaint}" />
