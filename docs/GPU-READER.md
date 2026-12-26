@@ -20,7 +20,7 @@ process keeps the rest of the collector running through such a crash, and costs 
   **off**, so `nvml.dll` is never loaded into the service.
 - **Same ids.** The reader builds its catalog with the same `LhmSource`, so sensor ids are unchanged
   (`lhm:/gpu-nvidia/0/temperature/0`) and dashboards, alerts and history carry on. The status entry is named `gpu`
-  (Diagnostics, in the new look Settings → Troubleshooting, shows "Sensor source: gpu", in the new look "Graphics card"); `HardwareInfo.Source`/`SensorInfo.Source` stay `lhm`.
+  (Diagnostics shows "Sensor source: gpu"; in the new look Settings → Troubleshooting shows "Graphics card"); `HardwareInfo.Source`/`SensorInfo.Source` stay `lhm`.
 - **Protocol.** Standard input/output pipes, nothing else. Once per poll the collector writes one byte (`1`) to the
   reader's input; the reader updates its GPUs and answers on its output with `FrameCodec` frames (4-byte length +
   MessagePack, the app protocol's own messages): `SourceStatusMessage` and `CatalogMessage` after opening and whenever

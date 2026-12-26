@@ -11,8 +11,8 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
 
 ![The SpaceDeck dashboard: big numbers with their limits, graphs, voltages and fans](docs/images/dashboard.png)
 
-*The pictures show the new look of 0.3.0 in Monochrome dark, with example readings. The look from before is still in the Look list, as
-"classic".*
+*The pictures show the new look in Monochrome dark, with example readings. They were made with 0.3.0; a few details look different
+now. The look from before 0.3.0 is still in the Look list, as "classic".*
 
 > **Status: early access (0.3).** What to expect:
 > - **Tested** on one PC: an Intel desktop with an NVIDIA graphics card and a Lian Li GA II LCD cooler, Windows 11.
