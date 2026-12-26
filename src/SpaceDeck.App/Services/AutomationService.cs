@@ -192,11 +192,12 @@ public sealed partial class AutomationService : ObservableObject
         var input = new AutomationInputs(
             now,
             _processes,
-            id => sensorData && _store.SensorsById.TryGetValue(id, out var sensor) ? (double?)sensor.Value : null, // no stale readings; a repeated one keeps a rule as it is, where none could switch it
+            id => sensorData && _store.SensorsById.TryGetValue(id, out var sensor) ? (double?)sensor.Value : null, // no stale readings
             _alerts.HighestLevel,
             sensorData,
             Uptime,
-            _store.KindOf);
+            _store.KindOf,
+            id => _store.SensorsById.TryGetValue(id, out var sensor) && sensor.IsRepeated);
 
         var status = _engine.Evaluate(Settings, input);
         _wanted = status.Target;

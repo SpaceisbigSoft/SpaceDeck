@@ -51,4 +51,47 @@ public class CalculatedSensorTests
         CalculatedColumn[] bad = [column with { Inputs = [] }, column with { Inputs = null! }, column with { Inputs = ["a", null!] }, column with { Scales = [1] }, column with { Offsets = [0, double.NaN] }, column with { Operation = (CalcOperation)99 }];
         Assert.All(bad, c => Assert.False(c.IsValid));
     }
+
+    [Theory]
+    [InlineData(CalcOperation.Max, 60, 97, 97, null, false)] // the read one is the highest: as good as new
+    [InlineData(CalcOperation.Max, 98.0, 97.0, 98.0, 97.0, true)]
+    [InlineData(CalcOperation.Min, 60, 20, 20, null, false)]
+    [InlineData(CalcOperation.Sum, 60, 97, 157, null, true)]
+    [InlineData(CalcOperation.Average, 60, 60, 60, null, true)]
+    public void WithARepeatedInput(CalcOperation operation, double repeated, double read, double value, double? readNow, bool isRepeated)
+    {
+        var sensor = new CalculatedSensor { Operation = operation, Inputs = ["a", "b"] };
+        Assert.Equal(new MarkedResult(value, readNow, isRepeated), sensor.Evaluate([repeated, read], [true, false]));
+        Assert.Equal(new MarkedResult(value, null, false), sensor.Evaluate([repeated, read], [false, false]));
+    }
+
+    /// <summary>Highest of CPU and GPU, limit 95: the graphics card's own reading raises it, whatever the held one is.</summary>
+    [Fact]
+    public void TheReadInputs_ProveALimit_ButNeverLowerAnAlert()
+    {
+        var rule = new SpaceDeck.Core.Alerts.AlertRule { WarningAbove = 85, CriticalAbove = 95 };
+        var tracker = new SpaceDeck.Core.Alerts.AlertTracker("calc:max");
+        Assert.True(tracker.IsProvenBy(rule, 96, 97));
+        Assert.False(tracker.IsProvenBy(rule, 60, 97));
+        Assert.False(tracker.IsProvenBy(rule, null, 97));
+        for (var i = 0; i < 3; i++)
+        {
+            tracker.Update(rule, 96, i);
+        }
+
+        Assert.False(tracker.IsProvenBy(rule, 86, 97)); // a warning proves nothing about the critical alert that is on
+        Assert.False(new SpaceDeck.Core.Alerts.AlertTracker("x").IsProvenBy(new() { CriticalAbove = -20 }, -10, -90)); // times -1: the true one is lower still
+    }
+
+    [Theory]
+    [InlineData(CalcOperation.Sum, true)]
+    [InlineData(CalcOperation.Average, false)]
+    [InlineData(CalcOperation.Max, false)]
+    public void IsWithout_WhenNoResultCanCome(CalcOperation operation, bool withOneMissing)
+    {
+        var sensor = new CalculatedSensor { Operation = operation, Inputs = ["stick", "cpu"] };
+        Assert.Equal(withOneMissing, sensor.IsWithout(i => i == "stick"));
+        Assert.True(sensor.IsWithout(_ => true));
+        Assert.False(sensor.IsWithout(_ => false));
+    }
 }

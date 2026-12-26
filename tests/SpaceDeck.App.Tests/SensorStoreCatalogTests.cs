@@ -131,6 +131,23 @@ public sealed class SensorStoreCatalogTests : IDisposable
         Assert.DoesNotContain(before, _store.Sensors);
     }
 
+    /// <summary>The app is busy while a reading and its repeat arrive: the reading must not be lost under it.</summary>
+    [Fact]
+    public void AReadingOvertakenByItsRepeat_StaysAReading() => WpfApp.Run(() =>
+    {
+        var store = new SensorStore(_client, new AppSettings(), new SensorCustomizationService());
+        store.ApplyCatalog(Catalog(1));
+        store.OnValues(new ValuesMessage(1, 0, 1000, [97], [97], [97]));
+        store.OnValues(new ValuesMessage(1, 1, 1001, [97], [97], [97], [97]));
+        WpfApp.Settle();
+        var sensor = store.SensorsById["lhm:/a"];
+        Assert.Equal((97f, false), (sensor.Value, sensor.IsRepeated));
+
+        store.OnValues(new ValuesMessage(1, 2, 3000, [null], [97], [97], [97])); // over 2 s late
+        WpfApp.Settle();
+        Assert.Equal((97f, true), (sensor.Value, sensor.IsRepeated));
+    });
+
     private long _time = 1000;
 
     /// <summary>One reading, applied at once.</summary>

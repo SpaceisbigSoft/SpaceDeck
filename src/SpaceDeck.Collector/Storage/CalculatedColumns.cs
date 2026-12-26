@@ -1,5 +1,6 @@
 using System.Text.Json;
 using SpaceDeck.Core.Calculated;
+using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Storage;
 
 namespace SpaceDeck.Collector.Storage;
@@ -77,7 +78,8 @@ internal sealed class CalculatedColumns
     }
 
     /// <summary>One reading with the results after it, in the order of <see cref="SetSensors"/>.</summary>
-    public float?[] With(float?[] values)
+    /// <param name="message">What <paramref name="values"/> are from: a result that also rests on a number only shown again is no result.</param>
+    public float?[] With(float?[] values, ValuesMessage? message = null)
     {
         if (_columns.Length == 0)
         {
@@ -89,6 +91,11 @@ internal sealed class CalculatedColumns
         for (var c = 0; c < _columns.Length; c++)
         {
             var result = _columns[c].Evaluate(id => _index.TryGetValue(id, out var i) && i < values.Length ? values[i] : null);
+            if (message?.Held is not null && result != _columns[c].Evaluate(id => _index.TryGetValue(id, out var i) ? message.Shown(i) : null))
+            {
+                result = null; // the highest of those that were read may not be the highest
+            }
+
             row[values.Length + (2 * c)] = result;
             row[values.Length + (2 * c) + 1] = result is null ? 0 : 1;
         }

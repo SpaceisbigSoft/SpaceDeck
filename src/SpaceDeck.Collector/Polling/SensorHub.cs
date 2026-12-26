@@ -341,7 +341,7 @@ public sealed class SensorHub
 
         // A value shown again while a read is late is no reading: the history has a gap there.
         var read = values.ReadValues();
-        var row = _calculated?.With(read) ?? read;
+        var row = _calculated?.With(read, values) ?? read;
         History.Append(values.TimestampUnixMs, row);
         trace?.Begin("disk");
         SaveToDisk(disk => disk.Append(values.TimestampUnixMs, row));

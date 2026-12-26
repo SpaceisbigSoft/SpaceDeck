@@ -140,6 +140,23 @@ public sealed class AlertTracker
 
     public double Hysteresis { get; init; } = DefaultHysteresis;
 
+    /// <summary>
+    /// A repeated maximum or minimum still proves that a limit is passed when the inputs read now pass it by themselves: then
+    /// <paramref name="readNow"/> counts as the reading. Only for a level as high as the one there is, so it never lowers one.
+    /// </summary>
+    /// <param name="shown">The result with the repeated inputs; it must be past the same limit, or the read ones prove nothing.</param>
+    public bool IsProvenBy(AlertRule rule, double? readNow, double? shown)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        if (readNow is not { } now || shown is not { } all)
+        {
+            return false;
+        }
+
+        var level = rule.Classify(now);
+        return level > AlertLevel.Normal && level >= Level && level <= rule.Classify(all);
+    }
+
     /// <summary>Feeds one reading. Returns a transition when the confirmed level changes, else null.</summary>
     public AlertTransition? Update(AlertRule? rule, double? value, long timestampUnixMs)
     {

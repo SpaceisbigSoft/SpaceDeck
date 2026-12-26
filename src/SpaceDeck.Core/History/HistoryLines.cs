@@ -52,6 +52,7 @@ public sealed class HistoryLines
             var (total, time, fromAverages) = (0.0, 0.0, false);
             var (cell, end) = (long.MinValue, 0L); // the point being put together, and until when there were readings
             var (start, sum, weight, low, high) = (0L, 0.0, 0.0, 0f, 0f);
+            long? longestJoin = null, lastSample = null;
 
             for (var r = 0; r < rows.Length; r++)
             {
@@ -80,6 +81,13 @@ public sealed class HistoryLines
 
                 var next = (middle - fromUnixMs) / width;
                 var isGap = cell != long.MinValue && rowStart - end >= width;
+                if (isGap && row.StepMs == 0 && lastSample is { } before)
+                {
+                    longestJoin ??= HistoryGaps.LongestJoin(HistoryGaps.UsualStep([.. rows.Where(r => r.StepMs == 0 && !float.IsNaN(r.Values[c])).Select(r => r.Middle)]));
+                    isGap = row.Middle - before > longestJoin;
+                }
+
+                lastSample = row.StepMs == 0 ? row.Middle : null;
                 if (next != cell || isGap)
                 {
                     var gapFrom = end;

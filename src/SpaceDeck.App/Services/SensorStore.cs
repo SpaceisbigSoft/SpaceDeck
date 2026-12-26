@@ -29,12 +29,13 @@ public sealed partial class SensorStore : ObservableObject
     private CalculatedSensor[] _calcDefs = [];
     private (float Min, float Max)[] _calcRange = [];
     private readonly List<double?> _calcInputs = [];
+    private readonly List<bool> _calcRepeated = [];
     private Dictionary<string, SensorItem> _byId = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SensorItem> _seen = new(StringComparer.Ordinal);
     private readonly ReadingFreshness _freshness = new();
     private readonly DispatcherTimer _freshnessTimer;
     private int _catalogVersion = -1;
-    private ValuesMessage? _pendingValues;
+    private readonly ValuesMailbox _pendingValues = new();
     private int _valuesScheduled;
 
     [ObservableProperty]
@@ -379,23 +380,24 @@ public sealed partial class SensorStore : ObservableObject
 
             // One reused buffer: this runs for every calculated sensor on every frame.
             _calcInputs.Clear();
-            var isRepeated = false;
+            _calcRepeated.Clear();
             foreach (var id in def.Inputs)
             {
                 _calcInputs.Add(_byId.TryGetValue(id, out var s) ? s.Value : null);
-                isRepeated |= s?.IsRepeated == true;
+                _calcRepeated.Add(s?.IsRepeated == true);
             }
 
-            float? value = def.Evaluate(_calcInputs) is { } v && double.IsFinite(v) ? (float)v : null;
+            var result = def.Evaluate(_calcInputs, _calcRepeated);
+            float? value = result.Value is { } v && double.IsFinite(v) ? (float)v : null;
             var (min, max) = _calcRange[i];
-            if (value is { } f && !isRepeated)
+            if (value is { } f && !result.IsRepeated)
             {
                 min = float.IsNaN(min) ? f : Math.Min(min, f);
                 max = float.IsNaN(max) ? f : Math.Max(max, f);
                 _calcRange[i] = (min, max);
             }
 
-            _calcItems[i].Update(value, float.IsNaN(min) ? null : min, float.IsNaN(max) ? null : max, timestampUnixMs, isRepeated);
+            _calcItems[i].Update(value, float.IsNaN(min) ? null : min, float.IsNaN(max) ? null : max, timestampUnixMs, result.IsRepeated, (float?)result.ReadNow);
         }
     }
 
@@ -700,7 +702,7 @@ public sealed partial class SensorStore : ObservableObject
 
     internal void OnValues(ValuesMessage values)
     {
-        Interlocked.Exchange(ref _pendingValues, values);
+        _pendingValues.Put(values);
         if (Interlocked.Exchange(ref _valuesScheduled, 1) == 0)
         {
             _dispatcher.InvokeAsync(ApplyPendingValues, DispatcherPriority.Background);
@@ -710,7 +712,7 @@ public sealed partial class SensorStore : ObservableObject
     private void ApplyPendingValues()
     {
         Interlocked.Exchange(ref _valuesScheduled, 0);
-        var values = Interlocked.Exchange(ref _pendingValues, null);
+        var values = _pendingValues.Take();
         if (values is null || values.CatalogVersion != _catalogVersion)
         {
             return;
@@ -724,7 +726,7 @@ public sealed partial class SensorStore : ObservableObject
         var count = Math.Min(_ordered.Length, values.Values.Length);
         for (var i = 0; i < count; i++)
         {
-            _ordered[i].Update(values.Values[i], At(values.Min, i), At(values.Max, i), values.TimestampUnixMs, values.IsRepeated(i));
+            _ordered[i].Update(values.Shown(i), At(values.Min, i), At(values.Max, i), values.TimestampUnixMs, values.IsRepeated(i));
         }
 
         UpdateCoreLoads(values.TimestampUnixMs);
@@ -924,7 +926,8 @@ public sealed partial class SensorStore : ObservableObject
 
             for (var i = 0; i < batch.Length && i < response.Values.Length; i++)
             {
-                batch[i].History.Backfill(response.TimestampsUnixMs, batch[i].CorrectRaw(response.Values[i]));
+                var (times, raw) = Core.History.HistoryGaps.WithoutShortMisses(response.TimestampsUnixMs, response.Values[i]);
+                batch[i].History.Backfill(times, batch[i].CorrectRaw(raw));
                 batch[i].FindTimes();
             }
         }

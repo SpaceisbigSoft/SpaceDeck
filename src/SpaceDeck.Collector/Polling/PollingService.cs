@@ -42,7 +42,7 @@ public sealed partial class PollingService : BackgroundService
     private static readonly TimeSpan ShortestSleep = TimeSpan.FromSeconds(2);
 
     /// <summary>A wait this much longer than planned means the PC stood still, whatever Windows says about sleep.</summary>
-    private static readonly TimeSpan LongestOversleep = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan LongestOversleep = TimeSpan.FromSeconds(30);
 
     /// <summary>After an unexpected error the sources are closed, and opened again after this long.</summary>
     private static readonly TimeSpan RecoverDelay = TimeSpan.FromSeconds(5);
@@ -96,6 +96,8 @@ public sealed partial class PollingService : BackgroundService
     private SensorReading[] _buffer = [];
     private int _catalogVersion;
     private long _sequence;
+    private long _publishedAt;
+    private int _publishedCatalog;
     private string[] _ids = [];
     private string[] _names = [];
 
@@ -405,11 +407,20 @@ public sealed partial class PollingService : BackgroundService
             }
         }
 
+        // The poll after one that waited its whole interval for the hardware comes at once: nothing new to say, and the reading
+        // sent a moment ago would be followed by its own repeat.
+        if (!IsSettling && IsHardwareRepeating && _publishedCatalog == _catalogVersion
+            && Stopwatch.GetElapsedTime(_publishedAt) < TimeSpan.FromMilliseconds(_hub.PollIntervalMs / 4.0))
+        {
+            PublishStatus();
+            return;
+        }
+
         ApplyResetRequests();
         var values = new float?[_buffer.Length];
         var min = new float?[_buffer.Length];
         var max = new float?[_buffer.Length];
-        bool[]? repeated = null;
+        float?[]? held = null;
         var tracked = _minMax.Count > 0 && _ids.Length == _buffer.Length;
         var sinceWake = _resumedAt is { } wokeAt ? Stopwatch.GetElapsedTime(wokeAt) : TimeSpan.MaxValue;
         _pollsThisHour++;
@@ -422,11 +433,6 @@ public sealed partial class PollingService : BackgroundService
             }
 
             var isRepeat = source < _sources.Count && _sources[source].IsRepeating;
-            if (isRepeat && !IsSettling)
-            {
-                (repeated ??= new bool[_buffer.Length])[i] = true;
-            }
-
             var raw = _buffer[i].Value is { } read && float.IsInfinity(read) ? null : _buffer[i].Value; // a division by zero somewhere
             values[i] = _loads.Filter(i, _glitches.Filter(i, _wake.Filter(i, raw, sinceWake), isRepeat));
             min[i] = _buffer[i].Min;
@@ -442,11 +448,18 @@ public sealed partial class PollingService : BackgroundService
                 min[i] = float.IsNaN(range.Min) ? null : range.Min;
                 max[i] = float.IsNaN(range.Max) ? null : range.Max;
             }
+
+            if (isRepeat && values[i] is not null)
+            {
+                (held ??= new float?[_buffer.Length])[i] = values[i];
+                values[i] = _sources[source].IsRepeatingLong ? null : values[i];
+            }
         }
 
-        _hub.IsRepeating = !IsSettling && _sources.Any(s => s.IsRepeating && s is not Plugins.PluginBridgeSource);
+        _hub.IsRepeating = !IsSettling && IsHardwareRepeating;
         _hub.ReadAt = _sources.Min(s => s.ReadAt) ?? readAt;
-        _hub.PublishValues(new ValuesMessage(_catalogVersion, ++_sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), values, min, max, repeated), _trace);
+        _hub.PublishValues(new ValuesMessage(_catalogVersion, ++_sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), values, min, max, held), _trace);
+        (_publishedAt, _publishedCatalog) = (Stopwatch.GetTimestamp(), _catalogVersion);
         LogDroppedGlitches();
         if (_hub.Disk?.TakeNotice() is { } diskNotice)
         {
@@ -456,6 +469,9 @@ public sealed partial class PollingService : BackgroundService
         _trace.Begin("status");
         PublishStatus();
     }
+
+    /// <summary>Not the plugin: its values come by themselves (<see cref="SensorHub.IsRepeating"/>).</summary>
+    private bool IsHardwareRepeating => _sources.Any(s => s.IsRepeating && s is not Plugins.PluginBridgeSource);
 
     /// <summary>Updates every source and copies its readings into the buffer.</summary>
     private void ReadSources()

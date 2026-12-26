@@ -61,6 +61,24 @@ public sealed class RecordingSessionTests
         Assert.Equal(["1000,1,2", "2000,-,3"], Rows(writer));
     }
 
+    /// <summary>While a hardware read is late: neither the number shown again nor a highest of the rest is a reading.</summary>
+    [Fact]
+    public void RepeatedNumbers_AreNotRecorded()
+    {
+        using var writer = new StringWriter();
+        var rules = RecordingRules.None with
+        {
+            Calculations = new Dictionary<string, CalculatedSensor> { ["calc:m"] = new() { Id = "m", Operation = CalcOperation.Max, Inputs = ["a", "b"] } },
+        };
+        var session = Start(writer, rules, ids: ["a", "calc:m"]);
+        session.Add(Catalog(1, "a", "b"));
+        session.Add(Values(1, 1000, 90, 60));
+        session.Add(Values(1, 2000, null, 60) with { Held = [90, null] });
+        session.Add(Values(1, 3000, null, 95) with { Held = [90, null] });
+        session.Finish(Patience);
+        Assert.Equal(["1000,90,90", "2000,-,-", "3000,-,95"], Rows(writer));
+    }
+
     [Fact]
     public void Corrections_Calculations_AndLimits_AreApplied()
     {

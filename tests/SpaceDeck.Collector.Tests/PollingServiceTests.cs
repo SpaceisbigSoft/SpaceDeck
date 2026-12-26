@@ -219,17 +219,47 @@ public sealed class PollingServiceTests : IDisposable
         using var service = Service();
         await service.StartAsync(CancellationToken.None);
         await Until(() => _values.Count >= 2);
-        Assert.All(_values, v => Assert.Null(v.Repeated));
+        Assert.All(_values, v => Assert.Null(v.Held));
 
         _source.IsRepeating = true;
-        await Until(() => _values.Last().Repeated is not null);
+        await Until(() => _values.Last().Held is not null);
         await service.StopAsync(CancellationToken.None);
 
         var last = _values.Last();
         Assert.True(last.IsRepeated(0));
-        Assert.Equal((12f, null), (last.Values[0], last.ReadValues()[0]));
+        Assert.Equal((12f, 12f, null), (last.Shown(0), last.Values[0], last.ReadValues()[0])); // an older app still gets it at first
         var history = _hub.History.Query(["fake:/board/voltage/0"], 3600, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()).Values[0];
         Assert.Equal((12f, null), (history[0], history[^1]));
+    }
+
+    /// <summary>An app from 0.3.0 would take a number held for longer as eight readings.</summary>
+    [Fact]
+    public async Task AValueRepeatedForLong_IsMissingForAnOlderApp()
+    {
+        _source.IsRepeating = _source.IsRepeatingLong = true;
+        using var service = Service();
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => !_values.IsEmpty);
+        await service.StopAsync(CancellationToken.None);
+        Assert.Equal((null, 12f, true), (_values.Last().Values[0], _values.Last().Shown(0), _values.Last().IsRepeated(0)));
+    }
+
+    /// <summary>Every read slower than the interval: a poll sent a reading and the next one, at once, its repeat.</summary>
+    [Fact]
+    public async Task SlowReadsInARow_SendNoRepeatRightAfterAReading_AndAlertsStillCome()
+    {
+        var at = new ConcurrentQueue<long>();
+        _hub.ValuesPublished += _ => at.Enqueue(System.Diagnostics.Stopwatch.GetTimestamp());
+        _source.Delay = TimeSpan.FromMilliseconds(375);
+        using var slow = new HardwareThreadSource(_source, NullLogger.Instance, wait: TimeSpan.FromMilliseconds(250));
+        using var service = Service(new Factory(_ => [slow]));
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => _values.Count(v => v.Held is null) >= 8);
+        await service.StopAsync(CancellationToken.None);
+
+        // Those a little slow in between can't count on each other: 40 ms is far from both 0 and an interval.
+        var times = at.ToArray();
+        Assert.All(times.Zip(times.Skip(1)), t => Assert.True(System.Diagnostics.Stopwatch.GetElapsedTime(t.First, t.Second) > TimeSpan.FromMilliseconds(40)));
     }
 
     [Fact]
@@ -547,6 +577,10 @@ public sealed class PollingServiceTests : IDisposable
         public bool IsRepeating { get => _isRepeating; set => _isRepeating = value; }
 
         private volatile bool _isRepeating;
+
+        public bool IsRepeatingLong { get => _isRepeatingLong; set => _isRepeatingLong = value; }
+
+        private volatile bool _isRepeatingLong;
 
         public int Resumes => Volatile.Read(ref _resumes);
 

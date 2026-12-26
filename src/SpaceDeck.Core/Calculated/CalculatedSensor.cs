@@ -17,6 +17,10 @@ public enum CalcOperation
     Difference,
 }
 
+/// <param name="Value">What to show.</param>
+/// <param name="ReadNow">With a repeated maximum or minimum: that of the inputs that were read now, which the true one is at least as extreme as.</param>
+public readonly record struct MarkedResult(double? Value, double? ReadNow, bool IsRepeated);
+
 /// <summary>
 /// A sensor the app computes from others: <c>op(inputs) × Factor + Offset</c>, e.g. CPU + GPU power, hot spot − core,
 /// average case-fan speed. Lives in settings; shows up everywhere a sensor can (id <c>calc:&lt;Id&gt;</c>).
@@ -92,6 +96,27 @@ public sealed class CalculatedSensor
     public bool NeedsAll => Operation is CalcOperation.Sum or CalcOperation.Difference;
 
     public double? Evaluate(IReadOnlyList<double?> values) => Evaluate(Operation, values, Factor, Offset);
+
+    /// <summary>
+    /// The result while some inputs are only shown again because their hardware read is late. It is as good as new when the
+    /// highest (or lowest) of the inputs that were read now is also the highest of all.
+    /// </summary>
+    /// <param name="repeated">Which of <paramref name="values"/> aren't new.</param>
+    public MarkedResult Evaluate(IReadOnlyList<double?> values, IReadOnlyList<bool> repeated)
+    {
+        ArgumentNullException.ThrowIfNull(repeated);
+        var value = Evaluate(values);
+        if (!repeated.Contains(true) || value is null)
+        {
+            return new MarkedResult(value, null, false);
+        }
+
+        double? read = Operation is CalcOperation.Min or CalcOperation.Max ? Evaluate([.. values.Select((v, i) => repeated[i] ? null : v)]) : null;
+        return read == value ? new MarkedResult(value, null, false) : new MarkedResult(value, read, true);
+    }
+
+    /// <summary>There can be no result while these inputs have no reading.</summary>
+    public bool IsWithout(Func<string, bool> isMissing) => NeedsAll ? Inputs.Exists(i => isMissing(i)) : Inputs.Count > 0 && Inputs.TrueForAll(i => isMissing(i));
 
     /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
     [JsonExtensionData]

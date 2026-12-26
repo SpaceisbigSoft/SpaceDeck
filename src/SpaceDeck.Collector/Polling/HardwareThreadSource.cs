@@ -28,6 +28,9 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     /// </summary>
     internal static readonly TimeSpan DefaultHold = TimeSpan.FromSeconds(8);
 
+    /// <summary>How long an app that can't tell repeated values gets them: what the hold was up to 0.3.0.</summary>
+    internal static readonly TimeSpan OldAppHold = TimeSpan.FromSeconds(2);
+
     /// <summary>How long the poll waits for the hardware to open; normally it takes a few seconds.</summary>
     internal static readonly TimeSpan DefaultOpenWait = TimeSpan.FromSeconds(30);
 
@@ -40,6 +43,8 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     /// <summary>A wait that ends this much too late is logged: then the poll thread stood still too, not only the read.</summary>
     internal static readonly TimeSpan LongOverrun = TimeSpan.FromSeconds(1);
 
+    internal const int OverrunLinesPerHour = 20;
+
     /// <summary>A read running this long is logged.</summary>
     internal static readonly TimeSpan StuckAfter = TimeSpan.FromSeconds(2);
 
@@ -51,6 +56,8 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     private readonly TimeSpan _disposeWait;
     private readonly TimeSpan _openWait;
     private readonly HardwareTurn? _turn;
+    private readonly Func<TimeSpan> _sleepClock;
+    private readonly HourlyLogLimit _overrunLines;
     private readonly BlockingCollection<Action> _jobs = new();
     private readonly PollTrace _trace;
     private readonly StuckPollWatch _watch;
@@ -87,9 +94,10 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     /// <param name="hold">How long old values are shown while a read runs (tests); null for <see cref="DefaultHold"/>.</param>
     /// <param name="disposeWait">How long closing waits for a running read (tests); null for <see cref="DefaultDisposeWait"/>.</param>
     /// <param name="openWait">How long the poll waits for opening (tests); null for <see cref="DefaultOpenWait"/>.</param>
+    /// <param name="sleepClock">Time the PC has been asleep (tests); null for <see cref="SleepClock"/>.</param>
     /// <param name="turn">Shared by all sources that open the same hardware one after another; null when there is only this one.</param>
     public HardwareThreadSource(ISensorSource inner, ILogger logger, TimeProvider? time = null, TimeSpan? wait = null, TimeSpan? hold = null,
-        TimeSpan? disposeWait = null, TimeSpan? openWait = null, HardwareTurn? turn = null)
+        TimeSpan? disposeWait = null, TimeSpan? openWait = null, HardwareTurn? turn = null, Func<TimeSpan>? sleepClock = null)
     {
         ArgumentNullException.ThrowIfNull(inner);
         _inner = inner;
@@ -100,6 +108,8 @@ internal sealed partial class HardwareThreadSource : ISensorSource
         _disposeWait = disposeWait ?? DefaultDisposeWait;
         _openWait = openWait ?? DefaultOpenWait;
         _turn = turn;
+        _sleepClock = sleepClock ?? SleepClock.Asleep;
+        _overrunLines = new HourlyLogLimit(OverrunLinesPerHour, _time);
         _trace = new PollTrace(_time);
         _watch = new StuckPollWatch(_trace, _time, [StuckAfter]);
         _clues = new StuckReadClues(_time);
@@ -145,6 +155,8 @@ internal sealed partial class HardwareThreadSource : ISensorSource
 
     /// <summary>The last <see cref="Read"/> showed an earlier read's values again.</summary>
     public bool IsRepeating { get; private set; }
+
+    public bool IsRepeatingLong { get; private set; }
 
     /// <summary>Null also while the values are blank: those are of no time, and must not make other sources' look old.</summary>
     public long? ReadAt { get; private set; }
@@ -259,16 +271,29 @@ internal sealed partial class HardwareThreadSource : ISensorSource
             _readingStarted = _awakeSince = _time.GetTimestamp();
             var resumes = _resumes;
             _reading = Run(() => ReadOnce(resumes));
+            var asleep = _sleepClock();
             var returned = Task.WaitAny([_reading], _wait) == 0; // doesn't throw for a failed read; TakeReading does
-            if (_time.GetElapsedTime(_readingStarted) is var waited && waited - _wait >= LongOverrun)
-            {
-                LogWaitOverran(_logger, waited.TotalSeconds, _wait.TotalSeconds);
-            }
+            LogIfOverran(_time.GetElapsedTime(_readingStarted) - (_sleepClock() - asleep));
 
             if (returned)
             {
                 Adopt(TakeReading());
             }
+        }
+    }
+
+    /// <param name="waited">Without time asleep.</param>
+    private void LogIfOverran(TimeSpan waited)
+    {
+        if (_overrunLines.TakeLeftOut() is > 0 and var leftOut)
+        {
+            LogOverrunsLeftOut(_logger, leftOut);
+        }
+
+        // One this long is a sleep Windows doesn't count as such: the poll loop takes it for one too.
+        if (waited - _wait >= LongOverrun && waited < PollingService.LongestOversleep && _overrunLines.TryTake())
+        {
+            LogWaitOverran(_logger, waited.TotalSeconds, _wait.TotalSeconds);
         }
     }
 
@@ -295,6 +320,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
 
         var late = IsLate;
         IsRepeating = !late && _shown is not null && ReferenceEquals(_shown, _handedOut);
+        IsRepeatingLong = IsRepeating && _reading is not null && _time.GetElapsedTime(_readingStarted) >= OldAppHold;
         ReadAt = late ? null : _shown?.StartedAt;
         _handedOut = _shown;
         for (var i = 0; i < _readings.Length; i++)
@@ -526,6 +552,9 @@ internal sealed partial class HardwareThreadSource : ISensorSource
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The poll waited {Waited:0.0} s for the hardware read instead of {Planned:0.0} s: this program's other threads didn't get to run either.")]
     private static partial void LogWaitOverran(ILogger logger, double waited, double planned);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} more polls that waited too long in the last hour weren't logged.")]
+    private static partial void LogOverrunsLeftOut(ILogger logger, int count);
 }
 
 /// <summary>Whose turn it is with hardware that only one source may have open: the next one opens after the last one closed.</summary>
