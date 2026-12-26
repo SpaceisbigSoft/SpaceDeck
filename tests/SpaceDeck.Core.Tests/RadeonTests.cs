@@ -1,8 +1,10 @@
+using System.Globalization;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Readings;
+using SpaceDeck.Core.Screens.Art;
 using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.Core.Tests;
@@ -96,6 +98,13 @@ public sealed class RadeonTests
         var filter = new LoadRangeFilter();
         filter.SetSensors([new(Card + "/factor/0", Card, "Fullscreen FPS", SensorKind.Factor, "", "lhm", null)]);
         Assert.Equal([null, 0f, 143f], new float?[] { -1, 0, 143 }.Select(v => filter.Filter(0, v)));
+    }
+
+    [Fact]
+    public void HalfAGigabyte_IsNotRoundedToAWhole()
+    {
+        Assert.Equal("0.5/0.5 GB", ArtReading.Memory(0.49, 0.5, CultureInfo.InvariantCulture).OfTotal);
+        Assert.Equal("7.0/8 GB", ArtReading.Memory(7, 7.99, CultureInfo.InvariantCulture).OfTotal);
     }
 
     [Fact]

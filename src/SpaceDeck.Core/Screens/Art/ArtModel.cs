@@ -48,7 +48,7 @@ public sealed record ArtReading(string Number, string Unit, double? Share = null
         Usable(usedGigabytes) is not { } used ? None("GB")
             : new(used.ToString(used >= 9.95 && (total is null || total >= 24) ? "0" : "0.0", culture), "GB", ShareOf(used, total))
             {
-                Total = Usable(total) is { } all ? all.ToString("0", culture) : "",
+                Total = Usable(total) is { } all ? all.ToString(all < 1 ? "0.0" : "0", culture) : "", // the 512 MB of graphics in the processor aren't 1 GB
             };
 
     /// <param name="share">Of its full speed, as the fan bars show it.</param>
