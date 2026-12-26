@@ -209,7 +209,10 @@ public sealed class MissingDeviceTests : IDisposable
         _store.CollectorStatus = null; // the connection is down: no other word yet
         AssertOff();
 
-        Switch();
+        Switch(); // the collector opens it only now
+        Assert.Equal(ReadingStateKind.Waiting, tile.State.Kind);
+        Assert.Equal("Waiting for the graphics card", section.EmptyText);
+        _store.ShowSettling(false);
         Assert.Equal(("Sensor not found", true, 1), (tile.MissingText, tile.CanReplace, list.GoneCount));
         Assert.Equal("Not found: RTX 3060 Ti", section.EmptyText);
 

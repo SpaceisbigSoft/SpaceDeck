@@ -132,6 +132,27 @@ public sealed class GoneCardTests
         Assert.Equal("RTX 3060 Ti", gone.ShortName);
     });
 
+    /// <summary>The collector tells the switch first and opens the card afterwards. One that then doesn't come is missing as ever.</summary>
+    [Fact]
+    public void ACardSwitchedOnAgain_IsWaitedFor_ThenMissed() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(Number("a", First + Core));
+        void Switch(bool isOn) => pc.Store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: isOn);
+        Switch(true);
+        Assert.False(pc.Store.IsSettling); // told for the first time: nothing was switched on
+        Switch(false);
+        Assert.False(pc.Store.IsSettling);
+        pc.Catalog(true);
+        pc.Look();
+        Switch(true);
+        var line = pc.Look();
+        Assert.Equal((StatusSeverity.Waiting, "Waiting for RTX 3060 Ti."), (line.Severity, line.Text));
+
+        pc.Store.ShowSettling(false);
+        line = pc.Look();
+        Assert.Equal((StatusSeverity.Warning, "Graphics card not found: RTX 3060 Ti. 1 tile has no readings."), (line.Severity, line.Text));
+    });
+
     /// <summary>The card is there and only one of its sensors isn't: as before, information and a button on the tile.</summary>
     [Fact]
     public void ACardThatLostOneSensor_IsNotGone() => WpfApp.Run(true, () =>

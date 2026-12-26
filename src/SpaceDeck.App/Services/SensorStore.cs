@@ -534,7 +534,13 @@ public sealed partial class SensorStore : ObservableObject
         var off = SwitchedOffGroups.Of(value);
         if (!off.SequenceEqual(SwitchedOff))
         {
+            var isOneOn = SwitchedOff.Except(off).Any();
             SwitchedOff = off;
+            if (isOneOn)
+            {
+                StartSettling(); // the collector says so before it opens the hardware again: waited for, not missing
+            }
+
             foreach (var item in AllItems)
             {
                 item.SetSwitchedOff(IsSwitchedOff(item.HardwareKind, item.Kind));

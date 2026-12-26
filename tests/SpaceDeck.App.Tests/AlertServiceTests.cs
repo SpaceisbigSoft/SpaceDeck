@@ -66,6 +66,27 @@ public sealed class AlertServiceTests
     });
 
     [Fact]
+    public void AStickSwitchedOnAgain_IsWaitedFor_UntilItsFirstReading() => WpfApp.Run(() =>
+    {
+        using var pc = new Pc();
+        CollectorStatusMessage Switch(bool isOn) => new(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: isOn, GpuEnabled: true);
+        pc.Store.CollectorStatus = Switch(true);
+        pc.Read(45, 70, 90, times: 1);
+        pc.Store.ShowSettling(false);
+        pc.Store.CollectorStatus = Switch(false);
+        for (var i = 0; i < 4; i++)
+        {
+            pc.Store.SensorsById[Stick].Update(null, 45, 45, 1);
+        }
+
+        Assert.Equal(ReadingStateKind.SwitchedOff, pc.Store.SensorsById[Stick].State.Kind);
+        pc.Store.CollectorStatus = Switch(true);
+        Assert.Equal("Waiting for the memory", pc.Store.SensorsById[Stick].State.Text);
+        pc.Read(45, 70, 90, times: 1);
+        Assert.Equal(ReadingStateKind.Live, pc.Store.SensorsById[Stick].State.Kind);
+    });
+
+    [Fact]
     public void SwitchingMemoryTemperaturesOff_EndsTheAlertOfACalculatedSensorFromThem() => WpfApp.Run(() =>
     {
         using var pc = new Pc(calculated: new() { Id = "sticks", Name = "Hottest stick", Operation = SpaceDeck.Core.Calculated.CalcOperation.Max, Inputs = [Stick], Kind = SensorKind.Temperature, Unit = "°C" });
