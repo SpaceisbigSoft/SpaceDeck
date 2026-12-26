@@ -58,12 +58,13 @@ public static class TemperatureLimits
 
     /// <summary>
     /// From where a temperature without a limit of its own is coloured, in the classic look and on the phone page. Parts of an AMD
-    /// processor go by the processor's limits: many run at 95 °C on purpose. Null = never coloured.
+    /// processor, its graphics too, go by the processor's limits: many run at 95 °C on purpose. Null = never coloured.
     /// </summary>
     public static (double Warning, double Critical)? ColoursFor(HardwareKind hardware, string hardwareName, string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        return hardware != HardwareKind.Cpu ? (80, 90)
+        return hardware == HardwareKind.Gpu && GpuNames.IsAmdIntegrated(hardwareName) ? (100, 105)
+            : hardware != HardwareKind.Cpu ? (80, 90)
             : CpuTemperatures.RealNameFor(name) is not null ? null // not how hot it is: the real one beside it has the colour
             : name.StartsWith("CCD", StringComparison.OrdinalIgnoreCase) || name.StartsWith("L3 (CCD", StringComparison.OrdinalIgnoreCase)
                 ? ProcessorLimits.Ryzen(hardwareName)
