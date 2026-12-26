@@ -597,15 +597,20 @@ public sealed partial class HistoryViewModel : ObservableObject
         }
     }
 
-    /// <summary>The CPU temperature and each GPU's (discrete first), found by the default dashboard's names (Intel and AMD).</summary>
-    private List<string> DefaultIds() =>
-    [
-        .. new[] { DefaultDashboard.Pick(_store.Sensors, HardwareKind.Cpu, SensorKind.Temperature, DefaultDashboard.CpuTemperatureNames, anyFallback: false) }
-            .Concat(DefaultDashboard.GpusByImportance(_store.Sensors)
-                .Select(gpu => DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, DefaultDashboard.GpuTemperatureNames, anyFallback: false)))
-            .OfType<SensorItem>()
-            .Select(s => s.Id),
-    ];
+    /// <summary>The CPU temperature and each GPU's (discrete first), then their power in the same order, found by the default
+    /// dashboard's names (Intel and AMD). The watts get a chart of their own.</summary>
+    private List<string> DefaultIds()
+    {
+        var gpus = DefaultDashboard.GpusByImportance(_store.Sensors).ToList();
+        SensorItem?[] sensors =
+        [
+            DefaultDashboard.Pick(_store.Sensors, HardwareKind.Cpu, SensorKind.Temperature, DefaultDashboard.CpuTemperatureNames, anyFallback: false),
+            .. gpus.Select(gpu => DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, DefaultDashboard.GpuTemperatureNames, anyFallback: false)),
+            DefaultDashboard.Pick(_store.Sensors, HardwareKind.Cpu, SensorKind.Power, ["CPU Package", "Package", "CPU PPT"], anyFallback: false),
+            .. gpus.Select(gpu => DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Power, ["GPU Package", "GPU Power", "GPU Core"], anyFallback: false)),
+        ];
+        return [.. sensors.OfType<SensorItem>().Select(s => s.Id)];
+    }
 
     private void Save()
     {
