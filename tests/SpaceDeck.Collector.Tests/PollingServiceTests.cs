@@ -26,8 +26,8 @@ public sealed class PollingServiceTests : IDisposable
     private string ConfigPath => Path.Combine(_dir, "collector.json");
 
     private PollingService Service(ISensorSourceFactory? factory = null, Action? fatalExit = null, Func<TimeSpan>? sleepClock = null, ILogger<PollingService>? logger = null,
-        int restartLoop = 0, TimeSpan? reopenBusyLimit = null) =>
-        new(_hub, factory ?? new Factory(_ => [_source]), Options.Create(new CollectorOptions { PollIntervalMs = 250 }),
+        int restartLoop = 0, TimeSpan? reopenBusyLimit = null, GpuReaderMode gpuReader = GpuReaderMode.SeparateProcess) =>
+        new(_hub, factory ?? new Factory(_ => [_source]), Options.Create(new CollectorOptions { PollIntervalMs = 250, GpuReader = gpuReader }),
             logger ?? NullLogger<PollingService>.Instance, ConfigPath, fatalExit: fatalExit, sleepClock: sleepClock ?? (() => TimeSpan.Zero),
             recoverDelay: TimeSpan.FromMilliseconds(50), restartLoop: restartLoop, reopenBusyLimit: reopenBusyLimit);
 
@@ -148,6 +148,19 @@ public sealed class PollingServiceTests : IDisposable
         Assert.Contains("\"MemoryTemperaturesEnabled\": false", saved, StringComparison.Ordinal);
         Assert.Contains("\"GpuEnabled\": false", saved, StringComparison.Ordinal);
         Assert.DoesNotContain("StorageEnabled", saved, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GraphicsSwitchedOff_IsSaved_AlsoWhenTheReaderWasOff()
+    {
+        using var service = Service(gpuReader: GpuReaderMode.Off);
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => _hub.CollectorStatus is { GpuEnabled: false });
+        _hub.RequestConfig(new SetConfigRequest(null, null, null, Persist: true, GpuEnabled: false));
+        await Until(() => File.Exists(ConfigPath));
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.Contains("\"GpuEnabled\": false", File.ReadAllText(ConfigPath), StringComparison.Ordinal);
     }
 
     [Fact]
