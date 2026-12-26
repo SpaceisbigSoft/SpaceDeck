@@ -83,11 +83,17 @@ internal static class Program
         if (Option("--out") is not { } output)
         {
             Console.WriteLine("Use tools\\Make-Pictures.ps1, or: SpaceDeck.Pictures --out FOLDER [--jobs new-calm,classic-calm] [--only text,text] [--parallel 3]\n"
+                + "Another PC than the made-up one: [--pc hardware-report.json] [--cooler] (a Lian Li cooler with a screen added); jobs new-report and classic-report.\n"
                 + "SpaceDeck.Pictures --compare FOLDER FOLDER");
             return 2;
         }
 
         output = Path.GetFullPath(output);
+        if (Option("--pc") is { } report)
+        {
+            ReportPc.Load(Path.GetFullPath(report), withCooler: args.Contains("--cooler"));
+        }
+
         if (Option("--job") is { } job && Option("--work") is { } work)
         {
             return Job.Run(job, output, work, List("--only"));
@@ -100,7 +106,7 @@ internal static class Program
     private static int RunAll(string output, string[] wanted, string[] only, int parallel)
     {
         var watch = Stopwatch.StartNew();
-        var all = Looks.SelectMany(l => Situations.Where(s => l == "new" || s != "full").Select(s => $"{l}-{s}")).ToList();
+        var all = ReportPc.IsOn ? [.. Looks.Select(l => $"{l}-{ReportPc.Situation}")] : Looks.SelectMany(l => Situations.Where(s => l == "new" || s != "full").Select(s => $"{l}-{s}")).ToList();
         if (wanted.Except(all).ToList() is { Count: > 0 } unknown)
         {
             Console.WriteLine($"No such job: {string.Join(", ", unknown)}. There are: {string.Join(", ", all)}");
@@ -155,7 +161,7 @@ internal static class Program
     private static string? Start(string job, string output, string work, string[] only)
     {
         var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
-        foreach (var argument in new[] { "--job", job, "--out", output, "--work", work, "--only", string.Join(',', only) })
+        foreach (var argument in new[] { "--job", job, "--out", output, "--work", work, "--only", string.Join(',', only) }.Concat(ReportPc.Arguments))
         {
             start.ArgumentList.Add(argument);
         }
@@ -256,6 +262,7 @@ internal sealed class Job
         using var pc = new FakeCollector(_situation);
         var parts = new Parts(work, IsNew, pc);
         parts.Resolve<MainWindow>(); // makes everything the app makes at its start
+        var tray = ReportPc.IsOn ? parts.Resolve<TrayReadout>() : null; // its icon is never shown; only the text counts
 #if NEW_LOOK
         if (IsNew && _situation == "trouble")
         {
@@ -306,6 +313,14 @@ internal sealed class Job
         }
 #endif
         Stage.Pump(1500);
+        if (tray is not null)
+        {
+            _skin = skins[0];
+            Await(() => !parts.Store.IsSettling, 60, "the half minute after the start");
+            Guard("the sidebar and the cooler's dashboard", () => ReportPc.AddDashboards(parts));
+            Guard("the texts", () => WriteTexts(parts));
+        }
+
         _report.Startup();
 
         var main = new Stage(parts.Resolve<MainWindow>());
@@ -323,6 +338,12 @@ internal sealed class Job
                 continue;
             }
 #endif
+            if (ReportPc.IsOn)
+            {
+                ShootReport(parts, main);
+                break; // one skin: these pictures are for what is shown, not for the colors
+            }
+
             if (_situation == "cooler")
             {
                 ShootSilentCooler(parts, main, isFirst: i == 0);
@@ -511,6 +532,58 @@ internal sealed class Job
             TakeOwn("dialog-replace-sensor", null, null, () => new RelinkWindow(new RelinkViewModel(parts.Store, "lhm:/gpu-nvidia/0/temperature/0")));
         }
 #endif
+    }
+
+    /// <summary>The PC of a hardware report (<see cref="ReportPc"/>) as somebody sees it who just installed SpaceDeck on it.</summary>
+    private void ShootReport(Parts parts, Stage main)
+    {
+        Take(main, "1320-overview", 1320, 860, () => Open(parts, "overview"), isWhole: true);
+        TakeOwn("sidebar", SidebarWidth(parts), 1392, () => MakeSidebar(parts));
+        foreach (var (name, open) in Pages(parts))
+        {
+            if (name != "overview" && !name.StartsWith("settings-", StringComparison.Ordinal) || name == "settings-diagnostics")
+            {
+                Take(main, $"1320-{name}", 1320, 860, open, isWhole: true);
+            }
+        }
+
+#if NEW_LOOK
+        if (IsNew)
+        {
+            foreach (var group in parts.Store.Sensors.Where(s => s.HardwareKind is HardwareKind.Cpu or HardwareKind.Gpu or HardwareKind.SuperIo).Select(s => (s.GroupName, s.HardwareKind)).Distinct().ToList())
+            {
+                Take(main, $"1320-sensors-part-{group.HardwareKind}-{Regex.Replace(group.GroupName, "[^A-Za-z0-9]+", "-")}", 1320, 1400, () =>
+                {
+                    parts.Resolve<MainViewModel>().Open("sensors/sensors");
+                    Stage.Pump(200);
+                    Tree.ShowGroup(main.Root, group.GroupName);
+                });
+            }
+
+            PartDashboards(parts, main, isFirst: true);
+            foreach (var design in PumpDisplays.All)
+            {
+                TakeOwn("cooler-" + design.Id, 480, 480, () => new PumpDisplayElement { Design = design.Id, Model = PumpDisplaySource.Of(parts.Store, MadeUpPc.Cooler) }, settle: 10);
+            }
+        }
+#endif
+
+        TakeCooler(parts, parts.Resolve<DashboardViewModel>().Dashboards.First(d => d.Id == "cooler"));
+        TakeOwn("dialog-sidebar-new", null, null, () => new SidebarBuilderWindow(new SidebarBuilderViewModel(parts.Store, 3)));
+    }
+
+    /// <summary>What isn't in a picture: the tray icon's text, and which alerts are on.</summary>
+    private void WriteTexts(Parts parts)
+    {
+        var icon = typeof(TrayService).GetField("_icon", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(parts.Resolve<TrayService>())!;
+        var text = new StringBuilder().AppendLine("TRAY").AppendLine((string?)icon.GetType().GetProperty("Text")!.GetValue(icon)).AppendLine().AppendLine("ALERTS");
+        foreach (var alert in parts.Resolve<AlertService>().Active)
+        {
+            text.AppendLine($"{alert.Sensor.GroupName} | {alert.Sensor.Name} | {alert.Sensor.DisplayValue}");
+        }
+
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(Path.Combine(_folder, "texts.txt"), text.ToString());
     }
 
     /// <summary>Only the cooler is silent, so nothing more serious hides what is said about it: the places that say it.</summary>
@@ -761,7 +834,7 @@ internal sealed class Job
     private void PartDashboards(Parts parts, Stage main, bool isFirst)
     {
         var dashboards = parts.Resolve<DashboardViewModel>();
-        var isCalm = _situation == "calm";
+        var isCalm = _situation is "calm" or ReportPc.Situation;
 
         // Also what "New dashboard" makes of these sensors, once: its rows must fit the screen, so nothing scrolls.
         var starters = !isFirst || !isCalm ? [] : Enum.GetValues<DashboardStarter>().Select(starter =>
@@ -770,7 +843,7 @@ internal sealed class Job
             document.Id = "starter-" + starter.ToString().ToLowerInvariant();
             return document;
         }).ToList();
-        foreach (var document in starters.Prepend(MadeUpPc.PartDashboard()))
+        foreach (var document in ReportPc.IsOn ? starters : starters.Prepend(MadeUpPc.PartDashboard()))
         {
             DashboardDocumentViewModel? made = null;
             Guard("adding " + document.Id, () => made = dashboards.AddDashboard(document));
@@ -825,7 +898,7 @@ internal sealed class Job
             Guard("removing " + document.Id, () =>
             {
                 Open(parts, "overview");
-                dashboards.Selected = dashboards.Dashboards.First(d => d.Id == "main");
+                dashboards.Selected = dashboards.Dashboards.FirstOrDefault(d => d.Id == "main") ?? dashboards.Dashboards[0];
                 Stage.Pump(50);
                 dashboards.Dashboards.Remove(made);
                 made.Dispose();
@@ -1782,16 +1855,23 @@ internal sealed class Parts
         _made[typeof(TrayService)] = QuietTray();
 
         var names = Resolve<SensorCustomizationService>();
-        names.Set("lhm:/lpc/nct6687d/0/fan/0", new SensorOverride { Name = "Dongle Power" });
+        if (!ReportPc.IsOn)
+        {
+            names.Set("lhm:/lpc/nct6687d/0/fan/0", new SensorOverride { Name = "Dongle Power" });
+        }
 
         var repository = new DashboardRepository(Path.Combine(folder, "dashboards"));
         _made[typeof(DashboardRepository)] = repository;
-        foreach (var dashboard in MadeUpPc.Dashboards())
+        if (!ReportPc.IsOn) // else the app makes Main by itself, as on a first start
         {
-            repository.Save(dashboard);
+            foreach (var dashboard in MadeUpPc.Dashboards())
+            {
+                repository.Save(dashboard);
+            }
+
+            MakeRecordings();
         }
 
-        MakeRecordings();
         Store = Resolve<SensorStore>();
         FanScale.Initialize(Settings, Resolve<FanProfileService>(), id => Store.SensorsById.GetValueOrDefault(id));
         PowerScale.Initialize(Settings);
@@ -1888,6 +1968,19 @@ internal sealed class Parts
 #if NEW_LOOK
         settings.NewLook = newLook;
 #endif
+        settings.Automation.Alerts.CriticalSound = false; // no beeps on the owner's PC
+        if (ReportPc.IsOn)
+        {
+            // As after a first start: nothing learned, nothing chosen.
+            settings.HistorySensors = [];
+            settings.CalculatedSensors = [];
+            settings.CoolerScreens = ReportPc.HasCooler ? settings.CoolerScreens : [];
+            settings.Sidebar.Enabled = true;
+            settings.Sidebar.DashboardId = "sidebar";
+            Appearance.Set(settings.UiScale, settings.ClockFormat);
+            return settings;
+        }
+
         settings.PowerMaxWatts["lhm:/intelcpu/0/power/0"] = 172;
         settings.PowerMaxWatts["lhm:/gpu-nvidia/0/power/0"] = 287;
         foreach (var (fan, rpm) in new[] { (0, 1500f), (1, 3620f), (2, 1700f), (3, 1700f), (4, 1700f), (6, 1817f), (7, 1700f) })
@@ -2282,6 +2375,81 @@ internal static class MadeUpPc
 #endif
 }
 
+/// <summary>
+/// Another PC, from a hardware report (what "Save hardware report" writes, or an example), read as a replay reads it. Its lowest and
+/// highest values are taken too, which a replay leaves out.
+/// </summary>
+internal static class ReportPc
+{
+    public const string Situation = "report";
+
+    public static bool IsOn { get; private set; }
+
+    public static bool HasCooler { get; private set; }
+
+    public static IReadOnlyList<string> Arguments { get; private set; } = [];
+
+    public static IReadOnlyList<HardwareInfo> Hardware { get; private set; } = [];
+
+    public static IReadOnlyList<MadeUpPc.Sensor> Sensors { get; private set; } = [];
+
+    public static void Load(string path, bool withCooler)
+    {
+        var recording = SpaceDeck.Core.Replay.SensorRecording.Load(path);
+        var (catalog, values) = (recording.Catalogs[0], recording.Frames[0].Values);
+        var range = new Dictionary<string, (float? Low, float? High)>(StringComparer.Ordinal);
+        using (var file = JsonDocument.Parse(File.ReadAllText(path)))
+        {
+            foreach (var hardware in file.RootElement.TryGetProperty("hardware", out var list) ? list.EnumerateArray().ToList() : [])
+            {
+                foreach (var sensor in hardware.GetProperty("sensors").EnumerateArray())
+                {
+                    float? Number(string name) => sensor.TryGetProperty(name, out var n) && n.ValueKind == JsonValueKind.Number ? n.GetSingle() : null;
+                    range[sensor.GetProperty("id").GetString()!] = (Number("min"), Number("max"));
+                }
+            }
+        }
+
+        var sensors = catalog.Sensors.Select((info, i) =>
+        {
+            var value = values[i] ?? float.NaN;
+            var (low, high) = range.GetValueOrDefault(info.Id);
+            var wobble = info.Kind switch
+            {
+                SensorKind.Temperature => 1.2f,
+                SensorKind.Load => 4,
+                SensorKind.Power or SensorKind.Clock => Math.Abs(value) * 0.03f,
+                _ => 0,
+            };
+            return new MadeUpPc.Sensor(info, value, low ?? value, high ?? value, wobble, value);
+        }).ToList();
+        var parts = catalog.Hardware.ToList();
+        if (withCooler)
+        {
+            parts.Add(MadeUpPc.Hardware.First(h => h.Id == MadeUpPc.Cooler));
+            sensors.AddRange(MadeUpPc.Sensors.Where(s => s.Info.HardwareId == MadeUpPc.Cooler));
+        }
+
+        (IsOn, HasCooler, Hardware, Sensors) = (true, withCooler, parts, sensors);
+        Arguments = withCooler ? ["--pc", path, "--cooler"] : ["--pc", path];
+    }
+
+    /// <summary>The sidebar as "Build a sidebar" makes it when nothing in the dialog is changed, and the cooler's dashboard as the app makes it.</summary>
+    public static void AddDashboards(Parts parts)
+    {
+        var dashboards = parts.Resolve<DashboardViewModel>();
+        var builder = new SidebarBuilderViewModel(parts.Store, 3);
+        builder.CreateCommand.Execute(null);
+        var sidebar = builder.Result ?? throw new InvalidOperationException("No sidebar was made: " + builder.Error);
+        sidebar.Id = "sidebar";
+        dashboards.AddDashboard(sidebar);
+        var cooler = DefaultDashboard.CreateCoolerScreen(parts.Store.Sensors, HasCooler ? MadeUpPc.Cooler : null, 480, 480);
+        cooler.Id = "cooler";
+        dashboards.AddDashboard(cooler);
+        dashboards.Selected = dashboards.Dashboards.First(d => d.Id is not ("sidebar" or "cooler"));
+    }
+}
+
 /// <summary>Stands in for the collector on a pipe of this process: the catalog, a reading a second, an invented history, and no hardware at all.</summary>
 internal sealed class FakeCollector(string situation) : IDisposable
 {
@@ -2291,7 +2459,7 @@ internal sealed class FakeCollector(string situation) : IDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _writing = new(1, 1);
     private volatile NamedPipeServerStream? _pipe;
-    private volatile IReadOnlyList<MadeUpPc.Sensor> _sensors = MadeUpPc.Sensors;
+    private volatile IReadOnlyList<MadeUpPc.Sensor> _sensors = ReportPc.IsOn ? ReportPc.Sensors : MadeUpPc.Sensors;
     private volatile int _version = 1;
     private int _frames;
 
@@ -2342,8 +2510,8 @@ internal sealed class FakeCollector(string situation) : IDisposable
     [
         new("lhm", SourceStatus.Ok, null),
         new("gpu", SourceStatus.Ok, hasGraphicsCard ? null : "No GPU found. If this PC has one, try \"Restart sensors\" in Diagnostics once its driver is installed."),
-        _coolerSilent
-            ? new("lianli", SourceStatus.Error, "The cooler stopped answering 12 minutes ago. Its temperature and screen are off. Check the pump speed in FanControl.")
+        ReportPc.IsOn && !ReportPc.HasCooler ? new("lianli", SourceStatus.DeviceNotFound, null)
+            : _coolerSilent ? new("lianli", SourceStatus.Error, "The cooler stopped answering 12 minutes ago. Its temperature and screen are off. Check the pump speed in FanControl.")
             : new("lianli", SourceStatus.Ok, null),
     ]);
 
@@ -2352,7 +2520,7 @@ internal sealed class FakeCollector(string situation) : IDisposable
     private CatalogMessage Catalog()
     {
         var ids = _sensors.Select(s => s.Info.HardwareId).ToHashSet(StringComparer.Ordinal);
-        return new CatalogMessage(new SensorCatalog(_version, [.. MadeUpPc.Hardware.Append(MadeUpPc.OtherCard).Where(h => h.Kind == HardwareKind.Motherboard || ids.Contains(h.Id))], [.. _sensors.Select(s => s.Info)]));
+        return new CatalogMessage(new SensorCatalog(_version, [.. (ReportPc.IsOn ? ReportPc.Hardware : MadeUpPc.Hardware.Append(MadeUpPc.OtherCard)).Where(h => h.Kind == HardwareKind.Motherboard || ids.Contains(h.Id))], [.. _sensors.Select(s => s.Info)]));
     }
 
     private async Task ServeAsync()
@@ -2504,6 +2672,11 @@ internal sealed class FakeCollector(string situation) : IDisposable
     private static StabilityMessage Stability(DateTimeOffset now)
     {
         long Ago(double hours) => now.AddHours(-hours).ToUnixTimeMilliseconds();
+        if (ReportPc.IsOn)
+        {
+            return new StabilityMessage(Ago(9), Ago(720), 0, 0, null, null, [], [], [], null, false); // a healthy PC
+        }
+
         WheaEventInfo[] errors =
         [
             new(Ago(74), 19, false, "Processor Core", "Corrected Machine Check", "Internal parity error", "APIC ID 4", 3),
