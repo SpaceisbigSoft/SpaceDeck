@@ -127,7 +127,7 @@ public sealed class DialogService
 
         if (model.Deleted && existing is not null)
         {
-            if (Confirm($"Delete the calculated sensor \"{existing.Name}\"? Tiles and alerts using it will show it as missing."))
+            if (Confirm($"Delete the calculated sensor \"{existing.Name}\"? Its limits are deleted too. Tiles using it will show it as missing."))
             {
                 _store.DeleteCalculated(existing.Id);
             }

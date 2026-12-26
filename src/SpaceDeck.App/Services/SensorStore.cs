@@ -219,10 +219,13 @@ public sealed partial class SensorStore : ObservableObject
         RebuildCalculated();
     }
 
+    /// <summary>With its limits: the id is never used again, so they could only say "Not found".</summary>
     public void DeleteCalculated(string id)
     {
-        if (_settings.CalculatedSensors.RemoveAll(c => c.Id == id) > 0)
+        if (_settings.CalculatedSensors.Find(c => c.Id == id) is { } sensor)
         {
+            _settings.CalculatedSensors.Remove(sensor);
+            _settings.AlertRules.RemoveAll(r => r.SensorId == sensor.SensorId);
             _settings.Save();
             RebuildCalculated();
         }

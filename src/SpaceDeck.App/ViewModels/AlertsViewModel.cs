@@ -312,13 +312,45 @@ public sealed partial class AlertsViewModel : ObservableObject
         : _store.LastUpdate is null ? "Waiting for readings."
         : AppNotices.SourceProblem(_store.SourceStatuses, _store.Hardware) is { Status: SourceStatus.Error, Message: { Length: > 0 } problem } ? problem // as in the bar above
         : Rows.FirstOrDefault(r => r.Blocked is not null) is { } row ? $"{row.Sensor.Name}: {row.Blocked} Its limits don’t work."
-        : LimitsWithoutSensor() ?? WarningTexts.Nothing;
+        : LimitsWithoutSensor() ?? (SwapNotice is null ? WarningTexts.Nothing : "No alerts right now.");
 
-    /// <summary>Limits that are on and can't warn, as their sensor isn't there. Not from <see cref="MissingRules"/>: the search shortens that.</summary>
+    /// <summary>
+    /// The classic page's line about a swapped card, with "Check…" (<see cref="AppNotices.ForSwapped"/>); null = none. The notice bar
+    /// can be taken for weeks by a problem with a button of its own.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NothingRightNowText))]
+    private string? _swapNotice;
+
+    public static StatusAction CheckSwapAction { get; } = new(StatusActionKind.CheckSwap, "Check…");
+
+    /// <summary>
+    /// Limits that are on and can't warn, as their sensor isn't there or is switched off (a memory stick's stays in the list then).
+    /// Not from <see cref="MissingRules"/>: the search shortens that. A replay may be of another PC, which has other sensors.
+    /// </summary>
     private string? LimitsWithoutSensor()
     {
-        var missing = _settings.AlertRules.Where(r => r is { Enabled: true, HasLimits: true } && !_store.SensorsById.ContainsKey(r.SensorId))
-            .Select(r => (Name: NameOfMissing(r.SensorId), IsSwitchedOff: SwitchedOff(r.SensorId) is not null)).ToList();
+        if (AppMode.IsReplay)
+        {
+            return null;
+        }
+
+        var missing = new List<(string Name, bool IsSwitchedOff)>();
+        foreach (var id in _settings.AlertRules.Where(r => r is { Enabled: true, HasLimits: true }).Select(r => r.SensorId))
+        {
+            if (_store.SensorsById.TryGetValue(id, out var sensor))
+            {
+                if (!RealReading.Is(sensor.Value) && SwitchedOffGroups.For(_store.CollectorStatus, sensor.HardwareKind, sensor.Kind) is not null)
+                {
+                    missing.Add((sensor.Name, true));
+                }
+            }
+            else if (!CalculatedSensor.IsCalculated(id)) // a deleted one: older versions left its limits behind
+            {
+                missing.Add((NameOfMissing(id), SwitchedOff(id) is not null));
+            }
+        }
+
         return _store.IsSettling && missing.Exists(m => !m.IsSwitchedOff) ? "Waiting for readings." : WarningTexts.LimitsWithoutSensor(missing);
     }
 

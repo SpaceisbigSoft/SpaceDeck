@@ -610,6 +610,7 @@ public sealed partial class MainViewModel : ObservableObject
             _tray.Notify("Check your alert limits and rules", swapped.Text, critical: false, page: "alerts");
         }
 
+        NavItems.Select(n => n.Page).OfType<AlertsViewModel>().First().SwapNotice = swapped?.Text; // the bar's one button may be another problem's
         var newLimits = AppNotices.ForNewLimits(_alerts.NewLimitsText);
         var kind = AppNotices.Pick(_systemNotice?.Rank, storage is not null, level, paused is not null, newLimits is not null, swapped is not null);
         _showsNewLimits = kind == NoticeKind.NewLimits;
@@ -617,14 +618,16 @@ public sealed partial class MainViewModel : ObservableObject
         switch (kind)
         {
             case NoticeKind.System when _systemNotice is { } system:
-                // A lasting sensor-source error mustn't hide the alerts (with no readings or in a replay they're old).
+                // A lasting sensor-source error mustn't hide the alerts and a swapped card (with no readings or in a replay they're old).
                 var shown = new AppNotice(system.Severity, system.Text, system.ActionText);
+                var action = system.Action;
                 if (system.Rank is SystemNoticeRank.Error or SystemNoticeRank.Info)
                 {
-                    shown = AppNotices.WithAlerts(shown, AppNotices.ForAlerts(active));
+                    shown = AppNotices.WithAlerts(shown, AppNotices.ForAlerts(active), swapped);
+                    action ??= swapped is null ? null : CheckSwap;
                 }
 
-                ShowNotice(shown.Text, shown.ActionText, system.Action, shown.Severity);
+                ShowNotice(shown.Text, shown.ActionText, action, shown.Severity);
                 break;
             case NoticeKind.Storage:
                 Show(storage, StorageNotices.Shared.Dismiss); // "OK" shows whatever else there is

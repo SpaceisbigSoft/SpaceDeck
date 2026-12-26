@@ -821,6 +821,46 @@ public class PagesTests
 
         app.Alerts.Alerts.SetCustomRule(new AlertRule { SensorId = card, WarningAbove = 80, Enabled = false });
         Assert.Equal("Nothing needs attention.", app.Alerts.NothingRightNowText);
+
+        app.Settings.AlertRules.Add(new AlertRule { SensorId = "calc:gone", WarningAbove = 80 }); // left by an older version
+        Assert.Equal("Nothing needs attention.", app.Alerts.NothingRightNowText);
+
+        StatusAction? asked = null;
+        app.Alerts.ActionRequested += a => asked = a;
+        app.Alerts.SwapNotice = "RTX 4070 numbers its sensors differently.";
+        Assert.Equal("No alerts right now.", app.Alerts.NothingRightNowText);
+        app.Alerts.RunActionCommand.Execute(AlertsViewModel.CheckSwapAction);
+        Assert.Equal(StatusActionKind.CheckSwap, asked?.Kind);
+    });
+
+    [Fact]
+    public void TheClassicAlertsPage_NamesAMemoryLimit_WhoseSensorIsListedButSwitchedOff() => WpfApp.Run(false, () =>
+    {
+        using var app = new TestApp();
+        const string stick = "lhm:/memory/dimm/1";
+        app.Settings.AlertRules.Add(new AlertRule { SensorId = stick + "/temperature/0", WarningAbove = 50 });
+        app.Store.ApplyCatalog(new SensorCatalog(1, [new HardwareInfo(stick, "Stick", HardwareKind.Memory, null, "lhm")],
+            [new SensorInfo(stick + "/temperature/0", stick, "DIMM #1", SensorKind.Temperature, "°C", "lhm", null)]));
+        app.Store.ShowSettling(false);
+        app.Store.LastUpdate = DateTime.Now;
+        Assert.Equal("Nothing needs attention.", app.Alerts.NothingRightNowText);
+
+        app.Store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: false, GpuEnabled: true);
+        Assert.StartsWith("Switched off: ", app.Alerts.NothingRightNowText, StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public void DeletingACalculatedSensor_DeletesItsLimits() => WpfApp.Run(false, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        var total = new Core.Calculated.CalculatedSensor { Id = "x", Name = "Total", Inputs = ["lhm:/cpu/0"], Kind = SensorKind.Temperature };
+        app.Store.SaveCalculated(total);
+        app.Settings.AlertRules.Add(new AlertRule { SensorId = total.SensorId, WarningAbove = 80 });
+        app.Settings.AlertRules.Add(new AlertRule { SensorId = "lhm:/cpu/0", WarningAbove = 80 });
+        app.Store.DeleteCalculated("x");
+        Assert.Equal("lhm:/cpu/0", Assert.Single(app.Settings.AlertRules).SensorId);
+        Assert.Empty(app.Alerts.MissingRules);
     });
 
     [Fact]

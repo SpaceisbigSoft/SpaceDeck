@@ -109,6 +109,19 @@ public class AppNoticesTests
             AppNotices.WithAlerts(AppNotices.ForSwapped("Swapped.")!, AppNotices.ForAlerts([("SSD", AlertLevel.Warning)])));
     }
 
+    /// <summary>A missing driver lasts for good: the swap is said with it, and "Check…" is there unless the error has a button.</summary>
+    [Fact]
+    public void AnErrorBesideASwappedCard_SaysBoth()
+    {
+        var swapped = AppNotices.ForSwapped("Swapped.");
+        var history = new AppNotice(NoticeSeverity.Critical, "History isn't being saved.", null);
+        Assert.Equal(history with { Text = "History isn't being saved. Also: Swapped.", ActionText = "Check…" }, AppNotices.WithAlerts(history, null, swapped));
+
+        var driver = new AppNotice(NoticeSeverity.Critical, "No driver.", "Get PawnIO");
+        Assert.Equal(driver with { Text = "No driver. Also: SSD: warning alert. Swapped." },
+            AppNotices.WithAlerts(driver, AppNotices.ForAlerts([("SSD", AlertLevel.Warning)]), swapped));
+    }
+
     [Fact]
     public void Pick_NothingToShow() =>
         Assert.Equal(NoticeKind.None, AppNotices.Pick(null, storage: false, AlertLevel.Normal, paused: false));
