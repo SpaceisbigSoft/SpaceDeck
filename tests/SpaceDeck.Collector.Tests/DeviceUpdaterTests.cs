@@ -191,7 +191,8 @@ public class DeviceUpdaterTests
         var updater = new DeviceUpdater(type => type == HardwareType.Cpu ? pci : null);
         var tctl = new FakeSensor(SensorType.Temperature, "Core (Tctl/Tdie)");
         var ccd = new FakeSensor(SensorType.Temperature, "CCD1 (Tdie)");
-        var cpu = new FakeHardware("Ryzen", "amdcpu", "0") { HardwareType = HardwareType.Cpu, Sensors = [tctl, ccd, new FakeSensor(SensorType.Load)] };
+        var load = new FakeSensor(SensorType.Load, "CPU Total");
+        var cpu = new FakeHardware("Ryzen", "amdcpu", "0") { HardwareType = HardwareType.Cpu, Sensors = [tctl, ccd, load] };
         var written = true;
         cpu.OnUpdate = () =>
         {
@@ -211,10 +212,11 @@ public class DeviceUpdaterTests
         {
             Assert.Null(updater.Problem);
             updater.Update([cpu]);
-            Assert.True(updater.HasFailed(cpu));
+            Assert.True(updater.IsBlank(cpu, tctl) && updater.IsBlank(cpu, ccd));
+            Assert.False(updater.HasFailed(cpu) || updater.IsBlank(cpu, load)); // Windows' own, and new
         }
 
-        Assert.StartsWith("Another program (such as FanControl) keeps Ryzen busy", updater.Problem, StringComparison.Ordinal);
+        Assert.StartsWith("Another program (such as FanControl) keeps Ryzen busy, so its temperature and total power show no value.", updater.Problem, StringComparison.Ordinal);
 
         written = true;
         updater.Update([cpu]);
@@ -256,6 +258,58 @@ public class DeviceUpdaterTests
         };
         _updater.Update([cpu]);
         Assert.True(_updater.IsBlank(cpu, tctl) && _updater.IsBlank(cpu, watts) && _updater.IsBlank(cpu, volts));
+        Assert.False(_updater.IsBlank(cpu, other));
+    }
+
+    [Fact]
+    public void AnAmdCpusTemperatureThatAloneReadsZero_BlanksOnlyWhatIsReadWithIt()
+    {
+        var tctl = new FakeSensor(SensorType.Temperature, "Core (Tctl/Tdie)");
+        var ccd = new FakeSensor(SensorType.Temperature, "CCD1 (Tdie)");
+        FakeSensor[] others =
+        [
+            new(SensorType.Voltage, "Core #1 VID"), new(SensorType.Clock, "Core #1"), new(SensorType.Factor, "Core #1"),
+            new(SensorType.Power, "Package"), new(SensorType.Power, "Core #1 (SMU)"), new(SensorType.Load, "CPU Total"),
+        ];
+        var cpu = new FakeHardware("Ryzen", "amdcpu", "0") { HardwareType = HardwareType.Cpu, Sensors = [tctl, ccd, .. others], OnUpdate = () => tctl.Write(0) };
+        ccd.Write(60);
+        foreach (var other in others)
+        {
+            other.Write(1.1f);
+        }
+
+        _updater.Update([cpu]);
+
+        Assert.True(_updater.IsBlank(cpu, tctl) && _updater.IsBlank(cpu, ccd));
+        Assert.All(others, s => Assert.False(_updater.IsBlank(cpu, s)));
+    }
+
+    [Fact]
+    public void AChipletThatIsntRead_IsBlank_AndNotInTheHighest()
+    {
+        var names = new[] { "Core (Tctl/Tdie)", "CCD1 (Tdie)", "CCD2 (Tdie)", "CCDs Max (Tdie)", "CCDs Average (Tdie)" };
+        var sensors = names.Select(n => new FakeSensor(SensorType.Temperature, n)).ToArray();
+        var cpu = new FakeHardware("Ryzen", "amdcpu", "0") { HardwareType = HardwareType.Cpu, Sensors = sensors };
+        float?[] Read(params float?[] written) // null: LHM doesn't write it
+        {
+            cpu.OnUpdate = () =>
+            {
+                for (var i = 0; i < written.Length; i++)
+                {
+                    if (written[i] is { } v)
+                    {
+                        sensors[i].Write(v);
+                    }
+                }
+            };
+            _updater.Update([cpu]);
+            return [.. sensors.Select(s => _updater.ValueOf(cpu, s))];
+        }
+
+        Assert.Equal([97, 96, 80, 96, 88], Read(97, 96, 80, 96, 88));
+        Assert.Equal([56, null, 55, 55, 55], Read(56, null, 55, 96, 75.5f)); // LHM still counts the 96
+        Assert.Equal([56, null, null, null, null], Read(56, null, null, 96, 75.5f));
+        Assert.Equal([57, 50, 54, 54, 52], Read(57, 50, 54, 54, 52));
     }
 
     [Fact]

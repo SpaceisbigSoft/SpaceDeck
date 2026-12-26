@@ -154,6 +154,14 @@ public sealed class GpuHostFeed
                     continue;
                 }
 
+                if (hardware is not null && !TiedHardware.IsBareName(hardware.Name)
+                    && _hardware.FindIndex(h => h.Id == hardware.Id) is >= 0 and var nameless && TiedHardware.IsBareName(_hardware[nameless].Name))
+                {
+                    _hardware[nameless] = hardware; // its driver wasn't ready the last time and said only "NVIDIA": the same card
+                    grew = true;
+                    continue;
+                }
+
                 if (hardware is not null && !_hardwareIds.Contains(hardware.Id) && _hardwareIds.Count < GpuHostProtocol.MaxHardware)
                 {
                     _hardwareIds.Add(hardware.Id);

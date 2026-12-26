@@ -144,6 +144,26 @@ public class GpuHostFeedTests
     }
 
     [Theory]
+    [InlineData("NVIDIA", "NVIDIA GeForce RTX 4090")]
+    [InlineData("AMD", "AMD Radeon 780M Graphics")]
+    public void ACardWhoseDriverWasntReady_GetsItsNameLater_AndKeepsItsReadings(string bare, string name)
+    {
+        var feed = new GpuHostFeed();
+        feed.StartRun(1);
+        feed.ApplyCatalog(1, Cards((Gpu, bare, ["temperature/0"])));
+        feed.TryRefreshCatalog();
+        feed.ApplyValues(1, Values(1, 70f), S(1));
+        Read(feed, S(1));
+
+        feed.StartRun(2);
+        feed.ApplyCatalog(2, Cards((Gpu, name, ["temperature/0"])));
+        Assert.True(feed.TryRefreshCatalog());
+        Assert.Equal(name, Assert.Single(feed.Catalog.Hardware).Name);
+        feed.ApplyValues(2, Values(1, 50f), S(2));
+        Assert.Equal(new SensorReading(50, 50, 70), Assert.Single(Read(feed, S(2))));
+    }
+
+    [Theory]
     [InlineData("NVIDIA")] // its driver isn't ready
     [InlineData("NVIDIA GeForce RTX 4090 ")]
     [InlineData("GeForce RTX 4090")]

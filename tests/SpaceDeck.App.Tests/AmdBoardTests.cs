@@ -308,6 +308,22 @@ public sealed class AmdBoardTests
         Assert.Equal(["CPU", "Chipset", "CPU Fan", "Chipset Fan"], pc.Dashboards.Dashboards[0].Tiles[0].Section!.Rows.Select(r => r.Label));
     });
 
+    [Fact]
+    public void AnInputOfTheChipThatNeverReads_DoesntHideTheEmbeddedControllers() => WpfApp.Run(() =>
+    {
+        const HardwareKind chip = HardwareKind.SuperIo;
+        using var pc = new Pc("ASUS ROG CROSSHAIR VIII HERO", Cpu,
+            new("lhm:/lpc/nct6798d/0", chip, SensorKind.Temperature, 0, "Motherboard", null),
+            new("lhm:/lpc/nct6798d/0", chip, SensorKind.Temperature, 1, "CPU", 45),
+            new("lhm:/lpc/ec", Ec, SensorKind.Temperature, 0, "Motherboard", 38),
+            new("lhm:/lpc/ec", Ec, SensorKind.Temperature, 1, "CPU", 46));
+        pc.First.Tiles = [new TileSpec { Type = WidgetType.Section, Section = "motherboard" }];
+        pc.Read();
+        pc.Dashboards.Dashboards[0].Rebuild();
+        var rows = pc.Dashboards.Dashboards[0].Tiles[0].Section!.Rows;
+        Assert.Equal(["Motherboard", "CPU", "Motherboard"], rows.Select(r => r.Label));
+    });
+
     [Theory]
     [InlineData("Framework FRANMFCP02", true)]
     [InlineData("ASUS ROG CROSSHAIR X670E HERO", false)] // its chip is missing: the embedded controller has one fan of many

@@ -114,6 +114,31 @@ public class LhmSourceReadingTests
     }
 
     [Fact]
+    public void AnSvi2Voltage_IsListedFromItsFirstRealReading_AndStaysThen()
+    {
+        float core = 1.55f;
+        var cpu = Cpu("amdcpu",
+            (SensorType.Temperature, "Core (Tctl/Tdie)", () => 50),
+            (SensorType.Voltage, "Core (SVI2 TFN)", () => core),
+            (SensorType.Voltage, "SoC (SVI2 TFN)", () => 1.55f),
+            (SensorType.Voltage, "Core #1 VID", () => 1.1f));
+        using var source = Open(cpu);
+        Assert.Equal(["Voltage Core #1 VID", "Temperature Core (Tctl/Tdie)"], Read(source).Keys);
+        Assert.Equal(1, source.Catalog.Version);
+
+        core = 1.2f;
+        Assert.Equal(1.2f, Read(source)["Voltage Core (SVI2 TFN)"]);
+        core = 1.55f;
+        cpu.Add(new FakeSensor(SensorType.Current, "TDC", 0, "amdcpu", "0")); // the list is made anew
+        var read = Read(source);
+        Assert.Equal(1.55f, read["Voltage Core (SVI2 TFN)"]);
+        Assert.DoesNotContain("Voltage SoC (SVI2 TFN)", read.Keys);
+        var version = source.Catalog.Version;
+        Read(source);
+        Assert.Equal(version, source.Catalog.Version);
+    }
+
+    [Fact]
     public void AProcessorWithMoreThan64Threads_ListsEachLoadIdOnce_AndHistoryAnswersMatch()
     {
         // As GenericCpu does it with 64 cores: 128 loads, numbered 0 to 63 twice, and only the second ones are written.
