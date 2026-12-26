@@ -129,4 +129,13 @@ public sealed class TemperatureLimitsTests
         Assert.Null(TemperatureLimits.ColoursFor(HardwareKind.Cpu, "AMD Ryzen 9 7950X", "Package"));
         Assert.Equal((80, 90), TemperatureLimits.ColoursFor(HardwareKind.Gpu, "x", "Package"));
     }
+
+    [Theory]
+    [InlineData(HardwareKind.Gpu, "AMD Radeon(TM) Graphics", 100, 105)]
+    [InlineData(HardwareKind.Gpu, "AMD Radeon(TM) 890M Graphics", 100, 105)]
+    [InlineData(HardwareKind.Gpu, "AMD Radeon RX 7900 XTX", 80, 90)]
+    [InlineData(HardwareKind.Gpu, "Intel(R) UHD Graphics 770", 80, 90)]
+    [InlineData(HardwareKind.Cpu, "AMD Ryzen AI 9 HX 370 w/ Radeon 890M", 80, 90)]
+    public void GraphicsInAnAmdProcessor_AreColouredFromTheProcessorsLimits(HardwareKind hardware, string name, double warning, double critical) =>
+        Assert.Equal((warning, critical), TemperatureLimits.ColoursFor(hardware, name, "GPU VR SoC"));
 }
