@@ -499,16 +499,25 @@ public class StatusPickerTests
     }
 
     [Fact]
-    public void AGoneGraphicsCard_StandsBehindCriticalAlerts_AndBeforeWarnings()
+    public void AGoneGraphicsCard_IsOnlyNamedBehindAnAlert()
     {
         var gone = Input() with { OpenDashboardId = "main", Missing = [Card("a")] };
-        const string text = "Graphics card not found: RTX 3060 Ti. 1 tile has no readings.";
-        Check(gone with { Alerts = [Package()] }, StatusSeverity.Critical,
-            "CPU package is 97 °C, critical from 95 °C. Since 9:12 PM. 1 more problem.", "Show all", "1 critical, 1 missing");
-        Check(gone with { Alerts = [HotSpot()] }, StatusSeverity.Warning, text + " Also 1 alert.", "Remove its tiles…", "1 warning, 1 missing");
+        var returned = HotSpot(94) with { IsHeld = true, Raised = AlertLevel.Warning };
+        foreach (var alerts in new StatusAlert[][] { [Package()], [HotSpot()], [Package(), HotSpot()], [returned], [HotSpot(), returned] })
+        {
+            // The line and button there would be without the card; that line is also what stays where there is little room.
+            var (alone, line) = (StatusPicker.Pick(gone with { Missing = [], Alerts = alerts }).Line, StatusPicker.Pick(gone with { Alerts = alerts }).Line);
+            Assert.Equal(alone with { Text = alone.Text + " Graphics card not found: RTX 3060 Ti.", ShortText = alone.Text }, line);
+        }
+
+        Check(gone with { Alerts = [HotSpot()] }, StatusSeverity.Warning,
+            "GPU hot spot is 96 °C, warns at 95 °C. Since 9:10 PM. Graphics card not found: RTX 3060 Ti.", "Show graph", "1 warning, 1 missing");
+        Assert.Equal(2, StatusPicker.Pick(gone with { Alerts = [HotSpot()] }).Alerts.Count); // the card keeps its row and button
+
+        // A full drive stays so for months too: behind the card, as behind everything that isn't found.
+        Check(gone with { Alerts = [FullDrive()] }, StatusSeverity.Warning, "Graphics card not found: RTX 3060 Ti. 1 tile has no readings. Also 1 alert.", "Remove its tiles…", "1 critical, 1 missing");
         Check(gone with { Swapped = "Settings go by another reading." }, StatusSeverity.Warning,
             "Settings go by another reading. 1 more problem.", "Check…", "Check your settings");
-
     }
 
     /// <summary>It can stay away for months: the way to stop a recording or to resume the rules is never behind it.</summary>

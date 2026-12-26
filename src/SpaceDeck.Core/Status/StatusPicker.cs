@@ -84,7 +84,10 @@ public static class StatusPicker
 
     private static StatusLine Line(StatusInput input, List<StatusAlert> alerts, List<StatusAlert> back, List<LostGroup> lost, List<Problem> problems)
     {
-        var bad = problems.Where(p => p.Severity >= StatusSeverity.Warning).ToList();
+        // A gone graphics card can stay away for months: it is only named behind an alert or what the user started, and pushes neither out.
+        var cards = problems.Where(p => p.IsCard).ToList();
+        var bad = problems.Where(p => p.Severity >= StatusSeverity.Warning && !p.IsCard).ToList();
+        var named = cards.Count == 0 ? "" : $" Graphics card{(cards.Count == 1 ? "" : "s")} not found: {List([.. cards.Select(p => p.Name)])}.";
 
         // Critical alerts first; a lost reading or another problem lasts and goes before warnings. Full memory and drives wait
         // until nothing else is to be said: they stay full for months.
@@ -99,33 +102,27 @@ public static class StatusPicker
             var cooler = silent is null ? "" : $" No {silent.Label} reading{(silent.Since is { } last ? $" since {When(last, input)}" : "")}.";
             others -= silent?.Counted ?? 0;
             var more = others == 0 ? "" : bad.Count == 0 ? $" {Count(others, "more alert")}." : $" {Count(others, "more problem")}.";
-            return new(
+            return WithCards(new(
                 firstAlert.Level == AlertLevel.Critical ? StatusSeverity.Critical : StatusSeverity.Warning,
                 Sentence(firstAlert, input) + (firstAlert.IsLost ? "" : $" Since {When(firstAlert.Since, input)}.") + cooler + more,
-                others == 0 ? silent?.Action ?? LooksAt(firstAlert, input) : new(StatusActionKind.ShowAll, "Show all"));
+                others == 0 ? silent?.Action ?? LooksAt(firstAlert, input) : new(StatusActionKind.ShowAll, "Show all")));
         }
 
-        // A card can stay away for months: what the user started himself, or has to read once, doesn't wait behind it but names it.
-        var cards = bad.Where(p => p.IsCard).Select(p => p.Name).ToList();
-        var isBusy = input.Recording is not null || input.RulesPaused || (input.NewLimits is not null && input.Blocked.Count == 0);
-        if (bad.Count > cards.Count || (cards.Count > 0 && (firstAlert is not null || !isBusy)))
+        if (bad.Count > 0)
         {
-            var more = alerts.Count == 0 && bad.Count == 1 ? ""
-                : bad.Count == 1 ? $" Also {Count(alerts.Count, "alert")}."
-                : $" {Count(alerts.Count + bad.Count - 1, "more problem")}.";
-            return new(bad[0].Severity, bad[0].Text + more, bad[0].Action, bad[0].Second) { ShortText = bad[0].ShortText is { } brief ? brief + more : null };
+            return First([.. bad, .. cards]);
         }
 
         // All that is left of them are those with a section's limit: counted behind everything that goes before them.
         var filling = alerts.Count == 0 ? "" : $" Also {Count(alerts.Count, "alert")}.";
         if (back.Find(a => !a.IsSectionLimit) is { } returned)
         {
-            return Back(returned, filling);
+            return WithCards(Back(returned, filling));
         }
 
         // From here nothing else is wrong. What isn't found is always named, also behind something the user started himself.
         var missing = input.IsSettling ? null : NotFound(input);
-        var also = (cards.Count == 0 ? "" : $" Graphics card{(cards.Count == 1 ? "" : "s")} not found: {List(cards)}.") + (missing is null ? "" : " " + missing.Text) + filling;
+        var also = named + (missing is null ? "" : " " + missing.Text) + filling;
         if (input.Recording is { } recording)
         {
             return new(StatusSeverity.Info, $"Recording “{recording.Name}” since {When(recording.Since, input)}.{also}", new(StatusActionKind.StopRecording, "Stop recording"));
@@ -146,6 +143,11 @@ public static class StatusPicker
         if (input.NewLimits is { } news && input.Blocked.Count == 0)
         {
             return new(StatusSeverity.Info, news + also + (problems.Find(p => !p.IsCard) is { } other ? " " + other.Text : ""), new(StatusActionKind.ShowLimits, "Show limits"));
+        }
+
+        if (cards.Count > 0)
+        {
+            return First(cards);
         }
 
         if ((missing ?? problems.FirstOrDefault()) is { } information)
@@ -181,6 +183,18 @@ public static class StatusPicker
         // "None past a limit" would claim too much where some have none, and more so when nothing has one.
         var sensors = input.Sensors.Count == 1 ? "1 sensor" : $"All {input.Sensors.Count.ToString("N0", input.Culture)} sensors";
         return new(StatusSeverity.Calm, $"{sensors} reading{WithinLimits(input)}.");
+
+        // Where the whole line has no room, the alert's own words stay.
+        StatusLine WithCards(StatusLine line) => cards.Count == 0 ? line : line with { Text = line.Text + named, ShortText = line.Text };
+
+        StatusLine First(List<Problem> listed)
+        {
+            var more = alerts.Count == 0 && listed.Count == 1 ? ""
+                : listed.Count == 1 ? $" Also {Count(alerts.Count, "alert")}."
+                : $" {Count(alerts.Count + listed.Count - 1, "more problem")}.";
+            var first = listed[0];
+            return new(first.Severity, first.Text + more, first.Action, first.Second) { ShortText = first.ShortText is { } brief ? brief + more : null };
+        }
 
         StatusLine Back(StatusAlert alert, string also) => new(StatusSeverity.Info, $"{Sentence(alert, input)} {WhyListed(alert)}{also}", ShowGraph(alert.SensorId));
     }
