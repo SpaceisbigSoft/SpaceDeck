@@ -529,8 +529,18 @@ public class PagesTests
             charts[0].HoverUnixMs = from + 5000;
             Assert.All(charts, c => Assert.Equal(from + 5000, c.HoverUnixMs));
 
+            // Two that move in time and, apart, the one that leaves the zoom: gray, there is nothing to leave.
+            var (earlier, later, zoomOut) = (TimeButton("Earlier"), TimeButton("Later"), TimeButton("Zoom out"));
+            Assert.Equal((true, false), (zoomOut.IsVisible, zoomOut.IsEnabled));
+            Assert.Equal(earlier.ActualHeight, zoomOut.ActualHeight);
+            Assert.True(Left(zoomOut) - Right(later) > Left(later) - Right(earlier) + 8);
+
             var texts = Descendants(content).OfType<TextBlock>().Where(t => t.IsVisible).Select(t => t.Text).ToList();
             Assert.Contains("Benchmark", texts);
+
+            Button TimeButton(string text) => Assert.Single(Descendants(content).OfType<Button>(), b => Equals(b.Content, text));
+            double Left(Button button) => button.TranslatePoint(default, content).X;
+            double Right(Button button) => Left(button) + button.ActualWidth;
             Assert.DoesNotContain("Short one", texts); // no room for words: the dot of a record button, and the name in its tooltip
             Assert.Contains("Windows crashed", texts);
             Assert.Equal(

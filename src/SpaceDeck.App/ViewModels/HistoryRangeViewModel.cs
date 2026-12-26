@@ -387,7 +387,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
         return Ranges.Any(r => r.Seconds == saved) ? saved : 300;
     }
 
-    /// <param name="closer">A closer look at what is shown: "Back" returns from it.</param>
+    /// <param name="closer">A closer look at what is shown: "Zoom out" returns from it.</param>
     private void Go(View view, bool closer = false)
     {
         if (closer)

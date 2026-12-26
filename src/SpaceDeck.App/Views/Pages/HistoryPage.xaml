@@ -72,13 +72,13 @@
     </WrapPanel>
 
     <DockPanel DockPanel.Dock="Top" Margin="4,0,18,8">
-      <Button Style="{DynamicResource Ui.Button.Small}" Content="Previous" Command="{Binding EarlierCommand}" Margin="0,0,4,0" VerticalAlignment="Center"
+      <Button Style="{DynamicResource Ui.Button.Small}" Content="Earlier" Command="{Binding EarlierCommand}" Margin="0,0,4,0" VerticalAlignment="Center"
               ToolTip="As much time again, right before this" />
-      <Button Style="{DynamicResource Ui.Button.Small}" Content="Next" Command="{Binding LaterCommand}" Margin="0,0,4,0" VerticalAlignment="Center"
+      <Button Style="{DynamicResource Ui.Button.Small}" Content="Later" Command="{Binding LaterCommand}" Margin="0,0,16,0" VerticalAlignment="Center"
               ToolTip="As much time again, right after this" />
-      <!-- Always there, so nothing moves with the first zoom. -->
-      <Button Style="{DynamicResource Ui.Button.Small}" Content="Back" Command="{Binding BackCommand}" Margin="0,0,16,0" VerticalAlignment="Center"
-              ToolTip="Zooms out again (Esc)" />
+      <!-- Apart from the two that move in time. Always there, so nothing moves with the first zoom. -->
+      <Button Style="{DynamicResource Ui.Button.Small}" Content="Zoom out" Command="{Binding BackCommand}" Margin="0,0,16,0" VerticalAlignment="Center"
+              ToolTip="Back to the time shown before you zoomed in (Esc)" />
       <TextBlock DockPanel.Dock="Right" Style="{DynamicResource Ui.Caption}" Text="Loading…" VerticalAlignment="Center" Margin="12,0,0,0"
                  Visibility="{Binding IsLoading, Converter={StaticResource VisibleWhen}}" />
       <StackPanel VerticalAlignment="Center">

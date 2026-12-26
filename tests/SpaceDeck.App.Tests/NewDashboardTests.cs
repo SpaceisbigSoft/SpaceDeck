@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.App.Views;
@@ -215,16 +216,95 @@ public sealed class NewDashboardTests
     {
         using var pc = new Pc();
         var ordinary = pc.Dashboards.Dashboards[0];
-        Assert.Equal("Square layout", ordinary.ScreenLayoutLabel);
+        Assert.Equal(("Square layout", ""), (ordinary.ScreenLayoutLabel, ordinary.ScreenLayoutSize));
         pc.Dashboards.AddStarter(DefaultDashboard.CreateStarter(DashboardStarter.WideScreen, pc.Store.Sensors).Document);
         var wide = pc.Dashboards.Selected!;
-        Assert.Equal("Screen layout (1920 × 480)", wide.ScreenLayoutLabel);
+        Assert.Equal(("Screen layout", "1920 × 480"), (wide.ScreenLayoutLabel, wide.ScreenLayoutSize));
         wide.IsMarkedScreenLayout = false;
         Assert.Null(wide.Document.Screen);
         wide.IsMarkedScreenLayout = true;
         Assert.Equal((1920, 480), (wide.Document.Screen!.Width, wide.Document.Screen.Height));
         ordinary.IsMarkedScreenLayout = true;
-        Assert.Equal("Square layout (480 × 480)", ordinary.ScreenLayoutLabel);
+        Assert.Equal(("Square layout", "480 × 480"), (ordinary.ScreenLayoutLabel, ordinary.ScreenLayoutSize));
+    });
+
+    /// <summary>Also in a narrow window, where the rows wrap.</summary>
+    [Theory]
+    [InlineData(1100)]
+    [InlineData(700)]
+    [InlineData(420)]
+    public void WhileEditing_EveryButtonStandsAtTheSamePlace_OnEveryDashboard(double width) => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        pc.Dashboards.AddStarter(DefaultDashboard.CreateCoolerScreen(pc.Store.Sensors, null, 480, 480));
+        pc.Dashboards.AddStarter(DefaultDashboard.CreateStarter(DashboardStarter.WideScreen, pc.Store.Sensors).Document);
+        pc.Dashboards.IsEditing = true;
+        BindingErrors.AssertNone(WpfApp.Show(() => new DashboardPage { DataContext = pc.Dashboards }, width, 900, page =>
+        {
+            var places = pc.Dashboards.Dashboards.Select(dashboard =>
+            {
+                pc.Dashboards.Selected = dashboard;
+                WpfApp.Settle();
+                page.UpdateLayout();
+                return Places(page);
+            }).ToList();
+            Assert.Equal(3, places.Count);
+            Assert.All(places, p => Assert.Equal(places[0], p));
+
+            string[] commands = ["Add tile…", "Rename dashboard…", "Duplicate dashboard", "Background…", "Import…", "Export…", "Move tab left", "Move tab right"];
+            string[] settings = ["Square layout", "Move groups to fill a wide window"];
+            string[] last = ["Reset to default layout…", "Delete dashboard…"];
+            pc.Dashboards.Selected = pc.Dashboards.Dashboards[0];
+            WpfApp.Settle();
+            page.UpdateLayout();
+            var y = Controls(page).ToDictionary(c => (string)c.Content, c => Place(c, page).Y);
+            Assert.True(commands.Max(c => y[c]) < settings.Min(c => y[c]));
+            Assert.True(settings.Max(c => y[c]) < last.Min(c => y[c]));
+            Assert.False(Controls(page).Single(c => Equals(c.Content, "Move tab left")).IsEnabled);
+            Assert.True(Controls(page).Single(c => Equals(c.Content, "Move tab right")).IsEnabled);
+            if (width > 1000)
+            {
+                Assert.Single(commands.Select(c => y[c]).Distinct());
+            }
+        }));
+
+        static List<(double, double)> Places(FrameworkElement page) => [.. Controls(page).Select(c => Place(c, page)).Select(p => (Math.Round(p.X, 2), Math.Round(p.Y, 2)))];
+
+        static Point Place(ContentControl control, FrameworkElement page) => control.TranslatePoint(default, page);
+    });
+
+    /// <summary>The page's own visible buttons and check boxes, in order, without those of the tiles.</summary>
+    private static IEnumerable<ContentControl> Controls(DependencyObject root)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is ContentControl { IsVisible: true } control and (Button or CheckBox))
+            {
+                yield return control;
+            }
+            else if (child is not DashboardCanvas)
+            {
+                foreach (var below in Controls(child))
+                {
+                    yield return below;
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void TheNoteBesideMoveGroups_SaysWhyItCannotBeUsed() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var dashboard = pc.Dashboards.Dashboards[0];
+        Assert.Equal(DashboardDocumentViewModel.MoveGroupsHelp, dashboard.MoveGroupsNote);
+        var told = new List<string?>();
+        dashboard.PropertyChanged += (_, e) => told.Add(e.PropertyName);
+        dashboard.IsMarkedScreenLayout = true;
+        Assert.Equal("Not for a square layout: its tiles stay inside.", dashboard.MoveGroupsNote);
+        Assert.Contains(nameof(dashboard.MoveGroupsNote), told);
+        Assert.Contains(nameof(dashboard.ScreenLayoutSize), told);
     });
 
     [Fact]
