@@ -78,7 +78,7 @@
         <TextBlock Style="{DynamicResource Ui.Label}" Foreground="{DynamicResource Skin.TextMuted}" Margin="0,0,0,12"
                    Text="No rules yet. For example: while eldenring.exe is running, your gaming profile; or when the CPU package is at 85 °C for 20 seconds, a louder one."
                    Visibility="{Binding HasNoRules, Converter={StaticResource VisibleWhen}}" />
-        <ItemsControl ItemsSource="{Binding Rules}" Focusable="False">
+        <ItemsControl x:Name="RuleList" ItemsSource="{Binding Rules}" Focusable="False">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
               <Border Style="{DynamicResource Ui.SettingRow}">
@@ -87,11 +87,11 @@
                             AutomationProperties.Name="{Binding Title, Mode=OneWay, StringFormat='Use the rule {0}'}" />
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                     <Button Style="{DynamicResource Ui.Button.Quiet.Small}" ToolTip="Move up" AutomationProperties.Name="{Binding Title, Mode=OneWay, StringFormat='Move {0} up'}"
-                            Command="{Binding DataContext.MoveUpCommand, ElementName=Root}" CommandParameter="{Binding}">
+                            IsEnabled="{Binding CanMoveUp}" Tag="Up" Click="Move_Click" Command="{Binding DataContext.MoveUpCommand, ElementName=Root}" CommandParameter="{Binding}">
                       <TextBlock Text="&#xE70E;" FontFamily="{StaticResource IconFont}" />
                     </Button>
                     <Button Style="{DynamicResource Ui.Button.Quiet.Small}" ToolTip="Move down" AutomationProperties.Name="{Binding Title, Mode=OneWay, StringFormat='Move {0} down'}"
-                            Command="{Binding DataContext.MoveDownCommand, ElementName=Root}" CommandParameter="{Binding}">
+                            IsEnabled="{Binding CanMoveDown}" Tag="Down" Click="Move_Click" Command="{Binding DataContext.MoveDownCommand, ElementName=Root}" CommandParameter="{Binding}">
                       <TextBlock Text="&#xE70D;" FontFamily="{StaticResource IconFont}" />
                     </Button>
                     <Button Style="{DynamicResource Ui.Button.Small}" Content="Replace sensor…" Margin="8,0,0,0" AutomationProperties.Name="{Binding Title, Mode=OneWay, StringFormat='Replace the sensor of {0}'}"

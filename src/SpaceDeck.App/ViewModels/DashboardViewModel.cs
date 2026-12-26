@@ -27,6 +27,7 @@ public sealed partial class DashboardViewModel : ObservableObject
     private bool _isDiscarding;
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(MoveLeftCommand), nameof(MoveRightCommand))]
     private DashboardDocumentViewModel? _selected;
 
     [ObservableProperty]
@@ -61,7 +62,12 @@ public sealed partial class DashboardViewModel : ObservableObject
         _history.Track(Capture());
         Selected = Dashboards.FirstOrDefault(d => d.Id == settings.LastDashboard) ?? Dashboards.FirstOrDefault();
         _services.Dialogs.AllDashboards = () => Dashboards;
-        Dashboards.CollectionChanged += (_, _) => _services.Dialogs.OnDashboardsChanged();
+        Dashboards.CollectionChanged += (_, _) =>
+        {
+            MoveLeftCommand.NotifyCanExecuteChanged();
+            MoveRightCommand.NotifyCanExecuteChanged();
+            _services.Dialogs.OnDashboardsChanged();
+        };
         _services.Dialogs.SelectedDashboard = () => Selected;
         store.CatalogApplied += OnCatalogApplied;
 
@@ -874,11 +880,15 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanMoveLeft))]
     private void MoveLeft() => Move(-1);
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanMoveRight))]
     private void MoveRight() => Move(1);
+
+    private bool CanMoveLeft => Selected is not null && Dashboards.IndexOf(Selected) > 0;
+
+    private bool CanMoveRight => Selected is not null && Dashboards.IndexOf(Selected) < Dashboards.Count - 1;
 
     private void Move(int delta)
     {
