@@ -83,6 +83,11 @@ public partial class DashboardCanvas : UserControl
 
     public static readonly DependencyProperty EditModeProperty = EditModeKey.DependencyProperty;
 
+    private static readonly DependencyPropertyKey SharesColumnsKey = DependencyProperty.RegisterReadOnly(
+        nameof(SharesColumns), typeof(bool), typeof(DashboardCanvas), new PropertyMetadata(false));
+
+    public static readonly DependencyProperty SharesColumnsProperty = SharesColumnsKey.DependencyProperty;
+
     /// <summary>Right-clicking a section row offers "Hide …" (off where the host window builds its own menu, like the sidebar).</summary>
     public static readonly DependencyProperty RowMenusProperty = DependencyProperty.Register(
         nameof(RowMenus), typeof(bool), typeof(DashboardCanvas), new PropertyMetadata(true));
@@ -259,6 +264,9 @@ public partial class DashboardCanvas : UserControl
 
     /// <summary>True when tiles show their edit chrome and can be dragged.</summary>
     public bool EditMode => (bool)GetValue(EditModeProperty);
+
+    /// <summary>It is the sidebar: the bars of all its sections stand in one column (<see cref="SectionView.SharesColumns"/>).</summary>
+    public bool SharesColumns => (bool)GetValue(SharesColumnsProperty);
 
     /// <summary>The content size in use now (the fitted one while fitting); 1 = 100 %.</summary>
     public double EffectiveScale => _scale;
@@ -563,8 +571,13 @@ public partial class DashboardCanvas : UserControl
         UpdateScreenLayer();
     }
 
-    /// <summary>The sidebar keeps the deep blue, also while it is edited on the Dashboard page.</summary>
-    private void ApplyFullLoadTone() => FullLoadTone.SetIsStrong(this, Stacked || Document?.IsSidebar == true);
+    /// <summary>The sidebar keeps the deep blue, and its sections their common columns, also while it is edited on the Dashboard page.</summary>
+    private void ApplyFullLoadTone()
+    {
+        var isSidebar = Stacked || Document?.IsSidebar == true;
+        FullLoadTone.SetIsStrong(this, isSidebar);
+        SetValue(SharesColumnsKey, isSidebar);
+    }
 
     private void OnDashboardPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {

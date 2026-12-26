@@ -472,6 +472,7 @@
 
     <DataTemplate x:Key="Tile.Section.New">
       <v:SectionView IsPlain="{Binding Stacked, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}}"
+                     SharesColumns="{Binding SharesColumns, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}}"
                      ShowsRepairs="{Binding ShowsRepairs, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}}" />
     </DataTemplate>
 
@@ -803,7 +804,8 @@
             </Border>
           </Canvas>
 
-          <ItemsControl x:Name="TilesHost" ItemsSource="{Binding Tiles}" Focusable="False">
+          <!-- One size scope for the sidebar's sections (SectionView.SharesColumns); every other view has one of its own. -->
+          <ItemsControl x:Name="TilesHost" ItemsSource="{Binding Tiles}" Focusable="False" Grid.IsSharedSizeScope="True">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
                 <c:DashboardGridPanel Loaded="Panel_Loaded" MoveGroups="{Binding MovesGroups}" />
