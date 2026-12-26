@@ -155,11 +155,13 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-          <!-- Over the empty first chart. -->
-          <Border Background="{DynamicResource Skin.Background}" Padding="12,8" Margin="72,96,12,0" HorizontalAlignment="Center" VerticalAlignment="Top"
-                  Visibility="{Binding EmptyText, Converter={StaticResource VisibleWhen}}">
-            <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding EmptyText}" TextAlignment="Center" />
-          </Border>
+          <!-- Over the empty first chart: in the middle of its plot, which a lane has the ends of. -->
+          <c:TimeLane FromUnixMs="0" ToUnixMs="1" PageLimits="{Binding PageLimits}" Margin="0,96,0,0" VerticalAlignment="Top" IsHitTestVisible="False"
+                      Visibility="{Binding EmptyText, Converter={StaticResource VisibleWhen}}">
+            <Border c:TimeLane.Start="0" c:TimeLane.End="1" Background="{DynamicResource Skin.Background}" Padding="12,8" HorizontalAlignment="Center">
+              <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding EmptyText}" TextAlignment="Center" />
+            </Border>
+          </c:TimeLane>
         </Grid>
 
         <!-- Crashes and alerts, in words; switches of the fan profile only on the charts. -->

@@ -621,13 +621,15 @@ public class RangeChartGeometryTests
     [Fact]
     public void PlacePeak_StaysOutOfTheLimitsMargin_WhateverIsRead()
     {
-        // Readings that climb to the right edge, one more each time.
+        // Readings that climb through the limits at the right edge, one more each time.
+        var limits = RangeTextPlacer.PlaceLimits(Margin, [(27.5, 115), (44.5, 95)], 16).Select(b => b!.Value).ToArray();
+        Assert.Equal([19.5, 36.5], limits.Select(l => l.Top));
         for (var count = 2; count < 40; count++)
         {
             var values = Enumerable.Range(0, count).Select(i => 40f + (i * 1.4f)).ToArray();
-            var peak = Placer([Ink(values)]).PlacePeak(400, 170 - (values[^1] * 1.5), 90, 16);
+            var peak = Placer([Ink(values)], limits).PlacePeak(400, 170 - (values[^1] * 1.5), 90, 16);
             Assert.NotNull(peak);
-            Assert.False(peak.Value.Box.Overlaps(Margin));
+            Assert.DoesNotContain(limits, l => l.Overlaps(peak.Value.Box) || l.Overlaps(Plot));
         }
     }
 

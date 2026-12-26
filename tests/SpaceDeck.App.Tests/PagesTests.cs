@@ -809,6 +809,36 @@ public class PagesTests
         Assert.Equal(app.History.Legend.Select(e => e.Sensor.Id), app.Settings.HistorySensors);
     });
 
+    /// <summary>In the middle of the plot, not of the page, and the chart under it still gets the mouse.</summary>
+    [Fact]
+    public void History_SaysNothingWasStored_InTheMiddleOfThePlot() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        app.Store.SensorsById["lhm:/cpu/0"].Rule = new AlertRule { SensorId = "lhm:/cpu/0", WarningAbove = 85, CriticalAbove = 95 };
+        var range = app.History.Range;
+        app.Show("history", 1040, content =>
+        {
+            range.IsShown = false;
+            range.Take(new HistoryLoad(new HistoryRangeData(0, 1000, 10, [new HistoryLine("lhm:/cpu/0", [])]), null, null));
+            WpfApp.Settle();
+            var chart = Descendants(content).OfType<RangeChart>().First();
+            var words = Descendants(content).OfType<TextBlock>().Single(t => t.IsVisible && t.Text == range.EmptyText);
+            var plot = chart.PlotBox!.Value;
+            Assert.True(plot.Right < chart.ActualWidth - 40); // room for the limits
+            Assert.Equal((plot.Left + plot.Right) / 2, words.TranslatePoint(new Point(words.ActualWidth / 2, 0), chart).X, 1.0);
+            for (DependencyObject? at = words; at is not null; at = VisualTreeHelper.GetParent(at))
+            {
+                if (at is UIElement { IsHitTestVisible: false })
+                {
+                    return;
+                }
+            }
+
+            Assert.Fail("It catches the mouse.");
+        });
+    });
+
     [Fact]
     public void History_SaysWhoseLimitItIs_UnlessEveryLineHasIt() => WpfApp.Run(true, () =>
     {

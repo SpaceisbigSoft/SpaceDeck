@@ -19,9 +19,6 @@ public sealed class TimeLane : Panel
     /// <summary>A symbol's place, its middle in the middle of the time.</summary>
     private const double SymbolWidth = 22;
 
-    // As RangeChart: room for the numbers of the scale, by the size of their text.
-    private const double AxisInTextSizes = 5.6;
-
     public static readonly DependencyProperty LabelSizeProperty = DependencyProperty.Register(
         nameof(LabelSize), typeof(double), typeof(TimeLane), new FrameworkPropertyMetadata(12d, FrameworkPropertyMetadataOptions.AffectsMeasure));
 
@@ -138,7 +135,7 @@ public sealed class TimeLane : Panel
     protected override Size ArrangeOverride(Size finalSize)
     {
         // Short ones close together would cover each other, and only the last could be clicked.
-        var axis = Math.Round(LabelSize * AxisInTextSizes);
+        var axis = RangeMargin.AxisFor(LabelSize);
         var margin = MarginFor(finalSize.Width);
         var children = InternalChildren.Cast<UIElement>().Select(c => (Child: c, Place: PlaceOf(c, finalSize.Width, margin))).ToList();
         var shown = children.Where(c => c.Place.Width > 0).ToList();
@@ -161,7 +158,7 @@ public sealed class TimeLane : Panel
 
     private (double Left, double Width, bool IsShort) PlaceOf(UIElement child, double width, double margin)
     {
-        var axis = Math.Round(LabelSize * AxisInTextSizes);
+        var axis = RangeMargin.AxisFor(LabelSize);
         var room = width - axis - margin;
         var length = ToUnixMs - FromUnixMs;
         var (start, end) = (Math.Max(GetStart(child), FromUnixMs), Math.Min(GetEnd(child), ToUnixMs));

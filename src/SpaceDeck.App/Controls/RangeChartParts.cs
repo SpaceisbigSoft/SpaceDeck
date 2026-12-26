@@ -38,6 +38,12 @@ internal static class RangeMargin
     /// <summary>Without limits: half a time's words may stand out there.</summary>
     public const double Least = 10;
 
+    /// <summary>A narrower plot shows nothing: the margin gives way before.</summary>
+    public const double LeastPlot = 40;
+
+    /// <summary>The scale's column in text sizes: the same in every chart, so that times line up from chart to chart.</summary>
+    private const double AxisInTextSizes = 5.6;
+
     /// <summary>Between the plot and a limit's sign.</summary>
     public const double Gap = 8;
 
@@ -47,14 +53,41 @@ internal static class RangeMargin
     /// <summary>What stands before the words.</summary>
     public const double BeforeWords = Mark + 5;
 
+    /// <summary>The widths of words measured before: the same few again with every reading, in every chart. Only the window's thread asks.</summary>
+    private static readonly Dictionary<(string Words, FontFamily Font, double Size, double PixelsPerDip), double> Widths = [];
+
+    /// <summary>For tests: how many words were measured so far.</summary>
+    internal static int Measured { get; private set; }
+
+    /// <summary>The room left of the plot, for the numbers of the scale.</summary>
+    public static double AxisFor(double size) => Math.Round(Math.Max(1, size) * AxisInTextSizes);
+
     /// <param name="limits">All limits of the page, also those that show only while their line is the active one: nothing moves under the pointer.</param>
-    /// <param name="width">Of the whole chart. Words that would take more than a quarter of it are shortened.</param>
+    /// <param name="width">Of the whole chart. Words that would take more than a quarter of it are shortened, and left out where the plot would get too narrow.</param>
     public static double WidthFor(IEnumerable<RangeLimitText> limits, double width, FontFamily font, double size, double pixelsPerDip)
     {
-        double Of(string words) => Gap + BeforeWords + Text(words, font, size, Brushes.Black, pixelsPerDip).Width + 2;
-        var widest = limits.Select(l => Of(l.Full) is var full && full <= width / 4 ? full : Of(l.Short)).DefaultIfEmpty(0).Max();
+        double Of(string words) => Gap + BeforeWords + WidthOf(words, font, size, pixelsPerDip) + 2;
+        var room = width - AxisFor(size) - LeastPlot;
+        var widest = limits.Select(l => Of(l.Full) is var full && full <= width / 4 ? full : Of(l.Short)).Where(w => w <= room).DefaultIfEmpty(0).Max();
         var step = Math.Max(1, size);
-        return widest == 0 ? Least : Math.Ceiling(Math.Ceiling(widest / step) * step); // in steps: another digit moves nothing
+        return widest == 0 ? Least : Math.Min(room, Math.Ceiling(Math.Ceiling(widest / step) * step)); // in steps: another digit moves nothing
+    }
+
+    private static double WidthOf(string words, FontFamily font, double size, double pixelsPerDip)
+    {
+        var key = (words, font, size, pixelsPerDip);
+        if (!Widths.TryGetValue(key, out var width))
+        {
+            if (Widths.Count >= 500)
+            {
+                Widths.Clear(); // many limits and skins later
+            }
+
+            Measured++;
+            Widths[key] = width = Text(words, font, size, Brushes.Black, pixelsPerDip).Width;
+        }
+
+        return width;
     }
 
     public static FormattedText Text(string text, FontFamily font, double size, Brush brush, double pixelsPerDip) => new(
