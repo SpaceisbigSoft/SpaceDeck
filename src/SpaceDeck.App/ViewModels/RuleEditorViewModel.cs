@@ -11,6 +11,12 @@ namespace SpaceDeck.App.ViewModels;
 
 public sealed record TriggerChoice(TriggerKind Kind, string Label);
 
+/// <summary>A sensor to choose, with the kind in its name where its device has another kind under the same name.</summary>
+public sealed record RuleSensor(SensorItem Sensor, string Name)
+{
+    public string GroupName => Sensor.GroupName;
+}
+
 /// <summary>Add or edit one automation rule.</summary>
 public sealed partial class RuleEditorViewModel : ObservableObject, IDisposable
 {
@@ -74,9 +80,10 @@ public sealed partial class RuleEditorViewModel : ObservableObject, IDisposable
         }
 
         RunningApps = runningApps;
-        Sensors = [.. store.Sensors.Where(s => !s.IsHidden || s.Id == _rule.SensorId)
+        var sensors = store.Sensors.Where(s => !s.IsHidden || s.Id == _rule.SensorId)
             .OrderBy(s => s.GroupName, StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)];
+            .ThenBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        Sensors = [.. sensors.Zip(SensorNames.Distinct(sensors.Select(s => (s.Name, s.Kind, s.GroupName))), (s, name) => new RuleSensor(s, name))];
 
         _valueKind = _rule.SensorId is { } used ? store.KindOf(used) : null;
         Name = _rule.Name;
@@ -109,7 +116,14 @@ public sealed partial class RuleEditorViewModel : ObservableObject, IDisposable
 
     public IReadOnlyList<string> RunningApps { get; }
 
-    public IReadOnlyList<SensorItem> Sensors { get; }
+    public IReadOnlyList<RuleSensor> Sensors { get; }
+
+    /// <summary><see cref="SelectedSensor"/> in the list.</summary>
+    public RuleSensor? SelectedChoice
+    {
+        get => Sensors.FirstOrDefault(s => s.Sensor == SelectedSensor);
+        set => SelectedSensor = value?.Sensor;
+    }
 
     public bool IsProcess => SelectedTrigger.Kind == TriggerKind.Process;
 
@@ -170,6 +184,7 @@ public sealed partial class RuleEditorViewModel : ObservableObject, IDisposable
             _valueKind = value.Kind;
         }
 
+        OnPropertyChanged(nameof(SelectedChoice));
         OnPropertyChanged(nameof(UnitText));
         OnPropertyChanged(nameof(CurrentValueText));
     }

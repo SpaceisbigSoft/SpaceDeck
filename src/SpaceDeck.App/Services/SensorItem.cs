@@ -195,6 +195,18 @@ public sealed class SensorItem : ObservableObject
         set => SetProperty(ref _isCharted, value);
     }
 
+    private string? _pickerName;
+
+    /// <summary>
+    /// The name in History's list to choose from: with the kind where its device has another kind of sensor under the same name
+    /// (<see cref="Core.Formatting.SensorNames"/>). Set with <see cref="IsCharted"/>.
+    /// </summary>
+    public string PickerName
+    {
+        get => _pickerName ?? Name;
+        internal set => SetProperty(ref _pickerName, value);
+    }
+
     /// <summary>
     /// False for a fan whose rule has a "below" limit but which hasn't been seen above it yet, now or on an earlier day
     /// (<see cref="RememberedRpm"/>): an unused header reads 0 RPM and shouldn't alarm. Everything else is always armed.

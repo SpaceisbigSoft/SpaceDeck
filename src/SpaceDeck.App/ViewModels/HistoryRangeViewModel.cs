@@ -67,6 +67,10 @@ public sealed partial class HistorySensorRow(SensorItem sensor) : ObservableObje
     [ObservableProperty]
     private string _whenLine = "";
 
+    /// <summary>With the kind where the list has another sensor of that name (<see cref="SensorNames"/>).</summary>
+    [ObservableProperty]
+    private string _name = sensor.Name;
+
     [ObservableProperty]
     private string _spokenName = sensor.Name;
 
@@ -605,6 +609,11 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
             Rows.RemoveAt(Rows.Count - 1);
         }
 
+        foreach (var (row, name) in Rows.Zip(NamesOf(_sensors)))
+        {
+            row.Name = name;
+        }
+
         var groups = HistoryGroups.Of([.. _sensors.Select(s => new HistoryGroupMember(s.Kind, s.Unit, IsCoolant(s)))]);
         var sameCharts = groups.Select(g => (g.Title, g.Kind, g.ZoomsScale)).SequenceEqual(_groups.Select(g => (g.Title, g.Kind, g.ZoomsScale)));
         _groups = groups;
@@ -632,13 +641,16 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
     private static bool IsCoolant(SensorItem sensor) => sensor.Kind == SensorKind.Temperature
         && (sensor.HardwareKind == HardwareKind.Cooler || sensor.OriginalName.Contains("Coolant", StringComparison.OrdinalIgnoreCase));
 
+    private static IReadOnlyList<string> NamesOf(IEnumerable<SensorItem> sensors) => SensorNames.Distinct(sensors.Select(s => (s.Name, s.Kind)));
+
     private void ShowLines()
     {
         var endsNow = _view.Fixed?.EndsAt(Now) != false; // a line that ends in the past doesn't look live anyway
         for (var i = 0; i < _groups.Count; i++)
         {
             var sensors = _groups[i].Places.Select(p => (Place: p, Sensor: _sensors[p])).ToList();
-            Charts[i].Lines = [.. sensors.Select(s => new RangeChartLine(LineOf(s.Sensor), s.Sensor.Name, s.Place, IsStopped: endsNow && s.Sensor.History.IsStopped))];
+            var names = NamesOf(sensors.Select(s => s.Sensor)); // its heading says the kind: added only where one chart has two of a name
+            Charts[i].Lines = [.. sensors.Zip(names, (s, name) => new RangeChartLine(LineOf(s.Sensor), name, s.Place, IsStopped: endsNow && s.Sensor.History.IsStopped))];
             Charts[i].Limits = [.. LimitsOf([.. sensors.Select(s => s.Sensor)])];
         }
 
@@ -650,7 +662,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
             row.Highest = Text(row.Sensor, line.Highest?.High);
             row.When = line.Highest is { } highest ? Moment(highest.AtUnixMs, HourRollup.IsOfAnHour(highest)) : "";
             row.WhenLine = row.When.Length > 0 ? $"Highest: {row.When}" : "";
-            row.SpokenName = row.When.Length > 0 ? $"{row.Sensor.Name}, highest {row.Highest}, {row.When}" : $"{row.Sensor.Name}, nothing stored";
+            row.SpokenName = row.When.Length > 0 ? $"{row.Name}, highest {row.Highest}, {row.When}" : $"{row.Name}, nothing stored";
             row.Note = line.FromAverages ? "Where its own values weren’t recorded, this is worked out from the averages of its sensors, so short moments can differ." : null;
         }
     }

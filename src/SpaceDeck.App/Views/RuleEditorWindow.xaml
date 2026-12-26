@@ -34,7 +34,7 @@
     <!-- Sensor -->
     <StackPanel Visibility="{Binding IsSensor, Converter={StaticResource VisibleWhen}}">
       <TextBlock Text="Sensor (type to search)" Style="{StaticResource Label}" />
-      <ComboBox Style="{DynamicResource Ui.ComboBox}" ItemsSource="{Binding Sensors}" SelectedItem="{Binding SelectedSensor}" IsEditable="True" IsTextSearchEnabled="True"
+      <ComboBox Style="{DynamicResource Ui.ComboBox}" ItemsSource="{Binding Sensors}" SelectedItem="{Binding SelectedChoice}" IsEditable="True" IsTextSearchEnabled="True"
                 TextSearch.TextPath="Name" MaxDropDownHeight="360" AutomationProperties.Name="Sensor">
         <ComboBox.ItemsPanel>
           <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>

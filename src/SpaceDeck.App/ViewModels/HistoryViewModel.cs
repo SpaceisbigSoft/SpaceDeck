@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
@@ -12,6 +13,7 @@ using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.History;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 
@@ -129,11 +131,18 @@ public sealed partial class HistoryViewModel : ObservableObject
                 Hint = null;
             }
 
-            _ = LoadLongAsync();
+            if (HasNoChoice)
+            {
+                Restore(); // the looks start with different sensors; loads too
+            }
+            else
+            {
+                _ = LoadLongAsync();
+            }
         };
         store.CustomizationApplied += _ =>
         {
-            Picker.Refresh(); // renamed / hidden sensors
+            RefreshPicker(); // renamed / hidden sensors
             RebuildSeries(); // legend names
         };
     }
@@ -205,8 +214,42 @@ public sealed partial class HistoryViewModel : ObservableObject
 
     partial void OnSearchTextChanged(string value)
     {
-        Picker.Refresh();
+        RefreshPicker();
         UpdateEmptyPicker();
+    }
+
+    /// <summary>A search for a kind ("power") lists the sensors of that kind first under each device, before others that only have the word in their name.</summary>
+    private void RefreshPicker()
+    {
+        using (Picker.DeferRefresh())
+        {
+            ((ListCollectionView)Picker).CustomSort = string.IsNullOrWhiteSpace(SearchText) ? null : new SearchedKindFirst(_store.Sensors, SearchText);
+        }
+    }
+
+    private sealed class SearchedKindFirst : IComparer
+    {
+        private readonly Dictionary<SensorItem, (int Group, int Rank, int Place)> _order = [];
+
+        public SearchedKindFirst(IEnumerable<SensorItem> sensors, string search)
+        {
+            var groups = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var sensor in sensors)
+            {
+                if (!groups.TryGetValue(sensor.GroupName, out var group))
+                {
+                    groups[sensor.GroupName] = group = groups.Count;
+                }
+
+                _order[sensor] = (group, SensorNames.IsKindSearched(sensor.Kind, search) ? 0 : 1, _order.Count);
+            }
+        }
+
+        public int Compare(object? x, object? y) => OrderOf(x).CompareTo(OrderOf(y));
+
+        /// <summary>One that is added while the list is filled anew stands last until the next refresh.</summary>
+        private (int Group, int Rank, int Place) OrderOf(object? item) =>
+            item is SensorItem sensor && _order.TryGetValue(sensor, out var order) ? order : (int.MaxValue, 0, 0);
     }
 
     private void UpdateEmptyPicker() => EmptyPicker = Picker.IsEmpty ? SensorWords.Empty("sensor", SearchText, isFiltered: false) : null;
@@ -274,29 +317,17 @@ public sealed partial class HistoryViewModel : ObservableObject
         {
             var to = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var from = to - (window.Seconds * 1000L);
-            var response = await _store.Client.RequestHistoryAsync(
-                new HistoryRequest(0, [.. sensors.Select(s => s.Id)], window.Seconds, from, to, LongPoints));
+            var sources = new HistorySources(HistoryLoader.SourcesOf(_store, sensors)); // calculated sensors by their inputs: the collector doesn't know them
+            var response = await _store.Client.RequestHistoryAsync(new HistoryRequest(0, sources.Ids, window.Seconds, from, to, LongPoints));
             if (version != _loadVersion)
             {
                 return; // a newer load started meanwhile
             }
 
             var series = new Dictionary<string, LongSeries>(StringComparer.Ordinal);
-            for (var i = 0; i < sensors.Count && i < response.Values.Length; i++)
+            foreach (var (sensor, points) in sensors.Zip(SeriesOf(sources, response)))
             {
-                TimeSeries Points(float?[] raw)
-                {
-                    var ts = new TimeSeries(Math.Max(2, response.TimestampsUnixMs.Length));
-                    ts.Backfill(response.TimestampsUnixMs, sensors[i].CorrectRaw(raw));
-                    return ts;
-                }
-
-                // (A correction with a negative scale swaps lowest and highest; the band between them is the same.)
-                var hasRange = i < response.Min?.Length && i < response.Max?.Length;
-                series[sensors[i].Id] = new LongSeries(
-                    Points(response.Values[i]),
-                    hasRange ? Points(response.Min![i]) : null,
-                    hasRange ? Points(response.Max![i]) : null);
+                series[sensor.Id] = points;
             }
 
             _longSeries = series;
@@ -549,6 +580,13 @@ public sealed partial class HistoryViewModel : ObservableObject
             sensor.IsCharted = Legend.Any(e => e.Sensor == sensor);
         }
 
+        // Among those that can be in the list: what it leaves out can't be mixed up there.
+        var listed = _store.Sensors.Where(s => !s.IsAdvanced && (!s.IsHidden || s.IsCharted)).ToList();
+        foreach (var (sensor, name) in listed.Zip(SensorNames.Distinct(listed.Select(s => (s.Name, s.Kind, s.GroupName)))))
+        {
+            sensor.PickerName = name;
+        }
+
         IsFull = Legend.Count >= MaxSeries;
 
         // Re-color in order so the palette stays stable as sensors are added and removed.
@@ -572,23 +610,49 @@ public sealed partial class HistoryViewModel : ObservableObject
         : _longSeries.TryGetValue(sensor.Id, out var series) ? series
         : EmptySeries;
 
+    /// <summary>One per sensor of <paramref name="sources"/>, corrected.</summary>
+    internal static IReadOnlyList<LongSeries> SeriesOf(HistorySources sources, HistoryResponse response)
+    {
+        var table = sources.Read(response);
+        var times = table.Times.ToArray();
+        TimeSeries[] Of(List<float[]> rows) =>
+        [
+            .. HistoryTable.ToColumns(rows, sources.Count).Select(column =>
+            {
+                var series = new TimeSeries(Math.Max(2, times.Length));
+                series.Backfill(times, column);
+                return series;
+            }),
+        ];
+
+        var values = Of(table.Values);
+        if (response.Min is null || response.Max is null)
+        {
+            return [.. values.Select(v => new LongSeries(v, null, null))];
+        }
+
+        var (lows, highs) = (Of(table.Min!), Of(table.Max!));
+        return [.. values.Select((v, i) => new LongSeries(v, lows[i], highs[i]))];
+    }
+
     private static readonly LongSeries EmptySeries = new(new TimeSeries(2), null, null);
 
     /// <summary>A charted sensor's points, with each point's lowest and highest reading when the points are averages.</summary>
-    private sealed record LongSeries(TimeSeries Values, TimeSeries? Low, TimeSeries? High);
+    internal sealed record LongSeries(TimeSeries Values, TimeSeries? Low, TimeSeries? High);
+
+    /// <summary>The user never chose sensors, nor took all off: the page shows <see cref="DefaultIds"/>.</summary>
+    private bool HasNoChoice => _settings.HistorySensors.Count == 0 && !_settings.HistoryIsEmpty;
 
     private void Restore()
     {
-        var ids = _settings.HistorySensors.Count > 0 || _settings.HistoryIsEmpty
-            ? _settings.HistorySensors
-            : DefaultIds();
+        var ids = HasNoChoice ? DefaultIds() : _settings.HistorySensors;
 
         // A new sensor list has new items.
         _own.Clear();
         _own.AddRange(ids.Select(id => _store.SensorsById.GetValueOrDefault(id)).OfType<SensorItem>().Distinct().Take(MaxSeries));
         _guest = _guest is not null && _store.SensorsById.GetValueOrDefault(_guest.Id) is { } guest && !_own.Contains(guest) ? guest : null;
         ShowSensors();
-        Picker.Refresh();
+        RefreshPicker();
         UpdateEmptyPicker();
         UpdateNotFound();
         if (IsLongWindow)
@@ -597,8 +661,9 @@ public sealed partial class HistoryViewModel : ObservableObject
         }
     }
 
-    /// <summary>The CPU temperature and each GPU's (discrete first), then their power in the same order, found by the default
-    /// dashboard's names (Intel and AMD). The watts get a chart of their own.</summary>
+    /// <summary>The CPU temperature and each GPU's (discrete first), found by the default dashboard's names (Intel and AMD). In the
+    /// new look then their power in the same order: there the watts get a chart of their own, in the classic one they would be on
+    /// the scale of the temperatures.</summary>
     private List<string> DefaultIds()
     {
         var gpus = DefaultDashboard.GpusByImportance(_store.Sensors).ToList();
@@ -606,9 +671,17 @@ public sealed partial class HistoryViewModel : ObservableObject
         [
             DefaultDashboard.Pick(_store.Sensors, HardwareKind.Cpu, SensorKind.Temperature, DefaultDashboard.CpuTemperatureNames, anyFallback: false),
             .. gpus.Select(gpu => DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, DefaultDashboard.GpuTemperatureNames, anyFallback: false)),
-            DefaultDashboard.Pick(_store.Sensors, HardwareKind.Cpu, SensorKind.Power, ["CPU Package", "Package", "CPU PPT"], anyFallback: false),
-            .. gpus.Select(gpu => DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Power, ["GPU Package", "GPU Power", "GPU Core"], anyFallback: false)),
         ];
+        if (SkinManager.NewLook)
+        {
+            sensors =
+            [
+                .. sensors,
+                DefaultDashboard.Pick(_store.Sensors, HardwareKind.Cpu, SensorKind.Power, ["CPU Package", "Package", "CPU PPT"], anyFallback: false),
+                .. gpus.Select(gpu => DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Power, ["GPU Package", "GPU Power", "GPU Core"], anyFallback: false)),
+            ];
+        }
+
         return [.. sensors.OfType<SensorItem>().Select(s => s.Id)];
     }
 
