@@ -44,7 +44,8 @@ public sealed class TileReading : ObservableObject, IDisposable
 
     public SparklineSpan SparklineSpan => Sensor.SparklineSpan;
 
-    public string DisplayValue => UnitFormatter.Format(Sensor.Kind, Sensor.Value, _spec.Decimals, _display.TemperatureUnit);
+    /// <summary>A transfer rate as the sensor writes it: it keeps its unit, and has no decimals of its own.</summary>
+    public string DisplayValue => Sensor.Kind == Core.Model.SensorKind.Throughput ? Sensor.DisplayValue : UnitFormatter.Format(Sensor.Kind, Sensor.Value, _spec.Decimals, _display.TemperatureUnit);
 
     public string DisplayMin => UnitFormatter.Format(Sensor.Kind, Sensor.Min, _spec.Decimals, _display.TemperatureUnit);
 

@@ -114,6 +114,7 @@ public sealed partial class ScreenLook : ObservableObject, IDisposable
         Message = !hasValue && !_store.IsStale && !_sensor.State.HasValue ? _sensor.State.ShortText : "";
         var facts = ReadingStates.FactsOf(_sensor, _tile.Spec);
         var text = hasValue && _sensor.State.Kind == ReadingStateKind.StoppedFan ? _sensor.State.Text
+            : hasValue && _sensor.Kind == SensorKind.Throughput ? _sensor.DisplayValue
             : SectionText.Of(_sensor.Kind, _sensor.Value, _sensor.HardwareKind == HardwareKind.Gpu && facts.MaximumIsReal ? facts.Maximum : null,
                 _tile.Spec.Decimals, _store.Display.TemperatureUnit);
         var space = text.IndexOf(' ', StringComparison.Ordinal);

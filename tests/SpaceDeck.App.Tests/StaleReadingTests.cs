@@ -129,4 +129,17 @@ public class StaleReadingTests
 
         Assert.Equal([(1000L, 1f), (1001L, float.NaN), (4000L, 40f), (5000L, 50f), (6000L, 60f), (7000L, 7f)], Samples(series));
     }
+
+    /// <summary>A transfer rate around 1 MB/s keeps its unit wherever the reading stands.</summary>
+    [Fact]
+    public void ARate_KeepsItsUnit()
+    {
+        var item = Item(SensorKind.Throughput, "B/s");
+        var texts = new[] { 1_048_576f, 1_047_000, 1_060_000, 700_000 }.Select((value, i) =>
+        {
+            item.Update(value, 0, 1_060_000, (i + 1) * 1000);
+            return item.DisplayValue;
+        }).ToArray();
+        Assert.Equal(["1.0 MB/s", "1.0 MB/s", "1.0 MB/s", "683.6 KB/s"], texts);
+    }
 }

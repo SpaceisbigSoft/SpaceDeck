@@ -551,4 +551,21 @@ public class RangeChartGeometryTests
         Assert.Equal(6, lines.Length);
         Assert.Equal("and 4 more", lines[^1]);
     }
+
+    /// <summary>A growing highest rate never makes the scale shorter, also not where the unit changes.</summary>
+    [Fact]
+    public void Scale_OfARate_DoesNotJumpBackAtTheNextUnit()
+    {
+        var before = 0.0;
+        for (var highest = 900.0; highest < 3 * 1024 * 1024; highest *= 1.001)
+        {
+            var scale = RangeChartGeometry.Scale(SensorKind.Throughput, 0, highest, culture: Us);
+            Assert.True(scale.High >= highest && scale.High >= before, $"{highest}: {before} to {scale.High}");
+            before = scale.High;
+        }
+
+        Assert.Equal(
+            RangeChartGeometry.Scale(SensorKind.Throughput, 0, 1023 * 1024, culture: Us).High,
+            RangeChartGeometry.Scale(SensorKind.Throughput, 0, 1024 * 1024, culture: Us).High);
+    }
 }

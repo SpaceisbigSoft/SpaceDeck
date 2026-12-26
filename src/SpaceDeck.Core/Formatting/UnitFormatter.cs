@@ -45,7 +45,7 @@ public static class UnitFormatter
                 => string.Create(culture, $"{v:F1} %"),
             SensorKind.Data => string.Create(culture, $"{v:F1} GB"),
             SensorKind.SmallData => string.Create(culture, $"{v:N0} MB"),
-            SensorKind.Throughput => FormatThroughput(v, culture),
+            SensorKind.Throughput => Rate(v, RateUnitOf(v, null), culture),
             SensorKind.TimeSpan => string.Create(culture, $"{v:N0} s"),
             SensorKind.Energy => string.Create(culture, $"{v:N0} mWh"),
             SensorKind.Noise => string.Create(culture, $"{v:F1} dBA"),
@@ -94,19 +94,35 @@ public static class UnitFormatter
         return numbers;
     }
 
-    private static string FormatThroughput(float bytesPerSecond, IFormatProvider culture)
+    private static readonly string[] RateUnits = ["B/s", "KB/s", "MB/s", "GB/s"];
+
+    /// <summary>Below this share of its unit a rate goes back to the smaller one.</summary>
+    private const double KeepsRateUnitFrom = 0.75;
+
+    /// <summary>
+    /// The unit for a live transfer rate that is shown in <paramref name="shown"/> now (null = not yet): up at 1,024, down only
+    /// clearly below, so a rate around 1 MB/s doesn't change its unit, and with it the width of its text, every second.
+    /// </summary>
+    /// <returns>0 = B/s to 3 = GB/s, for <see cref="Rate"/>.</returns>
+    public static int RateUnitOf(float bytesPerSecond, int? shown)
     {
-        string[] units = ["B/s", "KB/s", "MB/s", "GB/s"];
-        double value = bytesPerSecond;
+        var value = Math.Abs((double)bytesPerSecond);
         var unit = 0;
-        while (Math.Abs(value) >= 1024 && unit < units.Length - 1)
+        while (unit < RateUnits.Length - 1 && value >= Math.Pow(1024, unit + 1))
         {
-            value /= 1024;
             unit++;
         }
 
+        return shown is { } kept && kept == unit + 1 && value >= KeepsRateUnitFrom * Math.Pow(1024, kept) ? kept : unit;
+    }
+
+    /// <summary>A transfer rate in the unit of <see cref="RateUnitOf"/>: "0.9 MB/s".</summary>
+    public static string Rate(float bytesPerSecond, int unit, IFormatProvider? culture = null)
+    {
+        unit = Math.Clamp(unit, 0, RateUnits.Length - 1);
+        var value = bytesPerSecond / Math.Pow(1024, unit);
         return unit == 0
-            ? string.Create(culture, $"{value:N0} {units[unit]}")
-            : string.Create(culture, $"{value:F1} {units[unit]}");
+            ? string.Create(Grouped(culture), $"{value:N0} {RateUnits[unit]}")
+            : string.Create(Grouped(culture), $"{value:F1} {RateUnits[unit]}");
     }
 }

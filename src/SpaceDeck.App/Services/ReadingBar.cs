@@ -252,7 +252,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         var position = scale.PositionOf(value) ?? double.NaN;
         Position = _sensor.Kind == SensorKind.Fan && _tile?.ScaleMax is null ? FanScale.ShownShare(_sensor, position) : position;
         LimitText = scale.LimitTextFor(bar);
-        Text = Format(value);
+        Text = _sensor.Kind == SensorKind.Throughput ? _sensor.DisplayValue : Format(value); // a rate keeps its unit
         (Number, Unit) = Split(Text);
         if (scale != _scale)
         {
@@ -280,7 +280,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         PeakPosition = scale.PositionOf(_sensor.Max) ?? double.NaN;
 
         IsLive = state.Kind == ReadingStateKind.Live;
-        RowText = IsLive ? RowOf(facts, value) : state.ShortText;
+        RowText = IsLive ? _sensor.Kind == SensorKind.Throughput ? Text : RowOf(facts, value) : state.ShortText;
         WidestText = _sensor.Kind == SensorKind.Fan ? ReadingState.StoppedFan.Text
             : RowOf(facts, scale.HasScale ? (float)scale.Maximum : _sensor.Max ?? value);
 

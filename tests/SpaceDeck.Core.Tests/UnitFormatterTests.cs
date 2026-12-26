@@ -86,4 +86,26 @@ public class UnitFormatterTests
         Assert.Equal("1\u00A0250", SensorWords.WithoutUnit(SensorKind.Fan, UnitFormatter.Format(SensorKind.Fan, 1250, culture: culture)));
         Assert.Equal("1\u00A0250.0 of 2\u00A0000 GB", ReadingText.Memory(SensorKind.Data, 1250, 2000, culture));
     }
+
+    /// <summary>A rate around 1 MB/s keeps its unit; one that is clearly lower gets the smaller one.</summary>
+    [Fact]
+    public void ALiveRate_KeepsItsUnit_AroundTheNextOne()
+    {
+        const float MB = 1024 * 1024;
+        int? unit = null;
+        string Show(float value)
+        {
+            unit = UnitFormatter.RateUnitOf(value, unit);
+            return UnitFormatter.Rate(value, unit.Value, Inv);
+        }
+
+        Assert.Equal("1023.0 KB/s", Show(1023 * 1024));
+        Assert.Equal(["1.0 MB/s", "1.0 MB/s", "1.0 MB/s", "0.8 MB/s"], new[] { MB, 1023 * 1024, 1.01f * MB, 0.76f * MB }.Select(Show));
+        Assert.Equal("716.8 KB/s", Show(0.7f * MB));
+        Assert.Equal("1023.0 KB/s", Show(1023 * 1024)); // and up only at the whole unit
+        Assert.Equal("5.0 MB/s", Show(5 * MB));
+        Assert.Equal("500 B/s", Show(500)); // more than one unit down: at once
+        Assert.Equal("0 B/s", Show(0));
+        Assert.Equal("2.0 GB/s", Show(2 * 1024 * MB));
+    }
 }

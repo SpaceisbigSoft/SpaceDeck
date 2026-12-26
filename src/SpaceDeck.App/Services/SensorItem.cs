@@ -312,7 +312,12 @@ public sealed class SensorItem : ObservableObject
 
     public ValueLevel Level => _level;
 
-    public string DisplayValue => UnitFormatter.Format(Kind, Value, _display.TemperatureUnit);
+    public string DisplayValue => Kind == SensorKind.Throughput && Value is { } rate && float.IsFinite(rate) && _rateUnit is { } unit
+        ? UnitFormatter.Rate(rate, unit)
+        : UnitFormatter.Format(Kind, Value, _display.TemperatureUnit);
+
+    /// <summary>The unit a transfer rate is shown in now (<see cref="UnitFormatter.RateUnitOf"/>); null without a reading.</summary>
+    private int? _rateUnit;
 
     public string DisplayMin => UnitFormatter.Format(Kind, Min, _display.TemperatureUnit);
 
@@ -354,6 +359,7 @@ public sealed class SensorItem : ObservableObject
             History.Map(Remap);
             _correction = newCorrection;
             Value = Value is { } v ? Remap(v) : null;
+            _rateUnit = null; // chosen anew: another scale can be another unit
             Min = Min is { } mn ? Remap(mn) : null;
             Max = Max is { } mx ? Remap(mx) : null;
             var swapped = Min is { } a && Max is { } b && a > b;
@@ -547,6 +553,11 @@ public sealed class SensorItem : ObservableObject
         }
 
         Value = value;
+        if (Kind == SensorKind.Throughput)
+        {
+            _rateUnit = value is { } rate && float.IsFinite(rate) ? UnitFormatter.RateUnitOf(rate, _rateUnit) : null;
+        }
+
         OnPropertyChanged(nameof(Value));
         OnPropertyChanged(nameof(DisplayValue));
         OnPropertyChanged(nameof(DisplayNumber));
@@ -606,6 +617,7 @@ public sealed class SensorItem : ObservableObject
         if (keepValue)
         {
             Value = earlier.Value;
+            _rateUnit = earlier._rateUnit;
         }
         else
         {
