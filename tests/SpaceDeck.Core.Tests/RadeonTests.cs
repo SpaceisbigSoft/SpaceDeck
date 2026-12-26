@@ -38,7 +38,7 @@ public sealed class RadeonTests
     {
         foreach (var sensors in new StarterSensor[][] { [.. Graphics(name), .. Rx580()], [.. Rx580(), .. Graphics(name)] })
         {
-            Assert.Equal([Card, Chip], GpuOrder.MainFirst(sensors, s => new GpuSensor(s.HardwareId, s.HardwareName, s.Kind)).Select(g => g[0].HardwareId));
+            Assert.Equal([Card, Chip], GpuOrder.MainFirst(sensors, s => new GpuSensor(s.HardwareId, s.HardwareName, s.Kind, s.OriginalName)).Select(g => g[0].HardwareId));
             Assert.Equal(Card, CoolerScreenLayout.Pick(ForScreen(sensors), null).Gpu?.HardwareId);
             Assert.Equal([$"{Card}/Temperature/GPU Core"], DashboardStarters.Create(DashboardStarter.SquareScreen, sensors).Document.Tiles.SelectMany(t => t.Sensors));
             Assert.Equal(Card, DashboardStarters.Create(DashboardStarter.WideScreen, sensors).Document.Tiles[0].Hardware);
@@ -52,6 +52,24 @@ public sealed class RadeonTests
         Assert.Equal([Card], both.Document.Tiles.Select(t => t.Hardware));
         Assert.Contains("AMD Radeon(TM) Graphics", both.NoRoom);
         Assert.Equal([Chip], DashboardStarters.Create(DashboardStarter.WideScreen, Graphics()).Document.Tiles.Select(t => t.Hardware)); // alone they are shown
+    }
+
+    /// <summary>A laptop's card that is asleep, or whose driver isn't ready, stays the main one.</summary>
+    [Fact]
+    public void ACardWithoutATemperature_StillLeads()
+    {
+        StarterSensor[] sensors = [.. Graphics(), .. Gpu("lhm:/gpu-nvidia/0", "NVIDIA GeForce RTX 4060 Laptop GPU", (SensorKind.Load, ["D3D 3D"]), (SensorKind.SmallData, ["GPU Memory Used"]))];
+        Assert.Equal(["lhm:/gpu-nvidia/0", Chip], GpuOrder.MainFirst(sensors, s => new GpuSensor(s.HardwareId, s.HardwareName, s.Kind, s.OriginalName)).Select(g => g[0].HardwareId));
+        Assert.Null(CoolerScreenLayout.Pick(ForScreen(sensors), null).Gpu); // no temperature rather than another chip's
+    }
+
+    /// <summary>Of two cards the one that has the chip's temperature, not only that of its memory.</summary>
+    [Fact]
+    public void OfTwoCards_TheOneWithItsOwnTemperatureLeads()
+    {
+        StarterSensor[] sensors = [.. Gpu(Card, "AMD Radeon RX 7900 XTX", (SensorKind.Temperature, ["GPU Memory", "GPU VR VDDC"]), (SensorKind.Load, ["GPU Core", "GPU Memory Activity"])),
+            .. Gpu("lhm:/gpu-amd/9", "AMD Radeon RX 6600", (SensorKind.Temperature, ["GPU Core"]))];
+        Assert.Equal("lhm:/gpu-amd/9/Temperature/GPU Core", CoolerScreenLayout.Pick(ForScreen(sensors), null).Gpu?.Id);
     }
 
     [Theory]
