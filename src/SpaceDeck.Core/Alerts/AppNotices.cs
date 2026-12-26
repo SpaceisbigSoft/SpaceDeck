@@ -82,12 +82,17 @@ public static class AppNotices
     /// A sensor-source problem or a swapped card with the active alerts added: such a problem (a cooler that stopped answering, history
     /// not saved) can last for hours, and the alerts must stay in view meanwhile. The problem keeps its button.
     /// </summary>
-    public static AppNotice WithAlerts(AppNotice problem, AppNotice? alerts)
+    /// <param name="swapped">An undecided card swap (<see cref="ForSwapped"/>) beside a problem: its button is there when the problem has none.</param>
+    public static AppNotice WithAlerts(AppNotice problem, AppNotice? alerts, AppNotice? swapped = null)
     {
         ArgumentNullException.ThrowIfNull(problem);
-        return alerts is null
+        var others = new[] { alerts, swapped }.OfType<AppNotice>().ToList();
+        return others.Count == 0
             ? problem
-            : problem with { Severity = (NoticeSeverity)Math.Max((int)problem.Severity, (int)alerts.Severity), Text = $"{problem.Text} Also: {alerts.Text}" };
+            : new(
+                (NoticeSeverity)Math.Max((int)problem.Severity, others.Max(o => (int)o.Severity)),
+                $"{problem.Text} Also: {string.Join(' ', others.Select(o => o.Text))}",
+                problem.ActionText ?? swapped?.ActionText);
     }
 
     /// <summary>

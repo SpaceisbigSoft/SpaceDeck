@@ -342,7 +342,8 @@ public sealed partial class StatusLineService : ObservableObject
         .Concat(t.ShownReadings().Select(r => r.Sensor).Where(IsSwitchedOff)
             .Select(s => new StatusMissing(NameOf(s), d.Id) { SwitchedOff = SwitchedOffGroups.For(_store.CollectorStatus, s.HardwareKind, s.Kind)?.Name }))))];
 
-    private bool IsSwitchedOff(SensorItem sensor) => sensor.IsLost && SwitchedOffGroups.For(_store.CollectorStatus, sensor.HardwareKind, sensor.Kind) is not null;
+    /// <summary>Not only one that is lost: after a restart of the service it hasn't delivered yet.</summary>
+    private bool IsSwitchedOff(SensorItem sensor) => !RealReading.Is(sensor.Value) && SwitchedOffGroups.For(_store.CollectorStatus, sensor.HardwareKind, sensor.Kind) is not null;
 
     /// <summary>
     /// The alerts and every reading that has a mark: on a dashboard (also the sidebar's and a cooler screen's) by the tile's
