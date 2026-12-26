@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
@@ -141,7 +142,7 @@ public sealed partial class HistoryViewModel : ObservableObject
         };
         store.CustomizationApplied += _ =>
         {
-            Picker.Refresh(); // renamed / hidden sensors
+            RefreshPicker(); // renamed / hidden sensors
             RebuildSeries(); // legend names
         };
     }
@@ -213,8 +214,42 @@ public sealed partial class HistoryViewModel : ObservableObject
 
     partial void OnSearchTextChanged(string value)
     {
-        Picker.Refresh();
+        RefreshPicker();
         UpdateEmptyPicker();
+    }
+
+    /// <summary>A search for a kind ("power") lists the sensors of that kind first under each device, before others that only have the word in their name.</summary>
+    private void RefreshPicker()
+    {
+        using (Picker.DeferRefresh())
+        {
+            ((ListCollectionView)Picker).CustomSort = string.IsNullOrWhiteSpace(SearchText) ? null : new SearchedKindFirst(_store.Sensors, SearchText);
+        }
+    }
+
+    private sealed class SearchedKindFirst : IComparer
+    {
+        private readonly Dictionary<SensorItem, (int Group, int Rank, int Place)> _order = [];
+
+        public SearchedKindFirst(IEnumerable<SensorItem> sensors, string search)
+        {
+            var groups = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var sensor in sensors)
+            {
+                if (!groups.TryGetValue(sensor.GroupName, out var group))
+                {
+                    groups[sensor.GroupName] = group = groups.Count;
+                }
+
+                _order[sensor] = (group, SensorNames.IsKindSearched(sensor.Kind, search) ? 0 : 1, _order.Count);
+            }
+        }
+
+        public int Compare(object? x, object? y) => OrderOf(x).CompareTo(OrderOf(y));
+
+        /// <summary>One that is added while the list is filled anew stands last until the next refresh.</summary>
+        private (int Group, int Rank, int Place) OrderOf(object? item) =>
+            item is SensorItem sensor && _order.TryGetValue(sensor, out var order) ? order : (int.MaxValue, 0, 0);
     }
 
     private void UpdateEmptyPicker() => EmptyPicker = Picker.IsEmpty ? SensorWords.Empty("sensor", SearchText, isFiltered: false) : null;
@@ -617,7 +652,7 @@ public sealed partial class HistoryViewModel : ObservableObject
         _own.AddRange(ids.Select(id => _store.SensorsById.GetValueOrDefault(id)).OfType<SensorItem>().Distinct().Take(MaxSeries));
         _guest = _guest is not null && _store.SensorsById.GetValueOrDefault(_guest.Id) is { } guest && !_own.Contains(guest) ? guest : null;
         ShowSensors();
-        Picker.Refresh();
+        RefreshPicker();
         UpdateEmptyPicker();
         UpdateNotFound();
         if (IsLongWindow)
