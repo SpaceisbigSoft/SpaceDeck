@@ -41,6 +41,22 @@ public static class WarningTexts
     public static string More(int count, int shown) =>
         count > shown ? string.Create(CultureInfo.InvariantCulture, $"and {count - shown} more") : "";
 
+    /// <summary>For limits whose sensor isn't in the list, so they can't warn: "Not found: GPU Core. Its limits don’t work."; null = none.</summary>
+    /// <param name="missing">The sensor's name, and whether it is only switched off.</param>
+    public static string? LimitsWithoutSensor(IReadOnlyList<(string Name, bool IsSwitchedOff)> missing)
+    {
+        ArgumentNullException.ThrowIfNull(missing);
+        var sentences = new[] { Say("Not found", false), Say("Switched off", true) }.OfType<string>().ToList();
+        return sentences.Count == 0 ? null : string.Join(' ', sentences);
+
+        string? Say(string what, bool isOff) => missing.Where(m => m.IsSwitchedOff == isOff).Select(m => m.Name).ToList() switch
+        {
+            [] => null,
+            [var only] => $"{what}: {only}. Its limits don’t work.",
+            var several => string.Create(CultureInfo.InvariantCulture, $"{what}: {several.Count} sensors with limits. Those limits don’t work."),
+        };
+    }
+
     /// <summary>The one sentence when there is no row: the status line's own, unless that is about something the user started.</summary>
     public static StatusLine Calm(StatusLine line)
     {

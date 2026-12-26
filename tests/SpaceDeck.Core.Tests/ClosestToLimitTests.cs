@@ -207,6 +207,10 @@ public sealed class ClosestToLimitTests
     public void TheRest_IsCounted_AndCalmIsOneSentence()
     {
         Assert.Equal("and 4 more", WarningTexts.More(5, 1));
+        Assert.Null(WarningTexts.LimitsWithoutSensor([]));
+        Assert.Equal("Not found: GPU Core. Its limits don’t work.", WarningTexts.LimitsWithoutSensor([("GPU Core", false)]));
+        Assert.Equal("Not found: 2 sensors with limits. Those limits don’t work. Switched off: SSD. Its limits don’t work.",
+            WarningTexts.LimitsWithoutSensor([("A", false), ("SSD", true), ("B", false)]));
         Assert.Equal("", WarningTexts.More(3, 3));
         Assert.Equal(WarningTexts.Nothing, WarningTexts.Calm(new(StatusSeverity.Info, "Recording since 9:14 PM.")).Text);
         Assert.Equal(StatusSeverity.Waiting, WarningTexts.Calm(new(StatusSeverity.Waiting, "Waiting for sensors.")).Severity);

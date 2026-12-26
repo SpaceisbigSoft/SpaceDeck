@@ -62,7 +62,7 @@ public static class ReadingStates
     {
         ArgumentNullException.ThrowIfNull(sensor);
         return sensor.State.Kind == ReadingStateKind.NoReading && _store?.IsStale != true
-            && LostReadings.IsProblem(sensor.HardwareKind, sensor.HardwareId, _store?.SourceStatuses ?? []);
+            && LostReadings.IsProblem(sensor.HardwareKind, sensor.HardwareId, sensor.Kind, _store?.SourceStatuses ?? [], _store?.CollectorStatus);
     }
 
     /// <summary>What the rules need to know about a sensor on a tile.</summary>

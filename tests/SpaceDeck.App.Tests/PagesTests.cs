@@ -19,6 +19,7 @@ using SpaceDeck.Core.History;
 using SpaceDeck.Core.Layout;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Navigation;
+using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.Tests;
@@ -396,6 +397,8 @@ public class PagesTests
         Assert.Equal("Waiting for the graphics card", app.Alerts.MissingRules.Single().Detail);
         app.Store.ShowSettling(false);
         Assert.Equal("Not found", app.Alerts.MissingRules.Single().Detail);
+        app.Store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: false);
+        Assert.Equal("Switched off. These limits work again when graphics cards are switched on.", app.Alerts.MissingRules.Single().Detail);
 
         app.Alerts.RemoveMissingCommand.Execute(app.Alerts.MissingRules.Single());
         Assert.Empty(app.Alerts.MissingRules);
@@ -795,6 +798,27 @@ public class PagesTests
         app.Store.IsStale = true;
         Assert.Equal("No data since 9:14 PM.", app.Alerts.NothingRightNowText);
         Assert.Equal(4, told);
+    });
+
+    [Fact]
+    public void TheClassicAlertsPage_NamesLimitsWithoutTheirSensor() => WpfApp.Run(false, () =>
+    {
+        using var app = new TestApp();
+        const string card = "lhm:/gpu-nvidia/0/temperature/0";
+        app.Settings.AlertRules.Add(new AlertRule { SensorId = card, WarningAbove = 80 });
+        app.Store.Customizations.Set(card, new SensorOverride { Name = "My card" });
+        app.Fill();
+        app.Store.LastUpdate = DateTime.Now;
+        Assert.Equal("Waiting for readings.", app.Alerts.NothingRightNowText);
+        app.Store.ShowSettling(false);
+        app.Alerts.SearchText = "cpu"; // the search doesn't hide it here
+        Assert.Equal("Not found: My card. Its limits don’t work.", app.Alerts.NothingRightNowText);
+
+        app.Store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: false);
+        Assert.Equal("Switched off: My card. Its limits don’t work.", app.Alerts.NothingRightNowText);
+
+        app.Alerts.Alerts.SetCustomRule(new AlertRule { SensorId = card, WarningAbove = 80, Enabled = false });
+        Assert.Equal("Nothing needs attention.", app.Alerts.NothingRightNowText);
     });
 
     [Fact]

@@ -294,6 +294,11 @@ public sealed partial class AlertsViewModel : ObservableObject
                 FindBlocked();
                 OnPropertyChanged(nameof(NothingRightNowText));
             }
+            else if (e.PropertyName == nameof(SensorStore.CollectorStatus))
+            {
+                FindMissingRules(); // or "Switched off"
+                OnPropertyChanged(nameof(NothingRightNowText));
+            }
             else if (e.PropertyName is nameof(SensorStore.IsStale) or nameof(SensorStore.StaleText) or nameof(SensorStore.LastUpdate) or nameof(SensorStore.SourceStatuses))
             {
                 FindBlocked();
@@ -330,7 +335,21 @@ public sealed partial class AlertsViewModel : ObservableObject
         : _store.LastUpdate is null ? "Waiting for readings."
         : AppNotices.SourceProblem(_store.SourceStatuses, _store.Hardware) is { Status: SourceStatus.Error, Message: { Length: > 0 } problem } ? problem // as in the bar above
         : Rows.FirstOrDefault(r => r.Blocked is not null) is { } row ? $"{row.Sensor.Name}: {row.Blocked} Its limits don’t work."
-        : "Nothing needs attention.";
+        : LimitsWithoutSensor() ?? WarningTexts.Nothing;
+
+    /// <summary>Limits that are on and can't warn, as their sensor isn't there. Not from <see cref="MissingRules"/>: the search shortens that.</summary>
+    private string? LimitsWithoutSensor()
+    {
+        var missing = _settings.AlertRules.Where(r => r is { Enabled: true, HasLimits: true } && !_store.SensorsById.ContainsKey(r.SensorId))
+            .Select(r => (Name: NameOfMissing(r.SensorId), IsSwitchedOff: SwitchedOff(r.SensorId) is not null)).ToList();
+        return _store.IsSettling && missing.Exists(m => !m.IsSwitchedOff) ? "Waiting for readings." : WarningTexts.LimitsWithoutSensor(missing);
+    }
+
+    private string NameOfMissing(string sensorId) =>
+        _store.Customizations.Get(sensorId)?.Name ?? _store.Customizations.Known(sensorId)?.Name ?? sensorId;
+
+    /// <summary>The switch that keeps a sensor that isn't there from being read, or null.</summary>
+    private SwitchedOffGroup? SwitchedOff(string sensorId) => SwitchedOffGroups.For(_store.CollectorStatus, ReadingState.KindOfId(sensorId));
 
     /// <summary>No sensor list yet: there is nothing to set limits for (new look).</summary>
     public bool WaitsForSensors => _store.Sensors.Count == 0;
@@ -704,6 +723,7 @@ public sealed partial class AlertsViewModel : ObservableObject
         OnPropertyChanged(nameof(WaitsForSensors));
         FindMissingRules();
         RefreshCandidates();
+        OnPropertyChanged(nameof(NothingRightNowText));
     }
 
     private void FindBlocked()
@@ -733,9 +753,12 @@ public sealed partial class AlertsViewModel : ObservableObject
         foreach (var rule in _settings.AlertRules.Where(r => !_store.SensorsById.ContainsKey(r.SensorId)))
         {
             var known = _store.Customizations.Known(rule.SensorId);
-            var state = _store.IsSettling ? ReadingState.WaitingFor(ReadingState.KindOfId(rule.SensorId)) : ReadingState.NotFound(null);
-            var missing = new MissingRule(rule.SensorId, _store.Customizations.Get(rule.SensorId)?.Name ?? known?.Name ?? rule.SensorId,
-                known is null ? state.Text : $"{state.Text} · {known.Hardware}");
+            var off = SwitchedOff(rule.SensorId);
+            var state = off is not null ? "Switched off"
+                : (_store.IsSettling ? ReadingState.WaitingFor(ReadingState.KindOfId(rule.SensorId)) : ReadingState.NotFound(null)).Text;
+            var missing = new MissingRule(rule.SensorId, NameOfMissing(rule.SensorId),
+                (known is null ? state : $"{state} · {known.Hardware}")
+                + (off is null ? "" : $". These limits work again when {off.Name} are switched on.")); // so nobody removes them
             if (SearchText.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word =>
                     missing.Name.Contains(word, StringComparison.OrdinalIgnoreCase) || missing.Detail.Contains(word, StringComparison.OrdinalIgnoreCase)))
             {
