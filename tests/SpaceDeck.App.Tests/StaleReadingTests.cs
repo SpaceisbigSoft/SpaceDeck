@@ -61,6 +61,30 @@ public class StaleReadingTests
         }
     }
 
+    /// <summary>The value stays the same, so nothing but the time says that the mark is over.</summary>
+    [Fact]
+    public void ATouchOfALimit_IsToldToEnd_AlsoForATilesOwnLimit()
+    {
+        var item = new SensorItem(new SensorInfo("cpu", "cpu", "CPU Package", SensorKind.Temperature, "°C", "lhm", null), "CPU", HardwareKind.Cpu, new DisplayOptions());
+        using var tile = new TileReading(item, new Core.Dashboards.TileSpec { Critical = 80 }, new DisplayOptions());
+        item.Update(80, 20, 90, 1000);
+        var told = new List<string>();
+        item.PropertyChanged += (_, e) => told.Add("sensor " + e.PropertyName);
+        tile.PropertyChanged += (_, e) => told.Add("tile " + e.PropertyName);
+        for (var i = 2; i <= 10; i++)
+        {
+            item.Update(79, 20, 90, i * 1000);
+            Assert.Equal((ValueLevel.Warning, ValueLevel.Critical), (item.Level, tile.Level));
+        }
+
+        told.Clear();
+        item.Update(79, 20, 90, 11_000);
+        Assert.Equal((ValueLevel.Normal, ValueLevel.Normal), (item.Level, tile.Level));
+        Assert.Contains("sensor Level", told);
+        Assert.Contains("tile Level", told);
+        Assert.Contains("tile Brush", told);
+    }
+
     [Fact]
     public void ARepeatedValue_StaysOnScreen_ButIsNoReading()
     {

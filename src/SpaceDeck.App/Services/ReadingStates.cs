@@ -285,7 +285,8 @@ public static class ReadingStates
 
     private static void Observe(long timestampUnixMs)
     {
-        List<string> changed = [.. Limits.Observe(id => _store?.SensorsById.GetValueOrDefault(id)?.Value, timestampUnixMs)];
+        List<string> changed = [.. Limits.Observe(id => _store?.SensorsById.GetValueOrDefault(id)?.Value, timestampUnixMs,
+            id => _store?.SensorsById.GetValueOrDefault(id)?.IsRepeated == true)];
         foreach (var ((id, percent), tracker) in Trackers)
         {
             var before = (tracker.IsFull, tracker.HasWords);
