@@ -95,6 +95,10 @@ public sealed class AlertService : IDisposable
                 _memoryIsOff = !_memoryIsOff;
                 Rebuild();
             }
+            else if (e.PropertyName == nameof(SensorStore.SwitchedOff))
+            {
+                Rebuild(); // the sensor list without a card can come before the word that it is switched off
+            }
         };
 
         // A replay is about recorded values, not this PC: its end isn't "monitoring stopped".
@@ -285,7 +289,7 @@ public sealed class AlertService : IDisposable
             RecallFan(sensor);
             if (rule is not { Enabled: true, HasLimits: true }
                 || (_memoryIsOff && IsMemoryTemperature(sensor.Id))
-                || (_memoryIsOff && _store.CalculatedSensors.FirstOrDefault(c => c.SensorId == sensor.Id)?.IsWithout(IsMemoryTemperature) == true)) // no reading would end its alert
+                || _store.CalculatedSensors.FirstOrDefault(c => c.SensorId == sensor.Id)?.IsWithout(IsInputOff) == true) // no reading would end its alert
             {
                 continue;
             }
@@ -328,6 +332,9 @@ public sealed class AlertService : IDisposable
 
         FindNewLimits();
     }
+
+    /// <summary>A stick's temperature at once, before its last value is gone.</summary>
+    private bool IsInputOff(string id) => (_memoryIsOff && IsMemoryTemperature(id)) || BlockedSensors.IsSwitchedOff(_store, id);
 
     private bool IsMemoryTemperature(string id) =>
         _store.SensorsById.TryGetValue(id, out var sensor) && sensor is { HardwareKind: HardwareKind.Memory, Kind: SensorKind.Temperature };

@@ -100,6 +100,58 @@ public sealed class AlertServiceTests
         Assert.Empty(pc.Alerts.Active);
     });
 
+    /// <summary>Graphics cards and drives leave the sensor list; the calculated sensor stays, without a value that could end its alert.</summary>
+    [Theory]
+    [InlineData("lhm:/gpu-amd/0", true)]
+    [InlineData("lhm:/gpu-amd/0", false)]
+    [InlineData("lhm:/nvme/0", true)]
+    [InlineData("lhm:/nvme/0", false)]
+    public void SwitchingADeviceOff_EndsTheAlertOfACalculatedSensorFromIt(string device, bool isToldFirst) => WpfApp.Run(() =>
+    {
+        var input = device + "/temperature/0";
+        using var pc = new Pc(calculated: new() { Id = "hot", Name = "Above the stick", Operation = SpaceDeck.Core.Calculated.CalcOperation.Difference, Inputs = [input, Stick], Kind = SensorKind.Temperature, Unit = "°C" });
+        CollectorStatusMessage Switch(bool isOn) => new(1000, isOn, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: isOn);
+        void List(int version, bool hasDevice) => pc.Store.ApplyCatalog(new SensorCatalog(version,
+            [new HardwareInfo("lhm:/memory/dimm/0", "Memory stick", HardwareKind.Memory, null, "lhm"), .. hasDevice ? new[] { new HardwareInfo(device, "Device", device.Contains("gpu", StringComparison.Ordinal) ? HardwareKind.Gpu : HardwareKind.Storage, null, "lhm") } : []],
+            [new SensorInfo(Stick, "lhm:/memory/dimm/0", "DIMM #1", SensorKind.Temperature, "°C", "lhm", null), .. hasDevice ? new[] { new SensorInfo(input, device, "Core", SensorKind.Temperature, "°C", "lhm", null) } : []]));
+        void Read(int version, params float?[] values)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                pc.Store.OnValues(new ValuesMessage(version, i, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (version * 10000) + (i * 1000), values, values, values));
+                WpfApp.Settle();
+            }
+        }
+
+        pc.Store.CollectorStatus = Switch(true);
+        pc.Alerts.SetCustomRule(new AlertRule { SensorId = "calc:hot", WarningAbove = 10 });
+        List(2, hasDevice: true);
+        Read(2, 40, 60);
+        Assert.Equal("calc:hot", Assert.Single(pc.Alerts.Active).Sensor.Id);
+
+        // A card that is only gone may be back in a moment: its alert stands.
+        List(3, hasDevice: false);
+        Read(3, 40);
+        Assert.Single(pc.Alerts.Active);
+        List(4, hasDevice: true);
+        Read(4, 40, 60);
+
+        if (isToldFirst)
+        {
+            pc.Store.CollectorStatus = Switch(false);
+        }
+
+        List(5, hasDevice: false);
+        pc.Store.CollectorStatus = Switch(false);
+        Assert.Empty(pc.Alerts.Active);
+        Assert.Equal(AlertLevel.Normal, pc.Alerts.HighestLevel);
+
+        pc.Store.CollectorStatus = Switch(true);
+        List(6, hasDevice: true);
+        Read(6, 40, 60);
+        Assert.Single(pc.Alerts.Active);
+    });
+
     [Fact]
     public void ARepeatedReading_RaisesAnAlert_ButEndsNone() => WpfApp.Run(() =>
     {

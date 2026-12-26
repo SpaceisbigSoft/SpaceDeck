@@ -62,7 +62,7 @@ public static class BlockedSensors
     }
 
     /// <summary>Not there, or there without a value (a memory stick's temperature), because of its switch.</summary>
-    private static bool IsSwitchedOff(SensorStore store, string id) => store.SensorsById.TryGetValue(id, out var sensor)
+    internal static bool IsSwitchedOff(SensorStore store, string id) => store.SensorsById.TryGetValue(id, out var sensor)
         ? sensor.Value is null && store.IsSwitchedOff(sensor.HardwareKind, sensor.Kind)
         : store.IsSwitchedOff(ReadingState.KindOfId(id));
 
