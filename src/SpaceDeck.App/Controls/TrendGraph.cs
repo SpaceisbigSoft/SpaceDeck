@@ -265,11 +265,13 @@ public sealed partial class TrendGraph : FrameworkElement, IPixelGridElement
 
     /// <summary>
     /// Where the texts of the scale's ends start (y): inside the graph, centred on their lines when the limit's number is too
-    /// close for that, and null (left out) when it is closer still.
+    /// close for that, and null (left out) when it is closer still or there is no room outside the graph.
     /// </summary>
     /// <param name="limit">The limit's line; null without a number there.</param>
     /// <param name="size">The font size: numbers this far apart (from middle to middle) don't touch.</param>
-    internal static (double? Maximum, double? Minimum) EndTexts(double top, double bottom, double? limit, double height, double size)
+    /// <param name="above">The free height above the graph; a number centred on its line reaches out by less than half its size.</param>
+    /// <param name="below">The same below it.</param>
+    internal static (double? Maximum, double? Minimum) EndTexts(double top, double bottom, double? limit, double height, double size, double above, double below)
     {
         var (maximum, minimum) = (top - 2, bottom - height + 2);
         if (limit is not { } line)
@@ -277,10 +279,10 @@ public sealed partial class TrendGraph : FrameworkElement, IPixelGridElement
             return (maximum, minimum);
         }
 
-        var half = height / 2;
+        var (half, digits) = (height / 2, size * 0.45);
         return (
-            line - half >= maximum + height ? maximum : line - top >= size ? top - half : null,
-            line + half <= minimum ? minimum : bottom - line >= size ? bottom - half : null);
+            line - half >= maximum + height ? maximum : line - top >= size && digits <= above ? top - half : null,
+            line + half <= minimum ? minimum : bottom - line >= size && digits <= below ? bottom - half : null);
     }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
@@ -327,7 +329,7 @@ public sealed partial class TrendGraph : FrameworkElement, IPixelGridElement
         // Tall enough for three texts above each other.
         var showsHalf = half.Width > 0 && plot.Height > 3.5 * minimum.Height;
         var limit = Snap(double.IsFinite(Limit) ? Math.Clamp(1 - Limit, 0, 1) * (plot.Height - hair) : 0);
-        var (maximumTop, minimumTop) = EndTexts(top, bottom, limitNumber is null ? null : limit, minimum.Height, LabelSize);
+        var (maximumTop, minimumTop) = EndTexts(top, bottom, limitNumber is null ? null : limit, minimum.Height, LabelSize, Margin.Top, below + Margin.Bottom);
         var grid = Line(GridBrush, hair);
         dc.DrawLine(grid, new Point(0, top), new Point(plot.Width, top));
         dc.DrawLine(grid, new Point(0, bottom), new Point(plot.Width, bottom));

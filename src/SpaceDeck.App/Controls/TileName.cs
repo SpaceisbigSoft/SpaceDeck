@@ -16,8 +16,12 @@ public sealed class TileStack : StackPanel
     internal static readonly DependencyProperty NameWidthProperty = DependencyProperty.RegisterAttached("NameWidth", typeof(double), typeof(TileStack),
         new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.Inherits | FrameworkPropertyMetadataOptions.AffectsMeasure));
 
+    /// <summary>What a second line took when it didn't fit, and the text size then; 0 before that.</summary>
+    private (double Height, double TextSize) _second;
+
     protected override Size MeasureOverride(Size constraint)
     {
+        var textSize = SkinManager.Double("Skin.Size.Body", 14);
         if (double.IsInfinity(constraint.Width) || double.IsInfinity(constraint.Height))
         {
             return MeasureWith(0, constraint); // how much room there is isn't known yet
@@ -27,14 +31,22 @@ public sealed class TileStack : StackPanel
         {
             // Every reading may come by here: don't try again what can't fit.
             var single = base.MeasureOverride(constraint);
-            if (single.Height + (SkinManager.Double("Skin.Size.Body", 14) * 1.3) > constraint.Height)
+            var second = _second is { Height: > 0 } known && known.TextSize == textSize ? known.Height : textSize * 1.3;
+            if (single.Height + second > constraint.Height + 0.5)
             {
                 return single;
             }
         }
 
         var size = MeasureWith(constraint.Width, constraint);
-        return size.Height > constraint.Height + 0.5 ? MeasureWith(0, constraint) : size;
+        if (size.Height <= constraint.Height + 0.5)
+        {
+            return size;
+        }
+
+        var one = MeasureWith(0, constraint);
+        _second = (size.Height - one.Height, textSize);
+        return one;
     }
 
     private Size MeasureWith(double nameWidth, Size constraint)
@@ -68,7 +80,7 @@ public sealed class TileName : Decorator
 
     /// <summary>The least room this name had in this tile and type.</summary>
     private double _least = double.PositiveInfinity;
-    private (string Text, double Tile, Size Line) _leastFor;
+    private (string Text, double Tile, Size Line, string? Words, double Beside) _leastFor;
     private double _laidWidth = double.PositiveInfinity;
 
     public string Text
@@ -145,9 +157,10 @@ public sealed class TileName : Decorator
             var wraps = false;
             if (tile > 0)
             {
-                if (_leastFor != (text, tile, line))
+                var now = (text, tile, line, Words, Beside);
+                if (_leastFor != now)
                 {
-                    (_leastFor, _least) = ((text, tile, line), double.PositiveInfinity);
+                    (_leastFor, _least) = (now, double.PositiveInfinity);
                 }
 
                 // Once on two lines it stays there: a value beside it that gets a digit less must not move what is below.
