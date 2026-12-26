@@ -129,7 +129,14 @@ public sealed partial class HistoryViewModel : ObservableObject
                 Hint = null;
             }
 
-            _ = LoadLongAsync();
+            if (HasNoChoice)
+            {
+                Restore(); // the looks start with different sensors; loads too
+            }
+            else
+            {
+                _ = LoadLongAsync();
+            }
         };
         store.CustomizationApplied += _ =>
         {
@@ -575,13 +582,14 @@ public sealed partial class HistoryViewModel : ObservableObject
     private static readonly LongSeries EmptySeries = new(new TimeSeries(2), null, null);
 
     /// <summary>A charted sensor's points, with each point's lowest and highest reading when the points are averages.</summary>
-    private sealed record LongSeries(TimeSeries Values, TimeSeries? Low, TimeSeries? High);
+    internal sealed record LongSeries(TimeSeries Values, TimeSeries? Low, TimeSeries? High);
+
+    /// <summary>The user never chose sensors, nor took all off: the page shows <see cref="DefaultIds"/>.</summary>
+    private bool HasNoChoice => _settings.HistorySensors.Count == 0 && !_settings.HistoryIsEmpty;
 
     private void Restore()
     {
-        var ids = _settings.HistorySensors.Count > 0 || _settings.HistoryIsEmpty
-            ? _settings.HistorySensors
-            : DefaultIds();
+        var ids = HasNoChoice ? DefaultIds() : _settings.HistorySensors;
 
         // A new sensor list has new items.
         _own.Clear();
@@ -597,8 +605,9 @@ public sealed partial class HistoryViewModel : ObservableObject
         }
     }
 
-    /// <summary>The CPU temperature and each GPU's (discrete first), then their power in the same order, found by the default
-    /// dashboard's names (Intel and AMD). The watts get a chart of their own.</summary>
+    /// <summary>The CPU temperature and each GPU's (discrete first), found by the default dashboard's names (Intel and AMD). In the
+    /// new look then their power in the same order: there the watts get a chart of their own, in the classic one they would be on
+    /// the scale of the temperatures.</summary>
     private List<string> DefaultIds()
     {
         var gpus = DefaultDashboard.GpusByImportance(_store.Sensors).ToList();
@@ -606,9 +615,17 @@ public sealed partial class HistoryViewModel : ObservableObject
         [
             DefaultDashboard.Pick(_store.Sensors, HardwareKind.Cpu, SensorKind.Temperature, DefaultDashboard.CpuTemperatureNames, anyFallback: false),
             .. gpus.Select(gpu => DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, DefaultDashboard.GpuTemperatureNames, anyFallback: false)),
-            DefaultDashboard.Pick(_store.Sensors, HardwareKind.Cpu, SensorKind.Power, ["CPU Package", "Package", "CPU PPT"], anyFallback: false),
-            .. gpus.Select(gpu => DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Power, ["GPU Package", "GPU Power", "GPU Core"], anyFallback: false)),
         ];
+        if (SkinManager.NewLook)
+        {
+            sensors =
+            [
+                .. sensors,
+                DefaultDashboard.Pick(_store.Sensors, HardwareKind.Cpu, SensorKind.Power, ["CPU Package", "Package", "CPU PPT"], anyFallback: false),
+                .. gpus.Select(gpu => DefaultDashboard.Pick(gpu, HardwareKind.Gpu, SensorKind.Power, ["GPU Package", "GPU Power", "GPU Core"], anyFallback: false)),
+            ];
+        }
+
         return [.. sensors.OfType<SensorItem>().Select(s => s.Id)];
     }
 
