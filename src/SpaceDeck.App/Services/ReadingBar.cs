@@ -305,7 +305,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
             IsDeviation = scale is { HasScale: true, MiddleText: not null };
             Minimum = scale.HasScale ? scale.Minimum : double.NaN;
             Maximum = scale.HasScale ? scale.Maximum : double.NaN;
-            Mark = scale.Mark ?? double.NaN;
+            Mark = scale.LineMark ?? double.NaN;
             Marks = scale.Marks;
             WordsMark = (scale.Marks.Second ?? scale.Marks.First)?.At ?? double.NaN;
             FirstLimitMark = scale.SingleMark ?? double.NaN;
@@ -326,7 +326,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         ShortLimitText = scale.Words.Narrow;
         ShortestLimitText = scale.Words.Shortest;
         FirstLimitText = scale.Words.Single;
-        MarkText = scale.MarkText;
+        MarkText = scale.LineText;
 
         PeakPosition = scale.PositionOf(_sensor.Max) ?? double.NaN;
 

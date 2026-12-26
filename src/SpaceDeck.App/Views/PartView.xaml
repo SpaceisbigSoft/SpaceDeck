@@ -274,7 +274,10 @@
             </Grid>
             <Grid Grid.Column="3" Margin="6,0,0,0" MinWidth="{Binding Sizes.LimitMin, RelativeSource={RelativeSource AncestorType=v:PartView}}"
                   Visibility="{Binding Sizes.HasLimits, RelativeSource={RelativeSource AncestorType=v:PartView}, Converter={StaticResource VisibleWhen}}">
-              <TextBlock x:Name="Limit" MaxWidth="130" Text="{Binding Bar.ScaleText}" ToolTip="{Binding Bar.ScaleToolTip}" Style="{StaticResource PartFaint}" />
+              <c:FirstThatFits x:Name="Limit" MaxWidth="{Binding Sizes.LimitMax, RelativeSource={RelativeSource AncestorType=v:PartView}}">
+                <TextBlock Text="{Binding Bar.ScaleText}" ToolTip="{Binding Bar.ScaleToolTip}" Style="{StaticResource PartFaint}" />
+                <TextBlock Text="{Binding Bar.ShortScaleText}" ToolTip="{Binding Bar.ScaleToolTip}" Style="{StaticResource PartFaint}" />
+              </c:FirstThatFits>
             </Grid>
           </Grid>
           <!-- Without room for the time just "No reading": half a time says nothing. -->

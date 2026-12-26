@@ -219,7 +219,33 @@ public sealed class ReadingRulesTests
     public void AGraphsLine_HasItsOwnNumber()
     {
         var scale = ReadingScale.Of(CpuTemperature() with { Rule = new AlertRule { WarningBelow = 10, CriticalAbove = 95 } }, culture: Us);
-        Assert.Equal(("critical from 95", 0.95), (scale.MarkText, scale.Mark));
+        Assert.Equal(("critical from 95", 0.95), (scale.LineText, scale.LineMark));
+
+        // The first limit the scale reaches, with its own words; a low one where there is no other.
+        scale = ReadingScale.Of(CpuTemperature() with { TileMinimum = 90, TileMaximum = 100 }, culture: Us);
+        Assert.Equal(("critical from 95", 0.5), (scale.LineText, scale.LineMark));
+        var fan = Facts(SensorKind.Fan, HardwareKind.SuperIo, "Pump Fan") with { Maximum = 1000, Rule = new AlertRule { WarningBelow = 800, CriticalBelow = 600 } };
+        scale = ReadingScale.Of(fan, culture: Us);
+        Assert.Equal(("warns below 800", 0.8), (scale.LineText, scale.LineMark));
+        scale = ReadingScale.Of(fan with { Rule = new AlertRule { CriticalBelow = 200 } }, culture: Us);
+        Assert.Equal(("", null), (scale.LineText, scale.LineMark));
+    }
+
+    /// <summary>Asked for with every reading: the same facts give the same scale, and whatever it is made from makes a new one.</summary>
+    [Fact]
+    public void AScale_IsWrittenOnce()
+    {
+        var rule = new AlertRule { WarningAbove = 85, CriticalAbove = 95 };
+        var facts = CpuTemperature() with { Rule = rule };
+        var scale = ReadingScale.Of(facts, culture: Us);
+        Assert.Same(scale, ReadingScale.Of(facts with { Held = AlertLevel.Critical }, culture: Us));
+        Assert.NotEqual(scale, ReadingScale.Of(facts, TemperatureUnit.Fahrenheit, Us));
+        Assert.Equal("0", ReadingScale.Of(facts, culture: Us).MinimumText);
+        rule.WarningAbove = 82.5; // the same object, changed
+        Assert.Equal("warns at 82.5, critical from 95", ReadingScale.Of(facts, culture: Us).Words.Full);
+        var comma = (CultureInfo)Us.Clone(); // the same name with the user's own decimal sign
+        comma.NumberFormat.NumberDecimalSeparator = ",";
+        Assert.Equal("warns at 82,5, critical from 95", ReadingScale.Of(facts, culture: comma).Words.Full);
     }
 
     [Fact]

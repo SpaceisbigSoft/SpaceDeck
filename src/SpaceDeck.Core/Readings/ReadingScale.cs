@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Formatting;
@@ -70,8 +71,14 @@ public sealed record ReadingScale
     /// <summary>The limits beside a bar. On a tile's own scale only those it reaches.</summary>
     public LimitWords Words { get; private init; } = new("", "", "", "");
 
-    /// <summary>The limit at <see cref="Mark"/> alone, for the line in a graph.</summary>
-    public string MarkText { get; private init; } = "";
+    /// <summary>Limits with numbers are set and named by <see cref="Words"/>, whether a learned scale reaches them yet or not.</summary>
+    public bool HasLimitWords { get; private init; }
+
+    /// <summary>The line in a graph and the mark on a gauge, 0–1: the first limit on the scale, an upper one before a low one.</summary>
+    public double? LineMark { get; private init; }
+
+    /// <summary>The limit at <see cref="LineMark"/>, "warns at 85"; empty without one.</summary>
+    public string LineText { get; private init; } = "";
 
     /// <summary>The words that belong to a state: both limits once it is critical.</summary>
     public string LimitTextFor(BarState state) => state == BarState.Critical ? FullLimitText : LimitText;
@@ -95,16 +102,43 @@ public sealed record ReadingScale
         ArgumentNullException.ThrowIfNull(reading);
         culture ??= CultureInfo.CurrentCulture;
         var limits = ReadingRules.LimitsOf(reading);
+        var rule = limits?.Rule;
+        var key = new Key(reading.Kind, reading.Nominal, reading.Minimum, reading.Maximum, reading.TileMinimum, reading.TileMaximum, limits?.Source,
+            rule?.WarningAbove, rule?.CriticalAbove, rule?.WarningBelow, rule?.CriticalBelow, unit, NumberFormatInfo.GetInstance(culture));
+        if (Written.TryGetValue(key, out var known))
+        {
+            return known;
+        }
+
+        if (Written.Count >= MostWritten)
+        {
+            Written.Clear();
+        }
+
+        return Written[key] = Make(reading, limits, unit, culture);
+    }
+
+    /// <summary>Everything a scale is made from. The number format by itself: two cultures of one name can write numbers differently.</summary>
+    private readonly record struct Key(SensorKind Kind, double? Nominal, double? Minimum, double? Maximum, double? TileMinimum, double? TileMaximum, LimitSource? Source,
+        double? WarningAbove, double? CriticalAbove, double? WarningBelow, double? CriticalBelow, TemperatureUnit Unit, NumberFormatInfo Numbers);
+
+    /// <summary>Asked for with every reading of every sensor, and nearly always the same: written once. Emptied when full, as learned maxima leave old ones behind.</summary>
+    private static readonly ConcurrentDictionary<Key, ReadingScale> Written = new();
+
+    private const int MostWritten = 1000;
+
+    private static ReadingScale Make(ReadingFacts reading, ReadingLimits? limits, TemperatureUnit unit, IFormatProvider culture)
+    {
         var (shortText, fullText, criticalText, named, write) = WordsOf(reading, limits, unit, culture);
+        var words = named.Count > 0 ? write(named) : new(shortText, shortText, shortText, shortText);
         var scale = new ReadingScale
         {
             LimitText = shortText,
             FullLimitText = fullText,
             CriticalText = criticalText,
-            BothLimitsText = named.Count > 0 ? write(named).Full : shortText,
-            Words = named.Count > 0 ? write(named) : new(shortText, shortText, shortText, shortText),
-            MarkText = limits?.Rule is not { } its ? "" : its.WarningAbove is { } high ? write([new(high, IsLow: false, IsCritical: false)]).Full
-                : its.CriticalAbove is { } top ? write([new(top, IsLow: false, IsCritical: true)]).Full : "",
+            BothLimitsText = words.Full,
+            Words = words,
+            HasLimitWords = named.Count > 0,
             Kind = reading.Kind,
             Unit = unit,
         };
@@ -144,7 +178,12 @@ public sealed record ReadingScale
         double? mark = limits is { Rule: var rule } && (rule.WarningAbove ?? rule.CriticalAbove) is { } limit ? (limit - minimum) / (max - minimum) : null;
         double? critical = limits is { Rule: { WarningAbove: not null, CriticalAbove: { } second } } ? (second - minimum) / (max - minimum) : null;
         double Share(NamedLimit limit) => (limit.Value - minimum) / (max - minimum);
-        var drawn = named.Where(l => Share(l) is >= 0 and <= 1).ToList();
+        bool IsOnScale(NamedLimit limit) => Share(limit) is >= 0 and <= 1;
+        var drawn = named.Where(IsOnScale).ToList();
+        var barWords = !ownScale || drawn.Count == named.Count ? words : write(drawn);
+
+        // Not for "if it stops", which names no number.
+        var line = named.Count == 0 ? [] : LimitsIn(limits!.Rule).OrderBy(l => l.IsLow).Where(IsOnScale).Take(1).ToList();
         return scale with
         {
             HasScale = true,
@@ -152,7 +191,10 @@ public sealed record ReadingScale
             SingleMark = (ownScale ? drawn : named) is [var single, ..] ? Math.Clamp(Share(single), 0, 1) : null,
 
             // Not for a learned end: it grows when a reading passes its limit, and the words would come and go with the state.
-            Words = !ownScale || drawn.Count == named.Count ? scale.Words : write(drawn),
+            Words = barWords,
+            HasLimitWords = barWords.Full.Length > 0 && named.Count > 0,
+            LineMark = line.Count > 0 ? Share(line[0]) : null,
+            LineText = line.Count > 0 ? write(line).Full : "",
             CriticalMark = critical is >= 0 and <= 1 ? critical : null,
             IsSeenRange = isSeenRange,
             Minimum = minimum,
@@ -195,6 +237,9 @@ public sealed record ReadingScale
             MaximumText = Text(top.Maximum),
             Mark = Moved(top.Mark),
             CriticalMark = Moved(top.CriticalMark),
+            LineMark = Moved(top.LineMark),
+            SingleMark = Moved(top.SingleMark),
+            Marks = RulerMarks.Of(top.Marks.All.Select(m => m with { At = Moved(m.At)!.Value })),
         };
     }
 
@@ -205,12 +250,28 @@ public sealed record ReadingScale
     /// <summary>The numbers a bar and the table name: both limits, or only the warning where that would be more than two.</summary>
     private static List<NamedLimit> NamedOf(AlertRule rule)
     {
-        List<NamedLimit> Sides(double? low, double? high, bool isCritical) =>
-            [.. new[] { low is { } l ? new NamedLimit(l, true, isCritical) : (NamedLimit?)null, high is { } h ? new NamedLimit(h, false, isCritical) : null }.OfType<NamedLimit>()];
+        var all = LimitsIn(rule);
+        var warns = all.Where(l => !l.IsCritical).ToList();
+        return all.Count > 2 && warns.Count > 0 ? warns : all;
+    }
 
-        var warns = Sides(rule.WarningBelow, rule.WarningAbove, false);
-        var critical = Sides(rule.CriticalBelow, rule.CriticalAbove, true);
-        return warns.Count == 0 ? critical : warns.Count + critical.Count > 2 ? warns : [.. warns, .. critical];
+    /// <summary>All of a rule's limits: the warning's before the critical ones, of each the low one first.</summary>
+    private static List<NamedLimit> LimitsIn(AlertRule rule)
+    {
+        var limits = new List<NamedLimit>();
+        Add(rule.WarningBelow, true, false);
+        Add(rule.WarningAbove, false, false);
+        Add(rule.CriticalBelow, true, true);
+        Add(rule.CriticalAbove, false, true);
+        return limits;
+
+        void Add(double? value, bool isLow, bool isCritical)
+        {
+            if (value is { } v)
+            {
+                limits.Add(new(v, isLow, isCritical));
+            }
+        }
     }
 
     /// <summary>The words for up to two limits, from the longest to the shortest.</summary>
@@ -218,17 +279,17 @@ public sealed record ReadingScale
     {
         double? At(bool isCritical, bool isLow) => limits.Where(l => l.IsCritical == isCritical && l.IsLow == isLow).Select(l => (double?)l.Value).FirstOrDefault();
         string All(params string?[] parts) => string.Join(", ", parts.OfType<string>());
-        string Text() => All(Phrase("warns", "at", At(false, true), At(false, false), number), Phrase("critical", "from", At(true, true), At(true, false), number));
+        var text = All(Phrase("warns", "at", At(false, true), At(false, false), number), Phrase("critical", "from", At(true, true), At(true, false), number));
         if (limits.Count < 2)
         {
-            return new(Text(), Text(), Text(), Text());
+            return new(text, text, text, text);
         }
 
         // "80 and 90 %": the sign once. Two on different sides stand as on the scale, the low one first.
         var (first, second) = limits[1].IsLow && !limits[0].IsLow ? (limits[1], limits[0]) : (limits[0], limits[1]);
         var (one, other) = (number(first.Value), number(second.Value));
         var pair = $"{(one.EndsWith(" %", StringComparison.Ordinal) ? one[..^2] : one)} and {other}";
-        return new(Text(), first.IsLow != second.IsLow ? $"below {one}, above {other}" : first.IsLow ? "below " + pair : "limits " + pair, pair,
+        return new(text, first.IsLow != second.IsLow ? $"below {one}, above {other}" : first.IsLow ? "below " + pair : "limits " + pair, pair,
             Write([limits[0]], number).Full);
     }
 
