@@ -19,6 +19,7 @@ public sealed class HeldLevelTests
     public void AMissedReading_IsNormal_AndForgetsNothing()
     {
         Assert.Equal([AlertLevel.Warning, AlertLevel.Normal, AlertLevel.Normal, AlertLevel.Warning], Levels(80, null, double.NaN, 79));
+        Assert.True(_held.IsMarked);
         _held.Forget();
         Assert.Equal([AlertLevel.Normal], Levels(79));
     }
@@ -34,5 +35,59 @@ public sealed class HeldLevelTests
         Assert.Equal([AlertLevel.Warning, AlertLevel.Warning], Levels(80, 79));
     }
 
-    private List<AlertLevel> Levels(params double?[] values) => [.. values.Select(v => _held.Next(_limits, v))];
+    [Theory]
+    [InlineData(80, 79, AlertLevel.Warning, AlertLevel.Normal)]
+    [InlineData(90, 89, AlertLevel.Critical, AlertLevel.Warning)]
+    public void ATouchOfALimit_MarksForTenSeconds(double touch, double after, AlertLevel marked, AlertLevel then)
+    {
+        Assert.Equal([marked, .. Enumerable.Repeat(marked, 9), then, then], Levels([touch, .. Enumerable.Repeat<double?>(after, 11)]));
+        Assert.Equal(then != AlertLevel.Normal, _held.IsMarked);
+    }
+
+    /// <summary>A value shown again while a read is late: its mark stands, but the ten seconds go on.</summary>
+    [Fact]
+    public void ARepeatedValue_DoesNotStartTheTimeOver()
+    {
+        Assert.Equal(AlertLevel.Warning, Next(80));
+        for (var i = 0; i < 12; i++)
+        {
+            Assert.Equal(AlertLevel.Warning, Next(80, isRepeated: true)); // still past it
+        }
+
+        Assert.Equal(AlertLevel.Normal, Next(79));
+
+        Next(80);
+        Assert.Equal([.. Enumerable.Repeat(AlertLevel.Warning, 9), AlertLevel.Normal], Enumerable.Range(0, 10).Select(_ => Next(79, isRepeated: true)));
+    }
+
+    [Fact]
+    public void AfterALongSilence_ItStartsOver()
+    {
+        Next(80);
+        _nowMs += 30_000;
+        Assert.Equal(AlertLevel.Normal, Next(79));
+        Next(80);
+        _nowMs += 30_000;
+        Next(null);
+        Assert.False(_held.IsMarked);
+    }
+
+    [Fact]
+    public void ARail_IsBackNearerThanTwoPercent()
+    {
+        var rail = new AlertRule { WarningBelow = 11.4 };
+        Assert.Equal([AlertLevel.Warning, AlertLevel.Warning, AlertLevel.Normal], new[] { 11.39, 11.51, 11.53 }.Select(v => _held.Next(rail, v, 12, _nowMs += 1000)));
+    }
+
+    private long _nowMs;
+
+    private AlertLevel Next(double? value, bool isRepeated = false)
+    {
+        _nowMs += 1000;
+        var level = _held.Next(_limits, value, null, _nowMs, isRepeated);
+        Assert.Equal(level, _held.Next(_limits, value, null, _nowMs, isRepeated)); // asking again changes nothing
+        return level;
+    }
+
+    private List<AlertLevel> Levels(params double?[] values) => [.. values.Select(v => Next(v))];
 }

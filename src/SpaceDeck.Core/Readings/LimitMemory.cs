@@ -17,11 +17,11 @@ public sealed class LimitMemory
     /// </summary>
     public static readonly TimeSpan Hold = TimeSpan.FromSeconds(10);
 
-    /// <summary>Longer without a value (sleep, a restarted service) and it starts over, as <see cref="FullLoadTracker"/>: nobody knows what happened meanwhile.</summary>
-    private static readonly TimeSpan Silence = TimeSpan.FromSeconds(30);
+    /// <summary>Longer without a reading (sleep, a restarted service) and it starts over, as <see cref="FullLoadTracker"/>: nobody knows what happened meanwhile.</summary>
+    internal static readonly TimeSpan Silence = TimeSpan.FromSeconds(30);
 
     /// <summary>Only what is past a limit is kept.</summary>
-    private readonly Dictionary<Key, Past> _past = [];
+    private readonly Dictionary<Key, HeldMark> _past = [];
 
     /// <summary>The level the reading's mark has with this value; without one, the level it had.</summary>
     public AlertLevel LevelOf(ReadingFacts reading, double? value)
@@ -56,7 +56,7 @@ public sealed class LimitMemory
         }
         else if (past is null)
         {
-            _past[now] = new Past { Level = level, Rule = limits.Rule.Clone(), Nominal = reading.Nominal }; // a copy: the user's rule is changed in place
+            _past[now] = new HeldMark { Level = level, Rule = limits.Rule.Clone(), Nominal = reading.Nominal }; // a copy: the user's rule is changed in place
         }
         else
         {
@@ -68,14 +68,15 @@ public sealed class LimitMemory
 
     /// <summary>Call after every update. It also follows the readings that no place asks for meanwhile.</summary>
     /// <param name="nowMs">The readings' time.</param>
+    /// <param name="isRepeated">Its value is an earlier one, shown again while a read is late: that is no reading past the limit.</param>
     /// <returns>The sensors whose level changed here, though perhaps not their reading: ask again.</returns>
-    public IReadOnlyList<string> Observe(Func<string, double?> valueOf, long nowMs)
+    public IReadOnlyList<string> Observe(Func<string, double?> valueOf, long nowMs, Func<string, bool>? isRepeated = null)
     {
         ArgumentNullException.ThrowIfNull(valueOf);
         List<string> changed = [];
         foreach (var (key, past) in _past.ToList())
         {
-            var level = Follow(past, valueOf(key.Id), nowMs);
+            var level = past.Follow(valueOf(key.Id), nowMs, isRepeated?.Invoke(key.Id) == true);
             if (level == past.Level)
             {
                 continue;
@@ -101,56 +102,10 @@ public sealed class LimitMemory
         }
     }
 
-    private static AlertLevel Follow(Past past, double? value, long nowMs)
-    {
-        if (past.SeenMs is not { } seen || nowMs < seen) // new, or the clock was set back
-        {
-            past.SeenMs = past.WarningMs = past.CriticalMs = seen = nowMs;
-        }
-
-        var isLongAgo = nowMs - seen > (long)Silence.TotalMilliseconds;
-        if (value is not { } v || !double.IsFinite(v))
-        {
-            return isLongAgo ? AlertLevel.Normal : past.Level;
-        }
-
-        past.SeenMs = nowMs;
-        var strict = past.Rule.Classify(v);
-        past.WarningMs = strict >= AlertLevel.Warning ? nowMs : past.WarningMs;
-        past.CriticalMs = strict >= AlertLevel.Critical ? nowMs : past.CriticalMs;
-        if (isLongAgo)
-        {
-            return strict;
-        }
-
-        var level = past.Rule.Classify(v, past.Level, past.Nominal);
-        level = level == AlertLevel.Critical && HasRunOut(past.CriticalMs) ? AlertLevel.Warning : level;
-        return level == AlertLevel.Warning && HasRunOut(past.WarningMs) ? AlertLevel.Normal : level;
-
-        bool HasRunOut(long lastMs) => nowMs - lastMs >= (long)Hold.TotalMilliseconds;
-    }
-
     /// <summary>A section's limits by their percentages: in GB they move with the total, which is often a sum of two readings.</summary>
     private static Key KeyOf(ReadingFacts reading, ReadingLimits limits) => limits.Source == LimitSource.Section
         ? new Key(reading.Id, limits.Source, reading.Colours.NearMaxWarn, reading.Colours.NearMaxCritical, null, null)
         : new Key(reading.Id, limits.Source, limits.Rule.WarningAbove, limits.Rule.CriticalAbove, limits.Rule.WarningBelow, limits.Rule.CriticalBelow);
 
     private readonly record struct Key(string Id, LimitSource Source, double? WarningAbove, double? CriticalAbove, double? WarningBelow, double? CriticalBelow);
-
-    private sealed class Past
-    {
-        public required AlertLevel Level { get; set; }
-
-        public required AlertRule Rule { get; init; }
-
-        public double? Nominal { get; init; }
-
-        /// <summary>When it last had a value; null until the first <see cref="Observe"/>.</summary>
-        public long? SeenMs { get; set; }
-
-        /// <summary>When a reading was last past the warning, or the critical limit itself.</summary>
-        public long WarningMs { get; set; }
-
-        public long CriticalMs { get; set; }
-    }
 }

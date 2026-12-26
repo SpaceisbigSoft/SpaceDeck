@@ -146,6 +146,20 @@ public sealed class LimitMemoryTests
         Assert.Equal(then, Read(Cpu, after));
     }
 
+    /// <summary>The last value stands on screen while a read is late: past the limit it is marked, but the ten seconds go on.</summary>
+    [Fact]
+    public void ARepeatedValue_DoesNotStartTheTimeOver()
+    {
+        Read(Cpu, 85);
+        for (var i = 0; i < 12; i++)
+        {
+            Assert.Empty(_memory.Observe(_ => 85, _nowMs += 1000, _ => true));
+            Assert.Equal(AlertLevel.Warning, _memory.LevelOf(Cpu, 85));
+        }
+
+        Assert.Equal(AlertLevel.Normal, Read(Cpu, 84));
+    }
+
     [Fact]
     public void AReadingThatKeepsTouchingItsLimit_KeepsItsMark()
     {

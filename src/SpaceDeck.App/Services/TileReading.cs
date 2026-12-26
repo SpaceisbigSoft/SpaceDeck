@@ -29,6 +29,10 @@ public sealed class TileReading : ObservableObject, IDisposable
         _display = display;
         _level = ComputeLevel();
         sensor.PropertyChanged += OnSensorChanged;
+        if (HasOwnLimits)
+        {
+            sensor.Updated += UpdateLevel; // its mark can end although the value stays the same
+        }
     }
 
     public SensorItem Sensor { get; }
@@ -78,17 +82,21 @@ public sealed class TileReading : ObservableObject, IDisposable
     public void Dispose()
     {
         Sensor.PropertyChanged -= OnSensorChanged;
+        Sensor.Updated -= UpdateLevel;
         _bar?.Dispose();
     }
 
+    private bool HasOwnLimits => _spec.Warning is not null || _spec.Critical is not null;
+
     private ValueLevel ComputeLevel()
     {
-        if (_spec.Warning is null && _spec.Critical is null)
+        if (!HasOwnLimits)
         {
             return Sensor.Level;
         }
 
-        return (ValueLevel)_held.Next(new AlertRule { WarningAbove = _spec.Warning, CriticalAbove = _spec.Critical }, Sensor.Value);
+        return (ValueLevel)_held.Next(new AlertRule { WarningAbove = _spec.Warning, CriticalAbove = _spec.Critical },
+            Sensor.Value, Sensor.Nominal, Sensor.UpdatedMs, Sensor.IsRepeated);
     }
 
     private void OnSensorChanged(object? sender, PropertyChangedEventArgs e)

@@ -124,7 +124,7 @@ public sealed partial class ClosestToLimitTile : ObservableObject, IDisposable
 
     private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(SensorStore.TemperatureUnit) or nameof(SensorStore.IsStale) or nameof(SensorStore.StaleText))
+        if (e.PropertyName is nameof(SensorStore.TemperatureUnit) or nameof(SensorStore.IsStale) or nameof(SensorStore.StaleText) or nameof(SensorStore.SwitchedOff))
         {
             Refresh();
         }
@@ -133,7 +133,7 @@ public sealed partial class ClosestToLimitTile : ObservableObject, IDisposable
     internal void Refresh()
     {
         // When everything stopped, the last numbers say nothing about now.
-        var candidates = _store.IsStale ? [] : _store.Sensors.Where(CanHaveALimit).Select(s => (Sensor: s, Facts: ReadingStates.FactsOf(s))).ToList();
+        var candidates = _store.IsStale ? [] : _store.Sensors.Where(s => CanHaveALimit(s) && !IsSwitchedOff(s)).Select(s => (Sensor: s, Facts: ReadingStates.FactsOf(s))).ToList();
         _entries = _list.Update(candidates.Where(c => !c.Sensor.IsLost)
             .Select(c => new LimitReading(c.Facts, c.Sensor.HardwareId, ValueOf(c.Sensor), c.Sensor.Min, c.Sensor.Max)), Environment.TickCount64);
 
@@ -210,6 +210,9 @@ public sealed partial class ClosestToLimitTile : ObservableObject, IDisposable
         var limit = state == BarState.Critical ? critical ?? warning : warning ?? critical;
         return limit is { } at ? string.Create(CultureInfo.CurrentCulture, $"{word} {at:0.###}") : null;
     }
+
+    /// <summary>The user did it: left out, not "No reading".</summary>
+    private bool IsSwitchedOff(SensorItem sensor) => sensor.Value is null && _store.IsSwitchedOff(sensor.HardwareKind, sensor.Kind);
 
     /// <summary>One or two missed readings change nothing on screen: the last one stands in.</summary>
     private static double? ValueOf(SensorItem sensor) => sensor.Value ?? sensor.History.LastReading()?.Value;

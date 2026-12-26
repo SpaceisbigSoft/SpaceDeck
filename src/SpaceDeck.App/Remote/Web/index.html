@@ -480,7 +480,8 @@ const split = (t) => { const i = t.lastIndexOf(" "); return i < 0 ? [t, ""] : [t
 const fixed = (v, digits) => v.toFixed(digits).replace(".", state?.dec || ".");
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-// A tile's own limits: past one at once, back only when clearly back, as on the PC (AlertRule.Classify).
+// A tile's own limits: past one at once, back when clearly back, or 10 s after
+// the last reading that was past it, as on the PC (HeldMark). A repeated value (x[5]) doesn't start those over.
 let held = {};
 function level(spec, id) {
   const x = V(id); if (!x) return 0;
@@ -488,8 +489,15 @@ function level(spec, id) {
   if (x[0] == null) return 0;
   const from = (limit, share) => limit != null && x[0] >= limit - (share && Math.max(Math.abs(limit) * share, 0.01));
   const at = (share) => from(spec.critical, share) ? 2 : from(spec.warning, share) ? 1 : 0;
-  const key = [spec.id, id, spec.warning, spec.critical].join("|"), now = at(0), was = held[key] || 0;
-  return held[key] = now >= was ? now : Math.min(was, at(0.02));
+  const key = [spec.id, id, spec.warning, spec.critical].join("|"), now = at(0), t = latest;
+  const p = held[key] ??= { level: now, seen: t, warning: t, critical: t };
+  if (t < p.seen) p.seen = p.warning = p.critical = t; // the clock was set back
+  const isLongAgo = t - p.seen > 30000;
+  if (!x[5]) { p.seen = t; if (now >= 1) p.warning = t; if (now === 2) p.critical = t; }
+  let l = isLongAgo || now >= p.level ? now : Math.min(p.level, at(0.02));
+  if (l === 2 && t - p.critical >= 10000) l = 1;
+  if (l === 1 && t - p.warning >= 10000) l = 0;
+  return p.level = Math.max(l, now);
 }
 
 function color(spec, id) {

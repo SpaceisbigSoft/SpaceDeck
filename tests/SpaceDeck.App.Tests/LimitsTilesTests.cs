@@ -213,6 +213,28 @@ public sealed class LimitsTilesTests
     });
 
     [Fact]
+    public void Closest_LeavesOutWhatIsSwitchedOff() => WpfApp.Run(true, () =>
+    {
+        const string stick = Memory + "/dimm/1";
+        const string temperature = stick + "/temperature/0";
+        using var pc = new Pc();
+        pc.Store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo(stick, "Stick", HardwareKind.Memory, null, "lhm")],
+            [new SensorInfo(temperature, stick, "DIMM #1", SensorKind.Temperature, "°C", "lhm", null)]));
+        pc.Store.SensorsById[temperature].Rule = new AlertRule { SensorId = temperature, WarningAbove = 85 };
+        using var tile = pc.Tile(WidgetType.ClosestToLimit, 7, 2);
+        pc.Read(temperature, 40);
+        for (var i = 0; i < SensorAdvisories.StaleAfterMissedReadings; i++)
+        {
+            pc.Read(temperature, null);
+        }
+
+        tile.Closest!.Refresh();
+        Assert.StartsWith("No reading: ", tile.Closest.Caption, StringComparison.Ordinal);
+        pc.Store.CollectorStatus = new(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: false, GpuEnabled: true);
+        Assert.DoesNotContain("No reading:", tile.Closest.Caption, StringComparison.Ordinal);
+    });
+
+    [Fact]
     public void Warnings_AreTheRowsOfActiveNow_WithTheirButtons() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc();

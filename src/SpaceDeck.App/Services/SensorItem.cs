@@ -260,6 +260,12 @@ public sealed class SensorItem : ObservableObject
     /// </summary>
     public bool IsRepeated { get; private set; }
 
+    /// <summary>The time of the last update (Unix ms), also of one without a value.</summary>
+    internal long UpdatedMs { get; private set; }
+
+    /// <summary>After every update, also when nothing changed: a mark at a limit ends with time (<see cref="HeldLevel"/>).</summary>
+    internal event Action? Updated;
+
     /// <summary><see cref="Value"/> when it was read just now; null while it is only repeated. For whatever judges or learns from it.</summary>
     public float? ValueNow => IsRepeated ? null : Value;
 
@@ -481,6 +487,7 @@ public sealed class SensorItem : ObservableObject
     internal void Update(float? value, float? min, float? max, long timestampUnixMs, bool isRepeated = false, float? readNow = null)
     {
         IsRepeated = isRepeated && value is not null;
+        UpdatedMs = timestampUnixMs;
         ReadNow = IsRepeated && readNow is { } now && _correction is { } correction ? (float)correction.Apply(now) : IsRepeated ? readNow : null;
         if (_correction is { } c)
         {
@@ -536,6 +543,13 @@ public sealed class SensorItem : ObservableObject
         NotifyExtremeTimes(minAt, maxAt);
 
         History.IsStopped = IsLost;
+
+        if (_held.IsMarked)
+        {
+            UpdateLevel(); // it can end although the value stayed the same
+        }
+
+        Updated?.Invoke();
 
         // Not for a sensor that stays silent: its words stay the same. A fan's duty may change while it stays at 0 RPM.
         if (hasReading ? !ReferenceEquals(State, ReadingState.Live) || Kind == SensorKind.Fan : State.HasValue)
@@ -757,11 +771,11 @@ public sealed class SensorItem : ObservableObject
     {
         var level = LevelOf(_rule, IsRuleArmed, Kind, IsAdvanced, Nominal, Value);
 
-        // At its limit the mark went on and off with every reading: it stays until the reading is clearly back.
+        // At its limit the mark went on and off with every reading: it stays until the reading is clearly back, or for a few seconds.
         var limits = _rule is not null ? (IsRuleArmed && _rule.Enabled ? _rule : null) : Kind == SensorKind.Temperature && !IsAdvanced ? TemperatureLimits : null;
         if (limits is not null)
         {
-            level = (ValueLevel)_held.Next(limits, Value);
+            level = (ValueLevel)_held.Next(limits, Value, Nominal, UpdatedMs, IsRepeated);
         }
         else
         {
