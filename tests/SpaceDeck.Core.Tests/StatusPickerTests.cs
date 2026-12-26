@@ -31,6 +31,9 @@ public class StatusPickerTests
         var report = StatusPicker.Pick(Input() with { Swapped = "RTX 4070 numbers its sensors differently." });
         Assert.Equal((StatusSeverity.Warning, "RTX 4070 numbers its sensors differently.", StatusActionKind.CheckSwap), (report.Line.Severity, report.Line.Text, report.Line.Action!.Kind));
         Assert.Equal(StatusActionKind.CheckSwap, Assert.Single(report.Alerts).Action!.Kind);
+        Assert.Equal(new(StatusSeverity.Warning, "Check your settings"), report.Header); // not "All within limits": by which reading?
+        Assert.Equal("1 warning", StatusPicker.Pick(Input() with { Swapped = "x", Alerts = [HotSpot()] }).Header.Text);
+        Assert.Equal("Coolant: no reading", StatusPicker.Pick(Input() with { Swapped = "x", Sensors = [.. Many(3), .. LostCooler(null)] }).Header.Text);
     }
 
     /// <summary>What the user switched off isn't "not found": nothing has to be chosen in its place.</summary>

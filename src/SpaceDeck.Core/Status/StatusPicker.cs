@@ -344,6 +344,12 @@ public static class StatusPicker
             return new(StatusSeverity.Warning, problems + notFound.Count == 1 ? silent[0].Short : $"{problems + notFound.Count} missing");
         }
 
+        // Limits that go by another reading: "within limits" says nothing then.
+        if (input.Swapped is not null)
+        {
+            return new(StatusSeverity.Warning, "Check your settings");
+        }
+
         if (awaited.Count > 0)
         {
             return new(StatusSeverity.Waiting, "Waiting for readings");
