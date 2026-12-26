@@ -49,6 +49,8 @@ Good to know before you update:
   motherboard's pump header needs a curve with a minimum of 60 %.
 - Let radiator fans follow the higher of coolant and CPU temperature (a Mix curve with Max in FanControl). When the cooler
   hangs, the coolant reading is gone, and a curve that uses only that no longer controls the fans.
+- The installer can say once or twice that a restart is required, because SpaceDeck's background service is still running then.
+  Carry on: in our test no restart was needed.
 - Smart App Control in Windows 11 can block the installer, as it isn't code-signed yet, and has no "Run anyway".
 - Not tried on a real PC yet: windows returning after sleep.
 
