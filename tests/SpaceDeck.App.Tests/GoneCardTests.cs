@@ -167,6 +167,21 @@ public sealed class GoneCardTests
         Assert.Equal([First + Core], some.SensorsToReplace(some.MissingCards[0].Device));
     });
 
+    /// <summary>A tile that misses a card and a processor: its button, the button's words and its choices are all the processor's.</summary>
+    [Fact]
+    public void TheTilesButton_IsWhollyAboutTheOtherDevice() => WpfApp.Run(true, () =>
+    {
+        const string cpu = "lhm:/intelcpu/0", newCpu = "lhm:/amdcpu/0";
+        using var pc = new Pc(List("both", First + Core, cpu + Core));
+        void Processor(int version, string id, string name) => pc.Store.ApplyCatalog(new SensorCatalog(version, [new HardwareInfo(id, name, HardwareKind.Cpu, null, "lhm")],
+            [new SensorInfo(id + Core, id, "Core (Tctl/Tdie)", SensorKind.Temperature, "°C", "lhm", null)]));
+        Processor(11, cpu, "AMD Ryzen 5 7600");
+        Processor(12, newCpu, "AMD Ryzen 9 9950X");
+        var both = pc.Tile("both");
+        Assert.Equal((true, "Choose processor…"), (both.CanChooseDevice, both.ChooseText)); // there is no other card, but another processor
+        Assert.Equal([newCpu], pc.Main.DevicesFor(both).Select(d => d.Value));
+    });
+
     /// <summary>"Choose card…" is about the card the line names, also on a tile that misses another one first.</summary>
     [Fact]
     public void ChooseCard_OpensTheChoicesForTheCardOfTheMessage() => WpfApp.Run(true, () =>

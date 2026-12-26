@@ -484,6 +484,10 @@ public class StatusPickerTests
         // From another page or dashboard: all of them, and the way there.
         Check(one with { OpenDashboardId = null }, StatusSeverity.Warning, text + "3 tiles have no readings.", "Show dashboard", "Not found: RTX 3060 Ti");
 
+        // To where they can be removed, not to a tile that shows others too.
+        var elsewhere = StatusPicker.Pick(one with { OpenDashboardId = null, Missing = [Card("a", "mixed", whole: false), Card("b", "side")] });
+        Assert.Equal((StatusActionKind.ShowDashboard, "side"), (elsewhere.Line.Action!.Kind, elsewhere.Line.Action.DashboardId));
+
         // Tiles that show others too are never removed.
         Check(one with { Missing = [Card("a", whole: false)] }, StatusSeverity.Warning, text + "Readings are missing in 1 tile. Change that in “Edit layout”.", null, "Not found: RTX 3060 Ti");
 

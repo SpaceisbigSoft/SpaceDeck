@@ -263,6 +263,38 @@ public sealed class MissingDeviceTests : IDisposable
         Assert.Equal(["RTX 3060 Ti"], tile.MissingNames);
     }
 
+    /// <summary>Without the new look's status line the tile itself has the button, also for a card that is gone. As in 0.3.0.</summary>
+    [Fact]
+    public void TheClassicLook_KeepsItsRepairButtons_ForACardThatIsGone() => WpfApp.Run(false, () =>
+    {
+        void Catalog(int version, params (string Id, string Name)[] cards) => _store.ApplyCatalog(new SensorCatalog(version,
+            [new HardwareInfo("x", "Board", HardwareKind.SuperIo, null, "lhm"), .. cards.Select(c => new HardwareInfo(c.Id, c.Name, HardwareKind.Gpu, null, "lhm"))],
+            [
+                new SensorInfo("x/fan/1", "x", "Fan #1", SensorKind.Fan, "RPM", "lhm", null),
+                .. cards.Select(c => new SensorInfo(c.Id + "/temperature/0", c.Id, "GPU Core", SensorKind.Temperature, "°C", "lhm", null)),
+            ]));
+        TileSpec List(params string[] sensors) => new() { Type = WidgetType.List, Sensors = [.. sensors] };
+        var core = Id(0) + "/temperature/0";
+
+        Catalog(1, (Id(0), Card));
+        Catalog(2, (Id(1), Other)); // the card is gone, another one is there
+        _store.ShowSettling(false);
+        using (var number = new TileViewModel(Number(), _store, null!))
+        using (var all = new TileViewModel(List(core), _store, null!))
+        using (var some = new TileViewModel(List(core, "x/fan/1"), _store, null!))
+        using (var mixed = new TileViewModel(List(core, "x/fan/9"), _store, null!))
+        {
+            Assert.All([number, all, mixed], t => Assert.Equal(("Sensor not found", true, false, true), (t.MissingText, t.CanReplace, t.CanChooseDevice, t.AsksForSensor)));
+            Assert.Equal((true, true, "Choose card…"), (some.NeedsRepair, some.RepairsDevice, some.ChooseText));
+            Assert.Equal((1, 2), (some.GoneCount, mixed.GoneCount));
+        }
+
+        Catalog(3, (Id(0), Card));
+        Catalog(4, (Id(0), Other)); // the other card has its number
+        using var taken = new TileViewModel(Number(), _store, null!);
+        Assert.Equal(("Not found: RTX 3060 Ti", false, true), (taken.MissingText, taken.CanReplace, taken.CanChooseDevice));
+    });
+
     [Fact]
     public void ForAll_TakesOnlyWhatWasSetToTheSameDevice()
     {

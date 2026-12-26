@@ -303,7 +303,7 @@ public static class StatusPicker
         var counted = here.Count > 0 ? here : card;
         var whole = Tiles(counted.Where(m => m.IsWholeTile));
         List<StatusAction> actions = here.Count == 0
-            ? [new(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: card[0].DashboardId) { Device = id }]
+            ? [new(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: (card.Find(m => m.IsWholeTile) ?? card[0]).DashboardId) { Device = id }] // where its tiles can be removed
             : [];
         if (here.Exists(m => m.Device == HardwareKind.Gpu))
         {

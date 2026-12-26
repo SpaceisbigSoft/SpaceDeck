@@ -84,7 +84,8 @@ public sealed partial class StatusLineService : ObservableObject
 
         // With the readings, so the line and the tiles agree; the timer is for what changes without them.
         store.ValuesApplied += _ => Refresh();
-        store.CatalogApplied += NoteCards; // a card can go before the first look
+        store.CatalogApplied += NoteCards;
+        NoteCards();
         _timer.Tick += (_, _) =>
         {
             if (Environment.TickCount64 - _refreshedMs >= 900) // not a second time for the same second
@@ -270,7 +271,6 @@ public sealed partial class StatusLineService : ObservableObject
 
         var automation = _automation.Settings;
         var alerts = PastLimits(now);
-        NoteCards();
         return new StatusInput
         {
             Now = now,
@@ -339,23 +339,34 @@ public sealed partial class StatusLineService : ObservableObject
                 s.IsLost ? s.LastReading : null, _watch.Limited.Contains(s.Id)))];
     }
 
-    /// <summary>When each graphics card was last in the sensor list.</summary>
-    private readonly Dictionary<(string Id, string Name), long> _cardSeenMs = [];
+    /// <summary>The graphics cards in the sensor list, and when those that dropped out of it did.</summary>
+    private HashSet<(string Id, string Name)> _cards = [];
+    private readonly Dictionary<(string Id, string Name), long> _cardGoneMs = [];
 
-    /// <summary>The clock for <see cref="_cardSeenMs"/>; tests move it.</summary>
+    /// <summary>The clock for <see cref="_cardGoneMs"/>; tests move it.</summary>
     internal Func<long> ClockMs { get; set; } = () => Environment.TickCount64;
 
+    /// <summary>With every new sensor list: nothing else takes a card away.</summary>
     private void NoteCards()
     {
-        foreach (var card in _store.Sensors.Where(s => s.HardwareKind == HardwareKind.Gpu).Select(s => (s.HardwareId, s.GroupName)).Distinct())
+        var now = ClockMs();
+        foreach (var old in _cardGoneMs.Where(c => now - c.Value >= DeviceWait.DurationMs).Select(c => c.Key).ToList())
         {
-            _cardSeenMs[card] = ClockMs();
+            _cardGoneMs.Remove(old);
         }
+
+        var cards = _store.Sensors.Where(s => s.HardwareKind == HardwareKind.Gpu).Select(s => (s.HardwareId, s.GroupName)).ToHashSet();
+        foreach (var gone in _cards.Except(cards))
+        {
+            _cardGoneMs[gone] = now;
+        }
+
+        _cards = cards;
     }
 
     /// <summary>As long as after a start (<see cref="DeviceWait"/>), which the store itself waits out.</summary>
     private bool IsJustGone(TileDevice card) =>
-        TiedHardware.Resolve(card.Id, card.Name, _cardSeenMs.Where(c => ClockMs() - c.Value < DeviceWait.DurationMs).Select(c => c.Key), _store.Customizations.FirstHardware) is not null;
+        TiedHardware.Resolve(card.Id, card.Name, _cards.Concat(_cardGoneMs.Where(c => ClockMs() - c.Value < DeviceWait.DurationMs).Select(c => c.Key)), _store.Customizations.FirstHardware) is not null;
 
     /// <summary>What tiles show without a reading: what isn't there, and what is there but switched off (a memory stick's temperature).</summary>
     private List<StatusMissing> Missing() => [.. _dashboards.Dashboards.SelectMany(d => d.Tiles.SelectMany(t => MissingIn(t, d.Id)
