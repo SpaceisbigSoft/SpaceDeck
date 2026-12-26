@@ -319,6 +319,82 @@ public sealed class DashboardFitTests
         });
     });
 
+    private const double TenColumns = (10 * 86) - 12;
+
+    /// <summary>Best in seven columns, but in ten once its second tile is seven rows high.</summary>
+    private static DashboardDocument SevenOrTen(bool hasCooling)
+    {
+        var second = Tile(6, 0, 4, 5);
+        if (hasCooling)
+        {
+            (second.Type, second.Section, second.Layout) = (WidgetType.Section, "cooling", SectionLayouts.Part);
+        }
+
+        return new() { Name = hasCooling ? "Cooling" : "Plain", Tiles = [Tile(0, 0, 6, 4), second, Tile(0, 4, 3, 6)] };
+    }
+
+    private static int Columns(DashboardGridPanel panel) => (int)Math.Round((TenColumns + 12) / panel.ColumnPitch);
+
+    [Fact]
+    public void AnotherDashboard_WithTheSameCells_ChoosesItsOwnColumns() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(8, SevenOrTen(true), SevenOrTen(false));
+        var (cooling, plain) = (pc.Dashboards.Dashboards.Single(d => d.Name == "Cooling"), pc.Dashboards.Dashboards.Single(d => d.Name == "Plain"));
+        Show(cooling, TenColumns, 900, (canvas, panel) =>
+        {
+            foreach (var (dashboard, columns) in new[] { (cooling, 10), (plain, 7), (cooling, 10) })
+            {
+                canvas.DataContext = dashboard;
+                Settle(canvas);
+                Assert.Equal(columns, Columns(panel));
+            }
+        });
+    });
+
+    [Fact]
+    public void FansHiddenOnPurpose_ChooseTheColumnsAgain_AFanThatDropsOutDoesNot() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(8, SevenOrTen(true));
+        var dashboard = pc.Dashboards.Dashboards[0];
+        Show(dashboard, TenColumns, 900, (canvas, panel) =>
+        {
+            pc.HasFans(3);
+            Settle(canvas);
+            Assert.Equal(10, Columns(panel));
+
+            pc.HasFans(8);
+            foreach (var (hidden, columns) in new (List<string>?, int)[] { ([.. Enumerable.Range(4, 5).Select(n => $"System Fan #{n}")], 7), (null, 10) })
+            {
+                dashboard.Document.Tiles[1].HiddenRows = hidden; // the tile's saved height stays
+                dashboard.Rebuild();
+                Settle(canvas);
+                Assert.Equal(columns, Columns(panel));
+            }
+        });
+    });
+
+    [Fact]
+    public void RowsThatCameInAWideWindow_CountInTheNarrowOne() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(3, SevenOrTen(true));
+        Show(pc.Dashboards.Dashboards[0], 1216, 900, (canvas, panel) =>
+        {
+            canvas.Width = TenColumns + ScrollBarRoom;
+            Settle(canvas);
+            Assert.Equal(7, Columns(panel));
+
+            canvas.Width = 1216 + ScrollBarRoom;
+            pc.HasFans(8);
+            pc.Dashboards.Dashboards[0].Rebuild(); // now that they turn
+            Settle(canvas);
+            Assert.Equal((Math.Round(1228 / 12.0, 6), (7 * 48) - 12.0), (Math.Round(panel.ColumnPitch, 6), Bounds(panel)[1].Height));
+
+            canvas.Width = TenColumns + ScrollBarRoom;
+            Settle(canvas);
+            Assert.Equal(10, Columns(panel));
+        });
+    });
+
     /// <summary>WPF tells every panel of every layout in the app; only its own counts.</summary>
     [Fact]
     public void ALayoutElsewhere_IsNoWork() => WpfApp.Run(true, () =>

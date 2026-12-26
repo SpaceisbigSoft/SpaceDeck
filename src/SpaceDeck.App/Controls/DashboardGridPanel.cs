@@ -71,13 +71,14 @@ public sealed class DashboardGridPanel : Panel
     private readonly List<(TileViewModel Tile, int Rows, int Width)> _needed = [];
 
     /// <summary>
-    /// The highest each growing tile was shown in this layout and room. It only goes up, so the columns chosen by it
-    /// (<see cref="GridLayout.ColumnsToFill"/>) can't go back and forth, nor change for a fan that drops out.
+    /// The highest each growing tile was shown in this layout and room, with the user's choices it had then. It only goes up
+    /// until those change, so the columns chosen by it (<see cref="GridLayout.ColumnsToFill"/>) can't go back and forth, nor
+    /// change for a fan that drops out.
     /// </summary>
-    private readonly Dictionary<string, int> _highest = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Setup, int Rows)> _highest = new(StringComparer.Ordinal);
 
     /// <summary>The last choice of columns, and what it was made for; 0 = to be made.</summary>
-    private (CellRect[] Layout, int Fitting, int Columns) _fill = ([], 0, 0);
+    private ((CellRect Cells, string? Growing, string? Setup)[] Tiles, int Fitting, int Columns) _fill = ([], 0, 0);
 
     /// <summary>Measured since <see cref="HoldRows"/> last looked.</summary>
     private bool _wasMeasured;
@@ -306,16 +307,17 @@ public sealed class DashboardGridPanel : Panel
 
     private int ColumnsToFill(CellRect[] layout, int fitting)
     {
-        if (_fill.Fitting != fitting || !_fill.Layout.AsSpan().SequenceEqual(layout))
+        // For a tile that grows also which one it is, and the user's choices for its rows.
+        var tiles = layout.Select((cells, i) => Grows(InternalChildren[i], out var tile) ? (cells, tile.Id, tile.RowsSetup) : (cells, (string?)null, (string?)null)).ToArray();
+        if (_fill.Fitting != fitting || !_fill.Tiles.AsSpan().SequenceEqual(tiles))
         {
             _highest.Clear();
-            _fill = (layout, fitting, 0);
+            _fill = (tiles, fitting, 0);
         }
 
         if (_fill.Columns == 0)
         {
-            var spans = InternalChildren.Cast<UIElement>().Select(c => Grows(c, out var tile) ? _highest.GetValueOrDefault(tile.Id) : 0).ToList();
-            _fill.Columns = GridLayout.ColumnsToFill(layout, fitting, spans);
+            _fill.Columns = GridLayout.ColumnsToFill(layout, fitting, [.. tiles.Select(t => t.Item2 is { } id ? _highest.GetValueOrDefault(id).Rows : 0)]);
         }
 
         return _fill.Columns;
@@ -402,12 +404,12 @@ public sealed class DashboardGridPanel : Panel
                 _held[tile.Id] = held = new HeldRows();
             }
 
-            if (rows > _highest.GetValueOrDefault(tile.Id))
+            if (!_highest.TryGetValue(tile.Id, out var highest) || highest.Setup != tile.RowsSetup || rows > highest.Rows)
             {
-                _highest[tile.Id] = rows;
+                _highest[tile.Id] = (tile.RowsSetup, rows);
+                _fill.Columns = 0; // chosen again with this height, now or when the window is narrow again
                 if (_columns < GridLayout.Columns)
                 {
-                    _fill.Columns = 0; // chosen again with this height
                     InvalidateMeasure();
                 }
             }
