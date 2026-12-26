@@ -18,11 +18,14 @@ public partial class CalculatedSensorWindow : Window
     }
 }
 
-/// <summary>"Make A" beside an input (the row's input, the first input, the new look): in the new look not on the row that is A already.</summary>
+/// <summary>
+/// "Make A" beside an input (the row's input, the first input, the new look, whether the order matters): in the new look not on
+/// the row that is A already, and nowhere when it would change nothing.
+/// </summary>
 public sealed class MakeFirstVisibleConverter : IMultiValueConverter
 {
     public object Convert(object[] values, Type targetType, object? parameter, CultureInfo culture) =>
-        values is [{ } row, var first, true] && ReferenceEquals(row, first) ? Visibility.Collapsed : Visibility.Visible;
+        values is [_, _, true, false] || (values is [{ } row, var first, true, _] && ReferenceEquals(row, first)) ? Visibility.Collapsed : Visibility.Visible;
 
     public object[] ConvertBack(object value, Type[] targetTypes, object? parameter, CultureInfo culture) => throw new NotSupportedException();
 }

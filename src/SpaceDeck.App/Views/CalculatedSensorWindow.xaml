@@ -40,13 +40,13 @@
       <StackPanel>
         <TextBlock Text="{Binding Title}" Style="{StaticResource SectionTitle}" FontSize="15" />
         <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None"
-                   Text="Combines other sensors into a new one that works in tiles, alerts, recordings and the History chart (from when the app started)." />
+                   Text="Combines other sensors into a new one that works in tiles, alerts, recordings and History." />
 
         <TextBlock Text="Operation" Style="{StaticResource Label}" />
         <ComboBox Style="{DynamicResource Ui.ComboBox}" ItemsSource="{Binding Operations}" SelectedItem="{Binding SelectedOperation}" DisplayMemberPath="Label"
                   AutomationProperties.Name="Operation" />
 
-        <TextBlock Text="Inputs (click sensors on the right; the first one is A)" Style="{StaticResource Label}" />
+        <TextBlock Text="{Binding InputsLabel}" Style="{StaticResource Label}" />
         <ItemsControl ItemsSource="{Binding Chosen}">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
@@ -60,6 +60,7 @@
                       <Binding />
                       <Binding Path="DataContext.First" ElementName="Root" />
                       <Binding Path="(t:SkinManager.NewLook)" />
+                      <Binding Path="DataContext.OrderMatters" ElementName="Root" />
                     </MultiBinding>
                   </Button.Visibility>
                 </Button>

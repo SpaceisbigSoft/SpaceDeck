@@ -10,6 +10,16 @@ namespace SpaceDeck.Core.Status;
 /// </summary>
 public static class SourceWords
 {
+    /// <summary>What a source reads, as the title of its check: "lhm" says nothing to anyone.</summary>
+    public static string Title(string source) => source switch
+    {
+        "lhm" => "Processor, motherboard, memory and drives",
+        "gpu" => "Graphics card",
+        "lianli" => "Lian Li cooler",
+        "history" => "History on disk",
+        _ => $"Sensor source “{source}”",
+    };
+
     public static string Of(SourceStatusEntry source)
     {
         ArgumentNullException.ThrowIfNull(source);

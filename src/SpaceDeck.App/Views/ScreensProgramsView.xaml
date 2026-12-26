@@ -51,8 +51,10 @@
           </StackPanel>
         </controls:SettingRow>
         <Border Style="{DynamicResource Ui.SettingRow}">
-          <TextBlock Style="{DynamicResource Ui.Caption}"
-                     Text="With pairing, a program sends the token of a paired device: Home Assistant as the password (any user name), Prometheus as a bearer token. The README shows how to get one, under “Sensor data for other programs”." />
+          <TextBlock Style="{DynamicResource Ui.Caption}"><Run
+                     Text="With pairing, a program sends the token of a paired device: Home Assistant as the password (any user name), Prometheus as a bearer token. How to get one: " /><Hyperlink
+                     Foreground="{DynamicResource Skin.Text}" NavigateUri="https://github.com/SpaceisbigSoft/SpaceDeck#sensor-data-for-other-programs"
+                     RequestNavigate="Readme_RequestNavigate">“Sensor data for other programs” in the README</Hyperlink><Run Text="." /></TextBlock>
         </Border>
       </StackPanel>
     </Grid>

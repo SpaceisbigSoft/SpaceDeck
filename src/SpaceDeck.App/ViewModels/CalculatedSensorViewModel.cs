@@ -99,6 +99,13 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
     /// <summary>Inputs whose sensor isn't there now: kept, until the user replaces or removes them.</summary>
     public ObservableCollection<MissingInput> Missing { get; } = [];
 
+    /// <summary>
+    /// "A" decides something: the first of a difference, or whose unit the result has. The classic look speaks of it always.
+    /// </summary>
+    public bool OrderMatters => !Themes.SkinManager.NewLook || SelectedOperation.Operation == CalcOperation.Difference || Chosen.Select(c => c.Kind).Distinct().Count() > 1;
+
+    public string InputsLabel => OrderMatters ? "Inputs (click sensors on the right; the first one is A)" : "Inputs (click sensors on the right)";
+
     public string KindHint =>
         (Chosen.Select(c => c.Kind).Distinct().Count() > 1 ? "The inputs measure different things; the result uses the first input's unit. " : "")
         + (Missing.Count > 0 ? "Missing inputs are kept, in case they come back. " : "")
@@ -301,6 +308,8 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
     private void UpdatePreview()
     {
         OnPropertyChanged(nameof(KindHint));
+        OnPropertyChanged(nameof(OrderMatters));
+        OnPropertyChanged(nameof(InputsLabel));
         var inputs = Inputs();
         if (inputs.Count == 0)
         {
