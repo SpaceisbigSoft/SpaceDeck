@@ -14,7 +14,7 @@ SpaceDeck is PawnIO; you don't need the LibreHardwareMonitor app or HWiNFO.
 *The pictures show the new look in Monochrome dark, with example readings. They were made with 0.3.0; a few details look different
 now. The look from before 0.3.0 is still in the Look list, as "classic".*
 
-> **Status: early access (0.3).** What to expect:
+> **Status: early access (0.4).** What to expect:
 > - **Tested** on one PC: an Intel desktop with an NVIDIA graphics card and a Lian Li GA II LCD cooler, Windows 11.
 >   What has not been tried there yet is said below and in the [changelog](CHANGELOG.md).
 > - **Expected to work:** other PCs whose chips LibreHardwareMonitor knows, AMD included. Less common boards may show
@@ -272,8 +272,8 @@ dotnet run --project src/SpaceDeck.Cli -- fancontrol        # find FanControl an
 Release builds and the installer (Windows, needs nothing beyond the .NET SDK; WiX is restored from NuGet):
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Installer.ps1 -Version 0.3.0
-# -> artifacts\installer\SpaceDeck-0.3.0-x64.msi and SHA256SUMS.txt
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Installer.ps1 -Version 0.4.0
+# -> artifacts\installer\SpaceDeck-0.4.0-x64.msi and SHA256SUMS.txt
 ```
 
 GitHub Actions builds, tests and packages every push. A push to `main` publishes the `<Version>` in
