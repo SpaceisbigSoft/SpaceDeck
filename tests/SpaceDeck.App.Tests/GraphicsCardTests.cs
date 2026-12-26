@@ -141,6 +141,11 @@ public sealed class GraphicsCardTests
         }
     });
 
+    [Fact]
+    public void TwoCardsOfOneModel_AreNumberedInHistory() => WpfApp.Run(true, () => With([Rx9070Xt(), Rx9070Xt() with { Id = "lhm:/gpu-amd/9" }], store =>
+        Assert.Equal(["GPU core (RX 9070 XT #2)", "GPU core (RX 9070 XT #1)", "GPU power"], HistoryRangeViewModel.NamesOf(
+            [store.SensorsById["lhm:/gpu-amd/9/Temperature/GPU Core"], store.SensorsById[$"{Card}/Temperature/GPU Core"], store.SensorsById[$"{Card}/Power/GPU Package"]]))));
+
     /// <summary>A laptop with nothing but the processor's graphics: they are shown, in honest words and without false warnings.</summary>
     [Theory]
     [InlineData(true)]
