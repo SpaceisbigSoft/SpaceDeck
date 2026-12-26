@@ -22,6 +22,10 @@ public static class LayoutStepNames
     /// <summary>Everywhere, for all sensors of a device: "replace RTX 3060 Ti with RX 7800 XT".</summary>
     public static string ReplaceDevice(string old, string device) => old == device ? $"replace missing sensors of {device}" : $"replace {old} with {device}";
 
+    /// <summary>All tiles of a device on one dashboard: "remove 5 tiles of RTX 3060 Ti".</summary>
+    public static string RemoveDevice(int count, string device) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"remove {count} tile{(count == 1 ? "" : "s")} of {device}");
+
     /// <param name="heading">The heading the tile shows; may be empty.</param>
     public static string OfTile(TileSpec tile, string? heading)
     {

@@ -52,6 +52,9 @@ public enum StatusActionKind
     /// <summary>On that dashboard, which is open: the list of cards or processors to take instead of the one that isn't found.</summary>
     ChooseDevice,
 
+    /// <summary>Takes the tiles of the graphics card <see cref="StatusAction.Device"/>, which isn't found, off that dashboard. Asks first.</summary>
+    RemoveTiles,
+
     /// <summary>The limits of <see cref="StatusAction.SensorId"/>; only the Warnings tile offers it (<see cref="WarningTexts"/>).</summary>
     EditLimit,
 
@@ -68,16 +71,19 @@ public enum StatusActionKind
 /// <summary>A button beside a message.</summary>
 public sealed record StatusAction(StatusActionKind Kind, string Text, string? SensorId = null, string? DashboardId = null)
 {
+    /// <summary>The missing graphics card it is about ("RTX 3060 Ti"), or null.</summary>
+    public string? Device { get; init; }
+
     /// <summary>It repairs what the message is about: the one kind of button that is drawn filled.</summary>
     public bool IsRepair => Kind is StatusActionKind.StartService or StatusActionKind.Fix or StatusActionKind.GetPawnIo;
 
     /// <summary>It opens a page of the main window, which may be hidden.</summary>
     public bool LeadsToAPage => Kind is StatusActionKind.ShowGraph or StatusActionKind.ShowAll or StatusActionKind.Fix or StatusActionKind.ShowChecks
-        or StatusActionKind.ShowDashboard or StatusActionKind.ChooseDevice or StatusActionKind.ShowLimits;
+        or StatusActionKind.ShowDashboard or StatusActionKind.ChooseDevice or StatusActionKind.RemoveTiles or StatusActionKind.ShowLimits;
 }
 
-/// <summary>A message with its mark and, at most, one button.</summary>
-public sealed record StatusLine(StatusSeverity Severity, string Text, StatusAction? Action = null);
+/// <summary>A message with its mark and its button; only a graphics card that isn't found can have a second one.</summary>
+public sealed record StatusLine(StatusSeverity Severity, string Text, StatusAction? Action = null, StatusAction? Second = null);
 
 /// <summary>The menu's mark on Alerts: "1 warning", "2 critical".</summary>
 public sealed record StatusBadge(AlertLevel Level, string Text);
@@ -196,6 +202,18 @@ public sealed record StatusMissing(string Name, string DashboardId, HardwareKind
 {
     /// <summary>It isn't read because these are switched off ("graphics cards", <see cref="SwitchedOffGroup.Name"/>); null = it is gone.</summary>
     public string? SwitchedOff { get; init; }
+
+    /// <summary>The tile, for counting: one can miss several sensors.</summary>
+    public string? TileId { get; init; }
+
+    /// <summary>It is a graphics card, called by its name: that one is a warning, everything else that is gone only information.</summary>
+    public bool IsCard { get; init; }
+
+    /// <summary>With <see cref="IsCard"/>: the tile shows nothing but this card.</summary>
+    public bool IsWholeTile { get; init; }
+
+    /// <summary>With <see cref="IsCard"/>: it was there a moment ago (<see cref="DeviceWait.DurationMs"/>) and may come back, so no warning yet.</summary>
+    public bool IsJustGone { get; init; }
 }
 
 /// <summary>A calculated sensor with a limit or a fan rule on it that has no value, as one of its sensors gives none.</summary>

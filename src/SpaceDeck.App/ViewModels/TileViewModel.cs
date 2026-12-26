@@ -396,13 +396,13 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>The tile's sensors are gone (not just never chosen, switched off, or without a reading), so "Replace sensor…" makes sense.</summary>
-    public bool CanReplace => GoneCount > 0 && !IsWaiting && Spec.Sensors.Count > 0 && !CanChooseDevice;
+    public bool CanReplace => GoneCount > 0 && !IsWaiting && Spec.Sensors.Count > 0 && !CanChooseDevice && !IsQuiet;
 
     /// <summary>
     /// The tile's processor or graphics card is gone: "Choose another…" offers the ones there are (and any other sensor). In the
     /// new look not without another one: "Replace sensor…" then says what there is to do.
     /// </summary>
-    public bool CanChooseDevice => (SkinManager.NewLook ? _hasOtherDevice : _hasDevice) && State.CanChooseAnother && !KeepsClassicWords;
+    public bool CanChooseDevice => (SkinManager.NewLook ? _hasOtherDevice : _hasDevice) && State.CanChooseAnother && !KeepsClassicWords && !IsQuiet;
 
     public string MissingText => !KeepsClassicWords || State.Kind == ReadingStateKind.SwitchedOff ? State.TextWithDevice
         : _store.Sensors.Count == 0 ? "Waiting for sensors…"

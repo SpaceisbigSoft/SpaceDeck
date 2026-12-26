@@ -273,7 +273,7 @@
                  Visibility="{Binding Section.IsEmpty, Converter={StaticResource VisibleWhen}}" />
       <Border Visibility="{Binding ShowsRepairs, ElementName=Root, Converter={StaticResource VisibleWhen}}">
         <Button Content="{Binding Section.ChooseText}" Style="{DynamicResource Ui.Button.Small}" HorizontalAlignment="Left" Margin="0,8,0,4" Click="Choose_Click"
-                Visibility="{Binding State.CanChooseAnother, Converter={StaticResource VisibleWhen}}" />
+                Visibility="{Binding OffersDevice, Converter={StaticResource VisibleWhen}}" />
       </Border>
       <ItemsControl ItemsSource="{Binding Section.Look.Rows}" Focusable="False">
         <ItemsControl.Style>

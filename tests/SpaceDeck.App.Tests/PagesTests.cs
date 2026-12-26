@@ -109,6 +109,47 @@ public class PagesTests
         Assert.Empty(app.Alerts.Alerts.Log);
     });
 
+    /// <summary>A driver that starts again takes the card out of the list for seconds: the warning waits as long as after a start.</summary>
+    [Fact]
+    public void AGoneGraphicsCard_BecomesAWarningOnlyAfterTheWait_AndRaisesNoAlert() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Store.ConnectionState = ConnectionState.Connected;
+        var now = 1_000_000L;
+        app.Status.ClockMs = () => now;
+        const string card = "lhm:/gpu-nvidia/0", board = "lhm:/lpc";
+        HardwareInfo[] hardware = [new(board, "Board", HardwareKind.SuperIo, null, "lhm"), new(card, "NVIDIA GeForce RTX 3060 Ti", HardwareKind.Gpu, null, "lhm")];
+        SensorInfo[] sensors = [new("fan", board, "Fan #1", SensorKind.Fan, "RPM", "lhm", null), new(card + "/temperature/0", card, "GPU Core", SensorKind.Temperature, "°C", "lhm", null)];
+        void Catalog(int version, int devices) => app.Store.ApplyCatalog(new SensorCatalog(version, hardware[..devices], sensors[..devices]));
+        StatusLine Look()
+        {
+            app.Status.OpenDashboardId = Guid.NewGuid().ToString(); // looks again
+            WpfApp.Settle();
+            return app.Status.Line;
+        }
+
+        Catalog(1, 2);
+        app.Dashboards.AddDashboard(new DashboardDocument { Name = "Cards", Tiles = [new TileSpec { Type = WidgetType.BigNumber, Sensors = [card + "/temperature/0"] }] });
+        app.Store.ShowSettling(false);
+        app.Store.LastUpdate = DateTime.Now;
+        Look();
+        Catalog(2, 1);
+        Assert.NotEqual(StatusSeverity.Warning, Look().Severity);
+        now += DeviceWait.DurationMs - 1;
+        Assert.NotEqual(StatusSeverity.Warning, Look().Severity);
+        now += 1;
+        Assert.Equal(StatusSeverity.Warning, Look().Severity);
+        Assert.StartsWith("Graphics card not found: RTX 3060 Ti. ", app.Status.Line.Text, StringComparison.Ordinal);
+        Assert.Empty(app.Alerts.Alerts.Active);
+        Assert.Null(app.Status.Badge);
+
+        app.Store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, GpuEnabled: false);
+        Assert.NotEqual(StatusSeverity.Warning, Look().Severity);
+        app.Store.CollectorStatus = null;
+        Catalog(3, 2);
+        Assert.NotEqual(StatusSeverity.Warning, Look().Severity);
+    });
+
     [Fact]
     public void ASortOfTheNewTables_EndsWithTheNewLook() => WpfApp.Run(true, () =>
     {

@@ -12,6 +12,7 @@ using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Readings;
 
 namespace SpaceDeck.App.Tests;
@@ -120,11 +121,11 @@ public sealed class NewTilesTests : IDisposable
         Assert.Equal("CPU Package", TitleOf(WidgetType.BigNumber, Package));
     });
 
-    /// <summary>One missing card, one name for its button, whether the tile still has other readings or not.</summary>
+    /// <summary>The status line has the buttons for the whole card, so its tiles have none, whether they still have other readings or not.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void AMissingCard_HasTheSameButtonOnEveryTile(bool hasAnother) => WpfApp.Run(true, () =>
+    public void AMissingCard_LeavesItsTilesQuiet(bool hasAnother) => WpfApp.Run(true, () =>
     {
         const string gone = "lhm:/gpu-nvidia/0/temperature/0";
         _store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo("lhm:/gpu-nvidia/0", "NVIDIA GeForce RTX 3060 Ti", HardwareKind.Gpu, null, "lhm")],
@@ -144,14 +145,23 @@ public sealed class NewTilesTests : IDisposable
         using var all = Tile(WidgetType.List, 4, 4, gone);
         using var some = Tile(WidgetType.List, 4, 4, Package, gone);
 
-        // Without another card there is none to choose, only another sensor.
-        Assert.All([number, all], t => Assert.Equal((hasAnother, !hasAnother, "Choose card…"), (t.CanChooseDevice, t.CanReplace, t.ChooseText)));
-        Assert.Equal((true, hasAnother, "Choose card…"), (some.NeedsRepair, some.RepairsDevice, some.ChooseText));
+        Assert.All([number, all], t => Assert.Equal((true, "RTX 3060 Ti", false, false), (t.IsQuiet, t.GoneCard, t.CanChooseDevice, t.CanReplace)));
+        Assert.Equal(("Not found", "RTX 3060 Ti"), (number.StateWord, number.StateLine));
+        AssertDrawnQuietly(number);
+        Assert.Equal((false, null, false), (some.IsQuiet, some.GoneCard, some.NeedsRepair)); // it stays when the card's tiles are removed
         Assert.All([number, all, some], t => Assert.Equal(hasAnother, t.ReplaceableDevice is not null));
         Assert.Equal("GPU core", number.Title);
 
         using var fan = Tile(WidgetType.List, 4, 4, Package, "lhm:/lpc/other/fan/9");
         Assert.Equal((true, false), (fan.NeedsRepair, fan.RepairsDevice));
+        using var fanAlone = Tile(WidgetType.BigNumber, 3, 4, "lhm:/lpc/other/fan/9");
+        Assert.Equal((false, true), (fanAlone.IsQuiet, fanAlone.CanReplace)); // no card's: as before
+
+        _store.ShowSettling(true); // it may only be late
+        Assert.Equal((false, "Waiting"), (number.IsQuiet, number.StateWord));
+        _store.ShowSettling(false);
+        _store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, GpuEnabled: false);
+        Assert.Equal((false, "Switched off"), (number.IsQuiet, number.StateWord));
     });
 
     /// <summary>A clock has no fixed top: any tile that shows one makes it learned, and shows it without waiting for another reading.</summary>
@@ -398,6 +408,31 @@ public sealed class NewTilesTests : IDisposable
 
         // The buttons ask the dashboard around them, which isn't there in this test.
         BindingErrors.AssertNone(errors.Where(e => !BindingErrors.IsMissingCanvas(e)));
+    }
+
+    /// <summary>Small faint words, and neither a button nor a ruler.</summary>
+    private static void AssertDrawnQuietly(TileViewModel tile)
+    {
+        var views = (ResourceDictionary)Application.LoadComponent(new Uri("/SpaceDeck;component/Views/NewTiles.xaml", UriKind.Relative));
+        var skins = new[] { "Themes/Skins/MonochromeDark", "Themes/NewLook/MonochromeDark", "Themes/NewLookControls" }
+            .Select(f => (ResourceDictionary)Application.LoadComponent(new Uri($"/SpaceDeck;component/{f}.xaml", UriKind.Relative)));
+        var panel = new StackPanel();
+        foreach (var resources in skins.Append(views))
+        {
+            panel.Resources.MergedDictionaries.Add(resources);
+        }
+
+        panel.Children.Add(new ContentPresenter { Content = tile, ContentTemplate = (DataTemplate)panel.FindResource("New.Tile.Missing") });
+        panel.Measure(new Size(246, 180));
+        panel.Arrange(new Rect(0, 0, 246, 180));
+        panel.UpdateLayout();
+        static IEnumerable<DependencyObject> Within(DependencyObject root) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root))
+            .Select(i => VisualTreeHelper.GetChild(root, i)).SelectMany(c => Within(c).Prepend(c));
+        var all = Within(panel).ToList();
+        Assert.All(all.OfType<Button>(), b => Assert.Equal(0, b.ActualHeight));
+        Assert.All(all.OfType<Ruler>(), r => Assert.Equal(Visibility.Collapsed, r.Visibility));
+        Assert.Contains(all.OfType<TextBlock>(), t => t is { Text: "Not found", FontSize: 20, ActualHeight: > 0 });
+        Assert.Contains(all.OfType<TextBlock>(), t => t is { Text: "RTX 3060 Ti", ActualHeight: > 0 });
     }
 
     private void ShowAll(string skin)

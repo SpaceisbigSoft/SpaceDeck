@@ -107,10 +107,16 @@ public static class StatusPicker
 
         if (bad.Count > 0)
         {
+            // Read once and gone; a card can stay away for months, so this doesn't wait behind it.
+            if (input.NewLimits is { } limits && input.Blocked.Count == 0 && alerts.Count == 0 && bad.TrueForAll(p => p.IsCard))
+            {
+                return new(StatusSeverity.Warning, $"{limits} {string.Join(' ', bad.Select(p => p.Text))}", new(StatusActionKind.ShowLimits, "Show limits"));
+            }
+
             var more = alerts.Count == 0 && bad.Count == 1 ? ""
                 : bad.Count == 1 ? $" Also {Count(alerts.Count, "alert")}."
                 : $" {Count(alerts.Count + bad.Count - 1, "more problem")}.";
-            return new(bad[0].Severity, bad[0].Text + more, bad[0].Action);
+            return new(bad[0].Severity, bad[0].Text + more, bad[0].Action, bad[0].Second);
         }
 
         // All that is left of them are those with a section's limit: counted behind everything that goes before them.
@@ -223,7 +229,7 @@ public static class StatusPicker
     /// <summary>Some reading has a limit, and none was marked in the last minute, however shortly.</summary>
     private static bool SaysWithinLimits(StatusInput input) => !input.HasUncountedMarks && input.Sensors.Any(s => s.HasLimit);
 
-    /// <summary>Everything but alerts and what isn't found, worst first.</summary>
+    /// <summary>Everything but alerts and what isn't found, worst first. A graphics card that isn't found is in it: that is a warning.</summary>
     private static List<Problem> Problems(StatusInput input, List<LostGroup> lost)
     {
         var problems = new List<Problem>();
@@ -240,6 +246,7 @@ public static class StatusPicker
         if (!input.IsSettling)
         {
             problems.AddRange(lost.Select(g => new Problem(g.Severity, Sentence(g, input), ActionFor(g, input), g.First.HardwareId)));
+            problems.AddRange(Gone(input).Where(IsLostCard).GroupBy(m => m.Name, StringComparer.Ordinal).Select(g => LostCard([.. g], input)));
 
             // Information, as with "Not found": but nobody would notice that a warning can't come any more.
             problems.AddRange(input.Blocked.Select(b => new Problem(StatusSeverity.Info, $"{b.Name} has no value, so its limits and rules don’t work. {b.Why}",
@@ -265,12 +272,12 @@ public static class StatusPicker
         : null;
 
     /// <summary>
-    /// "Not found: RTX 3060 Ti." Information, no warning: the user may have taken the device out himself. On the dashboard that
-    /// shows it the button chooses another card; for a single sensor there is none, the tile has its own.
+    /// "Not found: System Fan #5." Information, no warning: the user may have taken the device out himself. A graphics card has
+    /// a warning of its own (<see cref="LostCard"/>) once it is gone for good. On the dashboard that shows it the button chooses another card; for a single sensor there is none, the tile has its own.
     /// </summary>
     private static Problem? NotFound(StatusInput input)
     {
-        var gone = Gone(input);
+        var gone = Gone(input).Where(m => !IsLostCard(m)).ToList();
         if (gone.Count == 0)
         {
             return null;
@@ -281,7 +288,43 @@ public static class StatusPicker
             : here.Find(m => m.Device is not null) is { } device
                 ? new(StatusActionKind.ChooseDevice, device.Device == HardwareKind.Cpu ? "Choose processor…" : "Choose card…", DashboardId: device.DashboardId)
             : null;
-        return new(StatusSeverity.Info, $"Not found: {List(MissingNames(input))}.", action, "missing");
+        return new(StatusSeverity.Info, $"Not found: {List(Names(gone))}.", action, "missing");
+    }
+
+    /// <summary>Not one that dropped out a moment ago: a driver that starts again must not flash a warning.</summary>
+    private static bool IsLostCard(StatusMissing missing) => missing is { IsCard: true, IsJustGone: false };
+
+    /// <summary>
+    /// "Graphics card not found: RTX 3060 Ti. 5 tiles have no readings." A card that vanishes by itself is a fault worth seeing. On a
+    /// dashboard with its tiles these are counted and have the buttons; elsewhere all are, and the button leads there.
+    /// </summary>
+    private static Problem LostCard(List<StatusMissing> card, StatusInput input)
+    {
+        var name = card[0].Name;
+        var here = card.Where(m => m.DashboardId == input.OpenDashboardId).ToList();
+        var counted = here.Count > 0 ? here : card;
+        var whole = Tiles(counted.Where(m => m.IsWholeTile));
+        List<StatusAction> actions = here.Count == 0
+            ? [new(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: card[0].DashboardId) { Device = name }]
+            : [];
+        if (here.Exists(m => m.Device == HardwareKind.Gpu))
+        {
+            actions.Add(new(StatusActionKind.ChooseDevice, "Choose card…", DashboardId: here[0].DashboardId) { Device = name });
+        }
+
+        if (here.Count > 0 && whole > 0)
+        {
+            actions.Add(new(StatusActionKind.RemoveTiles, "Remove its tiles…", DashboardId: here[0].DashboardId) { Device = name });
+        }
+
+        var tiles = whole > 0 ? $"{Count(whole, "tile")} {(whole == 1 ? "has" : "have")} no readings."
+            : $"Some readings are missing in {Count(Tiles(counted), "tile")}." + (actions.Count == 0 ? " Change that in “Edit layout”." : "");
+        return new(StatusSeverity.Warning, $"Graphics card not found: {name}. {tiles}", actions.ElementAtOrDefault(0), "card:" + name)
+        {
+            Second = actions.ElementAtOrDefault(1), IsCard = true,
+        };
+
+        static int Tiles(IEnumerable<StatusMissing> missing) => missing.Select(m => (m.DashboardId, m.TileId)).Distinct().Count();
     }
 
     private static List<string> MissingNames(StatusInput input) => Names(Gone(input));
@@ -358,7 +401,7 @@ public static class StatusPicker
 
         if (notFound.Count > 0)
         {
-            return new(StatusSeverity.Info, notFound.Count == 1 ? $"Not found: {notFound[0]}" : $"{notFound.Count} not found");
+            return new(Gone(input).Exists(IsLostCard) ? StatusSeverity.Warning : StatusSeverity.Info, notFound.Count == 1 ? $"Not found: {notFound[0]}" : $"{notFound.Count} not found");
         }
 
         if (!input.IsSettling && input.Blocked.Count > 0)
@@ -679,7 +722,13 @@ public static class StatusPicker
     private static string Count(int count, string what) => string.Create(CultureInfo.InvariantCulture, $"{count} {what}{(count == 1 ? "" : "s")}");
 
     /// <param name="Key">Stays the same while the text changes: for its row.</param>
-    private sealed record Problem(StatusSeverity Severity, string Text, StatusAction? Action, string Key, bool CostsReadings = false);
+    private sealed record Problem(StatusSeverity Severity, string Text, StatusAction? Action, string Key, bool CostsReadings = false)
+    {
+        public StatusAction? Second { get; init; }
+
+        /// <summary>A graphics card that isn't found.</summary>
+        public bool IsCard { get; init; }
+    }
 
     /// <summary>The lost sensors of one device. IsWhole: it delivers nothing any more.</summary>
     private sealed record LostGroup(List<StatusSensor> Lost, bool IsWhole, StatusSeverity Severity)

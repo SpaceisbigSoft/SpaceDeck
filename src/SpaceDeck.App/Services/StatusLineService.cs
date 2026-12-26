@@ -83,6 +83,7 @@ public sealed partial class StatusLineService : ObservableObject
 
         // With the readings, so the line and the tiles agree; the timer is for what changes without them.
         store.ValuesApplied += _ => Refresh();
+        store.CatalogApplied += NoteCards; // a card can go before the first look
         _timer.Tick += (_, _) =>
         {
             if (Environment.TickCount64 - _refreshedMs >= 900) // not a second time for the same second
@@ -268,6 +269,7 @@ public sealed partial class StatusLineService : ObservableObject
 
         var automation = _automation.Settings;
         var alerts = PastLimits(now);
+        NoteCards();
         return new StatusInput
         {
             Now = now,
@@ -336,9 +338,33 @@ public sealed partial class StatusLineService : ObservableObject
                 s.IsLost ? s.LastReading : null, _watch.Limited.Contains(s.Id)))];
     }
 
+    /// <summary>When each graphics card was last in the sensor list, by its short name.</summary>
+    private readonly Dictionary<string, long> _cardSeenMs = new(StringComparer.Ordinal);
+
+    /// <summary>The clock for <see cref="_cardSeenMs"/>; tests move it.</summary>
+    internal Func<long> ClockMs { get; set; } = () => Environment.TickCount64;
+
+    private void NoteCards()
+    {
+        foreach (var name in _store.Sensors.Where(s => s.HardwareKind == HardwareKind.Gpu).Select(s => s.GroupName).Distinct(StringComparer.Ordinal))
+        {
+            _cardSeenMs[DisplayNames.Short(name)] = ClockMs();
+        }
+    }
+
+    /// <summary>As long as after a start (<see cref="DeviceWait"/>), which the store itself waits out.</summary>
+    private bool IsJustGone(string card) => _cardSeenMs.TryGetValue(card, out var seen) && ClockMs() - seen < DeviceWait.DurationMs;
+
     /// <summary>What tiles show without a reading: what isn't there, and what is there but switched off (a memory stick's temperature).</summary>
     private List<StatusMissing> Missing() => [.. _dashboards.Dashboards.SelectMany(d => d.Tiles.SelectMany(t => t.MissingHardware
-        .Select(m => new StatusMissing(m.Name, d.Id, t.ReplaceableDevice) { SwitchedOff = _store.SwitchFor(m.Hardware)?.Name })
+        .Select(m => new StatusMissing(m.Name, d.Id, t.ReplaceableDevice)
+        {
+            SwitchedOff = _store.SwitchFor(m.Hardware)?.Name,
+            TileId = t.Id,
+            IsCard = m.IsCard && Themes.SkinManager.NewLook, // the classic look's Warnings tile says it as before
+            IsWholeTile = m.IsCard && t.GoneCard == m.Name,
+            IsJustGone = m.IsCard && IsJustGone(m.Name),
+        })
         .Concat(t.ShownReadings().Select(r => r.Sensor).Where(IsSwitchedOff)
             .Select(s => new StatusMissing(NameOf(s), d.Id) { SwitchedOff = _store.SwitchFor(s.HardwareKind, s.Kind)?.Name }))))];
 

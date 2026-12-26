@@ -876,9 +876,11 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     public event Action<TileViewModel>? ChooseDeviceRequested;
 
     /// <summary>Asks for another card or processor for the first tile whose own is gone.</summary>
-    public void AskForDevice()
+    /// <param name="card">Only for this graphics card, by its short name; first for a tile that shows nothing else.</param>
+    public void AskForDevice(string? card = null)
     {
-        if (Tiles.FirstOrDefault(t => t.ReplaceableDevice is not null) is { } tile)
+        if (Tiles.Where(t => t.ReplaceableDevice is not null && (card is null || t.MissingNames.Contains(card)))
+            .OrderBy(t => card is not null && t.GoneCard != card).FirstOrDefault() is { } tile)
         {
             ChooseDeviceRequested?.Invoke(tile);
         }
@@ -952,6 +954,24 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Document.Tiles.Remove(tile.Spec);
         Tiles.Remove(tile);
         tile.Dispose();
+        OnPropertyChanged(nameof(IsEmpty));
+        Save(step);
+    }
+
+    /// <summary>The tiles that show nothing but this graphics card, which is gone (<see cref="TileViewModel.GoneCard"/>).</summary>
+    internal IReadOnlyList<TileViewModel> TilesOf(string card) => [.. Tiles.Where(t => t.GoneCard == card)];
+
+    /// <summary>Removes tiles together, as one step.</summary>
+    internal void RemoveTiles(IReadOnlyList<TileViewModel> tiles, string step)
+    {
+        SaveNudges();
+        foreach (var tile in tiles)
+        {
+            Document.Tiles.Remove(tile.Spec);
+            Tiles.Remove(tile);
+            tile.Dispose();
+        }
+
         OnPropertyChanged(nameof(IsEmpty));
         Save(step);
     }
