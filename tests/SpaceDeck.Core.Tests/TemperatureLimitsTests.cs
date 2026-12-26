@@ -21,6 +21,15 @@ public sealed class TemperatureLimitsTests
     [InlineData("AMD Ryzen 7 9800X3D", 95d, 94, 100)]
     [InlineData("AMD Ryzen 9 9900X3D", 95d, 94, 100)]
     [InlineData("AMD Ryzen 9 9950X3D", 95d, 94, 100)]
+    [InlineData("AMD Ryzen 9 9950X3D2", 95d, 94, 100)]
+    [InlineData("AMD Ryzen 9 9950X3D2 Dual Edition", 95d, 94, 100)]
+    [InlineData("AMD Ryzen 7 8700G w/ Radeon 780M Graphics", 95d, 94, 100)]
+    [InlineData("AMD Ryzen 5 PRO 8500GE w/ Radeon 740M Graphics", 95d, 94, 100)]
+    [InlineData("AMD Ryzen 7 8700F 8-Core Processor", 95d, 94, 100)]
+    [InlineData("AMD Ryzen AI 7 450G w/ Radeon 860M", 95d, 94, 100)]
+    [InlineData("AMD Ryzen AI 5 PRO 435GE w/ Radeon 840M", 95d, 94, 100)]
+    [InlineData("AMD Ryzen AI 7 450 w/ Radeon 860M", null, 100, 105)] // laptops
+    [InlineData("AMD Ryzen 7 8745H w/ Radeon 780M Graphics", null, 100, 105)]
     [InlineData("AMD Ryzen 9 7950X", null, 100, 105)] // works at 95 on purpose and overshoots to 101
     [InlineData("AMD Ryzen 9 9950X", null, 100, 105)]
     [InlineData("AMD Ryzen 9 7945HX3D", null, 100, 105)] // laptops
@@ -33,7 +42,7 @@ public sealed class TemperatureLimitsTests
     public void ARyzensLimits_GoByItsModel(string processor, double? rated, double warning, double critical)
     {
         Assert.Equal(rated, ProcessorLimits.RatedMaximum(processor));
-        foreach (var name in new[] { "Core (Tctl/Tdie)", "Core (Tdie)", "Core (Tctl)", "CCDs Max (Tdie)" })
+        foreach (var name in new[] { "Core (Tctl/Tdie)", "Core (Tdie)", "CCDs Max (Tdie)" })
         {
             Assert.Equal((warning, critical), Of(HardwareKind.Cpu, name, processor));
         }
@@ -99,5 +108,25 @@ public sealed class TemperatureLimitsTests
         Assert.Null(Of(HardwareKind.Memory, "Thermal Sensor High Limit"));
         Assert.Equal((90, 105), Of(HardwareKind.SuperIo, "VRM MOS"));
         Assert.Null(Of(HardwareKind.SuperIo, "System"));
+    }
+
+    /// <summary>20 °C above the real one on an 1800X: it warned at a real 80 °C.</summary>
+    [Fact]
+    public void TheValueFansGoBy_HasNoLimit() => Assert.Null(Of(HardwareKind.Cpu, "Core (Tctl)", "AMD Ryzen 7 1800X"));
+
+    [Theory]
+    [InlineData("CCD1 (Tdie)", "AMD Ryzen 9 7950X", 100, 105)]
+    [InlineData("L3 (CCD2)", "AMD Ryzen 9 7950X", 100, 105)]
+    [InlineData("CCD1 (Tdie)", "AMD Ryzen 7 7800X3D", 88, 94)]
+    [InlineData("Core (Tctl)", "AMD Ryzen 7 1800X", 100, 105)]
+    [InlineData("P-Core #1", "Intel Core i9-14900K", 80, 90)]
+    public void WithoutALimitOfItsOwn_APartOfARyzenIsColouredByTheRyzens(string name, string processor, double warning, double critical) =>
+        Assert.Equal((warning, critical), TemperatureLimits.ColoursFor(HardwareKind.Cpu, processor, name));
+
+    [Fact]
+    public void ThePowerControllersValue_IsNeverColoured()
+    {
+        Assert.Null(TemperatureLimits.ColoursFor(HardwareKind.Cpu, "AMD Ryzen 9 7950X", "Package"));
+        Assert.Equal((80, 90), TemperatureLimits.ColoursFor(HardwareKind.Gpu, "x", "Package"));
     }
 }

@@ -22,9 +22,6 @@ public static class DefaultDashboard
         ArgumentNullException.ThrowIfNull(sensors);
         var doc = new DashboardDocument { Name = name };
 
-        SensorItem? Find(HardwareKind hardware, SensorKind kind, string sensorName) =>
-            sensors.FirstOrDefault(s => s.HardwareKind == hardware && s.Kind == kind && s.OriginalName.Equals(sensorName, StringComparison.OrdinalIgnoreCase));
-
         // Some graphics in a processor have a temperature too: the card still leads.
         var gpus = GpusByImportance(sensors)
             .OrderByDescending(g => g.Any(s => s.Kind == SensorKind.Temperature))
@@ -96,7 +93,7 @@ public static class DefaultDashboard
         var vcore = Pick(sensors, HardwareKind.SuperIo, SensorKind.Voltage, ["Vcore", "CPU Vcore", "CPU Core", "VCORE"], anyFallback: false)
             ?? sensors.FirstOrDefault(s => s is { Kind: SensorKind.Voltage, HardwareKind: HardwareKind.SuperIo }
                 && s.OriginalName.Contains("Vcore", StringComparison.OrdinalIgnoreCase) && !s.OriginalName.Contains("SoC", StringComparison.OrdinalIgnoreCase))
-            ?? Find(HardwareKind.Cpu, SensorKind.Voltage, "CPU Core");
+            ?? Pick(sensors, HardwareKind.Cpu, SensorKind.Voltage, CpuVoltageNames, anyFallback: false);
         if (vcore is not null && !rails.Contains(vcore))
         {
             rails.Add(vcore);
@@ -200,9 +197,12 @@ public static class DefaultDashboard
     /// <summary>Intel first, then AMD (Zen: Tctl/Tdie), then generic names (one list, kept in Core).</summary>
     internal static readonly string[] CpuTemperatureNames = [.. CoolerScreenLayout.CpuTemperatureNames];
 
+    /// <summary>The processor's own reading of its core voltage, where the board has none: Intel, AMD up to Zen 3, some Zen 4. Not a core's VID, which is only asked for.</summary>
+    internal static readonly string[] CpuVoltageNames = ["CPU Core", "Core (SVI2 TFN)", "VDDCR"];
+
     internal static readonly string[] GpuTemperatureNames = [.. CoolerScreenLayout.GpuTemperatureNames];
 
-    /// <summary>The first sensor matching a name in order; otherwise (with <paramref name="anyFallback"/>) any of that kind.</summary>
+    /// <summary>The first sensor matching a name in order; otherwise (with <paramref name="anyFallback"/>) any of that kind that isn't another part's.</summary>
     internal static SensorItem? Pick(IReadOnlyList<SensorItem> sensors, HardwareKind hardware, SensorKind kind, string[] names, bool anyFallback = true)
     {
         foreach (var name in names)
@@ -213,7 +213,8 @@ public static class DefaultDashboard
             }
         }
 
-        return anyFallback ? sensors.FirstOrDefault(s => s.HardwareKind == hardware && s.Kind == kind && !s.IsAdvanced) : null;
+        return anyFallback ? sensors.FirstOrDefault(s => s.HardwareKind == hardware && s.Kind == kind && !s.IsAdvanced
+            && !(hardware == HardwareKind.Cpu && kind == SensorKind.Temperature && CpuTemperatures.IsOtherPart(s.OriginalName))) : null;
     }
 
     private static TileSpec Tile(WidgetType type, string? title, int col, int row, int colSpan, int rowSpan, params SensorItem[] sensors) => new()

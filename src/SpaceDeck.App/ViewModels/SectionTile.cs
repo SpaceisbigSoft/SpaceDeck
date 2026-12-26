@@ -75,10 +75,10 @@ public static class Sections
         new("core_clock", "Clock per core", true),
         new("core_temp", "Temperature per core", true),
         new("core_load", "Load per core", false),
-        new("temp", "Package temperature", true),
+        new("temp", "Processor temperature", true),
         new("coolant", "Coolant temperature (liquid cooler)", true) { PartDefault = false }, // it has a group of its own there
         new("load", "Total load", true),
-        new("power", "Package power", true),
+        new("power", "Processor power", true),
         new("vcore", "Core voltage", false) { PartDefault = true },
     ]);
 
@@ -249,22 +249,25 @@ public static class Sections
                 name = cpu.FirstOrDefault()?.GroupName;
                 // Fixed columns for the core rows (only the switched-on ones): clock · temperature · load.
                 var columns = new[] { "core_clock", "core_temp", "core_load" }.Where(on.Contains).ToList();
+                SensorItem? Of(CoreMap.CoreReadings core, string column) =>
+                    column switch { "core_clock" => core.Clock, "core_temp" => core.Temperature, _ => core.Load };
+                var cores = columns.Count > 0 ? CoreMap.Cores(cpu) : [];
+                if (cores.Count > 0 && SkinManager.NewLook)
+                {
+                    columns.RemoveAll(c => cores.All(core => Of(core, c) is null)); // AMD has no temperature per core: no hole where it would be
+                }
+
                 if (columns.Count > 0)
                 {
                     string? previousType = null;
-                    foreach (var core in CoreMap.Cores(cpu))
+                    foreach (var core in cores)
                     {
                         // Space between the P-cores and the E-cores.
                         var type = core.Label.StartsWith("E-", StringComparison.Ordinal) ? "E" : "P";
                         var gap = previousType is not null && previousType != type;
                         previousType = type;
 
-                        SensorItem?[] values = [.. columns.Select(c => c switch
-                        {
-                            "core_clock" => core.Clock,
-                            "core_temp" => core.Temperature,
-                            _ => core.Load,
-                        })];
+                        SensorItem?[] values = [.. columns.Select(c => Of(core, c))];
                         if (values.Any(v => v is not null))
                         {
                             rows.Add(new SectionRowPlan(core.Label, values, GapBefore: gap));
@@ -298,7 +301,7 @@ public static class Sections
                 Row("power", "Power", DefaultDashboard.Pick(cpu, HardwareKind.Cpu, SensorKind.Power, ["CPU Package", "Package"], anyFallback: false));
                 Row("vcore", "Vcore",
                     DefaultDashboard.Pick(sensors, HardwareKind.SuperIo, SensorKind.Voltage, ["Vcore", "CPU Vcore", "CPU Core"], anyFallback: false)
-                    ?? DefaultDashboard.Pick(cpu, HardwareKind.Cpu, SensorKind.Voltage, ["CPU Core", "Core (SVI2 TFN)"], anyFallback: false));
+                    ?? DefaultDashboard.Pick(cpu, HardwareKind.Cpu, SensorKind.Voltage, DefaultDashboard.CpuVoltageNames, anyFallback: false));
                 break;
             }
 

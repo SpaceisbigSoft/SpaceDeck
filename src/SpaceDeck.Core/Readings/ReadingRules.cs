@@ -62,7 +62,10 @@ public static partial class ReadingRules
     /// temperature ("CPU Package"). It is counted and listed like any mark, but never notifies.
     /// </summary>
     public static bool IsCpuCore(SensorKind kind, HardwareKind hardware, string name) =>
-        kind == SensorKind.Temperature && hardware == HardwareKind.Cpu && CoreName().IsMatch(name);
+        kind == SensorKind.Temperature && hardware == HardwareKind.Cpu && IsCoreName(name);
+
+    /// <summary>"Core #3", "P-Core #3" or "CPU Core #3": one core itself, not its "(Effective)" clock, a thread or an average.</summary>
+    public static bool IsCoreName(string name) => CoreName().IsMatch(name);
 
     [GeneratedRegex(@"^(CPU )?([PE]-)?Core #[0-9]+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CoreName();

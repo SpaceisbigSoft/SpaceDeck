@@ -32,11 +32,8 @@ public sealed class SensorItem : ObservableObject
     /// <summary>One hour at the default 1 s poll interval; read more often, the older samples are thinned out to an hour all the same.</summary>
     public const int HistoryCapacity = 3600;
 
-    // Fallback warning/critical points for temperatures that have no alert rule (rules drive Level otherwise).
-    private const float TemperatureWarning = 80f;
-    private const float TemperatureCritical = 90f;
-
-    private static readonly AlertRule TemperatureLimits = new() { WarningAbove = TemperatureWarning, CriticalAbove = TemperatureCritical };
+    /// <summary>Warning and critical points for a temperature that has no alert rule (rules drive Level otherwise); null for all else.</summary>
+    private readonly AlertRule? _colours;
 
     private readonly DisplayOptions _display;
     private readonly HeldLevel _held = new();
@@ -61,6 +58,8 @@ public sealed class SensorItem : ObservableObject
             || info.Name.Contains("Distance to TjMax", StringComparison.OrdinalIgnoreCase)
             || info.Name.StartsWith("D3D ", StringComparison.Ordinal));
         _scaleMaximum = InitialScale(Kind, Nominal);
+        _colours = Kind == SensorKind.Temperature && !IsAdvanced && TemperatureLimits.ColoursFor(hardwareKind, groupName, info.Name) is { } points
+            ? new AlertRule { WarningAbove = points.Warning, CriticalAbove = points.Critical } : null;
     }
 
     /// <summary>The unit choice this sensor's texts follow.</summary>
@@ -720,11 +719,11 @@ public sealed class SensorItem : ObservableObject
     /// <summary>What <see cref="Level"/> would be for a value, by the limits as they are now. For use on any thread.</summary>
     internal Func<float?, ValueLevel> LevelRule()
     {
-        var (rule, isArmed, kind, isAdvanced, nominal) = (_rule?.Clone(), IsRuleArmed, Kind, IsAdvanced, Nominal);
-        return value => LevelOf(rule, isArmed, kind, isAdvanced, nominal, value);
+        var (rule, isArmed, colours, nominal) = (_rule?.Clone(), IsRuleArmed, _colours, Nominal);
+        return value => LevelOf(rule, isArmed, colours, nominal, value);
     }
 
-    private static ValueLevel LevelOf(AlertRule? rule, bool isArmed, SensorKind kind, bool isAdvanced, double? nominal, float? value)
+    private static ValueLevel LevelOf(AlertRule? rule, bool isArmed, AlertRule? colours, double? nominal, float? value)
     {
         if (rule is not null && (!rule.Enabled || !rule.HasLimits))
         {
@@ -744,9 +743,9 @@ public sealed class SensorItem : ObservableObject
                 : ValueLevel.Normal;
         }
 
-        if (kind == SensorKind.Temperature && value is { } t && !isAdvanced)
+        if (colours is not null && value is { } t)
         {
-            return t >= TemperatureCritical ? ValueLevel.Critical : t >= TemperatureWarning ? ValueLevel.Warning : ValueLevel.Normal;
+            return t >= colours.CriticalAbove ? ValueLevel.Critical : t >= colours.WarningAbove ? ValueLevel.Warning : ValueLevel.Normal;
         }
 
         if (nominal is not null)
@@ -764,10 +763,10 @@ public sealed class SensorItem : ObservableObject
 
     private void UpdateLevel()
     {
-        var level = LevelOf(_rule, IsRuleArmed, Kind, IsAdvanced, Nominal, Value);
+        var level = LevelOf(_rule, IsRuleArmed, _colours, Nominal, Value);
 
         // At its limit the mark went on and off with every reading: it stays until the reading is clearly back, or for a few seconds.
-        var limits = _rule is not null ? (IsRuleArmed && _rule.Enabled ? _rule : null) : Kind == SensorKind.Temperature && !IsAdvanced ? TemperatureLimits : null;
+        var limits = _rule is not null ? (IsRuleArmed && _rule.Enabled ? _rule : null) : _colours;
         if (limits is not null)
         {
             level = (ValueLevel)_held.Next(limits, Value, Nominal, UpdatedMs, IsRepeated);

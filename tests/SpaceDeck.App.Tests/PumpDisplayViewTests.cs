@@ -86,6 +86,24 @@ public class PumpDisplayViewTests
         Assert.Null(PumpDisplaySource.Stopped(store));
     }
 
+    /// <summary>Idle cores run slower than an AMD PC's memory, whose clock is listed with the processor's.</summary>
+    [Fact]
+    public void TheProcessorsClock_IsItsFastestCores()
+    {
+        using var client = new CollectorClient("SpaceDeck.App.Tests.None");
+        var store = new SensorStore(client, new AppSettings(), new SensorCustomizationService());
+        (string Name, float Value)[] clocks = [("Bus Speed", 100), ("Core #1", 1900), ("Core #2", 2400), ("Core #2 (Effective)", 2500), ("Memory", 3000)];
+        store.ApplyCatalog(new SensorCatalog(1, [new HardwareInfo("cpu", "AMD Ryzen 9 7950X", HardwareKind.Cpu, null, "lhm")],
+            [new("t", "cpu", "Core (Tctl/Tdie)", SensorKind.Temperature, "°C", "lhm", null), .. clocks.Select(c => new SensorInfo(c.Name, "cpu", c.Name, SensorKind.Clock, "MHz", "lhm", null))]));
+        store.SensorsById["t"].Update(45, 45, 45, 1000);
+        foreach (var (name, value) in clocks)
+        {
+            store.SensorsById[name].Update(value, value, value, 1000);
+        }
+
+        Assert.Equal("2.4 GHz", PumpDisplaySource.Of(store, null)!.CpuClock?.Text);
+    }
+
     [Fact]
     public void TheChoice_SurvivesTheSettingsFile()
     {

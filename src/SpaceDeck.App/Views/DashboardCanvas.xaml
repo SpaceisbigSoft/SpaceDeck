@@ -485,7 +485,7 @@
       <Border Style="{StaticResource TileFrame}">
         <DockPanel>
           <TextBlock DockPanel.Dock="Top" Text="{Binding Title}" Style="{StaticResource TileTitle}" />
-          <TextBlock DockPanel.Dock="Top" Text="No per-core sensors found yet." Style="{StaticResource Caption}"
+          <TextBlock DockPanel.Dock="Top" Text="{Binding NoCoresText, Mode=OneTime}" Style="{StaticResource Caption}"
                      Visibility="{Binding HasNoCores, Converter={StaticResource VisibleWhen}}" />
           <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <ItemsControl ItemsSource="{Binding CoreGroups}" Focusable="False">

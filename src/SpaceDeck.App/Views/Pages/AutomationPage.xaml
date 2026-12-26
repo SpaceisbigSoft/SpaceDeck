@@ -76,7 +76,7 @@
         </DockPanel>
         <TextBlock Style="{DynamicResource Ui.Caption}" Text="Checked from top to bottom: the first one that applies wins." Margin="0,0,0,12" />
         <TextBlock Style="{DynamicResource Ui.Label}" Foreground="{DynamicResource Skin.TextMuted}" Margin="0,0,0,12"
-                   Text="No rules yet. For example: while eldenring.exe is running, your gaming profile; or when the CPU package is at 85 °C for 20 seconds, a louder one."
+                   Text="No rules yet. For example: while eldenring.exe is running, your gaming profile; or when the CPU is at 85 °C for 20 seconds, a louder one."
                    Visibility="{Binding HasNoRules, Converter={StaticResource VisibleWhen}}" />
         <ItemsControl x:Name="RuleList" ItemsSource="{Binding Rules}" Focusable="False">
           <ItemsControl.ItemTemplate>

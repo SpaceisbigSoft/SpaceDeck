@@ -692,7 +692,7 @@
     <Border Style="{StaticResource New.Frame}">
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Style="{StaticResource New.ListTitle}" />
-        <TextBlock DockPanel.Dock="Top" Text="No per-core sensors found yet." Style="{StaticResource New.SmallStrong}"
+        <TextBlock DockPanel.Dock="Top" Text="{Binding NoCoresText, Mode=OneTime}" Style="{StaticResource New.SmallStrong}"
                    Visibility="{Binding HasNoCores, Converter={StaticResource New.VisibleWhen}}" />
         <c:ScrollStop AutomationProperties.Name="{Binding Title}">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">

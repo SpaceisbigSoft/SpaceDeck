@@ -4,58 +4,88 @@
   "hardware": [
     {
       "id": "lhm:/amdcpu/0",
-      "name": "AMD Ryzen 7 7840HS",
+      "name": "AMD Ryzen 7 7840HS w/ Radeon 780M Graphics",
       "kind": "Cpu",
       "parentId": null,
       "sensors": [
         {
-          "id": "lhm:/amdcpu/0/temperature/0",
-          "name": "Core (Tctl/Tdie)",
-          "kind": "Temperature",
-          "unit": "°C",
-          "value": 71.5,
-          "min": 71.5,
-          "max": 71.5,
+          "id": "lhm:/amdcpu/0/voltage/2",
+          "name": "Core #1 VID",
+          "kind": "Voltage",
+          "unit": "V",
+          "value": 0.9,
+          "min": 0.9,
+          "max": 0.9,
           "nominalValue": null
         },
         {
-          "id": "lhm:/amdcpu/0/temperature/1",
-          "name": "Core #1",
-          "kind": "Temperature",
-          "unit": "°C",
-          "value": 66.0,
-          "min": 66.0,
-          "max": 66.0,
+          "id": "lhm:/amdcpu/0/voltage/3",
+          "name": "Core #2 VID",
+          "kind": "Voltage",
+          "unit": "V",
+          "value": 0.9125,
+          "min": 0.9125,
+          "max": 0.9125,
           "nominalValue": null
         },
         {
-          "id": "lhm:/amdcpu/0/load/0",
-          "name": "CPU Total",
-          "kind": "Load",
-          "unit": "%",
-          "value": 23.4,
-          "min": 23.4,
-          "max": 23.4,
+          "id": "lhm:/amdcpu/0/voltage/4",
+          "name": "Core #3 VID",
+          "kind": "Voltage",
+          "unit": "V",
+          "value": 0.925,
+          "min": 0.925,
+          "max": 0.925,
           "nominalValue": null
         },
         {
-          "id": "lhm:/amdcpu/0/load/1",
-          "name": "CPU Core #1",
-          "kind": "Load",
-          "unit": "%",
-          "value": 31.0,
-          "min": 31.0,
-          "max": 31.0,
+          "id": "lhm:/amdcpu/0/voltage/5",
+          "name": "Core #4 VID",
+          "kind": "Voltage",
+          "unit": "V",
+          "value": 0.9375,
+          "min": 0.9375,
+          "max": 0.9375,
           "nominalValue": null
         },
         {
-          "id": "lhm:/amdcpu/0/load/2",
-          "name": "CPU Core #2",
-          "kind": "Load",
-          "unit": "%",
-          "value": 18.0,
-          "min": 18.0,
-          "max": 18.0,
+          "id": "lhm:/amdcpu/0/voltage/6",
+          "name": "Core #5 VID",
+          "kind": "Voltage",
+          "unit": "V",
+          "value": 0.95,
+          "min": 0.95,
+          "max": 0.95,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/voltage/7",
+          "name": "Core #6 VID",
+          "kind": "Voltage",
+          "unit": "V",
+          "value": 0.9625,
+          "min": 0.9625,
+          "max": 0.9625,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/voltage/8",
+          "name": "Core #7 VID",
+          "kind": "Voltage",
+          "unit": "V",
+          "value": 0.975,
+          "min": 0.975,
+          "max": 0.975,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/voltage/9",
+          "name": "Core #8 VID",
+          "kind": "Voltage",
+          "unit": "V",
+          "value": 0.9875,
+          "min": 0.9875,
+          "max": 0.9875,
           "nominalValue": null
         },
         {
@@ -79,7 +109,107 @@
           "nominalValue": null
         },
         {
+          "id": "lhm:/amdcpu/0/power/2",
+          "name": "Core #2 (SMU)",
+          "kind": "Power",
+          "unit": "W",
+          "value": 1.9,
+          "min": 1.9,
+          "max": 1.9,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/power/3",
+          "name": "Core #3 (SMU)",
+          "kind": "Power",
+          "unit": "W",
+          "value": 0.8,
+          "min": 0.8,
+          "max": 0.8,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/power/4",
+          "name": "Core #4 (SMU)",
+          "kind": "Power",
+          "unit": "W",
+          "value": 2.2,
+          "min": 2.2,
+          "max": 2.2,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/power/5",
+          "name": "Core #5 (SMU)",
+          "kind": "Power",
+          "unit": "W",
+          "value": 0.4,
+          "min": 0.4,
+          "max": 0.4,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/power/6",
+          "name": "Core #6 (SMU)",
+          "kind": "Power",
+          "unit": "W",
+          "value": 0.3,
+          "min": 0.3,
+          "max": 0.3,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/power/7",
+          "name": "Core #7 (SMU)",
+          "kind": "Power",
+          "unit": "W",
+          "value": 0.6,
+          "min": 0.6,
+          "max": 0.6,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/power/8",
+          "name": "Core #8 (SMU)",
+          "kind": "Power",
+          "unit": "W",
+          "value": 0.3,
+          "min": 0.3,
+          "max": 0.3,
+          "nominalValue": null
+        },
+        {
           "id": "lhm:/amdcpu/0/clock/0",
+          "name": "Bus Speed",
+          "kind": "Clock",
+          "unit": "MHz",
+          "value": 99.8,
+          "min": 99.8,
+          "max": 99.8,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/clock/1",
+          "name": "Cores (Average)",
+          "kind": "Clock",
+          "unit": "MHz",
+          "value": 3624,
+          "min": 3624,
+          "max": 3624,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/clock/2",
+          "name": "Cores (Average Effective)",
+          "kind": "Clock",
+          "unit": "MHz",
+          "value": 487,
+          "min": 487,
+          "max": 487,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/clock/3",
           "name": "Core #1",
           "kind": "Clock",
           "unit": "MHz",
@@ -89,7 +219,17 @@
           "nominalValue": null
         },
         {
-          "id": "lhm:/amdcpu/0/clock/1",
+          "id": "lhm:/amdcpu/0/clock/4",
+          "name": "Core #1 (Effective)",
+          "kind": "Clock",
+          "unit": "MHz",
+          "value": 1380,
+          "min": 1380,
+          "max": 1380,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/clock/5",
           "name": "Core #2",
           "kind": "Clock",
           "unit": "MHz",
@@ -99,13 +239,403 @@
           "nominalValue": null
         },
         {
-          "id": "lhm:/amdcpu/0/voltage/0",
-          "name": "Core (SVI2 TFN)",
-          "kind": "Voltage",
-          "unit": "V",
-          "value": 1.09,
-          "min": 1.09,
-          "max": 1.09,
+          "id": "lhm:/amdcpu/0/clock/6",
+          "name": "Core #2 (Effective)",
+          "kind": "Clock",
+          "unit": "MHz",
+          "value": 760,
+          "min": 760,
+          "max": 760,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/clock/7",
+          "name": "Core #3",
+          "kind": "Clock",
+          "unit": "MHz",
+          "value": 3620,
+          "min": 3620,
+          "max": 3620,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/clock/8",
+          "name": "Core #3 (Effective)",
+          "kind": "Clock",
+          "unit": "MHz",
+          "value": 310,
+          "min": 310,
+          "max": 310,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/clock/9",
+          "name": "Core #4",
+          "kind": "Clock",
+          "unit": "MHz",
+          "value": 4105,
+          "min": 4105,
+          "max": 4105,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/clock/10",
+          "name": "Core #4 (Effective)",
+          "kind": "Clock",
+          "unit": "MHz",
+          "value": 905,
+          "min": 905,
+          "max": 905,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/clock/11",
+          "name": "Core #5",
+          "kind": "Clock",
+          "unit": "MHz",
+          "value": 3300,
+          "min": 3300,
+          "max": 3300,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/clock/12",
+          "name": "Core #5 (Effective)",
+          "kind": "Clock",
+          "unit": "MHz",
+          "value": 120,
+          "min": 120,
+          "max": 120,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/clock/13",
+          "name": "Core #6",
+          "kind": "Clock",
+          "unit": "MHz",
+          "value": 2875,
+          "min": 2875,
+          "max": 2875,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/clock/14",
+          "name": "Core #6 (Effective)",
+          "kind": "Clock",
+          "unit": "MHz",
+          "value": 85,
+          "min": 85,
+          "max": 85,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/clock/15",
+          "name": "Core #7",
+          "kind": "Clock",
+          "unit": "MHz",
+          "value": 3540,
+          "min": 3540,
+          "max": 3540,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/clock/16",
+          "name": "Core #7 (Effective)",
+          "kind": "Clock",
+          "unit": "MHz",
+          "value": 240,
+          "min": 240,
+          "max": 240,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/clock/17",
+          "name": "Core #8",
+          "kind": "Clock",
+          "unit": "MHz",
+          "value": 3160,
+          "min": 3160,
+          "max": 3160,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/clock/18",
+          "name": "Core #8 (Effective)",
+          "kind": "Clock",
+          "unit": "MHz",
+          "value": 95,
+          "min": 95,
+          "max": 95,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/temperature/2",
+          "name": "Core (Tctl/Tdie)",
+          "kind": "Temperature",
+          "unit": "°C",
+          "value": 71.5,
+          "min": 71.5,
+          "max": 71.5,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/load/0",
+          "name": "CPU Total",
+          "kind": "Load",
+          "unit": "%",
+          "value": 11.8,
+          "min": 11.8,
+          "max": 11.8,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/load/1",
+          "name": "CPU Core Max",
+          "kind": "Load",
+          "unit": "%",
+          "value": 31.0,
+          "min": 31.0,
+          "max": 31.0,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/load/2",
+          "name": "CPU Core #1 Thread #1",
+          "kind": "Load",
+          "unit": "%",
+          "value": 31.0,
+          "min": 31.0,
+          "max": 31.0,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/load/3",
+          "name": "CPU Core #1 Thread #2",
+          "kind": "Load",
+          "unit": "%",
+          "value": 18.0,
+          "min": 18.0,
+          "max": 18.0,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/load/4",
+          "name": "CPU Core #2 Thread #1",
+          "kind": "Load",
+          "unit": "%",
+          "value": 22.5,
+          "min": 22.5,
+          "max": 22.5,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/load/5",
+          "name": "CPU Core #2 Thread #2",
+          "kind": "Load",
+          "unit": "%",
+          "value": 14.0,
+          "min": 14.0,
+          "max": 14.0,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/load/6",
+          "name": "CPU Core #3 Thread #1",
+          "kind": "Load",
+          "unit": "%",
+          "value": 12.0,
+          "min": 12.0,
+          "max": 12.0,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/load/7",
+          "name": "CPU Core #3 Thread #2",
+          "kind": "Load",
+          "unit": "%",
+          "value": 6.5,
+          "min": 6.5,
+          "max": 6.5,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/load/8",
+          "name": "CPU Core #4 Thread #1",
+          "kind": "Load",
+          "unit": "%",
+          "value": 25.0,
+          "min": 25.0,
+          "max": 25.0,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/load/9",
+          "name": "CPU Core #4 Thread #2",
+          "kind": "Load",
+          "unit": "%",
+          "value": 17.0,
+          "min": 17.0,
+          "max": 17.0,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/load/10",
+          "name": "CPU Core #5 Thread #1",
+          "kind": "Load",
+          "unit": "%",
+          "value": 9.0,
+          "min": 9.0,
+          "max": 9.0,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/load/11",
+          "name": "CPU Core #5 Thread #2",
+          "kind": "Load",
+          "unit": "%",
+          "value": 3.0,
+          "min": 3.0,
+          "max": 3.0,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/load/12",
+          "name": "CPU Core #6 Thread #1",
+          "kind": "Load",
+          "unit": "%",
+          "value": 7.5,
+          "min": 7.5,
+          "max": 7.5,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/load/13",
+          "name": "CPU Core #6 Thread #2",
+          "kind": "Load",
+          "unit": "%",
+          "value": 2.0,
+          "min": 2.0,
+          "max": 2.0,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/load/14",
+          "name": "CPU Core #7 Thread #1",
+          "kind": "Load",
+          "unit": "%",
+          "value": 11.0,
+          "min": 11.0,
+          "max": 11.0,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/load/15",
+          "name": "CPU Core #7 Thread #2",
+          "kind": "Load",
+          "unit": "%",
+          "value": 4.0,
+          "min": 4.0,
+          "max": 4.0,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/load/16",
+          "name": "CPU Core #8 Thread #1",
+          "kind": "Load",
+          "unit": "%",
+          "value": 5.5,
+          "min": 5.5,
+          "max": 5.5,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/load/17",
+          "name": "CPU Core #8 Thread #2",
+          "kind": "Load",
+          "unit": "%",
+          "value": 1.5,
+          "min": 1.5,
+          "max": 1.5,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/factor/0",
+          "name": "Core #1",
+          "kind": "Factor",
+          "unit": "",
+          "value": 44.19,
+          "min": 44.19,
+          "max": 44.19,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/factor/1",
+          "name": "Core #2",
+          "kind": "Factor",
+          "unit": "",
+          "value": 39.88,
+          "min": 39.88,
+          "max": 39.88,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/factor/2",
+          "name": "Core #3",
+          "kind": "Factor",
+          "unit": "",
+          "value": 36.27,
+          "min": 36.27,
+          "max": 36.27,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/factor/3",
+          "name": "Core #4",
+          "kind": "Factor",
+          "unit": "",
+          "value": 41.13,
+          "min": 41.13,
+          "max": 41.13,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/factor/4",
+          "name": "Core #5",
+          "kind": "Factor",
+          "unit": "",
+          "value": 33.07,
+          "min": 33.07,
+          "max": 33.07,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/factor/5",
+          "name": "Core #6",
+          "kind": "Factor",
+          "unit": "",
+          "value": 28.81,
+          "min": 28.81,
+          "max": 28.81,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/factor/6",
+          "name": "Core #7",
+          "kind": "Factor",
+          "unit": "",
+          "value": 35.47,
+          "min": 35.47,
+          "max": 35.47,
+          "nominalValue": null
+        },
+        {
+          "id": "lhm:/amdcpu/0/factor/7",
+          "name": "Core #8",
+          "kind": "Factor",
+          "unit": "",
+          "value": 31.66,
+          "min": 31.66,
+          "max": 31.66,
           "nominalValue": null
         }
       ]

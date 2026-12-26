@@ -407,6 +407,22 @@ public sealed class NewTilesTests : IDisposable
         Assert.Equal(BarState.Normal, bar.State);
     }
 
+    /// <summary>An AMD processor: "found yet" would be waiting for nothing.</summary>
+    [Fact]
+    public void ACoreMapWithoutTemperatures_SaysSo()
+    {
+        using (var waiting = new TileViewModel(new TileSpec { Type = WidgetType.CoreMap, ColSpan = 6, RowSpan = 5, Metric = "load" }, _store, null!))
+        {
+            Assert.Equal((true, "No per-core sensors found yet."), (waiting.HasNoCores, waiting.NoCoresText));
+        }
+
+        const string amd = "lhm:/amdcpu/0";
+        _store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo(amd, "AMD Ryzen 9 7950X", HardwareKind.Cpu, null, "lhm")],
+            [new SensorInfo(amd + "/clock/3", amd, "Core #1", SensorKind.Clock, "MHz", "lhm", null)]));
+        using var tile = Tile(WidgetType.CoreMap, 6, 5);
+        Assert.Equal((true, "This processor has no temperature per core. Choose load or clock."), (tile.HasNoCores, tile.NoCoresText));
+    }
+
     [Fact]
     public void Voltages_AreSplit_AndTheBatteryHasNoScale()
     {

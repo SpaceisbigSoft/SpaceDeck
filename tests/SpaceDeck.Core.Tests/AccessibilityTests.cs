@@ -135,6 +135,13 @@ public class AccessibilityTests
     [Theory]
     [InlineData("CPU", SensorKind.Temperature, HardwareKind.SuperIo, "Measured by the motherboard")]
     [InlineData("CPU Package", SensorKind.Temperature, HardwareKind.Cpu, "This is the one to watch")]
+    [InlineData("CPU", SensorKind.Temperature, HardwareKind.SuperIo, "listed under the processor")] // no name: AMD has no CPU Package
+    [InlineData("Core (Tctl/Tdie)", SensorKind.Temperature, HardwareKind.Cpu, "This is the one to watch")]
+    [InlineData("Core (Tdie)", SensorKind.Temperature, HardwareKind.Cpu, "This is the one to watch")]
+    [InlineData("Core (Tctl)", SensorKind.Temperature, HardwareKind.Cpu, "higher than the real temperature")]
+    [InlineData("Package", SensorKind.Temperature, HardwareKind.Cpu, "wrong value now and then")]
+    [InlineData("CCD2 (Tdie)", SensorKind.Temperature, HardwareKind.Cpu, "(CCD)")]
+    [InlineData("CCDs Max (Tdie)", SensorKind.Temperature, HardwareKind.Cpu, "The hottest")]
     [InlineData("Core Max", SensorKind.Temperature, HardwareKind.Cpu, "hottest of the processor")]
     [InlineData("GPU Hot Spot", SensorKind.Temperature, HardwareKind.Gpu, "limits of its own")]
     [InlineData("PCH", SensorKind.Temperature, HardwareKind.SuperIo, "chipset")]

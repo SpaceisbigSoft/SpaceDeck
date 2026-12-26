@@ -185,7 +185,7 @@ public sealed partial class RecordingsViewModel : ObservableObject
     {
         // Fixed limits and headroom ("Distance to TjMax"), and sensors that never changed, aren't peaks.
         var temperatures = summary.Sensors.Where(s => s.Kind == SensorKind.Temperature && s.Max is not null && TemperatureNames.IsRealTemperature(s.KnownName)).ToList();
-        var hottest = RecordingPeaks.Highest(temperatures, s => s.Min, s => s.Max, 3);
+        var hottest = RecordingPeaks.Highest(CpuTemperatures.WithoutMisleading(temperatures, s => s.KnownName, s => s.Group), s => s.Min, s => s.Max, 3);
         string Peaks(Func<RecordingSensorStats, string> name) =>
             hottest.Count > 0 ? $"Peaks: {string.Join(" · ", hottest.Select(s => $"{name(s)} {FormatValue(s.Kind, s.Max, unit)}"))}"
             : temperatures.Count > 0 ? "No temperature changes recorded"

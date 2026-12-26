@@ -480,4 +480,32 @@ public class CoolerRestartTests
         Assert.Contains("Tries: 3, Windows' answer: 3010", text, StringComparison.Ordinal);
         Assert.Contains("2910 RPM before, lowest no reading", text, StringComparison.Ordinal);
     }
+
+    /// <summary>The values: Tctl/Tdie, Package, CCD1 of one processor.</summary>
+    [Theory]
+    [InlineData(55f, 111f, 54f, 55f)] // a wrong value of the power controller
+    [InlineData(75f, 60f, 74f, 75f)] // hot is hot
+    [InlineData(50f, 60f, 72f, 72f)] // the other real ones count
+    [InlineData(null, 90f, 54f, 90f)] // the real one is missing right now: everything counts, as before
+    [InlineData(0f, 90f, null, 90f)] // 0 °C is no reading
+    [InlineData(float.NaN, 90f, null, 90f)]
+    [InlineData(null, null, null, null)]
+    public void Sensors_AWrongCpuTemperature_StopsNothing_ButOnlyBesideTheRealOne(float? real, float? package, float? ccd, float? expected) =>
+        Assert.Equal(expected, Hottest([real, package, ccd], "Core (Tctl/Tdie)", "Package", "CCD1 (Tdie)"));
+
+    [Fact]
+    public void Sensors_TheOnlyCpuTemperature_AlwaysCounts()
+    {
+        Assert.Equal(77, Hottest([77], "Core (Tctl)"));
+        Assert.Equal(90, Hottest([90], "Package"));
+        Assert.Equal(50, Hottest([77, 50], "Core (Tctl)", "Core (Tdie)")); // Threadripper 1950X
+        Assert.Equal(90, Hottest([90, 60], "CPU Package", "Core Max")); // Intel
+    }
+
+    private static float? Hottest(float?[] values, params string[] names)
+    {
+        var catalog = new SensorCatalog(1, [new HardwareInfo("cpu", "CPU", HardwareKind.Cpu, null, "lhm")],
+            [.. names.Select(n => new SensorInfo("cpu/" + n, "cpu", n, SensorKind.Temperature, "", "lhm", null))]);
+        return CoolerRestartSensors.HottestCpu(values, CoolerRestartSensors.CpuTemperatures(catalog), CoolerRestartSensors.MisleadingCpuTemperatures(catalog));
+    }
 }
