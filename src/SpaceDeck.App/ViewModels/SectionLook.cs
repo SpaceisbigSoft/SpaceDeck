@@ -101,6 +101,13 @@ public sealed class SectionLook : IDisposable
                 cell.Refresh();
             }
         }
+        else if (e.PropertyName == nameof(SensorStore.TemperatureUnit))
+        {
+            foreach (var cell in _cells)
+            {
+                cell.ChangeUnit();
+            }
+        }
     }
 }
 
@@ -264,8 +271,11 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
     /// </summary>
     public string LeastWidest => HasRareThirdDigit ? ShortWidest.Replace("888 ", "88 ", StringComparison.Ordinal) : ShortWidest;
 
-    /// <summary>The space before the number there; a clock has the sign's.</summary>
-    public Thickness ShortGap => new(Sensor.Kind == SensorKind.Clock ? 0 : Sensor.Kind == SensorKind.Temperature && !HasRareThirdDigit ? 2 : 8, 0, 0, 0);
+    /// <summary>The space before the number there.</summary>
+    public Thickness ShortGap => new(IsClock || (Sensor.Kind == SensorKind.Temperature && !HasRareThirdDigit) ? 2 : 8, 0, 0, 0);
+
+    /// <summary>A clock is bold only past a limit of the user's own: its column there is as wide as the usual one, and a bold one reaches into its space.</summary>
+    public bool IsClock => Sensor.Kind == SensorKind.Clock;
 
     /// <summary>In °F a warm core always has three digits.</summary>
     private bool HasRareThirdDigit => Sensor.Kind == SensorKind.Load
@@ -340,6 +350,17 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
         if (!Fraction.Equals(shown))
         {
             OnPropertyChanged(nameof(Fraction));
+        }
+    }
+
+    /// <summary>"888 °F" needs other room than "888 °C".</summary>
+    internal void ChangeUnit()
+    {
+        if (Sensor.Kind == SensorKind.Temperature)
+        {
+            Widest = WidestText();
+            OnPropertyChanged(nameof(ShortGap));
+            Refresh();
         }
     }
 

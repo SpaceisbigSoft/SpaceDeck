@@ -69,6 +69,9 @@ public partial class SectionView : UserControl
     /// <summary>The usual sidebar's rows (3 columns). There a name gets as much as "System Fan #2" needs; what a wider one has more goes to longer names first.</summary>
     private static readonly double UsualWidth = (3 * Core.Dashboards.GridLayout.ColumnPitchPx) - Core.Dashboards.GridLayout.GapPx;
 
+    /// <summary>The same without the number, with the least a bar may have beside a very long one ("100.5 of 128 GB").</summary>
+    private const double BesideLabelAndNumber = 6 + 13 + 3 + 24;
+
     /// <summary>Shorter than this a name says nothing.</summary>
     private const double LeastLabel = 56;
 
@@ -99,6 +102,7 @@ public partial class SectionView : UserControl
         };
 
         LongestName.SizeChanged += (_, _) => Fit(); // another font
+        BarNumbers.SizeChanged += (_, _) => Fit(); // it never depends on the names, so this ends
     }
 
     /// <summary>Without the skin's tile frame: the sidebar.</summary>
@@ -143,7 +147,7 @@ public partial class SectionView : UserControl
         Fit();
     }
 
-    /// <summary>From the width the rows get and the font, never from what they show.</summary>
+    /// <summary>From the width the rows get, the font and the room kept for the numbers, never from what a row shows at the moment.</summary>
     private void Fit()
     {
         var width = Body.ActualWidth;
@@ -153,7 +157,7 @@ public partial class SectionView : UserControl
         }
 
         IsNarrow = width < NarrowWidth;
-        var most = Math.Max(LeastLabel, width - BesideLabel);
+        var most = Math.Max(LeastLabel, Math.Min(width - BesideLabel, width - BesideLabelAndNumber - BarNumbers.ActualWidth));
         var usual = Math.Ceiling(LongestName.ActualWidth);
         LabelRoom = SharesColumns && usual > 0 ? Math.Min(most, usual + Math.Max(0, width - UsualWidth)) : most;
     }
