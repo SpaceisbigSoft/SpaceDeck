@@ -180,6 +180,32 @@ public sealed class ReadingRulesTests
         Assert.Equal(c.PositionOf(45), f.PositionOf(45));
     }
 
+    /// <summary>The words beside a bar and in the sensor table, which no state changes.</summary>
+    [Theory]
+    [InlineData(85.0, 95.0, null, null, "warns at 85, critical from 95", "limits 85 and 95")]
+    [InlineData(85.0, null, null, null, "warns at 85", "warns at 85")]
+    [InlineData(null, 95.0, null, null, "critical from 95", "critical from 95")]
+    [InlineData(null, null, 80.0, 60.0, "warns below 80, critical below 60", "limits below 80 and 60")]
+    [InlineData(85.0, null, null, 10.0, "warns at 85", "warns at 85")] // on two sides: "limits 85 and 10" would be wrong
+    [InlineData(80.0, 90.0, 20.0, 10.0, "warns below 20 or above 80", "warns below 20 or above 80")]
+    public void TwoLimits_AreAlwaysBothWritten(double? warning, double? critical, double? low, double? lowest, string text, string narrow)
+    {
+        var facts = CpuTemperature() with { Rule = new AlertRule { WarningAbove = warning, CriticalAbove = critical, WarningBelow = low, CriticalBelow = lowest } };
+        var scale = ReadingScale.Of(facts, culture: Us);
+        Assert.Equal((text, narrow), (scale.BothLimitsText, scale.NarrowLimitsText));
+    }
+
+    [Fact]
+    public void ARail_AndAStoppedFan_KeepTheirWords()
+    {
+        var rail = ReadingScale.Of(Facts(SensorKind.Voltage, HardwareKind.SuperIo, "+12V") with { Nominal = 12 }, culture: Us);
+        Assert.Equal(("warns below 11.4 or above 12.6", "warns below 11.4 or above 12.6"), (rail.BothLimitsText, rail.NarrowLimitsText));
+        var fan = Facts(SensorKind.Fan, HardwareKind.SuperIo, "Pump Fan") with { Maximum = 3620, Rule = new AlertRule { CriticalBelow = 200 } };
+        Assert.Equal("if it stops", ReadingScale.Of(fan, culture: Us).BothLimitsText);
+        var vram = Facts(SensorKind.SmallData, HardwareKind.Gpu, "GPU Memory Used") with { Maximum = 8192, MaximumIsReal = true };
+        Assert.Equal("limits 80 and 90 %", ReadingScale.Of(vram, culture: Us).NarrowLimitsText);
+    }
+
     [Fact]
     public void OnlyACriticalLimit_StandsAtTheMark()
     {

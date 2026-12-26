@@ -90,15 +90,45 @@ public sealed class NewTilesTests : IDisposable
         var bar = tile.Reading!.Bar;
         Assert.Equal((BarState.Normal, "", "69", " °C"), (bar.State, bar.StateText, bar.Number, bar.Unit));
         Assert.Equal((0.69, 0.85), (Math.Round(bar.Position, 4), Math.Round(bar.Mark, 4)));
-        Assert.Contains("85", bar.LimitText, StringComparison.Ordinal);
+        Assert.Equal(0.95, Math.Round(bar.CriticalMark, 4));
+        const string Both = "warns at 85, critical from 95";
+        Assert.Equal((Both, "limits 85 and 95", "warns at 85"), (bar.LimitText, bar.ShortLimitText, bar.FirstLimitText));
 
         Read(Package, 97, 61);
         Assert.Equal((BarState.Critical, "Critical", 0.85), (bar.State, bar.StateText, Math.Round(bar.Mark, 4)));
-        Assert.Contains("95", bar.LimitText, StringComparison.Ordinal);
-        Assert.Equal("critical from 95", bar.ShortLimitText);
+        Assert.Equal((Both, "limits 85 and 95", "warns at 85"), (bar.LimitText, bar.ShortLimitText, bar.FirstLimitText));
         Read(Package, 90, 62);
-        Assert.Equal("warns at 85", bar.ShortLimitText);
+        Assert.Equal((Both, "limits 85 and 95", "warns at 85"), (bar.LimitText, bar.ShortLimitText, bar.FirstLimitText));
     }
+
+    /// <summary>Two marks on the bar, and the longest words that fit; a critical reading moves none of them.</summary>
+    [Theory]
+    [InlineData(400, "warns at 85, critical from 95")]
+    [InlineData(165, "limits 85 and 95")]
+    public void ABarWithTwoLimits_KeepsItsMarksAndWords(double width, string words) => WpfApp.Run(true, () =>
+    {
+        _store.SensorsById[Package].Rule = new AlertRule { SensorId = Package, WarningAbove = 85, CriticalAbove = 95 };
+        using var tile = Tile(WidgetType.Bar, 3, 3, Package);
+        var tiles = (ResourceDictionary)Application.LoadComponent(new Uri("/SpaceDeck;component/Views/NewTiles.xaml", UriKind.Relative));
+        var template = (DataTemplate)tiles["New.Tile.Bar"];
+        BindingErrors.AssertNone(WpfApp.Show(() => new ContentPresenter { Content = tile, ContentTemplate = template }, width, 160, shown =>
+        {
+            List<(string Text, double Left, double Top)> Texts() =>
+            [
+                .. Within<RulerLabels>(shown).Single().Children.OfType<TextBlock>().Where(t => t is { IsVisible: true, ActualWidth: > 0 })
+                    .Select(t => (t.Text, At: t.TransformToAncestor(shown).Transform(default))).Where(t => t.At.X > -1000).Select(t => (t.Text, t.At.X, t.At.Y)),
+            ];
+            var ruler = Within<Ruler>(shown).Single(r => r.IsVisible);
+            Assert.Equal((0.85, 0.95), (Math.Round(ruler.Mark, 4), Math.Round(ruler.CriticalMark, 4)));
+            var before = Texts();
+            Assert.Equal(["0", "100", words], before.Select(t => t.Text));
+            Read(Package, 97, 61);
+            WpfApp.Settle();
+            shown.UpdateLayout();
+            Assert.Equal(BarState.Critical, ruler.State);
+            Assert.Equal(before, Texts());
+        }));
+    });
 
     /// <summary>The hardware calls both "CPU Package"; a name the user gave is his.</summary>
     [Fact]
@@ -470,11 +500,6 @@ public sealed class NewTilesTests : IDisposable
     /// <summary>In every skin, also with High contrast's large text: "Replace sensor…" is whole, and a long name takes a second line.</summary>
     private static void AssertNarrowTilesShowTheirWords(StackPanel panel, string skin)
     {
-        static IEnumerable<T> Within<T>(DependencyObject root)
-            where T : DependencyObject =>
-            Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root)).Select(i => VisualTreeHelper.GetChild(root, i))
-                .SelectMany(child => child is T found ? Within<T>(child).Prepend(found) : Within<T>(child));
-
         var narrow = panel.Children.OfType<ContentPresenter>().Where(c => ((TileViewModel)c.Content).IsNarrow).ToList();
         var button = Assert.Single(narrow.SelectMany(Within<Button>), b => b.Visibility == Visibility.Visible && b.Content is "Replace sensor…" && b.ActualWidth > 0);
         var room = ((FrameworkElement)VisualTreeHelper.GetParent(button)).ActualWidth;
@@ -486,4 +511,9 @@ public sealed class NewTilesTests : IDisposable
         title.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         Assert.True(title.DesiredSize.Width <= width + 0.5 || height > title.DesiredSize.Height * 1.5, $"The name in {skin}: {title.DesiredSize.Width} > {width}");
     }
+
+    private static IEnumerable<T> Within<T>(DependencyObject root)
+        where T : DependencyObject =>
+        Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root)).Select(i => VisualTreeHelper.GetChild(root, i))
+            .SelectMany(child => child is T found ? Within<T>(child).Prepend(found) : Within<T>(child));
 }

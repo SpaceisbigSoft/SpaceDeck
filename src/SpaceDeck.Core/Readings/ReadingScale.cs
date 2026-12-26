@@ -48,6 +48,15 @@ public sealed record ReadingScale
     /// <summary>The same with both limits, for a critical reading: "warns at 85, critical from 95".</summary>
     public string FullLimitText { get; private init; } = "";
 
+    /// <summary>
+    /// The limits beside a bar and in the sensor table, the same whatever the state: "warns at 85, critical from 95". Where a
+    /// limit has two sides only the first ("warns below 11.4 or above 12.6"): there is no room for four numbers.
+    /// </summary>
+    public string BothLimitsText { get; private init; } = "";
+
+    /// <summary>The same for a narrow place: "limits 85 and 95", "limits below 800 and 600".</summary>
+    public string NarrowLimitsText { get; private init; } = "";
+
     /// <summary>The words that belong to a state: both limits once it is critical.</summary>
     public string LimitTextFor(BarState state) => state == BarState.Critical ? FullLimitText : LimitText;
 
@@ -70,8 +79,17 @@ public sealed record ReadingScale
         ArgumentNullException.ThrowIfNull(reading);
         culture ??= CultureInfo.CurrentCulture;
         var limits = ReadingRules.LimitsOf(reading);
-        var (shortText, fullText, criticalText) = Words(reading, limits, unit, culture);
-        var scale = new ReadingScale { LimitText = shortText, FullLimitText = fullText, CriticalText = criticalText, Kind = reading.Kind, Unit = unit };
+        var (shortText, fullText, criticalText, narrowText) = Words(reading, limits, unit, culture);
+        var scale = new ReadingScale
+        {
+            LimitText = shortText,
+            FullLimitText = fullText,
+            CriticalText = criticalText,
+            BothLimitsText = narrowText is null ? shortText : fullText,
+            NarrowLimitsText = narrowText ?? shortText,
+            Kind = reading.Kind,
+            Unit = unit,
+        };
 
         var ownScale = reading.TileMinimum is not null || reading.TileMaximum is not null;
         if (!ownScale && reading.Nominal is { } nominal)
@@ -157,19 +175,20 @@ public sealed record ReadingScale
 
     private static string Volts(double value, IFormatProvider culture) => value.ToString("0.00#", culture);
 
-    private static (string Short, string Full, string Critical) Words(ReadingFacts reading, ReadingLimits? limits, TemperatureUnit unit, IFormatProvider culture)
+    /// <summary>Narrow is null unless there are two limits on the same side.</summary>
+    private static (string Short, string Full, string Critical, string? Narrow) Words(ReadingFacts reading, ReadingLimits? limits, TemperatureUnit unit, IFormatProvider culture)
     {
         if (limits is null)
         {
             var none = reading.Kind == SensorKind.Temperature ? "no limit set" : "";
-            return (none, none, "");
+            return (none, none, "", null);
         }
 
         var rule = limits.Rule;
         if (reading.Kind == SensorKind.Fan && rule is { WarningAbove: null, CriticalAbove: null, WarningBelow: null, CriticalBelow: <= StoppedRpm and var stopped })
         {
             // The number once it is critical: a fan at 150 RPM still turns.
-            return ("if it stops", stopped < 1 ? "if it stops" : $"if it stops ({Limit(reading.Kind, stopped, unit, culture)} or less)", "");
+            return ("if it stops", stopped < 1 ? "if it stops" : $"if it stops ({Limit(reading.Kind, stopped, unit, culture)} or less)", "", null);
         }
 
         // Memory in GB or MB with the section's thresholds: those are percentages of the total.
@@ -180,9 +199,19 @@ public sealed record ReadingScale
 
         var warns = Phrase("warns", "at", rule.WarningBelow, rule.WarningAbove, Number);
         var critical = Phrase("critical", "from", rule.CriticalBelow, rule.CriticalAbove, Number);
-        return warns is null ? (critical ?? "", critical ?? "", critical ?? "")
-            : critical is null ? (warns, warns, "")
-            : (warns, $"{warns}, {critical}", critical);
+        var narrow = rule switch
+        {
+            { WarningAbove: { } first, CriticalAbove: { } second, WarningBelow: null, CriticalBelow: null } => Pair("", first, second),
+            { WarningBelow: { } first, CriticalBelow: { } second, WarningAbove: null, CriticalAbove: null } => Pair("below ", first, second),
+            _ => null,
+        };
+        return warns is null ? (critical ?? "", critical ?? "", critical ?? "", null)
+            : critical is null ? (warns, warns, "", null)
+            : (warns, $"{warns}, {critical}", critical, narrow);
+
+        // "limits 80 and 90 %": the sign once.
+        string Pair(string side, double first, double second) =>
+            $"limits {side}{(ofTotal is null ? Number(first) : Number(first).Replace(" %", "", StringComparison.Ordinal))} and {Number(second)}";
     }
 
     /// <summary>Limits up to this speed only catch a fan that has stopped (the default for pumps and CPU fans is 200).</summary>

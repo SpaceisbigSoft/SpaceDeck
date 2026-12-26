@@ -6,11 +6,12 @@ namespace SpaceDeck.Core.Readings;
 /// <summary>What a screen reader says for a ruler: how full it is, and where its marks stand.</summary>
 public static class RulerWords
 {
-    /// <summary>"69 % of the scale, limit at 85 %, peak at 81 %"; empty without a reading (the text beside it says why).</summary>
+    /// <summary>"69 % of the scale, limits at 85 % and 95 %, peak at 81 %"; empty without a reading (the text beside it says why).</summary>
     /// <param name="position">The reading on the scale (0–1); NaN without one.</param>
     /// <param name="mark">The limit on the scale; NaN without one.</param>
     /// <param name="peak">The peak on the scale; NaN when it isn't shown.</param>
-    public static string Of(double position, double mark = double.NaN, double peak = double.NaN)
+    /// <param name="critical">The critical limit on the scale, when it has a mark of its own; NaN without one.</param>
+    public static string Of(double position, double mark = double.NaN, double peak = double.NaN, double critical = double.NaN)
     {
         if (!double.IsFinite(position))
         {
@@ -18,8 +19,15 @@ public static class RulerWords
         }
 
         var words = $"{Percent(position)} of the scale";
-        if (double.IsFinite(mark))
+        if (double.IsFinite(mark) && double.IsFinite(critical))
         {
+            words += position >= critical ? $", past the limit at {Percent(mark)} and the critical one at {Percent(critical)}"
+                : position >= mark ? $", past the limit at {Percent(mark)}, critical from {Percent(critical)}"
+                : $", limits at {Percent(mark)} and {Percent(critical)}";
+        }
+        else if (double.IsFinite(mark) || double.IsFinite(critical))
+        {
+            mark = double.IsFinite(mark) ? mark : critical;
             words += position >= mark ? $", past the limit at {Percent(mark)}" : $", limit at {Percent(mark)}";
         }
 
