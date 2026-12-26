@@ -102,7 +102,8 @@ public static class ReadingStates
             TileMaximum = tile?.ScaleMax,
             Colours = tile is not null ? SectionColours.Of(tile) : _listColours.GetValueOrDefault(sensor.HardwareId, SectionColours.Default),
         };
-        return facts with { Held = Limits.LevelOf(facts, sensor.Value) };
+        var held = Limits.LevelOf(facts, sensor.Value);
+        return held == facts.Held ? facts : facts with { Held = held }; // hundreds with every update, almost all normal: no second copy
     }
 
     /// <summary>

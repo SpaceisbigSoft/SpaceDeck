@@ -49,6 +49,23 @@ public sealed class LimitMemoryTests
         Assert.Equal(BarState.Normal, State(Cpu with { Rule = new AlertRule { WarningAbove = 85, Enabled = false } }, 84));
     }
 
+    /// <summary>Asked several hundred times with every update: a query here made a third of all the garbage while nothing happens.</summary>
+    [Fact]
+    public void ACalmReading_MakesHardlyAnyGarbage()
+    {
+        const int times = 1000;
+        State(Cpu with { Id = "other" }, 90); // one is past its limit
+        _memory.LevelOf(Cpu, 60);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < times; i++)
+        {
+            _memory.LevelOf(Cpu, 60);
+        }
+
+        Assert.InRange((GC.GetAllocatedBytesForCurrentThread() - before) / times, 0, 100); // bytes; it was over 300
+        Assert.Equal(BarState.Warning, State(Cpu with { Id = "other" }, 84)); // and the other one is remembered
+    }
+
     [Fact]
     public void WhatNobodyAskedFor_IsFollowedToo()
     {
