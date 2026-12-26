@@ -209,7 +209,11 @@ public sealed partial class AlertRuleRow : ObservableObject
 }
 
 /// <summary>The user's limits for a sensor that isn't there now: kept for its return, and shown so that they can be removed.</summary>
-public sealed record MissingRule(string SensorId, string Name, string Detail);
+/// <param name="IsSwitchedOff">Reading its kind of device is switched off: nothing to replace, and removed limits wouldn't be there when it is on again.</param>
+public sealed record MissingRule(string SensorId, string Name, string Detail, bool IsSwitchedOff = false)
+{
+    public bool CanChange => !IsSwitchedOff;
+}
 
 /// <summary>The Alerts page: notification settings, what's wrong right now, per-sensor limits and the history.</summary>
 public sealed partial class AlertsViewModel : ObservableObject
@@ -777,7 +781,8 @@ public sealed partial class AlertsViewModel : ObservableObject
                 : (_store.IsSettling ? ReadingState.WaitingFor(ReadingState.KindOfId(rule.SensorId)) : ReadingState.NotFound(null)).Text;
             var missing = new MissingRule(rule.SensorId, NameOfMissing(rule.SensorId),
                 (known is null ? state : $"{state} · {known.Hardware}")
-                + (off is null ? "" : $". These limits work again when {off.Name} are switched on.")); // so nobody removes them
+                + (off is null ? "" : $". These limits work again when {off.Name} are switched on."),
+                off is not null);
             if (SearchText.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word =>
                     missing.Name.Contains(word, StringComparison.OrdinalIgnoreCase) || missing.Detail.Contains(word, StringComparison.OrdinalIgnoreCase)))
             {

@@ -138,9 +138,11 @@
                 <DockPanel>
                   <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Remove" VerticalAlignment="Center" Margin="12,0,0,0"
                           Command="{Binding DataContext.RemoveMissingCommand, ElementName=Root}" CommandParameter="{Binding}"
+                          Visibility="{Binding CanChange, Mode=OneTime, Converter={StaticResource VisibleWhen}}"
                           AutomationProperties.HelpText="{Binding Name}" />
                   <Button DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Small}" Content="Replace sensor…" VerticalAlignment="Center" Margin="12,0,0,0"
                           Command="{Binding DataContext.ReplaceMissingCommand, ElementName=Root}" CommandParameter="{Binding}"
+                          Visibility="{Binding CanChange, Mode=OneTime, Converter={StaticResource VisibleWhen}}"
                           AutomationProperties.HelpText="{Binding Name}" />
                   <StackPanel VerticalAlignment="Center">
                     <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Name}" />

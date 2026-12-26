@@ -521,6 +521,26 @@ public class PagesTests
         Assert.Empty(app.Settings.AlertRules);
     });
 
+    /// <summary>What is only switched off needs no other sensor, and its limits are wanted when it is on again.</summary>
+    [Fact]
+    public void LimitsOfACardThatIsSwitchedOff_HaveNoButtons() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Settings.AlertRules.Add(new AlertRule { SensorId = "lhm:/gpu-nvidia/0/temperature/0", WarningAbove = 80 });
+        app.Fill();
+        app.Store.ShowSettling(false);
+        Look("Not found", hasButtons: true);
+        app.Store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: false);
+        Look("Switched off. These limits work again when graphics cards are switched on.", hasButtons: false);
+
+        void Look(string detail, bool hasButtons) => BindingErrors.AssertNone(app.Show("alerts", 1040, content =>
+        {
+            Assert.Contains(Descendants(content).OfType<TextBlock>(), t => t.IsVisible && t.Text == detail);
+            string[] buttons = ["Remove", "Replace sensor…"];
+            Assert.Equal(hasButtons ? buttons : [], Descendants(content).OfType<Button>().Where(b => b.IsVisible && b.Content is string text && buttons.Contains(text)).Select(b => (string)b.Content));
+        }));
+    });
+
     [Fact]
     public void TheAlertsSearch_FiltersTheLimitsToo_AndKeepsANewOneInSight() => WpfApp.Run(true, () =>
     {
