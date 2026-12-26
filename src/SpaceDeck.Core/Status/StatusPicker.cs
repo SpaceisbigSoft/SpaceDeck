@@ -599,7 +599,7 @@ public static class StatusPicker
     /// <summary>The limit as it was typed, with its unit: a voltage's sentence has two numbers.</summary>
     private static string LimitValue(SensorKind kind, double limit, StatusInput input)
     {
-        if (kind is SensorKind.Throughput)
+        if (kind is SensorKind.Throughput or SensorKind.TimeSpan)
         {
             return UnitFormatter.Format(kind, (float)limit, input.TemperatureUnit, input.Culture); // the unit scales by itself
         }

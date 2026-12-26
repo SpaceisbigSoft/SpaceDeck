@@ -58,6 +58,36 @@ public sealed class RemoteSnapshotTests : IDisposable
             new SensorInfo(Gpu, "lhm:/gpu-nvidia/0", "GPU Core", SensorKind.Temperature, "°C", "lhm", null),
         ]));
 
+    /// <summary>A laptop's time left, on a tile, in the battery group, in the rule dialog and on the phone.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheTimeLeft_IsInHoursAndMinutes_Everywhere(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        const string battery = "lhm:/battery/x";
+        const string time = battery + "/timespan/0";
+        const string shown = "1\u00A0h\u00A054 min";
+        _store.ApplyCatalog(new SensorCatalog(3, [new HardwareInfo(battery, "Battery", HardwareKind.Battery, null, "lhm")],
+            [new SensorInfo(time, battery, "Remaining Time (Estimated)", SensorKind.TimeSpan, "s", "lhm", null)]));
+        var sensor = _store.SensorsById[time];
+        sensor.Update(6840, 1990, 6840, 1000);
+        Assert.Equal((shown, "1\u00A0h\u00A054", "min", "33 min"), (sensor.DisplayValue, sensor.DisplayNumber, sensor.DisplayUnit, sensor.DisplayMin));
+
+        using var tile = new TileReading(sensor, new TileSpec { Type = WidgetType.BigNumber, Sensors = [time], Decimals = 1 }, _store.Display);
+        Assert.Equal((shown, "1\u00A0h\u00A054", " min", "Peak " + shown), (tile.DisplayValue, tile.Bar.Number, tile.Bar.Unit, tile.Bar.PeakText));
+
+        using var section = new SectionTile(new TileSpec { Type = WidgetType.Section, Section = "battery" }, _store);
+        Assert.Contains(section.Rows.SelectMany(r => r.Values).OfType<SectionValue>(), v => v.DisplayValue == shown);
+
+        using var rule = new RuleEditorViewModel(_store, [], [], new Core.Automation.AutomationRule { Trigger = Core.Automation.TriggerKind.SensorBelow, SensorId = time, Threshold = 600 });
+        Assert.Equal(("s", "Now: " + shown), (rule.UnitText, rule.CurrentValueText)); // typed in seconds
+
+        using var phone = new DashboardDocumentViewModel(new DashboardDocument { Tiles = [new TileSpec { Id = "n", Type = WidgetType.BigNumber, Sensors = [time] }] },
+            new DashboardServices(_store, null!, null!, null!, null!));
+        using var json = JsonDocument.Parse(RemoteSnapshot.Values(_store, 1000, [phone], Status, newLook, revision: 7, profile: null));
+        Assert.Equal((6840, shown), (json.RootElement.GetProperty("v").GetProperty(time)[0].GetDouble(), json.RootElement.GetProperty("v").GetProperty(time)[1].GetString()));
+    });
+
     [Fact]
     public void NewLook_SendsWhatTheBarsShowAndTheStatusLine()
     {

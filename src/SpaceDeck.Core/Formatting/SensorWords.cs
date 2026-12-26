@@ -53,13 +53,13 @@ public static partial class SensorWords
 
     /// <summary>
     /// The lowest or highest reading beside the current one: without the unit the current one has. Speeds change
-    /// their unit with the size of the number, so they keep it.
+    /// their unit with the size of the number, and so do times, so they keep it.
     /// </summary>
     public static string WithoutUnit(SensorKind kind, string text)
     {
         ArgumentNullException.ThrowIfNull(text);
         var space = text.IndexOf(' ', StringComparison.Ordinal);
-        return kind == SensorKind.Throughput || space < 0 ? text : text[..space];
+        return kind is SensorKind.Throughput or SensorKind.TimeSpan || space < 0 ? text : text[..space];
     }
 
     /// <summary>

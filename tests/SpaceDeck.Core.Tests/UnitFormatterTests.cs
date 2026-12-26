@@ -23,6 +23,41 @@ public class UnitFormatterTests
         Assert.Equal(expected, UnitFormatter.Format(kind, value, culture: Inv));
     }
 
+    /// <summary>A laptop's time left, a power supply's running time: LibreHardwareMonitor gives seconds.</summary>
+    [Theory]
+    [InlineData(0f, "0 s")]
+    [InlineData(45f, "45 s")]
+    [InlineData(59.7f, "1 min")]
+    [InlineData(1990f, "33 min")]
+    [InlineData(3599f, "59 min")]
+    [InlineData(3600f, "1 h 0 min")]
+    [InlineData(6840f, "1 h 54 min")]
+    [InlineData(86399f, "23 h 59 min")]
+    [InlineData(273600f, "3 d 4 h")]
+    [InlineData(-1990f, "-33 min")]
+    [InlineData(null, "—")]
+    public void ATime_IsInHoursAndMinutes(float? seconds, string expected)
+    {
+        string Plain(string text) => text.Replace('\u00A0', ' ');
+        var text = UnitFormatter.Format(SensorKind.TimeSpan, seconds, culture: Inv);
+        Assert.Equal(expected, Plain(text));
+        Assert.Equal(text, UnitFormatter.Format(SensorKind.TimeSpan, seconds, 1, culture: Inv)); // a tile's decimals mean nothing here
+        Assert.True(text.Count(c => c == ' ') <= 1); // what is before it is the number
+        Assert.Equal(text, SensorWords.WithoutUnit(SensorKind.TimeSpan, text)); // "1 h 54" alone could be anything
+        Assert.Equal("s", UnitFormatter.UnitOf(SensorKind.TimeSpan)); // limits are typed in seconds
+    }
+
+    [Fact]
+    public void ATimesLimit_IsWrittenLikeTheTime()
+    {
+        var facts = new SpaceDeck.Core.Readings.ReadingFacts("t", SensorKind.TimeSpan, HardwareKind.Battery, "Remaining Time (Estimated)", "Battery")
+        {
+            Rule = new SpaceDeck.Core.Alerts.AlertRule { WarningBelow = 600 }, IsRuleArmed = true, Maximum = 7200,
+        };
+        var scale = SpaceDeck.Core.Readings.ReadingScale.Of(facts, culture: Inv);
+        Assert.Equal(("warns below 10 min", "0", "2\u00A0h\u00A00 min"), (scale.LimitText, scale.MinimumText, scale.MaximumText));
+    }
+
     [Fact]
     public void Format_ConvertsToFahrenheit()
     {
