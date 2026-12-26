@@ -12,9 +12,13 @@ namespace SpaceDeck.App.Views;
 /// <summary>Chooses a cooler screen's ready-made display.</summary>
 public partial class PumpDisplayPicker : UserControl
 {
+    public static readonly DependencyProperty RoomAboveProperty = DependencyProperty.Register(
+        nameof(RoomAbove), typeof(double), typeof(PumpDisplayPicker), new PropertyMetadata(0d, (d, _) => ((PumpDisplayPicker)d).PlaceList()));
+
     public PumpDisplayPicker()
     {
         InitializeComponent();
+        List.RequestBringIntoView += OnBringIntoView;
     }
 
     /// <summary>
@@ -31,11 +35,29 @@ public partial class PumpDisplayPicker : UserControl
             {
                 List.GroupStyle.Clear();
                 List.MaxHeight = double.PositiveInfinity;
-                List.Margin = new Thickness(-4, 0, -4, 0); // the displays' own margin
+                PlaceList();
                 List.Template = (ControlTemplate)FindResource("WithoutScrollBar");
                 List.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(nameof(CoolerScreenViewModel.ShownDisplays)));
                 List.SetBinding(Selector.SelectedItemProperty, new Binding(nameof(CoolerScreenViewModel.ShownDisplay)));
             }
+        }
+    }
+
+    /// <summary>For one group: as much above the displays is covered while the page scrolls. A display the keyboard goes to stays clear of it.</summary>
+    public double RoomAbove
+    {
+        get => (double)GetValue(RoomAboveProperty);
+        set => SetValue(RoomAboveProperty, value);
+    }
+
+    private void PlaceList() => List.Margin = new Thickness(-4, RoomAbove, -4, 0); // -4: the displays' own margin
+
+    private void OnBringIntoView(object sender, RequestBringIntoViewEventArgs e)
+    {
+        if (RoomAbove > 0 && e is { TargetRect.IsEmpty: true, TargetObject: ListBoxItem item })
+        {
+            e.Handled = true;
+            item.BringIntoView(new Rect(0, -RoomAbove, item.ActualWidth, item.ActualHeight + RoomAbove));
         }
     }
 

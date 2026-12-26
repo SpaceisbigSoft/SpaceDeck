@@ -10,6 +10,7 @@ using System.Windows.Threading;
 using SpaceDeck.App.Controls;
 using SpaceDeck.App.Remote;
 using SpaceDeck.App.Services;
+using SpaceDeck.App.Services.Media;
 using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.App.Views;
@@ -433,7 +434,7 @@ public sealed class NewPagesTests : IDisposable
     });
 
     [Fact]
-    public void ThePreview_StaysInViewBesideTheDisplays_AndOnANarrowPageIsOnlyAbove() => WpfApp.Run(true, () =>
+    public void ThePreview_StaysInViewBesideTheDisplays() => WpfApp.Run(true, () =>
     {
         var pages = new Pages();
         var stored = new CoolerScreenSettings { Content = ScreenContentMode.Display, DisplayId = "opus-silk" };
@@ -442,7 +443,7 @@ public sealed class NewPagesTests : IDisposable
         Assert.True(pages.Screens.Show(SettingsIndex.CoolerTab));
         var host = new ContentControl { Content = pages.Screens.SelectedTab.Page };
         var window = Show(host, "MonochromeDark", 960);
-        var preview = All<StaysInView>(host).Single();
+        var preview = Assert.Single(All<StaysInView>(host), p => p.IsVisible);
         var page = All<ScrollViewer>(host).First();
         double Top() => ((UIElement)preview.Child!).TranslatePoint(default, page).Y;
         Assert.True(preview.IsVisible);
@@ -460,10 +461,41 @@ public sealed class NewPagesTests : IDisposable
         var bottom = Top() + ((FrameworkElement)preview.Child!).ActualHeight;
         Assert.True(bottom <= preview.TranslatePoint(new Point(0, preview.ActualHeight), page).Y + 1); // not over what comes below
 
-        window.Width = 640;
+        window.Close();
+        screen.Dispose();
+    });
+
+    /// <summary>No room beside the displays: a small one stays in view over their list, and never covers the one the keyboard goes to.</summary>
+    [Fact]
+    public void OnANarrowPage_ASmallPreviewStaysInViewAboveTheDisplays() => WpfApp.Run(true, () =>
+    {
+        var pages = new Pages();
+        var stored = new CoolerScreenSettings { Content = ScreenContentMode.Display, DisplayId = "opus-silk" };
+        var screen = new CoolerScreenViewModel(pages.CoolerScreens, stored, new ScreenTarget("lcd", "Lian Li GA II LCD", 480, 480));
+        pages.CoolerScreens.Screens.Add(screen);
+        Assert.True(pages.Screens.Show(SettingsIndex.CoolerTab));
+        var host = new ContentControl { Content = pages.Screens.SelectedTab.Page };
+        var window = Show(host, "MonochromeDark", 640);
+        var preview = Assert.Single(All<StaysInView>(host), p => p.IsVisible);
+        var band = (FrameworkElement)preview.Child!;
+        var page = All<ScrollViewer>(host).First();
+        var items = All<ListBoxItem>(All<PumpDisplayPicker>(host).Single()).ToList();
+        double Top(FrameworkElement of) => of.TranslatePoint(default, page).Y;
+        double Bottom(FrameworkElement of) => of.TranslatePoint(new Point(0, of.ActualHeight), page).Y;
+        Assert.True(Top(items[0]) >= Bottom(band)); // the list starts below it
+
+        page.ScrollToVerticalOffset(Top(items[^1]) - 200);
         Settle(window);
-        Assert.False(preview.IsVisible);
-        Assert.Single(All<Image>(host), i => i.IsVisible && AutomationProperties.GetName(i) == "Cooler screen preview");
+        Assert.Equal(0, Top(band), 0);
+        Assert.True(page.ViewportHeight - band.ActualHeight > 2 * items[0].ActualHeight); // room for the list
+
+        items[0].BringIntoView(); // as the arrow keys do
+        Settle(window);
+        Assert.True(Top(items[0]) >= Bottom(band) - 1, $"{Top(items[0])} under {Bottom(band)}");
+
+        window.Height = 380; // too low for both
+        Settle(window);
+        Assert.DoesNotContain(All<StaysInView>(host), p => p.IsVisible);
         window.Close();
         screen.Dispose();
     });
@@ -523,44 +555,224 @@ public sealed class NewPagesTests : IDisposable
     [InlineData(ScreenContentMode.Display)]
     public void APictureThatWasSent_IsShown(ScreenContentMode content) => WpfApp.Run(true, () =>
     {
-        var name = $"SpaceDeck.App.Tests.{Guid.NewGuid():N}";
-        using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
-        var taken = 0;
-        var serving = Task.Run(async () =>
-        {
-            await server.WaitForConnectionAsync();
-            await FrameCodec.WriteAsync(server, new HelloMessage(ProtocolInfo.Version, "test", 1000));
-            while (await FrameCodec.ReadAsync(server) is { } message)
-            {
-                if (message is ScreenFrameRequest)
-                {
-                    Interlocked.Increment(ref taken);
-                }
-            }
-        });
-        var pages = new Pages(name);
-        pages.Client.TrustServerProcess(Environment.ProcessId);
-        pages.Client.Start();
-        WaitFor(() => pages.Store.SupportsScreens);
-        pages.Store.ApplyCatalog(new SensorCatalog(1,
-            [new HardwareInfo("cpu", "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm"), new HardwareInfo("lcd", "Lian Li GA II LCD", HardwareKind.Cooler, null, "lianli", new ScreenInfo(480, 480))],
-            [new SensorInfo("cpu/t", "cpu", "CPU Package", SensorKind.Temperature, "°C", "lhm", null)]));
-        pages.Store.Sensors[0].Update(40, 30, 50, DateTimeOffset.Now.ToUnixTimeMilliseconds());
-        var screen = Assert.Single(pages.CoolerScreens.Screens);
+        using var cooler = new TakingCooler();
+        var screen = cooler.Screen;
         screen.ContentMode = screen.ContentModes.First(m => m.Value == content);
         Assert.Null(screen.SentPicture);
         screen.Enabled = true;
-        WaitFor(() => screen.SentPicture is not null && Volatile.Read(ref taken) > 0);
+        WaitFor(() => screen.SentPicture is not null && cooler.Taken > 0);
         Assert.False(screen.IsPictureOld);
         Assert.Equal("Your cooler now", screen.PictureTitle);
 
         screen.Enabled = false; // off: still the last one sent, and no longer the cooler's
         Assert.NotNull(screen.SentPicture);
         Assert.True(screen.IsPictureOld);
-        pages.CoolerScreens.Dispose();
-        pages.Client.Dispose();
-        serving.ContinueWith(_ => { }, TaskScheduler.Default).Wait(TimeSpan.FromSeconds(5)); // however the connection ended
     });
+
+    /// <summary>Another group is only looked at: a screen that is on gets no picture for it, and goes on with its own.</summary>
+    [Fact]
+    public void LookingThroughTheGroups_SendsNothing() => WpfApp.Run(true, () =>
+    {
+        using var cooler = new TakingCooler();
+        var screen = cooler.Screen;
+        screen.ContentMode = screen.ContentModes.First(m => m.Value == ScreenContentMode.Display);
+        Assert.True(cooler.Pages.Screens.Show(SettingsIndex.CoolerTab));
+        var window = Show(new ContentControl { Content = cooler.Pages.Screens.SelectedTab.Page }, "MonochromeDark", 960);
+        screen.Enabled = true;
+        WaitFor(() => screen.SentPicture is not null && cooler.Taken > 0);
+        var groups = All<ListBox>(window).Single(l => AutomationProperties.GetName(l) == "Group of displays");
+        var (chosen, statuses) = (screen.Display, new List<string>());
+        screen.PropertyChanged += (_, e) => statuses.Add(e.PropertyName == nameof(screen.Status) ? screen.Status : "");
+        var (before, clock) = (cooler.Taken, System.Diagnostics.Stopwatch.StartNew());
+        for (var round = 0; round < 3; round++)
+        {
+            foreach (var group in screen.DisplayGroups)
+            {
+                groups.SelectedItem = group;
+                Settle(window);
+                Assert.Equal(group, screen.DisplayGroup);
+            }
+        }
+
+        // Its own go on meanwhile: one every 5 seconds, or for a new minute on its clock.
+        WaitFor(() => clock.Elapsed > TimeSpan.FromSeconds(1));
+        Assert.InRange(cooler.Taken - before, 0, (int)(clock.Elapsed.TotalSeconds / 5) + 2);
+        Assert.DoesNotContain("Starting…", statuses);
+        Assert.Same(chosen, screen.Display);
+        window.Close();
+    });
+
+    /// <summary>A picture too large to send leaves the cooler dark: the last one sent isn't what it shows any more.</summary>
+    [Theory]
+    [InlineData(ScreenContentMode.Dashboard)]
+    [InlineData(ScreenContentMode.Picture)]
+    public void APictureTooLargeToSend_LeavesTheLastOneOld(ScreenContentMode content) => WpfApp.Run(true, () =>
+    {
+        using var cooler = new TakingCooler(1024);
+        var screen = cooler.Screen;
+        screen.ContentMode = screen.ContentModes.First(m => m.Value == content);
+        if (content == ScreenContentMode.Picture)
+        {
+            _ = screen.UseFileAsync(Bitmap("plain.bmp", 8, noise: false));
+        }
+
+        screen.Enabled = true;
+        WaitFor(() => screen.SentPicture is not null && !screen.IsPictureOld);
+        if (content == ScreenContentMode.Picture)
+        {
+            _ = screen.UseFileAsync(Bitmap("noise.bmp", 1024, noise: true));
+        }
+        else
+        {
+            screen.Dashboard!.Document.Background = new DashboardBackground { Path = Bitmap("noise.bmp", 1024, noise: true) };
+            screen.Dashboard.BackgroundFits = true; // it hears of the picture with this
+        }
+
+        WaitFor(() => screen.Status.Contains("256 KiB", StringComparison.Ordinal));
+        var last = screen.SentPicture;
+        Assert.True(screen.IsPictureOld);
+        Assert.StartsWith("Last sent", screen.PictureNote, StringComparison.Ordinal);
+        Assert.Same(last, screen.SentPicture);
+    });
+
+    [Fact]
+    public void WhileANewFileIsCopied_TheLastPictureIsOld() => WpfApp.Run(true, () =>
+    {
+        using var cooler = new TakingCooler();
+        var screen = cooler.Screen;
+        screen.ContentMode = screen.ContentModes.First(m => m.Value == ScreenContentMode.Picture);
+        _ = screen.UseFileAsync(Bitmap("one.bmp", 8, noise: false));
+        screen.Enabled = true;
+        WaitFor(() => screen.SentPicture is not null && !screen.IsPictureOld);
+        var one = screen.SentPicture;
+
+        _ = screen.UseFileAsync(Bitmap("two.bmp", 16, noise: true));
+        Assert.Equal("Copying the file…", screen.Status);
+        Assert.True(screen.IsPictureOld);
+        WaitFor(() => screen.SentPicture != one);
+        Assert.False(screen.IsPictureOld);
+    });
+
+    /// <summary>A slideshow goes on without a file it can't show; a picture that wasn't sent leaves the last one old until the next.</summary>
+    [Fact]
+    public void WhatAPlayerReports_MakesThePictureOldOnlyWhenNothingWasSent() => WpfApp.Run(true, () =>
+    {
+        const System.Reflection.BindingFlags own = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        using var cooler = new TakingCooler();
+        var screen = cooler.Screen;
+        screen.ContentMode = screen.ContentModes.First(m => m.Value == ScreenContentMode.Picture);
+        _ = screen.UseFileAsync(Bitmap("one.bmp", 8, noise: false));
+        screen.Enabled = true;
+        WaitFor(() => screen.SentPicture is not null && !screen.IsPictureOld);
+
+        var player = (ScreenMediaPlayer)typeof(CoolerScreenViewModel).GetField("_player", own)!.GetValue(screen)!;
+        IScreenPlayerHost host = screen;
+        host.OnSkipped(player, "Skipped broken.png");
+        Assert.Equal(("Skipped broken.png", false), (screen.Status, screen.IsPictureOld));
+        host.OnProblem(player, "Waiting for the collector…", null);
+        Assert.True(screen.IsPictureOld);
+        host.OnFrameSent(player, screen.SentPicture, 1000, 1);
+        Assert.False(screen.IsPictureOld);
+
+        typeof(CoolerScreenViewModel).GetMethod("OnDisplayProblem", own)!.Invoke(screen, ["This display doesn't fit", null]);
+        Assert.True(screen.IsPictureOld);
+    });
+
+    /// <summary>Up to 30 pictures a second: only the picture itself is news.</summary>
+    [Fact]
+    public void EveryPictureSent_SaysOnlyThatThePictureChanged() => WpfApp.Run(true, () =>
+    {
+        var screen = new CoolerScreenViewModel(new Pages().CoolerScreens, new CoolerScreenSettings(), new ScreenTarget("lcd", "Lian Li GA II LCD", 480, 480));
+        var picture = new WriteableBitmap(1, 1, 96, 96, PixelFormats.Bgr32, null);
+        var told = new List<string?>();
+        screen.PropertyChanged += (_, e) => told.Add(e.PropertyName);
+        screen.ShowSent(picture, isLast: false);
+        Assert.Contains(nameof(screen.PictureTitle), told); // "Your cooler now", from "Your cooler"
+
+        told.Clear();
+        screen.ShowSent(picture, isLast: false);
+        Assert.Equal([nameof(screen.SentPicture)], told);
+
+        told.Clear();
+        screen.ShowSent(picture, isLast: true);
+        Assert.Contains(nameof(screen.PictureNote), told);
+        Assert.Contains(nameof(screen.PictureTitle), told);
+        screen.Dispose();
+    });
+
+    /// <summary>A 24-bit BMP: one colour, or noise that no JPEG makes small.</summary>
+    private string Bitmap(string name, int side, bool noise)
+    {
+        var pixels = new byte[side * side * 3]; // rows of whole 4 bytes: the sides are multiples of 4
+        if (noise)
+        {
+            new Random(1).NextBytes(pixels);
+        }
+
+        Directory.CreateDirectory(_folder);
+        var path = Path.Combine(_folder, name);
+        using var file = new BinaryWriter(File.Create(path));
+        file.Write("BM"u8);
+        foreach (var number in new[] { 54 + pixels.Length, 0, 54, 40, side, side, 1 | (24 << 16), 0, pixels.Length, 2835, 2835, 0, 0 })
+        {
+            file.Write(number);
+        }
+
+        file.Write(pixels);
+        return path;
+    }
+
+    /// <summary>A cooler's screen, off and a dashboard at first, with a collector that takes every picture.</summary>
+    private sealed class TakingCooler : IDisposable
+    {
+        private readonly NamedPipeServerStream _server;
+        private readonly Task _serving;
+        private int _taken;
+
+        public TakingCooler(int side = 480)
+        {
+            var name = $"SpaceDeck.App.Tests.{Guid.NewGuid():N}";
+            _server = new(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            _serving = Task.Run(ServeAsync);
+            Pages = new Pages(name);
+            Pages.Client.TrustServerProcess(Environment.ProcessId);
+            Pages.Client.Start();
+            WaitFor(() => Pages.Store.SupportsScreens);
+            Pages.Store.ApplyCatalog(new SensorCatalog(1,
+                [new HardwareInfo("cpu", "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm"), new HardwareInfo("lcd", "Lian Li GA II LCD", HardwareKind.Cooler, null, "lianli", new ScreenInfo(side, side))],
+                [new SensorInfo("cpu/t", "cpu", "CPU Package", SensorKind.Temperature, "°C", "lhm", null)]));
+            Pages.Store.Sensors[0].Update(40, 30, 50, DateTimeOffset.Now.ToUnixTimeMilliseconds());
+            Screen = Assert.Single(Pages.CoolerScreens.Screens);
+        }
+
+        public Pages Pages { get; }
+
+        public CoolerScreenViewModel Screen { get; }
+
+        /// <summary>How many pictures came.</summary>
+        public int Taken => Volatile.Read(ref _taken);
+
+        public void Dispose()
+        {
+            Pages.CoolerScreens.Dispose();
+            Pages.Client.Dispose();
+            _serving.ContinueWith(_ => { }, TaskScheduler.Default).Wait(TimeSpan.FromSeconds(5)); // however the connection ended
+            _server.Dispose();
+        }
+
+        private async Task ServeAsync()
+        {
+            await _server.WaitForConnectionAsync();
+            await FrameCodec.WriteAsync(_server, new HelloMessage(ProtocolInfo.Version, "test", 1000));
+            while (await FrameCodec.ReadAsync(_server) is { } message)
+            {
+                if (message is ScreenFrameRequest)
+                {
+                    Interlocked.Increment(ref _taken);
+                }
+            }
+        }
+    }
 
     /// <summary>A screen that comes back (FanControl was started again) still knows what it was sent.</summary>
     [Fact]

@@ -157,5 +157,7 @@ public sealed class MediaPlayerTests : IDisposable
         public void OnFrameSent(ScreenMediaPlayer player, BitmapSource? preview, int bytes, double framesPerSecond) => Frames++;
 
         public void OnProblem(ScreenMediaPlayer player, string status, Exception? error) => Problems.Add((status, error));
+
+        public void OnSkipped(ScreenMediaPlayer player, string status) => Problems.Add((status, null));
     }
 }

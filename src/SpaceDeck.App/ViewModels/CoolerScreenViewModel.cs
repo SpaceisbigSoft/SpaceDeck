@@ -106,11 +106,21 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     /// <param name="isLast">No other follows: the readings stopped, or this screen was stopped meanwhile.</param>
     internal void ShowSent(BitmapSource picture, bool isLast)
     {
+        var (note, title) = (PictureNote, PictureTitle);
         LastSent = new(picture, DateTime.Now);
         IsPictureOld = isLast;
         OnPropertyChanged(nameof(SentPicture));
-        OnPropertyChanged(nameof(PictureNote));
-        OnPropertyChanged(nameof(PictureTitle));
+
+        // Up to 30 pictures a second: the words are only news when they change.
+        if (PictureNote != note)
+        {
+            OnPropertyChanged(nameof(PictureNote));
+        }
+
+        if (PictureTitle != title)
+        {
+            OnPropertyChanged(nameof(PictureTitle));
+        }
     }
 
     /// <summary>The screen was away for a while and is back: what was sent before still was.</summary>
@@ -857,11 +867,8 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
     private void OnDisplayFrame(PumpDisplayFrame frame)
     {
-        if (frame.Picture is { } picture)
-        {
-            Preview = picture;
-            ShowSent(picture, frame.IsStopped);
-        }
+        Preview = frame.Picture;
+        ShowSent(frame.Picture, frame.IsStopped);
 
         var status = frame.IsStopped && Notice() is { } notice ? StoppedText(notice) : DisplayStatus(frame);
         if (_clock.Elapsed - _lastStatus >= TimeSpan.FromSeconds(1) || frame.IsStopped)
@@ -884,6 +891,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         if (error is null)
         {
             Status = status;
+            IsPictureOld = true; // it goes on trying, but this one wasn't sent
             return;
         }
 
@@ -1092,6 +1100,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             if (jpeg is null)
             {
                 Status = "This dashboard doesn't fit in a 256 KiB picture: choose a simpler one or a lower quality.";
+                IsPictureOld = true; // nothing is sent: the cooler turns black
                 return;
             }
 
@@ -1173,6 +1182,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         {
             StopPlayer();
             Status = "Copying the file…";
+            IsPictureOld = true;
             return;
         }
 
@@ -1249,10 +1259,19 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         if (error is null)
         {
             Status = status;
+            IsPictureOld = true; // it goes on trying, but this one wasn't sent
             return;
         }
 
         Fail(status, error);
+    }
+
+    void IScreenPlayerHost.OnSkipped(ScreenMediaPlayer player, string status)
+    {
+        if (ReferenceEquals(player, _player))
+        {
+            Status = status;
+        }
     }
 
     [RelayCommand]
@@ -1261,7 +1280,15 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         var animation = _settings.Content == ScreenContentMode.Animation;
         var path = _service.PickFile(animation ? "GIF or video for the cooler screen" : "Picture for the cooler screen",
             animation ? MediaFiles.AnimationFilter : MediaFiles.PictureFilter);
-        if (path is null || _importing)
+        if (path is not null)
+        {
+            await UseFileAsync(path);
+        }
+    }
+
+    internal async Task UseFileAsync(string path)
+    {
+        if (_importing)
         {
             return;
         }
@@ -1275,6 +1302,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         _importing = true;
         StopPlayer();
         Status = "Copying the file…";
+        IsPictureOld = true; // until the new one is sent
         string? stored = null;
         string? problem = null;
         try
