@@ -114,6 +114,16 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
     [ObservableProperty]
     private string _widestText = "";
 
+    /// <summary>A big number tile keeps room for this number, unit and peak (<see cref="ReadingText.WidestTile"/>), so its size never changes with the reading.</summary>
+    [ObservableProperty]
+    private string _roomNumber = "";
+
+    [ObservableProperty]
+    private string _roomUnit = "";
+
+    [ObservableProperty]
+    private string _roomPeak = "";
+
     /// <summary>The row shows a value (not words instead of one).</summary>
     [ObservableProperty]
     private bool _isLive = true;
@@ -298,6 +308,10 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         RowText = IsLive ? _sensor.Kind == SensorKind.Throughput ? Text : RowOf(facts, value) : state.ShortText;
         WidestText = _sensor.Kind == SensorKind.Fan ? ReadingState.StoppedFan.Text
             : RowOf(facts, scale.HasScale ? (float)scale.Maximum : _sensor.Max ?? value);
+        var room = ReadingText.WidestTile(_sensor.Kind, scale.HasScale ? scale.Minimum : null, scale.HasScale ? scale.Maximum : null,
+            _sensor.Min, _sensor.Max, _tile?.Decimals, _sensor.HasNominal, _display.TemperatureUnit);
+        (RoomNumber, RoomUnit) = Split(room);
+        RoomPeak = "Peak " + (_sensor.Kind == SensorKind.Throughput ? room : RoomNumber);
 
         PeakText = _sensor.Max is { } max && float.IsFinite(max) ? "Peak " + Bare(max) : "";
         LowText = _sensor.Min is { } min && float.IsFinite(min) ? "Low " + Bare(min) : "";

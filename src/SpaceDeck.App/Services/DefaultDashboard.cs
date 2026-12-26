@@ -42,7 +42,8 @@ public static class DefaultDashboard
         var cpuLoad = Pick(sensors, HardwareKind.Cpu, SensorKind.Load, ["CPU Total"]);
         var gpuLoad = Pick(gpu, HardwareKind.Gpu, SensorKind.Load, ["GPU Core", "D3D 3D"]);
 
-        // Row 0: headline numbers, 3 columns × 4 rows each.
+        // Row 0: headline numbers, 3 columns each. The new look's need three rows; the classic number would shrink in them.
+        var top = Themes.SkinManager.NewLook ? 3 : 4;
         var col = 0;
         foreach (var (title, sensor) in new[]
                  {
@@ -54,12 +55,12 @@ public static class DefaultDashboard
         {
             if (sensor is not null)
             {
-                doc.Tiles.Add(Tile(WidgetType.BigNumber, title, col, 0, 3, 4, sensor));
+                doc.Tiles.Add(Tile(WidgetType.BigNumber, title, col, 0, 3, top, sensor));
                 col += 3;
             }
         }
 
-        // Row 4: secondary numbers with trends, 2 × 4 each.
+        // Below: secondary numbers with trends, 2 × 4 each.
         var memory = sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Memory && s.Kind == SensorKind.Load && s.GroupName.Contains("Total", StringComparison.OrdinalIgnoreCase))
             ?? sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Memory && s.Kind == SensorKind.Load);
         col = 0;
@@ -82,14 +83,14 @@ public static class DefaultDashboard
         {
             if (sensor is not null && col < GridLayout.Columns)
             {
-                var tile = Tile(WidgetType.Sparkline, title, col, 4, 2, 4, sensor);
+                var tile = Tile(WidgetType.Sparkline, title, col, top, 2, 4, sensor);
                 tile.ShowMinMax = false;
                 doc.Tiles.Add(tile);
                 col += 2;
             }
         }
 
-        // Row 8: rails · fans · temperature chart, 4 columns each.
+        // Below those: rails · fans · temperature chart, 4 columns each.
         var rails = sensors.Where(s => s is { Kind: SensorKind.Voltage, HasNominal: true }).ToList();
         var vcore = Pick(sensors, HardwareKind.SuperIo, SensorKind.Voltage, ["Vcore", "CPU Vcore", "CPU Core", "VCORE"], anyFallback: false)
             ?? sensors.FirstOrDefault(s => s is { Kind: SensorKind.Voltage, HardwareKind: HardwareKind.SuperIo }
@@ -110,20 +111,20 @@ public static class DefaultDashboard
         col = 0;
         if (rails.Count > 0)
         {
-            doc.Tiles.Add(Tile(WidgetType.Rails, null, col, 8, 4, TileSpec.DefaultSize(WidgetType.Rails, rails.Count).RowSpan, [.. rails]));
+            doc.Tiles.Add(Tile(WidgetType.Rails, null, col, top + 4, 4, TileSpec.DefaultSize(WidgetType.Rails, rails.Count).RowSpan, [.. rails]));
             col += 4;
         }
 
         if (fans.Count > 0)
         {
-            doc.Tiles.Add(Tile(WidgetType.Fans, null, col, 8, 4, TileSpec.DefaultSize(WidgetType.Fans, fans.Count).RowSpan, [.. fans]));
+            doc.Tiles.Add(Tile(WidgetType.Fans, null, col, top + 4, 4, TileSpec.DefaultSize(WidgetType.Fans, fans.Count).RowSpan, [.. fans]));
             col += 4;
         }
 
         var chartSensors = new[] { cpuTemp, gpuTemp }.OfType<SensorItem>().ToArray();
         if (chartSensors.Length > 0)
         {
-            doc.Tiles.Add(Tile(WidgetType.Chart, "Temperatures", col, 8, GridLayout.Columns - col, 6, chartSensors));
+            doc.Tiles.Add(Tile(WidgetType.Chart, "Temperatures", col, top + 4, GridLayout.Columns - col, 6, chartSensors));
         }
 
         foreach (var tile in doc.Tiles)

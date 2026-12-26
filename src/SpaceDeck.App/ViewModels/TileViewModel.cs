@@ -429,6 +429,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     {
         >= 5 => SkinManager.Double("Skin.Size.Hero", 52) * 1.25,
         4 => SkinManager.Double("Skin.Size.Hero", 52),
+        3 when IsNewNumber => ThreeRowNumber.Size,
         3 => SkinManager.Double("Skin.Size.Large", 28) * 1.25,
         _ => SkinManager.Double("Skin.Size.Large", 28),
     };
