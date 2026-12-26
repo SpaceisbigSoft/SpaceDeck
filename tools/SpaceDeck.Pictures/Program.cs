@@ -558,6 +558,7 @@ internal sealed class Job
         List<object> Show(PumpDisplayChoice display)
         {
             parts.Resolve<MainViewModel>().Open("screens/cooler");
+            screen.GetType().GetProperty("DisplayGroup")?.SetValue(screen, display.Group); // one group at a time since the version after 0.3.0
             Stage.Pump(200);
             var picker = Tree.Of<PumpDisplayPicker>(main.Root).First(p => p.IsVisible);
             Tree.ScrollTo(picker, above: 64); // the page, with the row's title over the list

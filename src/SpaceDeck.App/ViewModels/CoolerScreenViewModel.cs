@@ -76,6 +76,11 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     [ObservableProperty]
     private string _status = "Off";
 
+    /// <summary>Nothing is sent now: the picture below is what the cooler showed last, not what it shows.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PictureNote), nameof(PictureTitle))]
+    private bool _isPictureOld;
+
     internal CoolerScreenViewModel(CoolerScreenService service, CoolerScreenSettings settings, ScreenTarget target)
     {
         _service = service;
@@ -86,6 +91,34 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     }
 
     public string HardwareId => _target.HardwareId;
+
+    /// <summary>The last picture that really went to the cooler; null while none has since the start. The new look shows this one, never one only drawn.</summary>
+    internal SentFrame? LastSent { get; private set; }
+
+    public BitmapSource? SentPicture => LastSent?.Picture;
+
+    /// <summary>"Last sent 6:13 PM" over a picture that isn't the cooler's any more, else null.</summary>
+    public string? PictureNote => IsPictureOld && LastSent is { } last ? $"Last sent {Appearance.Unbroken(Appearance.When(last.At))}" : null;
+
+    /// <summary>Over the large preview beside the displays.</summary>
+    public string PictureTitle => IsPictureOld || LastSent is null ? "Your cooler" : "Your cooler now";
+
+    /// <param name="isLast">No other follows: the readings stopped, or this screen was stopped meanwhile.</param>
+    internal void ShowSent(BitmapSource picture, bool isLast)
+    {
+        LastSent = new(picture, DateTime.Now);
+        IsPictureOld = isLast;
+        OnPropertyChanged(nameof(SentPicture));
+        OnPropertyChanged(nameof(PictureNote));
+        OnPropertyChanged(nameof(PictureTitle));
+    }
+
+    /// <summary>The screen was away for a while and is back: what was sent before still was.</summary>
+    internal void TakeOver(SentFrame? earlier)
+    {
+        LastSent = earlier;
+        IsPictureOld = true;
+    }
 
     /// <summary>"Lian Li GA II LCD · 480 × 480".</summary>
     public string Title => string.Create(CultureInfo.CurrentCulture, $"{_target.Name} · {_target.Width} × {_target.Height}");
@@ -152,6 +185,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
             StopDrawing(); // the new one starts with a frame at once
             _settings.Content = value.Value;
+            ShowChosenGroup();
             _retryPause.Reset();
             if (_settings.Enabled && value.Value == ScreenContentMode.Dashboard)
             {
@@ -211,6 +245,8 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             _retryPause.Reset();
             _service.Save();
             OnPropertyChanged();
+            ShowChosenGroup();
+            OnPropertyChanged(nameof(ShownDisplay));
             OnPropertyChanged(nameof(Colours));
             OnPropertyChanged(nameof(IsMovingDisplay));
             OnPropertyChanged(nameof(IsGrowingDisplay));
@@ -218,6 +254,50 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             UpdateRunning();
         }
     }
+
+    /// <summary>The groups the displays stand in, in their order (<see cref="PumpDisplayUses"/>).</summary>
+    public IReadOnlyList<string> DisplayGroups => _displayGroups ??= [.. Displays.Select(d => d.Group).Distinct()];
+
+    private IReadOnlyList<string>? _displayGroups;
+
+    /// <summary>The group looked at. Only the settings page changes with it: the display chosen stays, and nothing is sent or saved.</summary>
+    public string? DisplayGroup
+    {
+        get => _displayGroup ??= Display!.Group;
+        set
+        {
+            if (value is null || value == DisplayGroup || !DisplayGroups.Contains(value))
+            {
+                return;
+            }
+
+            _displayGroup = value;
+            _shownDisplays = null;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsWordlessGroup));
+            OnPropertyChanged(nameof(ShownDisplays));
+            OnPropertyChanged(nameof(ShownDisplay)); // after the list, which let go of the one it had
+        }
+    }
+
+    private string? _displayGroup;
+
+    /// <summary>The displays of <see cref="DisplayGroup"/>.</summary>
+    public IReadOnlyList<PumpDisplayChoice> ShownDisplays => _shownDisplays ??= [.. Displays.Where(d => d.Group == DisplayGroup)];
+
+    private IReadOnlyList<PumpDisplayChoice>? _shownDisplays;
+
+    /// <summary>The display chosen, while its group is the one looked at. A list whose entries change says null, which chooses nothing.</summary>
+    public PumpDisplayChoice? ShownDisplay
+    {
+        get => Display is { } chosen && chosen.Group == DisplayGroup ? chosen : null;
+        set => Display = value;
+    }
+
+    public bool IsWordlessGroup => DisplayGroup == PumpDisplayDesign.GrowingGroup;
+
+    /// <summary>The page opens on the group of the display chosen.</summary>
+    internal void ShowChosenGroup() => DisplayGroup = Display!.Group;
 
     /// <summary>The colours of the display chosen, to change them.</summary>
     public PumpColoursViewModel Colours
@@ -656,6 +736,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         StopDrawing();
         StopPlayer();
         Status = status;
+        IsPictureOld = true;
     }
 
     private void StopDrawing()
@@ -779,6 +860,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         if (frame.Picture is { } picture)
         {
             Preview = picture;
+            ShowSent(picture, frame.IsStopped);
         }
 
         var status = frame.IsStopped && Notice() is { } notice ? StoppedText(notice) : DisplayStatus(frame);
@@ -1035,11 +1117,13 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
                 if (!stopped.IsCancellationRequested)
                 {
                     Status = "Waiting for the collector…";
+                    IsPictureOld = true;
                 }
 
                 return;
             }
 
+            ShowSent(upright, isLast: notice is not null || stopped.IsCancellationRequested);
             if (stopped.IsCancellationRequested)
             {
                 return; // the status says "Off" or what runs now
@@ -1149,6 +1233,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         if (preview is not null)
         {
             Preview = preview;
+            ShowSent(preview, isLast: false);
         }
 
         Status = StatusText(bytes, framesPerSecond);
@@ -1296,3 +1381,6 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             string.Create(CultureInfo.InvariantCulture, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  Cooler screen {_target.HardwareId}: {text}{Environment.NewLine}"));
     }
 }
+
+/// <summary>A picture the cooler was sent, upright, and when.</summary>
+internal sealed record SentFrame(BitmapSource Picture, DateTime At);

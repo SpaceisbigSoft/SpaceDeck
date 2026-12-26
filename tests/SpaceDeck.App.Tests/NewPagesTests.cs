@@ -1,7 +1,9 @@
 using System.IO;
+using System.IO.Pipes;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -16,6 +18,7 @@ using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Screens;
+using SpaceDeck.Core.Screens.Art;
 using SpaceDeck.Core.Search;
 
 namespace SpaceDeck.App.Tests;
@@ -380,6 +383,214 @@ public sealed class NewPagesTests : IDisposable
         screen.Dispose();
     });
 
+    [Fact]
+    public void TheDisplays_ShowOneGroupAtATime_AndLookingAroundChoosesNothing() => WpfApp.Run(true, () =>
+    {
+        var pages = new Pages();
+        var stored = new CoolerScreenSettings { Content = ScreenContentMode.Display, DisplayId = "astra-vortex" };
+        var screen = new CoolerScreenViewModel(pages.CoolerScreens, stored, new ScreenTarget("lcd", "Lian Li GA II LCD", 480, 480));
+        pages.CoolerScreens.Screens.Add(screen);
+        screen.DisplayGroup = PumpDisplayUses.Everything; // looked at when the page was open before
+        Assert.True(pages.Screens.Show(SettingsIndex.CoolerTab));
+        using var errors = new BindingErrors();
+        var host = new ContentControl { Content = pages.Screens.SelectedTab.Page };
+        var window = Show(host, "MonochromeDark", 960);
+        var groups = All<ListBox>(host).Single(l => AutomationProperties.GetName(l) == "Group of displays");
+        var picker = All<PumpDisplayPicker>(host).Single();
+        var list = (ListBox)picker.Content;
+
+        Assert.Equal(PumpDisplays.All.Select(d => d.Group).Distinct(), groups.Items.Cast<string>());
+        Assert.Equal(PumpDisplayUses.Loop, groups.SelectedItem);
+        Assert.Same(screen.Display, list.SelectedItem);
+        Assert.Empty(All<ScrollViewer>(picker)); // only the page scrolls
+
+        var told = new List<string?>();
+        screen.PropertyChanged += (_, e) => told.Add(e.PropertyName);
+        foreach (var group in screen.DisplayGroups.Concat(screen.DisplayGroups.Reverse()))
+        {
+            groups.SelectedItem = group;
+            Settle(window);
+            Assert.Equal(PumpDisplays.All.Where(d => d.Group == group).Select(d => d.Name), All<ListBoxItem>(list).Select(AutomationProperties.GetName));
+            Assert.Equal("astra-vortex", stored.DisplayId);
+            Assert.Same(group == PumpDisplayUses.Loop ? screen.Display : null, list.SelectedItem);
+            Assert.Equal(group == PumpDisplayUses.Loop ? 1 : 0, All<ListBoxItem>(list).Count(i => i.IsSelected));
+        }
+
+        Assert.DoesNotContain(nameof(CoolerScreenViewModel.Display), told);
+        Assert.DoesNotContain(nameof(CoolerScreenViewModel.Status), told); // not started again
+
+        // One of another group, as a click chooses it, and then the arrow keys from there.
+        groups.SelectedItem = PumpDisplayUses.Everything;
+        Settle(window);
+        All<ListBoxItem>(list).First().IsSelected = true;
+        Assert.Equal(screen.ShownDisplays[0].Id, stored.DisplayId);
+        Assert.Equal(PumpDisplayUses.Everything, groups.SelectedItem);
+        Press(All<ListBoxItem>(list).First(), Key.Right);
+        Assert.Equal(screen.ShownDisplays[1].Id, stored.DisplayId);
+        errors.AssertNone();
+        window.Close();
+        screen.Dispose();
+    });
+
+    [Fact]
+    public void ThePreview_StaysInViewBesideTheDisplays_AndOnANarrowPageIsOnlyAbove() => WpfApp.Run(true, () =>
+    {
+        var pages = new Pages();
+        var stored = new CoolerScreenSettings { Content = ScreenContentMode.Display, DisplayId = "opus-silk" };
+        var screen = new CoolerScreenViewModel(pages.CoolerScreens, stored, new ScreenTarget("lcd", "Lian Li GA II LCD", 480, 480));
+        pages.CoolerScreens.Screens.Add(screen);
+        Assert.True(pages.Screens.Show(SettingsIndex.CoolerTab));
+        var host = new ContentControl { Content = pages.Screens.SelectedTab.Page };
+        var window = Show(host, "MonochromeDark", 960);
+        var preview = All<StaysInView>(host).Single();
+        var page = All<ScrollViewer>(host).First();
+        double Top() => ((UIElement)preview.Child!).TranslatePoint(default, page).Y;
+        Assert.True(preview.IsVisible);
+        Assert.True(preview.ActualHeight > 500);
+
+        var before = Top();
+        Assert.Equal(preview.TranslatePoint(default, page).Y, before, 0); // at the top of the displays
+        page.ScrollToVerticalOffset(before + 100);
+        Settle(window);
+        Assert.True(preview.TranslatePoint(default, page).Y < 0);
+        Assert.Equal(8, Top(), 0);
+
+        page.ScrollToEnd();
+        Settle(window);
+        var bottom = Top() + ((FrameworkElement)preview.Child!).ActualHeight;
+        Assert.True(bottom <= preview.TranslatePoint(new Point(0, preview.ActualHeight), page).Y + 1); // not over what comes below
+
+        window.Width = 640;
+        Settle(window);
+        Assert.False(preview.IsVisible);
+        Assert.Single(All<Image>(host), i => i.IsVisible && AutomationProperties.GetName(i) == "Cooler screen preview");
+        window.Close();
+        screen.Dispose();
+    });
+
+    [Fact]
+    public void ThePreview_ShowsOnlyWhatWasSent_AndDimsItWithItsTime() => WpfApp.Run(true, () =>
+    {
+        var pages = new Pages();
+        var screen = DrawnScreen(pages); // drawn, but there is no collector to send it to
+        Assert.True(pages.Screens.Show(SettingsIndex.CoolerTab));
+        var host = new ContentControl { Content = pages.Screens.SelectedTab.Page };
+        var window = Show(host, "MonochromeDark", 900);
+        var picture = All<Image>(host).First(i => AutomationProperties.GetName(i) == "Cooler screen preview");
+        bool Says(string text) => All<TextBlock>(host).Any(t => t.IsVisible && t.Text == text);
+        Assert.NotNull(screen.Preview);
+        Assert.Null(picture.Source);
+        Assert.True(Says("No picture sent yet"));
+        Assert.DoesNotContain(All<TextBlock>(host), t => t.IsVisible && t.Text.StartsWith("Last sent", StringComparison.Ordinal));
+        Assert.True(Says("At the right: the last picture sent, upright."));
+
+        pages.Store.CoolerRestart = new CoolerRestartMessage(CoolerRestartBlock.SilentTooShort, SilentSinceUnixMs: 1_766_000_000_000);
+        Settle(window);
+        Assert.True(Says("No picture sent yet"));
+        pages.Store.CoolerRestart = new CoolerRestartMessage(CoolerRestartBlock.Answering);
+
+        screen.Interval = screen.Intervals[^1]; // the next try, which nobody takes, is seconds away
+        WaitFor(() => screen.Status == "Waiting for the collector…");
+        var sent = screen.Preview!;
+        screen.ShowSent(sent, isLast: false);
+        Settle(window);
+        Assert.Same(sent, picture.Source);
+        Assert.Equal(1, picture.Opacity);
+        Assert.False(Says("No picture sent yet"));
+        Assert.Null(screen.PictureNote);
+
+        try
+        {
+            Appearance.Set(1, "24");
+            pages.Store.CoolerRestart = new CoolerRestartMessage(CoolerRestartBlock.SilentTooShort, SilentSinceUnixMs: 1_766_000_000_000);
+            Settle(window);
+            Assert.Same(sent, picture.Source);
+            Assert.True(picture.Opacity < 1);
+            Assert.True(Says($"Last sent {screen.LastSent!.At:HH:mm}"));
+        }
+        finally
+        {
+            Appearance.Set(1, "system");
+        }
+
+        window.Close();
+        pages.CoolerScreens.Dispose();
+    });
+
+    /// <summary>With a collector that takes the pictures: a dashboard's and a ready-made display's are shown once they are sent.</summary>
+    [Theory]
+    [InlineData(ScreenContentMode.Dashboard)]
+    [InlineData(ScreenContentMode.Display)]
+    public void APictureThatWasSent_IsShown(ScreenContentMode content) => WpfApp.Run(true, () =>
+    {
+        var name = $"SpaceDeck.App.Tests.{Guid.NewGuid():N}";
+        using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        var taken = 0;
+        var serving = Task.Run(async () =>
+        {
+            await server.WaitForConnectionAsync();
+            await FrameCodec.WriteAsync(server, new HelloMessage(ProtocolInfo.Version, "test", 1000));
+            while (await FrameCodec.ReadAsync(server) is { } message)
+            {
+                if (message is ScreenFrameRequest)
+                {
+                    Interlocked.Increment(ref taken);
+                }
+            }
+        });
+        var pages = new Pages(name);
+        pages.Client.TrustServerProcess(Environment.ProcessId);
+        pages.Client.Start();
+        WaitFor(() => pages.Store.SupportsScreens);
+        pages.Store.ApplyCatalog(new SensorCatalog(1,
+            [new HardwareInfo("cpu", "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm"), new HardwareInfo("lcd", "Lian Li GA II LCD", HardwareKind.Cooler, null, "lianli", new ScreenInfo(480, 480))],
+            [new SensorInfo("cpu/t", "cpu", "CPU Package", SensorKind.Temperature, "°C", "lhm", null)]));
+        pages.Store.Sensors[0].Update(40, 30, 50, DateTimeOffset.Now.ToUnixTimeMilliseconds());
+        var screen = Assert.Single(pages.CoolerScreens.Screens);
+        screen.ContentMode = screen.ContentModes.First(m => m.Value == content);
+        Assert.Null(screen.SentPicture);
+        screen.Enabled = true;
+        WaitFor(() => screen.SentPicture is not null && Volatile.Read(ref taken) > 0);
+        Assert.False(screen.IsPictureOld);
+        Assert.Equal("Your cooler now", screen.PictureTitle);
+
+        screen.Enabled = false; // off: still the last one sent, and no longer the cooler's
+        Assert.NotNull(screen.SentPicture);
+        Assert.True(screen.IsPictureOld);
+        pages.CoolerScreens.Dispose();
+        pages.Client.Dispose();
+        serving.ContinueWith(_ => { }, TaskScheduler.Default).Wait(TimeSpan.FromSeconds(5)); // however the connection ended
+    });
+
+    /// <summary>A screen that comes back (FanControl was started again) still knows what it was sent.</summary>
+    [Fact]
+    public void AScreenThatWasAway_KeepsItsLastPicture() => WpfApp.Run(true, () =>
+    {
+        var pages = new Pages();
+        var screen = DrawnScreen(pages);
+        var sent = screen.Preview!;
+        screen.ShowSent(sent, isLast: false);
+        var lcd = new HardwareInfo("lcd", "Lian Li GA II LCD", HardwareKind.Cooler, null, "lianli", new ScreenInfo(480, 480));
+        var cpu = new HardwareInfo("cpu", "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm");
+        var load = new SensorInfo("cpu/l", "cpu", "CPU Total", SensorKind.Load, "%", "lhm", null);
+        pages.Store.ApplyCatalog(new SensorCatalog(2, [cpu], [load]));
+        Assert.Empty(pages.CoolerScreens.Screens);
+        pages.Store.ApplyCatalog(new SensorCatalog(3, [cpu, lcd], [load]));
+
+        var back = Assert.Single(pages.CoolerScreens.Screens);
+        Assert.NotSame(screen, back);
+        Assert.Same(sent, back.SentPicture);
+        Assert.StartsWith("Last sent", back.PictureNote, StringComparison.Ordinal);
+        pages.CoolerScreens.Dispose();
+    });
+
+    private static void Press(UIElement on, Key key)
+    {
+        on.Focus();
+        Keyboard.Focus(on);
+        on.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(on)!, 0, key) { RoutedEvent = Keyboard.KeyDownEvent });
+    }
+
     /// <summary>An interval that never reached the service, or that it takes from nobody here: the list shows the one in use again.</summary>
     [Theory]
     [InlineData(null)]
@@ -452,11 +663,11 @@ public sealed class NewPagesTests : IDisposable
     /// <summary>The view models as the app makes them, without a tray icon.</summary>
     private sealed class Pages
     {
-        public Pages()
+        public Pages(string pipe = "SpaceDeck.App.Tests.None")
         {
             var settings = new AppSettings();
             var customizations = new SensorCustomizationService();
-            var client = new CollectorClient("SpaceDeck.App.Tests.None");
+            var client = Client = new CollectorClient(pipe);
             Store = new SensorStore(client, settings, customizations);
             var fans = new FanProfileService(settings);
             var dialogs = new DialogService(Store, settings, fans);
@@ -479,6 +690,8 @@ public sealed class NewPagesTests : IDisposable
                 new AboutViewModel(Store, settings, new UpdateService(settings, tray)),
                 dashboards);
         }
+
+        public CollectorClient Client { get; }
 
         public SensorStore Store { get; }
 
