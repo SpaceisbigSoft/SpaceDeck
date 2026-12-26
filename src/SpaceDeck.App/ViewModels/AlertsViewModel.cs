@@ -160,8 +160,8 @@ public sealed partial class AlertRuleRow : ObservableObject
             return true;
         }
 
-        if (!TryParse(WarningAbove, out var wa) || !TryParse(CriticalAbove, out var ca)
-            || !TryParse(WarningBelow, out var wb) || !TryParse(CriticalBelow, out var cb))
+        if (!TryParse(WarningAbove, _saved.WarningAbove, out var wa) || !TryParse(CriticalAbove, _saved.CriticalAbove, out var ca)
+            || !TryParse(WarningBelow, _saved.WarningBelow, out var wb) || !TryParse(CriticalBelow, _saved.CriticalBelow, out var cb))
         {
             _owner.SetError(this, $"{Sensor.Name}: limits must be numbers (or blank for none). Not saved.");
             return false;
@@ -202,33 +202,10 @@ public sealed partial class AlertRuleRow : ObservableObject
     [RelayCommand]
     private void Reset() => _owner.Reset(this);
 
-    private string Show(double? value)
-    {
-        if (value is not { } v)
-        {
-            return "";
-        }
+    private string Show(double? value) => LimitText.Show(value, _fahrenheit, CultureInfo.CurrentCulture);
 
-        var shown = _fahrenheit ? (v * 9 / 5) + 32 : v;
-        return shown.ToString("0.###", CultureInfo.CurrentCulture);
-    }
-
-    private bool TryParse(string text, out double? value)
-    {
-        value = null;
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return true;
-        }
-
-        if (!double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out var parsed) || !double.IsFinite(parsed))
-        {
-            return false;
-        }
-
-        value = _fahrenheit ? (parsed - 32) * 5 / 9 : parsed;
-        return true;
-    }
+    private bool TryParse(string text, double? saved, out double? value) =>
+        LimitText.TryRead(text, saved, _fahrenheit, CultureInfo.CurrentCulture, out value);
 }
 
 /// <summary>The user's limits for a sensor that isn't there now: kept for its return, and shown so that they can be removed.</summary>
