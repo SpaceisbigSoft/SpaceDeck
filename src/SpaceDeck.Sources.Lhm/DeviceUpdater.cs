@@ -67,6 +67,12 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
     public float? ValueOf(IHardware hardware, ISensor sensor) =>
         HasFailed(hardware) ? null : _amdCpus.TryGetValue(hardware, out var read) ? read.ValueOf(sensor) : sensor.Value;
 
+    /// <summary>A voltage that LHM may only make up (<see cref="AmdCpuRead.IsUnproven"/>).</summary>
+    public bool IsUnproven(IHardware hardware, ISensor sensor) => IsAmdCpu(hardware) && AmdCpuRead.IsUnproven(sensor, _amdCpus.GetValueOrDefault(hardware));
+
+    /// <summary>In the last read such a voltage turned out to be a real one.</summary>
+    public bool HasNewVoltage => _amdCpus.Values.Any(r => r.HasNewVoltage);
+
     /// <summary>Reading stopped before or between the devices: all of them hold old values until an <see cref="Update"/> gets through.</summary>
     public void FailAll() => _allFailed = true;
 

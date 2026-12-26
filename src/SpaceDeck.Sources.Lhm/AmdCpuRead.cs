@@ -35,6 +35,12 @@ internal sealed class AmdCpuRead(IHardware cpu)
     /// <summary>What this sensor holds is no reading.</summary>
     public bool IsBlank(ISensor sensor) => _blank.Contains(sensor);
 
+    /// <summary>An SVI2 voltage that has read nothing but <see cref="NoVoltage"/>: not to be listed.</summary>
+    public static bool IsUnproven(ISensor sensor, AmdCpuRead? read) => IsSvi2(sensor) && read?._measured.Contains(sensor) != true;
+
+    /// <summary>An SVI2 voltage gave its first real reading in the last read: it belongs in the list now.</summary>
+    public bool HasNewVoltage { get; private set; }
+
     /// <summary>LHM sets a sensor's lowest value again whenever it writes the sensor: the mark for a new one. SpaceDeck keeps its own lowest values.</summary>
     public void Starting()
     {
@@ -48,6 +54,7 @@ internal sealed class AmdCpuRead(IHardware cpu)
     {
         _blank.Clear();
         _corrected.Clear();
+        HasNewVoltage = false;
         var sensors = cpu.Sensors;
         var known = sensors.Where(s => IsOwnTemperature(s) && s.Value is { } v && float.IsFinite(v)).ToList();
         var written = known.Exists(s => s.Min is not null);
@@ -70,7 +77,7 @@ internal sealed class AmdCpuRead(IHardware cpu)
             {
                 if (voltage.Value is { } v && v != NoVoltage)
                 {
-                    _measured.Add(voltage);
+                    HasNewVoltage |= _measured.Add(voltage);
                 }
                 else if (!_measured.Contains(voltage))
                 {
