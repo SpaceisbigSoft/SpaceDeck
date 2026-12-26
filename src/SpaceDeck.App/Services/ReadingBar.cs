@@ -43,13 +43,17 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
     [ObservableProperty]
     private double _mark = double.NaN;
 
-    /// <summary>The critical limit's share of the scale, when it has a mark of its own; NaN without one.</summary>
+    /// <summary>The marks on the bar, one for each limit its words name; <see cref="Mark"/> is for a graph and a gauge.</summary>
     [ObservableProperty]
-    private double _criticalMark = double.NaN;
+    private RulerMarks _marks;
 
     /// <summary>Where the words for the limits end: at the last mark.</summary>
     [ObservableProperty]
     private double _wordsMark = double.NaN;
+
+    /// <summary>Where <see cref="FirstLimitText"/> ends: at its own mark.</summary>
+    [ObservableProperty]
+    private double _firstLimitMark = double.NaN;
 
     /// <summary>The highest reading's share of the scale since it was last reset; NaN without one.</summary>
     [ObservableProperty]
@@ -90,9 +94,17 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
     [ObservableProperty]
     private string _shortLimitText = "";
 
-    /// <summary>Only the limit at <see cref="Mark"/>, "warns at 85": for a graph's line, and where nothing longer fits.</summary>
+    /// <summary>Shorter still: "85 and 95".</summary>
+    [ObservableProperty]
+    private string _shortestLimitText = "";
+
+    /// <summary>Only the first limit, "warns at 85", where nothing with both fits.</summary>
     [ObservableProperty]
     private string _firstLimitText = "";
+
+    /// <summary>The limit at <see cref="Mark"/>, for a graph's line.</summary>
+    [ObservableProperty]
+    private string _markText = "";
 
     /// <summary>"96", without its unit; "—" without a reading.</summary>
     [ObservableProperty]
@@ -273,7 +285,7 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         StateText = state.Kind == ReadingStateKind.StoppedFan ? "Stopped" : ReadingStates.WordsOf(bar, _sensor, facts);
         var position = scale.PositionOf(value) ?? double.NaN;
         Position = _sensor.Kind == SensorKind.Fan && _tile?.ScaleMax is null ? FanScale.ShownShare(_sensor, position) : position;
-        LimitText = scale.BothLimitsText;
+        LimitText = scale.Words.Full;
         Text = _sensor.Kind == SensorKind.Throughput ? _sensor.DisplayValue : Format(value); // a rate keeps its unit
         (Number, Unit) = Split(Text);
         if (scale != _scale)
@@ -283,8 +295,9 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
             Minimum = scale.HasScale ? scale.Minimum : double.NaN;
             Maximum = scale.HasScale ? scale.Maximum : double.NaN;
             Mark = scale.Mark ?? double.NaN;
-            CriticalMark = scale.CriticalMark ?? double.NaN;
-            WordsMark = scale.CriticalMark ?? Mark;
+            Marks = scale.Marks;
+            WordsMark = (scale.Marks.Second ?? scale.Marks.First)?.At ?? double.NaN;
+            FirstLimitMark = scale.SingleMark ?? double.NaN;
             MinimumText = scale.MinimumText;
             HalfText = scale.HalfText;
             MiddleText = scale.MiddleText ?? "";
@@ -299,8 +312,10 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
         }
 
         HasRuler = scale.HasScale && !IsDeviation && _tile?.Type != WidgetType.Rails && !_stoodStill;
-        ShortLimitText = scale.NarrowLimitsText;
-        FirstLimitText = scale.LimitText;
+        ShortLimitText = scale.Words.Narrow;
+        ShortestLimitText = scale.Words.Shortest;
+        FirstLimitText = scale.Words.Single;
+        MarkText = scale.MarkText;
 
         PeakPosition = scale.PositionOf(_sensor.Max) ?? double.NaN;
 

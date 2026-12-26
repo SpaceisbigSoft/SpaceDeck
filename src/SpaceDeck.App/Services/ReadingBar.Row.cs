@@ -53,7 +53,7 @@ public sealed partial class ReadingBar
         var isPlainScale = _sensor.Kind is SensorKind.Temperature or SensorKind.Load or SensorKind.Control or SensorKind.Level or SensorKind.Humidity;
         ScaleText = IsDeviation ? DeviationText
             : !HasRuler ? ""
-            : scale.Mark is not null || _sensor.Kind == SensorKind.Temperature ? scale.NarrowLimitsText.Replace("warns at ", "warns ", StringComparison.Ordinal) // a narrow column
+            : scale.Marks.First is not null || _sensor.Kind == SensorKind.Temperature ? scale.Words.Narrow.Replace("warns at ", "warns ", StringComparison.Ordinal) // a narrow column
             : isPlainScale || isCardMemory ? ""
             : scale.IsSeenRange ? $"{scale.MinimumText}–{scale.MaximumText}"
             : "of " + scale.MaximumText;

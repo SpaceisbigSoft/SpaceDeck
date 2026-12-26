@@ -6,31 +6,30 @@ namespace SpaceDeck.Core.Readings;
 /// <summary>What a screen reader says for a ruler: how full it is, and where its marks stand.</summary>
 public static class RulerWords
 {
-    /// <summary>"69 % of the scale, limits at 85 % and 95 %, peak at 81 %"; empty without a reading (the text beside it says why).</summary>
+    /// <summary>"69 % of the scale, limit at 85 %, peak at 81 %"; empty without a reading (the text beside it says why).</summary>
     /// <param name="position">The reading on the scale (0–1); NaN without one.</param>
     /// <param name="mark">The limit on the scale; NaN without one.</param>
     /// <param name="peak">The peak on the scale; NaN when it isn't shown.</param>
-    /// <param name="critical">The critical limit on the scale, when it has a mark of its own; NaN without one.</param>
-    public static string Of(double position, double mark = double.NaN, double peak = double.NaN, double critical = double.NaN)
+    public static string Of(double position, double mark = double.NaN, double peak = double.NaN) => Of(position, RulerMarks.Of([new(mark)]), peak);
+
+    /// <summary>The same for up to two limits: "limits at 85 % and 95 %", "past the limit at 85 %, another at 95 %".</summary>
+    public static string Of(double position, RulerMarks marks, double peak = double.NaN)
     {
         if (!double.IsFinite(position))
         {
             return "";
         }
 
-        var words = $"{Percent(position)} of the scale";
-        if (double.IsFinite(mark) && double.IsFinite(critical))
+        var passed = marks.All.Where(m => m.IsPassedBy(position)).Select(m => Percent(m.At)).ToList();
+        var ahead = marks.All.Where(m => !m.IsPassedBy(position)).Select(m => Percent(m.At)).ToList();
+        var words = $"{Percent(position)} of the scale" + (passed, ahead) switch
         {
-            words += position >= critical ? $", past the limit at {Percent(mark)} and the critical one at {Percent(critical)}"
-                : position >= mark ? $", past the limit at {Percent(mark)}, critical from {Percent(critical)}"
-                : $", limits at {Percent(mark)} and {Percent(critical)}";
-        }
-        else if (double.IsFinite(mark) || double.IsFinite(critical))
-        {
-            mark = double.IsFinite(mark) ? mark : critical;
-            words += position >= mark ? $", past the limit at {Percent(mark)}" : $", limit at {Percent(mark)}";
-        }
-
+            ([], []) => "",
+            ([], [var only]) => $", limit at {only}",
+            ([], _) => $", limits at {string.Join(" and ", ahead)}",
+            (_, []) => $", past the limit at {string.Join(" and the one at ", passed)}",
+            _ => $", past the limit at {passed[0]}, another at {ahead[0]}",
+        };
         return double.IsFinite(peak) ? $"{words}, peak at {Percent(peak)}" : words;
     }
 

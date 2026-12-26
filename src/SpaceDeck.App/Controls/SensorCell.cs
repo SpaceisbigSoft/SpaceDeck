@@ -351,7 +351,7 @@ public sealed class SensorCell : FrameworkElement
         }
 
         ReadingStates.FullLoadChanged -= OnStateChanged;
-        if (on && Part is (SensorPart.Name or SensorPart.Limit or SensorPart.Detail))
+        if (on && Part is (SensorPart.Name or SensorPart.Detail))
         {
             ReadingStates.FullLoadChanged += OnStateChanged; // a mark can run out while the reading stays the same
         }
@@ -376,7 +376,8 @@ public sealed class SensorCell : FrameworkElement
 
     /// <summary>
     /// A reading raises many properties at once; each part looks only at those that can change its words. Rule, Level and
-    /// Kind also come after a change of the limits, the unit or the skin.
+    /// Kind also come after a change of the limits, the unit or the skin. The limit's words follow every reading too: used memory gets
+    /// its limit once its total is read, and a core has the rule of another sensor, which this one doesn't announce.
     /// </summary>
     private void OnReading(object? sender, PropertyChangedEventArgs e)
     {
