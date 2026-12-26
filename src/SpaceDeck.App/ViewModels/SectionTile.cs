@@ -420,7 +420,7 @@ public static class Sections
 
                 if (on.Contains("fans"))
                 {
-                    rows.AddRange(board.Where(s => s.Kind == SensorKind.Fan).Select(s => new SectionRowPlan(s.Name, [s])));
+                    rows.AddRange(board.Where(s => s.Kind == SensorKind.Fan).Select(s => new SectionRowPlan(s.ListName, [s], DefaultLabel: s.Name)));
                 }
 
                 if (on.Contains("voltages"))
@@ -447,9 +447,10 @@ public static class Sections
                 Row("coolant", "Coolant", coolant);
                 if (hasPumpRow)
                 {
-                    // Beside another pump's row it says whose it is.
-                    var isOneOfTwo = fanRows.Any(r => r.Label.Contains("pump", StringComparison.OrdinalIgnoreCase));
-                    rows.Add(new SectionRowPlan(isOneOfTwo ? StatusNames.Pump(pump!.HardwareKind) ?? CoolingParts.PumpKey : CoolingParts.PumpKey, [pump], DefaultLabel: CoolingParts.PumpKey));
+                    // Beside another pump's row it says whose it is; in the new look always, or by the user's own name, as everywhere else there.
+                    var own = Themes.SkinManager.NewLook && pump!.IsRenamed && !pump.Name.Trim().Equals("Pump", StringComparison.OrdinalIgnoreCase) ? pump.Name : null;
+                    var saysWhose = Themes.SkinManager.NewLook || fanRows.Any(r => r.Label.Contains("pump", StringComparison.OrdinalIgnoreCase));
+                    rows.Add(new SectionRowPlan(own ?? (saysWhose ? PumpName(pump!.HardwareKind) : null) ?? CoolingParts.PumpKey, [pump], DefaultLabel: CoolingParts.PumpKey));
                 }
 
                 rows.AddRange(fanRows);
@@ -501,15 +502,18 @@ public static class Sections
     }
 
     /// <summary>
-    /// A cooling row's name. The motherboard's pump header is "Motherboard pump", as on the main dashboard: beside the cooler's
+    /// A cooling row's name. The motherboard's pump header is "Board pump", as on the main dashboard: beside the cooler's
     /// own "Pump" another "Pump" says nothing. A name the user gave wins, unless it is that very word.
     /// </summary>
     /// <param name="pump">The pump shown in the row "Pump"; null without one.</param>
     private static string FanLabel(SensorItem fan, SensorItem? pump) =>
         !StatusNames.IsPumpHeader(fan.Kind, fan.HardwareKind, fan.OriginalName) ? fan.Name
-        : !fan.IsRenamed ? StatusNames.For(fan.OriginalName, fan.Kind, fan.HardwareKind, fan.GroupName)
-        : pump is not null && fan.Name.Trim().Equals("Pump", StringComparison.OrdinalIgnoreCase) ? StatusNames.Pump(fan.HardwareKind)!
+        : !fan.IsRenamed ? fan.OriginalName is "Pump" or "Pump Fan" ? PumpName(fan.HardwareKind)! : fan.OriginalName
+        : pump is not null && fan.Name.Trim().Equals("Pump", StringComparison.OrdinalIgnoreCase) ? PumpName(fan.HardwareKind)!
         : fan.Name;
+
+    private static string? PumpName(HardwareKind hardware) =>
+        Themes.SkinManager.NewLook ? StatusNames.Pump(hardware) : StatusNames.ClassicPump(hardware);
 
     /// <summary>
     /// The sticks' names in the new look, as every other place there has them (<see cref="SensorStore.NameSticks"/>): the

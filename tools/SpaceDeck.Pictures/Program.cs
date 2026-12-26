@@ -1758,7 +1758,6 @@ internal sealed class Parts
 
         var names = Resolve<SensorCustomizationService>();
         names.Set("lhm:/lpc/nct6687d/0/fan/0", new SensorOverride { Name = "Dongle Power" });
-        names.Set(MadeUpPc.Pump, new SensorOverride { Name = "Pump" });
 
         var repository = new DashboardRepository(Path.Combine(folder, "dashboards"));
         _made[typeof(DashboardRepository)] = repository;
@@ -1916,7 +1915,7 @@ internal sealed class Parts
                 [
                     new(MadeUpPc.CpuPackage, "CPU Package", MadeUpPc.CpuName, SensorKind.Temperature, "°C", 38, 66.4, 84, 0, 0),
                     new(MadeUpPc.HotSpot, "GPU Hot Spot", MadeUpPc.GpuName, SensorKind.Temperature, "°C", 41, 86.1, hot, hot > 95 ? 74 : 0, 0),
-                    new(MadeUpPc.Pump, "Pump", MadeUpPc.BoardChip, SensorKind.Fan, "RPM", 2890, 2911, 2935, 0, 0, "Pump Fan"),
+                    new(MadeUpPc.Pump, "Board pump", MadeUpPc.BoardChip, SensorKind.Fan, "RPM", 2890, 2911, 2935, 0, 0, "Pump Fan"),
                 ],
             };
             File.WriteAllText(Path.Combine(RecordingService.Directory, summary.CsvFile), "");
@@ -2157,7 +2156,7 @@ internal static class MadeUpPc
             Section("gpu", 8, ["name", "temp", "hotspot", "core_clock", "mem_clock", "vram", "load", "power", "fan"],
                 ["Temperature", "Hot spot", "Core clock", "Memory clock", "VRAM used", "Load", "Power", "Fan"], Gpu, GpuName),
             Section("memory", 4, ["name", "used", "free", "temps"], ["Used", "Available", "Slot 2", "Slot 4", "Module 1", "Module 2"]),
-            Section("motherboard", 5, ["name", "fans"], ["Pump", "System Fan #2", "System Fan #3", "System Fan #5", "System Fan #6"]),
+            Section("motherboard", 5, ["name", "fans"], ["Pump Fan", "System Fan #2", "System Fan #3", "System Fan #5", "System Fan #6"]),
         });
         yield return new DashboardDocument
         {

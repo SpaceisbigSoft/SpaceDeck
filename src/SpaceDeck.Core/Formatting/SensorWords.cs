@@ -63,6 +63,31 @@ public static partial class SensorWords
     }
 
     /// <summary>
+    /// A limit as a column of its own says it: "warns below 11.4 or above 12.6 V", "warns if it stops". The unit once, at the
+    /// end; percentages of memory and speeds have theirs already.
+    /// </summary>
+    /// <param name="unit">The unit of the reading, "°C"; empty = none.</param>
+    public static string LimitInFull(string limit, string unit)
+    {
+        ArgumentNullException.ThrowIfNull(limit);
+        limit = WithVerb(limit);
+        return string.IsNullOrEmpty(unit) || limit.Length == 0 ? limit
+            : limit.EndsWith(OrLess, StringComparison.Ordinal) ? $"{limit[..^OrLess.Length]} {unit}{OrLess}"
+            : char.IsAsciiDigit(limit[^1]) ? $"{limit} {unit}"
+            : limit;
+    }
+
+    /// <summary>The end of "if it stops (200 or less)".</summary>
+    private const string OrLess = " or less)";
+
+    /// <summary>
+    /// "Sensors shown: 156, and 1 calculated". The status line counts no calculated ones, so the first number is the one it says.
+    /// </summary>
+    /// <param name="shown">All that are shown, calculated ones too.</param>
+    public static string Shown(int shown, int calculated) =>
+        string.Create(CultureInfo.InvariantCulture, $"Sensors shown: {shown - calculated}{(calculated > 0 ? $", and {calculated} calculated" : "")}");
+
+    /// <summary>
     /// A limit for the line under a name, where the numbers must not be cut off: "warns outside 11.4–12.6" for "warns below
     /// 11.4 or above 12.6". Of two such ranges the critical one: it is said only once it is passed.
     /// </summary>
@@ -76,7 +101,7 @@ public static partial class SensorWords
             : text.Replace("warns at ", "warns ", StringComparison.Ordinal).Replace("critical from ", "critical ", StringComparison.Ordinal);
     }
 
-    /// <summary>"if it stops" says enough under the heading "Limit" only.</summary>
+    /// <summary>"if it stops" says enough beside a bar only.</summary>
     private static string WithVerb(string limit) => limit.StartsWith("if ", StringComparison.Ordinal) ? "warns " + limit : limit;
 
     /// <summary>

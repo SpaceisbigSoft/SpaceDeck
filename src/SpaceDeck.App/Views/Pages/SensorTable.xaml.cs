@@ -146,7 +146,7 @@ public partial class SensorTable : UserControl
             Now: Math.Max(112, Math.Max(WidthOf("0 RPM, stopped", strong), WidthOf("1,023.9 MB/s", strong))),
             Extra: ExtraWidth,
             Extreme: Math.Max(72, WidthOf("1,023.9 MB/s", FontWeights.Normal)),
-            Limit: Math.Max(165, WidthOf("critical from 1,000", FontWeights.Normal)))
+            Limit: Math.Max(165, WidthOf("critical from 1,000 °C", FontWeights.Normal)))
             .Fit(Headings.ActualWidth > 0 ? Headings.ActualWidth : ActualWidth - 18, ButtonsRoom.DesiredSize.Width, MenuRoom.DesiredSize.Width,
                 limitWords: Math.Max(WidthOf("Voltage · warns outside 3.135–3.465", FontWeights.Normal, "Skin.Size.Small"),
                     WidthOf("Temperature · warns 100, critical 105", FontWeights.Normal, "Skin.Size.Small")));

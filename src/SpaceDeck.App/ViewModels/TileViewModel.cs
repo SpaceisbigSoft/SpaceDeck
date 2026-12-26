@@ -234,7 +234,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     public WidgetType Type => Spec.Type;
 
     /// <summary>The tile's heading: the override if set (empty hides it), else the first sensor's name.</summary>
-    public string Title => Spec.Title ?? Spec.Type switch
+    public string Title => OwnTitle ?? Spec.Type switch
     {
         WidgetType.Rails => SkinManager.NewLook ? "Voltages" : "Voltage rails",
         WidgetType.Fans => SkinManager.NewLook ? "Fans and pump" : "Fans & pump",
@@ -253,6 +253,15 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
         WidgetType.Section => Section?.HardwareName ?? Sections.Find(Spec.Section)?.Title ?? "Section", // "Intel Core i9-14900K" beats "CPU"
         _ => (Reading is { } reading ? AutomaticName(reading.Sensor) : KeepsClassicWords ? null : AutomaticMissingName) ?? "Sensor",
     };
+
+    /// <summary>
+    /// The saved title. The main dashboard SpaceDeck 0.3.0 made has "Motherboard pump" saved in it: in the new look that
+    /// reading has one name everywhere, so it is not taken for a name the user gave.
+    /// </summary>
+    private string? OwnTitle =>
+        SkinManager.NewLook && Spec.Title == Core.Status.StatusNames.FormerBoardPump && Reading?.Sensor is { } sensor
+            && Core.Status.StatusNames.IsPumpHeader(sensor.Kind, sensor.HardwareKind, sensor.OriginalName)
+            ? Core.Status.StatusNames.Pump(sensor.HardwareKind) : Spec.Title;
 
     /// <summary>
     /// A sensor's name as a tile's title. The hardware calls the load and the temperature of a graphics card "GPU Core" both,

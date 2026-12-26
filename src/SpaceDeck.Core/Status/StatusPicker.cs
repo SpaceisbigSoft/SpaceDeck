@@ -434,7 +434,7 @@ public static class StatusPicker
         var level = alert.IsHeld ? AlertLevel.Normal : alert.Level; // no mark here either
         if (alert.IsSilenced)
         {
-            return new(alert.SensorId, level, text, (since + (alert.IsHeld ? WhyListed(alert) : "")).TrimEnd(), null, "Silenced until it clears") { Since = since.TrimEnd() };
+            return new(alert.SensorId, level, text, (since + (alert.IsHeld ? WhyListed(alert) : "")).TrimEnd(), null, "Silenced until it clears") { Since = since.TrimEnd(), Graph = alert.IsMonitoring ? null : ShowGraph(alert.SensorId) };
         }
 
         // Only critical alerts are repeated, so only those can be silenced.
@@ -447,7 +447,7 @@ public static class StatusPicker
             : alert.CanSilence ? "Silencing stops reminders. The mark stays."
             : alert.Level == AlertLevel.Warning ? "Warnings send no reminders."
             : ""; // critical for a moment only: no alert yet
-        return new(alert.SensorId, level, text, (since + detail).TrimEnd(), action, null) { Since = since.TrimEnd() };
+        return new(alert.SensorId, level, text, (since + detail).TrimEnd(), action, null) { Since = since.TrimEnd(), Graph = alert.CanSilence && !alert.IsMonitoring ? ShowGraph(alert.SensorId) : null };
     }
 
     /// <summary>Why a reading within its limit is still in the list.</summary>
@@ -511,7 +511,7 @@ public static class StatusPicker
         _ => UnitFormatter.Format(kind, (float)value, input.TemperatureUnit, input.Culture),
     };
 
-    /// <summary>The limit as it was typed, without the unit the value just had.</summary>
+    /// <summary>The limit as it was typed, with its unit: a voltage's sentence has two numbers.</summary>
     private static string LimitValue(SensorKind kind, double limit, StatusInput input)
     {
         if (kind is SensorKind.Throughput)
@@ -523,7 +523,7 @@ public static class StatusPicker
             : kind == SensorKind.Temperature ? (limit * 9 / 5) + 32
             : kind == SensorKind.TemperatureDifference ? limit * 9 / 5
             : limit;
-        return shown.ToString("#,0.###", input.Culture);
+        return $"{shown.ToString("#,0.###", input.Culture)} {UnitFormatter.UnitOf(kind, input.TemperatureUnit)}".TrimEnd();
     }
 
     /// <summary>

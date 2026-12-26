@@ -38,8 +38,20 @@ public static class StatusNames
         _ => originalName,
     };
 
-    /// <summary>"Motherboard pump" where that would shrink the bars beside it.</summary>
-    public const string ShortBoardPump = "Board pump";
+    /// <summary>
+    /// The name in lists, where the device stands above or below it: one spelling for what tiles and sentences name as well
+    /// ("CPU package", "Board pump"), else the hardware's own.
+    /// </summary>
+    public static string InList(string originalName, SensorKind kind, HardwareKind hardware) => originalName switch
+    {
+        "CPU Package" or "GPU Core" or "GPU Hot Spot" or "GPU Memory Junction" or "Pump" or "Pump Fan" => For(originalName, kind, hardware, ""),
+        _ => originalName,
+    };
+
+    private const string BoardPump = "Board pump";
+
+    /// <summary>What 0.3.0 called the board's header. The classic look still does, and dashboards were saved with it.</summary>
+    public const string FormerBoardPump = "Motherboard pump";
 
     /// <summary>
     /// Whose reading of the pump it is, or null when neither: the cooler's own stops when the cooler stops answering, the
@@ -48,9 +60,12 @@ public static class StatusNames
     public static string? Pump(HardwareKind hardware) => hardware switch
     {
         HardwareKind.Cooler => "Cooler pump",
-        HardwareKind.Motherboard or HardwareKind.SuperIo or HardwareKind.EmbeddedController => "Motherboard pump",
+        HardwareKind.Motherboard or HardwareKind.SuperIo or HardwareKind.EmbeddedController => BoardPump, // short enough for every tile and row
         _ => null,
     };
+
+    /// <summary>The same in the classic look's words. Rows of a section are saved by these too, so they must never change.</summary>
+    public static string? ClassicPump(HardwareKind hardware) => Pump(hardware) is var name && name == BoardPump ? FormerBoardPump : name;
 
     /// <summary>A liquid cooler's coolant temperature.</summary>
     public static bool IsCoolant(SensorKind kind, string originalName) =>
