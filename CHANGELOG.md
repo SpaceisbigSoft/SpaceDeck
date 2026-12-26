@@ -33,6 +33,25 @@ Update the app and the background service together; the installer does both.
 - Deleting a calculated sensor also deletes its limits.
 - Voltage alerts end sooner once the voltage is clearly back.
 
+### Changed: how it looks (new look)
+- **Two limits, two marks.** A reading with a warning and a critical limit always shows both on its bar and always the same
+  words, "warns at 85, critical from 95", also in the sensor table. Nothing changes place when it gets hot.
+- **History:** the limits' words stand beside the chart instead of on it, so they never hide the curve; point at them to see
+  whose limit it is. "Previous", "Next" and "Back" are now "Earlier", "Later" and "Zoom out".
+- **Sidebar:** the bars of all groups line up and are equally long, the warning sign no longer touches the name, and a longer
+  number no longer pushes the others aside.
+- **Tiles:** a graph always shows its limit's number, graphs side by side start at the same height, a long name keeps its end,
+  and a big number keeps its size when the reading gets a digit longer.
+- **Dashboards use the whole width of their window**, and the Cooling group grows until every fan fits. The default dashboard's
+  first row is lower, so the times of the bottom chart fit; for a dashboard of yours: "Reset to default layout…".
+- **A graphics card that isn't found** is a warning in the status line, with "Choose card…" and "Remove its tiles…" for all its
+  tiles at once. The tiles themselves are quiet.
+- **Cooler screen:** the ready-made displays show one group at a time with the preview beside them. The preview shows only
+  pictures that were really sent, dimmed with the time once sending stops. On "Color ring" the coolant's bar ends at 60 °C
+  (higher if your limit is close to that or above), so its red part goes to the end.
+- While you edit a dashboard, the buttons stand in three fixed rows, at the same place on every dashboard.
+- Sensor tables: "Sensor / Type" is one heading, and only "Sensor" on Fans and pump and on Voltages.
+
 ### Fixed
 - **Things that flickered or jumped:** marks, colors and words of a reading right at its limit; "Full load" beside the peak;
   the order in "Closest to limit"; cores' clocks and power in lists; the Warnings tile with a short and a long message;
@@ -47,7 +66,7 @@ Update the app and the background service together; the installer does both.
 - Switching memory temperatures off no longer causes a lasting warning.
 - An alert with an upper and a lower limit close together now ends once the reading is back between them.
 - Changing one limit no longer rounds the sensor's other limits.
-- History: the words of the limits always stand at the right edge, and a gap says why it is empty wherever the words fit.
+- History: a gap says why it is empty wherever the words fit.
 - "Restart cooler USB" checks everything once more right before the restart.
 - CSV export: the hour in which a calculated sensor's recording began has the whole hour's average.
 - Restoring a backup no longer switches graphics cards back on when `"GpuReader": "Off"` was written by hand on this PC.
