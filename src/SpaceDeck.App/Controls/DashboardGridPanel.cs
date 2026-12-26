@@ -57,7 +57,10 @@ public sealed class DashboardGridPanel : Panel
     public static readonly DependencyProperty FitsWindowProperty = DependencyProperty.Register(
         nameof(FitsWindow), typeof(bool), typeof(DashboardGridPanel), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsMeasure));
 
-    /// <summary>How much wider the columns are than usual, for what is inside the tiles; 1 where they don't stretch.</summary>
+    /// <summary>
+    /// On each tile, for what is inside it: how much wider it is drawn than its saved columns usually are, less than 1 where a
+    /// narrow window has fewer columns; 1 where the columns don't stretch.
+    /// </summary>
     public static readonly DependencyProperty StretchProperty = DependencyProperty.RegisterAttached(
         "Stretch", typeof(double), typeof(DashboardGridPanel), new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.Inherits));
 
@@ -70,6 +73,9 @@ public sealed class DashboardGridPanel : Panel
     /// <summary>The time for <see cref="HoldRows"/>; tests have their own.</summary>
     internal Func<DateTime> Now { get; set; } = () => DateTime.UtcNow;
 
+    /// <summary>How many groups' heights are kept, and whether the timer runs that gives room back; for the tests.</summary>
+    internal (int Groups, bool IsTiming) Watched => (_held.Count, _holdTimer?.IsEnabled == true);
+
     private DispatcherTimer? _holdTimer;
     private bool _isStretched;
     private double _keptRoom = double.PositiveInfinity;
@@ -80,8 +86,26 @@ public sealed class DashboardGridPanel : Panel
 
     public DashboardGridPanel()
     {
-        LayoutUpdated += (_, _) => HoldRows();
-        Unloaded += (_, _) => _holdTimer?.Stop();
+        // Only while it is in a window: LayoutUpdated comes for every layout anywhere in the app.
+        Loaded += (_, _) =>
+        {
+            LayoutUpdated -= OnLayoutUpdated; // Loaded can come twice
+            LayoutUpdated += OnLayoutUpdated;
+            HoldRows(); // for the layout before it
+        };
+        Unloaded += (_, _) =>
+        {
+            LayoutUpdated -= OnLayoutUpdated;
+            StopHolding();
+        };
+    }
+
+    private void OnLayoutUpdated(object? sender, EventArgs e) => HoldRows();
+
+    private void StopHolding()
+    {
+        _held.Clear();
+        _holdTimer?.Stop();
     }
 
     public bool FitsWindow
@@ -188,7 +212,7 @@ public sealed class DashboardGridPanel : Panel
         if (Stacked)
         {
             _isStretched = false;
-            ClearValue(StretchProperty);
+            SetStretches();
             return MeasureStacked(availableSize);
         }
 
@@ -242,7 +266,7 @@ public sealed class DashboardGridPanel : Panel
             _pitch = Math.Max(8, (Math.Floor(width) + GridLayout.GapPx) / _columns);
         }
 
-        SetStretch(this, _isStretched ? _pitch / GridLayout.ColumnPitchPx : 1);
+        SetStretches();
         ShowAllRows();
 
         var rows = 0;
@@ -258,6 +282,23 @@ public sealed class DashboardGridPanel : Panel
 
         rows += ExtraRows;
         return new Size(Math.Min(width, (_columns * _pitch) - GridLayout.GapPx), rows == 0 ? 0 : (rows * RowPitch) - GridLayout.GapPx);
+    }
+
+    /// <summary>Before the tiles are measured (<see cref="StretchProperty"/>).</summary>
+    private void SetStretches()
+    {
+        for (var i = 0; i < InternalChildren.Count; i++)
+        {
+            var child = InternalChildren[i];
+            if (_isStretched)
+            {
+                SetStretch(child, CellBounds(_cells[i]).Width / ((Math.Max(1, GetColSpan(child)) * GridLayout.ColumnPitchPx) - GridLayout.GapPx));
+            }
+            else
+            {
+                child.ClearValue(StretchProperty);
+            }
+        }
     }
 
     /// <summary>Not while editing: tiles are dragged on the layout as it is saved.</summary>
@@ -301,18 +342,18 @@ public sealed class DashboardGridPanel : Panel
     {
         if (_needed.Count == 0)
         {
-            if (_held.Count > 0 && !(Reflow && InternalChildren.Count == 0))
-            {
-                _held.Clear();
-                _holdTimer?.Stop();
-            }
-
+            StopHolding();
             return;
         }
 
         if (!IsMeasureValid)
         {
             return; // comes again
+        }
+
+        foreach (var gone in _held.Keys.Where(id => !_needed.Exists(n => n.Tile.Id == id)).ToList())
+        {
+            _held.Remove(gone);
         }
 
         foreach (var (tile, rows, width) in _needed)

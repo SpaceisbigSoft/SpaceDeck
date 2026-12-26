@@ -66,11 +66,11 @@ public sealed class PartialMissingConverter : System.Windows.Data.IMultiValueCon
         throw new NotSupportedException();
 }
 
-/// <summary>A width made for the usual columns, times how much wider they are here (<see cref="DashboardGridPanel.StretchProperty"/>).</summary>
+/// <summary>A width made for a tile's usual width, for the one it is drawn with (<see cref="DashboardGridPanel.StretchProperty"/>).</summary>
 public sealed class StretchedConverter : System.Windows.Data.IMultiValueConverter
 {
     public object Convert(object[] values, Type targetType, object? parameter, System.Globalization.CultureInfo culture) =>
-        values is [double width, double stretch] ? Math.Round(width * Math.Max(1, stretch)) : double.PositiveInfinity;
+        values is [double width, double stretch] ? Math.Round(width * stretch) : double.PositiveInfinity;
 
     public object[] ConvertBack(object? value, Type[] targetTypes, object? parameter, System.Globalization.CultureInfo culture) =>
         throw new NotSupportedException();

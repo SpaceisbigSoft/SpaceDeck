@@ -184,7 +184,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     }
 
     /// <summary>The longest <see cref="MoveGroupsNote"/>: the page keeps its room, so that nothing moves from one dashboard to another.</summary>
-    public const string MoveGroupsHelp = "Only when you resize it. Tiles keep their size. Off keeps every tile in place.";
+    public const string MoveGroupsHelp = "Only when you resize it. Off keeps every tile in place.";
 
     /// <summary>The small note beside that switch: what it does, or why it can't be used here.</summary>
     public string MoveGroupsNote => EffectiveScreen is not { } screen ? MoveGroupsHelp
