@@ -143,7 +143,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             SaveNudges();
             var wasLayout = IsScreenLayout;
             _lastScreen = Document.Screen ?? _lastScreen;
-            Document.Screen = value ? (_lastScreen ?? _screenUse)?.Clone() ?? new DashboardScreen() : null;
+            Document.Screen = value ? ScreenToMark?.Clone() ?? new DashboardScreen() : null;
             OnScreenChanged(rebuild: wasLayout != IsScreenLayout);
             Save(value ? "square layout on" : "square layout off");
         }
@@ -152,11 +152,17 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     /// <summary>The screen it had before the layout was switched off: switched on again it is the same, until the app closes.</summary>
     private DashboardScreen? _lastScreen;
 
+    /// <summary>
+    /// The screen the check box is about: this layout's own, else the one it gets when ticked. Not ticked, that can be the
+    /// cooler's that shows it (<see cref="ScreenUse"/>), whose frame is drawn already.
+    /// </summary>
+    private DashboardScreen? ScreenToMark => Document.Screen ?? _lastScreen ?? _screenUse;
+
     /// <summary>The check box for it: "Square layout", or "Screen layout" for a screen of another shape.</summary>
-    public string ScreenLayoutLabel => (Document.Screen ?? _lastScreen) is { } screen && screen.Width != screen.Height ? "Screen layout" : "Square layout";
+    public string ScreenLayoutLabel => ScreenToMark is { } screen && screen.Width != screen.Height ? "Screen layout" : "Square layout";
 
     /// <summary>The small note beside it: "480 × 480"; empty for a dashboard that has no screen.</summary>
-    public string ScreenLayoutSize => (Document.Screen ?? _lastScreen) is { } screen
+    public string ScreenLayoutSize => ScreenToMark is { } screen
         ? string.Create(CultureInfo.CurrentCulture, $"{screen.Width} × {screen.Height}")
         : "";
 

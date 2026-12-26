@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.ViewModels;
@@ -241,11 +242,14 @@ public sealed class NewDashboardTests
         pc.Dashboards.IsEditing = true;
         BindingErrors.AssertNone(WpfApp.Show(() => new DashboardPage { DataContext = pc.Dashboards }, width, 900, page =>
         {
-            var places = pc.Dashboards.Dashboards.Select(dashboard =>
+            string[] sizes = ["", "480 × 480", "1920 × 480"];
+            var places = pc.Dashboards.Dashboards.Select((dashboard, i) =>
             {
                 pc.Dashboards.Selected = dashboard;
                 WpfApp.Settle();
                 page.UpdateLayout();
+                var note = Assert.Single(Texts(page), t => BindingOperations.GetBinding(t, TextBlock.TextProperty)?.Path.Path == "Selected.ScreenLayoutSize");
+                Assert.Equal((sizes[i], true), (note.Text, note.IsVisible));
                 return Places(page);
             }).ToList();
             Assert.Equal(3, places.Count);
@@ -292,6 +296,30 @@ public sealed class NewDashboardTests
             }
         }
     }
+
+    private static IEnumerable<TextBlock> Texts(DependencyObject root) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root))
+        .Select(i => VisualTreeHelper.GetChild(root, i)).Where(c => c is not DashboardCanvas).SelectMany(c => c is TextBlock text ? [text] : Texts(c));
+
+    /// <summary>Shown by a cooler without being marked: the box is not ticked, and names the screen whose frame is there and that ticking keeps.</summary>
+    [Theory]
+    [InlineData(480, 480, "Square layout", "480 × 480")]
+    [InlineData(1920, 480, "Screen layout", "1920 × 480")]
+    public void ADashboardACoolerShows_NamesThatScreen_WithoutBeingMarked(int width, int height, string label, string size) => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        var dashboard = pc.Dashboards.Dashboards[0];
+        dashboard.ScreenUse = new DashboardScreen { Width = width, Height = height };
+        Assert.Equal((false, label, size), (dashboard.IsMarkedScreenLayout, dashboard.ScreenLayoutLabel, dashboard.ScreenLayoutSize));
+        Assert.Equal($"Not for a {label.ToLowerInvariant()}: its tiles stay inside.", dashboard.MoveGroupsNote);
+
+        dashboard.IsMarkedScreenLayout = true;
+        Assert.Equal((width, height), (dashboard.Document.Screen!.Width, dashboard.Document.Screen.Height));
+        Assert.Equal((label, size), (dashboard.ScreenLayoutLabel, dashboard.ScreenLayoutSize));
+
+        dashboard.IsMarkedScreenLayout = false;
+        dashboard.ScreenUse = null;
+        Assert.Equal((label, size), (dashboard.ScreenLayoutLabel, dashboard.ScreenLayoutSize)); // ticked again it is the same
+    });
 
     [Fact]
     public void TheNoteBesideMoveGroups_SaysWhyItCannotBeUsed() => WpfApp.Run(true, () =>
