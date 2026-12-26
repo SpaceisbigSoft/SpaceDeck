@@ -274,7 +274,7 @@ public sealed partial class DashboardViewModel : ObservableObject
     private List<DashboardDocument> Documents() => [.. Dashboards.Select(d => d.Document)];
 
     /// <summary>Said until the user decides: since a card was swapped, limits or rules go by another reading. Null = nothing to say.</summary>
-    public string? SwapNotice => _services.Store.Customizations.Swapped.Values.All(s => s.Settled) ? null : FindSwapped()?.Swapped?.Text;
+    public string? SwapNotice => _services.Store.Customizations.HasUndecided ? FindSwapped()?.Swapped?.Text : null;
 
     /// <summary>"Check…" beside <see cref="SwapNotice"/>: the list, with everything else that still uses the old card.</summary>
     public void CheckSwap()
@@ -298,7 +298,7 @@ public sealed partial class DashboardViewModel : ObservableObject
             declined();
             if (answer == RestAnswer.Keep)
             {
-                _services.Store.Customizations.Settle(rest.SwappedIds);
+                _services.Store.Customizations.Settle(rest.Decides.Select(d => (d.Entry, (IReadOnlyList<string>)[])));
             }
 
             return;
