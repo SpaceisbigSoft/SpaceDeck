@@ -322,8 +322,7 @@ public class RangeChartGeometryTests
     private static RangeInk Ink(params float[] values) => RangeInk.Of(
         Line(Minute, [.. values.Select((v, i) => P(i * Minute, v))]), Plot, 0, (values.Length - 1) * Minute, RangeChartGeometry.Scale(SensorKind.Load, 0, 100, culture: Us));
 
-    private static RangeTextPlacer Placer(IReadOnlyList<RangeInk> lines, double[]? limits = null, params RangeBox[] taken) =>
-        new(Plot, lines, limits ?? [], [], taken);
+    private static RangeTextPlacer Placer(IReadOnlyList<RangeInk> lines, params RangeBox[] taken) => new(Plot, lines, taken);
 
     [Fact]
     public void Ink_IsTheLengthOfTheLineInABox()
@@ -377,11 +376,44 @@ public class RangeChartGeometryTests
         var full = Ink([.. Enumerable.Range(0, 200).Select(i => i % 2 * 100f)]);
         Assert.Null(Placer([full]).PlacePeak(200, 20, 90, 16));
 
-        // Free only high above: the thin line leads there.
+        // Free ground only far above: no text there either, it would be taken for another point's.
         var low = Ink([.. Enumerable.Range(0, 200).Select(i => i % 2 * 70f)]);
-        var far = Placer([low]).PlacePeak(200, 120, 90, 16)!.Value;
-        Assert.True(far.Box.Bottom <= 65);
-        Assert.Equal((200, 200, far.Box.Bottom), (far.Leader!.Value.FromX, far.Leader.Value.ToX, far.Leader.Value.ToY));
+        Assert.Null(Placer([low]).PlacePeak(200, 120, 90, 16));
+
+        // Nothing free beside it, but only a spike behind the words: they stay.
+        Assert.Equal(0, Placer([Ink([.. Enumerable.Range(0, 41).Select(i => i % 4 == 2 ? 100f : 0f)])]).PlacePeak(200, 100, 30, 16)?.Index);
+    }
+
+    /// <summary>The owner's chart: a peak of 81 under limits at 85 and 95, whose lines run behind the words with and without the marks' strip.</summary>
+    [Fact]
+    public void PlacePeak_StandsAboveItsPoint_WithAndWithoutMarks()
+    {
+        foreach (var plot in (RangeBox[])[new(67, 10, 960, 188), new(67, 32, 960, 166)])
+        {
+            var scale = RangeChartGeometry.Scale(SensorKind.Temperature, 24, 81, culture: Us);
+            double YOf(double value) => plot.Bottom - (value / 100 * plot.Height);
+            var points = Enumerable.Range(0, 361).Select(i => P(i * Minute, Math.Max(36 + (i % 5), 81 - (20 * Math.Abs(i - 94))))).ToArray();
+            var ink = RangeInk.Of(Line(Minute, points), plot, 0, 360 * Minute, scale);
+            var (x, y) = (plot.Left + (94 / 360.0 * plot.Width), YOf(81));
+            var limits = RangeTextPlacer.PlaceLimits(plot, [(YOf(95), 194), (YOf(85), 175)], 16).OfType<RangeBox>();
+            var place = new RangeTextPlacer(plot, [ink], [.. limits, new RangeBox(x - 3, y - 3, 6, 6)]).PlacePeak(x, y, 160, 16)!.Value;
+            Assert.Equal((0, -22, -80, null), (place.Index, Math.Round(place.Box.Top - y, 6), Math.Round(place.Box.Left - x, 6), place.Leader));
+        }
+    }
+
+    [Fact]
+    public void PlacePeak_GoesFurtherAway_OnlyForOtherTexts()
+    {
+        Assert.Equal(1, Placer([], new RangeBox(150, 60, 100, 32)).PlacePeak(200, 100, 90, 16)?.Index); // above is taken: right
+        Assert.Equal(2, Placer([]).PlacePeak(395, 25, 90, 16)?.Index); // no room above nor right: left
+        Assert.Equal(3, Placer([], new RangeBox(0, 20, 400, 76), new RangeBox(210, 96, 190, 9), new RangeBox(0, 96, 190, 9)).PlacePeak(200, 100, 90, 16)?.Index); // only below
+
+        // Every place within two heights is another text's: now a thin line leads away.
+        var far = Placer([], new RangeBox(0, 55, 400, 40), new RangeBox(0, 95, 190, 10), new RangeBox(210, 95, 190, 10), new RangeBox(0, 105, 400, 45)).PlacePeak(200, 100, 90, 16);
+        Assert.Null(far); // the way to it would run through a text
+        far = Placer([], new RangeBox(0, 55, 195, 95), new RangeBox(205, 55, 195, 95)).PlacePeak(200, 100, 90, 16);
+        Assert.True(far!.Value.Box.Bottom <= 55 || far.Value.Box.Top >= 150);
+        Assert.NotNull(far.Value.Leader);
     }
 
     /// <summary>Tops of 16 high words at lines of these heights.</summary>
@@ -452,7 +484,7 @@ public class RangeChartGeometryTests
         for (var count = 2; count < 40; count++)
         {
             var values = Enumerable.Range(0, count).Select(i => 40f + (i * 1.4f)).ToArray();
-            var peak = Placer([Ink(values)], [27.5, 44.5], limits).PlacePeak(400, 170 - (values[^1] * 1.5), 90, 16);
+            var peak = Placer([Ink(values)], limits).PlacePeak(400, 170 - (values[^1] * 1.5), 90, 16);
             Assert.DoesNotContain(limits, l => peak is { } place && place.Box.Overlaps(l));
         }
     }
@@ -473,7 +505,7 @@ public class RangeChartGeometryTests
         var watch = System.Diagnostics.Stopwatch.StartNew();
         for (var i = 0; i < 20; i++)
         {
-            var placer = Placer(lines, [40, 60]);
+            var placer = Placer(lines);
             for (var n = 0; n < 6; n++)
             {
                 placer.PlacePeak(60 * n, 35, 120, 16);

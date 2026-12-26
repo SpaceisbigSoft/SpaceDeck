@@ -85,15 +85,12 @@ public readonly record struct RangeLeader(double FromX, double FromY, double ToX
 
 /// <summary>
 /// Finds places for a chart's texts. A limit's words always stand at the same place (<see cref="PlaceLimits"/>). Those of the
-/// highest points give way, one after the other: never on another text, on free ground before a sensor's line, and as near as
-/// that allows to their point.
+/// highest points give way, one after the other: beside their point, never on another text, and on free ground before a
+/// sensor's line where there is some.
 /// </summary>
 /// <param name="lines">The sensors' lines, which a text must not hide.</param>
-/// <param name="limits">Heights of the dashed lines at the limits.</param>
-/// <param name="marks">Where a crash or an alert has its upright line.</param>
 /// <param name="taken">What must stay free as well: the words that are there already, the dots.</param>
-public sealed class RangeTextPlacer(
-    RangeBox plot, IReadOnlyList<RangeInk> lines, IReadOnlyList<double> limits, IReadOnlyList<double> marks, IEnumerable<RangeBox> taken)
+public sealed class RangeTextPlacer(RangeBox plot, IReadOnlyList<RangeInk> lines, IEnumerable<RangeBox> taken)
 {
     /// <summary>So many units of a line may go under the thin edge of a text's letters.</summary>
     public const double FewUnits = 6;
@@ -104,16 +101,12 @@ public sealed class RangeTextPlacer(
     /// <summary>Between a limit's line and its words: the letters leave some room of their own.</summary>
     private const double LimitGap = 0.5;
 
-    // What a place costs. Thirty units further away weigh as much as one of a reading.
-    private const double PerUnitOfReading = 3;
-    private const double PerUnitOfOther = 0.25;
-    private const double PerUnitAway = 0.1;
+    /// <summary>So many narrow spikes may run behind a text that has no free place beside its point.</summary>
+    private const int Spikes = 2;
 
-    /// <summary>A text moves only for a place that is so much better, so that it doesn't jump to and fro while readings come in.</summary>
-    private const double WorthAMove = 6;
-
-    // Half a text's height is one step. A text at the other end of the chart would be taken for another point's.
-    private const int Steps = 11;
+    // Half a text's height is one step up and down, six places each: near ones are within two heights.
+    private const int NearPlaces = 4 + (4 * 6);
+    private const int AllPlaces = 4 + (11 * 6);
 
     private readonly List<RangeBox> _taken = [.. taken];
 
@@ -157,13 +150,59 @@ public sealed class RangeTextPlacer(
         return boxes;
     }
 
-    /// <summary>A place for the text at a line's highest point. Null = none is free: the dot alone then says where it was.</summary>
+    /// <summary>
+    /// A place for the text at a line's highest point, beside it: above, else right, left or below, else a little further. The
+    /// dashed lines of limits and the upright ones of marks don't count. Only where other texts have all of these places it goes
+    /// further away. Null = the readings are too dense, or nothing is free: the dot alone then says where it was.
+    /// </summary>
     /// <param name="kept">The place the text has now, or −1.</param>
     public RangePlace? PlacePeak(double x, double y, double width, double height, int kept = -1)
     {
         var lefts = new[] { Math.Clamp(x - (width / 2), plot.Left, Math.Max(plot.Left, plot.Right - width)), x + Gap + 2, x - Gap - 2 - width };
-        (RangePlace? Place, double Cost) best = (null, double.MaxValue);
-        for (var i = 0; i < 4 + (Steps * 6); i++)
+        var (best, hasRoom) = Find(0, NearPlaces, Spikes * 2 * height);
+        if (!hasRoom)
+        {
+            (best, _) = Find(NearPlaces, AllPlaces, FewUnits);
+        }
+
+        if (best is { } place)
+        {
+            _taken.Add(place.Box);
+            _taken.AddRange(place.Leader is { } leader ? Along(leader) : []);
+        }
+
+        return best;
+
+        // The first place that is free of readings, else the one with the fewest, if not more than that.
+        (RangePlace? Place, bool HasRoom) Find(int from, int to, double most)
+        {
+            (RangePlace? Place, double Readings) least = (null, most);
+            var isFree = false;
+            foreach (var i in Enumerable.Range(from, to - from).OrderByDescending(i => i == kept))
+            {
+                var place = At(i);
+                if (!plot.Contains(place.Box) || _taken.Exists(place.Box.Overlaps) || (place.Leader is { } way && Along(way).Any(b => _taken.Exists(b.Overlaps))))
+                {
+                    continue;
+                }
+
+                isFree = true;
+                var readings = lines.Sum(l => l.In(place.Box)) - (i == kept ? height : 0); // it doesn't jump to and fro while readings come in
+                if (readings <= FewUnits)
+                {
+                    return (place, true);
+                }
+
+                if (readings < least.Readings)
+                {
+                    least = (place, readings);
+                }
+            }
+
+            return (least.Place, isFree);
+        }
+
+        RangePlace At(int i)
         {
             // Above, right, left, below; then the same in steps further up and down.
             var (column, up, down) = i switch
@@ -179,31 +218,9 @@ public sealed class RangeTextPlacer(
             var box = new RangeBox(lefts[column], top, width, height);
             var (toX, toY) = (Math.Clamp(x, box.Left, box.Right), Math.Clamp(y, box.Top, box.Bottom));
             var away = Math.Sqrt(((toX - x) * (toX - x)) + ((toY - y) * (toY - y)));
-            var share = away <= 2 * Gap ? 0 : (Gap - 1) / away; // from the edge of the dot
-            RangeLeader? leader = away <= 2 * Gap ? null : new RangeLeader(x + ((toX - x) * share), y + ((toY - y) * share), toX, toY);
-            var cost = (away * PerUnitAway) - (i == kept ? WorthAMove : 0);
-            if (cost >= best.Cost || !plot.Contains(box) || _taken.Exists(box.Overlaps) || (leader is { } way && Along(way).Any(b => _taken.Exists(b.Overlaps))))
-            {
-                continue;
-            }
-
-            var readings = lines.Sum(l => l.In(box));
-            cost += (readings * PerUnitOfReading)
-                + (limits.Count(l => l > box.Top && l < box.Bottom) * box.Width * PerUnitOfOther)
-                + (marks.Count(m => m > box.Left && m < box.Right) * box.Height * PerUnitOfOther);
-            if (readings <= FewUnits && cost < best.Cost)
-            {
-                best = (new RangePlace(box, i, leader), cost);
-            }
+            var share = (Gap - 1) / Math.Max(away, 1); // from the edge of the dot
+            return new RangePlace(box, i, away <= 2 * Gap ? null : new RangeLeader(x + ((toX - x) * share), y + ((toY - y) * share), toX, toY));
         }
-
-        if (best.Place is { } place)
-        {
-            _taken.Add(place.Box);
-            _taken.AddRange(place.Leader is { } leader ? Along(leader) : []);
-        }
-
-        return best.Place;
     }
 
     /// <summary>Small boxes along a line, to see what it would run through.</summary>
