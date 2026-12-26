@@ -37,7 +37,7 @@ public static class CoolerScreenLayout
     {
         ArgumentNullException.ThrowIfNull(sensors);
         var cooler = sensors.Where(s => s.HardwareId == coolerHardwareId).ToList();
-        var gpu = GpuOrder.MainFirst(sensors.Where(s => s.HardwareKind == HardwareKind.Gpu), s => new GpuSensor(s.HardwareId, s.HardwareName, s.Kind)).FirstOrDefault() ?? [];
+        var gpu = GpuOrder.MainFirst(sensors.Where(s => s.HardwareKind == HardwareKind.Gpu), s => new GpuSensor(s.HardwareId, s.HardwareName, s.Kind, s.OriginalName)).FirstOrDefault() ?? [];
 
         var coolant = cooler.FirstOrDefault(s => s.Kind == SensorKind.Temperature && Has(s, "Coolant"))
             ?? cooler.FirstOrDefault(IsCoolant) // never just any temperature of the cooler: it may not be the liquid's

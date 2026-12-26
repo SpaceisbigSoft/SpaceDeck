@@ -1,14 +1,18 @@
+using SpaceDeck.Core.Dashboards;
+
 namespace SpaceDeck.Core.Model;
 
 /// <summary>What the order of the graphics cards goes by, of one sensor.</summary>
-public readonly record struct GpuSensor(string HardwareId, string HardwareName, SensorKind Kind);
+/// <param name="Name">The name the hardware reports.</param>
+public readonly record struct GpuSensor(string HardwareId, string HardwareName, SensorKind Kind, string Name);
 
 /// <summary>Which graphics card is the main one: the one order for dashboards, sections, the tray, History and cooler displays.</summary>
 public static class GpuOrder
 {
     /// <summary>
-    /// The graphics cards, each with its sensors, the main one first: with a temperature before without, a card before graphics in
-    /// the processor (AMD's have a temperature too, and can report as much as a card), then by how much they report.
+    /// The graphics cards, each with its sensors, the main one first: a card before graphics in the processor, also while it is asleep
+    /// or its driver isn't ready and only the other has a temperature; then one with the chip's own temperature, then by how much
+    /// they report.
     /// </summary>
     /// <param name="sensors">Sensors of graphics cards only.</param>
     public static List<List<T>> MainFirst<T>(IEnumerable<T> sensors, Func<T, GpuSensor> of)
@@ -18,8 +22,8 @@ public static class GpuOrder
         return
         [
             .. sensors.GroupBy(s => of(s).HardwareId, StringComparer.Ordinal)
-                .OrderByDescending(g => g.Any(s => of(s).Kind == SensorKind.Temperature))
-                .ThenBy(g => GpuNames.IsIntegrated(of(g.First()).HardwareName))
+                .OrderBy(g => GpuNames.IsIntegrated(of(g.First()).HardwareName))
+                .ThenByDescending(g => g.Any(s => of(s) is { Kind: SensorKind.Temperature } t && CoolerScreenLayout.IsGpuTemperature(t.Name)))
                 .ThenByDescending(g => g.Count())
                 .Select(g => g.ToList()),
         ];
