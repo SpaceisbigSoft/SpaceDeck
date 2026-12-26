@@ -292,6 +292,13 @@ internal sealed class Job
             Await(() => !parts.Store.IsSettling, 60, "the half minute after the start");
         }
 
+        if (_situation == "gone")
+        {
+            // A card that dropped out just now is waited for as long. The status line has a clock of its own for that, which can be put on.
+            typeof(StatusLineService).GetProperty("ClockMs", BindingFlags.Instance | BindingFlags.NonPublic) // not in 0.3.0
+                ?.SetValue(parts.Resolve<StatusLineService>(), () => Environment.TickCount64 + DeviceWait.DurationMs);
+        }
+
         if (_situation == "full")
         {
             bool IsFull(string id) => parts.Store.SensorsById[id] is var sensor && ReadingStates.StateOf(sensor, ReadingStates.FactsOf(sensor)).State == BarState.FullLoad;
@@ -334,6 +341,23 @@ internal sealed class Job
             Stage.Pump(700);
             Guard("silencing an alert", () => parts.Resolve<AlertService>().Silence(parts.Resolve<AlertService>().Active.First(a => a.CanSilence).Sensor.Id));
             Take(main, "1320-alerts-silenced", 1320, 860, () => Open(parts, "alerts"));
+        }
+
+        if (IsNew && _situation == "gone")
+        {
+            // The last too: with another card in the PC the status line has a second button.
+            pc.AddOtherGraphicsCard();
+            Await(() => parts.Store.SensorsById.ContainsKey(MadeUpPc.OtherGpu + "/temperature/0"), 10, "the other graphics card");
+            foreach (var skin in new[] { skins[0], "HighContrast" }) // its text is bigger
+            {
+                Wear(skin);
+                main.TakeSkin();
+                Stage.Pump(1500);
+                foreach (var width in new[] { 1320, 1080, 768 })
+                {
+                    Take(main, $"{width}-overview-other-card", width, 860, () => Open(parts, "overview"));
+                }
+            }
         }
 #endif
     }
@@ -1933,6 +1957,7 @@ internal static class MadeUpPc
     public const string BoardChip = "Nuvoton NCT6687D";
     public const string Cpu = "lhm:/intelcpu/0";
     public const string Gpu = "lhm:/gpu-nvidia/0";
+    public const string OtherGpu = "lhm:/gpu-nvidia/1";
     public const string Chip = "lhm:/lpc/nct6687d/0";
     public const string Cooler = "lianli:/LianLi/0";
     public const string CpuPackage = Cpu + "/temperature/0";
@@ -1964,6 +1989,9 @@ internal static class MadeUpPc
         new("lhm:/nic/1", "Ethernet", HardwareKind.Network, null, "lhm"),
         new(Cooler, "Lian Li GA II LCD", HardwareKind.Cooler, null, "lianli", new ScreenInfo(480, 480)),
     ];
+
+    /// <summary>Only there once it is added in "gone".</summary>
+    public static HardwareInfo OtherCard { get; } = new(OtherGpu, "NVIDIA GeForce GTX 1650", HardwareKind.Gpu, null, "lhm");
 
     public static IReadOnlyList<Sensor> Sensors { get; } = [.. All()];
 
@@ -2297,6 +2325,18 @@ internal sealed class FakeCollector(string situation) : IDisposable
         Send(Sources(hasGraphicsCard: false));
     }
 
+#if NEW_LOOK
+    /// <summary>And now it finds another one, with the same kinds of sensors.</summary>
+    public void AddOtherGraphicsCard()
+    {
+        _sensors = [.. _sensors, .. MadeUpPc.Sensors.Where(s => s.Info.HardwareId == MadeUpPc.Gpu)
+            .Select(s => s with { Info = s.Info with { Id = MadeUpPc.OtherGpu + s.Info.Id[MadeUpPc.Gpu.Length..], HardwareId = MadeUpPc.OtherGpu } })];
+        _version++;
+        Send(Catalog());
+        Send(Sources());
+    }
+#endif
+
     /// <summary>In the collector's own words: PluginBridgeSource.DescribeNotAnswering, and GpuHostSource of a list without a card.</summary>
     private SourceStatusMessage Sources(bool hasGraphicsCard = true) => new(
     [
@@ -2312,7 +2352,7 @@ internal sealed class FakeCollector(string situation) : IDisposable
     private CatalogMessage Catalog()
     {
         var ids = _sensors.Select(s => s.Info.HardwareId).ToHashSet(StringComparer.Ordinal);
-        return new CatalogMessage(new SensorCatalog(_version, [.. MadeUpPc.Hardware.Where(h => h.Kind == HardwareKind.Motherboard || ids.Contains(h.Id))], [.. _sensors.Select(s => s.Info)]));
+        return new CatalogMessage(new SensorCatalog(_version, [.. MadeUpPc.Hardware.Append(MadeUpPc.OtherCard).Where(h => h.Kind == HardwareKind.Motherboard || ids.Contains(h.Id))], [.. _sensors.Select(s => s.Info)]));
     }
 
     private async Task ServeAsync()
