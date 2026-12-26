@@ -350,6 +350,27 @@ public class AutomationTests
         Assert.Contains("r", engine.ActiveRules);
     }
 
+    /// <summary>A quiet rule doesn't wait for a late read either once the last reading was hot.</summary>
+    [Fact]
+    public void AQuietRule_EndsInTime_WhileAHotReadingIsRepeated()
+    {
+        var settings = SensorRule(TriggerKind.SensorBelow, "lhm:/cpu/0/temperature/0", 50, "Quiet");
+        var engine = new AutomationEngine("Q");
+        for (var second = 0; second <= 15; second++)
+        {
+            engine.Evaluate(settings, Reading(second, 45));
+        }
+
+        Assert.Contains("r", engine.ActiveRules);
+        for (var second = 16; second <= 26; second++)
+        {
+            Assert.Contains("r", engine.ActiveRules);
+            engine.Evaluate(settings, Reading(second, 90) with { IsRepeated = _ => second > 16 });
+        }
+
+        Assert.DoesNotContain("r", engine.ActiveRules);
+    }
+
     /// <summary>One cool reading, then a stuck hardware read that shows it again: that must not lower the cooling.</summary>
     [Theory]
     [InlineData(TriggerKind.SensorAbove, 80, 85, 79, true)]

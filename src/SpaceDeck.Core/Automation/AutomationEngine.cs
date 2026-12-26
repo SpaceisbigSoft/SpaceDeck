@@ -18,8 +18,8 @@ namespace SpaceDeck.Core.Automation;
 /// <param name="KindOf">What a sensor measures, also one that is gone; null = judged by its id.</param>
 /// <param name="IsRepeated">
 /// The sensor's value is an earlier one, shown again while a hardware read is late: its rules stay as they are and their
-/// seconds stand still, or one cool reading before a stall would lower the cooling. Only a cooling rule that is about to turn
-/// on goes on and does. Null = none is.
+/// seconds stand still, or one cool reading before a stall would lower the cooling. Only towards more cooling do they go
+/// on: a cooling rule may turn on, and any other (quiet while cool) may end. Null = none is.
 /// </param>
 public sealed record AutomationInputs(
     DateTimeOffset Now,
@@ -393,7 +393,8 @@ public sealed class AutomationEngine
 
         var value = rule.SensorId is null ? null : input.SensorValue(rule.SensorId);
         if (rule.SensorId is { } sensorId && input.IsRepeated?.Invoke(sensorId) == true
-            && !(isCooling && !state.Active && value is { } held && IsPast(held))) // more cooling doesn't wait for the read
+            // More cooling doesn't wait for the read: a cooling rule may turn on, and any other (quiet while cool) may end.
+            && !(isCooling != state.Active && value is { } held && IsPast(held) == isCooling))
         {
             state.ChangingSince += _passed;
             return state.Active;

@@ -21,7 +21,7 @@ Update the app and the background service together; the installer does both.
 
 ### Changed
 - **Readings no longer disappear for a few seconds when another program keeps the processor busy.** The last values stay for
-  up to 8 seconds. History shows a gap there, and a held value never ends an alert or lowers the cooling. "No readings"
+  up to 8 seconds. History shows a gap there. A held value can raise an alert, but never end one. "No readings"
   appears after 8 seconds of silence instead of 5.
 - When reading the hardware gets stuck, the service's log names the programs that used the processor most.
 - Numbers, units and names: limits, lowest and highest readings and alert sentences have their unit; a pump is "Board pump"
