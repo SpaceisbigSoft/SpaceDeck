@@ -5,6 +5,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Customization;
+using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.History;
 using SpaceDeck.Core.Model;
@@ -174,7 +175,8 @@ public sealed class AlertService : IDisposable
         }
 
         var text = NewLimits.Text(
-            _store.Sensors.Where(s => s.Kind == SensorKind.Temperature && CustomRuleFor(s.Id) is null)
+            _store.Sensors.Where(s => s.Kind == SensorKind.Temperature && CustomRuleFor(s.Id) is null
+                    && (s.HasDelivered || !CoolingParts.IsCoolant(s.OriginalName))) // an input for a probe that isn't there
                 .Select(s => (Sensor: s, Rule: DefaultRuleFor(s)))
                 .Where(s => s.Rule is { WarningAbove: not null, CriticalAbove: not null })
                 .Select(s => new NewLimits.Reading(s.Sensor.HardwareKind, s.Sensor.GroupName, s.Sensor.OriginalName, (s.Rule!.WarningAbove!.Value, s.Rule.CriticalAbove!.Value))),

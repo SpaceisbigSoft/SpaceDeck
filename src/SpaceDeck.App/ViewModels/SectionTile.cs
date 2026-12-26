@@ -184,7 +184,7 @@ public static class Sections
             result.Add(new SectionCandidate(Network, null, "Network", true));
         }
 
-        if (sensors.Any(s => s.HardwareKind == HardwareKind.SuperIo))
+        if (sensors.Any(s => s.HardwareKind is HardwareKind.SuperIo or HardwareKind.EmbeddedController))
         {
             result.Add(new SectionCandidate(Motherboard, null, "Motherboard (temperatures, fans)", false));
         }
@@ -420,6 +420,12 @@ public static class Sections
             {
                 name = boardName ?? sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Motherboard)?.GroupName;
                 var board = sensors.Where(s => s.HardwareKind == HardwareKind.SuperIo && !s.IsHidden && !s.IsAdvanced).ToList();
+
+                // An embedded controller has some more on ASUS boards (chipset, voltage converters, the chipset's fan) and all there is
+                // on Framework's. What the chip has under the same name stays the chip's, and an input without a probe is left out.
+                var ofTheChip = sensors.Where(s => s.HardwareKind == HardwareKind.SuperIo).Select(s => (s.Kind, s.OriginalName)).ToHashSet();
+                board.AddRange(sensors.Where(s => s.HardwareKind == HardwareKind.EmbeddedController && !s.IsHidden && !s.IsAdvanced
+                    && s.HasDelivered && !ofTheChip.Contains((s.Kind, s.OriginalName))));
                 if (on.Contains("temps"))
                 {
                     rows.AddRange(board.Where(s => s.Kind == SensorKind.Temperature).Select(s => new SectionRowPlan(s.Name, [s])));
@@ -441,8 +447,7 @@ public static class Sections
             case "cooling":
             {
                 var usable = sensors.Where(s => !s.IsHidden && !s.IsAdvanced).ToList();
-                var coolant = usable.Where(s => s.Kind == SensorKind.Temperature && s.HardwareKind is HardwareKind.Cooler or HardwareKind.SuperIo or HardwareKind.EmbeddedController
-                        && CoolingParts.IsCoolant(s.OriginalName))
+                var coolant = usable.Where(s => IsCoolingGroupCoolant(s) && (s.HardwareKind == HardwareKind.Cooler || s.HasDelivered))
                     .OrderBy(s => s.HardwareKind == HardwareKind.Cooler ? 0 : 1).FirstOrDefault();
                 var fans = usable.Where(s => s.Kind == SensorKind.Fan && s.HardwareKind != HardwareKind.Gpu).ToList(); // a graphics card's are in its own section
                 var chosen = CoolingParts.Choose([.. fans.Select(f => new CoolingFan(f.OriginalName, f.HardwareKind == HardwareKind.Cooler, f.Duty is not null, HasTurned(f)))]);
@@ -536,6 +541,13 @@ public static class Sections
         var bySlot = MemorySlots.StickNames([.. sticks.Select(s => s.OriginalName)], [.. slots.Select(m => m.Slot)]);
         return [.. sticks.Select((s, i) => s.IsRenamed ? s.Name : bySlot[i])];
     }
+
+    /// <summary>
+    /// A coolant temperature the cooling group can show: the cooler's, or that of a loop's probe on the motherboard. The board's
+    /// counts only once it has given a reading: ASUS boards list "Water In" also without a probe.
+    /// </summary>
+    internal static bool IsCoolingGroupCoolant(SensorItem sensor) => sensor.Kind == SensorKind.Temperature
+        && sensor.HardwareKind is HardwareKind.Cooler or HardwareKind.SuperIo or HardwareKind.EmbeddedController && CoolingParts.IsCoolant(sensor.OriginalName);
 
     /// <summary>
     /// The fan has been seen turning, now or on an earlier day; false for a header that reads 0 or never sent anything, null

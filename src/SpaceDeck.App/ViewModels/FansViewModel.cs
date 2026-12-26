@@ -22,7 +22,10 @@ public sealed class FanRow
 
     public SensorItem? Duty { get; }
 
-    public string Name => Fan.ListName;
+    public string Name => BoardChips.Named(Fan.ListName, Chip);
+
+    /// <summary>The motherboard's chip it is on, where the tile has another of its name; not on the Fans page, which is grouped by chip.</summary>
+    public string? Chip { get; init; }
 
     public string GroupName => Fan.GroupName;
 
@@ -30,7 +33,8 @@ public sealed class FanRow
 
     /// <summary>
     /// Pairs each fan speed sensor with its duty sensor. LHM names a header's duty sensor (Control) the same as its
-    /// speed sensor (Fan) on the same chip.
+    /// speed sensor (Fan) on the same chip. For a few boards it doesn't ("Pump Fan #1" and "Pump Fan" on MSI's X870 and B850): there
+    /// the one with the same number on the chip belongs to it, unless its name is another fan's.
     /// </summary>
     public static IEnumerable<FanRow> Build(IEnumerable<SensorItem> sensors)
     {
@@ -40,9 +44,15 @@ public sealed class FanRow
             .GroupBy(s => (s.HardwareId, s.OriginalName))
             .ToDictionary(g => g.Key, g => g.First());
 
-        foreach (var fan in all.Where(s => s.Kind == SensorKind.Fan))
+        var fans = all.Where(s => s.Kind == SensorKind.Fan).ToList();
+        foreach (var fan in fans)
         {
-            controls.TryGetValue((fan.HardwareId, fan.OriginalName), out var duty);
+            if (!controls.TryGetValue((fan.HardwareId, fan.OriginalName), out var duty) && fan.HardwareKind == HardwareKind.SuperIo)
+            {
+                var id = Core.Dashboards.FullSpeedLearner.ControlIdFor(fan.Id);
+                duty = controls.Values.FirstOrDefault(c => c.Id == id && !fans.Exists(f => f.HardwareId == c.HardwareId && f.OriginalName == c.OriginalName));
+            }
+
             yield return new FanRow(fan, duty);
         }
     }

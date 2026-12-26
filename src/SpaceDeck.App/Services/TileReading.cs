@@ -37,7 +37,10 @@ public sealed class TileReading : ObservableObject, IDisposable
 
     public SensorItem Sensor { get; }
 
-    public string Name => Sensor.ListName;
+    public string Name => BoardChips.Named(Sensor.ListName, Chip);
+
+    /// <summary>The motherboard's chip it is on, where the tile has another of its name (<see cref="BoardChips"/>).</summary>
+    public string? Chip { get; init; }
 
     /// <summary>The reading as the new look shows it; made when first asked for, so the classic look pays nothing.</summary>
     public ReadingBar Bar => _bar ??= new ReadingBar(Sensor, _spec, _display);

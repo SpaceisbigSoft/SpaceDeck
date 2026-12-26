@@ -17,7 +17,9 @@ namespace SpaceDeck.App.Services;
 public static class DefaultDashboard
 {
     /// <param name="topRows">How high the first row is; null = as the current look has it (<see cref="TopRowsOf"/> for one there already is).</param>
-    public static DashboardDocument Create(IReadOnlyList<SensorItem> sensors, string name = "Main", int? topRows = null)
+    /// <param name="as030">With the sensors 0.3.0 would have chosen: tells what is new on the PC from what is only chosen differently now.</param>
+    /// <param name="keepsPump">A pump header where nothing has turned keeps its tile: it may still start.</param>
+    public static DashboardDocument Create(IReadOnlyList<SensorItem> sensors, string name = "Main", int? topRows = null, bool as030 = false, bool keepsPump = false)
     {
         ArgumentNullException.ThrowIfNull(sensors);
         var doc = new DashboardDocument { Name = name };
@@ -64,7 +66,11 @@ public static class DefaultDashboard
         var battery = sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Battery && s.Kind == SensorKind.Level && s.OriginalName.Contains("Charge", StringComparison.OrdinalIgnoreCase))
             ?? sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Battery && s.Kind == SensorKind.Level);
         var batteryRate = sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Battery && s.Kind == SensorKind.Power);
-        var pump = sensors.FirstOrDefault(s => s.Kind == SensorKind.Fan && s.OriginalName.Contains("Pump", StringComparison.OrdinalIgnoreCase));
+        var pumps = Pumps(sensors);
+        var pump = as030 ? pumps.FirstOrDefault() : PumpToShow(pumps) ?? (keepsPump ? pumps.FirstOrDefault() : null);
+        var system = Pick(sensors, HardwareKind.SuperIo, SensorKind.Temperature, ["System", "Motherboard", "MB"], anyFallback: false)
+            ?? (as030 ? null : Pick(sensors, HardwareKind.SuperIo, SensorKind.Temperature, ["System #1"], anyFallback: false) // Gigabyte
+                ?? Pick(sensors, HardwareKind.EmbeddedController, SensorKind.Temperature, ["Motherboard"], anyFallback: false)); // ASUS
         foreach (var (title, sensor) in new[]
                  {
                      ("CPU power", Pick(sensors, HardwareKind.Cpu, SensorKind.Power, ["CPU Package", "Package"], anyFallback: false)),
@@ -74,7 +80,7 @@ public static class DefaultDashboard
                      ("Battery", battery),
                      ("Battery power", batteryRate),
                      (pump is not null && Themes.SkinManager.NewLook ? Core.Status.StatusNames.Pump(pump.HardwareKind) ?? "Pump" : "Pump", pump),
-                     ("System", Pick(sensors, HardwareKind.SuperIo, SensorKind.Temperature, ["System", "Motherboard", "MB"], anyFallback: false)),
+                     ("System", system),
                      ("Memory used", memory),
                  })
         {
@@ -89,6 +95,11 @@ public static class DefaultDashboard
 
         // Below those: rails · fans · temperature chart, 4 columns each.
         var rails = sensors.Where(s => s is { Kind: SensorKind.Voltage, HasNominal: true }).ToList();
+        if (!as030 && rails.Find(s => !s.HasTolerance && s.HardwareKind == HardwareKind.SuperIo) is { } cmos)
+        {
+            rails.RemoveAll(s => s != cmos && !s.HasTolerance && s.HardwareKind == HardwareKind.SuperIo); // a second chip measures the same one again
+        }
+
         var vcore = Pick(sensors, HardwareKind.SuperIo, SensorKind.Voltage, ["Vcore", "CPU Vcore", "CPU Core", "VCORE"], anyFallback: false)
             ?? sensors.FirstOrDefault(s => s is { Kind: SensorKind.Voltage, HardwareKind: HardwareKind.SuperIo }
                 && s.OriginalName.Contains("Vcore", StringComparison.OrdinalIgnoreCase) && !s.OriginalName.Contains("SoC", StringComparison.OrdinalIgnoreCase))
@@ -98,10 +109,13 @@ public static class DefaultDashboard
             rails.Add(vcore);
         }
 
-        // Built before the first readings arrive, so every header is included; remove idle ones in edit mode.
+        // Built before the first readings arrive, so every header is included; remove idle ones in edit mode. Eight at first, as most boards
+        // have at most; one with more (MSI's X870 and B850: ten) shows all of its own.
+        var headers = sensors.Count(s => s is { Kind: SensorKind.Fan, HardwareKind: HardwareKind.Motherboard or HardwareKind.SuperIo or HardwareKind.EmbeddedController });
         var fans = FanRow.Build(sensors)
             .OrderBy(r => r.Fan.HardwareKind == HardwareKind.Gpu)
-            .Take(8)
+            .ThenBy(r => !as030 && headers > MostFans && Sections.HasTurned(r.Fan) == false) // so many that some are surely empty: those last
+            .Take(as030 ? MostFans : Math.Clamp(headers, MostFans, MostHeaders))
             .Select(r => r.Fan)
             .ToList();
 
@@ -131,6 +145,22 @@ public static class DefaultDashboard
 
         return doc;
     }
+
+    private const int MostFans = 8;
+    private const int MostHeaders = 12;
+
+    /// <summary>Every sensor that the hardware calls a pump, in the order of the catalog: the motherboard's headers first.</summary>
+    internal static IReadOnlyList<SensorItem> Pumps(IEnumerable<SensorItem> sensors) =>
+        [.. sensors.Where(s => s.Kind == SensorKind.Fan && s.OriginalName.Contains("Pump", StringComparison.OrdinalIgnoreCase))];
+
+    /// <summary>
+    /// The pump that a tile or the tray shows: the first that turns or isn't read yet, else the cooler's own, else one that has stopped.
+    /// Null when there are only headers where nothing has ever turned: many boards list one that is empty.
+    /// </summary>
+    internal static SensorItem? PumpToShow(IReadOnlyList<SensorItem> pumps) =>
+        pumps.FirstOrDefault(p => p.Value is null ? Sections.HasTurned(p) != false : p.Value > 0)
+        ?? pumps.FirstOrDefault(p => p.HardwareKind == HardwareKind.Cooler)
+        ?? pumps.FirstOrDefault(p => Sections.HasTurned(p) == true);
 
     /// <summary>How high the first row of a dashboard made by <see cref="Create"/> is; null when it has no tiles.</summary>
     internal static int? TopRowsOf(DashboardDocument made) =>
@@ -170,7 +200,7 @@ public static class DefaultDashboard
         ArgumentNullException.ThrowIfNull(sensors);
         var facts = sensors.Select(s => new StarterSensor(s.Id, s.HardwareId, s.GroupName, s.HardwareKind, s.Kind, s.OriginalName, s.Name,
             s.IsHidden || s.IsAdvanced, Runs: s is { Kind: SensorKind.Fan, Value: > 0 },
-            IsDriven: s.Duty is not null, HasTurned: s.Kind == SensorKind.Fan ? Sections.HasTurned(s) : null)).ToList();
+            IsDriven: s.Duty is not null, HasTurned: s.Kind == SensorKind.Fan ? Sections.HasTurned(s) : null, HasDelivered: s.HasDelivered)).ToList();
         var result = DashboardStarters.Create(starter, facts, screen);
         foreach (var tile in result.Document.Tiles)
         {

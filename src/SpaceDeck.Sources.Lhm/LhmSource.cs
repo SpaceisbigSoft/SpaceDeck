@@ -32,6 +32,7 @@ public sealed class LhmSource : ISensorSource
     // the ISA bus at that moment) gets its voltages, fans and temperatures a poll or two later. Without these events
     // the catalog built after the first read would miss them until the collector restarted.
     private readonly HashSet<IHardware> _watched = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<ISensor> _halvedBatteries = new(ReferenceEqualityComparer.Instance);
     private int _catalogVersion;
     private bool _disposed;
 
@@ -360,7 +361,10 @@ public sealed class LhmSource : ISensorSource
                 continue;
             }
 
-            into[i] = new SensorReading(_devices.HasFailed(_owners[i]) ? null : s.Value, s.Min, s.Max);
+            var value = _devices.HasFailed(_owners[i]) ? null : s.Value;
+            into[i] = _halvedBatteries.Contains(s)
+                ? new SensorReading(BoardFixes.BatteryVolts(value), BoardFixes.BatteryVolts(s.Min), BoardFixes.BatteryVolts(s.Max))
+                : new SensorReading(value, s.Min, s.Max);
         }
     }
 
@@ -656,6 +660,8 @@ public sealed class LhmSource : ISensorSource
         var sensorInfos = new List<SensorInfo>();
         var sensors = new List<ISensor>();
         var owners = new List<IHardware>();
+        var board = _computer!.Hardware.FirstOrDefault(h => h.HardwareType == HardwareType.Motherboard)?.Name;
+        _halvedBatteries.Clear();
 
         void Walk(IHardware hw, string? parentId)
         {
@@ -685,6 +691,10 @@ public sealed class LhmSource : ISensorSource
                 sensorInfos.Add(new SensorInfo(LhmMapping.SensorId(sensor), hwId, sensorName, kind, Units.For(kind), Name, nominal));
                 sensors.Add(sensor);
                 owners.Add(hw);
+                if (BoardFixes.IsHalvedBattery(board, sensor))
+                {
+                    _halvedBatteries.Add(sensor);
+                }
             }
 
             foreach (var sub in hw.SubHardware)

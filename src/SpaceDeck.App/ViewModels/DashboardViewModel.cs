@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Status;
 using SpaceDeck.Core.Storage;
 
@@ -70,6 +71,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         };
         _services.Dialogs.SelectedDashboard = () => Selected;
         store.CatalogApplied += OnCatalogApplied;
+        store.ValuesApplied += _ => OnValuesApplied();
 
         // Renamed/corrected sensors: rebuild tiles so titles and chart labels follow.
         store.CustomizationApplied += _ =>
@@ -591,11 +593,76 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
     }
 
+    /// <summary>The dashboard made in this session before the first readings: which fans and pumps turn wasn't known then.</summary>
+    private DashboardDocumentViewModel? _madeNow;
+
+    /// <summary>The embedded controller hasn't given a reading yet, so a section of the motherboard may lack its rows.</summary>
+    private bool _boardIsOpen;
+
+    private void OnValuesApplied()
+    {
+        if (_boardIsOpen && !IsEditing && _services.Store.Sensors.Any(s => s.HardwareKind == HardwareKind.EmbeddedController && s.HasDelivered))
+        {
+            _boardIsOpen = false;
+            foreach (var dashboard in Dashboards.Where(d => d.Document.Tiles.Exists(t => t.Type == WidgetType.Section && t.Section == Sections.Motherboard.Key)))
+            {
+                dashboard.Rebuild();
+            }
+        }
+
+        if (_madeNow is { } first && (!Dashboards.Contains(first) || !_services.Store.IsSettling || ChooseFans(first)))
+        {
+            if (!_services.Store.IsSettling && Dashboards.Contains(first))
+            {
+                ChooseFans(first);
+            }
+
+            _madeNow = null;
+        }
+    }
+
+    /// <summary>
+    /// On the dashboard that was only just made and that nobody has changed: the pump that turns in place of an empty header, and with
+    /// more headers than most boards have, those that turn first. Once a pump has had its time to start, the tile of one that never
+    /// turned goes. True when nobody may choose any more.
+    /// </summary>
+    private bool ChooseFans(DashboardDocumentViewModel dashboard)
+    {
+        var store = _services.Store;
+        if (IsEditing || dashboard.HasUnsavedNudges || !AutomaticLayout.IsUntouched(dashboard.Document))
+        {
+            return true;
+        }
+
+        if (store.IsSettling && store.Sensors.Any(s => s.Kind == SensorKind.Fan && s.HardwareKind != HardwareKind.Gpu && s.Value is null))
+        {
+            return false; // not all at first and the rest a moment later
+        }
+
+        var made = DefaultDashboard.Create(store.Sensors, topRows: DefaultDashboard.TopRowsOf(dashboard.Document), keepsPump: store.IsSettling);
+        if (!made.Tiles.Select(t => string.Join(' ', t.Sensors)).SequenceEqual(dashboard.Document.Tiles.Select(t => string.Join(' ', t.Sensors))))
+        {
+            SetAutomatic(dashboard, made);
+        }
+
+        return false;
+    }
+
+    private static void SetAutomatic(DashboardDocumentViewModel dashboard, DashboardDocument made)
+    {
+        dashboard.Document.Tiles = made.Tiles;
+        AutomaticLayout.Mark(dashboard.Document);
+        dashboard.Rebuild();
+        dashboard.Save();
+    }
+
     private void OnCatalogApplied()
     {
+        _boardIsOpen = _services.Store.Sensors.Any(s => s.HardwareKind == HardwareKind.EmbeddedController && !s.HasDelivered);
         if (Dashboards.Count == 0 && _services.Store.Sensors.Count > 0)
         {
             Selected = Add(MakeAutomatically());
+            _madeNow = Selected;
             _history.Track(Capture()); // not a step: there was nothing before it
             return;
         }
@@ -637,10 +704,14 @@ public sealed partial class DashboardViewModel : ObservableObject
             return false;
         }
 
-        dashboard.Document.Tiles = made.Tiles;
-        AutomaticLayout.Mark(dashboard.Document);
-        dashboard.Rebuild();
-        dashboard.Save();
+        // Only for something new on the PC: what an update chooses differently must not change a dashboard there already is.
+        var shown = dashboard.Document.Tiles.SelectMany(t => t.Sensors).ToHashSet(StringComparer.Ordinal);
+        if (!DefaultDashboard.Create(_services.Store.Sensors, as030: true).Tiles.SelectMany(t => t.Sensors).Any(id => !shown.Contains(id)))
+        {
+            return false;
+        }
+
+        SetAutomatic(dashboard, made);
         return true;
     }
 
