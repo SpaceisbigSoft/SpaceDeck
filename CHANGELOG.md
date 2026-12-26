@@ -20,6 +20,8 @@ Good to know before you update:
 - The known problem of 0.3.0 is still there: moving pictures can hang the cooler's USB connection (Lian Li GA II LCD).
 - "Restore my old layout…" now brings back your layout from just before 0.4.0. An older copy, from before 0.3.0, stays in
   SpaceDeck's settings folder.
+- Going back to 0.3.0 keeps your dashboards, limits and history. Switch memory temperatures on again before you do: 0.3.0
+  has no switch for them. Graphics cards that you switched off are read again there.
 - Coming from 0.2.x? Read the notes of 0.3.0 too: it brought new limits and the new look.
 
 ### Added
