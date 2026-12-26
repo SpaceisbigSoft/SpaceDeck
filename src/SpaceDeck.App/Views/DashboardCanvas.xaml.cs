@@ -70,7 +70,7 @@ public sealed class PartialMissingConverter : System.Windows.Data.IMultiValueCon
 public sealed class StretchedConverter : System.Windows.Data.IMultiValueConverter
 {
     public object Convert(object[] values, Type targetType, object? parameter, System.Globalization.CultureInfo culture) =>
-        values is [double width, double stretch] ? Math.Round(width * stretch) : double.PositiveInfinity;
+        values is [double width, double stretch] && double.IsFinite(width) && double.IsFinite(stretch) ? Math.Round(width * stretch) : double.PositiveInfinity;
 
     public object[] ConvertBack(object? value, Type[] targetTypes, object? parameter, System.Globalization.CultureInfo culture) =>
         throw new NotSupportedException();
@@ -617,6 +617,7 @@ public partial class DashboardCanvas : UserControl
         }
 
         var background = ShowsBackground && dashboard?.HasBackground == true;
+        PageBackground.Margin = new Thickness(0, 0, FillsMonitor && SkinManager.NewLook ? ScaleHost.Margin.Right : 0, 0); // in line with the tiles: DashboardWindow's right margin is smaller by this
         PageBackground.Visibility = background && grid is null ? Visibility.Visible : Visibility.Collapsed;
 
         if (grid is not { } area || _panel is null || (Stacked && !EditMode))

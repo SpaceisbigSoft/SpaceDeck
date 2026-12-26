@@ -165,11 +165,17 @@ public sealed class DashboardFitTests
         var document = MainPage();
         document.Screen = isScreenLayout ? new DashboardScreen() : null;
         using var pc = new Pc(0, document);
-        var window = new DashboardWindow(new DashboardWindowState(), () => { }, pc.Dashboards.Dashboards[0], () => pc.Dashboards.Dashboards, pc.Store);
+        var window = new DashboardWindow(new DashboardWindowState(), () => { }, pc.Dashboards.Dashboards[0], () => pc.Dashboards.Dashboards, pc.Store) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -10000, Top = -10000, ShowActivated = false };
         try
         {
+            window.Show();
             WpfApp.Settle();
-            Assert.Equal(new Thickness(32, 26, right, 20), ((FrameworkElement)window.FindName("DashCanvas")).Margin);
+            var canvas = (FrameworkElement)window.FindName("DashCanvas");
+            Assert.Equal(new Thickness(32, 26, right, 20), canvas.Margin);
+            if (!isScreenLayout)
+            {
+                Assert.Equal(new Thickness(0, 0, 32 - right, 0), ((FrameworkElement)canvas.FindName("PageBackground")).Margin); // a picture has the tiles' margins
+            }
         }
         finally
         {
@@ -293,6 +299,75 @@ public sealed class DashboardFitTests
             Assert.Equal(saved, DashboardRepository.Serialize(dashboard.Document));
         });
     });
+
+    /// <summary>The columns are chosen with the height Cooling is shown with, and stay so while a fan drops out.</summary>
+    [Fact]
+    public void AGrownGroup_CountsWhenTheColumnsAreChosen() => WpfApp.Run(true, () =>
+    {
+        var cooling = Tile(6, 0, 4, 5);
+        (cooling.Type, cooling.Section, cooling.Layout) = (WidgetType.Section, "cooling", SectionLayouts.Part);
+        using var pc = new Pc(8, new DashboardDocument { Name = "Test", Tiles = [Tile(0, 0, 6, 4), cooling, Tile(0, 4, 3, 6)] });
+        Show(pc.Dashboards.Dashboards[0], (10 * 86) - 12, 900, (canvas, panel) =>
+        {
+            foreach (var fans in new[] { 8, 3, 8 })
+            {
+                pc.HasFans(fans);
+                Settle(canvas);
+                Assert.Equal(((7 * 48) - 12, 86.0), (Bounds(panel)[1].Height, panel.ColumnPitch));
+                Assert.Equal((10 * 48) - 12, Bounds(panel).Max(t => t.Bottom)); // seven columns would make it eleven rows
+            }
+        });
+    });
+
+    /// <summary>WPF tells every panel of every layout in the app; only its own counts.</summary>
+    [Fact]
+    public void ALayoutElsewhere_IsNoWork() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(8, Parts());
+        Show(pc.Dashboards.Dashboards[0], 1216, 900, (_, panel) =>
+        {
+            var looks = 0;
+            panel.Now = () =>
+            {
+                looks++;
+                return DateTime.UtcNow;
+            };
+            WpfApp.Show(() => new Button(), 100, 100);
+            Assert.Equal(0, looks);
+        });
+    });
+
+    /// <summary>A page shown again (another page was open): a fan that drops out then moves nothing either.</summary>
+    [Fact]
+    public void ShownAgain_ItKeepsItsHeightToo() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc(8, Parts());
+        var canvas = new DashboardCanvas { DataContext = pc.Dashboards.Dashboards[0] };
+        for (var i = 0; i < 2; i++)
+        {
+            WpfApp.Show(() => canvas, 1232, 900, shown =>
+            {
+                Settle(shown);
+                var panel = Descendants<DashboardGridPanel>(shown).Single();
+                pc.HasFans(8);
+                Settle(shown);
+                var before = Bounds(panel);
+                pc.HasFans(3);
+                Settle(shown);
+                Assert.Equal(before, Bounds(panel));
+                pc.HasFans(8);
+                Settle(shown);
+            });
+            WpfApp.Settle();
+        }
+    });
+
+    [Fact]
+    public void TheWidthOfAName_IsNeverNotANumber()
+    {
+        object Of(double width, double stretch) => new StretchedConverter().Convert([width, stretch], typeof(double), null, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal((double.PositiveInfinity, 50.0), (Of(double.PositiveInfinity, 0), Of(100, 0.5)));
+    }
 
     [Fact]
     public void AFanThatDropsOut_MovesNothing_ForAMinute() => WpfApp.Run(true, () =>

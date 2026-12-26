@@ -15,20 +15,28 @@ public class GridFitTests
     [Fact]
     public void ANarrowWindow_LeavesNoColumnEmpty()
     {
-        Assert.Equal(6, GridLayout.ColumnsToFill(Main, 7)); // two and two; a seventh column would stay empty
-        Assert.Equal(6, GridLayout.ColumnsToFill(Main, 6));
-        Assert.Equal(4, GridLayout.ColumnsToFill(Parts, 7)); // one group a line anyway
-        Assert.Equal(7, GridLayout.ColumnsToFill([], 7));
-        Assert.Equal(1, GridLayout.ColumnsToFill(Main, 0));
+        Assert.Equal(6, GridLayout.ColumnsToFill(Main, 7, new int[Main.Length])); // two and two; a seventh column would stay empty
+        Assert.Equal(6, GridLayout.ColumnsToFill(Main, 6, new int[Main.Length]));
+        Assert.Equal(4, GridLayout.ColumnsToFill(Parts, 7, new int[Parts.Length])); // one group a line anyway
+        Assert.Equal(7, GridLayout.ColumnsToFill([], 7, []));
+        Assert.Equal(1, GridLayout.ColumnsToFill(Main, 0, new int[Main.Length]));
         foreach (var layout in new[] { Main, Parts })
         {
             for (var fitting = 1; fitting < 12; fitting++)
             {
-                var columns = GridLayout.ColumnsToFill(layout, fitting);
+                var columns = GridLayout.ColumnsToFill(layout, fitting, new int[layout.Length]);
                 Assert.InRange(columns, 1, fitting);
                 Assert.True(GridLayout.Reflow(layout, columns).Max(c => c.Bottom) <= GridLayout.Reflow(layout, fitting).Max(c => c.Bottom)); // never a longer page
             }
         }
+    }
+
+    /// <summary>Seven columns are as long as ten only while the second tile has its saved five rows.</summary>
+    [Fact]
+    public void ATileThatIsShownHigher_CountsForTheLengthOfThePage()
+    {
+        CellRect[] layout = [new(0, 0, 6, 4), new(6, 0, 4, 5), new(0, 4, 3, 6)];
+        Assert.Equal((7, 10), (GridLayout.ColumnsToFill(layout, 10, [0, 0, 0]), GridLayout.ColumnsToFill(layout, 10, [0, 7, 0])));
     }
 
     [Fact]
