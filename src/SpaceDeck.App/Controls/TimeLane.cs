@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using SpaceDeck.Core.History;
 
 namespace SpaceDeck.App.Controls;
@@ -20,10 +21,15 @@ public sealed class TimeLane : Panel
 
     // As RangeChart: room for the numbers of the scale, by the size of their text.
     private const double AxisInTextSizes = 5.6;
-    private const double RightEdge = 10;
 
     public static readonly DependencyProperty LabelSizeProperty = DependencyProperty.Register(
         nameof(LabelSize), typeof(double), typeof(TimeLane), new FrameworkPropertyMetadata(12d, FrameworkPropertyMetadataOptions.AffectsMeasure));
+
+    public static readonly DependencyProperty LabelFontProperty = DependencyProperty.Register(
+        nameof(LabelFont), typeof(FontFamily), typeof(TimeLane), new FrameworkPropertyMetadata(new FontFamily("Segoe UI"), FrameworkPropertyMetadataOptions.AffectsMeasure));
+
+    public static readonly DependencyProperty PageLimitsProperty = DependencyProperty.Register(
+        nameof(PageLimits), typeof(IReadOnlyList<RangeLimitText>), typeof(TimeLane), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsMeasure));
 
     public static readonly DependencyProperty FromUnixMsProperty = Register(nameof(FromUnixMs));
     public static readonly DependencyProperty ToUnixMsProperty = Register(nameof(ToUnixMs));
@@ -54,6 +60,20 @@ public sealed class TimeLane : Panel
     {
         get => (double)GetValue(LabelSizeProperty);
         set => SetValue(LabelSizeProperty, value);
+    }
+
+    /// <summary>The font of the charts' numbers; the skin's unless set.</summary>
+    public FontFamily LabelFont
+    {
+        get => (FontFamily)GetValue(LabelFontProperty);
+        set => SetValue(LabelFontProperty, value);
+    }
+
+    /// <summary>As the charts' (<see cref="RangeChart.PageLimits"/>): the lane ends where their plots do.</summary>
+    public IReadOnlyList<RangeLimitText>? PageLimits
+    {
+        get => (IReadOnlyList<RangeLimitText>?)GetValue(PageLimitsProperty);
+        set => SetValue(PageLimitsProperty, value);
     }
 
     public static long GetStart(DependencyObject element)
@@ -96,15 +116,17 @@ public sealed class TimeLane : Panel
     {
         base.OnInitialized(e);
         SkinDefault.Follow(this, LabelSizeProperty, "Skin.Size.Small");
+        SkinDefault.Follow(this, LabelFontProperty, "Skin.Font.Body");
     }
 
     protected override Size MeasureOverride(Size availableSize)
     {
         var width = double.IsInfinity(availableSize.Width) ? 0 : availableSize.Width;
         var height = 0.0;
+        var margin = MarginFor(width);
         foreach (UIElement child in InternalChildren)
         {
-            var (_, wide, isShort) = PlaceOf(child, width);
+            var (_, wide, isShort) = PlaceOf(child, width, margin);
             SetIsShort(child, isShort);
             child.Measure(new Size(wide, availableSize.Height));
             height = Math.Max(height, child.DesiredSize.Height);
@@ -117,9 +139,10 @@ public sealed class TimeLane : Panel
     {
         // Short ones close together would cover each other, and only the last could be clicked.
         var axis = Math.Round(LabelSize * AxisInTextSizes);
-        var children = InternalChildren.Cast<UIElement>().Select(c => (Child: c, Place: PlaceOf(c, finalSize.Width))).ToList();
+        var margin = MarginFor(finalSize.Width);
+        var children = InternalChildren.Cast<UIElement>().Select(c => (Child: c, Place: PlaceOf(c, finalSize.Width, margin))).ToList();
         var shown = children.Where(c => c.Place.Width > 0).ToList();
-        var lefts = LanePlaces.Apart([.. shown.Select(c => new LanePlace(c.Place.Left - axis, c.Place.Width, c.Place.IsShort))], finalSize.Width - axis - RightEdge);
+        var lefts = LanePlaces.Apart([.. shown.Select(c => new LanePlace(c.Place.Left - axis, c.Place.Width, c.Place.IsShort))], finalSize.Width - axis - margin);
         for (var i = 0; i < shown.Count; i++)
         {
             shown[i].Child.Arrange(new Rect(axis + lefts[i], 0, shown[i].Place.Width, finalSize.Height));
@@ -133,10 +156,13 @@ public sealed class TimeLane : Panel
         return finalSize;
     }
 
-    private (double Left, double Width, bool IsShort) PlaceOf(UIElement child, double width)
+    private double MarginFor(double width) =>
+        RangeMargin.WidthFor(PageLimits ?? [], width, LabelFont, LabelSize, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+
+    private (double Left, double Width, bool IsShort) PlaceOf(UIElement child, double width, double margin)
     {
         var axis = Math.Round(LabelSize * AxisInTextSizes);
-        var room = width - axis - RightEdge;
+        var room = width - axis - margin;
         var length = ToUnixMs - FromUnixMs;
         var (start, end) = (Math.Max(GetStart(child), FromUnixMs), Math.Min(GetEnd(child), ToUnixMs));
         if (room <= 0 || length <= 0 || end < start)

@@ -700,6 +700,12 @@ public class PagesTests
         Assert.All(limits.Where(l => l.Value == 85), l => Assert.Null(l.Names));
         Assert.Equal("CPU package", Assert.Single(limits, l => l.Value == 95).Names);
         Assert.Equal(app.Store.SensorsById["lhm:/cpu/2"].Name, Assert.Single(limits, l => l.Value == 100).Names);
+
+        // The room beside the charts: for each of them, whichever line is active, and the same while readings come in.
+        var page = range.PageLimits;
+        Assert.Equal(3, page.Count);
+        range.Take(new HistoryLoad(new HistoryRangeData(0, 1000, 10, [new HistoryLine("lhm:/cpu/0", [new HistoryPoint(5, 90, 90, 90)])]), null, null));
+        Assert.Same(page, range.PageLimits);
     });
 
     [Fact]

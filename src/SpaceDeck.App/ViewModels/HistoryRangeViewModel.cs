@@ -157,6 +157,10 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
     [ObservableProperty]
     private string? _activeSensorId;
 
+    /// <summary>The words of all limits on the page, for the room beside the charts: it follows the sensors and their limits, never the readings.</summary>
+    [ObservableProperty]
+    private IReadOnlyList<RangeLimitText> _pageLimits = [];
+
     [ObservableProperty]
     private bool _isLoading;
 
@@ -654,6 +658,12 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
             Charts[i].Limits = [.. LimitsOf([.. sensors.Select(s => s.Sensor)])];
         }
 
+        List<RangeLimitText> words = [.. Charts.SelectMany(c => c.Limits.Select(l => RangeLimitText.Of(l, c.Kind, _store.TemperatureUnit))).Distinct()];
+        if (!words.SequenceEqual(PageLimits))
+        {
+            PageLimits = words;
+        }
+
         foreach (var row in Rows)
         {
             var line = LineOf(row.Sensor);
@@ -674,7 +684,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
 
     /// <summary>
     /// The limits their bars would have. Only the line that stands out shows its own, or six sensors would fill the chart with
-    /// them; the one of "Show graph" always does. A limit that isn't every line's says whose it is.
+    /// them; the one of "Show graph" always does. The tooltip of a limit that isn't every line's says whose it is.
     /// </summary>
     private IEnumerable<RangeChartLimit> LimitsOf(IReadOnlyList<SensorItem> sensors)
     {

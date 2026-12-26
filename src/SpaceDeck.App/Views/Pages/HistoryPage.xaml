@@ -100,7 +100,7 @@
           <ItemsControl ItemsSource="{Binding RecordingSpans}" Focusable="False" Height="22" AutomationProperties.Name="Recordings">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
-                <c:TimeLane FromUnixMs="{Binding FromUnixMs}" ToUnixMs="{Binding ToUnixMs}" />
+                <c:TimeLane FromUnixMs="{Binding FromUnixMs}" ToUnixMs="{Binding ToUnixMs}" PageLimits="{Binding PageLimits}" />
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemContainerStyle>
@@ -142,7 +142,7 @@
                 <StackPanel Margin="0,0,0,8">
                   <TextBlock Style="{DynamicResource Ui.Heading}" Text="{Binding Title}" Margin="0,4,0,2" />
                   <c:RangeChart Height="{Binding Height}" Lines="{Binding Lines}" Kind="{Binding Kind}" ZoomsScale="{Binding ZoomsScale}"
-                                Limits="{Binding Limits}" Marks="{Binding Marks}" AutomationProperties.Name="{Binding Title}"
+                                Limits="{Binding Limits}" PageLimits="{Binding DataContext.PageLimits, ElementName=Page}" Marks="{Binding Marks}" AutomationProperties.Name="{Binding Title}"
                                 FromUnixMs="{Binding DataContext.FromUnixMs, ElementName=Page}" ToUnixMs="{Binding DataContext.ToUnixMs, ElementName=Page}"
                                 PointMs="{Binding DataContext.PointMs, ElementName=Page}" TemperatureUnit="{Binding DataContext.TemperatureUnit, ElementName=Page}"
                                 HoverUnixMs="{Binding DataContext.HoverUnixMs, ElementName=Page, Mode=TwoWay}"

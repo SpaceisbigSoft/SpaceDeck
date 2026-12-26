@@ -84,7 +84,7 @@ public readonly record struct RangePlace(RangeBox Box, int Index, RangeLeader? L
 public readonly record struct RangeLeader(double FromX, double FromY, double ToX, double ToY);
 
 /// <summary>
-/// Finds places for a chart's texts. A limit's words always stand at the same place (<see cref="PlaceLimits"/>). Those of the
+/// Finds places for a chart's texts. A limit's words stand in the margin beside the plot (<see cref="PlaceLimits"/>). Those of the
 /// highest points give way, one after the other: beside their point, never on another text, and on free ground before a
 /// sensor's line where there is some.
 /// </summary>
@@ -98,9 +98,6 @@ public sealed class RangeTextPlacer(RangeBox plot, IReadOnlyList<RangeInk> lines
     /// <summary>Between a point and its text.</summary>
     private const double Gap = 6;
 
-    /// <summary>Between a limit's line and its words: the letters leave some room of their own.</summary>
-    private const double LimitGap = 0.5;
-
     /// <summary>So many narrow spikes may run behind a text that has no free place beside its point.</summary>
     private const int Spikes = 2;
 
@@ -111,40 +108,42 @@ public sealed class RangeTextPlacer(RangeBox plot, IReadOnlyList<RangeInk> lines
     private readonly List<RangeBox> _taken = [.. taken];
 
     /// <summary>
-    /// Where the words of the limits stand: at the plot's right edge, right under their line. It depends on nothing but the
-    /// lines' heights: not on readings, marks or other texts. Words that would run into those of the line above stand right
-    /// under these; words without room under their line stand above it.
+    /// Where the words of the limits stand: in the margin right of the plot, each level with its line. It depends on nothing
+    /// but the lines' heights. Words that would run into each other move apart, all by as little as that takes.
     /// </summary>
     /// <param name="limits">The line's height and the words' width, the highest line first.</param>
-    /// <returns>One per limit; null = the plot is too small for it.</returns>
-    public static RangeBox?[] PlaceLimits(RangeBox plot, IReadOnlyList<(double Y, double Width)> limits, double height)
+    /// <returns>One per limit; null = the margin is too small for it.</returns>
+    public static RangeBox?[] PlaceLimits(RangeBox margin, IReadOnlyList<(double Y, double Width)> limits, double height)
     {
         ArgumentNullException.ThrowIfNull(limits);
         var boxes = new RangeBox?[limits.Count];
-        var shown = Enumerable.Range(0, limits.Count).Where(i => limits[i].Width <= plot.Width).Take((int)(plot.Height / height)).ToArray();
-        var tops = new double[shown.Length];
-        for (var i = 0; i < tops.Length; i++)
-        {
-            tops[i] = Math.Max(limits[shown[i]].Y + LimitGap, i > 0 ? tops[i - 1] + height : plot.Top);
-        }
+        var shown = Enumerable.Range(0, limits.Count).Where(i => limits[i].Width <= margin.Width).Take(Math.Max(0, (int)(margin.Height / height))).ToArray();
 
-        var bottom = plot.Bottom;
-        for (var i = tops.Length - 1; i >= 0; i--)
+        // Words that touch are one block, whose middle is in the middle of their lines.
+        var blocks = new List<(double Top, int Count)>();
+        foreach (var i in shown)
         {
-            if (tops[i] + height > bottom)
+            var block = (Top: limits[i].Y - (height / 2), Count: 1);
+            while (blocks.Count > 0 && blocks[^1] is var above && above.Top + (above.Count * height) > block.Top)
             {
-                tops[i] = Math.Min(limits[shown[i]].Y - LimitGap, bottom) - height;
+                var count = above.Count + block.Count;
+                block = (((above.Top * above.Count) + ((block.Top - (above.Count * height)) * block.Count)) / count, count);
+                blocks.RemoveAt(blocks.Count - 1);
             }
 
-            bottom = tops[i];
+            blocks.Add(block);
         }
 
-        var top = plot.Top;
-        for (var i = 0; i < tops.Length; i++)
+        var at = 0;
+        foreach (var (top, count) in blocks)
         {
-            top = Math.Max(top, tops[i]); // many limits in a low plot
-            boxes[shown[i]] = new RangeBox(plot.Right - limits[shown[i]].Width, top, limits[shown[i]].Width, height);
-            top += height;
+            for (var row = 0; row < count; row++, at++)
+            {
+                // Never off the margin's ends, and with room for those before and after.
+                var least = margin.Top + (at * height);
+                var most = margin.Bottom - ((shown.Length - at) * height);
+                boxes[shown[at]] = new RangeBox(margin.Left, Math.Clamp(top + (row * height), least, Math.Max(least, most)), limits[shown[at]].Width, height);
+            }
         }
 
         return boxes;
