@@ -319,4 +319,17 @@ public sealed class AmdBoardTests
         Assert.Equal(isRead ? DiagnosticState.Ok : DiagnosticState.Warning, line.State);
         Assert.Contains(Sections.Available(pc.Store.Sensors), c => c.Kind == Sections.Motherboard);
     });
+
+    /// <summary>Gigabyte's MA790X-DS4 has two duties for the processor's fan, the second under the number of another fan.</summary>
+    [Fact]
+    public void ADutyNamedForAnotherFan_IsNotTaken() => WpfApp.Run(true, () =>
+    {
+        const string Board = "lhm:/lpc/it8718f/0";
+        using var pc = new Pc("Gigabyte GA-MA790X-DS4", [Cpu, .. Fans(Board, ("CPU Fan", 1200), ("System Fan #1", 800), ("System Fan #2", 700)),
+            new(Board, Chip, SensorKind.Control, 0, "CPU Fan DC Control", 50), new(Board, Chip, SensorKind.Control, 1, "System Fan #1 Control", 50), new(Board, Chip, SensorKind.Control, 2, "CPU Fan PWM Control", 50)]);
+        SensorItem Fan(string name) => pc.Store.Sensors.Single(s => s.Kind == SensorKind.Fan && s.OriginalName == name);
+        Assert.Equal("CPU Fan DC Control", Fan("CPU Fan").Duty?.OriginalName);
+        Assert.Equal("System Fan #1 Control", Fan("System Fan #1").Duty?.OriginalName);
+        Assert.Null(Fan("System Fan #2").Duty);
+    });
 }
