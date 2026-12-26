@@ -67,7 +67,17 @@
     <!-- The same in the narrow sidebar. -->
     <DataTemplate x:Key="ShortColumnNumber">
       <Grid Margin="{Binding ShortGap}" ToolTip="{Binding ToolTip}">
-        <TextBlock Text="{Binding LeastWidest}" Style="{StaticResource RowWidth}" />
+        <TextBlock Text="{Binding LeastWidest}">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock" BasedOn="{StaticResource RowWidth}">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding IsClock}" Value="True">
+                  <Setter Property="FontWeight" Value="Normal" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
         <Canvas>
           <Grid Canvas.Right="0" Height="20">
             <TextBlock Text="{Binding ShortText}" Style="{StaticResource RowNumber}" />
@@ -225,9 +235,14 @@
       </Style>
     </Border.Style>
     <StackPanel x:Name="Body" Grid.IsSharedSizeScope="True">
-      <!-- Never seen: what the usual longest name needs in this font. -->
+      <!-- Never seen: what the usual longest name needs in this font, and how wide the bars' numbers are. -->
       <Canvas Height="0">
         <TextBlock x:Name="LongestName" Text="System Fan #2" Style="{StaticResource RowText}" Visibility="Hidden" />
+        <Grid x:Name="BarNumbers">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" SharedSizeGroup="SectionNumber" />
+          </Grid.ColumnDefinitions>
+        </Grid>
       </Canvas>
       <TextBlock MinHeight="20" Margin="0,0,0,2" TextTrimming="CharacterEllipsis" FontFamily="{DynamicResource Skin.Font.Body}"
                  Visibility="{Binding HasTitle, Converter={StaticResource VisibleWhen}}"><Run

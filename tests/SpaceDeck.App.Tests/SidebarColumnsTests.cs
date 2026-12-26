@@ -163,7 +163,7 @@ public sealed class SidebarColumnsTests
             Assert.Equal((3, load), (numbers.Count, numbers[2].Text));
             var mark = All<StateMark>(core.TemplatedParent).Single();
             Assert.True(Left(mark, view) >= Right(core, view) + 2.9, "The sign touches the name.");
-            Assert.True(Left(numbers[0], view) >= Left(mark, view) + 11.9, "The clock covers the sign.");
+            Assert.True(Left(numbers[0], view) >= Left(mark, view) + 13.9, $"The clock is {Left(numbers[0], view) - Left(mark, view) - 12} from the sign.");
             Assert.True(Left(numbers[1], view) >= Right(numbers[0], view), "The temperature covers the clock.");
             Assert.True(Left(numbers[2], view) >= Right(numbers[1], view), "The load covers the temperature.");
             return Left(numbers[0], view);
@@ -192,6 +192,40 @@ public sealed class SidebarColumnsTests
         {
             Assert.True(Left(All<StateMark>(name.TemplatedParent).Single(), canvas) >= Right(name, canvas) + 2.9, name.Text);
         }
+    });
+
+    /// <summary>In °F a warm core has three digits: its column gets the room for them at once, and gives it back.</summary>
+    [Fact]
+    public void AnotherTemperatureUnit_ChangesTheRoomAtOnce() => WpfApp.Run(true, () =>
+    {
+        using var pc = new SectionLookTests.Pc();
+        using var tile = new TileViewModel(Section("cpu", 0), pc.Store, null!);
+        var core = tile.Section!.Look.Rows.First(r => r.Row.Key == "P-Core 1").Last!;
+        var heard = new List<string?>();
+        core.PropertyChanged += (_, e) => heard.Add(e.PropertyName);
+        foreach (var (unit, widest, least, gap) in new[] { (Core.Formatting.TemperatureUnit.Fahrenheit, "888 °F", "888 °F", 2.0), (Core.Formatting.TemperatureUnit.Celsius, "888 °C", "88 °C", 8.0) })
+        {
+            heard.Clear();
+            pc.Store.TemperatureUnit = unit;
+            Assert.Equal((widest, least, gap), (core.Widest, core.LeastWidest, core.ShortGap.Left));
+            Assert.Superset(new HashSet<string?> { nameof(core.Widest), nameof(core.LeastWidest), nameof(core.ShortGap) }, heard.ToHashSet());
+        }
+    });
+
+    /// <summary>With larger content the rows get less room, and a large card's memory is a long number: the names give way, not the bars.</summary>
+    [Theory]
+    [InlineData(262, 1)]
+    [InlineData(262, 1.2)]
+    [InlineData(348, 1.5)]
+    public void Bars_KeepALeastLength(double width, double size) => Show(width, true, (pc, canvas, settle) =>
+    {
+        pc.Set(Card, "GPU Memory Total", SensorKind.SmallData, 128 * 1024);
+        pc.Set(Card, "GPU Memory Used", SensorKind.SmallData, 100.5f * 1024);
+        canvas.SetContentSize(fitToHeight: false, size);
+        settle();
+        Assert.All(All<SectionView>(canvas), v => Assert.False(v.IsNarrow));
+        Assert.All(All<StepBar>(canvas).Where(b => b.IsVisible), b => Assert.True(b.ActualWidth >= 23.9, $"{b.ActualWidth} long"));
+        Assert.All(Names(canvas), n => Assert.True(n.ActualWidth >= 40));
     });
 
     /// <summary>The same groups on another dashboard: each has the columns its own names need.</summary>
