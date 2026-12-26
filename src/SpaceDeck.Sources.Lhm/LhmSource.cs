@@ -716,9 +716,27 @@ public sealed class LhmSource : ISensorSource
         }
 
         _devices.Keep(current);
-        _sensors = [.. sensors];
-        _owners = [.. owners];
         // Thread loads named as cores and repeated names ("D3D Copy" six times) get names that can be told apart.
-        Catalog = new SensorCatalog(++_catalogVersion, hardware, SensorNameFixes.Apply(sensorInfos));
+        var named = SensorNameFixes.Apply(sensorInfos);
+        var kept = WithoutReplacedLoads(named, owners);
+        _sensors = [.. kept.Select(i => sensors[i])];
+        _owners = [.. kept.Select(i => owners[i])];
+        Catalog = new SensorCatalog(++_catalogVersion, hardware, kept.Count == named.Count ? named : [.. kept.Select(i => named[i])]);
+    }
+
+    /// <summary>
+    /// The places of the sensors to list. Windows numbers a processor's threads from 0 again after each 64, and LibreHardwareMonitor
+    /// makes the loads' ids of that number: with more threads several loads have one id. It writes only the last one's value, so
+    /// the others would stay blank for ever, and nothing that goes by ids could tell them apart.
+    /// </summary>
+    private static List<int> WithoutReplacedLoads(IReadOnlyList<SensorInfo> sensors, List<IHardware> owners)
+    {
+        var last = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < sensors.Count; i++)
+        {
+            last[sensors[i].Id] = i;
+        }
+
+        return [.. Enumerable.Range(0, sensors.Count).Where(i => last[sensors[i].Id] == i || sensors[i].Kind != SensorKind.Load || owners[i].HardwareType != HardwareType.Cpu)];
     }
 }
