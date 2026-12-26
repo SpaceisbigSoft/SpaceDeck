@@ -37,6 +37,8 @@ Good to know before you update:
   - If the cooler refuses pictures, the plugin stops sending them for a while, and the coolant, pump and fan readings go on.
   - Fan curves stay with the right fans however long the PC was off, and when a hub moves to another USB port.
   - A leftover pump control of the GA II LCD, which did nothing, is gone from FanControl. The pump's speed is still shown.
+    FanControl then says that the sensor "…/ch1/ctl" is missing, for each profile that still has it: click Cancel, look
+    whether the pump's real control (the motherboard's pump header) is on, and save the profile.
   - A wireless receiver that has failed is reset, and wireless fans get their speed before their lighting.
   - A wireless receiver that sends a broken list is asked again at once, so the log no longer fills with "list failed".
   - Saved ring colors are no longer lost while their file is in use or when FanControl is closed abruptly, and a failing
