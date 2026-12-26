@@ -20,6 +20,8 @@ public static class SensorCounterparts
         (SensorKind.Temperature, ["GPU Memory Junction", "GPU Memory"]), // NVIDIA's and AMD's name
         (SensorKind.Load, ["GPU Core", "D3D 3D"]),
         (SensorKind.Power, ["GPU Package", "GPU Power", "GPU Core"]),
+        (SensorKind.SmallData, ["GPU Memory Used", "D3D Dedicated Memory Used"]), // the driver's own reading or Windows'
+        (SensorKind.SmallData, ["GPU Memory Total", "D3D Dedicated Memory Total"]),
         (SensorKind.Fan, ["GPU Fan", "GPU Fan 1"]), // numbered where there are several
         (SensorKind.Control, ["GPU Fan", "GPU Fan 1"]),
     ];
@@ -33,6 +35,8 @@ public static class SensorCounterparts
     {
         ArgumentNullException.ThrowIfNull(gone);
         ArgumentNullException.ThrowIfNull(there);
+        gone = [.. gone.Select(g => g with { Name = Model.GpuNames.ReadingName(g.Id, g.Kind, g.Name) })];
+        there = [.. there.Select(c => c with { Name = Model.GpuNames.ReadingName(c.Id, c.Kind, c.Name) })];
         var result = new Dictionary<string, SensorCandidate>(StringComparer.Ordinal);
         var taken = new HashSet<string>(StringComparer.Ordinal);
         foreach (var old in gone)

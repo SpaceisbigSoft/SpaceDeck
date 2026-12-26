@@ -17,6 +17,19 @@ public static partial class GpuNames
         return IntegratedPattern().IsMatch(plain);
     }
 
+    /// <summary>AMD's name for how busy the memory is; NVIDIA's "GPU Memory" load is how full it is.</summary>
+    public const string MemoryActivity = "GPU Memory Activity";
+
+    /// <summary>
+    /// What a sensor is called here. LibreHardwareMonitor has one name for two readings: the load "GPU Memory" is the memory in use
+    /// on NVIDIA and Intel cards and its activity on AMD's. Versions up to 0.3.0 saved AMD's by that name.
+    /// </summary>
+    public static string ReadingName(string sensorId, SensorKind kind, string name)
+    {
+        ArgumentNullException.ThrowIfNull(sensorId);
+        return kind == SensorKind.Load && name == "GPU Memory" && sensorId.Contains("/gpu-amd/", StringComparison.OrdinalIgnoreCase) ? MemoryActivity : name;
+    }
+
     [GeneratedRegex(@"\((?:R|TM)\)", RegexOptions.IgnoreCase)]
     private static partial Regex MarksPattern();
 

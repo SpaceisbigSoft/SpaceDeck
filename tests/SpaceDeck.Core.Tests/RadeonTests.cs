@@ -1,6 +1,8 @@
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Readings;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.Core.Tests;
 
@@ -50,5 +52,30 @@ public sealed class RadeonTests
         var facts = new ReadingFacts($"{Card}/smalldata/0", SensorKind.SmallData, HardwareKind.Gpu, "GPU Memory Used", name) { Maximum = total, MaximumIsReal = true };
         Assert.Equal(expected, ReadingRules.Decide(facts, used, isFullLoad: false).State);
         Assert.Equal(NearMaximum.FillingUp, ReadingRules.NearMaximumOf(facts)); // "505 of 512 MB" stays
+    }
+
+    /// <summary>How busy a Radeon's memory is has a name of its own; on other cards the same name means how full it is.</summary>
+    [Fact]
+    public void MemoryActivity_IsNeverTheMemoryInUse()
+    {
+        SensorInfo Load(string hardware, string name) => new(hardware + "/load/1", hardware, name, SensorKind.Load, "%", "lhm", null);
+        const string Nvidia = "lhm:/gpu-nvidia/0", Arc = "lhm:/gpu-intel/56a0";
+        Assert.Equal(["GPU Memory Activity", "GPU Memory", "GPU Memory"],
+            SensorNameFixes.Apply([Load(Card, "GPU Memory"), Load(Nvidia, "GPU Memory"), Load(Arc, "GPU Memory")]).Select(s => s.Name));
+        Assert.Equal("GPU memory activity", StatusNames.For("GPU Memory Activity", SensorKind.Load, HardwareKind.Gpu, ""));
+        Assert.Equal("GPU memory activity", StatusNames.InList("GPU Memory Activity", SensorKind.Load, HardwareKind.Gpu));
+
+        static IReadOnlyDictionary<string, SensorCandidate> Match(string from, string to, SensorKind kind, string old, string now) =>
+            SensorCounterparts.Match([new($"{from}/x/1", old, kind)], [new($"{to}/x/2", now, kind, "New", HardwareKind.Gpu)]);
+        foreach (var name in new[] { "GPU Memory", "GPU Memory Activity" }) // as 0.3.0 saved it, and now
+        {
+            Assert.Empty(Match(Nvidia, Card, SensorKind.Load, "GPU Memory", name));
+            Assert.Empty(Match(Card, Nvidia, SensorKind.Load, name, "GPU Memory"));
+            Assert.Single(Match(Card, Chip, SensorKind.Load, name, "GPU Memory Activity"));
+        }
+
+        Assert.Single(Match(Nvidia, Card, SensorKind.Temperature, "GPU Memory Junction", "GPU Memory"));
+        Assert.Single(Match(Nvidia, Card, SensorKind.SmallData, "GPU Memory Used", "D3D Dedicated Memory Used"));
+        Assert.Single(Match(Card, Nvidia, SensorKind.SmallData, "D3D Dedicated Memory Used", "GPU Memory Used"));
     }
 }
