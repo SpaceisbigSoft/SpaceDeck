@@ -657,7 +657,6 @@ public sealed class NewPagesTests : IDisposable
     [Fact]
     public void WhatAPlayerReports_MakesThePictureOldOnlyWhenNothingWasSent() => WpfApp.Run(true, () =>
     {
-        const System.Reflection.BindingFlags own = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
         using var cooler = new TakingCooler();
         var screen = cooler.Screen;
         screen.ContentMode = screen.ContentModes.First(m => m.Value == ScreenContentMode.Picture);
@@ -665,7 +664,7 @@ public sealed class NewPagesTests : IDisposable
         screen.Enabled = true;
         WaitFor(() => screen.SentPicture is not null && !screen.IsPictureOld);
 
-        var player = (ScreenMediaPlayer)typeof(CoolerScreenViewModel).GetField("_player", own)!.GetValue(screen)!;
+        var player = (ScreenMediaPlayer)typeof(CoolerScreenViewModel).GetField("_player", Own)!.GetValue(screen)!;
         IScreenPlayerHost host = screen;
         host.OnSkipped(player, "Skipped broken.png");
         Assert.Equal(("Skipped broken.png", false), (screen.Status, screen.IsPictureOld));
@@ -674,8 +673,71 @@ public sealed class NewPagesTests : IDisposable
         host.OnFrameSent(player, screen.SentPicture, 1000, 1);
         Assert.False(screen.IsPictureOld);
 
-        typeof(CoolerScreenViewModel).GetMethod("OnDisplayProblem", own)!.Invoke(screen, ["This display doesn't fit", null]);
+        typeof(CoolerScreenViewModel).GetMethod("OnDisplayProblem", Own)!.Invoke(screen, ["This display doesn't fit", null]);
         Assert.True(screen.IsPictureOld);
+    });
+
+    /// <summary>Another choice while a dashboard's picture is still being made: what comes of it is no news about the new choice.</summary>
+    [Fact]
+    public void ADashboardLeftBehind_SaysNothingAboutWhatRunsNow() => WpfApp.Run(true, () =>
+    {
+        using var cooler = new TakingCooler(1024);
+        var screen = cooler.Screen;
+        _ = screen.UseFileAsync(Bitmap("plain.bmp", 8, noise: false));
+        screen.Enabled = true;
+        WaitFor(() => screen.SentPicture is not null && screen.FileText == "plain.bmp");
+        screen.Dashboard!.Document.Background = new DashboardBackground { Path = Bitmap("noise.bmp", 1024, noise: true) };
+        screen.Dashboard.BackgroundFits = true;
+        WaitFor(() => screen.Status.Contains("256 KiB", StringComparison.Ordinal));
+
+        var busy = typeof(CoolerScreenViewModel).GetField("_busy", Own)!;
+        WaitFor(() => !(bool)busy.GetValue(screen)!);
+        typeof(CoolerScreenViewModel).GetMethod("SendFrameAsync", Own)!.Invoke(screen, null);
+        Assert.True((bool)busy.GetValue(screen)!); // being made
+        screen.ContentMode = screen.ContentModes.First(m => m.Value == ScreenContentMode.Picture);
+        var told = new List<string>();
+        screen.PropertyChanged += (_, _) => told.Add(screen.Status);
+        WaitFor(() => !(bool)busy.GetValue(screen)! && !screen.IsPictureOld);
+        Assert.DoesNotContain(told, t => t.Contains("dashboard", StringComparison.Ordinal));
+    });
+
+    /// <summary>The words follow the picture once a second at most, but not when pictures go out again.</summary>
+    [Fact]
+    public void AMovingDisplayThatIsBack_SaysSoAtOnce() => WpfApp.Run(true, () =>
+    {
+        var screen = new CoolerScreenViewModel(new Pages().CoolerScreens, new CoolerScreenSettings(), new ScreenTarget("lcd", "Lian Li GA II LCD", 480, 480));
+        var frame = new PumpDisplayFrame(new WriteableBitmap(1, 1, 96, 96, PixelFormats.Bgr32, null), 38_000, 30, IsStopped: false);
+        void Call(string name, params object?[] with) => typeof(CoolerScreenViewModel).GetMethod(name, Own)!.Invoke(screen, with);
+        Call("OnDisplayFrame", frame);
+        Call("OnDisplayProblem", "Waiting for the collector…", null);
+        Call("OnDisplayFrame", frame);
+        Assert.StartsWith("On · 30.0 fps", screen.Status, StringComparison.Ordinal);
+        Assert.False(screen.IsPictureOld);
+        screen.Dispose();
+    });
+
+    /// <summary>The colors under another group's displays are still those of the display chosen: they say so.</summary>
+    [Fact]
+    public void TheChosenDisplaysOwnSettings_CarryItsName() => WpfApp.Run(true, () =>
+    {
+        var pages = new Pages();
+        var growing = PumpDisplays.All.First(d => d.IsGrowing);
+        var screen = new CoolerScreenViewModel(pages.CoolerScreens, new CoolerScreenSettings { Content = ScreenContentMode.Display, DisplayId = growing.Id }, new ScreenTarget("lcd", "Lian Li GA II LCD", 480, 480));
+        pages.CoolerScreens.Screens.Add(screen);
+        Assert.True(pages.Screens.Show(SettingsIndex.CoolerTab));
+        var host = new ContentControl { Content = pages.Screens.SelectedTab.Page };
+        var window = Show(host, "MonochromeDark", 960);
+        screen.DisplayGroup = PumpDisplayUses.Cooling;
+        Settle(window);
+        string?[] Titles() => [.. All<SettingRow>(host).Where(r => r.IsVisible).Select(r => r.Title)];
+        Assert.Contains($"{growing.Name} grows with", Titles());
+        Assert.Contains($"Colors of {growing.Name}", Titles());
+
+        screen.Display = screen.Displays[0];
+        Settle(window);
+        Assert.Contains("Colors of Color ring", Titles());
+        window.Close();
+        screen.Dispose();
     });
 
     /// <summary>Up to 30 pictures a second: only the picture itself is news.</summary>
@@ -795,6 +857,32 @@ public sealed class NewPagesTests : IDisposable
         Assert.StartsWith("Last sent", back.PictureNote, StringComparison.Ordinal);
         pages.CoolerScreens.Dispose();
     });
+
+    /// <summary>Each picture is kept in memory: only of the last few that went away.</summary>
+    [Fact]
+    public void OfScreensThatWentAway_OnlyTheLastFewPicturesAreKept() => WpfApp.Run(true, () =>
+    {
+        var pages = new Pages();
+        var cpu = new HardwareInfo("cpu", "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm");
+        var load = new SensorInfo("cpu/l", "cpu", "CPU Total", SensorKind.Load, "%", "lhm", null);
+        HardwareInfo Lcd(int i) => new($"lcd{i}", "LCD", HardwareKind.Cooler, null, "lianli", new ScreenInfo(480, 480));
+        for (var i = 0; i < 7; i++)
+        {
+            pages.Store.ApplyCatalog(new SensorCatalog(2 * i, [cpu, Lcd(i)], [load]));
+            if (i != 5) // that one was sent nothing: it takes nobody's place
+            {
+                Assert.Single(pages.CoolerScreens.Screens).ShowSent(new WriteableBitmap(1, 1, 96, 96, PixelFormats.Bgr32, null), isLast: false);
+            }
+
+            pages.Store.ApplyCatalog(new SensorCatalog((2 * i) + 1, [cpu], [load]));
+        }
+
+        pages.Store.ApplyCatalog(new SensorCatalog(20, [cpu, .. Enumerable.Range(0, 7).Select(Lcd)], [load]));
+        Assert.Equal(["lcd2", "lcd3", "lcd4", "lcd6"], pages.CoolerScreens.Screens.Where(s => s.SentPicture is not null).Select(s => s.HardwareId));
+        pages.CoolerScreens.Dispose();
+    });
+
+    private const System.Reflection.BindingFlags Own = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
 
     private static void Press(UIElement on, Key key)
     {

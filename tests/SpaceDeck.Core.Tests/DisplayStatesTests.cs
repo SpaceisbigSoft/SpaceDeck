@@ -206,6 +206,35 @@ public class DisplayStatesTests
         Assert.DoesNotContain("60", grey);
     }
 
+    /// <summary>Without a processor's or graphics card's sensor the coolant is the ring itself: red from 50 of 60, not from 50 of 100.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheCoolantAsTheRing_EndsAtSixtyToo(bool hasPump)
+    {
+        PumpDisplayReading Of(string name, SensorKind kind, double value, AlertRule? rule) => new(new ReadingFacts(name, kind, HardwareKind.Cooler, name) { Rule = rule, Maximum = kind == SensorKind.Fan ? 3620 : null }, value, value);
+        var ring = Ring(ArtModel.Example with
+        {
+            Readings = PumpDisplayModel.Of(null, null, Of("Coolant", SensorKind.Temperature, 30, new() { WarningAbove = 45, CriticalAbove = 50 }),
+                hasPump ? Of("Pump", SensorKind.Fan, 2910, null) : null, culture: CultureInfo.GetCultureInfo("en-US"))!,
+        });
+        var texts = ring.Texts.Select(t => t.Text).ToList();
+        Assert.Contains("30", texts);
+        Assert.Contains("60", texts);
+        Assert.DoesNotContain("100", texts);
+
+        // The thin line of a zone, 157 from the middle (240, 177); the ring goes from 165° over 210°.
+        var starts = Regex.Matches(ring.ToSvg(), @"d=""M([0-9.]+)[ ,]([0-9.]+)C").Select(m => (X: double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), Y: double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)))
+            .Where(p => Math.Abs(Math.Sqrt(((p.X - 240) * (p.X - 240)) + ((p.Y - 177) * (p.Y - 177))) - 157) < 0.1).ToList();
+        Assert.Equal(2, starts.Count);
+        foreach (var (share, start) in new[] { 45 / 60d, 50 / 60d }.Zip(starts))
+        {
+            var angle = (165 + (210 * share)) * Math.PI / 180;
+            Assert.Equal(240 + (157 * Math.Cos(angle)), start.X, 0.1);
+            Assert.Equal(177 + (157 * Math.Sin(angle)), start.Y, 0.1);
+        }
+    }
+
     private static SvgArtCanvas Ring(ArtModel m) => SvgArtCanvas.DrawOn(new SvgArtCanvas(), ArtDesigns.All.First(d => d.Id == "colour-ring"), m);
 
     /// <summary>What stands in the coolant's bar, the second of three: its top is at 385, a zone's edge is 5 high and the bar 14.</summary>

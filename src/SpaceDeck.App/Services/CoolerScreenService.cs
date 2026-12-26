@@ -30,8 +30,10 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
     private bool _disposed;
     private bool _wasCoolerSilent;
 
-    /// <summary>What screens that went away were sent last, for when they are back.</summary>
-    private readonly Dictionary<string, SentFrame?> _sentBefore = [];
+    /// <summary>What the last few screens that went away were sent last, for when they are back; the newest at the end.</summary>
+    private readonly List<(string HardwareId, SentFrame Sent)> _sentBefore = [];
+
+    private const int MostSentBefore = 4;
 
     public CoolerScreenService(SensorStore store, DashboardViewModel dashboards, AppSettings settings, DialogService dialogs)
     {
@@ -245,7 +247,15 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
         var reported = _store.Screens;
         foreach (var gone in Screens.Where(s => reported.All(r => r.HardwareId != s.HardwareId)).ToList())
         {
-            _sentBefore[gone.HardwareId] = gone.LastSent;
+            if (gone.LastSent is { } last)
+            {
+                _sentBefore.Add((gone.HardwareId, last));
+                if (_sentBefore.Count > MostSentBefore)
+                {
+                    _sentBefore.RemoveAt(0);
+                }
+            }
+
             gone.Dispose();
             Screens.Remove(gone);
         }
@@ -266,9 +276,10 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
             }
 
             var screen = new CoolerScreenViewModel(this, settings, target);
-            if (_sentBefore.Remove(target.HardwareId, out var sent))
+            if (_sentBefore.FindIndex(s => s.HardwareId == target.HardwareId) is var at and >= 0)
             {
-                screen.TakeOver(sent);
+                screen.TakeOver(_sentBefore[at].Sent);
+                _sentBefore.RemoveAt(at);
             }
 
             Screens.Add(screen);

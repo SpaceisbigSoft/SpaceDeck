@@ -103,7 +103,7 @@ internal sealed class ColourRingDesign : IArtDesign
 
     private static void DrawRing(IArtCanvas c, ArtModel m, ArtPalette p, bool isAlone)
     {
-        var (main, ground) = (m.Main, p["background"]);
+        var (main, ground) = (WithCoolantEnd(m.Main), p["background"]);
         var muted = p.Readable(p.Follow("#9BB0CA", "numbers"), ground, 4.5);
         var isFilled = main.HasValue && main.Fraction > 0.001;
         var fill = FillOf(main, p["cpu"], ground, m.Motion);
@@ -171,7 +171,7 @@ internal sealed class ColourRingDesign : IArtDesign
     }
 
     /// <summary>
-    /// The coolant on a bar up to 60 °C, or to the next ten that leaves room above a higher limit. Any other reading, and a
+    /// The coolant on a bar, or as the ring, up to 60 °C, or to the next ten that leaves room above a higher limit. Any other reading, and a
     /// scale that doesn't go from 0 to 100 °C, stays as it is.
     /// </summary>
     private static PumpDisplayValue WithCoolantEnd(PumpDisplayValue row)

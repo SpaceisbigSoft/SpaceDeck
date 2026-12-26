@@ -139,7 +139,7 @@
                           </Border>
                         </controls:StaysInView>
                       </Grid>
-                      <controls:SettingRow Title="Grows with" Help="There is no text on this display: load and warnings show in the picture, and a critical reading is written over it. The higher of CPU and GPU counts for “Load and temperature”."
+                      <controls:SettingRow Title="{Binding Display.Name, StringFormat={}{0} grows with}" Help="There is no text on this display: load and warnings show in the picture, and a critical reading is written over it. The higher of CPU and GPU counts for “Load and temperature”."
                                            Visibility="{Binding IsGrowingDisplay, Converter={StaticResource VisibleWhen}}">
                         <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Growths}" SelectedItem="{Binding GrowsWith}" DisplayMemberPath="Label" />
                       </controls:SettingRow>
@@ -147,7 +147,7 @@
                                            Visibility="{Binding IsMovingDisplay, Converter={StaticResource VisibleWhen}}">
                         <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Motions}" SelectedItem="{Binding Motion}" DisplayMemberPath="Label" />
                       </controls:SettingRow>
-                      <controls:SettingRow Title="Colors" Help="Kept for each display. Warnings stay amber and critical readings red."
+                      <controls:SettingRow Title="{Binding Display.Name, StringFormat=Colors of {0}}" Help="Kept for each display. Warnings stay amber and critical readings red."
                                            Visibility="{Binding Colours.HasSlots, Converter={StaticResource VisibleWhen}}" />
                       <StackPanel Visibility="{Binding Colours.HasSlots, Converter={StaticResource VisibleWhen}}">
                         <views:PumpColoursView Margin="0,0,0,16" DataContext="{Binding Colours}" />

@@ -124,7 +124,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     }
 
     /// <summary>The screen was away for a while and is back: what was sent before still was.</summary>
-    internal void TakeOver(SentFrame? earlier)
+    internal void TakeOver(SentFrame earlier)
     {
         LastSent = earlier;
         IsPictureOld = true;
@@ -867,11 +867,12 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
     private void OnDisplayFrame(PumpDisplayFrame frame)
     {
+        var isBack = IsPictureOld;
         Preview = frame.Picture;
         ShowSent(frame.Picture, frame.IsStopped);
 
         var status = frame.IsStopped && Notice() is { } notice ? StoppedText(notice) : DisplayStatus(frame);
-        if (_clock.Elapsed - _lastStatus >= TimeSpan.FromSeconds(1) || frame.IsStopped)
+        if (_clock.Elapsed - _lastStatus >= TimeSpan.FromSeconds(1) || frame.IsStopped || isBack)
         {
             _lastStatus = _clock.Elapsed; // the picture moves, the words need not flicker
             Status = status;
@@ -1061,6 +1062,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
         _busy = true;
         var stopped = _drawing.Token;
+        var sentBefore = LastSent;
         try
         {
             var rotation = _settings.Rotation;
@@ -1097,17 +1099,17 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
                 _pacer.ShouldSend(started, version); // this one, not what a GIF has shown since
             }
 
-            if (jpeg is null)
-            {
-                Status = "This dashboard doesn't fit in a 256 KiB picture: choose a simpler one or a lower quality.";
-                IsPictureOld = true; // nothing is sent: the cooler turns black
-                return;
-            }
-
             // Turned off, switched to something else, or the collector went away while encoding: that frame is never sent.
             if (stopped.IsCancellationRequested || !CanRun || _settings.Content != content || (display is not null && _settings.DisplayId != design)
                 || (dashboard is not null && _settings.DashboardId != dashboard.Id))
             {
+                return;
+            }
+
+            if (jpeg is null)
+            {
+                Status = "This dashboard doesn't fit in a 256 KiB picture: choose a simpler one or a lower quality.";
+                IsPictureOld = true; // nothing is sent: the cooler turns black
                 return;
             }
 
@@ -1132,7 +1134,11 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
                 return;
             }
 
-            ShowSent(upright, isLast: notice is not null || stopped.IsCancellationRequested);
+            if (!stopped.IsCancellationRequested || LastSent == sentBefore) // it did go out, but what runs now may have sent a newer one
+            {
+                ShowSent(upright, isLast: notice is not null || stopped.IsCancellationRequested);
+            }
+
             if (stopped.IsCancellationRequested)
             {
                 return; // the status says "Off" or what runs now
