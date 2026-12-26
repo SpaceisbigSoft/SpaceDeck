@@ -312,6 +312,7 @@ function showNoData(since, status) {
     b[0] = 0; b[1] = null; b[7] = ""; // state, position, words for the state
     if (b[8] !== "Not found") b[8] = b[9] = null; // "0 RPM, stopped" is old too
   }
+  held = {};
   for (const id in values) values[id] = [null, "–", 0, values[id][3], values[id][4]];
   for (const id in history) { const h = history[id]; if (h.v.length && h.v.at(-1) != null) { h.t.push(h.t.at(-1) + 1); h.v.push(null); } }
   const at = new Date(since);
@@ -396,7 +397,7 @@ function renderTabs() {
   const tabs = $("#tabs"); tabs.replaceChildren();
   for (const d of state.dashboards) {
     const b = el("button", "tab" + (d.id === current ? " on" : ""), d.name);
-    b.onclick = () => { current = d.id; localStorage.setItem("sd.dashboard", d.id); renderTabs(); render(); };
+    b.onclick = () => { current = d.id; held = {}; localStorage.setItem("sd.dashboard", d.id); renderTabs(); render(); };
     tabs.append(b);
   }
 }
@@ -479,11 +480,16 @@ const split = (t) => { const i = t.lastIndexOf(" "); return i < 0 ? [t, ""] : [t
 const fixed = (v, digits) => v.toFixed(digits).replace(".", state?.dec || ".");
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
+// A tile's own limits: past one at once, back only when clearly back, as on the PC (AlertRule.Classify).
+let held = {};
 function level(spec, id) {
   const x = V(id); if (!x) return 0;
   if (spec.warning == null && spec.critical == null) return x[2];
   if (x[0] == null) return 0;
-  return spec.critical != null && x[0] >= spec.critical ? 2 : spec.warning != null && x[0] >= spec.warning ? 1 : 0;
+  const from = (limit, share) => limit != null && x[0] >= limit - (share && Math.max(Math.abs(limit) * share, 0.01));
+  const at = (share) => from(spec.critical, share) ? 2 : from(spec.warning, share) ? 1 : 0;
+  const key = [spec.id, id, spec.warning, spec.critical].join("|"), now = at(0), was = held[key] || 0;
+  return held[key] = now >= was ? now : Math.min(was, at(0.02));
 }
 
 function color(spec, id) {
