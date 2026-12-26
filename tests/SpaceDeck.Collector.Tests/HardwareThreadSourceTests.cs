@@ -88,6 +88,12 @@ public sealed class HardwareThreadSourceTests : IDisposable
         _source.Update();
         Assert.Equal([1f], Values());
         Assert.True(_source.IsRepeating); // no proof that the pump turns now
+        Assert.False(_source.IsRepeatingLong);
+
+        _time.Advance(TimeSpan.FromSeconds(2));
+        Values();
+        Assert.True(_source.IsRepeating);
+        Assert.True(_source.IsRepeatingLong); // 0.3.0 blanked here
 
         _time.Advance(TimeSpan.FromSeconds(3));
         _source.Update();
@@ -401,6 +407,35 @@ public sealed class HardwareThreadSourceTests : IDisposable
         inner.OnUpdate = () => _time.Advance(TimeSpan.FromSeconds(6.5));
         source.Update();
         Assert.StartsWith("The poll waited 6.5 s for the hardware read instead of 0.1 s", Assert.Single(log.Texts), StringComparison.Ordinal);
+
+        for (var i = 0; i < 2 * HardwareThreadSource.OverrunLinesPerHour; i++)
+        {
+            source.Update();
+        }
+
+        Assert.Equal(HardwareThreadSource.OverrunLinesPerHour, log.Texts.Count);
+        _time.Advance(TimeSpan.FromHours(1));
+        source.Update();
+        Assert.Equal("21 more polls that waited too long in the last hour weren't logged.", log.Texts[^2]);
+    }
+
+    [Fact]
+    public void AWaitThePcSleptThrough_IsNotLogged()
+    {
+        var log = new Lines();
+        var inner = new BlockingSource();
+        var asleep = TimeSpan.Zero;
+        using var source = new HardwareThreadSource(inner, log, _time, wait: TimeSpan.FromMilliseconds(100), sleepClock: () => asleep);
+        source.Open();
+        inner.OnUpdate = () =>
+        {
+            asleep += TimeSpan.FromSeconds(20);
+            _time.Advance(TimeSpan.FromSeconds(20));
+        };
+        source.Update();
+        inner.OnUpdate = () => _time.Advance(TimeSpan.FromHours(8)); // one Windows doesn't tell of
+        source.Update();
+        Assert.Empty(log.Texts);
     }
 
     private sealed class Lines : ILogger

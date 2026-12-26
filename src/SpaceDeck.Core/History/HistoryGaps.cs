@@ -11,6 +11,41 @@ public static class HistoryGaps
     /// <summary>Never a gap: a short hiccup with a very fast update rate.</summary>
     private const long MinGapMs = 2000;
 
+    /// <summary>No late read takes longer, also at the slowest update rate: more than this is always a gap.</summary>
+    private const long LongestJoinMs = 30_000;
+
+    /// <summary>
+    /// Readings this close together are joined although the rows between them have no value for the sensor: a read that came
+    /// late, not a gap.
+    /// </summary>
+    /// <param name="usualStep"><see cref="UsualStep"/> of the times with a reading: a sensor read slowly all the time has a line too.</param>
+    public static long LongestJoin(long usualStep) => Math.Clamp(Steps * usualStep, MinGapMs, LongestJoinMs);
+
+    /// <summary>The samples without the missing ones that are no gap (<see cref="LongestJoin"/>).</summary>
+    public static (long[] Times, float?[] Values) WithoutShortMisses(long[] times, float?[] values)
+    {
+        ArgumentNullException.ThrowIfNull(times);
+        ArgumentNullException.ThrowIfNull(values);
+        var count = Math.Min(times.Length, values.Length);
+        var read = Enumerable.Range(0, count).Where(i => values[i] is { } v && !float.IsNaN(v)).ToArray();
+        if (read.Length == count || read.Length < 2)
+        {
+            return (times, values);
+        }
+
+        var longest = LongestJoin(UsualStep([.. read.Select(i => times[i])]));
+        var keep = Enumerable.Repeat(true, count).ToArray();
+        for (var r = 1; r < read.Length; r++)
+        {
+            if (times[read[r]] - times[read[r - 1]] <= longest)
+            {
+                Array.Fill(keep, false, read[r - 1] + 1, read[r] - read[r - 1] - 1);
+            }
+        }
+
+        return ([.. times.Take(count).Where((_, i) => keep[i])], [.. values.Take(count).Where((_, i) => keep[i])]);
+    }
+
     /// <summary>The usual time between two samples (the median step); 0 with fewer than two samples.</summary>
     /// <param name="times">Sample times, oldest first.</param>
     public static long UsualStep(IReadOnlyList<long> times)

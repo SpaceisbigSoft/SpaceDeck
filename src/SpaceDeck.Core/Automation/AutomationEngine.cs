@@ -16,6 +16,10 @@ namespace SpaceDeck.Core.Automation;
 /// Time since Windows started: shows that the clock was set, so waits still last as long as they should. Null = not known.
 /// </param>
 /// <param name="KindOf">What a sensor measures, also one that is gone; null = judged by its id.</param>
+/// <param name="IsRepeated">
+/// The sensor's value is an earlier one, shown again while a hardware read is late: its rules stay as they are and their
+/// seconds stand still, or one cool reading before a stall would lower the cooling. Null = none is.
+/// </param>
 public sealed record AutomationInputs(
     DateTimeOffset Now,
     IReadOnlySet<string> RunningProcesses,
@@ -23,7 +27,8 @@ public sealed record AutomationInputs(
     AlertLevel AlertLevel,
     bool SensorDataAvailable = true,
     TimeSpan? Uptime = null,
-    Func<string, SensorKind?>? KindOf = null);
+    Func<string, SensorKind?>? KindOf = null,
+    Func<string, bool>? IsRepeated = null);
 
 /// <summary>The engine's verdict: which profile should be active, why, and whether to switch now.</summary>
 public sealed record AutomationStatus(string? Target, bool ShouldSwitch, string Reason, string? ActiveRuleId, bool IsHolding, DateTimeOffset? HoldUntil);
@@ -50,6 +55,9 @@ public sealed class AutomationEngine
     private bool _isFirstCheck = true;
     private DateTimeOffset? _lastCheck;
     private TimeSpan _gap;
+
+    /// <summary>Since the check before.</summary>
+    private TimeSpan _passed;
 
     /// <summary>The clock minus <see cref="AutomationInputs.Uptime"/>: it changes only when the clock is set.</summary>
     private DateTimeOffset? _clockBase;
@@ -324,6 +332,7 @@ public sealed class AutomationEngine
     {
         var passed = input.Now - (_lastCheck ?? input.Now);
         _gap = input.SensorDataAvailable ? TimeSpan.Zero : _gap + TimeSpan.FromSeconds(Math.Clamp(passed.TotalSeconds, 0, 5));
+        _passed = passed > TimeSpan.Zero ? passed : TimeSpan.Zero;
         _lastCheck = input.Now;
     }
 
@@ -378,6 +387,12 @@ public sealed class AutomationEngine
             state.ChangingSince = null;
             state.Active &= isCooling || _gap < LongGap;
             NoteMissing();
+            return state.Active;
+        }
+
+        if (rule.SensorId is { } sensorId && input.IsRepeated?.Invoke(sensorId) == true)
+        {
+            state.ChangingSince += _passed;
             return state.Active;
         }
 

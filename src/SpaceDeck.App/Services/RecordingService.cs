@@ -383,7 +383,7 @@ public sealed partial class RecordingService : ObservableObject, IDisposable
     {
         lock (_gate)
         {
-            _session?.Add(values with { Values = values.ReadValues() }); // not what is only shown again
+            _session?.Add(values);
         }
     }
 

@@ -49,6 +49,7 @@ public sealed class RecordingSession
     private readonly Task _worker;
     private readonly Dictionary<string, int> _index = new(StringComparer.Ordinal);
     private readonly List<double?> _inputs = [];
+    private readonly List<bool> _repeated = [];
     private int _catalogVersion = -1;
     private int _samples;
     private long _lastTime;
@@ -165,9 +166,10 @@ public sealed class RecordingSession
     private void Write(ValuesMessage message)
     {
         var rules = _rules;
+        var read = message.ReadValues(); // not what is only shown again
         for (var i = 0; i < _ids.Count; i++)
         {
-            _values[i] = ValueOf(_ids[i], message.Values, rules);
+            _values[i] = ValueOf(_ids[i], message, read, rules);
         }
 
         _writer.WriteLine(_line(message.TimestampUnixMs, _values));
@@ -192,22 +194,25 @@ public sealed class RecordingSession
     }
 
     /// <summary>As the app shows it (SensorItem.Update, SensorStore.UpdateCalculated).</summary>
-    private float? ValueOf(string id, float?[] raw, RecordingRules rules)
+    private float? ValueOf(string id, ValuesMessage message, float?[] read, RecordingRules rules)
     {
         float? value;
         if (rules.Calculations.TryGetValue(id, out var calculation))
         {
             _inputs.Clear();
+            _repeated.Clear();
             foreach (var input in calculation.Inputs)
             {
-                _inputs.Add(Corrected(input, Raw(input, raw), rules));
+                var isKnown = _index.TryGetValue(input, out var at);
+                _inputs.Add(isKnown ? Corrected(input, message.Shown(at), rules) : null);
+                _repeated.Add(isKnown && message.IsRepeated(at));
             }
 
-            value = calculation.Evaluate(_inputs) is { } v && double.IsFinite(v) ? (float)v : null;
+            value = calculation.Evaluate(_inputs, _repeated) is { IsRepeated: false, Value: { } v } && double.IsFinite(v) ? (float)v : null;
         }
         else
         {
-            value = Raw(id, raw);
+            value = Raw(id, read);
         }
 
         return Corrected(id, value, rules);

@@ -66,6 +66,20 @@ public sealed class AlertServiceTests
     });
 
     [Fact]
+    public void SwitchingMemoryTemperaturesOff_EndsTheAlertOfACalculatedSensorFromThem() => WpfApp.Run(() =>
+    {
+        using var pc = new Pc(calculated: new() { Id = "sticks", Name = "Hottest stick", Operation = SpaceDeck.Core.Calculated.CalcOperation.Max, Inputs = [Stick], Kind = SensorKind.Temperature, Unit = "°C" });
+        CollectorStatusMessage Switch(bool isOn) => new(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: isOn, GpuEnabled: true);
+        pc.Store.CollectorStatus = Switch(true);
+        pc.Alerts.SetCustomRule(new AlertRule { SensorId = "calc:sticks", WarningAbove = 50 });
+        pc.Read(60, 70, 90, times: 3);
+        Assert.Equal("calc:sticks", Assert.Single(pc.Alerts.Active).Sensor.Id);
+
+        pc.Store.CollectorStatus = Switch(false);
+        Assert.Empty(pc.Alerts.Active);
+    });
+
+    [Fact]
     public void ARepeatedReading_RaisesAndEndsNothing_AndTheCountGoesOn() => WpfApp.Run(() =>
     {
         using var pc = new Pc();
@@ -139,10 +153,10 @@ public sealed class AlertServiceTests
         private readonly CollectorClient _client = new("SpaceDeck.App.Tests.None");
         private long _time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        public Pc(bool isUpdate = false)
+        public Pc(bool isUpdate = false, SpaceDeck.Core.Calculated.CalculatedSensor? calculated = null)
         {
             AppSettings.UseDirectory(_folder); // alerts are written to a log there
-            var settings = Settings = new AppSettings { AlertsEnabled = false, NewLimitsPending = isUpdate };
+            var settings = Settings = new AppSettings { AlertsEnabled = false, NewLimitsPending = isUpdate, CalculatedSensors = calculated is null ? [] : [calculated] };
             var customizations = new SensorCustomizationService();
             Store = new SensorStore(_client, settings, customizations);
             var tray = WpfApp.SilentTray();
@@ -171,7 +185,7 @@ public sealed class AlertServiceTests
             for (var i = 0; i < times; i++)
             {
                 float?[] values = [temperature, warning, critical];
-                Store.OnValues(new ValuesMessage(1, i, _time += 1000, values, values, values, isRepeated ? [true, true, true] : null));
+                Store.OnValues(new ValuesMessage(1, i, _time += 1000, values, values, values, isRepeated ? values : null));
                 WpfApp.Settle();
             }
         }

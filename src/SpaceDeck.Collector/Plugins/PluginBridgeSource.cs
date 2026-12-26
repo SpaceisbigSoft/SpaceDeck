@@ -277,6 +277,9 @@ public sealed class PluginBridgeSource : ISensorSource
     /// <summary>The last <see cref="Read"/> showed old values again (<see cref="HoldFor"/>).</summary>
     public bool IsRepeating { get; private set; }
 
+    /// <summary>An older app got no value from here on.</summary>
+    public bool IsRepeatingLong => IsRepeating;
+
     public void Read(Span<SensorReading> into)
     {
         if (into.Length != _published.Sensors.Count)

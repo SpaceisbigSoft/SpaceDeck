@@ -210,6 +210,15 @@ public sealed class CalculatedHistoryTests : IDisposable
         Assert.Equal([1, 5, 7, 1], columns.With([1, 5]));
         Assert.Equal([null, 5, null, 0], columns.With([null, 5]));
 
+        // The highest of what was read isn't the highest while the other input is only shown again and higher.
+        columns.Request([Sum with { Operation = CalcOperation.Max, Scales = [1, 1] }]);
+        Assert.True(columns.TakeChange());
+        columns.SetSensors(["a", "b"]);
+        Assert.Equal([null, 5, null, 0], columns.With([null, 5], new ValuesMessage(1, 1, 1, [7, 5], [], [], [7, null])));
+        Assert.Equal([null, 9, 9, 1], columns.With([null, 9], new ValuesMessage(1, 1, 1, [7, 9], [], [], [7, null])));
+        columns.Request([Sum]);
+        Assert.True(columns.TakeChange());
+
         Assert.Equal(4, new CalculatedColumns(_folder).SetSensors(["b", "a"]).Length);
         columns.Request(null);
         Assert.True(columns.TakeChange());

@@ -331,6 +331,34 @@ public class AutomationTests
     /// <summary>Readings are coming, but <paramref name="value"/> may be missing.</summary>
     private static AutomationInputs Reading(double seconds, double? value) => new(T0.AddSeconds(seconds), new HashSet<string>(), _ => value, AlertLevel.Normal);
 
+    /// <summary>One cool reading, then a stuck hardware read that shows it again: that must not lower the cooling.</summary>
+    [Theory]
+    [InlineData(TriggerKind.SensorAbove, 80, 85, 79, true)]
+    [InlineData(TriggerKind.SensorBelow, 50, 60, 49, false)]
+    public void ARepeatedReading_LeavesTheRule_AndItsSecondsStandStill(TriggerKind trigger, double limit, double before, double last, bool isOn)
+    {
+        var settings = SensorRule(trigger, "lhm:/cpu/0/temperature/0", limit, "P");
+        var engine = new AutomationEngine("Q");
+        var second = 0;
+        void Run(double value, int times, bool isRepeated = false)
+        {
+            for (var i = 0; i < times; i++)
+            {
+                engine.Evaluate(settings, Reading(second++, value) with { IsRepeated = _ => isRepeated });
+            }
+        }
+
+        Run(before, 15);
+        Assert.Equal(isOn, engine.ActiveRules.Contains("r"));
+        Run(last, 1);
+        Run(last, 30, isRepeated: true);
+        Assert.Equal(isOn, engine.ActiveRules.Contains("r"));
+        Run(last, 9); // ten seconds of readings, the first one before the stall
+        Assert.Equal(isOn, engine.ActiveRules.Contains("r"));
+        Run(last, 1);
+        Assert.Equal(!isOn, engine.ActiveRules.Contains("r"));
+    }
+
     [Theory]
     [InlineData(TriggerKind.SensorAbove, "lhm:/cpu/0/temperature/0", 85)]
     [InlineData(TriggerKind.SensorBelow, "lhm:/lpc/x/fan/0", 60)]

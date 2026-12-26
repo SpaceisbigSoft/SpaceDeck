@@ -284,7 +284,8 @@ public sealed class AlertService : IDisposable
             sensor.Rule = rule;
             RecallFan(sensor);
             if (rule is not { Enabled: true, HasLimits: true }
-                || (_memoryIsOff && sensor is { HardwareKind: HardwareKind.Memory, Kind: SensorKind.Temperature })) // no reading would end its alert
+                || (_memoryIsOff && IsMemoryTemperature(sensor.Id))
+                || (_memoryIsOff && _store.CalculatedSensors.FirstOrDefault(c => c.SensorId == sensor.Id)?.IsWithout(IsMemoryTemperature) == true)) // no reading would end its alert
             {
                 continue;
             }
@@ -328,6 +329,9 @@ public sealed class AlertService : IDisposable
         FindNewLimits();
     }
 
+    private bool IsMemoryTemperature(string id) =>
+        _store.SensorsById.TryGetValue(id, out var sensor) && sensor is { HardwareKind: HardwareKind.Memory, Kind: SensorKind.Temperature };
+
     private void Evaluate(long timestampUnixMs)
     {
         _guard.Frame(timestampUnixMs);
@@ -340,7 +344,7 @@ public sealed class AlertService : IDisposable
 
         foreach (var (sensor, rule, tracker) in _watched)
         {
-            if (sensor.IsRepeated)
+            if (sensor.IsRepeated && !tracker.IsProvenBy(rule, sensor.ReadNow, sensor.Value))
             {
                 continue; // one reading must not count twice; the count goes on with the next real one
             }
@@ -348,7 +352,7 @@ public sealed class AlertService : IDisposable
             // Below-limits on fans only count once the fan has been seen spinning: an unused header reads 0 RPM.
             // Readings right after a wake, and a rail that only just reads 0 V, neither raise nor clear.
             var counts = _guard.Counts(sensor.Id, sensor.Kind, sensor.RawValue, timestampUnixMs);
-            var value = counts && sensor.IsRuleArmed ? sensor.Value : null;
+            var value = counts && sensor.IsRuleArmed ? sensor.ReadNow ?? sensor.Value : null;
             if (tracker.Update(rule, value, timestampUnixMs) is { } transition)
             {
                 Handle(transition, sensor, rule, notify: true);

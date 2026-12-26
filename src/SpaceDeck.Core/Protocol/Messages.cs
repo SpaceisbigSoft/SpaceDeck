@@ -64,6 +64,11 @@ public sealed record CatalogMessage(
     [property: Key(0)] SensorCatalog Catalog) : IProtocolMessage;
 
 /// <summary>Server → client, every poll: values in catalog order. Compact by design.</summary>
+/// <param name="Held">
+/// The last numbers of sensors whose hardware read is late, null at all other places (and null when there are none). An app
+/// that doesn't know this field shows <paramref name="Values"/>, which stay what they were for it: the last number again in the
+/// first 2 s of a late read, then null.
+/// </param>
 [MessagePackObject]
 public sealed record ValuesMessage(
     [property: Key(0)] int CatalogVersion,
@@ -72,13 +77,43 @@ public sealed record ValuesMessage(
     [property: Key(3)] float?[] Values,
     [property: Key(4)] float?[] Min,
     [property: Key(5)] float?[] Max,
-    [property: Key(6)] bool[]? Repeated = null) : IProtocolMessage
+    [property: Key(6)] float?[]? Held = null) : IProtocolMessage
 {
-    /// <summary>This value was sent before: the hardware read after it hasn't returned. Fine to show, but no proof of anything now.</summary>
-    public bool IsRepeated(int index) => Repeated is { } repeated && index < repeated.Length && repeated[index];
+    /// <summary>The value here isn't new: the hardware read after it hasn't returned. Fine to show, but no proof of anything now.</summary>
+    public bool IsRepeated(int index) => At(Held, index) is not null;
 
-    /// <summary>What was read for this message, in catalog order: null where an earlier value is only repeated. For whatever records.</summary>
-    public float?[] ReadValues() => Repeated is null ? Values : [.. Values.Select((v, i) => IsRepeated(i) ? null : v)];
+    /// <summary>What to show: the reading, or the last one while a read is late.</summary>
+    public float? Shown(int index) => At(Held, index) ?? At(Values, index);
+
+    /// <summary>What was read for this message, in catalog order: null where an earlier value is only shown again. For whatever records.</summary>
+    public float?[] ReadValues() => Held is null ? Values : [.. Values.Select((v, i) => IsRepeated(i) ? null : v)];
+
+    /// <summary>
+    /// This message in place of one that never got delivered: a reading in that one is still news, so it isn't marked as
+    /// repeated here. Without this a real reading followed at once by its repeat would never be seen as real.
+    /// </summary>
+    public ValuesMessage After(ValuesMessage? undelivered)
+    {
+        if (Held is null || undelivered is null || undelivered.CatalogVersion != CatalogVersion)
+        {
+            return this;
+        }
+
+        float?[]? values = null, held = null;
+        for (var i = 0; i < Values.Length; i++)
+        {
+            if (IsRepeated(i) && !undelivered.IsRepeated(i) && At(undelivered.Values, i) is { } read)
+            {
+                values ??= [.. Values];
+                held ??= [.. Held];
+                (values[i], held[i]) = (read, null);
+            }
+        }
+
+        return values is null ? this : this with { Values = values, Held = Array.Exists(held!, h => h is not null) ? held : null };
+    }
+
+    private static float? At(float?[]? array, int index) => array is not null && index < array.Length ? array[index] : null;
 }
 
 /// <summary>

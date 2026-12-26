@@ -92,7 +92,7 @@ internal sealed partial class ClientSession
     private readonly Lock _accessLock = new();
     private readonly ControlQueue _control = new();
     private readonly SemaphoreSlim _wake = new(0);
-    private ValuesMessage? _latestValues;
+    private readonly ValuesMailbox _latestValues = new();
     private int _sentCatalogVersion = -1;
     private readonly SemaphoreSlim _historySlots = new(MaxPendingHistory, MaxPendingHistory);
 
@@ -314,7 +314,7 @@ internal sealed partial class ClientSession
 
     private void OnValues(ValuesMessage values)
     {
-        Interlocked.Exchange(ref _latestValues, values);
+        _latestValues.Put(values);
         Wake();
 
         // Once a poll: a switch of users (or a return from Remote Desktop) changes what the app may do while it stays connected.
@@ -379,7 +379,7 @@ internal sealed partial class ClientSession
                 }
             }
 
-            var values = Interlocked.Exchange(ref _latestValues, null);
+            var values = _latestValues.Take();
             if (values is not null && values.CatalogVersion == _sentCatalogVersion)
             {
                 await WriteFrameAsync(values, token).ConfigureAwait(false);
