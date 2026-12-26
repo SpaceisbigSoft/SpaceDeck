@@ -92,8 +92,11 @@ public sealed partial class TileViewModel
     /// </summary>
     public bool NeedsRepair => !IsMissing && !IsWaiting && MissesOthers;
 
-    /// <summary>Something is gone that isn't a missing graphics card's: that has a button on the tile.</summary>
-    private bool MissesOthers => _missing.Exists(m => m.Card is null && !_store.IsSwitchedOff(m.Hardware));
+    /// <summary>
+    /// Something is gone that the tile has a button for. In the new look not for a missing graphics card; the classic one has no
+    /// status line to put that button in.
+    /// </summary>
+    private bool MissesOthers => _missing.Exists(m => (m.Card is null || !SkinManager.NewLook) && !_store.IsSwitchedOff(m.Hardware));
 
     /// <summary>The graphics cards of this tile that are gone.</summary>
     /// <param name="HasOther">This PC has another one that the tile can be set to.</param>
@@ -129,8 +132,8 @@ public sealed partial class TileViewModel
     /// <summary>The sensors that "Replace sensor…" asks about: not those of a missing card beside others, which has its own button.</summary>
     /// <param name="device">Only this device's.</param>
     internal IReadOnlyList<string> SensorsToReplace(TileDevice? device) =>
-        [.. _missing.Where(m => device is not null ? TileDevices.IsSame(device, TileDevices.Of(Spec, m.Id, _store)) : !SkinManager.NewLook || !MissesOthers || m.Card is null)
-            .Select(m => m.Id).Distinct()];
+        [.. Spec.Sensors.Where(id => TileDevices.SensorFor(Spec, id, _store) is null && (device is not null ? TileDevices.IsSame(device, TileDevices.Of(Spec, id, _store))
+            : !SkinManager.NewLook || !MissesOthers || !_missing.Exists(m => m.Id == id && m.Card is not null))).Distinct()];
 
     /// <summary>A section's button for a device that is gone.</summary>
     public bool OffersDevice => State.CanChooseAnother && !IsQuiet;
@@ -163,7 +166,7 @@ public sealed partial class TileViewModel
     };
 
     /// <summary>With <see cref="NeedsRepair"/>: a card is gone and there is another, so the button is the one a tile without any reading has.</summary>
-    public bool RepairsDevice => _hasOtherDevice && !_isDeviceAGoneCard;
+    public bool RepairsDevice => _hasOtherDevice && !(SkinManager.NewLook && _isDeviceAGoneCard);
 
     /// <summary>The graphics card or processor that is gone, when this PC has another one to choose; else null.</summary>
     internal HardwareKind? ReplaceableDevice =>

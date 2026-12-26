@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 
 namespace SpaceDeck.App.Controls;
@@ -6,8 +7,9 @@ namespace SpaceDeck.App.Controls;
 /// <summary>
 /// The status line's words and buttons on its fixed height. Children, in this order: the sentence, its short form, the button,
 /// the second button, and that one as a symbol. Where the whole sentence would be cut off, the short form takes its place, and
-/// then the symbol the second button's. A line without a short form keeps the sentence. The others are to be
-/// <see cref="Visibility.Hidden"/> by <see cref="Fit"/>: collapsed they would have no size to go by.
+/// then the symbol the second button's. A line without a short form keeps the sentence. The buttons and the short form are to be
+/// <see cref="Visibility.Hidden"/> by <see cref="Fit"/>: collapsed they would have no size to go by. The sentence keeps its
+/// place unseen, for screen readers.
 /// </summary>
 public sealed class StatusLineRow : Panel
 {
@@ -40,8 +42,9 @@ public sealed class StatusLineRow : Panel
 
         var hasShort = InternalChildren[1] is TextBlock { Text.Length: > 0 };
         SetValue(FitKey, !hasShort || IsWhole(0) ? 0 : IsWhole(1) ? 1 : 2);
-        InternalChildren[Fit == 0 ? 1 : 0].Measure(new Size(0, 0));
-        Words.Measure(new Size(Room(Fit == 2 ? 4 : 3), availableSize.Height));
+        var room = new Size(Room(Fit == 2 ? 4 : 3), availableSize.Height);
+        InternalChildren[0].Measure(room);
+        InternalChildren[1].Measure(room);
         return new Size(
             Words.DesiredSize.Width + InternalChildren[2].DesiredSize.Width + Second.DesiredSize.Width,
             new[] { Words, InternalChildren[2], Second }.Max(c => c.DesiredSize.Height));
@@ -49,11 +52,7 @@ public sealed class StatusLineRow : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        foreach (UIElement child in InternalChildren)
-        {
-            child.Arrange(new Rect(0, 0, 0, 0));
-        }
-
+        InternalChildren[Fit == 2 ? 3 : 4].Arrange(new Rect(0, 0, 0, 0));
         var right = finalSize.Width;
         foreach (var button in new[] { Second, InternalChildren[2] })
         {
@@ -62,7 +61,14 @@ public sealed class StatusLineRow : Panel
             button.Arrange(new Rect(right, 0, width, finalSize.Height));
         }
 
-        Words.Arrange(new Rect(0, 0, right, finalSize.Height));
+        InternalChildren[0].Arrange(new Rect(0, 0, right, finalSize.Height));
+        InternalChildren[1].Arrange(new Rect(0, 0, right, finalSize.Height));
         return finalSize;
     }
+}
+
+/// <summary>Words that stand in for others a screen reader has already.</summary>
+public sealed class UnspokenText : TextBlock
+{
+    protected override AutomationPeer? OnCreateAutomationPeer() => null;
 }
