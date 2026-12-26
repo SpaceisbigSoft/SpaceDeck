@@ -6,7 +6,7 @@ Settings → About and updates (in the classic look About → Updates).
 
 ## [Unreleased]
 
-## [0.4.0] - unreleased
+## [0.3.1] - unreleased
 
 Steadier readings and a tidier new look. Numbers no longer drop out for a few seconds while the PC is busy, marks and colors
 no longer flicker at a limit, and dashboards use the whole width of their window. After a new graphics card, SpaceDeck
@@ -18,8 +18,6 @@ Good to know before you update:
 - Update the app and the background service together; the installer does both. With the service of 0.3.0 the new
   switches are missing, and calculated sensors aren't recorded.
 - The known problem of 0.3.0 is still there: moving pictures can hang the cooler's USB connection (Lian Li GA II LCD).
-- "Restore my old layout…" now brings back your layout from just before 0.4.0. An older copy, from before 0.3.0, stays in
-  SpaceDeck's settings folder.
 - Going back to 0.3.0 keeps your dashboards, limits and history. Switch memory temperatures on again before you do: 0.3.0
   has no switch for them. Graphics cards that you switched off are read again there.
 - Coming from 0.2.x? Read the notes of 0.3.0 too: it brought new limits and the new look.
