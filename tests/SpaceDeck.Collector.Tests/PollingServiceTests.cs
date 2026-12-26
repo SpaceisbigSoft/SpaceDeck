@@ -214,6 +214,25 @@ public sealed class PollingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ARepeatedValue_IsSentAndMarked_ButNotRecorded()
+    {
+        using var service = Service();
+        await service.StartAsync(CancellationToken.None);
+        await Until(() => _values.Count >= 2);
+        Assert.All(_values, v => Assert.Null(v.Repeated));
+
+        _source.IsRepeating = true;
+        await Until(() => _values.Last().Repeated is not null);
+        await service.StopAsync(CancellationToken.None);
+
+        var last = _values.Last();
+        Assert.True(last.IsRepeated(0));
+        Assert.Equal((12f, null), (last.Values[0], last.ReadValues()[0]));
+        var history = _hub.History.Query(["fake:/board/voltage/0"], 3600, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()).Values[0];
+        Assert.Equal((12f, null), (history[0], history[^1]));
+    }
+
+    [Fact]
     public async Task AnInfiniteReading_IsNoReading()
     {
         using var service = Service();
@@ -524,6 +543,10 @@ public sealed class PollingServiceTests : IDisposable
         public TimeSpan Delay { get; set; }
 
         public long? ReadAt { get; set; }
+
+        public bool IsRepeating { get => _isRepeating; set => _isRepeating = value; }
+
+        private volatile bool _isRepeating;
 
         public int Resumes => Volatile.Read(ref _resumes);
 

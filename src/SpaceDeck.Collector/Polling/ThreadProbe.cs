@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Numerics;
 using System.Runtime.InteropServices;
 
 namespace SpaceDeck.Collector.Polling;
@@ -16,7 +18,23 @@ internal static class ThreadProbe
     public static int CurrentNativeId() => OperatingSystem.IsWindows() ? unchecked((int)GetCurrentThreadId()) : 0;
 
     /// <summary>"Wait (Executive), CPU 1234 ms, priority 8, cores 0x20 (group 0)", or why it isn't known.</summary>
-    public static string Describe(int nativeId)
+    /// <param name="time">To say when the look itself took long: then the state isn't of the moment of the log line.</param>
+    public static string Describe(int nativeId, TimeProvider? time = null)
+    {
+        time ??= TimeProvider.System;
+        var started = time.GetTimestamp();
+        var text = Look(nativeId);
+        var took = time.GetElapsedTime(started);
+        return took < TimeSpan.FromSeconds(0.5) ? text : string.Create(CultureInfo.InvariantCulture, $"{text}, this look took {took.TotalSeconds:0.0} s");
+    }
+
+    /// <summary>The one processor the thread is tied to now; null when it may run on several or that isn't known.</summary>
+    public static int? OnlyProcessor(int nativeId) =>
+        nativeId != 0 && AffinityOf(nativeId) is { } affinity && BitOperations.IsPow2((ulong)affinity.Mask)
+            ? (affinity.Group * 64) + BitOperations.TrailingZeroCount((ulong)affinity.Mask)
+            : null;
+
+    private static string Look(int nativeId)
     {
         if (nativeId == 0)
         {
@@ -25,6 +43,7 @@ internal static class ThreadProbe
 
         try
         {
+            var cores = Affinity(nativeId); // first: the look below can take seconds itself, and the read goes on meanwhile
             using var process = Process.GetCurrentProcess();
             foreach (ProcessThread thread in process.Threads)
             {
@@ -32,7 +51,7 @@ internal static class ThreadProbe
                 {
                     if (thread.Id == nativeId)
                     {
-                        return Describe(thread) + Affinity(nativeId);
+                        return Describe(thread) + cores;
                     }
                 }
                 finally
@@ -57,24 +76,25 @@ internal static class ThreadProbe
         return FormattableString.Invariant($"{text}, CPU {(long)thread.TotalProcessorTime.TotalMilliseconds} ms, priority {thread.CurrentPriority}");
     }
 
-    private static string Affinity(int nativeId)
+    private static string Affinity(int nativeId) =>
+        AffinityOf(nativeId) is { } affinity ? FormattableString.Invariant($", cores 0x{(ulong)affinity.Mask:X} (group {affinity.Group})") : "";
+
+    private static GroupAffinity? AffinityOf(int nativeId)
     {
         if (!OperatingSystem.IsWindows())
         {
-            return "";
+            return null;
         }
 
         var handle = OpenThread(ThreadQueryLimitedInformation, false, unchecked((uint)nativeId));
         if (handle == IntPtr.Zero)
         {
-            return "";
+            return null;
         }
 
         try
         {
-            return GetThreadGroupAffinity(handle, out var affinity)
-                ? FormattableString.Invariant($", cores 0x{(ulong)affinity.Mask:X} (group {affinity.Group})")
-                : "";
+            return GetThreadGroupAffinity(handle, out var affinity) ? affinity : null;
         }
         finally
         {

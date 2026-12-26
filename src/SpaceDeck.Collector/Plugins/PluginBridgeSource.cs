@@ -36,8 +36,15 @@ public sealed class PluginBridgeSource : ISensorSource
 
     public const string NotConnectedMessage = "FanControl's Lian Li plugin isn't connected";
 
-    /// <summary>Values go blank this long after the last <c>values</c> line (the plugin sends one a second).</summary>
+    /// <summary>Values are no longer of now this long after the last <c>values</c> line (the plugin sends one a second).</summary>
     internal static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// Then, or when a line has no value at all, the last good ones are shown again, marked as repeated, until they are this
+    /// old: what holds up the hardware read holds up FanControl in the same second, and its plugin then sends blanks. Not
+    /// once it says that a device doesn't answer.
+    /// </summary>
+    internal static readonly TimeSpan HoldFor = Polling.HardwareThreadSource.DefaultHold;
 
     /// <summary>The plugin repeats its <c>health</c> line every 30 s; one older than this is no ground for restarting a
     /// cooler. A problem it told stays the status, however old, until the plugin says otherwise or leaves: silence isn't a recovery.</summary>
@@ -69,7 +76,7 @@ public sealed class PluginBridgeSource : ISensorSource
     /// <summary>The connection whose catalog and values are shown; 0 = none.</summary>
     private long _feeder;
 
-    private volatile Snapshot _snapshot = new(SensorCatalog.Empty, Connected: false, Values: [], ValuesTimestamp: 0, Health: [], HealthTimestamp: 0);
+    private volatile Snapshot _snapshot = new(SensorCatalog.Empty, Connected: false, Values: [], ValuesTimestamp: 0, Health: [], HealthTimestamp: 0, Good: [], GoodTimestamp: 0);
     private volatile bool _opened;
 
     // Poll-thread side.
@@ -83,9 +90,10 @@ public sealed class PluginBridgeSource : ISensorSource
     }
 
     /// <summary>What the poll thread sees. Values are in kept-catalog order; a shorter array means "the rest are blank".
-    /// Health is what the feeding connection last said about its devices (empty from a plugin that doesn't send it).</summary>
+    /// Health is what the feeding connection last said about its devices (empty from a plugin that doesn't send it).
+    /// Good is its last line that had a value.</summary>
     private sealed record Snapshot(SensorCatalog Catalog, bool Connected, float?[] Values, long ValuesTimestamp,
-        IReadOnlyList<PluginDeviceHealth> Health, long HealthTimestamp);
+        IReadOnlyList<PluginDeviceHealth> Health, long HealthTimestamp, float?[] Good, long GoodTimestamp);
 
     public string Name => SourceName;
 
@@ -266,6 +274,9 @@ public sealed class PluginBridgeSource : ISensorSource
         return true;
     }
 
+    /// <summary>The last <see cref="Read"/> showed old values again (<see cref="HoldFor"/>).</summary>
+    public bool IsRepeating { get; private set; }
+
     public void Read(Span<SensorReading> into)
     {
         if (into.Length != _published.Sensors.Count)
@@ -274,10 +285,14 @@ public sealed class PluginBridgeSource : ISensorSource
         }
 
         var snapshot = _snapshot;
-        var fresh = snapshot.Connected && snapshot.Values.Length > 0 && _time.GetElapsedTime(snapshot.ValuesTimestamp) <= StaleAfter;
+        var fresh = snapshot.Connected && _time.GetElapsedTime(snapshot.ValuesTimestamp) <= StaleAfter ? snapshot.Values : [];
+        IsRepeating = !Array.Exists(fresh, v => v is not null) && snapshot is { Connected: true, Good.Length: > 0 }
+            && _time.GetElapsedTime(snapshot.GoodTimestamp) <= HoldFor
+            && !snapshot.Health.Any(d => d.State is PluginDeviceState.NotAnswering or PluginDeviceState.Missing);
+        var values = IsRepeating ? snapshot.Good : fresh;
         for (var i = 0; i < into.Length; i++)
         {
-            float? value = fresh && i < snapshot.Values.Length ? snapshot.Values[i] : null;
+            float? value = i < values.Length ? values[i] : null;
             if (value is { } v)
             {
                 _min[i] = _min[i] is { } min ? Math.Min(min, v) : v;
@@ -353,7 +368,7 @@ public sealed class PluginBridgeSource : ISensorSource
 
             _feeder = connectionId;
             var kept = grew ? new SensorCatalog(current.Catalog.Version + 1, [.. _hardware], [.. _sensors]) : current.Catalog;
-            _snapshot = current with { Catalog = kept, Connected = true, Values = [], ValuesTimestamp = 0 };
+            _snapshot = current with { Catalog = kept, Connected = true, Values = [], ValuesTimestamp = 0, Good = [], GoodTimestamp = 0 };
         }
     }
 
@@ -378,7 +393,10 @@ public sealed class PluginBridgeSource : ISensorSource
                 }
             }
 
-            _snapshot = current with { Values = into, ValuesTimestamp = _time.GetTimestamp() };
+            var now = _time.GetTimestamp();
+            _snapshot = Array.Exists(into, v => v is not null)
+                ? current with { Values = into, ValuesTimestamp = now, Good = into, GoodTimestamp = now }
+                : current with { Values = into, ValuesTimestamp = now };
         }
     }
 
@@ -414,7 +432,7 @@ public sealed class PluginBridgeSource : ISensorSource
 
             _feeder = 0;
             _map = [];
-            _snapshot = _snapshot with { Connected = false, Values = [], ValuesTimestamp = 0, Health = [], HealthTimestamp = 0 };
+            _snapshot = _snapshot with { Connected = false, Values = [], ValuesTimestamp = 0, Health = [], HealthTimestamp = 0, Good = [], GoodTimestamp = 0 };
         }
     }
 

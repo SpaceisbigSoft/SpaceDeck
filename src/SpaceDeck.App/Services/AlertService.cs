@@ -340,6 +340,11 @@ public sealed class AlertService : IDisposable
 
         foreach (var (sensor, rule, tracker) in _watched)
         {
+            if (sensor.IsRepeated)
+            {
+                continue; // one reading must not count twice; the count goes on with the next real one
+            }
+
             // Below-limits on fans only count once the fan has been seen spinning: an unused header reads 0 RPM.
             // Readings right after a wake, and a rail that only just reads 0 V, neither raise nor clear.
             var counts = _guard.Counts(sensor.Id, sensor.Kind, sensor.RawValue, timestampUnixMs);
@@ -397,7 +402,7 @@ public sealed class AlertService : IDisposable
         {
             if (sensor.Kind == SensorKind.Fan)
             {
-                learned |= _fanMemory.Add(sensor.Id, sensor.Value, timestampUnixMs);
+                learned |= _fanMemory.Add(sensor.Id, sensor.ValueNow, timestampUnixMs);
             }
         }
 

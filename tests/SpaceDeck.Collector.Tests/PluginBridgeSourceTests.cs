@@ -102,7 +102,7 @@ public class PluginBridgeSourceTests
     }
 
     [Fact]
-    public void Values_AreReadUntilThreeSecondsOld()
+    public void Values_AreNewForThreeSeconds_ThenRepeated_ThenBlank()
     {
         var (source, time) = Opened();
         source.ApplyCatalog(1, Galahad);
@@ -120,12 +120,47 @@ public class PluginBridgeSourceTests
         time.Advance(TimeSpan.FromSeconds(3));
         Assert.Equal(31.5f, Read(source)[0].Value);
 
+        Assert.False(source.IsRepeating);
+
         time.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Equal(31.5f, Read(source)[0].Value);
+        Assert.True(source.IsRepeating);
+
+        time.Advance(TimeSpan.FromSeconds(5));
         Assert.All(Read(source), r => Assert.Null(r.Value));
+        Assert.False(source.IsRepeating);
         Assert.Equal(SourceStatus.Ok, source.Status); // still connected, just quiet
 
         source.ApplyValues(1, [32, 2950, 40]);
         Assert.Equal(32f, Read(source)[0].Value);
+    }
+
+    /// <summary>What FanControl's plugin sends while the PC holds FanControl up (2026-12-26 00:00:19: "data 93 ms old, 7 of 7 blank").</summary>
+    [Fact]
+    public void ALineWithoutAnyValue_RepeatsTheLastOnes_ButNotForADeviceThatDoesntAnswer()
+    {
+        var (source, time) = Opened();
+        source.ApplyCatalog(1, Galahad);
+        source.TryRefreshCatalog();
+        source.ApplyValues(1, [31.5, 2900, null]);
+        time.Advance(TimeSpan.FromSeconds(1));
+        source.ApplyValues(1, [null, null, null]);
+        Assert.Equal([31.5f, 2900f, null], Read(source).Select(r => r.Value));
+        Assert.True(source.IsRepeating);
+        Assert.Null(source.Cooler().CoolantCelsius); // the cooler's restart asks for a real one
+
+        source.ApplyValues(1, [null, 2900, null]); // one that is gone alone is gone
+        Assert.Null(Read(source)[0].Value);
+        Assert.False(source.IsRepeating);
+
+        source.ApplyValues(1, [null, null, null]);
+        source.ApplyHealth(1, new PluginHealth([new PluginDeviceHealth("LianLi/0", PluginDeviceState.NotAnswering, 1, null)]));
+        Assert.All(Read(source), r => Assert.Null(r.Value));
+
+        source.ApplyHealth(1, new PluginHealth([new PluginDeviceHealth("LianLi/0", PluginDeviceState.Ok, 1, null)]));
+        Assert.Equal(2900f, Read(source)[1].Value);
+        source.Disconnect(1);
+        Assert.All(Read(source), r => Assert.Null(r.Value));
     }
 
     [Fact]

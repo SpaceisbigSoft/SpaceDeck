@@ -21,10 +21,12 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     internal static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// A read running this long blanks the source's values until it returns. Under full load reads are often a second late, and
-    /// blanking those at once would make every tile flicker; older than this a value is no reading of now.
+    /// A read running this long blanks the source's values until it returns. Of 78 stuck reads logged in a week (December 2026,
+    /// a 14900K) 75 returned within 8 s; blanking after 2 s made every tile drop out for a few seconds each time.
+    /// Meanwhile the values are marked as repeated, so the history has a gap and no alert is raised or ended by them.
+    /// Below <see cref="ToldAfter"/>: the numbers must be gone before the status says that the device doesn't answer.
     /// </summary>
-    internal static readonly TimeSpan DefaultHold = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan DefaultHold = TimeSpan.FromSeconds(8);
 
     /// <summary>How long the poll waits for the hardware to open; normally it takes a few seconds.</summary>
     internal static readonly TimeSpan DefaultOpenWait = TimeSpan.FromSeconds(30);
@@ -34,6 +36,9 @@ internal sealed partial class HardwareThreadSource : ISensorSource
 
     /// <summary>How long closing waits for a running read before it leaves the hardware thread to finish by itself.</summary>
     internal static readonly TimeSpan DefaultDisposeWait = TimeSpan.FromSeconds(5);
+
+    /// <summary>A wait that ends this much too late is logged: then the poll thread stood still too, not only the read.</summary>
+    internal static readonly TimeSpan LongOverrun = TimeSpan.FromSeconds(1);
 
     /// <summary>A read running this long is logged.</summary>
     internal static readonly TimeSpan StuckAfter = TimeSpan.FromSeconds(2);
@@ -49,6 +54,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     private readonly BlockingCollection<Action> _jobs = new();
     private readonly PollTrace _trace;
     private readonly StuckPollWatch _watch;
+    private readonly StuckReadClues _clues;
     private readonly Lock _watchLock = new();
     private Thread? _thread;
     private Timer? _watchTimer;
@@ -96,6 +102,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
         _turn = turn;
         _trace = new PollTrace(_time);
         _watch = new StuckPollWatch(_trace, _time, [StuckAfter]);
+        _clues = new StuckReadClues(_time);
     }
 
     /// <summary>The source read on the hardware thread.</summary>
@@ -252,7 +259,13 @@ internal sealed partial class HardwareThreadSource : ISensorSource
             _readingStarted = _awakeSince = _time.GetTimestamp();
             var resumes = _resumes;
             _reading = Run(() => ReadOnce(resumes));
-            if (Task.WaitAny([_reading], _wait) == 0) // doesn't throw for a failed read; TakeReading does
+            var returned = Task.WaitAny([_reading], _wait) == 0; // doesn't throw for a failed read; TakeReading does
+            if (_time.GetElapsedTime(_readingStarted) is var waited && waited - _wait >= LongOverrun)
+            {
+                LogWaitOverran(_logger, waited.TotalSeconds, _wait.TotalSeconds);
+            }
+
+            if (returned)
             {
                 Adopt(TakeReading());
             }
@@ -468,15 +481,21 @@ internal sealed partial class HardwareThreadSource : ISensorSource
 
         try
         {
+            if (_trace.Current is { } step)
+            {
+                _clues.Look(step, _nativeThreadId);
+            }
+
             if (_watch.Look() is { } report)
             {
                 if (report.Stuck)
                 {
-                    LogReadStuck(_logger, report.Seconds, report.Step, ThreadProbe.Describe(_nativeThreadId));
+                    LogReadStuck(_logger, report.Seconds, report.Step, ThreadProbe.Describe(_nativeThreadId, _time));
+                    _clues.StartCounting();
                 }
                 else
                 {
-                    LogReadDone(_logger, report.Seconds, report.Step);
+                    LogReadDone(_logger, report.Seconds, report.Step, _clues.Take());
                 }
             }
         }
@@ -490,7 +509,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Hardware read stuck for {Seconds} s in {Step}; the other sources go on, its values read blank until it returns. Thread: {Thread}.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Hardware read stuck for {Seconds} s in {Step}; the other sources go on; its last values are shown again until 8 s, then blank. Thread: {Thread}.")]
     private static partial void LogReadStuck(ILogger logger, long seconds, string step, string thread);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Hardware read still running after {Seconds} s of waiting to close ({Device}); it is left to finish on its own thread, which then closes the old source.")]
@@ -502,8 +521,11 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     [LoggerMessage(Level = LogLevel.Warning, Message = "The hardware is opened again once the old read returns ({Device}); the other sources go on until then.")]
     private static partial void LogOpenAfterOld(ILogger logger, string device);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Hardware read returned after {Seconds} s in {Step}.")]
-    private static partial void LogReadDone(ILogger logger, long seconds, string step);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Hardware read returned after {Seconds} s in {Step}.{Clues}")]
+    private static partial void LogReadDone(ILogger logger, long seconds, string step, string clues);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The poll waited {Waited:0.0} s for the hardware read instead of {Planned:0.0} s: this program's other threads didn't get to run either.")]
+    private static partial void LogWaitOverran(ILogger logger, double waited, double planned);
 }
 
 /// <summary>Whose turn it is with hardware that only one source may have open: the next one opens after the last one closed.</summary>

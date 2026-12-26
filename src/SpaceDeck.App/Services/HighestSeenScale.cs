@@ -69,7 +69,7 @@ public sealed class HighestSeenScale
     public void Observe(SensorItem sensor)
     {
         ArgumentNullException.ThrowIfNull(sensor);
-        Observe(sensor, sensor.Value);
+        Observe(sensor, sensor.ValueNow);
     }
 
     /// <summary>The same for a scale that counts only some of the readings: null for one that doesn't count starts the hold over.</summary>

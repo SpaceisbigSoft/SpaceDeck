@@ -61,7 +61,8 @@ public sealed class SensorHub
 
     /// <summary>
     /// The values being published now repeat an earlier poll's, because a hardware read is late (<see cref="ISensorSource.IsRepeating"/>).
-    /// For a check that must not rest on old numbers; asked from <see cref="ValuesPublished"/>.
+    /// For the check of the pump header, which must not rest on old numbers; asked from <see cref="ValuesPublished"/>. The
+    /// plugin's repeats don't count here: it doesn't read that header, and goes quiet just when a cooler restarts.
     /// </summary>
     internal bool IsRepeating { get; set; }
 
@@ -338,12 +339,14 @@ public sealed class SensorHub
             SetHistorySensors(catalog);
         }
 
-        var row = _calculated?.With(values.Values) ?? values.Values;
+        // A value shown again while a read is late is no reading: the history has a gap there.
+        var read = values.ReadValues();
+        var row = _calculated?.With(read) ?? read;
         History.Append(values.TimestampUnixMs, row);
         trace?.Begin("disk");
         SaveToDisk(disk => disk.Append(values.TimestampUnixMs, row));
         trace?.Begin("ring");
-        CrashRing?.Append(values.TimestampUnixMs, values.Values);
+        CrashRing?.Append(values.TimestampUnixMs, read);
         trace?.Begin("clients");
         Raise(ValuesPublished, values);
     }

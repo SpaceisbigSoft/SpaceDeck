@@ -36,7 +36,7 @@ public static class PowerScale
     public static void Observe(SensorItem power)
     {
         Seen.Observe(power);
-        SeenBusy.Observe(power, ReadingStates.LoadOf(power)?.Value >= ReadingRules.BusyLoad ? power.Value : null);
+        SeenBusy.Observe(power, ReadingStates.LoadOf(power)?.Value >= ReadingRules.BusyLoad ? power.ValueNow : null);
     }
 
     /// <summary>Forgets the learned highest of these sensors.</summary>

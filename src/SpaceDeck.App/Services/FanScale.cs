@@ -123,7 +123,7 @@ public static class FanScale
         lock (Gate)
         {
             var stored = settings.FanFullRpm.GetValueOrDefault(fan.Id);
-            full = FullSpeed.Learn(fan.Id, Environment.TickCount64, fan.Value, duty, MaxPlausibleRpm,
+            full = FullSpeed.Learn(fan.Id, Environment.TickCount64, fan.ValueNow, duty, MaxPlausibleRpm,
                 stored is > 0 and <= MaxPlausibleRpm ? stored : 0);
         }
 

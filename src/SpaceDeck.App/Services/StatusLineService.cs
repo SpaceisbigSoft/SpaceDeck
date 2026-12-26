@@ -356,7 +356,7 @@ public sealed partial class StatusLineService : ObservableObject
         var readings = new List<ShownReading>();
         foreach (var (sensor, tile, total) in _dashboards.Dashboards.SelectMany(d => d.Tiles).SelectMany(t => t.ShownReadings()))
         {
-            readings.Add(new(ReadingStates.FactsOf(sensor, tile, total), sensor.HardwareId, sensor.Value));
+            readings.Add(new(ReadingStates.FactsOf(sensor, tile, total), sensor.HardwareId, sensor.Value) { IsRepeated = sensor.IsRepeated });
         }
 
         // One reading must not count as lasting only because the next one takes long.
@@ -367,7 +367,7 @@ public sealed partial class StatusLineService : ObservableObject
         {
             if (sensor.HasDelivered && (!sensor.IsHidden || ofAlerts.ContainsKey(sensor.Id)))
             {
-                readings.Add(new(ReadingStates.FactsOf(sensor), sensor.HardwareId, sensor.Value));
+                readings.Add(new(ReadingStates.FactsOf(sensor), sensor.HardwareId, sensor.Value) { IsRepeated = sensor.IsRepeated });
             }
         }
 

@@ -66,6 +66,22 @@ public sealed class AlertServiceTests
     });
 
     [Fact]
+    public void ARepeatedReading_RaisesAndEndsNothing_AndTheCountGoesOn() => WpfApp.Run(() =>
+    {
+        using var pc = new Pc();
+        pc.Read(60, 70, 90, times: 1); // the stick's own limits
+        pc.Read(75, 70, 90, times: 2);
+        pc.Read(75, 70, 90, times: 8, isRepeated: true);
+        Assert.Empty(pc.Alerts.Active);
+        pc.Read(75, 70, 90, times: 1); // the third real one
+        Assert.Single(pc.Alerts.Active);
+
+        pc.Read(45, 70, 90, times: 1);
+        pc.Read(45, 70, 90, times: 8, isRepeated: true);
+        Assert.Single(pc.Alerts.Active);
+    });
+
+    [Fact]
     public void AnAlertFromTheUsualLimits_EndsWhenTheSticksOwnAreHigher() => WpfApp.Run(() =>
     {
         using var pc = new Pc();
@@ -150,12 +166,12 @@ public sealed class AlertServiceTests
         public (double?, double?) Limits => (Store.SensorsById[Stick].Rule?.WarningAbove, Store.SensorsById[Stick].Rule?.CriticalAbove);
 
         /// <summary>The same readings, a second apart.</summary>
-        public void Read(float temperature, float? warning, float? critical, int times)
+        public void Read(float temperature, float? warning, float? critical, int times, bool isRepeated = false)
         {
             for (var i = 0; i < times; i++)
             {
                 float?[] values = [temperature, warning, critical];
-                Store.OnValues(new ValuesMessage(1, i, _time += 1000, values, values, values));
+                Store.OnValues(new ValuesMessage(1, i, _time += 1000, values, values, values, isRepeated ? [true, true, true] : null));
                 WpfApp.Settle();
             }
         }

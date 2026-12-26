@@ -409,6 +409,7 @@ public sealed partial class PollingService : BackgroundService
         var values = new float?[_buffer.Length];
         var min = new float?[_buffer.Length];
         var max = new float?[_buffer.Length];
+        bool[]? repeated = null;
         var tracked = _minMax.Count > 0 && _ids.Length == _buffer.Length;
         var sinceWake = _resumedAt is { } wokeAt ? Stopwatch.GetElapsedTime(wokeAt) : TimeSpan.MaxValue;
         _pollsThisHour++;
@@ -421,6 +422,11 @@ public sealed partial class PollingService : BackgroundService
             }
 
             var isRepeat = source < _sources.Count && _sources[source].IsRepeating;
+            if (isRepeat && !IsSettling)
+            {
+                (repeated ??= new bool[_buffer.Length])[i] = true;
+            }
+
             var raw = _buffer[i].Value is { } read && float.IsInfinity(read) ? null : _buffer[i].Value; // a division by zero somewhere
             values[i] = _loads.Filter(i, _glitches.Filter(i, _wake.Filter(i, raw, sinceWake), isRepeat));
             min[i] = _buffer[i].Min;
@@ -438,9 +444,9 @@ public sealed partial class PollingService : BackgroundService
             }
         }
 
-        _hub.IsRepeating = !IsSettling && _sources.Any(s => s.IsRepeating);
+        _hub.IsRepeating = !IsSettling && _sources.Any(s => s.IsRepeating && s is not Plugins.PluginBridgeSource);
         _hub.ReadAt = _sources.Min(s => s.ReadAt) ?? readAt;
-        _hub.PublishValues(new ValuesMessage(_catalogVersion, ++_sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), values, min, max), _trace);
+        _hub.PublishValues(new ValuesMessage(_catalogVersion, ++_sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), values, min, max, repeated), _trace);
         LogDroppedGlitches();
         if (_hub.Disk?.TakeNotice() is { } diskNotice)
         {
