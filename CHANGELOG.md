@@ -6,6 +6,53 @@ About → Updates.
 
 ## [Unreleased]
 
+Update the app and the background service together; the installer does both.
+
+### Added
+- **After a new graphics card**, replace one missing sensor or choose the new card for all tiles: SpaceDeck then lists
+  everything else that used the old card and replaces it in one go, on every dashboard, in alert limits, switching rules,
+  calculated sensors and History. Undo brings back the tiles.
+- **Switches for memory temperatures and graphics cards** in Settings, to find out whether reading them causes stutter. The
+  setup checklist says which kinds of sensors are switched off; drives are at first.
+- **Calculated sensors are recorded with the history**, so their older values, lows and peaks are real ones. History from
+  before this version is still worked out from averages, and says so.
+- History in the new look also starts with the watts of processor and graphics card.
+- Critical alerts have "Show graph" too.
+
+### Changed
+- **Readings no longer disappear for a few seconds when another program keeps the processor busy.** The last values stay for
+  up to 8 seconds. History shows a gap there, and a held value never ends an alert or lowers the cooling. "No readings"
+  appears after 8 seconds of silence instead of 5.
+- When reading the hardware gets stuck, the service's log names the programs that used the processor most.
+- Numbers, units and names: limits, lowest and highest readings and alert sentences have their unit; a pump is "Board pump"
+  (the motherboard's header) or "Cooler pump" everywhere in the new look; sensors that share a name say what they measure.
+- Lower limits are labeled "Warns at or below" and "Critical at or below", which is how alerts have always counted them.
+- Graphics cards, drives, network adapters and memory temperatures that you switched off are called "Switched off", on the
+  phone page too, and no longer ask for a replacement.
+- Fan profiles say that switching by hand pauses automatic switching, and for how long.
+- Deleting a calculated sensor also deletes its limits.
+- Voltage alerts end sooner once the voltage is clearly back.
+
+### Fixed
+- **Things that flickered or jumped:** marks, colors and words of a reading right at its limit; "Full load" beside the peak;
+  the order in "Closest to limit"; cores' clocks and power in lists; the Warnings tile with a short and a long message;
+  units of transfer rates; small trend lines at a one-second spike; fan bars at the edge of a step; History's scale when a
+  peak wavers around its top; the limit boxes on the Alerts page while you type.
+- A new card of the same maker can number its sensors differently, so alert limits and switching rules could watch another
+  reading. SpaceDeck now says so, offers to move them all together, and keeps saying it until each is moved, changed or kept.
+- Two different drives or graphics cards that change places are noticed, and their limits can follow them.
+- Classic look: a cooler that stops answering is no longer hidden behind another notice.
+- Classic History shows calculated sensors in ranges over an hour.
+- The Alerts pages say when a limit can't work because its sensor is missing, instead of "Nothing needs attention".
+- Switching memory temperatures off no longer causes a lasting warning.
+- An alert with an upper and a lower limit close together now ends once the reading is back between them.
+- Changing one limit no longer rounds the sensor's other limits.
+- History: the words of the limits always stand at the right edge, and a gap says why it is empty wherever the words fit.
+- "Restart cooler USB" checks everything once more right before the restart.
+- CSV export: the hour in which a calculated sensor's recording began has the whole hour's average.
+- Restoring a backup no longer switches graphics cards back on when `"GpuReader": "Off"` was written by hand on this PC.
+- Small trend lines: a sensor that stopped no longer keeps its bright dot.
+
 ## [0.3.0] - 2026-12-25
 
 A new look, a much better History, and displays for the cooler screen. **Updating doesn't change your look or your dashboards.**
