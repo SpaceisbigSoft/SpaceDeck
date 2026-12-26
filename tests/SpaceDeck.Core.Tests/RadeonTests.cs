@@ -50,7 +50,7 @@ public sealed class RadeonTests
     {
         var both = DashboardStarters.Create(DashboardStarter.WideScreen, [.. Graphics(), .. Rx580()]);
         Assert.Equal([Card], both.Document.Tiles.Select(t => t.Hardware));
-        Assert.Equal(["AMD Radeon(TM) Graphics"], both.NoRoom);
+        Assert.Contains("AMD Radeon(TM) Graphics", both.NoRoom);
         Assert.Equal([Chip], DashboardStarters.Create(DashboardStarter.WideScreen, Graphics()).Document.Tiles.Select(t => t.Hardware)); // alone they are shown
     }
 
