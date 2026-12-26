@@ -43,11 +43,21 @@ public sealed class ClosestToLimit
     /// <summary>A reading passes the one before it only when it is this much nearer to its limit.</summary>
     public const double Margin = 0.02;
 
+    /// <summary>
+    /// And only after it has been for this long: a processor's temperature moves more than <see cref="Margin"/> every second, so
+    /// two entries kept changing places. One that passes its limit goes ahead at once.
+    /// </summary>
+    public static readonly TimeSpan Hold = TimeSpan.FromSeconds(10);
+
     private readonly List<string> _order = [];
+
+    /// <summary>Since when one entry has been nearer than one that stands before it.</summary>
+    private readonly Dictionary<(string Nearer, string Before), long> _nearerSince = [];
     private readonly Dictionary<string, string> _named = new(StringComparer.Ordinal);
 
     /// <summary>Call with every reading.</summary>
-    public IReadOnlyList<ClosestEntry> Update(IEnumerable<LimitReading> readings)
+    /// <param name="nowMs">Any clock that only goes forward.</param>
+    public IReadOnlyList<ClosestEntry> Update(IEnumerable<LimitReading> readings, long nowMs)
     {
         ArgumentNullException.ThrowIfNull(readings);
         var entries = readings.Select(EntryOf).OfType<ClosestEntry>()
@@ -65,13 +75,29 @@ public sealed class ClosestToLimit
             _order.Insert(at < 0 ? _order.Count : at, fresh.Key);
         }
 
-        // Every exchange puts a nearer one first, so this comes to an end.
+        for (var i = 0; i < _order.Count; i++)
+        {
+            for (var j = i + 1; j < _order.Count; j++)
+            {
+                var pair = (_order[j], _order[i]);
+                if (IsNearer(entries[_order[j]], entries[_order[i]]))
+                {
+                    _nearerSince.TryAdd(pair, nowMs);
+                }
+                else
+                {
+                    _nearerSince.Remove(pair);
+                }
+            }
+        }
+
+        // Every exchange puts one that is past its limit or a nearer one first, so this comes to an end.
         for (var isMoving = true; isMoving;)
         {
             isMoving = false;
             for (var i = 1; i < _order.Count; i++)
             {
-                if (entries[_order[i]].Share > entries[_order[i - 1]].Share + Margin)
+                if (GoesAhead(entries[_order[i]], entries[_order[i - 1]]))
                 {
                     (_order[i - 1], _order[i]) = (_order[i], _order[i - 1]);
                     isMoving = true;
@@ -79,8 +105,19 @@ public sealed class ClosestToLimit
             }
         }
 
+        // What stands in its new place, or is gone, has nothing left to wait for.
+        foreach (var pair in _nearerSince.Keys.Where(p => _order.IndexOf(p.Before) is var before && (before < 0 || _order.IndexOf(p.Nearer) < before)).ToList())
+        {
+            _nearerSince.Remove(pair);
+        }
+
         return [.. _order.Select(k => entries[k])];
+
+        bool GoesAhead(ClosestEntry entry, ClosestEntry before) => entry.IsPast != before.IsPast ? entry.IsPast
+            : IsNearer(entry, before) && _nearerSince.TryGetValue((entry.Key, before.Key), out var since) && nowMs - since >= (long)Hold.TotalMilliseconds;
     }
+
+    private static bool IsNearer(ClosestEntry entry, ClosestEntry before) => entry.Share > before.Share + Margin;
 
     /// <summary>
     /// How much of the way to its warning a value has gone; 1 = there. From 0 (temperatures: 0 °C) to an upper limit; for a
@@ -90,8 +127,7 @@ public sealed class ClosestToLimit
     public static double? ShareOf(ReadingFacts reading, double? value)
     {
         ArgumentNullException.ThrowIfNull(reading);
-        if (value is not { } v || !double.IsFinite(v) || ReadingRules.LimitsOf(reading) is not { } limits
-            || (limits.Source == LimitSource.AlertRule && !reading.IsRuleArmed))
+        if (value is not { } v || !double.IsFinite(v) || ReadingRules.LimitsInEffect(reading) is not { } limits)
         {
             return null;
         }
