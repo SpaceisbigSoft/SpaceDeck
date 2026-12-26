@@ -1,5 +1,4 @@
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Windows.Threading;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.ViewModels;
@@ -58,7 +57,7 @@ public sealed class HistoryDataTests : IDisposable
         var settings = new AppSettings();
         var customizations = new SensorCustomizationService();
         var store = new SensorStore(_client, settings, customizations);
-        var tray = (TrayService)RuntimeHelpers.GetUninitializedObject(typeof(TrayService)); // no icon on this PC; nothing here notifies
+        var tray = WpfApp.SilentTray();
         using var alerts = new AlertService(store, settings, tray, new SensorLinker(customizations, settings), new NtfyService(settings));
         var recordings = new RecordingsViewModel(new RecordingService(store), store, new DialogService(store, settings, new FanProfileService(settings)));
         var marks = new HistoryMarks(alerts, store, recordings);

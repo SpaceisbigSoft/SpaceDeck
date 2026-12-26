@@ -1,5 +1,4 @@
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -425,7 +424,7 @@ public sealed class NewPagesTests : IDisposable
             var dashboards = new DashboardViewModel(Store, fans, new DashboardRepository(Path.Combine(AppSettings.Directory, "dashboards")), dialogs, settings,
                 linker);
             var phone = new NtfyService(settings);
-            var tray = (TrayService)RuntimeHelpers.GetUninitializedObject(typeof(TrayService)); // no icon on this PC; nothing here notifies
+            var tray = WpfApp.SilentTray();
             var alerts = new AlertService(Store, settings, tray, linker, phone);
             var recorder = new RecordingService(Store);
             var status = new StatusLineService(Store, alerts, new AutomationService(settings, fans, Store, alerts, recorder), recorder, dashboards);

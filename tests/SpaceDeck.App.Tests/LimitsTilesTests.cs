@@ -1,5 +1,4 @@
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -43,7 +42,7 @@ public sealed class LimitsTilesTests
             ReadingStates.Attach(Store);
             var fans = new FanProfileService(settings);
             var linker = new SensorLinker(customizations, settings);
-            var tray = (TrayService)RuntimeHelpers.GetUninitializedObject(typeof(TrayService));
+            var tray = WpfApp.SilentTray();
             _alerts = new AlertService(Store, settings, tray, linker, new NtfyService(settings));
             var dashboards = new DashboardViewModel(Store, fans, new DashboardRepository(Path.Combine(_folder, "dashboards")), new DialogService(Store, settings, fans), settings, linker);
             var recorder = new RecordingService(Store);
