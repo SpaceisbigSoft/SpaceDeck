@@ -206,6 +206,11 @@ public sealed partial class SensorStore : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(sensor);
         var index = _settings.CalculatedSensors.FindIndex(c => c.Id == sensor.Id);
+        foreach (var id in SensorSettings.ChangedInputs(index >= 0 ? _settings.CalculatedSensors[index] : null, sensor))
+        {
+            _customizations.Claim(id, SensorSettings.KeyOf(sensor)); // chosen by what these are now, whatever had their numbers before
+        }
+
         if (index >= 0)
         {
             _settings.CalculatedSensors[index] = sensor;

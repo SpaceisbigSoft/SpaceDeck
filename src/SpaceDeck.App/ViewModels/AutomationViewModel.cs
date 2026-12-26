@@ -303,13 +303,14 @@ public sealed partial class AutomationViewModel : ObservableObject
             return;
         }
 
-        var index = Settings.Rules.IndexOf(row.Rule);
+        var before = row.Rule;
+        var index = Settings.Rules.IndexOf(before);
         if (index >= 0)
         {
             Settings.Rules[index] = edited;
-            if (edited.SensorId is { } id)
+            if (edited.SensorId is { } id && !edited.HasSameCondition(before))
             {
-                _store.Customizations.Claim(id, SensorSettings.KeyOf(edited)); // saved for this reading, whatever had its number before
+                _store.Customizations.Claim(id, SensorSettings.KeyOf(edited)); // set for this reading, whatever had its number before
             }
 
             Save();

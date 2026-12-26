@@ -20,7 +20,10 @@ public static partial class TiedHardware
         var isGone = all.All(p => p.Id != id);
         if (all.Any(p => p.Id == id && IsSame(name, p.Name)))
         {
-            return id;
+            // Without a model in one of the names that is only a guess ("AMD Radeon(TM) Graphics" may be the RX 6800): one of that very name wins.
+            return all.Exists(p => p.Id == id && IsUnsure(name, p.Name))
+                && all.Where(p => p.Id != id && !IsUnsure(name, p.Name) && IsSame(name, p.Name) && (IsRealName(name) || p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                    .Select(p => p.Id).Distinct().ToList() is [var other] ? other : id;
         }
 
         // The ids changed places (two cards found in another order): follow the name, unless two share it.
@@ -46,6 +49,13 @@ public static partial class TiedHardware
             || (IsSeries(now!) && a.StartsWith(b, StringComparison.Ordinal));
     }
 
+    /// <summary>Only the maker's name ("NVIDIA"): the driver isn't ready, and which device this is can't be told.</summary>
+    public static bool IsBareName(string? name) => string.IsNullOrWhiteSpace(name)
+        || Marks().Replace(name, " ").Split([' ', ',', '.', '®', '™', '\u00A0'], StringSplitOptions.RemoveEmptyEntries).All(Makers.Contains);
+
+    /// <summary>One names its model, the other is a full name without one: <see cref="IsSame"/> says yes, but it can be another device.</summary>
+    public static bool IsUnsure(string? a, string? b) => IsRealName(a) != IsRealName(b) && !IsBareName(a) && !IsBareName(b);
+
     /// <summary>The name says which model it is: it has a number of three digits or more ("Radeon Graphics", "Vega 8" don't).</summary>
     public static bool IsRealName(string? name) => name is not null && Model(name).Split(' ').Any(t => t.Count(char.IsAsciiDigit) >= 3);
 
@@ -70,11 +80,16 @@ public static partial class TiedHardware
 
     private static bool IsSeries(string name) => name.Contains("series", StringComparison.OrdinalIgnoreCase);
 
+    private static readonly HashSet<string> Makers = new(StringComparer.OrdinalIgnoreCase) { "nvidia", "amd", "ati", "intel", "corporation", "inc", "gpu" };
+
     private static readonly HashSet<string> Variants = new(StringComparer.Ordinal) { "ti", "super", "xt", "xtx", "gre", "d", "ada" };
 
     /// <summary>Numbers that don't name the model: brackets, generation, core count, clock, memory, an integrated GPU's name after the processor's.</summary>
     [GeneratedRegex(@"\([^)]*\)|\b\d+th gen\b|\b\d+-core\b|@.*$|\b\d+ ?gb\b|\bg?ddr\d\w*|\b(with|w/) .*$", RegexOptions.CultureInvariant)]
     private static partial Regex Noise();
+
+    [GeneratedRegex(@"\((?:r|tm|c)\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Marks();
 
     [GeneratedRegex(@"(\d)(ti|super|xtx|xt|gre)\b", RegexOptions.CultureInvariant)]
     private static partial Regex GluedVariant();
