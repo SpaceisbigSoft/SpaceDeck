@@ -722,6 +722,8 @@ public sealed class NewTilesTests : IDisposable
     [InlineData("warns below 500 or above 1,500", "1,500")]
     [InlineData("warns below 500, critical from 2,000", "2,000")]
     [InlineData("warns at 80 %", "80 %")]
+    [InlineData("critical from 500 KB/s", "500 KB/s")]
+    [InlineData("warns below 11.4 or above 12.6", "12.6")]
     [InlineData("warns below 500", "500")]
     [InlineData("warns below 500, critical below 300", "500")]
     [InlineData("no limit set", "")]
@@ -730,15 +732,77 @@ public sealed class NewTilesTests : IDisposable
 
     /// <summary>A graph from 0 to 119 px with numbers 16 px high in 12 px type.</summary>
     [Theory]
-    [InlineData(null, -2.0, 105.0)]
-    [InlineData(24.0, -2.0, 105.0)] // 80 of 100
-    [InlineData(16.0, -8.0, 105.0)] // 95 of 110: the top number moves up to its line
-    [InlineData(6.0, null, 105.0)] // closer still: it goes
-    [InlineData(0.0, null, 105.0)]
-    [InlineData(104.0, -2.0, 111.0)]
-    [InlineData(115.0, -2.0, null)]
-    public void AGraphsEndNumbers_MakeRoomForTheLimits(double? limit, double? maximum, double? minimum) =>
-        Assert.Equal((maximum, minimum), TrendGraph.EndTexts(0, 119, limit, 16, 12));
+    [InlineData(null, 7, 21, -2.0, 105.0)]
+    [InlineData(24.0, 7, 21, -2.0, 105.0)] // 80 of 100
+    [InlineData(16.0, 7, 21, -8.0, 105.0)] // 95 of 110: the top number moves up to its line
+    [InlineData(16.0, 5, 21, null, 105.0)] // no room above
+    [InlineData(6.0, 7, 21, null, 105.0)] // closer still: it goes
+    [InlineData(0.0, 7, 21, null, 105.0)]
+    [InlineData(104.0, 7, 21, -2.0, 111.0)] // the times' line is below, so there is room
+    [InlineData(104.0, 7, 0, -2.0, null)]
+    [InlineData(115.0, 7, 21, -2.0, null)]
+    public void AGraphsEndNumbers_MakeRoomForTheLimits(double? limit, double above, double below, double? maximum, double? minimum) =>
+        Assert.Equal((maximum, minimum), TrendGraph.EndTexts(0, 119, limit, 16, 12, above, below));
+
+    /// <summary>A second line that didn't fit is not tried again with every reading, only when there is more room.</summary>
+    [Fact]
+    public void ASecondLineThatDoesNotFit_IsTriedOnce() => WpfApp.Run(true, () =>
+    {
+        var name = new TileName { Text = "NVIDIA GeForce RTX 3060 Ti hot spot temperature", Child = new TextBlock { FontSize = 40 } };
+        var probe = new MeasureCounter();
+        var stack = new TileStack { Children = { name, probe } };
+        stack.Measure(new Size(300, double.PositiveInfinity));
+        var room = new Size(300, stack.DesiredSize.Height + 30); // more than a line of a tile's text, less than one of these
+        double Tried()
+        {
+            stack.InvalidateMeasure();
+            stack.Measure(room);
+            return (double)stack.GetValue(TileStack.NameWidthProperty);
+        }
+
+        Assert.Equal(0, Tried());
+        var count = probe.Count;
+        Assert.Equal((0, count), (Tried(), probe.Count));
+        name.Text = "Another long name with a hot spot temperature";
+        Assert.Equal((0, count), (Tried(), probe.Count));
+        room.Height += 60;
+        Assert.Equal(300, Tried());
+    });
+
+    /// <summary>Without limits no warning's word can come beside the name any more, so it has its room back.</summary>
+    [Fact]
+    public void ANameGetsItsLineBack_WhenItsWordsGo() => WpfApp.Run(true, () =>
+    {
+        var name = new TileName { Text = "Front", Words = "Warning\nCritical", Beside = 27, Child = new TextBlock { FontSize = 14 } };
+        var stack = new TileStack { Children = { name } };
+        double Height()
+        {
+            stack.InvalidateMeasure();
+            stack.Measure(new Size(300, 200));
+            return name.DesiredSize.Height;
+        }
+
+        var one = Height();
+        while (name.Text.Length < 200 && Height() < one * 1.5)
+        {
+            name.Text += " i";
+        }
+
+        Assert.Equal(one * 2, Height(), 1);
+        name.Words = "";
+        Assert.Equal(one, Height(), 1);
+    });
+
+    private sealed class MeasureCounter : FrameworkElement
+    {
+        public int Count { get; private set; }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            Count++;
+            return default;
+        }
+    }
 
     [Theory]
     [InlineData("GPU hot spot", 12, "GPU hot spot")]
