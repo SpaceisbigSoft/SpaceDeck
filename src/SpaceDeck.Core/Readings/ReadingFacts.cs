@@ -52,6 +52,12 @@ public sealed record ReadingFacts(string Id, SensorKind Kind, HardwareKind Hardw
 
     public double? TileMaximum { get; init; }
 
+    /// <summary>
+    /// The level its mark has had until now (<see cref="LimitMemory"/>): it stays until the reading is clearly back. Normal where
+    /// nobody remembers.
+    /// </summary>
+    public AlertLevel Held { get; init; }
+
     /// <summary>The section's near-maximum mode and thresholds.</summary>
     public SectionColours Colours { get; init; } = SectionColours.Default;
 }

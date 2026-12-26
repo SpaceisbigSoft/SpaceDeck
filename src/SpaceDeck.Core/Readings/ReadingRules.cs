@@ -142,6 +142,10 @@ public static partial class ReadingRules
         return reading.Nominal is { } nominal ? new(VoltageRails.LimitsFor(reading.Id, nominal), LimitSource.VoltageRail) : null;
     }
 
+    /// <summary>The limits that count now: not the rule of a fan that was never seen above its limit.</summary>
+    internal static ReadingLimits? LimitsInEffect(ReadingFacts reading) =>
+        LimitsOf(reading) is { } limits && (limits.Source != LimitSource.AlertRule || reading.IsRuleArmed) ? limits : null;
+
     /// <summary>
     /// The reading at 100 % of the bar: 100 for percentages, and for temperatures (°C) unless a limit is that high
     /// (<see cref="TemperatureEnd"/>); null when it isn't known.
@@ -204,9 +208,9 @@ public static partial class ReadingRules
         }
 
         var topOnly = reading.Colours.NearMax == SectionColours.Top;
-        if (LimitsOf(reading) is { } limits && (limits.Source != LimitSource.AlertRule || reading.IsRuleArmed))
+        if (LimitsInEffect(reading) is { } limits)
         {
-            var level = limits.Rule.Classify(v);
+            var level = limits.Rule.Classify(v, reading.Held);
             if (level != AlertLevel.Normal)
             {
                 return new(level == AlertLevel.Critical ? BarState.Critical : BarState.Warning, topOnly && limits.Source == LimitSource.Section);

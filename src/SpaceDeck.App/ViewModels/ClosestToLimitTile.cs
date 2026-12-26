@@ -135,7 +135,7 @@ public sealed partial class ClosestToLimitTile : ObservableObject, IDisposable
         // When everything stopped, the last numbers say nothing about now.
         var candidates = _store.IsStale ? [] : _store.Sensors.Where(CanHaveALimit).Select(s => (Sensor: s, Facts: ReadingStates.FactsOf(s))).ToList();
         _entries = _list.Update(candidates.Where(c => !c.Sensor.IsLost)
-            .Select(c => new LimitReading(c.Facts, c.Sensor.HardwareId, ValueOf(c.Sensor), c.Sensor.Min, c.Sensor.Max)));
+            .Select(c => new LimitReading(c.Facts, c.Sensor.HardwareId, ValueOf(c.Sensor), c.Sensor.Min, c.Sensor.Max)), Environment.TickCount64);
 
         HasReadings = _entries.Count > 0;
         State = _entries.Select(e => e.State).DefaultIfEmpty().Max();

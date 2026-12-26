@@ -88,8 +88,10 @@ public sealed class CalmBarsTests
         Assert.Equal(0.87, cell.Fraction, 10);
 
         pc.Read(temperature: 84);
+        Assert.Equal(BarState.Warning, cell.State.State); // not clearly back yet
+        pc.Read(temperature: 83);
         Assert.Equal(BarState.Normal, cell.State.State);
-        Assert.InRange(cell.Fraction, 0.84, 0.87); // not back to where a calm bar would have been
+        Assert.InRange(cell.Fraction, 0.83, 0.87); // not back to where a calm bar would have been
     });
 
     [Fact]

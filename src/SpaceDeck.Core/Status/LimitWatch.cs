@@ -24,7 +24,7 @@ public sealed record WatchedSensor(string Name, SensorKind Kind, double? LastVal
 /// limit has no mark any more: it is still listed, but not counted.
 /// </summary>
 /// <remarks>
-/// <para>A mark reacts to every reading; what is counted changes only once a reading has been past its limit, or back within
+/// <para>A mark comes with the first reading past its limit; what is counted changes only once a reading has been past its limit, or back within
 /// it, for <see cref="Stays"/>: a processor under load crosses its limit for a second again and again. Meanwhile, and for
 /// <see cref="Quiet"/> after, <see cref="HasUncounted"/> keeps the top from saying that nothing is past a limit.</para>
 /// <para>All cores of a processor that only borrow its limit count as one, named after one of the worst; so do the readings

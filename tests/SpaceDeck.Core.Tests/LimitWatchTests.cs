@@ -69,7 +69,7 @@ public class LimitWatchTests
             (report.Line.Severity, report.Line.Text, report.Line.Action?.Text));
         Assert.Equal("1 critical, 1 warning", report.Header.Text);
         Assert.Equal(new StatusBadge(AlertLevel.Critical, "1 critical"), report.Badge);
-        Assert.Equal(new StatusAlertRow("vram", AlertLevel.Warning, "VRAM used is 6.8 of 8 GB, warns at 80 %.", "Sends no notifications.",
+        Assert.Equal(new StatusAlertRow("vram", AlertLevel.Warning, "VRAM used is 85 % (6.8 of 8 GB), warns at 80 %.", "Sends no notifications.",
             new(StatusActionKind.ShowGraph, "Show graph", "vram"), null), report.Alerts[1]);
         Assert.Equal(StatusActionKind.ShowGraph, report.Alerts[0].Action?.Kind); // nothing to silence, also when critical
 
@@ -84,7 +84,7 @@ public class LimitWatchTests
 
         Assert.Equal("2 critical, 2 warnings", report.Header.Text);
         Assert.StartsWith("CPU package is 97 °C, critical from 95.", report.Line.Text, StringComparison.Ordinal); // the one with an alert leads
-        Assert.Equal(["CPU package is 97 °C, critical from 95.", "P-Core 5 is 97 °C, critical from 95.", "GPU hot spot is 96 °C, warns at 95.", "VRAM used is 6.8 of 8 GB, warns at 80 %."],
+        Assert.Equal(["CPU package is 97 °C, critical from 95.", "P-Core 5 is 97 °C, critical from 95.", "GPU hot spot is 96 °C, warns at 95.", "VRAM used is 85 % (6.8 of 8 GB), warns at 80 %."],
             report.Alerts.Select(a => a.Text));
         Assert.Equal(["Silence until it clears", "Show graph", "Show graph", "Show graph"], report.Alerts.Select(a => a.Action?.Text));
     }

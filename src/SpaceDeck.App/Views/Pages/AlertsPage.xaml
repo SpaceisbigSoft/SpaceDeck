@@ -61,8 +61,8 @@
           <TextBlock Style="{DynamicResource Ui.Caption}" Text="Sensor" VerticalAlignment="Bottom" />
           <TextBlock Grid.Column="1" Style="{DynamicResource Ui.Caption}" Text="Warns at" VerticalAlignment="Bottom" />
           <TextBlock Grid.Column="2" Style="{DynamicResource Ui.Caption}" Text="Critical from" Margin="0,0,8,0" VerticalAlignment="Bottom" />
-          <TextBlock Grid.Column="3" Style="{DynamicResource Ui.Caption}" Text="Warns below" Margin="0,0,8,0" VerticalAlignment="Bottom" />
-          <TextBlock Grid.Column="4" Style="{DynamicResource Ui.Caption}" Text="Critical below" Margin="0,0,8,0" VerticalAlignment="Bottom" />
+          <TextBlock Grid.Column="3" Style="{DynamicResource Ui.Caption}" Text="Warns at or below" Margin="0,0,8,0" VerticalAlignment="Bottom" />
+          <TextBlock Grid.Column="4" Style="{DynamicResource Ui.Caption}" Text="Critical at or below" Margin="0,0,8,0" VerticalAlignment="Bottom" />
           <TextBlock Grid.Column="6" Style="{DynamicResource Ui.Caption}" Text="Alert" HorizontalAlignment="Right" VerticalAlignment="Bottom" />
         </Grid>
         <ItemsControl ItemsSource="{Binding ShownRows}" Focusable="False">

@@ -30,6 +30,18 @@ public sealed class FullLoadTracker
 
     public bool IsFull { get; private set; }
 
+    /// <summary>
+    /// Whether the words "Full load" stood there at the last reading. They come with <see cref="IsFull"/> and go at once when the
+    /// reading drops under <see cref="EndsBelow"/>, but then return only from the threshold itself: around 85 % they came and
+    /// went with every reading.
+    /// </summary>
+    public bool HasWords { get; private set; }
+
+    /// <summary><see cref="HasWords"/> for the reading shown now, which may be newer than the last one added. Changes nothing.</summary>
+    /// <param name="share">As in <see cref="Update"/>; without one there are no words.</param>
+    public bool HasWordsAt(double? share, int percent, bool isFan = false) =>
+        IsFull && share is { } s && double.IsFinite(s) && s >= (HasWords ? EndsBelow(percent, isFan) : percent / 100.0);
+
     /// <summary>The share of the maximum (0–1) under which full load ends.</summary>
     public static double EndsBelow(int percent, bool isFan) => Math.Max(1, percent - (isFan ? FanOffBelow : OffBelow)) / 100.0;
 
@@ -46,6 +58,16 @@ public sealed class FullLoadTracker
             return IsFull;
         }
 
+        var wasFull = IsFull;
+        Follow(share, percent, nowMs, isStopped, isFan);
+
+        // One missed reading doesn't take the words away for good.
+        HasWords = IsFull && (!wasFull || (share is { } s && double.IsFinite(s) ? HasWordsAt(s, percent, isFan) : HasWords));
+        return IsFull;
+    }
+
+    private void Follow(double? share, int percent, long nowMs, bool isStopped, bool isFan)
+    {
         if (nowMs < _lastMs)
         {
             // The clock was set back: only the run being timed is lost.
@@ -62,7 +84,7 @@ public sealed class FullLoadTracker
         {
             _sinceMs = null;
             IsFull = false;
-            return false;
+            return;
         }
 
         // A missed reading doesn't end full load at once, but it doesn't support it either, and it breaks a run up.
@@ -71,7 +93,7 @@ public sealed class FullLoadTracker
         if (!changing)
         {
             _sinceMs = null;
-            return IsFull;
+            return;
         }
 
         _sinceMs ??= nowMs;
@@ -81,7 +103,5 @@ public sealed class FullLoadTracker
             IsFull = !IsFull;
             _sinceMs = null;
         }
-
-        return IsFull;
     }
 }

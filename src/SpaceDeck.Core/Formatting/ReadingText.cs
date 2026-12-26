@@ -34,6 +34,16 @@ public static class ReadingText
         return decimals is { } d ? UnitFormatter.Format(kind, value, d, temperatureUnit, culture) : Value(kind, value, temperatureUnit, culture);
     }
 
+    /// <summary>
+    /// "95 of 172 W": watts beside the highest held. A short peak goes above that one, and then it is the end itself ("174 of
+    /// 174 W"), so the words stay the same.
+    /// </summary>
+    public static string Power(float watts, double most, IFormatProvider? culture = null)
+    {
+        var number = Tile(SensorKind.Power, watts, culture: culture);
+        return $"{number[..^2]} of {Tile(SensorKind.Power, Math.Max(watts, (float)most), culture: culture)}";
+    }
+
     /// <summary>"6.8 of 8 GB" (or "600 of 900 MB" below 1 GB); without a known total just "6.8 GB".</summary>
     /// <param name="kind">Both values' kind: <see cref="SensorKind.SmallData"/> counts in MB, <see cref="SensorKind.Data"/> in GB.</param>
     public static string Memory(SensorKind kind, double? used, double? total, IFormatProvider? culture = null)

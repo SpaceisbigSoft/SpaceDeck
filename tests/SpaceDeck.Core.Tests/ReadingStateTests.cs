@@ -282,4 +282,12 @@ public class ReadingStateTests
         screen.Sent(stopped: false);
         Assert.True(screen.ShouldDraw(stopped: true)); // the next stop is told again
     }
+
+    /// <summary>"170 of 172 W" became "174 W" for a second at a short peak.</summary>
+    [Theory]
+    [InlineData(170, "170 of 172 W")]
+    [InlineData(174, "174 of 174 W")]
+    [InlineData(8.4f, "8.4 of 172 W")]
+    public void Watts_KeepTheirWords_AboveTheHighestHeld(float watts, string expected) =>
+        Assert.Equal(expected, ReadingText.Power(watts, 172, CultureInfo.InvariantCulture));
 }

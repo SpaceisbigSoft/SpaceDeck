@@ -28,8 +28,8 @@
       </Grid.RowDefinitions>
       <TextBlock Style="{DynamicResource Ui.Label}" Text="Warns at" VerticalAlignment="Center" />
       <TextBlock Grid.Row="1" Style="{DynamicResource Ui.Label}" Text="Critical from" VerticalAlignment="Center" />
-      <TextBlock Grid.Row="2" Style="{DynamicResource Ui.Label}" Text="Warns below" VerticalAlignment="Center" />
-      <TextBlock Grid.Row="3" Style="{DynamicResource Ui.Label}" Text="Critical below" VerticalAlignment="Center" />
+      <TextBlock Grid.Row="2" Style="{DynamicResource Ui.Label}" Text="Warns at or below" VerticalAlignment="Center" />
+      <TextBlock Grid.Row="3" Style="{DynamicResource Ui.Label}" Text="Critical at or below" VerticalAlignment="Center" />
       <TextBox x:Name="First" Grid.Column="1" Style="{DynamicResource Ui.TextBox}" Text="{Binding WarningAbove}" VerticalAlignment="Center" AutomationProperties.Name="Warns at" />
       <TextBox Grid.Row="1" Grid.Column="1" Style="{DynamicResource Ui.TextBox}" Text="{Binding CriticalAbove}" VerticalAlignment="Center" AutomationProperties.Name="Critical from" />
       <TextBox Grid.Row="2" Grid.Column="1" Style="{DynamicResource Ui.TextBox}" Text="{Binding WarningBelow}" VerticalAlignment="Center" AutomationProperties.Name="Warns at or below" />

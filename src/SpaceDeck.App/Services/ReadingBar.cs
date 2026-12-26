@@ -308,8 +308,8 @@ public sealed partial class ReadingBar : ObservableObject, IDisposable
 
         switch (ReadingRules.NearMaximumOf(facts))
         {
-            case NearMaximum.FullLoad when facts is { Kind: SensorKind.Power, Maximum: { } max } && v <= max:
-                return $"{Split(Format(v)).Number} of {Format((float)max)}";
+            case NearMaximum.FullLoad when facts is { Kind: SensorKind.Power, Maximum: { } max }:
+                return ReadingText.Power(v, max);
             case NearMaximum.FillingUp when facts.Kind is SensorKind.Data or SensorKind.SmallData:
                 return ReadingText.Memory(facts.Kind, v, facts.Maximum);
             default:

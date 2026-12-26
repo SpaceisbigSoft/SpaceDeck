@@ -40,6 +40,40 @@ public class ReadingStatesTests
     }
 
     [Fact]
+    public void AShortPeakAboveTheHighestHeld_KeepsTheRowsWords()
+    {
+        PowerScale.Initialize(new AppSettings { PowerMaxWatts = { ["states/power"] = 172 }, PowerBusyWatts = { ["states/power"] = 172 } });
+        try
+        {
+            var power = Item("states/power", "CPU Package", SensorKind.Power, HardwareKind.Cpu);
+            power.Update(170, 0, 170, 1000);
+            using var bar = new ReadingBar(power, null, new DisplayOptions());
+            Assert.Equal("170 of 172 W", bar.RowText);
+            power.Update(174, 0, 174, 2000);
+            Assert.Equal("174 of 174 W", bar.RowText);
+        }
+        finally
+        {
+            PowerScale.Initialize(new AppSettings()); // nothing learned, as before
+        }
+    }
+
+    [Fact]
+    public void AReadingAtItsLimit_KeepsItsMarkEverywhere_UntilItIsClearlyBack()
+    {
+        var item = Item("states/hover", "GPU Core", SensorKind.Temperature, HardwareKind.Gpu);
+        item.Rule = new AlertRule { SensorId = "states/hover", WarningAbove = 80, CriticalAbove = 90 };
+        using var bar = new ReadingBar(item, null, new DisplayOptions());
+        foreach (var (value, state) in new[] { (79.9f, BarState.Normal), (80, BarState.Warning), (79.9f, BarState.Warning), (90, BarState.Critical), (89.9f, BarState.Critical), (78, BarState.Normal) })
+        {
+            item.Update(value, 30, 90, 1000);
+            Assert.Equal((state, state), (bar.State, ReadingStates.StateOf(item, ReadingStates.FactsOf(item)).State));
+            Assert.Equal(state == BarState.Normal ? AlertLevel.Normal : state == BarState.Warning ? AlertLevel.Warning : AlertLevel.Critical,
+                Controls.SensorCell.Describe(item, Controls.SensorPart.Name, default).Level);
+        }
+    }
+
+    [Fact]
     public void ATemperatureWithoutARule_WarnsOnlyInTheClassicLook()
     {
         var core = Item("states/core", "P-Core #1", SensorKind.Temperature, HardwareKind.Cpu);

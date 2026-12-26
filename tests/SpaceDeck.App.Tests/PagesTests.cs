@@ -101,7 +101,7 @@ public class PagesTests
 
         SkinManager.Apply("MonochromeDark", newLook: false);
         SkinManager.Apply("MonochromeDark", newLook: true); // asks again
-        Assert.Equal(["P-Core 5 is 97 °C, critical from 95.", "VRAM used is 6.8 of 8 GB, warns at 80 %."], app.Status.Alerts.Select(a => a.Row.Text));
+        Assert.Equal(["P-Core 5 is 97 °C, critical from 95.", "VRAM used is 85 % (6.8 of 8 GB), warns at 80 %."], app.Status.Alerts.Select(a => a.Row.Text));
         Assert.All(app.Status.Alerts, a => Assert.EndsWith("Sends no notifications.", a.Row.Detail, StringComparison.Ordinal));
         Assert.Equal(["t5", "used"], app.Store.Sensors.Where(s => SensorCell.Describe(s, SensorPart.Name, MissingColumns.None).Level != AlertLevel.Normal).Select(s => s.Id));
         Assert.Empty(app.Alerts.Alerts.Active);
