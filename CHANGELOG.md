@@ -45,7 +45,7 @@ Update the app and the background service together; the installer does both.
 - **Dashboards use the whole width of their window**, and the Cooling group grows until every fan fits. The default dashboard's
   first row is lower, so the times of the bottom chart fit; for a dashboard of yours: "Reset to default layout…".
 - **A graphics card that isn't found** is a warning in the status line, with "Choose card…" and "Remove its tiles…" for all its
-  tiles at once. The tiles themselves are quiet.
+  tiles at once. The tiles themselves are quiet, and alerts still come first.
 - **Cooler screen:** the ready-made displays show one group at a time with the preview beside them. The preview shows only
   pictures that were really sent, dimmed with the time once sending stops. On "Color ring" the coolant's bar ends at 60 °C
   (higher if your limit is close to that or above), so its red part goes to the end.
