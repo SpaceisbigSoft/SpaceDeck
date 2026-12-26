@@ -283,7 +283,7 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     /// </summary>
     private string? OwnTitle =>
         SkinManager.NewLook && Spec.Title == Core.Status.StatusNames.FormerBoardPump && Reading?.Sensor is { } sensor
-            && Core.Status.StatusNames.IsPumpHeader(sensor.Kind, sensor.HardwareKind, sensor.OriginalName)
+            && sensor.Kind == SensorKind.Fan && PumpNames.SaysPump(sensor.OriginalName)
             ? Core.Status.StatusNames.Pump(sensor.HardwareKind) : Spec.Title;
 
     /// <summary>

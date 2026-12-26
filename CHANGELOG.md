@@ -99,6 +99,8 @@ In the new look only:
 - With a card and graphics in the processor, the card is the main one everywhere: sidebar, tray, cooler screen and new
   dashboards too. Both keep their own names when the driver numbers them anew.
 - Graphics in the processor no longer warn that their small share of memory is full, and warn at 100 °C instead of 80 °C.
+- Radeon cards warn later, because their hottest points reach 90 to 102 °C in normal games: hot spot at 105 °C (critical 109),
+  memory at 100 °C (critical 105); both warned at 95 °C before.
 - "GPU memory activity" and "GPU core power" have names of their own. Replacing an NVIDIA card with a Radeon, or back, no
   longer mixes up how busy the memory is with how full it is.
 
@@ -106,6 +108,8 @@ In the new look only:
 - No false "CMOS battery" alert on Gigabyte X570 AORUS MASTER and ULTRA.
 - No "Coolant: No reading" on ASUS boards without a coolant probe, and no "Pump 0 RPM" for an empty pump header in the tray
   and on new dashboards.
+- A header that takes a fan or a pump ("System Fan #5 / Pump") counts as a fan, so a case fan that stops there raises no pump
+  alert. **If your pump is on such a header, rename it to something with "pump"** to get its alert back.
 - The board's temperature, pump duty, chipset and VRM readings are found on more boards, and boards with two sensor chips
   tell their fans apart.
 

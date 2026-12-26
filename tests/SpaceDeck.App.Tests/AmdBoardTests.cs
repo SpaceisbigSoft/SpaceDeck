@@ -66,6 +66,8 @@ public sealed class AmdBoardTests
 
         public string Board { get; }
 
+        public AppSettings Settings => _settings;
+
         public SensorStore Store { get; }
 
         public DashboardRepository Repository { get; }
@@ -468,5 +470,30 @@ public sealed class AmdBoardTests
             new(Board, Chip, SensorKind.Control, 1, "System Fan #10 PWM", 50), new(Board, Chip, SensorKind.Control, 3, "CPU Fan #2 PWM", 50)]);
         string? Duty(string name) => pc.Store.Sensors.Single(s => s.Kind == SensorKind.Fan && s.OriginalName == name).Duty?.OriginalName;
         Assert.Equal((null, "System Fan #10 PWM", null, "CPU Fan #2 PWM"), (Duty("System Fan #1"), Duty("System Fan #10"), Duty("CPU Fan"), Duty("CPU Fan #2")));
+    });
+
+    /// <summary>"System Fan #5 / Pump" with a case fan that its curve stops, as on Gigabyte's X570 boards.</summary>
+    [Fact]
+    public void ACaseFanOnAHeaderThatTakesEither_MayStop_UntilItIsNamedAPump() => WpfApp.Run(true, () =>
+    {
+        const string Board = "lhm:/lpc/it8792e/0";
+        Reading[] Pc570(float rpm) => [Cpu, .. Fans("lhm:/lpc/it8688e/0", ("CPU Fan", 1200)), .. Fans(Board, ("System Fan #5 / Pump", rpm)), new(Board, Chip, SensorKind.Control, 0, "System Fan #5 / Pump", 0)];
+        using var pc = new Pc("Gigabyte X570 AORUS PRO", Pc570(900));
+        using var alerts = new AlertService(pc.Store, pc.Settings, WpfApp.SilentTray(), new SensorLinker(pc.Store.Customizations, pc.Settings), new NtfyService(pc.Settings));
+        pc.Find(Pc570(900));
+        pc.Read();
+        pc.Find(Pc570(0));
+        pc.Read();
+        var fan = pc.Store.SensorsById[$"{Board}/fan/0"];
+        Assert.Null(fan.Rule);
+        Assert.Equal((ReadingStateKind.StoppedFan, ValueLevel.Normal), (fan.State.Kind, fan.Level));
+        Assert.Null(pc.PumpTile);
+
+        pc.Store.Customizations.Set(fan.Id, new SpaceDeck.Core.Customization.SensorOverride { Name = "AIO pump" });
+        Assert.Equal(200, fan.Rule?.CriticalBelow);
+        Assert.Equal(ReadingStateKind.Live, fan.State.Kind);
+        Assert.Equal(fan, DefaultDashboard.Pumps(pc.Store.Sensors).Single());
+        pc.Store.Customizations.Set(fan.Id, new SpaceDeck.Core.Customization.SensorOverride { Name = "Front fan" });
+        Assert.Null(fan.Rule);
     });
 }

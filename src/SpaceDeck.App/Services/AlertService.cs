@@ -83,6 +83,15 @@ public sealed class AlertService : IDisposable
         _tray = tray;
         _fanMemory = new FanMemory(settings.FansSeenSpinning);
         store.CatalogApplied += Rebuild;
+        store.CustomizationApplied += _ =>
+        {
+            // A name can make a pump of a header that takes a fan as well, and take that back.
+            if (_store.Sensors.Any(s => s.Kind == SensorKind.Fan && CustomRuleFor(s.Id) is null && (s.Rule is null) != (DefaultRuleFor(s) is null)))
+            {
+                Rebuild();
+                RulesChanged?.Invoke();
+            }
+        };
         store.ValuesApplied += Evaluate;
         _seeksNewLimits = settings.NewLimitsPending == true && !AppMode.IsReplay;
         store.PropertyChanged += (_, e) =>

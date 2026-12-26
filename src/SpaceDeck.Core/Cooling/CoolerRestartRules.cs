@@ -155,7 +155,7 @@ public static class CoolerRestartSensors
     /// restart names the header. A board with several must have them all turning (the lowest counts).
     /// </summary>
     public static int[] PumpHeaders(SensorCatalog catalog) => Find(catalog, SensorKind.Fan, IsBoard,
-        name => name.Contains("Pump", StringComparison.OrdinalIgnoreCase));
+        PumpNames.SaysPump); // also "System Fan #5 / Pump": the user is asked, and one that stands still keeps it from restarting
 
     /// <summary>All of the motherboard's fan and pump headers.</summary>
     public static int[] BoardFans(SensorCatalog catalog) => Find(catalog, SensorKind.Fan, IsBoard, _ => true);

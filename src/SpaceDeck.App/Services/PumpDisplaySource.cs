@@ -122,7 +122,7 @@ public static class PumpDisplaySource
     private static ArtReading? Fans(SensorStore store, SensorItem? pump, bool isStopped)
     {
         var fans = store.Sensors.Where(s => s.Kind == SensorKind.Fan && s != pump && s.HardwareKind != HardwareKind.Gpu
-            && !s.OriginalName.Contains("Pump", StringComparison.OrdinalIgnoreCase) && !s.Name.Contains("Pump", StringComparison.OrdinalIgnoreCase)).ToList();
+            && !s.IsPump && !(s.IsRenamed && PumpNames.SaysPump(s.Name))).ToList();
         if (fans.Count == 0)
         {
             return null;

@@ -39,8 +39,13 @@ public static class TemperatureLimits
             // In the processor, which runs at 95 °C and more on purpose.
             HardwareKind.Gpu when Is(name, "GPU Core") && GpuNames.IsAmdIntegrated(hardwareName) => (100, 105),
             HardwareKind.Gpu when Is(name, "GPU Core") => (80, 88),
+            // Radeon cards reach 90 to 102 °C there in normal games; they slow down at 110 °C and, by the memory's maker, from 105 °C.
+            HardwareKind.Gpu when Is(name, "GPU Hot Spot") && IsRadeon(sensorId) => (105, 109),
             HardwareKind.Gpu when Is(name, "GPU Hot Spot") => (95, 105),
-            HardwareKind.Gpu when Is(name, "GPU Memory") => (95, 105), // AMD memory junction
+            // AMD's memory junction. Vega and Radeon VII have another kind of memory, whose limit isn't known here: as before.
+            HardwareKind.Gpu when Is(name, "GPU Memory") && IsRadeon(sensorId) && !hardwareName.Contains("Vega", StringComparison.OrdinalIgnoreCase)
+                && !hardwareName.Contains("VII", StringComparison.OrdinalIgnoreCase) => (100, 105),
+            HardwareKind.Gpu when Is(name, "GPU Memory") => (95, 105),
             HardwareKind.Gpu when Is(name, "GPU Memory Junction") => (95, 105),
             // Hard disks: WD gives 60 °C as the highest for all WD Blue 3.5-inch models (product brief, read 2026-12-24), and the
             // warning comes 5 °C before it. NVMe drives throttle around 70–80 °C.
@@ -72,4 +77,6 @@ public static class TemperatureLimits
     }
 
     private static bool Is(string name, string expected) => name.Equals(expected, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsRadeon(string sensorId) => sensorId.Contains(":/gpu-amd/", StringComparison.OrdinalIgnoreCase);
 }

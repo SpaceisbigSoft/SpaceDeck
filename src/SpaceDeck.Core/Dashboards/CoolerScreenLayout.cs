@@ -6,7 +6,8 @@ namespace SpaceDeck.Core.Dashboards;
 /// <summary>What the cooler screen layout needs to know about a sensor (the app maps its live sensors to this).</summary>
 /// <param name="OriginalName">The name the hardware reports (never the user's rename), so the picks recognize it.</param>
 /// <param name="HardwareName">Tells a graphics card from graphics in the processor.</param>
-public sealed record ScreenSensor(string Id, string HardwareId, HardwareKind HardwareKind, SensorKind Kind, string OriginalName, bool IsAdvanced, string HardwareName = "");
+/// <param name="ShownName">The user's own name, or the one shown (<see cref="PumpNames.IsPump"/>).</param>
+public sealed record ScreenSensor(string Id, string HardwareId, HardwareKind HardwareKind, SensorKind Kind, string OriginalName, bool IsAdvanced, string HardwareName = "", string? ShownName = null);
 
 /// <summary>The readings the built-in cooler screen layout shows, most important first; any may be missing.</summary>
 public sealed record CoolerScreenPicks(ScreenSensor? Cpu, ScreenSensor? Gpu, ScreenSensor? Coolant, ScreenSensor? Pump);
@@ -43,8 +44,8 @@ public static class CoolerScreenLayout
             ?? cooler.FirstOrDefault(IsCoolant) // never just any temperature of the cooler: it may not be the liquid's
             ?? sensors.FirstOrDefault(s => s.Kind == SensorKind.Temperature && Has(s, "Coolant"))
             ?? sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Cooler && IsCoolant(s));
-        var pump = cooler.FirstOrDefault(s => s.Kind == SensorKind.Fan && Has(s, "Pump"))
-            ?? sensors.FirstOrDefault(s => s.Kind == SensorKind.Fan && Has(s, "Pump"));
+        var pump = cooler.FirstOrDefault(IsPump)
+            ?? sensors.FirstOrDefault(IsPump);
 
         return new CoolerScreenPicks(
             PickNamed(sensors, HardwareKind.Cpu, SensorKind.Temperature, CpuTemperatureNames),
@@ -140,6 +141,8 @@ public static class CoolerScreenLayout
     }
 
     private static bool IsCoolant(ScreenSensor sensor) => StatusNames.IsCoolant(sensor.Kind, sensor.OriginalName);
+
+    private static bool IsPump(ScreenSensor sensor) => sensor.Kind == SensorKind.Fan && PumpNames.IsPump(sensor.OriginalName, sensor.ShownName);
 
     private static bool Has(ScreenSensor sensor, string text) => sensor.OriginalName.Contains(text, StringComparison.OrdinalIgnoreCase);
 

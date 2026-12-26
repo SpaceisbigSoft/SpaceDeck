@@ -33,7 +33,7 @@ public sealed partial class TileViewModel
 
     /// <summary>The title in full, for its tooltip: "Motherboard pump" where the tile says "Board pump".</summary>
     public string FullTitle =>
-        Reading?.Sensor is { } sensor && StatusNames.IsPumpHeader(sensor.Kind, sensor.HardwareKind, sensor.OriginalName)
+        Reading?.Sensor is { } sensor && sensor.Kind == SensorKind.Fan && PumpNames.SaysPump(sensor.OriginalName)
             && Title == StatusNames.Pump(sensor.HardwareKind) ? StatusNames.ClassicPump(sensor.HardwareKind)! : Title;
 
     /// <summary>A Cooling group: how many fans a PC has isn't known when a dashboard is made, so it is shown as high as its rows.</summary>

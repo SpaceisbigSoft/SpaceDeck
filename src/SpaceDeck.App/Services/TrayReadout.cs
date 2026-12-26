@@ -21,6 +21,7 @@ public sealed class TrayReadout
         _tray = tray;
         _alerts = alerts;
         store.CatalogApplied += FindSensors;
+        store.CustomizationApplied += _ => FindSensors(); // a name can make a pump of a header
         store.ValuesApplied += OnValues;
         store.PropertyChanged += (_, e) =>
         {

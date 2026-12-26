@@ -680,7 +680,7 @@ public static class StatusPicker
     /// it never says that the pump runs. By the hardware's own name for it, as <see cref="Cooling.CoolerRestartText"/> has it. Said only from a reading that is there now.
     /// </summary>
     private static string Pump(StatusInput input) =>
-        input.Sensors.FirstOrDefault(s => !s.IsLost && s.Value >= 1 && StatusNames.IsPumpHeader(s.Kind, s.HardwareKind, s.OriginalName)) is { Value: { } rpm } header
+        input.Sensors.FirstOrDefault(s => !s.IsLost && s.Value >= 1 && StatusNames.IsPumpHeader(s.Kind, s.HardwareKind, s.OriginalName, s.Name)) is { Value: { } rpm } header
             ? $" The motherboard’s {header.OriginalName} header reads {Value(SensorKind.Fan, rpm, input)}."
             : "";
 

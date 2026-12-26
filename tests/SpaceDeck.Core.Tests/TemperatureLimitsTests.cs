@@ -9,6 +9,15 @@ public sealed class TemperatureLimitsTests
         TemperatureLimits.For(hardware, hardwareName, name, id, battery);
 
     [Theory]
+    [InlineData("AMD Radeon RX 9070 XT", "GPU Hot Spot", 7, 105, 109)]
+    [InlineData("AMD Radeon RX 9070 XT", "GPU Memory", 1, 100, 105)]
+    [InlineData("AMD Radeon RX 9070 XT", "GPU Core", 0, 80, 88)]
+    [InlineData("Radeon RX Vega", "GPU Memory", 1, 95, 105)]
+    [InlineData("AMD Radeon VII", "GPU Memory", 1, 95, 105)]
+    public void Radeon_RunsHotterAtItsHottestPoints(string card, string name, int index, double warning, double critical) =>
+        Assert.Equal((warning, critical), Of(HardwareKind.Gpu, name, card, $"lhm:/gpu-amd/0/temperature/{index}"));
+
+    [Theory]
     [InlineData("AMD Ryzen 9 3950X 16-Core Processor", 95d, 94, 100)]
     [InlineData("AMD Ryzen 5 3600", 95d, 94, 100)]
     [InlineData("AMD Ryzen 9 5950X", 90d, 92, 97)]

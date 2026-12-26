@@ -327,7 +327,7 @@ public static class DashboardStarters
     private static Part? Cooling(IReadOnlyList<StarterSensor> sensors)
     {
         var fans = sensors.Where(s => s is { Kind: SensorKind.Fan, IsExtra: false } && s.HardwareKind != HardwareKind.Gpu).ToList();
-        var chosen = CoolingParts.Choose([.. fans.Select(f => new CoolingFan(f.OriginalName, f.HardwareKind == HardwareKind.Cooler, f.IsDriven, f.HasTurned))]);
+        var chosen = CoolingParts.Choose([.. fans.Select(f => new CoolingFan(f.OriginalName, f.HardwareKind == HardwareKind.Cooler, f.IsDriven, f.HasTurned, f.Name))]);
         List<(string, PartReading)> rows = [];
         if (Coolant(sensors) is not null)
         {
@@ -375,7 +375,7 @@ public static class DashboardStarters
 
     /// <summary>The cooler's own pump speed before the motherboard's; not a header where nothing has ever turned.</summary>
     private static StarterSensor? Pump(IReadOnlyList<StarterSensor> sensors) =>
-        sensors.Where(s => s.Kind == SensorKind.Fan && Has(s, "Pump") && (s.HardwareKind == HardwareKind.Cooler || s.HasTurned != false)).OrderByDescending(s => s.HardwareKind == HardwareKind.Cooler).FirstOrDefault();
+        sensors.Where(s => s.Kind == SensorKind.Fan && PumpNames.IsPump(s.OriginalName, s.Name) && (s.HardwareKind == HardwareKind.Cooler || s.HasTurned != false)).OrderByDescending(s => s.HardwareKind == HardwareKind.Cooler).FirstOrDefault();
 
     private static bool HasMemoryUsed(IReadOnlyList<StarterSensor> sensors) =>
         sensors.Any(s => s is { HardwareKind: HardwareKind.Memory, Kind: SensorKind.Data } && Has(s, "Used") && !s.HardwareName.Contains("Virtual", StringComparison.OrdinalIgnoreCase));

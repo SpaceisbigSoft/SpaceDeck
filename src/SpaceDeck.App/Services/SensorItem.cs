@@ -102,6 +102,9 @@ public sealed class SensorItem : ObservableObject
     /// <summary>The hardware's own name. Use this (not <see cref="Name"/>) to recognize sensors in code.</summary>
     public string OriginalName { get; }
 
+    /// <summary>A pump, by its names (<see cref="PumpNames"/>).</summary>
+    public bool IsPump => Kind == SensorKind.Fan && PumpNames.IsPump(OriginalName, _givenName);
+
     /// <summary>Hidden by the user: left out of lists and pickers, still works where already used.</summary>
     public bool IsHidden { get; private set; }
 
@@ -322,7 +325,7 @@ public sealed class SensorItem : ObservableObject
     {
         var hasValue = Value is { } v && float.IsFinite(v);
         var state = hasValue && Kind == SensorKind.Fan && Level == ValueLevel.Normal && SensorAdvisories.IsStoppedOnPurpose(Value, Duty?.Value)
-            && !OriginalName.Contains("pump", StringComparison.OrdinalIgnoreCase) // a pump never stops on purpose
+            && !IsPump // a pump never stops on purpose
                 ? ReadingState.StoppedFan
                 : !hasValue && _isSwitchedOff ? ReadingState.SwitchedOff(null)
                 : ReadingState.OfSensor(hasValue, _settling, IsLost, _lastReading, HardwareKind, DateTime.Now, t => Appearance.Time(t));
@@ -443,6 +446,7 @@ public sealed class SensorItem : ObservableObject
             OnPropertyChanged(nameof(Name));
             OnPropertyChanged(nameof(ListName));
             OnPropertyChanged(nameof(IsRenamed));
+            RefreshState(); // a name can make a pump of a header, and that never stops on purpose
         }
 
         var hidden = o?.Hidden ?? false;

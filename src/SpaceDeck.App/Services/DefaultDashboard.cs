@@ -72,7 +72,7 @@ public static class DefaultDashboard
             ?? sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Battery && s.Kind == SensorKind.Level);
         var batteryRate = sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Battery && s.Kind == SensorKind.Power);
         var pumps = Pumps(sensors);
-        var pump = as030 ? pumps.FirstOrDefault() : PumpToShow(pumps) ?? (keepsPump ? pumps.FirstOrDefault() : null);
+        var pump = as030 ? sensors.FirstOrDefault(s => s.Kind == SensorKind.Fan && PumpNames.SaysPump(s.OriginalName)) : PumpToShow(pumps) ?? (keepsPump ? pumps.FirstOrDefault() : null);
         var system = Pick(sensors, HardwareKind.SuperIo, SensorKind.Temperature, ["System", "Motherboard", "MB"], anyFallback: false)
             ?? (as030 ? null : Pick(sensors, HardwareKind.SuperIo, SensorKind.Temperature, ["System #1"], anyFallback: false) // Gigabyte
                 ?? Pick(sensors, HardwareKind.EmbeddedController, SensorKind.Temperature, ["Motherboard"], anyFallback: false)); // ASUS
@@ -156,7 +156,7 @@ public static class DefaultDashboard
 
     /// <summary>Every sensor that the hardware calls a pump, in the order of the catalog: the motherboard's headers first.</summary>
     internal static IReadOnlyList<SensorItem> Pumps(IEnumerable<SensorItem> sensors) =>
-        [.. sensors.Where(s => s.Kind == SensorKind.Fan && s.OriginalName.Contains("Pump", StringComparison.OrdinalIgnoreCase))];
+        [.. sensors.Where(s => s.IsPump)];
 
     /// <summary>
     /// The pump that a tile or the tray shows: the first that turns or isn't read yet, else the cooler's own, else one that has stopped.
@@ -198,7 +198,7 @@ public static class DefaultDashboard
 
     /// <summary>The processor, graphics card, coolant and pump a cooler screen shows.</summary>
     internal static CoolerScreenPicks PickForCooler(IEnumerable<SensorItem> sensors, string? coolerHardwareId) => CoolerScreenLayout.Pick(
-        sensors.Select(s => new ScreenSensor(s.Id, s.HardwareId, s.HardwareKind, s.Kind, s.OriginalName, s.IsAdvanced, s.GroupName)).ToList(), coolerHardwareId);
+        sensors.Select(s => new ScreenSensor(s.Id, s.HardwareId, s.HardwareKind, s.Kind, s.OriginalName, s.IsAdvanced, s.GroupName, s.Name)).ToList(), coolerHardwareId);
 
     /// <summary>One of the ready-made dashboards of "New dashboard" for the sensors there are (<see cref="DashboardStarters"/>).</summary>
     public static StarterResult CreateStarter(DashboardStarter starter, IReadOnlyList<SensorItem> sensors, DashboardScreen? screen = null)

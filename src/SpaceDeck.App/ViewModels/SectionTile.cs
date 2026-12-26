@@ -450,7 +450,7 @@ public static class Sections
                 var coolant = usable.Where(s => IsCoolingGroupCoolant(s) && (s.HardwareKind == HardwareKind.Cooler || s.HasDelivered))
                     .OrderBy(s => s.HardwareKind == HardwareKind.Cooler ? 0 : 1).FirstOrDefault();
                 var fans = usable.Where(s => s.Kind == SensorKind.Fan && s.HardwareKind != HardwareKind.Gpu).ToList(); // a graphics card's are in its own section
-                var chosen = CoolingParts.Choose([.. fans.Select(f => new CoolingFan(f.OriginalName, f.HardwareKind == HardwareKind.Cooler, f.Duty is not null, HasTurned(f)))]);
+                var chosen = CoolingParts.Choose([.. fans.Select(f => new CoolingFan(f.OriginalName, f.HardwareKind == HardwareKind.Cooler, f.Duty is not null, HasTurned(f), f.Name))]);
                 var pump = chosen.Pump is { } index ? fans[index] : null;
                 var hasPumpRow = on.Contains("pump") && pump is not null;
                 List<SectionRowPlan> fanRows = !on.Contains("fans") ? []
@@ -519,7 +519,7 @@ public static class Sections
     /// </summary>
     /// <param name="pump">The pump shown in the row "Pump"; null without one.</param>
     private static string FanLabel(SensorItem fan, SensorItem? pump) =>
-        !StatusNames.IsPumpHeader(fan.Kind, fan.HardwareKind, fan.OriginalName) ? fan.Name
+        !StatusNames.IsPumpHeader(fan.Kind, fan.HardwareKind, fan.OriginalName, fan.Name) ? fan.Name
         : !fan.IsRenamed ? fan.OriginalName is "Pump" or "Pump Fan" ? PumpName(fan.HardwareKind)! : fan.OriginalName
         : pump is not null && fan.Name.Trim().Equals("Pump", StringComparison.OrdinalIgnoreCase) ? PumpName(fan.HardwareKind)!
         : fan.Name;

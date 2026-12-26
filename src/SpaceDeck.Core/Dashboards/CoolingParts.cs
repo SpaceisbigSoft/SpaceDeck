@@ -8,7 +8,8 @@ namespace SpaceDeck.Core.Dashboards;
 /// <param name="IsCooler">It belongs to a liquid cooler, not to a header of the motherboard.</param>
 /// <param name="IsDriven">Its duty is known: something controls it.</param>
 /// <param name="HasTurned">It has been seen turning; null = no reading yet.</param>
-public readonly record struct CoolingFan(string Name, bool IsCooler, bool IsDriven, bool? HasTurned);
+/// <param name="ShownName">The user's own name for it, or the one shown.</param>
+public readonly record struct CoolingFan(string Name, bool IsCooler, bool IsDriven, bool? HasTurned, string? ShownName = null);
 
 /// <summary>What a "cooling" section shows of the fans, by their index.</summary>
 /// <param name="Pump">The pump; null without one.</param>
@@ -50,7 +51,7 @@ public static class CoolingParts
         ArgumentNullException.ThrowIfNull(fans);
         var all = Enumerable.Range(0, fans.Count).ToList();
         bool IsUsed(int i) => fans[i].IsCooler || fans[i].HasTurned != false;
-        bool IsPump(int i) => fans[i].Name.Contains("Pump", StringComparison.OrdinalIgnoreCase);
+        bool IsPump(int i) => PumpNames.IsPump(fans[i].Name, fans[i].ShownName);
         var someDriven = fans.Any(f => f.IsDriven);
         bool Counts(int i) => !someDriven || fans[i].IsDriven || fans[i].IsCooler;
 

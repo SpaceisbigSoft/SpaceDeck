@@ -82,10 +82,11 @@ public static class StatusNames
     /// header reads. The cooler's own pump speed doesn't qualify: it comes over USB and
     /// stops together with the coolant reading.
     /// </summary>
-    public static bool IsPumpHeader(SensorKind kind, HardwareKind hardware, string originalName) =>
+    /// <param name="shownName">For a header that takes a fan as well (<see cref="PumpNames.IsPump"/>).</param>
+    public static bool IsPumpHeader(SensorKind kind, HardwareKind hardware, string originalName, string? shownName = null) =>
         kind == SensorKind.Fan
         && hardware is HardwareKind.Motherboard or HardwareKind.SuperIo or HardwareKind.EmbeddedController
-        && originalName.Contains("Pump", StringComparison.OrdinalIgnoreCase);
+        && PumpNames.IsPump(originalName, shownName);
 
     /// <summary>
     /// A moment after "since": the time when it was today, else with the date ("Dec 21, 9:14 PM"). The one wording for tiles
