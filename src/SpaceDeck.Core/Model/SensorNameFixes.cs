@@ -3,7 +3,7 @@ using System.Globalization;
 namespace SpaceDeck.Core.Model;
 
 /// <summary>
-/// Fixes two kinds of confusing sensor names from LibreHardwareMonitor, within one piece of hardware. Ids, kinds and order
+/// Fixes three kinds of confusing sensor names from LibreHardwareMonitor, within one piece of hardware. Ids, kinds and order
 /// never change, so saved names, dashboards and alerts keep working.
 /// </summary>
 /// <remarks>
@@ -14,6 +14,7 @@ namespace SpaceDeck.Core.Model;
 /// numbers the two threads of a core next to each other, so loads 1 and 2 are core 1.</item>
 /// <item>Six NVIDIA loads were all named "D3D Copy" (and two "D3D Video Encode"). Sensors of one kind that share a name
 /// get " #1", " #2" … in catalog order.</item>
+/// <item>AMD cards name how busy their memory is as NVIDIA's name how full theirs is (<see cref="GpuNames.ReadingName"/>).</item>
 /// </list>
 /// </remarks>
 public static class SensorNameFixes
@@ -25,7 +26,7 @@ public static class SensorNameFixes
     public static IReadOnlyList<SensorInfo> Apply(IReadOnlyList<SensorInfo> sensors)
     {
         ArgumentNullException.ThrowIfNull(sensors);
-        var names = sensors.Select(s => s.Name).ToArray();
+        var names = sensors.Select(s => GpuNames.ReadingName(s.Id, s.Kind, s.Name)).ToArray();
         foreach (var group in Enumerable.Range(0, sensors.Count).GroupBy(i => sensors[i].HardwareId, StringComparer.Ordinal))
         {
             var indices = group.ToList();

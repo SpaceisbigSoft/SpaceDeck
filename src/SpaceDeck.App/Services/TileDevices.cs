@@ -103,7 +103,9 @@ public static class TileDevices
             return null;
         }
 
-        var matches = store.Sensors.Where(s => s.HardwareId == hardwareId && s.Kind == known.Kind && s.OriginalName.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+        name = GpuNames.ReadingName(sensorId, known.Kind, name);
+        var matches = store.Sensors.Where(s => s.HardwareId == hardwareId && s.Kind == known.Kind
+            && GpuNames.ReadingName(s.Id, s.Kind, s.OriginalName).Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
         var sameId = sensorId.StartsWith(from.Id, StringComparison.Ordinal) ? hardwareId + sensorId[from.Id.Length..] : null;
         return matches.FirstOrDefault(s => s.Id == sameId) ?? matches.FirstOrDefault();
     }

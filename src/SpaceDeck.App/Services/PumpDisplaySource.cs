@@ -52,7 +52,7 @@ public static class PumpDisplaySource
             CpuPower = Power(DefaultDashboard.Pick(ofCpu, HardwareKind.Cpu, SensorKind.Power, ["CPU Package", "Package"], anyFallback: false)),
             GpuLoad = Load(DefaultDashboard.Pick(ofGpu, HardwareKind.Gpu, SensorKind.Load, ["GPU Core", "D3D 3D"], anyFallback: false)),
             GpuClock = Clock(DefaultDashboard.Pick(ofGpu, HardwareKind.Gpu, SensorKind.Clock, ["GPU Core"], anyFallback: false), inGigahertz: false),
-            GpuPower = Power(DefaultDashboard.Pick(ofGpu, HardwareKind.Gpu, SensorKind.Power, ["GPU Package", "GPU Power", "GPU Core"])),
+            GpuPower = Power(DefaultDashboard.Pick(ofGpu, HardwareKind.Gpu, SensorKind.Power, [.. GpuNames.PowerNames], anyFallback: false)),
             VideoMemory = Memory(DefaultDashboard.Pick(ofGpu, HardwareKind.Gpu, SensorKind.SmallData, ["GPU Memory Used", "D3D Dedicated Memory Used"], anyFallback: false), isStopped),
             Memory = Memory(store.Sensors.FirstOrDefault(s => s is { HardwareKind: HardwareKind.Memory, Kind: SensorKind.Data }
                 && s.OriginalName.Contains("Used", StringComparison.OrdinalIgnoreCase) && !s.GroupName.Contains("Virtual", StringComparison.OrdinalIgnoreCase)), isStopped),

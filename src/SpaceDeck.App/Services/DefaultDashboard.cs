@@ -22,13 +22,9 @@ public static class DefaultDashboard
         ArgumentNullException.ThrowIfNull(sensors);
         var doc = new DashboardDocument { Name = name };
 
-        // Some graphics in a processor have a temperature too: the card still leads.
-        var gpus = GpusByImportance(sensors)
-            .OrderByDescending(g => g.Any(s => s.Kind == SensorKind.Temperature))
-            .ThenBy(g => GpuNames.IsIntegrated(g[0].GroupName))
-            .ToList();
+        var gpus = GpusByImportance(sensors);
         var gpu = gpus.FirstOrDefault() ?? new List<SensorItem>();
-        var gpu2 = gpus.Skip(1).FirstOrDefault(g => g.Any(s => s.Kind == SensorKind.Temperature));
+        var gpu2 = gpus.Skip(1).FirstOrDefault(g => g.Any(s => s.Kind == SensorKind.Temperature) && !GpuNames.IsAmdIntegrated(g[0].GroupName));
 
         var cpuTemp = Pick(sensors, HardwareKind.Cpu, SensorKind.Temperature, CpuTemperatureNames);
         var gpuTemp = Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, GpuTemperatureNames);
@@ -39,6 +35,9 @@ public static class DefaultDashboard
 
         var cpuLoad = Pick(sensors, HardwareKind.Cpu, SensorKind.Load, ["CPU Total"]);
         var gpuLoad = Pick(gpu, HardwareKind.Gpu, SensorKind.Load, ["GPU Core", "D3D 3D"]);
+
+        var gpuPower = Pick(gpu, HardwareKind.Gpu, SensorKind.Power, [.. GpuNames.PowerOrCoreNames], anyFallback: false);
+        var hotSpot = Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, ["GPU Hot Spot"], anyFallback: false);
 
         // Row 0: headline numbers, 3 columns each. The new look's need three rows; the classic number would shrink in them.
         var top = topRows ?? (Themes.SkinManager.NewLook ? 3 : 4);
@@ -69,9 +68,9 @@ public static class DefaultDashboard
         foreach (var (title, sensor) in new[]
                  {
                      ("CPU power", Pick(sensors, HardwareKind.Cpu, SensorKind.Power, ["CPU Package", "Package"], anyFallback: false)),
-                     ("GPU power", Pick(gpu, HardwareKind.Gpu, SensorKind.Power, ["GPU Package", "GPU Power", "GPU Core"])),
-                     ("GPU hot spot", Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, ["GPU Hot Spot"], anyFallback: false)),
-                     ("GPU 2", gpu2 is null ? null : Pick(gpu2, HardwareKind.Gpu, SensorKind.Temperature, GpuTemperatureNames)),
+                     (gpuPower?.OriginalName == GpuNames.CorePower ? "GPU core power" : "GPU power", gpuPower),
+                     ("GPU hot spot", hotSpot == gpuTemp ? null : hotSpot),
+                     ("GPU 2", gpu2 is null ? null : Pick(gpu2, HardwareKind.Gpu, SensorKind.Temperature, GpuTemperatureNames, anyFallback: false)),
                      ("Battery", battery),
                      ("Battery power", batteryRate),
                      (pump is not null && Themes.SkinManager.NewLook ? Core.Status.StatusNames.Pump(pump.HardwareKind) ?? "Pump" : "Pump", pump),
@@ -163,7 +162,7 @@ public static class DefaultDashboard
 
     /// <summary>The processor, graphics card, coolant and pump a cooler screen shows.</summary>
     internal static CoolerScreenPicks PickForCooler(IEnumerable<SensorItem> sensors, string? coolerHardwareId) => CoolerScreenLayout.Pick(
-        sensors.Select(s => new ScreenSensor(s.Id, s.HardwareId, s.HardwareKind, s.Kind, s.OriginalName, s.IsAdvanced)).ToList(), coolerHardwareId);
+        sensors.Select(s => new ScreenSensor(s.Id, s.HardwareId, s.HardwareKind, s.Kind, s.OriginalName, s.IsAdvanced, s.GroupName)).ToList(), coolerHardwareId);
 
     /// <summary>One of the ready-made dashboards of "New dashboard" for the sensors there are (<see cref="DashboardStarters"/>).</summary>
     public static StarterResult CreateStarter(DashboardStarter starter, IReadOnlyList<SensorItem> sensors, DashboardScreen? screen = null)
@@ -185,14 +184,9 @@ public static class DefaultDashboard
     internal static SensorItem? CpuPackage(IReadOnlyList<SensorItem> sensors, string hardwareId) =>
         Pick([.. sensors.Where(s => s.HardwareId == hardwareId)], HardwareKind.Cpu, SensorKind.Temperature, CpuTemperatureNames, anyFallback: false);
 
-    /// <summary>GPUs in order of importance: discrete (has a temperature) first, then by how many sensors they report.</summary>
+    /// <summary>GPUs in order of importance (<see cref="GpuOrder"/>).</summary>
     internal static List<List<SensorItem>> GpusByImportance(IReadOnlyList<SensorItem> sensors) =>
-        sensors.Where(s => s.HardwareKind == HardwareKind.Gpu)
-            .GroupBy(s => s.HardwareId)
-            .OrderByDescending(g => g.Any(s => s.Kind == SensorKind.Temperature))
-            .ThenByDescending(g => g.Count())
-            .Select(g => g.ToList())
-            .ToList();
+        GpuOrder.MainFirst(sensors.Where(s => s.HardwareKind == HardwareKind.Gpu), s => new GpuSensor(s.HardwareId, s.GroupName, s.Kind));
 
     /// <summary>Intel first, then AMD (Zen: Tctl/Tdie), then generic names (one list, kept in Core).</summary>
     internal static readonly string[] CpuTemperatureNames = [.. CoolerScreenLayout.CpuTemperatureNames];

@@ -305,21 +305,21 @@ public static class DashboardStarters
     /// </summary>
     private static List<Part> GraphicsCards(IReadOnlyList<StarterSensor> sensors, List<string> leftOut)
     {
-        var all = GpusByImportance(sensors).Where(g => g.Any(s => s.Kind is SensorKind.Temperature or SensorKind.Load or SensorKind.Power or SensorKind.SmallData)).ToList();
-        var shown = all.Where((g, i) => i == 0 || g.Any(s => s.Kind == SensorKind.Temperature)).ToList();
+        var all = GpusByImportance(sensors).Where(g => CardRows(g).Count > 0).ToList();
+        var shown = all.Where((g, i) => i == 0 || (g.Any(s => s.Kind == SensorKind.Temperature) && !GpuNames.IsAmdIntegrated(g[0].HardwareName))).ToList();
         leftOut.AddRange(all.Except(shown).Select(g => g[0].HardwareName));
         return [.. shown.Select(g => new Part("gpu", g[0].HardwareName, CardRows(g), g[0].HardwareId, g[0].HardwareName))];
     }
 
     private static List<(string, PartReading)> CardRows(List<StarterSensor> card)
     {
-        bool Any(SensorKind kind) => card.Any(s => s.Kind == kind);
+        bool Any(SensorKind kind, IEnumerable<string> names) => card.Any(s => s.Kind == kind && names.Contains(s.OriginalName, StringComparer.OrdinalIgnoreCase));
         return Rows(
-            ("temp", "Temperature", SensorKind.Temperature, Any(SensorKind.Temperature)),
+            ("temp", "Temperature", SensorKind.Temperature, Any(SensorKind.Temperature, CoolerScreenLayout.GpuTemperatureNames)),
             ("hotspot", "Hot spot", SensorKind.Temperature, card.Any(s => s.Kind == SensorKind.Temperature && Is(s, "GPU Hot Spot"))),
-            ("load", "Load", SensorKind.Load, Any(SensorKind.Load)),
+            ("load", "Load", SensorKind.Load, Any(SensorKind.Load, ["GPU Core", "D3D 3D"])),
             ("vram", "VRAM used", SensorKind.SmallData, card.Any(s => s.Kind == SensorKind.SmallData && (Is(s, "GPU Memory Used") || Is(s, "D3D Dedicated Memory Used")))),
-            ("power", "Power", SensorKind.Power, Any(SensorKind.Power)));
+            ("power", "Power", SensorKind.Power, Any(SensorKind.Power, GpuNames.PowerOrCoreNames)));
     }
 
     /// <summary>The coolant, the pump and the driven fans, as the section finds them: without headers where nothing turns.</summary>
@@ -359,16 +359,12 @@ public static class DashboardStarters
             : null;
 
     private static List<List<StarterSensor>> GpusByImportance(IReadOnlyList<StarterSensor> sensors) =>
-        [.. sensors.Where(s => s.HardwareKind == HardwareKind.Gpu)
-            .GroupBy(s => s.HardwareId)
-            .OrderByDescending(g => g.Any(s => s.Kind == SensorKind.Temperature))
-            .ThenByDescending(g => g.Count())
-            .Select(g => g.ToList())];
+        GpuOrder.MainFirst(sensors.Where(s => s.HardwareKind == HardwareKind.Gpu), s => new GpuSensor(s.HardwareId, s.HardwareName, s.Kind));
 
     /// <summary>A card's hot spot, or its temperature when it reports none.</summary>
     private static StarterSensor? HotSpot(List<StarterSensor> card) =>
         card.FirstOrDefault(s => s.Kind == SensorKind.Temperature && Is(s, "GPU Hot Spot"))
-        ?? Pick(card, HardwareKind.Gpu, SensorKind.Temperature, CoolerScreenLayout.GpuTemperatureNames);
+        ?? Pick(card.Where(s => CoolerScreenLayout.IsGpuTemperature(s.OriginalName)), HardwareKind.Gpu, SensorKind.Temperature, CoolerScreenLayout.GpuTemperatureNames);
 
     /// <summary>The coolant's own temperature; another one of the cooler may not be the liquid's.</summary>
     private static StarterSensor? Coolant(IReadOnlyList<StarterSensor> sensors) =>

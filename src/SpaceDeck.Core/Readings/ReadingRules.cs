@@ -136,7 +136,7 @@ public static partial class ReadingRules
             return rule is { Enabled: true, HasLimits: true } ? new(rule, LimitSource.AlertRule) : null;
         }
 
-        if (reading.Colours.NearMax != SectionColours.Off && NearMaximumOf(reading) == NearMaximum.FillingUp && MaximumOf(reading) is { } full)
+        if (reading.Colours.NearMax != SectionColours.Off && NearMaximumOf(reading) == NearMaximum.FillingUp && !IsShareOfRam(reading.Hardware, reading.HardwareName) && MaximumOf(reading) is { } full)
         {
             var (warn, critical) = SectionColours.NormalizeThresholds(reading.Colours.NearMaxWarn, reading.Colours.NearMaxCritical);
             return new(new AlertRule { SensorId = reading.Id, WarningAbove = full * warn / 100, CriticalAbove = full * critical / 100 }, LimitSource.Section);
@@ -144,6 +144,12 @@ public static partial class ReadingRules
 
         return reading.Nominal is { } nominal ? new(VoltageRails.LimitsFor(reading.Id, nominal), LimitSource.VoltageRail) : null;
     }
+
+    /// <summary>
+    /// Graphics in the processor have a small part of the RAM set aside, often 512 MB, and take more as they need it: that part
+    /// is full in every game and nothing runs out.
+    /// </summary>
+    public static bool IsShareOfRam(HardwareKind hardware, string hardwareName) => hardware == HardwareKind.Gpu && GpuNames.IsIntegrated(hardwareName);
 
     /// <summary>The limits that count now: not the rule of a fan that was never seen above its limit.</summary>
     internal static ReadingLimits? LimitsInEffect(ReadingFacts reading) =>

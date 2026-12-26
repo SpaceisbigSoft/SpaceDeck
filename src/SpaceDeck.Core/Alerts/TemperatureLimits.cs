@@ -36,6 +36,8 @@ public static class TemperatureLimits
             HardwareKind.Cpu when Is(name, "Core (Tctl/Tdie)") || Is(name, "Core (Tdie)") || Is(name, "CCDs Max (Tdie)") =>
                 ProcessorLimits.Ryzen(hardwareName),
             // Not "Core (Tctl)": it stands above the real "Core (Tdie)" beside it by up to 27 °C.
+            // In the processor, which runs at 95 °C and more on purpose.
+            HardwareKind.Gpu when Is(name, "GPU Core") && GpuNames.IsAmdIntegrated(hardwareName) => (100, 105),
             HardwareKind.Gpu when Is(name, "GPU Core") => (80, 88),
             HardwareKind.Gpu when Is(name, "GPU Hot Spot") => (95, 105),
             HardwareKind.Gpu when Is(name, "GPU Memory") => (95, 105), // AMD memory junction
