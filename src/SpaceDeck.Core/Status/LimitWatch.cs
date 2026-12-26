@@ -9,7 +9,7 @@ namespace SpaceDeck.Core.Status;
 /// <param name="Value">Null when there is none right now.</param>
 public sealed record ShownReading(ReadingFacts Facts, string HardwareId, double? Value)
 {
-    /// <summary>An earlier value shown again, because a hardware read is late: it neither starts nor ends what is counted.</summary>
+    /// <summary>An earlier value shown again, because a hardware read is late: it can start what is counted, as it can raise an alert, but ends nothing.</summary>
     public bool IsRepeated { get; init; }
 }
 
@@ -253,9 +253,9 @@ public sealed class LimitWatch
         public void Update(bool isStrict, bool isMarked, bool isRaised, DateTime now, TimeSpan stays, bool isRepeated)
         {
             LastPast = isStrict || now < LastPast ? now : LastPast;
-            if (isRepeated && _isOn is not null)
+            if (isRepeated && _isOn == true)
             {
-                return; // the next real reading decides, with the time since the crossing
+                return; // only a real reading ends it
             }
 
             var isPast = _isOn is null ? isStrict : isMarked;

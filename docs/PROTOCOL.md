@@ -274,8 +274,8 @@ up to 1 s for an `lhm` read it started itself; while a read an earlier poll star
 wait for it and goes on with the last values (which the pump check of `RestartCoolerUsbRequest` doesn't count). A read still
 running after 8 s makes the `lhm` values null until it returns, and no new one starts before then. Until then the last
 numbers are sent in `ValuesMessage.Held`. A place with a number there is a repeat, whatever `Values` says: the app shows
-the held number, but raises, ends and learns nothing by it, rules for fan profiles stand still, and the history has no
-reading there. `Values` is for apps from before `Held` and stays what it was for them: the last number again during the first
+the held number. It may raise an alert or turn on a cooling rule for a fan profile, but ends none, nothing is learned by it,
+and the history has no reading there. `Values` is for apps from before `Held` and stays what it was for them: the last number again during the first
 2 s of the read, then null. A message that takes the place of one not yet delivered keeps that one's readings as readings
 (`ValuesMailbox`, in the collector's client session and in the app). The poll that follows at once on one that waited its
 whole interval sends no message when it only has repeats. After 10 s the `lhm`

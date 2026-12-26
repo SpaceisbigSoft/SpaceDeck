@@ -76,22 +76,23 @@ public class LimitWatchTests
         Assert.Equal("All 4 sensors reading, none past a limit.", Settled(1, [Package(60), Vram(5), Ram(40), Drive(70)]).Line.Text);
     }
 
-    /// <summary>While a hardware read is late the same numbers come again: one reading must not become a lasting one by that.</summary>
+    /// <summary>While a hardware read is late the same numbers come again: they count like an alert does, but end nothing.</summary>
     [Fact]
-    public void ARepeatedReading_NeitherStartsNorEndsWhatIsCounted()
+    public void ARepeatedReading_StartsWhatIsCounted_ButDoesntEndIt()
     {
         static ShownReading Again(double value) => Package(value) with { IsRepeated = true };
         Look(0, [Package(60)]);
         Look(1, [Package(90)]);
-        for (var second = 2; second < 9; second++)
-        {
-            Look(second, [Again(90)]);
-            Assert.True(_watch.HasUncounted); // marked on screen, not counted yet
-        }
-
-        Assert.Equal("1 warning", Look(9, [Package(90)]).Header.Text); // still there when it is read again
+        Look(2, [Again(90)]);
+        Assert.True(_watch.HasUncounted); // marked on screen, not counted yet
+        Assert.Equal("1 warning", Look(4, [Again(90)]).Header.Text);
+        Assert.Equal("1 warning", Look(9, [Package(90)]).Header.Text);
         Look(10, [Package(60)]);
         Assert.Equal("1 warning", Look(16, [Again(60)]).Header.Text);
+
+        var other = new LimitWatchTests(); // with the alert a repeat raised, at once
+        other.Look(0, [Package(60)]);
+        Assert.Equal("1 critical", other.Look(2, [Again(97)], new RaisedAlert("pkg", AlertLevel.Critical, Start)).Header.Text);
     }
 
     [Fact]

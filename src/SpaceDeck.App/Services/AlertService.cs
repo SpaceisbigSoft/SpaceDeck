@@ -344,16 +344,11 @@ public sealed class AlertService : IDisposable
 
         foreach (var (sensor, rule, tracker) in _watched)
         {
-            if (sensor.IsRepeated && !tracker.IsProvenBy(rule, sensor.ReadNow, sensor.Value))
-            {
-                continue; // one reading must not count twice; the count goes on with the next real one
-            }
-
             // Below-limits on fans only count once the fan has been seen spinning: an unused header reads 0 RPM.
             // Readings right after a wake, and a rail that only just reads 0 V, neither raise nor clear.
             var counts = _guard.Counts(sensor.Id, sensor.Kind, sensor.RawValue, timestampUnixMs);
-            var value = counts && sensor.IsRuleArmed ? sensor.ReadNow ?? sensor.Value : null;
-            if (tracker.Update(rule, value, timestampUnixMs) is { } transition)
+            var value = counts && sensor.IsRuleArmed ? sensor.Value : null;
+            if ((sensor.IsRepeated ? tracker.Repeat(rule, value, timestampUnixMs) : tracker.Update(rule, value, timestampUnixMs, _store.PollIntervalMs)) is { } transition)
             {
                 Handle(transition, sensor, rule, notify: true);
             }

@@ -80,14 +80,13 @@ public sealed class AlertServiceTests
     });
 
     [Fact]
-    public void ARepeatedReading_RaisesAndEndsNothing_AndTheCountGoesOn() => WpfApp.Run(() =>
+    public void ARepeatedReading_RaisesAnAlert_ButEndsNone() => WpfApp.Run(() =>
     {
         using var pc = new Pc();
         pc.Read(60, 70, 90, times: 1); // the stick's own limits
-        pc.Read(75, 70, 90, times: 2);
-        pc.Read(75, 70, 90, times: 8, isRepeated: true);
+        pc.Read(75, 70, 90, times: 1);
         Assert.Empty(pc.Alerts.Active);
-        pc.Read(75, 70, 90, times: 1); // the third real one
+        pc.Read(75, 70, 90, times: 1, isRepeated: true); // counts for the one the collector leaves out too
         Assert.Single(pc.Alerts.Active);
 
         pc.Read(45, 70, 90, times: 1);

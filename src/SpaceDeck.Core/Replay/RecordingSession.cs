@@ -208,7 +208,7 @@ public sealed class RecordingSession
                 _repeated.Add(isKnown && message.IsRepeated(at));
             }
 
-            value = calculation.Evaluate(_inputs, _repeated) is { IsRepeated: false, Value: { } v } && double.IsFinite(v) ? (float)v : null;
+            value = calculation.Evaluate(_inputs, _repeated) is { IsRead: true, Value: { } v } && double.IsFinite(v) ? (float)v : null;
         }
         else
         {

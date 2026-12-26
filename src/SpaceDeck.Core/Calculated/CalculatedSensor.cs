@@ -18,8 +18,13 @@ public enum CalcOperation
 }
 
 /// <param name="Value">What to show.</param>
-/// <param name="ReadNow">With a repeated maximum or minimum: that of the inputs that were read now, which the true one is at least as extreme as.</param>
-public readonly record struct MarkedResult(double? Value, double? ReadNow, bool IsRepeated);
+/// <param name="ReadNow">With a repeated maximum or minimum: that of the inputs that were read now.</param>
+/// <param name="IsRepeated">An input is only shown again: the result can raise an alert, but not end one.</param>
+public readonly record struct MarkedResult(double? Value, double? ReadNow, bool IsRepeated)
+{
+    /// <summary>A number to keep: no input is held, or the highest (lowest) of those read now is the highest of all.</summary>
+    public bool IsRead => Value is not null && (!IsRepeated || ReadNow == Value);
+}
 
 /// <summary>
 /// A sensor the app computes from others: <c>op(inputs) × Factor + Offset</c>, e.g. CPU + GPU power, hot spot − core,
@@ -98,8 +103,8 @@ public sealed class CalculatedSensor
     public double? Evaluate(IReadOnlyList<double?> values) => Evaluate(Operation, values, Factor, Offset);
 
     /// <summary>
-    /// The result while some inputs are only shown again because their hardware read is late. It is as good as new when the
-    /// highest (or lowest) of the inputs that were read now is also the highest of all.
+    /// The result while some inputs are only shown again because their hardware read is late: then it is repeated too. Even when
+    /// an input read now is the highest, a held one may have risen above it meanwhile.
     /// </summary>
     /// <param name="repeated">Which of <paramref name="values"/> aren't new.</param>
     public MarkedResult Evaluate(IReadOnlyList<double?> values, IReadOnlyList<bool> repeated)
@@ -112,7 +117,7 @@ public sealed class CalculatedSensor
         }
 
         double? read = Operation is CalcOperation.Min or CalcOperation.Max ? Evaluate([.. values.Select((v, i) => repeated[i] ? null : v)]) : null;
-        return read == value ? new MarkedResult(value, null, false) : new MarkedResult(value, read, true);
+        return new MarkedResult(value, read, true);
     }
 
     /// <summary>There can be no result while these inputs have no reading.</summary>

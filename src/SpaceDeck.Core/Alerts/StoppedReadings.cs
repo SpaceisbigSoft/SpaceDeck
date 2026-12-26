@@ -6,7 +6,8 @@ namespace SpaceDeck.Core.Alerts;
 /// </summary>
 public sealed class StoppedReadings
 {
-    public static readonly TimeSpan After = TimeSpan.FromSeconds(60);
+    /// <summary>Counted from when the readings count as stopped (<see cref="ReadingFreshness"/>), which is 3 s later than it was up to 0.3.0.</summary>
+    public static readonly TimeSpan After = TimeSpan.FromSeconds(57);
 
     /// <summary>How often to call <see cref="Update"/>.</summary>
     public static readonly TimeSpan CheckEvery = TimeSpan.FromSeconds(5);
