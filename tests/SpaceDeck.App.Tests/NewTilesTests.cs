@@ -421,6 +421,13 @@ public sealed class NewTilesTests : IDisposable
             [new SensorInfo(amd + "/clock/3", amd, "Core #1", SensorKind.Clock, "MHz", "lhm", null)]));
         using var tile = Tile(WidgetType.CoreMap, 6, 5);
         Assert.Equal((true, "This processor has no temperature per core. Choose load or clock."), (tile.HasNoCores, tile.NoCoresText));
+
+        // An Intel processor whose core temperatures the user hid has them all the same.
+        _store.ApplyCatalog(new SensorCatalog(3, [new HardwareInfo(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm")],
+            [new SensorInfo(Cpu + "/c", Cpu, "P-Core #1", SensorKind.Clock, "MHz", "lhm", null), new SensorInfo(Cpu + "/t", Cpu, "P-Core #1", SensorKind.Temperature, "°C", "lhm", null)]));
+        _store.SensorsById[Cpu + "/t"].ApplyOverride(new global::SpaceDeck.Core.Customization.SensorOverride { Hidden = true });
+        using var hidden = Tile(WidgetType.CoreMap, 6, 5);
+        Assert.Equal((true, "No per-core sensors found yet."), (hidden.HasNoCores, hidden.NoCoresText));
     }
 
     [Fact]

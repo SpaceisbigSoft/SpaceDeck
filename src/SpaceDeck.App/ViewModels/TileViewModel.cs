@@ -197,7 +197,9 @@ public sealed partial class TileViewModel : ObservableObject, IDisposable
     public bool HasNoCores => CoreGroups.All(g => g.Cells.Count == 0);
 
     /// <summary>Why the core map is empty. AMD processors have one temperature for all cores: waiting brings none.</summary>
-    public string NoCoresText => Spec.Metric == "temperature" && CoreMap.Describe(_store.Sensors, "clock").Groups.Any(g => g.Cells.Count > 0)
+    public string NoCoresText => Spec.Metric == "temperature"
+        && !_store.Sensors.Any(s => Core.Readings.ReadingRules.IsCpuCore(s.Kind, s.HardwareKind, s.OriginalName)) // hidden ones are there all the same
+        && CoreMap.Describe(_store.Sensors, "clock").Groups.Any(g => g.Cells.Count > 0)
         ? "This processor has no temperature per core. Choose load or clock."
         : "No per-core sensors found yet.";
 
