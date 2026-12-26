@@ -16,7 +16,8 @@ namespace SpaceDeck.App.Services;
 /// </remarks>
 public static class DefaultDashboard
 {
-    public static DashboardDocument Create(IReadOnlyList<SensorItem> sensors, string name = "Main")
+    /// <param name="topRows">How high the first row is; null = as the current look has it (<see cref="TopRowsOf"/> for one there already is).</param>
+    public static DashboardDocument Create(IReadOnlyList<SensorItem> sensors, string name = "Main", int? topRows = null)
     {
         ArgumentNullException.ThrowIfNull(sensors);
         var doc = new DashboardDocument { Name = name };
@@ -43,7 +44,7 @@ public static class DefaultDashboard
         var gpuLoad = Pick(gpu, HardwareKind.Gpu, SensorKind.Load, ["GPU Core", "D3D 3D"]);
 
         // Row 0: headline numbers, 3 columns each. The new look's need three rows; the classic number would shrink in them.
-        var top = Themes.SkinManager.NewLook ? 3 : 4;
+        var top = topRows ?? (Themes.SkinManager.NewLook ? 3 : 4);
         var col = 0;
         foreach (var (title, sensor) in new[]
                  {
@@ -134,6 +135,12 @@ public static class DefaultDashboard
 
         return doc;
     }
+
+    /// <summary>How high the first row of a dashboard made by <see cref="Create"/> is; null when it has no tiles.</summary>
+    internal static int? TopRowsOf(DashboardDocument made) =>
+        made.Tiles.Find(t => t.Type == WidgetType.BigNumber)?.RowSpan
+            ?? made.Tiles.Find(t => t.Type == WidgetType.Sparkline)?.Row
+            ?? made.Tiles.FirstOrDefault()?.Row - 4; // only the lists and the chart, below both rows
 
     /// <summary>Name of the dashboard made the first time a cooler screen is turned on.</summary>
     public const string CoolerScreenName = CoolerScreenLayout.Name;

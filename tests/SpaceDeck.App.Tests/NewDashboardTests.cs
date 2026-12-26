@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
 using SpaceDeck.App.Services;
+using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.App.Views;
 using SpaceDeck.Core.Dashboards;
@@ -147,6 +148,56 @@ public sealed class NewDashboardTests
         pc.Dashboards.ResetSelected();
         AssertRows(rows);
     });
+
+    /// <summary>Made with a first row of four (an older version, or the classic look): it is completed as it is, twice too, and only a reset gives it the new one.</summary>
+    [Fact]
+    public void CompletingADashboard_KeepsItsFirstRowsHeight() => WpfApp.Run(false, () =>
+    {
+        using var pc = new Pc();
+        var dashboard = Assert.Single(pc.Dashboards.Dashboards);
+        SkinManager.Apply("MonochromeDark", newLook: true);
+        int[] Rows() => [.. dashboard.Document.Tiles.Select(t => t.Row).Distinct().Order()];
+        int[] Heights() => [.. dashboard.Document.Tiles.Where(t => t.Type == WidgetType.BigNumber).Select(t => t.RowSpan).Distinct()];
+        Assert.Equal([4], Heights());
+        Assert.True(AutomaticLayout.IsUntouched(dashboard.Document));
+
+        pc.Store.ApplyCatalog(WithTheDriver(2));
+        Assert.Contains(dashboard.Document.Tiles, t => t.Type == WidgetType.Rails);
+        Assert.Equal([4], Heights());
+        Assert.Equal([0, 4, 8], Rows());
+        Assert.True(AutomaticLayout.IsUntouched(dashboard.Document));
+
+        var more = WithTheDriver(3);
+        pc.Store.ApplyCatalog(more with { Sensors = [.. more.Sensors, new SensorInfo("chip/f", "chip", "System Fan #1", SensorKind.Fan, "RPM", "lhm", null)] });
+        Assert.Contains(dashboard.Document.Tiles, t => t.Type == WidgetType.Fans);
+        Assert.Equal([0, 4, 8], Rows());
+
+        pc.Dashboards.ResetSelected();
+        Assert.Equal([3], Heights());
+        Assert.Equal([0, 3, 7], Rows());
+        Assert.True(AutomaticLayout.IsUntouched(dashboard.Document));
+    });
+
+    [Theory]
+    [InlineData(1, 0, 0, 3)]
+    [InlineData(1, 0, 0, 4)]
+    [InlineData(0, 1, 0, 3)]
+    [InlineData(0, 1, 0, 4)]
+    [InlineData(0, 0, 1, 3)]
+    [InlineData(0, 0, 1, 4)]
+    public void TheFirstRowsHeight_IsReadFromWhatThereIs(int temperatures, int powers, int rails, int rows)
+    {
+        SensorItem Item(string id, HardwareKind hardware, SensorKind kind, string name, double? nominal = null) =>
+            new(new SensorInfo(id, "h", name, kind, "", "lhm", nominal), "Hardware", hardware, new DisplayOptions());
+        SensorItem[] sensors =
+        [
+            .. Enumerable.Repeat(Item("t", HardwareKind.Cpu, SensorKind.Temperature, "CPU Package"), temperatures),
+            .. Enumerable.Repeat(Item("p", HardwareKind.Cpu, SensorKind.Power, "CPU Package"), powers),
+            .. Enumerable.Repeat(Item("v", HardwareKind.SuperIo, SensorKind.Voltage, "+12V", 12), rails),
+        ];
+        Assert.Equal(rows, DefaultDashboard.TopRowsOf(DefaultDashboard.Create(sensors, topRows: rows)));
+        Assert.Null(DefaultDashboard.TopRowsOf(DefaultDashboard.Create([])));
+    }
 
     [Theory]
     [InlineData(1920, 480)]
