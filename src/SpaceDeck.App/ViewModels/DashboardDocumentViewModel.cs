@@ -152,9 +152,13 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     /// <summary>The screen it had before the layout was switched off: switched on again it is the same, until the app closes.</summary>
     private DashboardScreen? _lastScreen;
 
-    /// <summary>The check box for it: "Screen layout (1920 × 480)".</summary>
-    public string ScreenLayoutLabel => (Document.Screen ?? _lastScreen) is not { } screen ? "Square layout"
-        : string.Create(CultureInfo.CurrentCulture, $"{(screen.Width == screen.Height ? "Square" : "Screen")} layout ({screen.Width} × {screen.Height})");
+    /// <summary>The check box for it: "Square layout", or "Screen layout" for a screen of another shape.</summary>
+    public string ScreenLayoutLabel => (Document.Screen ?? _lastScreen) is { } screen && screen.Width != screen.Height ? "Screen layout" : "Square layout";
+
+    /// <summary>The small note beside it: "480 × 480"; empty for a dashboard that has no screen.</summary>
+    public string ScreenLayoutSize => (Document.Screen ?? _lastScreen) is { } screen
+        ? string.Create(CultureInfo.CurrentCulture, $"{screen.Width} × {screen.Height}")
+        : "";
 
     /// <summary>"Move groups to fill a wide window", for this dashboard; off = every tile stays in its place.</summary>
     public bool MoveGroups
@@ -172,6 +176,13 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             }
         }
     }
+
+    /// <summary>The longest <see cref="MoveGroupsNote"/>: the page keeps its room, so that nothing moves from one dashboard to another.</summary>
+    public const string MoveGroupsHelp = "Only when you resize it. Tiles keep their size. Off keeps every tile in place.";
+
+    /// <summary>The small note beside that switch: what it does, or why it can't be used here.</summary>
+    public string MoveGroupsNote => EffectiveScreen is not { } screen ? MoveGroupsHelp
+        : $"Not for a {(screen.Width == screen.Height ? "square" : "screen")} layout: its tiles stay inside.";
 
     /// <summary><see cref="MoveGroups"/>, except on a screen layout: its tiles belong to the frame.</summary>
     public bool MovesGroups => MoveGroups && !IsScreenLayout;
@@ -402,6 +413,8 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         OnPropertyChanged(nameof(ScreenCaption));
         OnPropertyChanged(nameof(IsMarkedScreenLayout));
         OnPropertyChanged(nameof(ScreenLayoutLabel));
+        OnPropertyChanged(nameof(ScreenLayoutSize));
+        OnPropertyChanged(nameof(MoveGroupsNote));
         OnPropertyChanged(nameof(MovesGroups));
         if (rebuild)
         {

@@ -264,7 +264,7 @@ longer sections below are for what this list only touches.
       Then the new look, and back once.
 - [ ] **History (10 min):** 1 hour, 24 hours, 7 days, 30 days, 1 year: each loads within a few seconds, with clock times
       or dates below, gaps where the PC was off, and no gap or jump about 7 days ago. The first weeks of the year may be
-      empty: hours are kept since 0.2.3. Drag across a chart to zoom, "Back" and Esc zoom out. "Last night" and "Pick a
+      empty: hours are kept since 0.2.3. Drag across a chart to zoom, "Zoom out" and Esc leave the zoom. "Last night" and "Pick a
       time…" (also a wrong time: refused in words). A mark of an alert or a crash: its tooltip says what it was, a click
       goes there. Move over one chart: the readout is at the same time in all. Six sensors, a calculated one among them.
       "Export…" for a year: the "Row" column says "1 h average" for the oldest rows.
