@@ -37,6 +37,17 @@ public static class WarningTexts
         return actions;
     }
 
+    /// <summary>
+    /// What a row's height goes by, for <see cref="Layout.SteadyCount"/>: which row, about how long its sentence is, and whether something
+    /// stands beside it. A sentence that got short makes room for more rows. Only letters count, or every new reading
+    /// ("9 °C", "10 °C") would be another row.
+    /// </summary>
+    public static string LayoutKey(StatusAlertRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return string.Create(CultureInfo.InvariantCulture, $"{row.SensorId} {row.Text.Count(char.IsLetter) / 8} {row.Action?.Kind} {row.State is not null}");
+    }
+
     /// <summary>"and 4 more"; empty when all are shown.</summary>
     public static string More(int count, int shown) =>
         count > shown ? string.Create(CultureInfo.InvariantCulture, $"and {count - shown} more") : "";

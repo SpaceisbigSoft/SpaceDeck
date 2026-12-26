@@ -20,7 +20,7 @@ public sealed class FitPanel : Panel
         "IsTight", typeof(bool), typeof(FitPanel), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
 
     /// <summary>
-    /// Which items there are, also those left out. The panel only sees the shown ones, so for items of different heights this
+    /// Which items there are and how long their texts are, also those left out; null where all are equally high. The panel only sees the shown ones, so for items of different heights this
     /// tells it when more may fit again (<see cref="SteadyCount"/>).
     /// </summary>
     public static readonly DependencyProperty ItemsKeyProperty = DependencyProperty.Register(
@@ -145,7 +145,8 @@ public sealed class FitPanel : Panel
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
             _isReporting = false;
-            SetCurrentValue(FitsProperty, _steady.Next(_room.Width, _room.Height, ItemsKey, _fits));
+            // Without a key the items are equally high: what was measured holds, and keeping the lowest would only hide items.
+            SetCurrentValue(FitsProperty, ItemsKey is { } key ? _steady.Next(_room.Width, _room.Height, key, _fits) : _fits);
         });
     }
 
