@@ -300,6 +300,18 @@ public sealed class SensorItem : ObservableObject
         RefreshState();
     }
 
+    private bool _isSwitchedOff;
+
+    /// <summary>Reading it is switched off; one that stays in the list, a memory stick's temperature, says so.</summary>
+    internal void SetSwitchedOff(bool isOff)
+    {
+        if (isOff != _isSwitchedOff)
+        {
+            _isSwitchedOff = isOff;
+            RefreshState();
+        }
+    }
+
     /// <summary>Works out <see cref="State"/> again (also after midnight, when "since" gets its date).</summary>
     internal void RefreshState()
     {
@@ -307,6 +319,7 @@ public sealed class SensorItem : ObservableObject
         var state = hasValue && Kind == SensorKind.Fan && Level == ValueLevel.Normal && SensorAdvisories.IsStoppedOnPurpose(Value, Duty?.Value)
             && !OriginalName.Contains("pump", StringComparison.OrdinalIgnoreCase) // a pump never stops on purpose
                 ? ReadingState.StoppedFan
+                : !hasValue && _isSwitchedOff ? ReadingState.SwitchedOff(null)
                 : ReadingState.OfSensor(hasValue, _settling, IsLost, _lastReading, HardwareKind, DateTime.Now, t => Appearance.Time(t));
         if (state != State)
         {

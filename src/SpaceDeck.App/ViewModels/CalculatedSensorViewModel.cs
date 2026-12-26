@@ -15,7 +15,13 @@ namespace SpaceDeck.App.ViewModels;
 public sealed record CalcChoice(CalcOperation Operation, string Label);
 
 /// <summary>An input whose sensor isn't there now.</summary>
-public sealed record MissingInput(string Id, string Name);
+/// <param name="IsSwitchedOff">Reading its kind of device is switched off: nothing has to take its place.</param>
+public sealed record MissingInput(string Id, string Name, bool IsSwitchedOff = false)
+{
+    public string Note => IsSwitchedOff ? "switched off" : "missing";
+
+    public bool CanReplace => !IsSwitchedOff;
+}
 
 /// <summary>Add or edit a calculated sensor: pick inputs, an operation, an optional factor/offset; live preview.</summary>
 public sealed partial class CalculatedSensorViewModel : ObservableObject, IDisposable
@@ -73,6 +79,7 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
         ShowInputs(_inputs);
         store.ValuesApplied += OnValues;
         store.CatalogApplied += OnCatalog;
+        store.PropertyChanged += OnStoreChanged;
     }
 
     public bool IsNew { get; }
@@ -140,7 +147,8 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
             {
                 var known = _store.Customizations.Known(id);
                 var name = _store.Customizations.Get(id)?.Name is { Length: > 0 } given ? given : known?.Name ?? id;
-                Missing.Add(new MissingInput(id, known is { Hardware.Length: > 0 } ? $"{name} ({known.Hardware})" : name));
+                Missing.Add(new MissingInput(id, known is { Hardware.Length: > 0 } ? $"{name} ({known.Hardware})" : name,
+                    _store.IsSwitchedOff(ReadingState.KindOfId(id))));
             }
         }
 
@@ -149,6 +157,14 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
     }
 
     private void OnCatalog() => ShowInputs(Inputs());
+
+    private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SensorStore.SwitchedOff))
+        {
+            ShowInputs(Inputs());
+        }
+    }
 
     /// <summary>"Replace…" next to a missing input: another sensor takes its place in this calculation.</summary>
     [RelayCommand]
@@ -294,6 +310,7 @@ public sealed partial class CalculatedSensorViewModel : ObservableObject, IDispo
     {
         _store.ValuesApplied -= OnValues;
         _store.CatalogApplied -= OnCatalog;
+        _store.PropertyChanged -= OnStoreChanged;
 
         // The picker listens to the store's (app-lifetime) sensor list; without this every dialog opened stays alive
         // and is re-filtered on each new catalog.

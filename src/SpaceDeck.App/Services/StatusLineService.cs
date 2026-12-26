@@ -338,12 +338,12 @@ public sealed partial class StatusLineService : ObservableObject
 
     /// <summary>What tiles show without a reading: what isn't there, and what is there but switched off (a memory stick's temperature).</summary>
     private List<StatusMissing> Missing() => [.. _dashboards.Dashboards.SelectMany(d => d.Tiles.SelectMany(t => t.MissingHardware
-        .Select(m => new StatusMissing(m.Name, d.Id, t.ReplaceableDevice) { SwitchedOff = SwitchedOffGroups.For(_store.CollectorStatus, m.Hardware)?.Name })
+        .Select(m => new StatusMissing(m.Name, d.Id, t.ReplaceableDevice) { SwitchedOff = _store.SwitchFor(m.Hardware)?.Name })
         .Concat(t.ShownReadings().Select(r => r.Sensor).Where(IsSwitchedOff)
-            .Select(s => new StatusMissing(NameOf(s), d.Id) { SwitchedOff = SwitchedOffGroups.For(_store.CollectorStatus, s.HardwareKind, s.Kind)?.Name }))))];
+            .Select(s => new StatusMissing(NameOf(s), d.Id) { SwitchedOff = _store.SwitchFor(s.HardwareKind, s.Kind)?.Name }))))];
 
     /// <summary>Not only one that is lost: after a restart of the service it hasn't delivered yet.</summary>
-    private bool IsSwitchedOff(SensorItem sensor) => !RealReading.Is(sensor.Value) && SwitchedOffGroups.For(_store.CollectorStatus, sensor.HardwareKind, sensor.Kind) is not null;
+    private bool IsSwitchedOff(SensorItem sensor) => !RealReading.Is(sensor.Value) && _store.IsSwitchedOff(sensor.HardwareKind, sensor.Kind);
 
     /// <summary>
     /// The alerts and every reading that has a mark: on a dashboard (also the sidebar's and a cooler screen's) by the tile's

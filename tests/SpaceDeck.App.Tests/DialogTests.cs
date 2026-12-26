@@ -78,6 +78,16 @@ public sealed class DialogTests : IDisposable
             errors.AssertNone();
         }
 
+        // Switched off: called that, and nothing to replace.
+        var off = new SpaceDeck.Core.Calculated.CalculatedSensor { Name = "Off", Inputs = ["lhm:/a", "lhm:/gpu-nvidia/0/power/0"], Kind = SensorKind.Power };
+        using (var switched = new CalculatedSensorViewModel(store, off, _ => null))
+        {
+            Assert.Equal(("missing", true), (switched.Missing[0].Note, switched.Missing[0].CanReplace));
+            store.CollectorStatus = new SpaceDeck.Core.Protocol.CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: false);
+            Assert.Equal(("switched off", false), (switched.Missing[0].Note, switched.Missing[0].CanReplace));
+            store.CollectorStatus = null;
+        }
+
         // It comes back while the window is open: still an input when it is saved.
         Present(3, Info("lhm:/a", "A"), Info("lhm:/b", "B"), Info("lhm:/c", "C"));
         Assert.Empty(model.Missing);

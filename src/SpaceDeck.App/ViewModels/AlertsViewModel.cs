@@ -338,7 +338,7 @@ public sealed partial class AlertsViewModel : ObservableObject
     /// Limits that are on and can't warn, as their sensor isn't there or is switched off (a memory stick's stays in the list then).
     /// Not from <see cref="MissingRules"/>: the search shortens that. A replay may be of another PC, which has other sensors.
     /// </summary>
-    private string? LimitsWithoutSensor()
+    internal string? LimitsWithoutSensor()
     {
         if (AppMode.IsReplay)
         {
@@ -350,7 +350,7 @@ public sealed partial class AlertsViewModel : ObservableObject
         {
             if (_store.SensorsById.TryGetValue(id, out var sensor))
             {
-                if (!RealReading.Is(sensor.Value) && SwitchedOffGroups.For(_store.CollectorStatus, sensor.HardwareKind, sensor.Kind) is not null)
+                if (!RealReading.Is(sensor.Value) && _store.IsSwitchedOff(sensor.HardwareKind, sensor.Kind))
                 {
                     missing.Add((sensor.Name, true));
                 }
@@ -368,7 +368,7 @@ public sealed partial class AlertsViewModel : ObservableObject
         _store.Customizations.Get(sensorId)?.Name ?? _store.Customizations.Known(sensorId)?.Name ?? sensorId;
 
     /// <summary>The switch that keeps a sensor that isn't there from being read, or null.</summary>
-    private SwitchedOffGroup? SwitchedOff(string sensorId) => SwitchedOffGroups.For(_store.CollectorStatus, ReadingState.KindOfId(sensorId));
+    private SwitchedOffGroup? SwitchedOff(string sensorId) => _store.SwitchFor(ReadingState.KindOfId(sensorId));
 
     /// <summary>No sensor list yet: there is nothing to set limits for (new look).</summary>
     public bool WaitsForSensors => _store.Sensors.Count == 0;

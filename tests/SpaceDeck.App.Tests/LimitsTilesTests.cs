@@ -120,6 +120,28 @@ public sealed class LimitsTilesTests
         Assert.True(Warns());
         pc.Store.CollectorStatus = new(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: false, GpuEnabled: true);
         Assert.False(Warns());
+        Assert.Equal("Switched off", pc.Store.SensorsById[stick + "/temperature/0"].State.Text);
+        pc.Store.CollectorStatus = null; // the connection is down: the last word holds
+        Assert.Equal("Switched off", pc.Store.SensorsById[stick + "/temperature/0"].State.Text);
+        pc.Read(stick + "/temperature/0", 41);
+        Assert.Same(ReadingState.Live, pc.Store.SensorsById[stick + "/temperature/0"].State);
+    });
+
+    [Fact]
+    public void Warnings_NameLimitsThatCantWarn() => WpfApp.Run(true, () =>
+    {
+        const string Unwatched = "Not found: My card. Its limits don’t work.";
+        using var pc = new Pc();
+        ActiveWarningsTile.Attach(pc.Status, pc.Done.Add, pc.Edited.Add, () => Unwatched);
+        using var tile = pc.Tile(WidgetType.ActiveWarnings, 5, 2);
+        pc.Status.Alerts.Clear();
+        pc.Status.Line = new(StatusSeverity.Calm, "All 5 sensors reading.");
+        tile.Warnings!.Refresh();
+        Assert.Equal((Unwatched, StatusSeverity.Info), (tile.Warnings.CalmText, tile.Warnings.CalmMark));
+
+        pc.Status.Line = new(StatusSeverity.Critical, "No readings since 9:14 PM.");
+        tile.Warnings.Refresh();
+        Assert.Equal("No readings since 9:14 PM.", tile.Warnings.CalmText); // that goes first
     });
 
     [Fact]

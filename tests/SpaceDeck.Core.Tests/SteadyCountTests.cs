@@ -1,4 +1,6 @@
+using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Layout;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.Core.Tests;
 
@@ -56,6 +58,31 @@ public sealed class SteadyCountTests
             Assert.InRange(changes, 0, 20);
             Assert.True(shown == 1 || Measured(rows, shown, Room(shown)) >= shown);
         }
+    }
+
+    /// <summary>The key follows the sentences, not the numbers in them; a sentence that got short makes room again.</summary>
+    [Fact]
+    public void ASentenceThatGotShort_MakesRoom_AndNewReadingsChangeNothing()
+    {
+        const string Long = "No coolant reading since 9:14 PM. The motherboard’s temperature header reads a different value, so the limit isn’t checked.";
+        static StatusAlertRow Row(string id, string text) => new(id, AlertLevel.Warning, text, "", null, null);
+        static string Key(params StatusAlertRow[] rows) => string.Join('\n', rows.Select(WarningTexts.LayoutKey));
+        static double Height(string text) => 19 * (1 + (text.Length / 45));
+        var steady = new SteadyCount();
+
+        (int Changes, int Shown) Rest(string first, string second, int start) => Run([Height(first), Height(second)], _ => 80,
+            (height, fits) => steady.Next(320, height, Key(Row("a", first), Row("b", second)), fits), start);
+
+        var (changes, shown) = Rest("GPU core is 96 °C.", Long, 3);
+        Assert.Equal(1, shown);
+        Assert.InRange(changes, 1, 2);
+        for (var degrees = 97; degrees < 130; degrees++)
+        {
+            Assert.Equal((0, 1), Rest($"GPU core is {degrees} °C.", Long, 1)); // the same rows: it stays at rest
+        }
+
+        Assert.Equal(2, Rest("GPU core is 99 °C.", "No coolant reading.", 1).Shown);
+        Assert.NotEqual(Key(Row("a", "x")), Key(Row("a", "x") with { State = "Silenced until it clears" }));
     }
 
     [Fact]
