@@ -630,7 +630,7 @@ public sealed partial class MainViewModel : ObservableObject
                 Show(storage, StorageNotices.Shared.Dismiss); // "OK" shows whatever else there is
                 break;
             case NoticeKind.Swapped:
-                Show(swapped, CheckSwap);
+                Show(AppNotices.WithAlerts(swapped!, AppNotices.ForAlerts(active)), CheckSwap);
                 break;
             case NoticeKind.Alerts:
                 Show(AppNotices.ForAlerts(active), () => Open("alerts"));
