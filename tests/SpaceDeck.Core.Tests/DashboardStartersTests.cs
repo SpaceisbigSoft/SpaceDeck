@@ -210,7 +210,7 @@ public sealed class DashboardStartersTests
 
     [Theory]
     [InlineData(HardwareKind.Cooler, "Cooler pump")]
-    [InlineData(HardwareKind.SuperIo, "Motherboard pump")]
+    [InlineData(HardwareKind.SuperIo, "Board pump")]
     public void ThePump_SaysWhoseItIs(HardwareKind kind, string title)
     {
         var pc = new Pc().Amd(8).Add("device", "Device", kind, (SensorKind.Fan, "Pump"));

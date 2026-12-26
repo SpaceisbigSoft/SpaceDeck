@@ -145,7 +145,7 @@ public sealed class MissingDeviceTests : IDisposable
         foreach (var type in new[] { WidgetType.List, WidgetType.Chart, WidgetType.Rails, WidgetType.Fans, WidgetType.Text })
         {
             using var tile = new TileViewModel(List(type), _store, null!);
-            Assert.Equal("CPU Package", Assert.Single(tile.Readings).Name);
+            Assert.Equal("CPU Package", Assert.Single(tile.Readings).Name, ignoreCase: true); // "CPU package" in the new look
             Assert.Equal(1, tile.MissingCount);
             var row = Assert.Single(tile.MissingRows);
             Assert.Equal(("GPU Core", "Not found: RTX 3060 Ti"), (row.Name, row.State.TextWithDevice));

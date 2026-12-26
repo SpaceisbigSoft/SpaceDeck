@@ -136,7 +136,7 @@ public sealed class StarterFitTests
             WpfApp.Settle();
             shown.UpdateLayout();
             Assert.Equal(("cooling", "System Fan #1"), Found("System Fan #1"));
-            Assert.Equal(("cooling", "Pump"), Found("Pump"));
+            Assert.Equal(("cooling", "Pump"), Found("Cooler pump"));
             Assert.Equal(("cpu", "E-cores"), Found("E-cores"));
 
             (string?, string?) Found(string text)

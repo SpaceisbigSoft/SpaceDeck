@@ -101,7 +101,7 @@ public class PagesTests
 
         SkinManager.Apply("MonochromeDark", newLook: false);
         SkinManager.Apply("MonochromeDark", newLook: true); // asks again
-        Assert.Equal(["P-Core 5 is 97 °C, critical from 95.", "VRAM used is 6.8 of 8 GB, warns at 80 %."], app.Status.Alerts.Select(a => a.Row.Text));
+        Assert.Equal(["P-Core 5 is 97 °C, critical from 95 °C.", "VRAM used is 6.8 of 8 GB, warns at 80 %."], app.Status.Alerts.Select(a => a.Row.Text));
         Assert.All(app.Status.Alerts, a => Assert.EndsWith("Sends no notifications.", a.Row.Detail, StringComparison.Ordinal));
         Assert.Equal(["t5", "used"], app.Store.Sensors.Where(s => SensorCell.Describe(s, SensorPart.Name, MissingColumns.None).Level != AlertLevel.Normal).Select(s => s.Id));
         Assert.Empty(app.Alerts.Alerts.Active);
@@ -283,7 +283,8 @@ public class PagesTests
         Assert.Equal(AlertLevel.Warning, SensorCell.Describe(sensor, SensorPart.Name, MissingColumns.None).Level); // a processor is always there
         Assert.StartsWith("Temperature · since ", Say(SensorPart.Detail), StringComparison.Ordinal);
         Assert.StartsWith("No reading since ", SensorCell.FullDetail(sensor, MissingColumns.None), StringComparison.Ordinal); // the tooltip
-        Assert.Equal("90.0", Say(SensorPart.Highest));
+        Assert.Equal("90.0 °C", Say(SensorPart.Highest));
+        Assert.EndsWith(" °C", Say(SensorPart.Limit), StringComparison.Ordinal);
 
         // The duty beside a fan stays empty: "Now" says it.
         var fan = app.Store.SensorsById["lhm:/lpc/fan/0"];
@@ -294,6 +295,7 @@ public class PagesTests
         }
 
         Assert.Equal("", SensorCell.Describe(fan, SensorPart.Duty, MissingColumns.None).Text);
+        Assert.Equal("warns if it stops", SensorCell.Describe(fan, SensorPart.Limit, MissingColumns.None).Text);
         Assert.Equal("Fan · warns if it stops", SensorCell.Describe(fan, SensorPart.Detail, MissingColumns.Limit | MissingColumns.Duty).Text);
 
         sensor.Update(97, 40, 97, 9000);
@@ -488,7 +490,7 @@ public class PagesTests
         app.Fill();
         Assert.Equal($"Sensors shown: {app.Sensors.VisibleCount}", app.Sensors.CountText);
         app.Store.SaveCalculated(new CalculatedSensor { Id = "sum", Name = "Both", Inputs = ["lhm:/cpu/0", "lhm:/cpu/1"] });
-        Assert.Equal($"Sensors shown: {app.Sensors.VisibleCount}, 1 calculated", app.Sensors.CountText);
+        Assert.Equal($"Sensors shown: {app.Sensors.VisibleCount - 1}, and 1 calculated", app.Sensors.CountText);
     });
 
     [Theory]
@@ -817,6 +819,82 @@ public class PagesTests
         }
     });
 
+    /// <summary>Two alerts come and go above: the page is scrolled along, and nothing moves under the eye or the mouse.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WhatStandsBelowTheAlerts_StaysWhereItIs(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        app.Show("alerts", 1040, content =>
+        {
+            // From here on only layout runs, no timer: the status line would put its own rows back.
+            app.Status.Alerts.Clear();
+            app.Alerts.Alerts.Active.Clear();
+            content.UpdateLayout();
+            var area = Descendants(content).OfType<SteadyArea>().Single();
+            DependencyObject above = area;
+            while (above is not ScrollViewer)
+            {
+                above = VisualTreeHelper.GetParent(above);
+            }
+
+            var page = (ScrollViewer)above;
+            page.ScrollToVerticalOffset(area.TransformToAncestor(page).Transform(new Point(0, area.ActualHeight)).Y + 100);
+            content.UpdateLayout();
+            var box = Descendants(content).OfType<TextBox>().First(t => t.IsVisible && AutomationProperties.GetName(t).StartsWith("CPU ", StringComparison.OrdinalIgnoreCase));
+            var (place, offset) = (Place(), page.VerticalOffset);
+
+            for (var i = 0; i < 2; i++)
+            {
+                app.Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow($"x{i}", AlertLevel.Warning, "GPU hot spot is 96 °C, warns at 95 °C.", "Since 9:12 PM.", null, null)));
+                app.Alerts.Alerts.Active.Add(new ActiveAlert(app.Store.SensorsById[$"lhm:/cpu/{i}"], AlertLevel.Warning, DateTime.Now));
+            }
+
+            content.UpdateLayout();
+            Assert.True(page.VerticalOffset > offset + 20, $"{offset} to {page.VerticalOffset}");
+            Assert.Equal(place, Place(), 0.6);
+
+            app.Status.Alerts.Clear();
+            app.Alerts.Alerts.Active.Clear();
+            content.UpdateLayout();
+            Assert.Equal(place, Place(), 0.6);
+            Assert.Equal(offset, page.VerticalOffset, 0.6);
+
+            double Place() => box.TransformToAncestor(content).Transform(default).Y;
+        });
+    });
+
+    [Fact]
+    public void ACriticalAlert_HasTheGraphInTheSamePlaceAsAWarning() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        app.Show("alerts", 1040, content =>
+        {
+            app.ShowEveryAlert(); // after the status line's own first look
+            content.UpdateLayout();
+            var buttons = Descendants(content).OfType<Button>().Where(b => b.IsVisible && b.DataContext is StatusAlertItem).ToList();
+            var graphs = buttons.Where(b => b.Content is "Show graph").Select(b => b.TransformToAncestor(content).Transform(new Point(b.ActualWidth, 0)).X).ToList();
+            Assert.Equal(2, graphs.Count);
+            Assert.Equal(graphs[0], graphs[1], 0.6);
+            Assert.Single(buttons, b => b.Content is "Silence until it clears");
+        });
+    });
+
+    [Fact]
+    public void ARuleAtTheEnd_CannotMoveOn() => WpfApp.Run(true, () =>
+    {
+        using var app = new TestApp();
+        app.Settings.Automation.Rules = [new() { Name = "A", Profile = "Quiet" }, new() { Name = "B", Profile = "Quiet" }, new() { Name = "C", Profile = "Quiet" }];
+        var automation = app.NewAutomation();
+        Assert.Equal([(false, true), (true, true), (true, false)], automation.Rules.Select(r => (r.CanMoveUp, r.CanMoveDown)));
+        automation.MoveDownCommand.Execute(automation.Rules[0]);
+        automation.MoveDownCommand.Execute(automation.Rules[1]);
+        Assert.Equal([("B", false, true), ("C", true, true), ("A", true, false)], automation.Rules.Select(r => (r.Title, r.CanMoveUp, r.CanMoveDown)));
+    });
+
     [Fact]
     public void ANarrowAlertsPage_HasTheDeviceBelowTheLimits() => WpfApp.Run(true, () =>
     {
@@ -910,7 +988,7 @@ public class PagesTests
                 ["history"] = History = new HistoryViewModel(Store, Settings, linker, dialogs, Recordings, marks: new HistoryMarks(_alertService, Store, Recordings)),
                 ["recordings"] = Recordings,
                 ["alerts"] = Alerts,
-                ["automation"] = new AutomationViewModel(automation, fans, Store, dialogs, linker),
+                ["automation"] = (NewAutomation = () => new AutomationViewModel(automation, fans, Store, dialogs, linker))(),
                 ["stability"] = Stability,
             };
         }
@@ -932,6 +1010,9 @@ public class PagesTests
         public DashboardViewModel Dashboards { get; }
 
         public DashboardRepository Repository { get; }
+
+        /// <summary>The Automation page's model as it is after a start: with the rules that are saved then.</summary>
+        public Func<AutomationViewModel> NewAutomation { get; }
 
         public RecordingsViewModel Recordings { get; }
 
@@ -986,8 +1067,8 @@ public class PagesTests
             WpfApp.Settle();
             Status.Alerts.Clear();
             var graph = new StatusAction(StatusActionKind.ShowGraph, "Show graph", "lhm:/cpu/0");
-            Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("a", AlertLevel.Critical, "CPU package is 97 °C, critical from 95.", "Since 9:12 PM.", graph with { Kind = StatusActionKind.Silence }, null)) { Hardware = "CPU" });
-            Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("b", AlertLevel.Critical, "P-Core 5 is 97 °C, critical from 95.", "Since 9:12 PM.", null, "Silenced until it clears")));
+            Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("a", AlertLevel.Critical, "CPU package is 97 °C, critical from 95 °C.", "Since 9:12 PM.", graph with { Kind = StatusActionKind.Silence }, null) { Graph = graph }) { Hardware = "CPU" });
+            Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("b", AlertLevel.Critical, "P-Core 5 is 97 °C, critical from 95 °C.", "Since 9:12 PM.", null, "Silenced until it clears")));
             Status.Alerts.Add(new StatusAlertItem(new StatusAlertRow("c", AlertLevel.Warning, "GPU hot spot is 96 °C, warns at 95.", "Warnings send no reminders.", graph, null)));
         }
 
