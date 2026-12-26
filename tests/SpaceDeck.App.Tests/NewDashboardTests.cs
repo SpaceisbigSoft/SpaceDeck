@@ -116,6 +116,36 @@ public sealed class NewDashboardTests
         Assert.Contains(first.Document.Tiles, t => t.Type == WidgetType.Rails);
     });
 
+    /// <summary>In the new look the first row is one step lower and the rest follows; a dashboard that is saved keeps its rows until it is reset.</summary>
+    [Theory]
+    [InlineData(true, 3)]
+    [InlineData(false, 4)]
+    public void TheDefaultDashboard_StartsWithARowAsHighAsItsNumbers(bool newLook, int rows) => WpfApp.Run(newLook, () =>
+    {
+        using var pc = new Pc();
+        var dashboard = Assert.Single(pc.Dashboards.Dashboards);
+        pc.Store.ApplyCatalog(WithTheDriver(2));
+        void AssertRows(int first)
+        {
+            var tiles = dashboard.Document.Tiles;
+            Assert.All(tiles.Where(t => t.Type == WidgetType.BigNumber), t => Assert.Equal((0, first), (t.Row, t.RowSpan)));
+            Assert.All(tiles.Where(t => t.Type == WidgetType.Sparkline), t => Assert.Equal((first, 4), (t.Row, t.RowSpan)));
+            Assert.Equal((first + 4, 6), Assert.Single(tiles.Where(t => t.Type == WidgetType.Chart).Select(t => (t.Row, t.RowSpan))));
+        }
+
+        AssertRows(rows);
+        foreach (var tile in dashboard.Document.Tiles)
+        {
+            (tile.Row, tile.RowSpan) = tile.Row == 0 ? (0, 5) : (tile.Row + 5 - rows, tile.RowSpan);
+        }
+
+        dashboard.Rebuild();
+        pc.Store.ApplyCatalog(WithTheDriver(3));
+        AssertRows(5);
+        pc.Dashboards.ResetSelected();
+        AssertRows(rows);
+    });
+
     [Theory]
     [InlineData(1920, 480)]
     [InlineData(480, 480)]

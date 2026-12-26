@@ -35,6 +35,36 @@ public static class ReadingText
     }
 
     /// <summary>
+    /// A text as wide as <see cref="Tile"/> gets for this reading ("8,888 RPM", "888 °C", "88.88 V"): a big number keeps room
+    /// for it. It goes by the number of digits, so a new peak only changes it when it is longer than such a reading usually gets.
+    /// </summary>
+    /// <param name="scaleStart">The ends of its scale, when it has one.</param>
+    /// <param name="lowest">The lowest and highest reading so far.</param>
+    public static string WidestTile(SensorKind kind, double? scaleStart, double? scaleEnd, float? lowest, float? highest, int? decimals = null, bool isRail = false,
+        TemperatureUnit temperatureUnit = TemperatureUnit.Celsius, IFormatProvider? culture = null)
+    {
+        if (kind == SensorKind.Throughput)
+        {
+            // Up to 1,023.9 KB/s, then it is 1.0 MB/s.
+            return "8888" + NumberFormatInfo.GetInstance(culture ?? CultureInfo.CurrentCulture).NumberDecimalSeparator + "8 MB/s";
+        }
+
+        var usual = kind switch
+        {
+            SensorKind.Fan or SensorKind.Clock => 1000,
+            SensorKind.Temperature or SensorKind.TemperatureDifference or SensorKind.Load or SensorKind.Control or SensorKind.Level
+                or SensorKind.Humidity or SensorKind.Power or SensorKind.Flow => 100,
+            SensorKind.Current or SensorKind.Noise => 10,
+            _ => 0f,
+        };
+        static float Finite(double? value) => value is { } v && double.IsFinite(v) ? (float)v : 0;
+        string Text(float value) => Tile(kind, value, decimals, isRail, temperatureUnit, culture);
+        var high = Text(Math.Max(usual, Math.Max(Finite(scaleEnd), Finite(highest))));
+        var low = Text(Math.Min(Finite(scaleStart), Finite(lowest))); // "-12.10 V" is longer than "-11.20 V" of the other end
+        return string.Concat((low.Length > high.Length ? low : high).Select(c => char.IsAsciiDigit(c) ? '8' : c)); // tabular digits are all equally wide
+    }
+
+    /// <summary>
     /// "95 of 172 W": watts beside the highest held. A short peak goes above that one, and then it is the end itself ("174 of
     /// 174 W"), so the words stay the same.
     /// </summary>

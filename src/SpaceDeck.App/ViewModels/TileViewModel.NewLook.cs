@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Media;
 using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
@@ -32,6 +33,33 @@ public sealed partial class TileViewModel
 
     /// <summary>The unit beside the large number.</summary>
     public double UnitSize => Math.Max(SkinManager.Double("Skin.Size.Small", 12), Math.Round(HeroSize * 0.4));
+
+    private bool IsNewNumber => Type == WidgetType.BigNumber && SkinManager.NewLook;
+
+    /// <summary>Around the large number, inside its Viewbox: in three rows the digits' own empty space may lie over the lines above and below.</summary>
+    public Thickness HeroMargin => RowSpan == 3 && IsNewNumber ? ThreeRowNumber.Margin : default;
+
+    /// <summary>
+    /// The large number of a tile with three rows: as large as with four. Where the skin's frame leaves too little room, the
+    /// lines move into the digits' empty space first; only then does the number get smaller (High contrast).
+    /// </summary>
+    private static (double Size, Thickness Margin) ThreeRowNumber
+    {
+        get
+        {
+            const double above = 6, below = 8; // what there is to spare besides the 8 px of the template
+            static double Spacing(string font) => (Application.Current?.TryFindResource(font) as FontFamily)?.LineSpacing ?? 1.33;
+            var text = Spacing("Skin.Font.Body");
+            var title = Math.Max(19, Math.Ceiling(SkinManager.Double("Skin.Size.Body", 14) * text));
+            var scale = 20 + Math.Ceiling(SkinManager.Double("Skin.Size.Small", 12) * text);
+            var room = (3 * GridLayout.RowPitchPx) - GridLayout.GapPx - FrameHeight - title - scale + 8;
+
+            var line = Spacing("Skin.Font.Display");
+            var size = Math.Min(SkinManager.Double("Skin.Size.Hero", 52), Math.Floor((room + above + below) / line));
+            var share = Math.Clamp((Math.Ceiling(size * line) - room) / (above + below), 0, 1);
+            return (size, new Thickness(0, -above * share, 0, -below * share));
+        }
+    }
 
     /// <summary>Words stand in place of the number (<see cref="StateWord"/>, <see cref="StateLine"/>).</summary>
     public bool HasNoValue => IsMissing || !State.HasValue;
@@ -226,6 +254,7 @@ public sealed partial class TileViewModel
                 break;
             case nameof(HeroSize):
                 OnPropertyChanged(nameof(UnitSize));
+                OnPropertyChanged(nameof(HeroMargin));
                 break;
             case nameof(Row):
                 OnPropertyChanged(nameof(IsTopRow));

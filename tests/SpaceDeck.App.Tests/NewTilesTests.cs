@@ -381,6 +381,84 @@ public sealed class NewTilesTests : IDisposable
     });
 
     /// <summary>Each template with the owner's real tile sizes: it loads, binds without errors and isn't higher than its tile.</summary>
+    /// <summary>A new peak and a fourth digit change neither the number's size nor the bar's place, in a narrow tile too.</summary>
+    [Fact]
+    public void ABigNumber_KeepsItsSizeAndItsBarsPlace() => WpfApp.Run(true, () =>
+    {
+        foreach (var (columns, rows, sensor, readings) in new[]
+                 {
+                     (2, 4, Fan, new[] { 999f, 1012, 998, 1139, 720 }), (2, 3, Fan, [999, 1012, 720]), (3, 3, Fan, [999, 1012, 720]),
+                     (2, 4, Power, [99, 101, 9.5f, 172]), (2, 4, Package, [99, 100, 9]),
+                 })
+        {
+            using var tile = Tile(WidgetType.BigNumber, columns, rows, sensor);
+            var root = Shown(tile, "MonochromeDark");
+            var places = new List<(double Bar, double Digits)>(); // the bar by the texts below it, which are there without a scale too
+            foreach (var reading in readings)
+            {
+                Read(sensor, reading, 70 + places.Count);
+                Settle(root);
+                var number = Within<TextBlock>(Assert.Single(Within<Viewbox>(root))).Single(t => t.Visibility == Visibility.Visible);
+                places.Add((Assert.Single(Within<RulerLabels>(root)).TransformToAncestor(root).Transform(default).Y,
+                    number.TransformToAncestor(root).TransformBounds(new Rect(number.RenderSize)).Height));
+            }
+
+            Assert.All(places, p => Assert.Equal((Math.Round(places[0].Bar, 2), Math.Round(places[0].Digits, 2)), (Math.Round(p.Bar, 2), Math.Round(p.Digits, 2))));
+        }
+    });
+
+    /// <summary>The default dashboard's first row: three rows hold the number of a tile with four, in every skin; High contrast's largest may give way a little.</summary>
+    [Fact]
+    public void ThreeRows_HoldTheLargeNumber() => WpfApp.Run(true, () =>
+    {
+        foreach (var skin in new[] { "MonochromeDark", "Monochrome", "Fluent", "FrostedGlass", "DarkHud", "Synthwave", "Paper", "Gruvbox", "RedTeam", "AmberCrt", "HighContrast", "Nord", "OledBlack", "Cyberpunk", "Dracula" })
+        {
+            SkinManager.Apply(skin, newLook: true);
+            using var tall = Tile(WidgetType.BigNumber, 3, 4, Package);
+            Assert.Equal(default, tall.HeroMargin);
+            foreach (var sensor in new[] { Package, "lhm:/gpu-nvidia/0/temperature/0" }) // the second one is gone
+            {
+                using var tile = Tile(WidgetType.BigNumber, 3, 3, sensor);
+                var share = tile.HeroSize / tall.HeroSize; // not quite 1 with Wine's higher letters
+                Assert.True(share >= (skin == "HighContrast" ? 0.75 : 0.95), $"{skin}: {tile.HeroSize} of {tall.HeroSize}");
+                var root = Shown(tile, skin == "Fluent" ? "FluentDark" : skin);
+                Assert.True(root.DesiredSize.Height <= (3 * GridLayout.RowPitchPx) - GridLayout.GapPx + 0.5, $"{skin}: {root.DesiredSize.Height}");
+            }
+        }
+
+        SkinManager.Apply("MonochromeDark", newLook: true);
+        using var quiet = Tile(WidgetType.BigNumber, 3, 3, Package);
+        Assert.InRange(quiet.HeroMargin.Top, -1, 0); // nothing has to move there
+        SkinManager.Apply("MonochromeDark", newLook: false);
+        Assert.Equal(37.5, quiet.HeroSize); // the classic look as before
+    });
+
+    private static ContentPresenter Shown(TileViewModel tile, string skin)
+    {
+        var root = new ContentPresenter { Content = tile, Width = (tile.ColSpan * GridLayout.ColumnPitchPx) - GridLayout.GapPx };
+        foreach (var file in new[] { $"Themes/Skins/{skin}", $"Themes/NewLook/{skin}", "Themes/NewLookControls", "Views/NewTiles" })
+        {
+            root.Resources.MergedDictionaries.Add((ResourceDictionary)Application.LoadComponent(new Uri($"/SpaceDeck;component/{file}.xaml", UriKind.Relative)));
+        }
+
+        root.ContentTemplate = Assert.IsType<DataTemplate>(root.TryFindResource("New." + Views.TileTemplateSelector.KeyOf(tile)));
+        Settle(root);
+        return root;
+    }
+
+    private static void Settle(ContentPresenter root)
+    {
+        WpfApp.Settle();
+        root.Measure(new Size(root.Width, double.PositiveInfinity));
+        root.Arrange(new Rect(root.DesiredSize));
+        root.UpdateLayout();
+    }
+
+    private static IEnumerable<T> Within<T>(DependencyObject root)
+        where T : DependencyObject =>
+        Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root)).Select(i => VisualTreeHelper.GetChild(root, i))
+            .SelectMany(child => child is T found ? Within<T>(child).Prepend(found) : Within<T>(child));
+
     [Fact]
     public void EveryTemplate_LoadsBindsAndFits()
     {
@@ -470,11 +548,6 @@ public sealed class NewTilesTests : IDisposable
     /// <summary>In every skin, also with High contrast's large text: "Replace sensor…" is whole, and a long name takes a second line.</summary>
     private static void AssertNarrowTilesShowTheirWords(StackPanel panel, string skin)
     {
-        static IEnumerable<T> Within<T>(DependencyObject root)
-            where T : DependencyObject =>
-            Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root)).Select(i => VisualTreeHelper.GetChild(root, i))
-                .SelectMany(child => child is T found ? Within<T>(child).Prepend(found) : Within<T>(child));
-
         var narrow = panel.Children.OfType<ContentPresenter>().Where(c => ((TileViewModel)c.Content).IsNarrow).ToList();
         var button = Assert.Single(narrow.SelectMany(Within<Button>), b => b.Visibility == Visibility.Visible && b.Content is "Replace sensor…" && b.ActualWidth > 0);
         var room = ((FrameworkElement)VisualTreeHelper.GetParent(button)).ActualWidth;
