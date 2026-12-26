@@ -40,6 +40,7 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
 
     private readonly Dictionary<IHardware, int> _failures = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<IHardware, int> _busy = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<IHardware> _partly = new(ReferenceEqualityComparer.Instance); // of _busy: AMD processors that were read, but for what is behind the lock
     private readonly Dictionary<IHardware, AmdCpuRead> _amdCpus = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<HardwareType, bool> _entered = []; // by lock: whether this update's first try got it
     private readonly Dictionary<HardwareType, ChipWaitLog> _waits = [];
@@ -56,7 +57,7 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
     public string? SlowDevices => _slow.Count == 0 ? null : string.Join(", ", _slow.Select(d => FormattableString.Invariant($"{d.Name} {d.Ms}")));
 
     /// <summary>True when the device's last read failed or was skipped: its sensors hold old values.</summary>
-    public bool HasFailed(IHardware hardware) => _allFailed || _failures.ContainsKey(hardware) || _busy.ContainsKey(hardware);
+    public bool HasFailed(IHardware hardware) => _allFailed || _failures.ContainsKey(hardware) || (_busy.ContainsKey(hardware) && !_partly.Contains(hardware));
 
     /// <summary>True when the sensor holds no reading: its device's last read failed or was skipped, or it is one LHM made up (<see cref="AmdCpuRead"/>).</summary>
     public bool IsBlank(IHardware hardware, ISensor sensor) =>
@@ -71,12 +72,14 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
         get
         {
             var names = _failures.Where(f => f.Value >= FailuresShown).Select(f => NameOf(f.Key)).ToList();
-            var busy = _busy.Where(b => b.Value >= BusyShown).Select(b => NameOf(b.Key)).ToList();
-            return names.Count + busy.Count == 0 ? null
+            var busy = _busy.Where(b => b.Value >= BusyShown && !_partly.Contains(b.Key)).Select(b => NameOf(b.Key)).ToList();
+            var partly = _busy.Where(b => b.Value >= BusyShown && _partly.Contains(b.Key)).Select(b => NameOf(b.Key)).ToList();
+            return names.Count + busy.Count + partly.Count == 0 ? null
                 : string.Join(" ", new[]
                 {
                     names.Count == 0 ? null : $"{string.Join(", ", names)} can't be read right now, so {(names.Count == 1 ? "its" : "their")} sensors show no value.",
                     busy.Count == 0 ? null : $"Another program (such as FanControl) keeps {string.Join(", ", busy)} busy, so {(busy.Count == 1 ? "its" : "their")} sensors show no value.",
+                    partly.Count == 0 ? null : $"Another program (such as FanControl) keeps {string.Join(", ", partly)} busy, so {(partly.Count == 1 ? "its" : "their")} temperature and total power show no value.",
                     "Other devices are read normally.",
                 }.OfType<string>());
         }
@@ -121,6 +124,7 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
         {
             _failures.Remove(gone);
             _busy.Remove(gone);
+            _partly.Remove(gone);
         }
 
         foreach (var gone in _amdCpus.Keys.Where(h => !current.Contains(h)).ToList())
@@ -148,6 +152,7 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
         _current = NameOf(hw);
         var started = Stopwatch.GetTimestamp();
         var chip = lockOf?.Invoke(hw.HardwareType);
+        _partly.Remove(hw);
         if (chip is not null && !TryEnter(chip, hw.HardwareType))
         {
             _busy[hw] = _busy.GetValueOrDefault(hw) + 1;
@@ -173,6 +178,7 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
                 if (read.KeptOldTemperatures)
                 {
                     _busy[hw] = misses + 1;
+                    _partly.Add(hw);
                 }
             }
             else

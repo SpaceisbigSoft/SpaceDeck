@@ -47,11 +47,13 @@ internal sealed class AmdCpuRead(IHardware cpu)
         KeptOldTemperatures = known.Count > 0 && !written;
         if (written && known.Exists(IsRegisterZero))
         {
-            _blank.UnionWith(sensors.Where(s => s.SensorType != SensorType.Load)); // the loads come from Windows
+            // The loads come from Windows. The clocks, multipliers and watts are read another way than the temperatures, and stay when that works.
+            var isDriverAway = sensors.Where(IsCoreVoltage).All(s => s.Value == NoVoltage);
+            _blank.UnionWith(sensors.Where(s => isDriverAway ? s.SensorType != SensorType.Load : IsBehindLock(s) && s.SensorType != SensorType.Power));
         }
         else if (!written)
         {
-            _blank.UnionWith(sensors.Where(IsSvi2)); // also at the first read, before there is any temperature
+            _blank.UnionWith(sensors.Where(IsBehindLock)); // also at the first read, before there is any temperature
         }
         else
         {
@@ -80,6 +82,17 @@ internal sealed class AmdCpuRead(IHardware cpu)
     /// A processor cooled to exactly 0.0 °C loses one reading by this.
     /// </summary>
     private static bool IsRegisterZero(ISensor sensor) => sensor.Name is "Core (Tctl/Tdie)" or "Core (Tctl)" && sensor.Value == 0;
+
+    /// <summary>"CCD1 (Tdie)" …, and the highest and average of them: "CCDs Max (Tdie)", "CCDs Average (Tdie)".</summary>
+    private static bool IsChiplet(ISensor sensor) =>
+        sensor.SensorType == SensorType.Temperature && sensor.Name.StartsWith("CCD", StringComparison.Ordinal) && sensor.Name.EndsWith("(Tdie)", StringComparison.Ordinal);
+
+    /// <summary>"Core #1 VID": from a register that never is 0 for every core while the driver works.</summary>
+    private static bool IsCoreVoltage(ISensor sensor) => sensor.SensorType == SensorType.Voltage && sensor.Name.EndsWith(" VID", StringComparison.Ordinal);
+
+    /// <summary>What LHM reads or writes only while it has the PCI bus lock. All the rest of the processor is new without it.</summary>
+    private static bool IsBehindLock(ISensor sensor) =>
+        IsOwnTemperature(sensor) || IsChiplet(sensor) || IsSvi2(sensor) || (sensor.SensorType == SensorType.Power && sensor.Name == "Package");
 
     /// <summary>"Core (SVI2 TFN)" and "SoC (SVI2 TFN)".</summary>
     private static bool IsSvi2(ISensor sensor) =>
