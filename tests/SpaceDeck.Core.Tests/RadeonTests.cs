@@ -91,6 +91,14 @@ public sealed class RadeonTests
     }
 
     [Fact]
+    public void FramesPerSecond_AreNeverBelowZero()
+    {
+        var filter = new LoadRangeFilter();
+        filter.SetSensors([new(Card + "/factor/0", Card, "Fullscreen FPS", SensorKind.Factor, "", "lhm", null)]);
+        Assert.Equal([null, 0f, 143f], new float?[] { -1, 0, 143 }.Select(v => filter.Filter(0, v)));
+    }
+
+    [Fact]
     public void WhatACardDoesNotReport_IsNotReplacedByAnother()
     {
         var parts = Gpu(Card, "Radeon", (SensorKind.Temperature, ["GPU Memory", "GPU VR SoC"]), (SensorKind.Load, ["GPU Memory Activity"]), (SensorKind.Power, ["GPU SoC"]));

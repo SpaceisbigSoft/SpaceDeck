@@ -1,7 +1,7 @@
 namespace SpaceDeck.Core.Model;
 
 /// <summary>
-/// Holds back load readings that can't be real: a load below 0 %, or a Direct3D engine load ("D3D …") far above 100 %.
+/// Holds back load readings that can't be real: a load (or AMD's frames per second) below 0, or a Direct3D engine load ("D3D …") far above 100 %.
 /// Such a reading is replaced by the last good one (or no reading, if there was none just before it).
 /// </summary>
 /// <remarks>
@@ -31,7 +31,7 @@ public sealed class LoadRangeFilter
     public void SetSensors(IReadOnlyList<SensorInfo> sensors)
     {
         ArgumentNullException.ThrowIfNull(sensors);
-        _applies = [.. sensors.Select(s => s.Kind == SensorKind.Load)];
+        _applies = [.. sensors.Select(s => s.Kind == SensorKind.Load || s.Name == "Fullscreen FPS")]; // AMD's says -1 until the driver has counted
         _capped = [.. sensors.Select(s => s.Kind == SensorKind.Load && s.Name.StartsWith(D3DPrefix, StringComparison.Ordinal))];
         _lastGood = new float?[sensors.Count];
         _held = new int[sensors.Count];
