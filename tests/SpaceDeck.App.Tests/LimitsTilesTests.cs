@@ -147,6 +147,30 @@ public sealed class LimitsTilesTests
         Assert.Equal(("99 %", "174 °F"), (core.ShareText, core.ValueText));
     });
 
+    /// <summary>Around 1 MB/s it would go to KB/s and back; the sensor's own text keeps its unit.</summary>
+    [Fact]
+    public void Closest_WritesATransferRateAsTheSensorDoes() => WpfApp.Run(true, () =>
+    {
+        const string adapter = "lhm:/nic/0";
+        const string rate = adapter + "/throughput/0";
+        using var pc = new Pc();
+        pc.Store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo(adapter, "Ethernet", HardwareKind.Network, null, "lhm")],
+            [new SensorInfo(rate, adapter, "Download Speed", SensorKind.Throughput, "B/s", "lhm", null)]));
+        pc.Store.SensorsById[rate].Rule = new AlertRule { SensorId = rate, WarningAbove = 2 * 1024 * 1024 };
+        pc.Read(rate, 1.2f * 1024 * 1024);
+        using var tile = pc.Tile(WidgetType.ClosestToLimit, 7, 2);
+        pc.Read(rate, 0.95f * 1024 * 1024);
+        tile.Closest!.Refresh();
+        var row = Assert.Single(tile.Closest.Shown);
+        Assert.Equal(pc.Store.SensorsById[rate].DisplayValue, row.ValueText);
+        Assert.EndsWith(" MB/s", row.ValueText, StringComparison.Ordinal);
+
+        var before = row.ValueText;
+        pc.Read(rate, null); // one missed reading
+        tile.Closest.Refresh();
+        Assert.Equal(before, row.ValueText);
+    });
+
     [Fact]
     public void Closest_NamesAReadingThatIsGone() => WpfApp.Run(true, () =>
     {
