@@ -604,4 +604,13 @@ public sealed class PartLookTests
         using var pc = new Pc((Cpu, "SoC", SensorKind.Temperature, 41), (Cpu, "Core #1", SensorKind.Temperature, 50));
         Assert.Equal("Core #1", DefaultDashboard.PickForCooler(pc.Store.Sensors, null).Cpu?.OriginalName);
     });
+
+    /// <summary>The columns go by the sensors there are, not by whether they read something now.</summary>
+    [Fact]
+    public void IntelCoresWhoseTemperaturesAreBlank_KeepTheirColumn() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc((Cpu, "CPU Package", SensorKind.Temperature, 61), (Cpu, "P-Core #1", SensorKind.Clock, 5400), (Cpu, "P-Core #1", SensorKind.Temperature, null));
+        var rows = Sections.Plan(new TileSpec { Type = WidgetType.Section, Section = "cpu", Rows = ["core_clock", "core_temp"] }, pc.Store.Sensors).Rows;
+        Assert.Equal(2, Assert.Single(rows).Values.Count);
+    });
 }

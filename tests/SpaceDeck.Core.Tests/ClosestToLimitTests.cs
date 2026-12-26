@@ -291,4 +291,15 @@ public sealed class ClosestToLimitTests
         Assert.Equal(("two", BarState.Warning), (entry.Facts.Id, entry.State));
         Assert.Equal(["two"], Ids(Drives(84, 84.5))); // back, and about as near: it stays
     }
+
+    /// <summary>Both are called "CPU" in the narrow list: never two rows of one processor, also with both past their limit.</summary>
+    [Theory]
+    [InlineData(96, 95)]
+    [InlineData(103, 101)]
+    public void ARyzensTwoTemperatures_AreOneEntry(double tctl, double ccds)
+    {
+        var entry = Assert.Single(new ClosestToLimit().Update(
+            [Temperature("a", tctl, 100, HardwareKind.Cpu, "Core (Tctl/Tdie)", part: "cpu"), Temperature("b", ccds, 100, HardwareKind.Cpu, "CCDs Max (Tdie)", part: "cpu")], 0));
+        Assert.Equal("CPU", ClosestToLimit.ShortNameOf(entry.Facts));
+    }
 }
