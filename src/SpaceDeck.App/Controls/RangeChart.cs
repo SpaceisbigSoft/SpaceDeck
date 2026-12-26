@@ -813,10 +813,10 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         }
     }
 
-    private string ValueText(double value) => RangeChartGeometry.ValueText(Kind, value, TemperatureUnit, isFine: ZoomsScale);
+    private string ValueText(double value) => RangeChartGeometry.ValueText(Kind, value, TemperatureUnit, isFine: ZoomsScale, rateUnit: _scale?.RateUnit);
 
     /// <summary>With a tenth, as in the table below the charts: 98 here and 98.5 there look like two readings.</summary>
-    private string PeakValueText(double value) => RangeChartGeometry.ValueText(Kind, value, TemperatureUnit, isFine: true);
+    private string PeakValueText(double value) => RangeChartGeometry.ValueText(Kind, value, TemperatureUnit, isFine: true, rateUnit: _scale?.RateUnit);
 
     /// <summary>Long enough to tell sensors apart, short enough to stand beside a point.</summary>
     private static string ShortName(string name) => name.Length <= 24 ? name : name[..22].TrimEnd() + "…";
