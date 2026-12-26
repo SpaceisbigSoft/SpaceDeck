@@ -73,6 +73,10 @@ public sealed partial class ActiveWarningsTile : ObservableObject, IDisposable
     [ObservableProperty]
     private ActiveWarning? _first;
 
+    /// <summary>Which warnings there are, also those left out, in any order (<see cref="Controls.FitPanel.ItemsKey"/>).</summary>
+    [ObservableProperty]
+    private string _listed = "";
+
     [ObservableProperty]
     private int _count;
 
@@ -168,6 +172,7 @@ public sealed partial class ActiveWarningsTile : ObservableObject, IDisposable
     internal void Refresh()
     {
         IReadOnlyList<StatusAlertItem> rows = _status is null ? [] : [.. _status.Alerts];
+        Listed = string.Join('\n', rows.Select(r => r.SensorId).Order(StringComparer.Ordinal));
         KeyedRows.Sync(_shown, [.. rows.Take(_fits)], row => row.Key, item => item.SensorId, item => new ActiveWarning(item.SensorId), Update);
         First = _shown.FirstOrDefault();
         Count = rows.Count;

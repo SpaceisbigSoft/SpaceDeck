@@ -156,7 +156,7 @@
           <ItemsControl ItemsSource="{Binding Warnings.Shown}" ItemTemplate="{StaticResource Limits.Warning}" Focusable="False">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
-                <c:FitPanel MaxColumns="1" RowGap="6" RoomyWidth="380" RoomyHeight="47" Fits="{Binding Warnings.Fits, Mode=OneWayToSource}" />
+                <c:FitPanel MaxColumns="1" RowGap="6" RoomyWidth="380" RoomyHeight="47" ItemsKey="{Binding Warnings.Listed}" Fits="{Binding Warnings.Fits, Mode=OneWayToSource}" />
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
           </ItemsControl>

@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
+using SpaceDeck.Core.Layout;
 
 namespace SpaceDeck.App.Controls;
 
@@ -17,12 +19,33 @@ public sealed class FitPanel : Panel
     public static readonly DependencyProperty IsTightProperty = DependencyProperty.RegisterAttached(
         "IsTight", typeof(bool), typeof(FitPanel), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
 
+    /// <summary>
+    /// Which items there are, also those left out. The panel only sees the shown ones, so for items of different heights this
+    /// tells it when more may fit again (<see cref="SteadyCount"/>).
+    /// </summary>
+    public static readonly DependencyProperty ItemsKeyProperty = DependencyProperty.Register(
+        nameof(ItemsKey), typeof(string), typeof(FitPanel), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsMeasure));
+
+    // The items' font: with a smaller one more may fit again.
+    private static readonly DependencyProperty FontProperty = DependencyProperty.Register(
+        "Font", typeof(FontFamily), typeof(FitPanel), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsMeasure, OnFontChanged));
+
+    private static readonly DependencyProperty TextSizeProperty = DependencyProperty.Register(
+        "TextSize", typeof(double), typeof(FitPanel), new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.AffectsMeasure, OnFontChanged));
+
+    private readonly SteadyCount _steady = new();
+    private Size _room;
     private int _columns = 1;
     private double _itemHeight;
     private int _fits;
     private bool _isReporting;
 
-    public FitPanel() => ClipToBounds = true;
+    public FitPanel()
+    {
+        ClipToBounds = true;
+        SetResourceReference(FontProperty, "Skin.Font.Body");
+        SetResourceReference(TextSizeProperty, "Skin.Size.Body");
+    }
 
     public double MinItemWidth { get; set; } = 120;
 
@@ -42,6 +65,12 @@ public sealed class FitPanel : Panel
     {
         get => (int)GetValue(FitsProperty);
         set => SetValue(FitsProperty, value);
+    }
+
+    public string? ItemsKey
+    {
+        get => (string?)GetValue(ItemsKeyProperty);
+        set => SetValue(ItemsKeyProperty, value);
     }
 
     public static bool GetIsTight(DependencyObject element) => (bool)element.GetValue(IsTightProperty);
@@ -78,9 +107,10 @@ public sealed class FitPanel : Panel
         }
         else
         {
-            var whole = Math.Max(1, (int)Math.Floor((availableSize.Height + RowGap + 0.01) / (_itemHeight + RowGap)));
+            var whole = SteadyCount.Whole(availableSize.Height, _itemHeight, RowGap);
             _fits = whole * _columns;
             rows = Math.Min(rows, whole);
+            _room = availableSize;
             Report();
         }
 
@@ -100,10 +130,13 @@ public sealed class FitPanel : Panel
         return finalSize;
     }
 
-    /// <summary>After this layout: the answer changes the list that is being laid out.</summary>
+    /// <summary>
+    /// After this layout: the answer changes the list that is being laid out. Only then is it kept as the lowest one, since
+    /// the first layout may come before the items' bindings.
+    /// </summary>
     private void Report()
     {
-        if (_isReporting || Fits == _fits)
+        if (_isReporting)
         {
             return;
         }
@@ -112,7 +145,9 @@ public sealed class FitPanel : Panel
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
             _isReporting = false;
-            SetCurrentValue(FitsProperty, _fits);
+            SetCurrentValue(FitsProperty, _steady.Next(_room.Width, _room.Height, ItemsKey, _fits));
         });
     }
+
+    private static void OnFontChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) => ((FitPanel)d)._steady.Forget();
 }

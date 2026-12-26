@@ -246,6 +246,51 @@ public sealed class LimitsTilesTests
         });
     });
 
+    /// <summary>
+    /// The long one makes room for only one, and without it there seems to be room for two: that must not go on without end.
+    /// </summary>
+    [Fact]
+    public void Warnings_AShortAndALongSentence_ComeToRest() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        using var tile = pc.Tile(WidgetType.ActiveWarnings, 4, 3);
+        var warnings = tile.Warnings!;
+        var changes = 0;
+        warnings.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ActiveWarningsTile.Fits) && ++changes == 30)
+            {
+                pc.Status.Alerts.Clear(); // or the test would never end
+                warnings.Refresh();
+            }
+        };
+        void Fill()
+        {
+            pc.Status.Alerts.Clear();
+            pc.Status.Alerts.Add(new(new StatusAlertRow(Core, AlertLevel.Critical, "GPU core is 96 °C, critical from 95.", "", new(StatusActionKind.ShowGraph, "Show graph", Core), null)));
+            pc.Status.Alerts.Add(new(new StatusAlertRow("problem:coolant", AlertLevel.Warning,
+                "No coolant reading since Dec 17, 9:14 PM. The motherboard’s temperature header reads a different value, so the limit on the coolant isn’t checked.",
+                "", new(StatusActionKind.ShowChecks, "Show checks"), null)));
+            warnings.Refresh();
+        }
+
+        Fill();
+        WpfApp.Show(() => View(tile), (4 * GridLayout.ColumnPitchPx) - GridLayout.GapPx, (3 * GridLayout.RowPitchPx) - GridLayout.GapPx, shown =>
+        {
+            Fill();
+            WpfApp.Settle();
+            Assert.InRange(changes, 1, 6);
+            Assert.Equal((1, "and 1 more"), (warnings.Shown.Count, warnings.MoreText));
+
+            // The long one is over: the panel is told, although it never saw it.
+            pc.Status.Alerts.RemoveAt(1);
+            pc.Status.Alerts.Add(new(new StatusAlertRow(Vram, AlertLevel.Warning, "VRAM is 87 %.", "", new(StatusActionKind.ShowGraph, "Show graph", Vram), null)));
+            warnings.Refresh();
+            WpfApp.Settle();
+            Assert.Equal((2, ""), (warnings.Shown.Count, warnings.MoreText));
+        });
+    });
+
     private static ContentControl View(TileViewModel tile)
     {
         var view = new ContentControl { Focusable = false, Content = tile };
