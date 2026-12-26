@@ -17,7 +17,8 @@ public class WordsTests
     [InlineData("CPU Package", SensorKind.Temperature, HardwareKind.Cpu, "CPU package")]
     [InlineData("CPU Package", SensorKind.Power, HardwareKind.Cpu, "CPU power")]
     [InlineData("GPU Core", SensorKind.Load, HardwareKind.Gpu, "GPU load")]
-    [InlineData("GPU Package", SensorKind.Power, HardwareKind.Gpu, "GPU Package")] // beside the card's "GPU Power", which is in percent
+    [InlineData("GPU Package", SensorKind.Power, HardwareKind.Gpu, "GPU power")]
+    [InlineData("GPU Power", SensorKind.Load, HardwareKind.Gpu, "GPU power load")] // NVIDIA: in percent, beside the watts
     [InlineData("Composite Temperature", SensorKind.Temperature, HardwareKind.Storage, "Composite Temperature")] // the drive stands above it
     [InlineData("System Fan #1", SensorKind.Fan, HardwareKind.SuperIo, "System Fan #1")]
     public void AListName_IsSpelledLikeTheTiles(string original, SensorKind kind, HardwareKind hardware, string expected) =>

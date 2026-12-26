@@ -20,6 +20,7 @@ public static class StatusNames
         "GPU Core" when kind == SensorKind.Clock => "GPU core clock",
         "GPU Core" => "GPU core",
         "GPU Package" when kind == SensorKind.Power => "GPU power",
+        "GPU Power" when kind == SensorKind.Load => "GPU power load", // NVIDIA: percent of the card's limit, beside the watts
         "GPU Memory" when kind == SensorKind.Clock => "GPU memory clock",
         "GPU Hot Spot" => "GPU hot spot",
         "GPU Memory" => "GPU memory",
@@ -44,7 +45,7 @@ public static class StatusNames
     /// </summary>
     public static string InList(string originalName, SensorKind kind, HardwareKind hardware) => originalName switch
     {
-        "CPU Package" or "GPU Core" or "GPU Hot Spot" or "GPU Memory Junction" or "Pump" or "Pump Fan" => For(originalName, kind, hardware, ""),
+        "CPU Package" or "GPU Core" or "GPU Package" or "GPU Power" or "GPU Hot Spot" or "GPU Memory Junction" or "Pump" or "Pump Fan" => For(originalName, kind, hardware, ""),
         _ => originalName,
     };
 

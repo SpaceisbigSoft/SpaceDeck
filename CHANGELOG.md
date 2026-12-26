@@ -50,6 +50,7 @@ Update the app and the background service together; the installer does both.
   pictures that were really sent, dimmed with the time once sending stops. On "Color ring" the coolant's bar ends at 60 °C
   (higher if your limit is close to that or above), so its red part goes to the end.
 - While you edit a dashboard, the buttons stand in three fixed rows, at the same place on every dashboard.
+- A graphics card's watts are "GPU power" in lists and History too (was "GPU Package"); its percentage is "GPU power load".
 - Sensor tables: "Sensor / Type" is one heading, and only "Sensor" on Fans and pump and on Voltages.
 
 ### Fixed

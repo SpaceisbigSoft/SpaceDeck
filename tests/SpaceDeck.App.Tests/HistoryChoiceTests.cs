@@ -78,15 +78,15 @@ public sealed class HistoryChoiceTests : IDisposable
     public void TwoSensorsOfOneName_SayTheirKind() => WpfApp.Run(true, () =>
     {
         var history = Make();
-        Assert.Equal(["CPU package", "GPU core", "CPU power", "GPU Package"], history.Range.Rows.Select(r => r.Name));
+        Assert.Equal(["CPU package", "GPU core", "CPU power", "GPU power"], history.Range.Rows.Select(r => r.Name));
         Assert.StartsWith("CPU package, ", history.Range.Rows[0].SpokenName, StringComparison.Ordinal);
         Assert.Equal("CPU package", history.Range.Charts[0].Lines[0].Name);
-        Assert.Equal(["CPU package", "CPU power", "GPU core", "GPU Power", "GPU Package"], _store.Sensors.Select(s => s.PickerName));
+        Assert.Equal(["CPU package", "CPU power", "GPU core", "GPU power load", "GPU power"], _store.Sensors.Select(s => s.PickerName));
 
         // A name the user gave both: the kind is added, in the page's list only while it has both.
         _store.Customizations.Set("cpu/t", new SensorOverride { Name = "Chip" });
         _store.Customizations.Set("cpu/w", new SensorOverride { Name = "Chip" });
-        Assert.Equal(["Chip temperature", "GPU core", "Chip power", "GPU Package"], history.Range.Rows.Select(r => r.Name));
+        Assert.Equal(["Chip temperature", "GPU core", "Chip power", "GPU power"], history.Range.Rows.Select(r => r.Name));
         Assert.Equal("Chip", history.Range.Charts[0].Lines[0].Name); // under "Temperatures"
         Assert.True(SensorsViewModel.MatchesSearch(_store.SensorsById["cpu/t"], "chip temperature"));
         history.ToggleCommand.Execute(_store.SensorsById["cpu/w"]);
