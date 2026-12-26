@@ -95,9 +95,9 @@ public sealed class RadeonTests
     [Fact]
     public void FramesPerSecond_AreNeverBelowZero()
     {
-        var filter = new LoadRangeFilter();
-        filter.SetSensors([new(Card + "/factor/0", Card, "Fullscreen FPS", SensorKind.Factor, "", "lhm", null)]);
-        Assert.Equal([null, 0f, 143f], new float?[] { -1, 0, 143 }.Select(v => filter.Filter(0, v)));
+        var filter = new ImpossibleReadingFilter();
+        filter.SetSensors([new HardwareInfo(Card, "Radeon", HardwareKind.Gpu, null, "lhm")], [new(Card + "/factor/0", Card, "Fullscreen FPS", SensorKind.Factor, "", "lhm", null)]);
+        Assert.Equal([null, 0f, 143f, null], new float?[] { -1, 0, 143, -1 }.Select(v => filter.Filter(0, v)));
     }
 
     [Fact]
