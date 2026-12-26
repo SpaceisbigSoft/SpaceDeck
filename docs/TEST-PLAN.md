@@ -14,22 +14,22 @@ FanControl while a load runs.
 |---|---|---|---|
 | 1 | GitHub's Build run of this commit | green: tests, plugin, both installer tests | |
 | 2 | `scripts/Test-ReleaseReady.ps1 -Version <v>` (PowerShell 7) | ready, and names the plugin that was tested here | |
-| 3 | Copy `%AppData%\SpaceDeck` somewhere safe, install the MSI over the last release | no error; look, dashboards, sidebar and history as before | |
+| 3 | Copy `%AppData%\SpaceDeck` somewhere safe, install the MSI over the last release | no error; look, tiles, sidebar and history as before. New look: dashboards now fill the width of their window, and the Cooling group shows every fan | |
 | 4 | On a PC (or Windows Sandbox) that never had SpaceDeck: install without PawnIO | the last page says that PawnIO is missing; the checklist too | |
 | 5 | Real PC only: install PawnIO then | sensors within a minute, no restart; "Looks good" makes a full dashboard | |
 | 6 | Restart the PC | the service runs, the app starts as set, no alert at sign-in | |
-| 7 | New look: every page once; the same in classic | nothing cut off, no error message | |
+| 7 | New look: every page once, the window wide and narrow; the same in classic | nothing cut off or overlapping, no error message; a bar with two limits has two marks | |
 | 8 | Close the main window | asks once: keep running or end; "keep" leaves sidebar and alerts on, and Settings shows the choice | |
-| 9 | Stop the service, start it with the button | dashes within 5 s, then live again | |
-| 10 | Set a CPU limit below the current temperature, put it back | one warning, status line and badge agree, then clear | |
-| 11 | History: 1 hour, 24 hours, 30 days; export | each loads in seconds; the time before the update is there | |
+| 9 | Stop the service, start it with the button | dashes after about 5 s, then live again | |
+| 10 | Set a CPU limit below the current temperature, put it back | one warning; tile, status line and badge agree; the mark doesn't flicker at the limit; then clear | |
+| 11 | History: 1 hour, 24 hours, 30 days, a calculated sensor among them; "Earlier", "Later", zoom and "Zoom out"; export | each loads in seconds; the time before the update is there; the limits' words stand beside the charts | |
 | 12 | Edit a dashboard, undo, redo, restart | as you left it | |
 | 13 | Backup, change something, restore | the change is gone, the phone still paired | |
 | 14 | Phone: pair, watch, close SpaceDeck | live, then "No readings since…" within 10 s | |
 | 15 | Two minutes of sleep and one hibernate (a PC that may sleep) | no old number looks live, no alert, windows back in place | |
 | 16 | Monitor off and on, with a dashboard window and the sidebar on it | both return at the same size | |
 | 17 | Plugin zip of this run in FanControl: controls on, curves chosen | fans and pump turn; coolant and pump show in SpaceDeck | |
-| 18 | Cooler screen for an hour with the default settings | still display, readable, coolant reading without gaps | |
+| 18 | Cooler screen for an hour with the default settings | still display, readable, coolant reading without gaps; the preview on Screens → Cooler screen shows the same picture | |
 | 19 | One day of normal use with `Soak-Monitor.ps1` (section J) | memory and handles flat | |
 | 20 | Uninstall on the PC of step 4 | program, service and start-up entry gone, data kept | |
 
@@ -299,9 +299,9 @@ longer sections below are for what this list only touches.
 Made-up readings, no window, nothing real touched (`tools\Make-Pictures.ps1`; its head says what it does and where the
 files are).
 - [ ] `powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Make-Pictures.ps1`, then the same with `-Tag v0.2.3`:
-      both end without "FAILED". `artifacts\pictures\0.3.0\report.txt`: no binding errors, missing resources or
+      both end without "FAILED". `artifacts\pictures\<version>\report.txt`: no binding errors, missing resources or
       exceptions.
-- [ ] `artifacts\pictures\0.3.0\classic\compare.txt`: besides clocks, only what the list in 3 explains differs from
+- [ ] `artifacts\pictures\<version>\classic\compare.txt`: besides clocks, only what the list in 3 explains differs from
       0.2.3.
 - [ ] New look, by eye: no text cut off or overlapping, also with long names; menu with icons only below 1080 pixels;
       High contrast and Amber CRT; warnings in the light skins readable.
@@ -436,9 +436,9 @@ files are).
       back and forth.
 
 ### 7. Layout copy and restore
-- [ ] After the first start `%AppData%\SpaceDeck\layout copy before 0.3.0` has your dashboards and a `settings.json`
+- [ ] After the first start `%AppData%\SpaceDeck\layout copy before <version>` (one for each 0.x: `0.3.0`, …) has your dashboards and a `settings.json`
       without paired devices, PIN, ntfy topic and token. A second start doesn't change it.
-- [ ] **Restore my old layout…**, in both looks: the question names the folder for today's copy, and promises Undo only
+- [ ] **Restore my old layout…**, in both looks: the question names the version (the newest copy's) and the folder for today's copy, and promises Undo only
       in the new look. Afterwards dashboards and sidebar are as before the update, and
       `%AppData%\SpaceDeck\before-restore\<time>` has today's, also without those three. With one dashboard file locked
       by another program: a message, and nothing changes.
@@ -493,6 +493,19 @@ On a test PC or a virtual machine, not on the owner's PC. Elevated PowerShell.
 - [ ] **A planted link:** without `%ProgramData%\SpaceDeck` and `%ProgramData%\SensorDeck`: put a file in `C:\Secret`,
       `mklink /J %ProgramData%\SensorDeck C:\Secret` (in cmd), run it: a warning, and the file isn't in
       `%ProgramData%\SpaceDeck`. With a real SensorDeck folder instead, its files are copied.
+
+## H7. New since 0.3.0
+The look and the messages are in H6, 4 and 5; the switches for memory temperatures and graphics cards in C. Besides those:
+- [ ] **Busy PC:** only while coolant, pump and fans show readings; the stop rule at the top of this page applies. An hour of a
+      game: the numbers don't drop out for a few seconds. When the service's log has "Hardware read stuck for 2 s",
+      "Hardware read returned after …" names programs, and History has at most a short gap there and no made-up value.
+- [ ] **Calculated sensor:** make one (CPU + GPU power), wait some minutes, look at 1 hour and 24 hours: the time since then has
+      real lows and peaks; the time before is there too, and the table says that it is worked out from averages. The same
+      after a restart of the service. Delete it: its limits are gone from the Alerts page.
+- [ ] **Width:** a dashboard in a narrow, a wide and a full-screen window: no empty strip at the right, no jumping while the size
+      changes. A layout for a small screen and the cooler's picture keep their size.
+- [ ] **App and service of different versions:** the new app with the service of 0.3.0: everything works, only the two new
+      switches are missing and say why. The app of 0.3.0 with the new service: works as before.
 
 ## I. Without admin / without PawnIO (optional, informative)
 - [ ] Run the collector from a normal (non-admin) terminal on another pipe:
