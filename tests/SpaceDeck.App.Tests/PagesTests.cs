@@ -356,6 +356,27 @@ public class PagesTests
         }
     });
 
+    /// <summary>The Limit column and the line that stands in for it say both limits, whatever the state.</summary>
+    [Fact]
+    public void TheLimitsWords_DontChangeWithTheState() => WpfApp.Run(() =>
+    {
+        using var app = new TestApp();
+        app.Fill();
+        var sensor = app.Store.SensorsById["lhm:/cpu/0"];
+        sensor.Rule = new AlertRule { SensorId = sensor.Id, WarningAbove = 85, CriticalAbove = 95 };
+        foreach (var value in new[] { 69f, 90f, 97f })
+        {
+            sensor.Update(value, 40, 97, 9000);
+            Assert.Equal("warns at 85, critical from 95 °C", SensorCell.Describe(sensor, SensorPart.Limit, MissingColumns.None).Text);
+            Assert.StartsWith("Temperature · warns 85, critical 95", SensorCell.Describe(sensor, SensorPart.Detail, MissingColumns.Limit).Text, StringComparison.Ordinal);
+        }
+
+        // Four numbers have no room there: the tooltip has the critical ones.
+        sensor.Rule = new AlertRule { SensorId = sensor.Id, WarningAbove = 85, CriticalAbove = 95, WarningBelow = 10, CriticalBelow = 5 };
+        Assert.Equal("warns below 10 or above 85 °C", SensorCell.Describe(sensor, SensorPart.Limit, MissingColumns.None).Text);
+        Assert.Equal("warns below 10 or above 85, critical below 5 or above 95 °C", SensorCell.FullLimit(sensor));
+    });
+
     [Fact]
     public void ACell_SaysWhatThereIsInsteadOfAReading() => WpfApp.Run(() =>
     {

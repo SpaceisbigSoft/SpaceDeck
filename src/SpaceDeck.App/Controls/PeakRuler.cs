@@ -30,7 +30,7 @@ public sealed class PeakRuler : Ruler
         set => SetValue(PeakProperty, value);
     }
 
-    protected override string Words => RulerWords.Of(Value, Mark, Peak);
+    protected override string Words => RulerWords.Of(Value, Mark, Peak, CriticalMark);
 
     protected override RulerPiece MarkerAt(int width, RulerGeometry geometry, double unit)
     {

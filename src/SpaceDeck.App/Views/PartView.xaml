@@ -98,16 +98,20 @@
         </Grid>
         <StackPanel x:Name="Scale">
           <Grid Height="14">
-            <c:PeakRuler x:Name="Ruler" Value="{Binding Bar.Position}" Mark="{Binding Bar.Mark}" Peak="{Binding Bar.PeakPosition}" State="{Binding Bar.State}"
+            <c:PeakRuler x:Name="Ruler" Value="{Binding Bar.Position}" Mark="{Binding Bar.Mark}" CriticalMark="{Binding Bar.CriticalMark}" Peak="{Binding Bar.PeakPosition}" State="{Binding Bar.State}"
                          Fill="{Binding Bar.Fill, Mode=OneTime}" Visibility="{Binding Bar.HasRuler, Converter={StaticResource VisibleWhen}}" />
             <c:DeviationRuler Nominal="{Binding Bar.Nominal, Mode=OneTime}" Value="{Binding Bar.Position}" State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}"
                               Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}}" />
           </Grid>
-          <c:RulerLabels MinHeight="16" Mark="{Binding Bar.Mark}">
+          <c:RulerLabels MinHeight="16" Mark="{Binding Bar.WordsMark}">
             <TextBlock Text="{Binding Bar.MinimumText}" Style="{StaticResource PartFaint}" />
             <TextBlock Text="{Binding Bar.MaximumText}" Style="{StaticResource PartFaint}" ToolTip="{Binding Bar.ScaleToolTip}" />
             <TextBlock Text="{Binding Bar.MiddleText}" Style="{StaticResource PartFaint}" />
+            <TextBlock Text="{Binding Bar.LimitText}" Style="{StaticResource PartSmall}"
+                       Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
             <TextBlock Text="{Binding Bar.ShortLimitText}" Style="{StaticResource PartSmall}"
+                       Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+            <TextBlock Text="{Binding Bar.FirstLimitText}" Style="{StaticResource PartSmall}"
                        Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
           </c:RulerLabels>
         </StackPanel>
@@ -250,7 +254,7 @@
               <ColumnDefinition Width="Auto" SharedSizeGroup="PartLimit" />
             </Grid.ColumnDefinitions>
             <Grid x:Name="Bars" Visibility="{Binding Sizes.HasBars, RelativeSource={RelativeSource AncestorType=v:PartView}, Converter={StaticResource VisibleWhen}}">
-              <c:PeakRuler x:Name="Ruler" VerticalAlignment="Center" Height="14" Value="{Binding Bar.Position}" Mark="{Binding Bar.Mark}" Peak="{Binding Bar.PeakPosition}"
+              <c:PeakRuler x:Name="Ruler" VerticalAlignment="Center" Height="14" Value="{Binding Bar.Position}" Mark="{Binding Bar.Mark}" CriticalMark="{Binding Bar.CriticalMark}" Peak="{Binding Bar.PeakPosition}"
                            State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}" Visibility="{Binding Bar.HasRuler, Converter={StaticResource VisibleWhen}}" />
               <c:DeviationRuler VerticalAlignment="Center" ShowsNominal="True" Nominal="{Binding Bar.Nominal, Mode=OneTime}" Value="{Binding Bar.Position}" State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}"
                                 Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}}" />
@@ -268,7 +272,7 @@
             </Grid>
             <Grid Grid.Column="3" Margin="6,0,0,0" MinWidth="{Binding Sizes.LimitMin, RelativeSource={RelativeSource AncestorType=v:PartView}}"
                   Visibility="{Binding Sizes.HasLimits, RelativeSource={RelativeSource AncestorType=v:PartView}, Converter={StaticResource VisibleWhen}}">
-              <TextBlock x:Name="Limit" MaxWidth="96" Text="{Binding Bar.ScaleText}" ToolTip="{Binding Bar.ScaleToolTip}" Style="{StaticResource PartFaint}" />
+              <TextBlock x:Name="Limit" MaxWidth="130" Text="{Binding Bar.ScaleText}" ToolTip="{Binding Bar.ScaleToolTip}" Style="{StaticResource PartFaint}" />
             </Grid>
           </Grid>
           <!-- Without room for the time just "No reading": half a time says nothing. -->

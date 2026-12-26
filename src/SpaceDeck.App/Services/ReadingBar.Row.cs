@@ -27,7 +27,7 @@ public sealed partial class ReadingBar
     [ObservableProperty]
     private bool _isLost;
 
-    /// <summary>What a row's bar is measured by: "warns 80 %", "of 287", "no limit set", "+2.2 %"; empty where that is plain.</summary>
+    /// <summary>What a row's bar is measured by: "warns 80 %", "limits 85 and 95", "of 287", "no limit set", "+2.2 %"; empty where that is plain.</summary>
     [ObservableProperty]
     private string _scaleText = "";
 
@@ -53,7 +53,7 @@ public sealed partial class ReadingBar
         var isPlainScale = _sensor.Kind is SensorKind.Temperature or SensorKind.Load or SensorKind.Control or SensorKind.Level or SensorKind.Humidity;
         ScaleText = IsDeviation ? DeviationText
             : !HasRuler ? ""
-            : scale.Mark is not null || _sensor.Kind == SensorKind.Temperature ? scale.LimitText.Replace("warns at ", "warns ", StringComparison.Ordinal) // a narrow column
+            : scale.Mark is not null || _sensor.Kind == SensorKind.Temperature ? scale.NarrowLimitsText.Replace("warns at ", "warns ", StringComparison.Ordinal) // a narrow column
             : isPlainScale || isCardMemory ? ""
             : scale.IsSeenRange ? $"{scale.MinimumText}–{scale.MaximumText}"
             : "of " + scale.MaximumText;

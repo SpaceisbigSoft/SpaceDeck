@@ -104,17 +104,19 @@
   <!-- ── One reading's ruler with its texts. DataContext: a ReadingBar. ── -->
   <DataTemplate x:Key="New.RulerWithTexts">
     <StackPanel>
-      <c:Ruler x:Name="Bar" Height="20" Value="{Binding Position}" Mark="{Binding Mark}" State="{Binding State}" Fill="{Binding Fill, Mode=OneTime}"
+      <c:Ruler x:Name="Bar" Height="20" Value="{Binding Position}" Mark="{Binding Mark}" CriticalMark="{Binding CriticalMark}" State="{Binding State}" Fill="{Binding Fill, Mode=OneTime}"
                Visibility="{Binding HasRuler, Converter={StaticResource New.VisibleWhen}}" />
       <c:DeviationRuler Height="20" Nominal="{Binding Nominal, Mode=OneTime}" Value="{Binding Position}" State="{Binding State}" Fill="{Binding Fill, Mode=OneTime}"
                         Visibility="{Binding IsDeviation, Converter={StaticResource New.VisibleWhen}}" />
-      <c:RulerLabels x:Name="Texts" Mark="{Binding Mark}">
+      <c:RulerLabels x:Name="Texts" Mark="{Binding WordsMark}">
         <TextBlock Text="{Binding MinimumText}" Style="{StaticResource New.Small}" />
         <TextBlock Text="{Binding MaximumText}" Style="{StaticResource New.Small}" />
         <TextBlock Text="{Binding MiddleText}" Style="{StaticResource New.Small}" />
         <TextBlock Text="{Binding LimitText}" Style="{StaticResource New.SmallStrong}"
                    Visibility="{Binding IsDeviation, Converter={StaticResource New.VisibleWhen}, ConverterParameter=invert}" />
         <TextBlock Text="{Binding ShortLimitText}" Style="{StaticResource New.SmallStrong}"
+                   Visibility="{Binding IsDeviation, Converter={StaticResource New.VisibleWhen}, ConverterParameter=invert}" />
+        <TextBlock Text="{Binding FirstLimitText}" Style="{StaticResource New.SmallStrong}"
                    Visibility="{Binding IsDeviation, Converter={StaticResource New.VisibleWhen}, ConverterParameter=invert}" />
       </c:RulerLabels>
     </StackPanel>
@@ -366,7 +368,7 @@
                    Text="{Binding Reading.Bar.PeakText, Mode=OneWay}" /><Run Text="   " /><Run
                    Text="{Binding Reading.Bar.LowText, Mode=OneWay}" /></TextBlock>
         <c:TrendGraph Margin="0,7,0,0" Lines="{Binding TrendLines}" WindowSeconds="{Binding WindowSeconds}"
-                      Minimum="{Binding Reading.Bar.Minimum}" Maximum="{Binding Reading.Bar.Maximum}" Limit="{Binding Reading.Bar.Mark}" LimitText="{Binding Reading.Bar.ShortLimitText}"
+                      Minimum="{Binding Reading.Bar.Minimum}" Maximum="{Binding Reading.Bar.Maximum}" Limit="{Binding Reading.Bar.Mark}" LimitText="{Binding Reading.Bar.FirstLimitText}"
                       MinimumText="{Binding Reading.Bar.MinimumText}" MaximumText="{Binding Reading.Bar.MaximumText}" />
       </DockPanel>
     </Border>

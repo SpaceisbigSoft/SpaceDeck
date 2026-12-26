@@ -103,6 +103,9 @@ public class PartFitTests
         {
             Assert.Equal("66 % of the scale, limit at 95 %, peak at 81 %", RulerWords.Of(0.66, 0.95, 0.81));
             Assert.Equal("97 % of the scale, past the limit at 95 %", RulerWords.Of(0.97, 0.95));
+            Assert.Equal("66 % of the scale, limits at 85 % and 95 %, peak at 81 %", RulerWords.Of(0.66, 0.85, 0.81, 0.95));
+            Assert.Equal("90 % of the scale, past the limit at 85 %, critical from 95 %", RulerWords.Of(0.9, 0.85, critical: 0.95));
+            Assert.Equal("97 % of the scale, past the limit at 85 % and the critical one at 95 %", RulerWords.Of(0.97, 0.85, critical: 0.95));
             Assert.Equal("", RulerWords.Of(double.NaN, 0.95, 0.81));
             Assert.Equal("2.2 % above nominal", RulerWords.OfDeviation(0.6375));
             Assert.Equal("at nominal", RulerWords.OfDeviation(0.5));

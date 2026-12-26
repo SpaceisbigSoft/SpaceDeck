@@ -160,7 +160,7 @@ public sealed class PartViewTests : IDisposable
         var store = Store();
         var spec = new TileSpec { Type = WidgetType.Section, Section = "gpu", Layout = SectionLayouts.Part };
         using var hot = new ReadingBar(store.SensorsById[Id("GPU Core", SensorKind.Temperature)], spec, store.Display);
-        Assert.Equal(("60 °C", "100", "warns 85", null, "", false), (hot.ValueText, hot.WidestNumber, hot.ScaleText, hot.ScaleToolTip, hot.WordsText, hot.IsLost));
+        Assert.Equal(("60 °C", "100", "limits 85 and 95", null, "", false), (hot.ValueText, hot.WidestNumber, hot.ScaleText, hot.ScaleToolTip, hot.WordsText, hot.IsLost));
         using var spot = new ReadingBar(store.SensorsById[Id("GPU Hot Spot", SensorKind.Temperature)], spec, store.Display);
         Assert.False(spot.IsLost); // a card may be switched off to save power
         store.SourceStatuses = [new("gpu", SourceStatus.Error, "The driver stopped answering.")];

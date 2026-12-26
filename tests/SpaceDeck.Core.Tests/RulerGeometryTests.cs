@@ -68,9 +68,40 @@ public class RulerGeometryTests
                     var ruler = Of(i / 20.0, mark, width);
                     Assert.All(ruler.Bar, p => Assert.True(p.From >= 0 && p.To > p.From && p.To <= width));
                     Assert.True(ruler.Mark is null || (ruler.Mark >= 0 && ruler.Mark + 2 <= width));
+                    foreach (var second in new[] { 0, 0.52, 0.97, 1 })
+                    {
+                        var two = RulerGeometry.Of(width, 2, 4, i / 20.0, mark, second);
+                        Assert.All(two.Bar, p => Assert.True(p.From >= 0 && p.To > p.From && p.To <= width));
+                        Assert.True(two.SecondMark is null || (two.SecondMark > two.Mark + 2 && two.SecondMark + 2 <= width));
+                    }
                 }
             }
         }
+    }
+
+    /// <summary>Warns at 85, critical from 95: both marks stand at every reading, and only a limit that is passed cuts the bar.</summary>
+    [Theory]
+    [InlineData(double.NaN, 0, false, false)]
+    [InlineData(0.69, 1, false, false)]
+    [InlineData(0.85, 2, true, false)]
+    [InlineData(0.949, 2, true, false)]
+    [InlineData(0.95, 3, true, true)]
+    [InlineData(1, 3, true, true)]
+    public void TwoLimits_HaveTwoMarks_ThatNeverMove(double position, int pieces, bool isPast, bool isPastSecond)
+    {
+        var ruler = RulerGeometry.Of(246, 2, 4, position, 0.85, 0.95);
+        Assert.Equal((208, 233), (ruler.Mark, ruler.SecondMark));
+        Assert.Equal((isPast, isPastSecond, pieces), (ruler.IsPast, ruler.IsPastSecond, ruler.Bar.Count));
+        Assert.All(ruler.Bar, p => Assert.True(p.To <= 208 || (p.From >= 210 && p.To <= 233) || p.From >= 235));
+        Assert.True(!isPastSecond || ruler.Bar[2].To - ruler.Bar[2].From >= 4);
+    }
+
+    [Fact]
+    public void TwoLimits_WithoutRoomForTwoMarks_HaveOne()
+    {
+        Assert.Null(RulerGeometry.Of(20, 2, 4, 0.5, 0.94, 0.95).SecondMark);
+        var second = RulerGeometry.Of(246, 2, 4, 0.5, double.NaN, 0.95); // the first is outside the tile's own scale
+        Assert.Equal((233, null), (second.Mark, second.SecondMark));
     }
 
     [Fact]
