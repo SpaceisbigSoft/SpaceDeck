@@ -16,7 +16,7 @@ namespace SpaceDeck.Sources.Lhm;
 /// <para>An AMD processor is read behind such a lock too, but it isn't held here meanwhile: that read visits every core and can
 /// take seconds on a busy PC, while other programs (FanControl's own LibreHardwareMonitor) wait only 10 ms and then go on with
 /// an old processor temperature. So the lock is only waited for, and whether LHM got it is seen from its sensors
-/// (<see cref="KeptOldTemperatures"/>).</para>
+/// (<see cref="AmdCpuRead"/>).</para>
 /// <para>One thread, except <see cref="CurrentDevice"/>.</para>
 /// </remarks>
 /// <param name="lockOf">The lock for a kind of device; null (or returning null) reads without one.</param>
@@ -40,6 +40,7 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
 
     private readonly Dictionary<IHardware, int> _failures = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<IHardware, int> _busy = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<IHardware, AmdCpuRead> _amdCpus = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<HardwareType, bool> _entered = []; // by lock: whether this update's first try got it
     private readonly Dictionary<HardwareType, ChipWaitLog> _waits = [];
     private bool _allFailed;
@@ -56,6 +57,10 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
 
     /// <summary>True when the device's last read failed or was skipped: its sensors hold old values.</summary>
     public bool HasFailed(IHardware hardware) => _allFailed || _failures.ContainsKey(hardware) || _busy.ContainsKey(hardware);
+
+    /// <summary>True when the sensor holds no reading: its device's last read failed or was skipped, or it is one LHM made up (<see cref="AmdCpuRead"/>).</summary>
+    public bool IsBlank(IHardware hardware, ISensor sensor) =>
+        HasFailed(hardware) || (_amdCpus.TryGetValue(hardware, out var read) && read.IsBlank(sensor));
 
     /// <summary>Reading stopped before or between the devices: all of them hold old values until an <see cref="Update"/> gets through.</summary>
     public void FailAll() => _allFailed = true;
@@ -117,6 +122,11 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
             _failures.Remove(gone);
             _busy.Remove(gone);
         }
+
+        foreach (var gone in _amdCpus.Keys.Where(h => !current.Contains(h)).ToList())
+        {
+            _amdCpus.Remove(gone);
+        }
     }
 
     private void UpdateAll(IEnumerable<IHardware> hardware, Func<IHardware, bool>? skip)
@@ -152,9 +162,15 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
             if (IsAmdCpu(hw))
             {
                 chip?.Exit();
-                ForgetMinimums(hw);
+                if (!_amdCpus.TryGetValue(hw, out var read))
+                {
+                    _amdCpus[hw] = read = new AmdCpuRead(hw);
+                }
+
+                read.Starting();
                 hw.Update();
-                if (KeptOldTemperatures(hw))
+                read.Ended();
+                if (read.KeptOldTemperatures)
                 {
                     _busy[hw] = misses + 1;
                 }
@@ -184,22 +200,6 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
     /// <summary>LHM reads its temperatures and power only while it has the PCI bus lock, and keeps the old values without a word when it doesn't get it.</summary>
     internal static bool IsAmdCpu(IHardware hw) =>
         hw.HardwareType == HardwareType.Cpu && hw.Identifier?.ToString().StartsWith("/amdcpu", StringComparison.Ordinal) == true;
-
-    /// <summary>LHM sets a sensor's lowest value again whenever it writes the sensor: the mark for <see cref="KeptOldTemperatures"/>. SpaceDeck keeps its own lowest values.</summary>
-    private static void ForgetMinimums(IHardware hw)
-    {
-        foreach (var sensor in hw.Sensors.Where(s => s.SensorType == SensorType.Temperature))
-        {
-            sensor.ResetMin();
-        }
-    }
-
-    /// <summary>True when the last read wrote none of the temperatures that hold a value: they are from an earlier read.</summary>
-    private static bool KeptOldTemperatures(IHardware hw)
-    {
-        var temperatures = hw.Sensors.Where(s => s.SensorType == SensorType.Temperature && s.Value is { } v && float.IsFinite(v)).ToList();
-        return temperatures.Count > 0 && temperatures.TrueForAll(s => s.Min is null);
-    }
 
     /// <summary>Waits for the chip's lock, but not again in this update once another program kept it for the whole wait.</summary>
     private bool TryEnter(IChipLock chip, HardwareType type)

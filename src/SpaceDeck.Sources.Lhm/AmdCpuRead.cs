@@ -1,0 +1,54 @@
+using LibreHardwareMonitor.Hardware;
+
+namespace SpaceDeck.Sources.Lhm;
+
+/// <summary>
+/// Tells which of an AMD processor's sensors hold a reading of the last read. LibreHardwareMonitor reads the processor's
+/// temperature, watts and SVI2 voltages only while it has the PCI bus lock. Without it the first two keep their old values
+/// without a word, and the voltages come out as 1.550 V, which is what its formula makes of a register it didn't read.
+/// </summary>
+/// <remarks>Not thread-safe: the hardware thread uses it.</remarks>
+internal sealed class AmdCpuRead(IHardware cpu)
+{
+    private readonly HashSet<ISensor> _blank = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// The last read didn't write the processor's own temperature, although it has a value: that is from an earlier read, and so
+    /// are the watts. The temperatures from the power controller's table ("Package", "SoC", "IOD Hotspot") don't count: LHM reads
+    /// that table by itself and waits up to 5 s for it, so they are new also when the others are old.
+    /// </summary>
+    public bool KeptOldTemperatures { get; private set; }
+
+    /// <summary>What this sensor holds is no reading.</summary>
+    public bool IsBlank(ISensor sensor) => _blank.Contains(sensor);
+
+    /// <summary>LHM sets a sensor's lowest value again whenever it writes the sensor: the mark for a new one. SpaceDeck keeps its own lowest values.</summary>
+    public void Starting()
+    {
+        foreach (var sensor in cpu.Sensors.Where(IsOwnTemperature))
+        {
+            sensor.ResetMin();
+        }
+    }
+
+    public void Ended()
+    {
+        _blank.Clear();
+        var sensors = cpu.Sensors;
+        var known = sensors.Where(s => IsOwnTemperature(s) && s.Value is { } v && float.IsFinite(v)).ToList();
+        var written = known.Exists(s => s.Min is not null);
+        KeptOldTemperatures = known.Count > 0 && !written;
+        if (!written)
+        {
+            _blank.UnionWith(sensors.Where(IsSvi2)); // also at the first read, before there is any temperature
+        }
+    }
+
+    /// <summary>"Core (Tctl/Tdie)", or "Core (Tctl)" and "Core (Tdie)".</summary>
+    private static bool IsOwnTemperature(ISensor sensor) =>
+        sensor.SensorType == SensorType.Temperature && sensor.Name.StartsWith("Core (T", StringComparison.Ordinal);
+
+    /// <summary>"Core (SVI2 TFN)" and "SoC (SVI2 TFN)".</summary>
+    private static bool IsSvi2(ISensor sensor) =>
+        sensor.SensorType == SensorType.Voltage && sensor.Name.EndsWith("(SVI2 TFN)", StringComparison.Ordinal);
+}

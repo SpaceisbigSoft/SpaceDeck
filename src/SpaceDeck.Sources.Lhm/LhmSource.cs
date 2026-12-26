@@ -352,7 +352,7 @@ public sealed class LhmSource : ISensorSource
         {
             var s = _sensors[i];
             // A device that failed still holds its last values: blank, not frozen.
-            into[i] = new SensorReading(_devices.HasFailed(_owners[i]) ? null : s.Value, s.Min, s.Max);
+            into[i] = new SensorReading(_devices.IsBlank(_owners[i], s) ? null : s.Value, s.Min, s.Max);
         }
     }
 
