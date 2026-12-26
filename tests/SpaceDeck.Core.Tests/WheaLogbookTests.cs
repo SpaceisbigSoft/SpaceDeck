@@ -112,6 +112,17 @@ public class WheaLogbookTests
         Assert.Equal(0, logbook.CountBetween(Now + 1, Now + Hour));
     }
 
+    /// <summary>It stands below an alert too: it must say what was counted.</summary>
+    [Fact]
+    public void TheHeadline_NamesWhatItCountsFrom()
+    {
+        string Of(long? whea, long? crash) => StabilityText.Headline(Message(Now - (290 * Hour), whea, crash), Now, CultureInfo.InvariantCulture);
+        Assert.Equal("290 hours (12 days) without a hardware error or crash", Of(null, null));
+        Assert.Equal("74 hours (3 days) since the last hardware error", Of(Now - (74 * Hour), Now - (80 * Hour)));
+        Assert.Equal("5 hours since the last crash", Of(Now - (74 * Hour), Now - (5 * Hour)));
+        Assert.Equal("290 hours (12 days) without a hardware error or crash", Of(Now - (400 * Hour), null)); // older than the logbook
+    }
+
     [Fact]
     public void CleanSince_IsTheNewestIncident_OrTheStartOfTheLogbook()
     {

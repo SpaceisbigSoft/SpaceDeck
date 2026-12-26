@@ -47,6 +47,24 @@ public sealed class AlertServiceTests
         Assert.Equal([AlertLevel.Normal, AlertLevel.Critical, AlertLevel.Warning], pc.Alerts.Log.Select(e => e.To)); // newest first
     });
 
+    /// <summary>Without a reading an alert neither ends nor clears.</summary>
+    [Fact]
+    public void SwitchingMemoryTemperaturesOff_EndsASticksAlert_UntilTheyAreOnAgain() => WpfApp.Run(() =>
+    {
+        using var pc = new Pc();
+        CollectorStatusMessage Switch(bool isOn) => new(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: isOn, GpuEnabled: true);
+        pc.Store.CollectorStatus = Switch(true);
+        pc.Read(75, 70, 90, times: 3);
+        Assert.Single(pc.Alerts.Active);
+
+        pc.Store.CollectorStatus = Switch(false);
+        Assert.Empty(pc.Alerts.Active);
+
+        pc.Store.CollectorStatus = Switch(true);
+        pc.Read(75, 70, 90, times: 3);
+        Assert.Single(pc.Alerts.Active);
+    });
+
     [Fact]
     public void AnAlertFromTheUsualLimits_EndsWhenTheSticksOwnAreHigher() => WpfApp.Run(() =>
     {

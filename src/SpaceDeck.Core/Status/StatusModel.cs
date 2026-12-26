@@ -180,7 +180,11 @@ public sealed record StatusAlert(
 /// <param name="Name">What is missing, as a sentence uses it: "RTX 3060 Ti", or the sensor's name.</param>
 /// <param name="DashboardId">Where it is shown.</param>
 /// <param name="Device">A graphics card or processor that another one of this PC can stand in for; else null.</param>
-public sealed record StatusMissing(string Name, string DashboardId, HardwareKind? Device = null);
+public sealed record StatusMissing(string Name, string DashboardId, HardwareKind? Device = null)
+{
+    /// <summary>It isn't read because these are switched off ("graphics cards", <see cref="SwitchedOffGroup.Name"/>); null = it is gone.</summary>
+    public string? SwitchedOff { get; init; }
+}
 
 /// <summary>A calculated sensor with a limit or a fan rule on it that has no value, as one of its sensors gives none.</summary>
 /// <param name="NotFound">The names of those that aren't there at all: others can take their place.</param>
@@ -233,7 +237,7 @@ public sealed record StatusInput
     /// <summary>The replay's name, or null for this PC's own readings.</summary>
     public string? Replay { get; init; }
 
-    /// <summary>The sensors the user can see that have delivered readings; calculated ones only repeat those.</summary>
+    /// <summary>The sensors the user can see that have delivered readings, without those switched off; calculated ones only repeat those.</summary>
     public IReadOnlyList<StatusSensor> Sensors { get; init; } = [];
 
     public IReadOnlyList<StatusAlert> Alerts { get; init; } = [];
@@ -244,7 +248,7 @@ public sealed record StatusInput
     /// <summary><see cref="LimitWatch.HasUncountedNow"/>: then nothing may be called back within its limits either.</summary>
     public bool HasFreshMarks { get; init; }
 
-    /// <summary>What dashboards and the sidebar show as "Not found" (or as waited for, while <see cref="IsSettling"/>).</summary>
+    /// <summary>What dashboards and the sidebar show without a reading: not found (or waited for, while <see cref="IsSettling"/>), or switched off.</summary>
     public IReadOnlyList<StatusMissing> Missing { get; init; } = [];
 
     /// <summary>Calculated sensors whose limits and rules don't work now.</summary>

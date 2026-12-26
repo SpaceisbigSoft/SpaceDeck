@@ -93,8 +93,20 @@ public class AppNoticesTests
         Assert.Equal(NoticeKind.Swapped, AppNotices.Pick(null, storage: false, AlertLevel.Warning, paused: true, swapped: true));
         Assert.Equal(NoticeKind.Alerts, AppNotices.Pick(null, storage: false, AlertLevel.Critical, paused: true, swapped: true));
         Assert.Equal(NoticeKind.System, AppNotices.Pick(SystemNoticeRank.NoReadings, storage: false, AlertLevel.Normal, paused: false, swapped: true));
+        Assert.Equal(NoticeKind.System, AppNotices.Pick(SystemNoticeRank.Replay, storage: false, AlertLevel.Normal, paused: false, swapped: true));
+        Assert.Equal(NoticeKind.Swapped, AppNotices.Pick(SystemNoticeRank.Info, storage: false, AlertLevel.Normal, paused: false, swapped: true));
         Assert.Equal("Check…", AppNotices.ForSwapped("x")?.ActionText);
         Assert.Null(AppNotices.ForSwapped(null));
+    }
+
+    /// <summary>It can wait for days: a cooler that stopped answering goes first, and warnings are said along with it.</summary>
+    [Fact]
+    public void ASwappedCard_HidesNoErrorAndNoWarning()
+    {
+        Assert.Equal(NoticeKind.System, AppNotices.Pick(SystemNoticeRank.Error, storage: false, AlertLevel.Normal, paused: false, swapped: true));
+        Assert.Equal(NoticeKind.System, AppNotices.Pick(SystemNoticeRank.Error, storage: false, AlertLevel.Warning, paused: false, swapped: true));
+        Assert.Equal(new AppNotice(NoticeSeverity.Warning, "Swapped. Also: SSD: warning alert.", "Check…"),
+            AppNotices.WithAlerts(AppNotices.ForSwapped("Swapped.")!, AppNotices.ForAlerts([("SSD", AlertLevel.Warning)])));
     }
 
     [Fact]

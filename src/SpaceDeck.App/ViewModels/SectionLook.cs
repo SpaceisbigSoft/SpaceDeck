@@ -324,7 +324,7 @@ public sealed partial class SectionCell : ObservableObject, IDisposable
         var hasValue = Sensor.Value is { } v && float.IsFinite(v);
         IsStopped = hasValue && Sensor.State.Kind == ReadingStateKind.StoppedFan;
         IsLost = !_store.IsStale && Sensor.State.Kind == ReadingStateKind.NoReading
-            && LostReadings.IsProblem(Sensor.HardwareKind, Sensor.HardwareId, _store.SourceStatuses);
+            && LostReadings.IsProblem(Sensor.HardwareKind, Sensor.HardwareId, Sensor.Kind, _store.SourceStatuses, _store.CollectorStatus);
         IsInWords = !_store.IsStale && (IsStopped || (!hasValue && !Sensor.State.HasValue));
         Text = IsInWords ? Sensor.State.ShortText : !hasValue ? SectionText.Dash : NumberText();
         ShortText = !IsInWords && Sensor.Kind == SensorKind.Clock ? SectionText.ShortClock(Sensor.Value) : Text;

@@ -121,7 +121,7 @@ public sealed partial class ScreenLook : ObservableObject, IDisposable
         (Number, Unit) = space < 0 ? (text, "") : (text[..space], text[(space + 1)..]);
         State = ReadingStates.StateOf(_sensor, facts).State;
         var isLost = !_store.IsStale && _sensor.State.Kind == ReadingStateKind.NoReading
-            && LostReadings.IsProblem(_sensor.HardwareKind, _sensor.HardwareId, _store.SourceStatuses);
+            && LostReadings.IsProblem(_sensor.HardwareKind, _sensor.HardwareId, _sensor.Kind, _store.SourceStatuses, _store.CollectorStatus);
         Sign = isLost && State < BarState.Warning ? BarState.Warning : State;
         var scale = ReadingStates.ScaleOf(facts, _store.Display);
         HasScale = scale.HasScale;

@@ -8,12 +8,20 @@ public static class LostReadings
 {
     /// <summary>
     /// What is always there while the PC runs. Not a cooler of the plugin while FanControl is closed, nor what may be asleep or
-    /// away, unless its reader says that something is wrong: those rows say "No reading", and the status line informs.
+    /// away, unless its reader says that something is wrong: those rows say "No reading", and the status line informs. Nor what the
+    /// user switched off.
     /// </summary>
-    public static bool IsProblem(HardwareKind hardware, string hardwareId, IReadOnlyList<SourceStatusEntry> sources)
+    /// <param name="collector">Says what is switched off; null when that isn't known.</param>
+    public static bool IsProblem(
+        HardwareKind hardware, string hardwareId, SensorKind kind, IReadOnlyList<SourceStatusEntry> sources, CollectorStatusMessage? collector)
     {
         ArgumentNullException.ThrowIfNull(hardwareId);
         ArgumentNullException.ThrowIfNull(sources);
+        if (SwitchedOffGroups.For(collector, hardware, kind) is not null)
+        {
+            return false;
+        }
+
         bool Says(string source, SourceStatus status) => sources.Any(s => s.Source == source && s.Status == status);
         return hardware switch
         {

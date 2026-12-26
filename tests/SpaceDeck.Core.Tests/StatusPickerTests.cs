@@ -31,6 +31,31 @@ public class StatusPickerTests
         var report = StatusPicker.Pick(Input() with { Swapped = "RTX 4070 numbers its sensors differently." });
         Assert.Equal((StatusSeverity.Warning, "RTX 4070 numbers its sensors differently.", StatusActionKind.CheckSwap), (report.Line.Severity, report.Line.Text, report.Line.Action!.Kind));
         Assert.Equal(StatusActionKind.CheckSwap, Assert.Single(report.Alerts).Action!.Kind);
+        Assert.Equal(new(StatusSeverity.Warning, "Check your settings"), report.Header); // not "All within limits": by which reading?
+        Assert.Equal("1 warning", StatusPicker.Pick(Input() with { Swapped = "x", Alerts = [HotSpot()] }).Header.Text);
+        Assert.Equal("Coolant: no reading", StatusPicker.Pick(Input() with { Swapped = "x", Sensors = [.. Many(3), .. LostCooler(null)] }).Header.Text);
+    }
+
+    /// <summary>What the user switched off isn't "not found": nothing has to be chosen in its place.</summary>
+    [Fact]
+    public void WhatIsSwitchedOff_IsNamedAsThat()
+    {
+        StatusMissing card = new("RTX 3060 Ti", "main", HardwareKind.Gpu) { SwitchedOff = "graphics cards" };
+        var off = Input() with { Missing = [card, card with { DashboardId = "side" }], OpenDashboardId = "main" };
+        Check(off, StatusSeverity.Info, "Not read, because graphics cards are switched off: RTX 3060 Ti.", "Show checks", "Switched off: RTX 3060 Ti");
+        Assert.Equal("Not read, because graphics cards are switched off: RTX 3060 Ti.", Assert.Single(StatusPicker.Pick(off).Alerts).Text);
+        Check(off with { IsSettling = true }, StatusSeverity.Info, "Not read, because graphics cards are switched off: RTX 3060 Ti.", "Show checks", "Switched off: RTX 3060 Ti"); // not waited for
+        Check(off with { Alerts = [HotSpot()] }, StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95. Since 9:10 PM.", "Show graph", "1 warning"); // nothing is missing
+
+        var drive = new StatusMissing("990 PRO temperature", "main") { SwitchedOff = "drives" };
+        Check(off with { Missing = [card, drive] }, StatusSeverity.Info,
+            "Not read, because graphics cards and drives are switched off: RTX 3060 Ti and 990 PRO temperature.", "Show checks", "2 switched off");
+
+        // What is really gone goes first, with its own button; both are listed.
+        var both = off with { Missing = [card, new("System Fan #5", "side")] };
+        Check(both, StatusSeverity.Info, "Not found: System Fan #5.", "Show dashboard", "Not found: System Fan #5");
+        Assert.Equal("side", StatusPicker.Pick(both).Line.Action!.DashboardId);
+        Assert.Equal(2, StatusPicker.Pick(both).Alerts.Count);
     }
 
     private static DateTime At(int hour, int minute, int day = 22) => new(2026, 12, day, hour, minute, 0);

@@ -64,6 +64,7 @@ public sealed class AlertService : IDisposable
     private readonly StoppedReadings _stopped = new();
     private readonly DispatcherTimer _timer = new() { Interval = StoppedReadings.CheckEvery };
     private long? _firstReadingsMs;
+    private bool _memoryIsOff; // the switch for memory temperatures, as of the last status
     private bool _fansHadTime; // remembered fans may count: see FanMemory.StartDelayMs
 
     public AlertService(SensorStore store, AppSettings settings, TrayService tray, SensorLinker linker, NtfyService ntfy)
@@ -88,6 +89,11 @@ public sealed class AlertService : IDisposable
             if (e.PropertyName is nameof(SensorStore.IsSettling) or nameof(SensorStore.TemperatureUnit))
             {
                 FindNewLimits();
+            }
+            else if (e.PropertyName == nameof(SensorStore.CollectorStatus) && _store.CollectorStatus?.MemoryTemperaturesEnabled == false != _memoryIsOff)
+            {
+                _memoryIsOff = !_memoryIsOff;
+                Rebuild();
             }
         };
 
@@ -277,7 +283,8 @@ public sealed class AlertService : IDisposable
             var rule = EffectiveRuleFor(sensor);
             sensor.Rule = rule;
             RecallFan(sensor);
-            if (rule is not { Enabled: true, HasLimits: true })
+            if (rule is not { Enabled: true, HasLimits: true }
+                || (_memoryIsOff && sensor is { HardwareKind: HardwareKind.Memory, Kind: SensorKind.Temperature })) // no reading would end its alert
             {
                 continue;
             }
@@ -301,7 +308,7 @@ public sealed class AlertService : IDisposable
             }
         }
 
-        // Rules removed/disabled (or sensors gone): end their alerts.
+        // Rules removed/disabled (or sensors gone or switched off): end their alerts.
         foreach (var (id, tracker) in _trackers.ToList())
         {
             if (!stillWatched.Contains(id))

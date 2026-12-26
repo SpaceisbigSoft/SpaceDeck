@@ -44,10 +44,10 @@ public sealed class StabilityViewModelTests : IDisposable
         Assert.Equal("Not known", page.CleanText); // never read since the app started
 
         store.Stability = Message(null);
-        Assert.Equal("10 hours clean", page.CleanText);
+        Assert.Equal("10 hours without a hardware error or crash", page.CleanText);
 
         store.Stability = Message("Windows' System log couldn't be read.");
-        Assert.StartsWith("10 hours clean until ", page.CleanText, StringComparison.Ordinal);
+        Assert.StartsWith("10 hours without a hardware error or crash, as of ", page.CleanText, StringComparison.Ordinal);
     });
 
     [Fact]

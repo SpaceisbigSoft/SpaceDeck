@@ -80,6 +80,11 @@ public sealed partial class TileViewModel
         (Section is { } section ? section.MissingName is null ? null : Sections.DeviceKind(Spec.Section) : MissingDevice?.Kind) is (HardwareKind.Cpu or HardwareKind.Gpu) and var kind
             && (Section is null ? _hasOtherDevice : _store.Sensors.Any(s => s.HardwareKind == kind)) ? kind : null;
 
+    /// <summary><see cref="MissingNames"/>, each with its kind of hardware: that may be switched off.</summary>
+    internal IEnumerable<(string Name, HardwareKind Hardware)> MissingHardware =>
+        Section is not null ? MissingNames.Select(name => (name, Sections.DeviceKind(Spec.Section) ?? HardwareKind.Other))
+            : _missing.Select(m => (m.StatusName, m.Hardware));
+
     /// <summary>The rails with a scale around their nominal value.</summary>
     public IReadOnlyList<TileReading> RailRows => [.. Readings.Where(r => r.Bar.IsDeviation)];
 

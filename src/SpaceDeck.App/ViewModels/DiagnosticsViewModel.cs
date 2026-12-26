@@ -243,7 +243,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         ? (_store.IsStale ? $"{NoReadingsText}. " : "") + "Something needs fixing before SpaceDeck can show everything."
         : _store.LastUpdate is null
         ? "Starting: waiting for the first readings."
-        : Readings()?.Summary(hasOtherWarnings: Checks.Any(c => c.State == DiagnosticState.Warning && c.Title != _readingTitles[0] && c.Title != _readingTitles[1])) is { } missing
+        : MissingSummary is { } missing
             ? Themes.LookWords.Of(missing)
         : Checks.Any(c => c.State == DiagnosticState.Warning)
             ? "SpaceDeck works; a few things could be better."
@@ -251,6 +251,17 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             ? "SpaceDeck works; the lines below say which readings are missing or need attention."
         : Readings() is null ? "SpaceDeck is connected; no sensors yet."
             : "Everything is set up.";
+
+    /// <summary>What isn't read, and what has failed; null when neither.</summary>
+    private string? MissingSummary
+    {
+        get
+        {
+            var hasFailed = SourceWords.Summary(null, _store.SourceStatuses) is not null; // named, so not "a few other things" as well
+            var hasOthers = !hasFailed && Checks.Any(c => c.State == DiagnosticState.Warning && c.Title != _readingTitles[0] && c.Title != _readingTitles[1]);
+            return SourceWords.Summary(Readings()?.Summary(hasOthers), _store.SourceStatuses);
+        }
+    }
 
     private static readonly string[] _readingTitles = [.. new SetupReadings(true, true, false, false).Lines(canRestart: false).Select(l => l.Title)];
 

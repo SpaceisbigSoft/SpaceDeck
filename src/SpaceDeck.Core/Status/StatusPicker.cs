@@ -246,6 +246,13 @@ public static class StatusPicker
                 b.NotFound.Count > 0 ? new(StatusActionKind.ReplaceInput, "Replace…", b.SensorId) : null, b.SensorId)));
         }
 
+        if (SwitchedOff(input) is { Count: > 0 } off)
+        {
+            problems.Add(new(StatusSeverity.Info,
+                $"Not read, because {List([.. off.Select(m => m.SwitchedOff!).Distinct(StringComparer.Ordinal)])} are switched off: {List(Names(off))}.",
+                ShowChecks, "switched off"));
+        }
+
         problems.AddRange(SourceProblems(input, lost));
         return [.. problems.OrderByDescending(p => p.Severity)]; // keeps the order of equal ones
     }
@@ -262,20 +269,28 @@ public static class StatusPicker
     /// </summary>
     private static Problem? NotFound(StatusInput input)
     {
-        if (input.Missing.Count == 0)
+        var gone = Gone(input);
+        if (gone.Count == 0)
         {
             return null;
         }
 
-        var here = input.Missing.Where(m => m.DashboardId == input.OpenDashboardId).ToList();
-        var action = here.Count == 0 ? new StatusAction(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: input.Missing[0].DashboardId)
+        var here = gone.Where(m => m.DashboardId == input.OpenDashboardId).ToList();
+        var action = here.Count == 0 ? new StatusAction(StatusActionKind.ShowDashboard, "Show dashboard", DashboardId: gone[0].DashboardId)
             : here.Find(m => m.Device is not null) is { } device
                 ? new(StatusActionKind.ChooseDevice, device.Device == HardwareKind.Cpu ? "Choose processor…" : "Choose card…", DashboardId: device.DashboardId)
             : null;
         return new(StatusSeverity.Info, $"Not found: {List(MissingNames(input))}.", action, "missing");
     }
 
-    private static List<string> MissingNames(StatusInput input) => [.. input.Missing.Select(m => m.Name).Distinct(StringComparer.Ordinal)];
+    private static List<string> MissingNames(StatusInput input) => Names(Gone(input));
+
+    private static List<string> Names(List<StatusMissing> missing) => [.. missing.Select(m => m.Name).Distinct(StringComparer.Ordinal)];
+
+    private static List<StatusMissing> Gone(StatusInput input) => [.. input.Missing.Where(m => m.SwitchedOff is null)];
+
+    /// <summary>Not looked for: the user switched it off, and nothing has to be chosen in its place.</summary>
+    private static List<StatusMissing> SwitchedOff(StatusInput input) => [.. input.Missing.Where(m => m.SwitchedOff is not null)];
 
     /// <summary>What is still waited for after a start or a wake.</summary>
     private static List<string> Awaited(StatusInput input, List<LostGroup> lost) => !input.IsSettling ? []
@@ -329,6 +344,12 @@ public static class StatusPicker
             return new(StatusSeverity.Warning, problems + notFound.Count == 1 ? silent[0].Short : $"{problems + notFound.Count} missing");
         }
 
+        // Limits that go by another reading: "within limits" says nothing then.
+        if (input.Swapped is not null)
+        {
+            return new(StatusSeverity.Warning, "Check your settings");
+        }
+
         if (awaited.Count > 0)
         {
             return new(StatusSeverity.Waiting, "Waiting for readings");
@@ -352,6 +373,11 @@ public static class StatusPicker
         if (costly != StatusSeverity.Calm)
         {
             return new(costly, "Some readings missing");
+        }
+
+        if (Names(SwitchedOff(input)) is { Count: > 0 } off)
+        {
+            return new(StatusSeverity.Info, off.Count == 1 ? $"Switched off: {off[0]}" : $"{off.Count} switched off");
         }
 
         // Not "All within limits" beside a line that says what was past one a moment ago.

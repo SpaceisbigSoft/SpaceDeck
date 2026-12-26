@@ -289,7 +289,7 @@ public sealed partial class StatusLineService : ObservableObject
             HasUncountedMarks = _watch.HasUncounted,
             HasFreshMarks = _watch.HasUncountedNow,
             CoolerRestart = _store.CoolerRestart,
-            Missing = [.. _dashboards.Dashboards.SelectMany(d => d.Tiles.SelectMany(t => t.MissingNames.Select(name => new StatusMissing(name, d.Id, t.ReplaceableDevice))))],
+            Missing = Missing(),
             Blocked = BlockedSensors.InUse(_store, automation, _dashboards.Dashboards.SelectMany(d => d.Document.Tiles)),
             NewLimits = _alerts.NewLimitsText,
             OpenDashboardId = OpenDashboardId,
@@ -324,16 +324,25 @@ public sealed partial class StatusLineService : ObservableObject
 
     /// <summary>
     /// The sensors that must deliver: those in the lists, and any on a dashboard. Hidden ones and engine counters
-    /// (<see cref="SensorItem.IsAdvanced"/>) come and go unseen; one that never delivered has nothing to lose.
+    /// (<see cref="SensorItem.IsAdvanced"/>) come and go unseen; one that never delivered has nothing to lose. One that is
+    /// switched off isn't lost.
     /// </summary>
     private List<StatusSensor> Sensors()
     {
         var onDashboards = _dashboards.Dashboards.SelectMany(d => d.Document.Tiles).SelectMany(t => t.Sensors).ToHashSet(StringComparer.Ordinal);
         return [.. _store.Sensors
-            .Where(s => s.HasDelivered && s.HardwareId != "calc" && ((!s.IsHidden && !s.IsAdvanced) || onDashboards.Contains(s.Id)))
+            .Where(s => s.HasDelivered && s.HardwareId != "calc" && !IsSwitchedOff(s) && ((!s.IsHidden && !s.IsAdvanced) || onDashboards.Contains(s.Id)))
             .Select(s => new StatusSensor(s.Id, s.HardwareId, s.GroupName, s.HardwareKind, s.Kind, s.OriginalName, NameOf(s), s.Value, s.IsLost,
                 s.IsLost ? s.LastReading : null, _watch.Limited.Contains(s.Id)))];
     }
+
+    /// <summary>What tiles show without a reading: what isn't there, and what is there but switched off (a memory stick's temperature).</summary>
+    private List<StatusMissing> Missing() => [.. _dashboards.Dashboards.SelectMany(d => d.Tiles.SelectMany(t => t.MissingHardware
+        .Select(m => new StatusMissing(m.Name, d.Id, t.ReplaceableDevice) { SwitchedOff = SwitchedOffGroups.For(_store.CollectorStatus, m.Hardware)?.Name })
+        .Concat(t.ShownReadings().Select(r => r.Sensor).Where(IsSwitchedOff)
+            .Select(s => new StatusMissing(NameOf(s), d.Id) { SwitchedOff = SwitchedOffGroups.For(_store.CollectorStatus, s.HardwareKind, s.Kind)?.Name }))))];
+
+    private bool IsSwitchedOff(SensorItem sensor) => sensor.IsLost && SwitchedOffGroups.For(_store.CollectorStatus, sensor.HardwareKind, sensor.Kind) is not null;
 
     /// <summary>
     /// The alerts and every reading that has a mark: on a dashboard (also the sidebar's and a cooler screen's) by the tile's

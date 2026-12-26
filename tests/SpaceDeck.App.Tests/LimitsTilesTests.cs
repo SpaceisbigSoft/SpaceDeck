@@ -93,6 +93,36 @@ public sealed class LimitsTilesTests
     }
 
     [Fact]
+    public void AMemoryTemperatureThatIsSwitchedOff_IsNoWarning() => WpfApp.Run(true, () =>
+    {
+        const string stick = Memory + "/dimm/1";
+        using var pc = new Pc();
+        pc.Store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo(Memory, "Generic Memory", HardwareKind.Memory, null, "lhm"), new HardwareInfo(stick, "Stick", HardwareKind.Memory, null, "lhm")],
+        [
+            new SensorInfo(Ram, Memory, "Memory", SensorKind.Load, "%", "lhm", null),
+            new SensorInfo(stick + "/temperature/0", stick, "DIMM #1", SensorKind.Temperature, "°C", "lhm", null),
+        ]));
+        pc.Store.ShowSettling(false);
+        pc.Store.LastUpdate = DateTime.Now;
+        pc.Read(stick + "/temperature/0", 40);
+        for (var i = 0; i < 5; i++)
+        {
+            pc.Read(stick + "/temperature/0", null);
+        }
+
+        bool Warns()
+        {
+            pc.Status.OpenDashboardId = Guid.NewGuid().ToString(); // looks again
+            WpfApp.Settle();
+            return pc.Status.Line.Text.Contains("DIMM", StringComparison.Ordinal) || pc.Status.Header.Severity == StatusSeverity.Warning;
+        }
+
+        Assert.True(Warns());
+        pc.Store.CollectorStatus = new(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: false, GpuEnabled: true);
+        Assert.False(Warns());
+    });
+
+    [Fact]
     public void Closest_ShowsEachReadingAgainstItsOwnWarning() => WpfApp.Run(true, () =>
     {
         using var pc = new Pc();
