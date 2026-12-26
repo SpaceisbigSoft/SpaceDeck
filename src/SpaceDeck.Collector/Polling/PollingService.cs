@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Options;
 using SpaceDeck.Collector.Logging;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Stability;
@@ -123,6 +124,9 @@ public sealed partial class PollingService : BackgroundService
     // Lowest and highest of every sensor, from the published values: a source's own would keep what the filters leave out.
     // Restarted by a client ("reset min/max").
     private readonly Dictionary<string, (float Min, float Max)> _minMax = new(StringComparer.Ordinal);
+
+    /// <summary>What each graphics card was called last: another name for an id is another card (<see cref="TiedHardware.IsAnother"/>).</summary>
+    private readonly Dictionary<string, string> _cardNames = new(StringComparer.Ordinal);
     private readonly long _startedUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     private long? _minMaxResetUnixMs;
 
@@ -775,6 +779,23 @@ public sealed partial class PollingService : BackgroundService
         _glitches.SetSensors(sensors);
         _loads.SetSensors(sensors);
         _wake.SetSensors(sensors);
+
+        foreach (var device in hardware.Where(h => h.Kind == HardwareKind.Gpu))
+        {
+            if (_cardNames.TryGetValue(device.Id, out var before) && TiedHardware.IsAnother(before, device.Name))
+            {
+                // The number is another card's now: the old one's lowest and highest aren't its own.
+                foreach (var id in _minMax.Keys.Where(id => id.StartsWith(device.Id + "/", StringComparison.Ordinal)).ToList())
+                {
+                    _minMax.Remove(id);
+                }
+            }
+
+            if (before is null || !TiedHardware.IsBareName(device.Name))
+            {
+                _cardNames[device.Id] = device.Name;
+            }
+        }
 
         // A sensor that is gone keeps its lowest and highest: after "Restart sensors" some come back a few polls later.
         if (_minMax.Count > MaxMinMax)

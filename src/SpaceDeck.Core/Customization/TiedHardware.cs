@@ -56,6 +56,12 @@ public static partial class TiedHardware
     /// <summary>One names its model, the other is a full name without one: <see cref="IsSame"/> says yes, but it can be another device.</summary>
     public static bool IsUnsure(string? a, string? b) => IsRealName(a) != IsRealName(b) && !IsBareName(a) && !IsBareName(b);
 
+    /// <summary>
+    /// A hardware id now has the name of another device, or of one that may be another ("AMD Radeon(TM) Graphics" after "RX 7900
+    /// XTX"). Not when a driver that isn't ready says only "NVIDIA", or names the same model a little differently.
+    /// </summary>
+    public static bool IsAnother(string before, string now) => !IsBareName(before) && !IsBareName(now) && (!IsSame(before, now) || IsUnsure(before, now));
+
     /// <summary>The name says which model it is: it has a number of three digits or more ("Radeon Graphics", "Vega 8" don't).</summary>
     public static bool IsRealName(string? name) => name is not null && Model(name).Split(' ').Any(t => t.Count(char.IsAsciiDigit) >= 3);
 
