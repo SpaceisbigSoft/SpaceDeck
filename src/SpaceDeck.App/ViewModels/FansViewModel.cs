@@ -50,7 +50,7 @@ public sealed class FanRow
             if (!controls.TryGetValue((fan.HardwareId, fan.OriginalName), out var duty) && fan.HardwareKind == HardwareKind.SuperIo)
             {
                 var id = Core.Dashboards.FullSpeedLearner.ControlIdFor(fan.Id);
-                duty = controls.Values.FirstOrDefault(c => c.Id == id && !fans.Exists(f => f.HardwareId == c.HardwareId && f.OriginalName == c.OriginalName));
+                duty = controls.Values.FirstOrDefault(c => c.Id == id && !fans.Exists(f => f != fan && f.HardwareId == c.HardwareId && c.OriginalName.StartsWith(f.OriginalName, StringComparison.OrdinalIgnoreCase)));
             }
 
             yield return new FanRow(fan, duty);

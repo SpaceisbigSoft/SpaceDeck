@@ -593,38 +593,35 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
     }
 
-    /// <summary>The dashboard made in this session before the first readings: which fans and pumps turn wasn't known then.</summary>
+    /// <summary>The dashboard made or completed in this session before the first readings: which fans and pumps turn wasn't known then.</summary>
     private DashboardDocumentViewModel? _madeNow;
 
-    /// <summary>The embedded controller hasn't given a reading yet, so a section of the motherboard may lack its rows.</summary>
-    private bool _boardIsOpen;
+    /// <summary>
+    /// The embedded controller's sensors without a reading yet: a section of the motherboard lacks their rows. A probe that isn't there
+    /// stays in it.
+    /// </summary>
+    private List<SensorItem> _boardAwaited = [];
 
     private void OnValuesApplied()
     {
-        if (_boardIsOpen && !IsEditing && _services.Store.Sensors.Any(s => s.HardwareKind == HardwareKind.EmbeddedController && s.HasDelivered))
+        if (!IsEditing && _boardAwaited.RemoveAll(s => s.HasDelivered) > 0)
         {
-            _boardIsOpen = false;
             foreach (var dashboard in Dashboards.Where(d => d.Document.Tiles.Exists(t => t.Type == WidgetType.Section && t.Section == Sections.Motherboard.Key)))
             {
                 dashboard.Rebuild();
             }
         }
 
-        if (_madeNow is { } first && (!Dashboards.Contains(first) || !_services.Store.IsSettling || ChooseFans(first)))
+        if (_madeNow is { } first && (!Dashboards.Contains(first) || ChooseFans(first)))
         {
-            if (!_services.Store.IsSettling && Dashboards.Contains(first))
-            {
-                ChooseFans(first);
-            }
-
             _madeNow = null;
         }
     }
 
     /// <summary>
-    /// On the dashboard that was only just made and that nobody has changed: the pump that turns in place of an empty header, and with
-    /// more headers than most boards have, those that turn first. Once a pump has had its time to start, the tile of one that never
-    /// turned goes. True when nobody may choose any more.
+    /// Once, on the dashboard that was only just made and that nobody has changed: the pump that turns in place of an empty header, and
+    /// with more headers than most boards have, those that turn first. While no pump turns it waits: one may still start, and only then
+    /// the tile of a header where nothing has ever turned goes. True when nothing is left to do.
     /// </summary>
     private bool ChooseFans(DashboardDocumentViewModel dashboard)
     {
@@ -634,18 +631,22 @@ public sealed partial class DashboardViewModel : ObservableObject
             return true;
         }
 
-        if (store.IsSettling && store.Sensors.Any(s => s.Kind == SensorKind.Fan && s.HardwareKind != HardwareKind.Gpu && s.Value is null))
+        var pumps = DefaultDashboard.Pumps(store.Sensors);
+        if (store.Sensors.Any(s => s.Kind == SensorKind.Fan && !s.HasDelivered
+                && (s.HardwareKind == HardwareKind.SuperIo || (store.IsSettling && s.HardwareKind != HardwareKind.Gpu)))
+            || (store.IsSettling && pumps.Count > 0 && DefaultDashboard.PumpToShow(pumps) is not { Value: > 0 })
+            || dashboard.Document.Tiles.SelectMany(t => t.Sensors).Any(id => !store.SensorsById.ContainsKey(id))) // a card that is gone for a moment keeps its tiles
         {
-            return false; // not all at first and the rest a moment later
+            return false;
         }
 
-        var made = DefaultDashboard.Create(store.Sensors, topRows: DefaultDashboard.TopRowsOf(dashboard.Document), keepsPump: store.IsSettling);
+        var made = DefaultDashboard.Create(store.Sensors, topRows: DefaultDashboard.TopRowsOf(dashboard.Document));
         if (!made.Tiles.Select(t => string.Join(' ', t.Sensors)).SequenceEqual(dashboard.Document.Tiles.Select(t => string.Join(' ', t.Sensors))))
         {
             SetAutomatic(dashboard, made);
         }
 
-        return false;
+        return true;
     }
 
     private static void SetAutomatic(DashboardDocumentViewModel dashboard, DashboardDocument made)
@@ -658,7 +659,7 @@ public sealed partial class DashboardViewModel : ObservableObject
 
     private void OnCatalogApplied()
     {
-        _boardIsOpen = _services.Store.Sensors.Any(s => s.HardwareKind == HardwareKind.EmbeddedController && !s.HasDelivered);
+        _boardAwaited = [.. _services.Store.Sensors.Where(s => s.HardwareKind == HardwareKind.EmbeddedController && !s.HasDelivered)];
         if (Dashboards.Count == 0 && _services.Store.Sensors.Count > 0)
         {
             Selected = Add(MakeAutomatically());
@@ -698,7 +699,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
 
         // An older version's first row is higher; what is already on screen keeps its size.
-        var made = DefaultDashboard.Create(_services.Store.Sensors, topRows: DefaultDashboard.TopRowsOf(dashboard.Document));
+        var made = DefaultDashboard.Create(_services.Store.Sensors, topRows: DefaultDashboard.TopRowsOf(dashboard.Document), keepsPump: true);
         if (!AutomaticLayout.ShouldComplete(dashboard.Document, made))
         {
             return false;
@@ -712,6 +713,7 @@ public sealed partial class DashboardViewModel : ObservableObject
         }
 
         SetAutomatic(dashboard, made);
+        _madeNow = dashboard;
         return true;
     }
 
