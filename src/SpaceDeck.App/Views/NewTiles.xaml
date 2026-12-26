@@ -136,7 +136,7 @@
         <TextBlock Style="{StaticResource New.Title}" />
       </DockPanel>
       <Viewbox x:Name="Word" Margin="0,13,0,9" HorizontalAlignment="Right" StretchDirection="DownOnly">
-        <TextBlock Text="{Binding StateWord}" Style="{StaticResource New.Hero}" FontSize="{DynamicResource Skin.Size.Large}" />
+        <TextBlock x:Name="LargeWord" Text="{Binding StateWord}" Style="{StaticResource New.Hero}" FontSize="{DynamicResource Skin.Size.Large}" />
       </Viewbox>
       <c:Ruler x:Name="Line" Height="20" />
       <DockPanel Margin="0,1,0,0">
@@ -182,6 +182,14 @@
       <DataTrigger Binding="{Binding IsVeryShort}" Value="True">
         <Setter TargetName="Word" Property="Visibility" Value="Collapsed" />
         <Setter TargetName="SmallWord" Property="Visibility" Value="Visible" />
+      </DataTrigger>
+      <!-- Its graphics card is gone: the status line says so, with the buttons for all its tiles. -->
+      <DataTrigger Binding="{Binding IsQuiet}" Value="True">
+        <Setter TargetName="Line" Property="Visibility" Value="Collapsed" />
+        <Setter TargetName="LargeWord" Property="FontSize" Value="20" />
+        <Setter TargetName="LargeWord" Property="Foreground" Value="{DynamicResource Skin.TextFaint}" />
+        <Setter TargetName="SmallWord" Property="Foreground" Value="{DynamicResource Skin.TextFaint}" />
+        <Setter TargetName="Words" Property="Foreground" Value="{DynamicResource Skin.TextFaint}" />
       </DataTrigger>
     </DataTemplate.Triggers>
   </DataTemplate>

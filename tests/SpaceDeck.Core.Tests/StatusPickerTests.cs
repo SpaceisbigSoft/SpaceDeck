@@ -459,6 +459,67 @@ public class StatusPickerTests
         Check(one with { Alerts = [HotSpot()] }, StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95 °C. Since 9:10 PM.", "Show graph", "1 warning, 1 missing");
     }
 
+    private static StatusMissing Card(string tile, string dashboard = "main", HardwareKind? another = null, bool whole = true) =>
+        new("RTX 3060 Ti", dashboard, another) { TileId = tile, IsCard = true, IsWholeTile = whole };
+
+    /// <summary>A card that vanishes by itself is a fault worth seeing; everything else that is gone stays information.</summary>
+    [Fact]
+    public void AGoneGraphicsCard_IsAWarning_WithTheButtonsForAllItsTiles()
+    {
+        const string text = "Graphics card not found: RTX 3060 Ti. ";
+        var one = Input() with { OpenDashboardId = "main", Missing = [Card("a"), Card("b"), Card("b"), Card("c", "side")] };
+        Check(one, StatusSeverity.Warning, text + "2 tiles have no readings.", "Remove its tiles…", "Not found: RTX 3060 Ti"); // no other card in the PC
+        var report = StatusPicker.Pick(one);
+        Assert.Null(report.Line.Second);
+        Assert.Equal((StatusActionKind.RemoveTiles, "main", "RTX 3060 Ti", true), (report.Line.Action!.Kind, report.Line.Action.DashboardId, report.Line.Action.Device, report.Line.Action.LeadsToAPage));
+        Assert.Equal((StatusSeverity.Warning, null), (report.Header.Severity, report.Badge)); // no badge: it is no alert
+        Assert.Equal((StatusSeverity.Warning, report.Line.Text), (Assert.Single(report.Alerts).Mark, report.Alerts[0].Text));
+
+        report = StatusPicker.Pick(one with { Missing = [Card("a", another: HardwareKind.Gpu)] });
+        Assert.Equal(text + "1 tile has no readings.", report.Line.Text);
+        Assert.Equal((StatusActionKind.ChooseDevice, "Choose card…", "RTX 3060 Ti"), (report.Line.Action!.Kind, report.Line.Action.Text, report.Line.Action.Device));
+        Assert.Equal("Remove its tiles…", report.Line.Second?.Text);
+
+        // From another page or dashboard: all of them, and the way there.
+        Check(one with { OpenDashboardId = null }, StatusSeverity.Warning, text + "3 tiles have no readings.", "Show dashboard", "Not found: RTX 3060 Ti");
+
+        // Tiles that show others too are never removed.
+        Check(one with { Missing = [Card("a", whole: false)] }, StatusSeverity.Warning, text + "Some readings are missing in 1 tile. Change that in “Edit layout”.", null, "Not found: RTX 3060 Ti");
+
+        // Another thing that is gone keeps its line, behind it.
+        var fan = one with { Missing = [.. one.Missing, new("System Fan #5", "main")] };
+        Check(fan, StatusSeverity.Warning, text + "2 tiles have no readings.", "Remove its tiles…", "2 not found");
+        Assert.Equal([StatusSeverity.Warning, StatusSeverity.Info], StatusPicker.Pick(fan).Alerts.Select(a => a.Mark));
+        Assert.Equal("Not found: System Fan #5.", StatusPicker.Pick(fan).Alerts[1].Text);
+    }
+
+    [Fact]
+    public void AGoneGraphicsCard_StandsBehindCriticalAlerts_AndBeforeWarnings()
+    {
+        var gone = Input() with { OpenDashboardId = "main", Missing = [Card("a")] };
+        const string text = "Graphics card not found: RTX 3060 Ti. 1 tile has no readings.";
+        Check(gone with { Alerts = [Package()] }, StatusSeverity.Critical,
+            "CPU package is 97 °C, critical from 95 °C. Since 9:12 PM. 1 more problem.", "Show all", "1 critical, 1 missing");
+        Check(gone with { Alerts = [HotSpot()] }, StatusSeverity.Warning, text + " Also 1 alert.", "Remove its tiles…", "1 warning, 1 missing");
+        Check(gone with { Swapped = "Settings go by another reading." }, StatusSeverity.Warning,
+            "Settings go by another reading. 1 more problem.", "Check…", "Check your settings");
+
+        // It can stay away for months: a notice that is read once doesn't wait for that.
+        Check(gone with { NewLimits = "2 new limits." }, StatusSeverity.Warning, "2 new limits. " + text, "Show limits", "Not found: RTX 3060 Ti");
+    }
+
+    [Fact]
+    public void AGraphicsCardThatIsLateSwitchedOffOrOutForAMoment_IsNoWarning()
+    {
+        var gone = Input() with { OpenDashboardId = "main", Missing = [Card("a")] };
+        Check(gone with { IsSettling = true }, StatusSeverity.Waiting, "Waiting for RTX 3060 Ti.", null, "Waiting for readings");
+        Check(gone with { Missing = [Card("a") with { SwitchedOff = "graphics cards" }] }, StatusSeverity.Info,
+            "Not read, because graphics cards are switched off: RTX 3060 Ti.", "Show checks", "Switched off: RTX 3060 Ti");
+        var moment = gone with { Missing = [Card("a") with { IsJustGone = true }] };
+        Check(moment, StatusSeverity.Info, "Not found: RTX 3060 Ti.", null, "Not found: RTX 3060 Ti");
+        Assert.Equal(StatusSeverity.Info, StatusPicker.Pick(moment).Header.Severity);
+    }
+
     [Fact]
     public void AlertRows()
     {

@@ -77,6 +77,8 @@ public class MainShellTests
 
         public StatusAction? StatusLineAction => Status.Line.Action;
 
+        public StatusAction? StatusLineSecondAction => Status.Line.Second;
+
         /// <summary>Its bindings are only checked in the running app: the real one needs every service.</summary>
         public DashboardViewModel? Dashboards => null;
 

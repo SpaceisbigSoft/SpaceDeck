@@ -410,7 +410,7 @@
           <Border Visibility="{Binding ShowsRepairs, ElementName=Root, Converter={StaticResource VisibleWhen}}">
             <Button Content="{Binding Section.ChooseText}" Style="{DynamicResource Ui.Button.Small}" HorizontalAlignment="Left" Margin="0,8,0,4"
                     Command="{x:Static v:DashboardCanvas.ChooseDeviceCommand}" CommandParameter="{Binding}"
-                    Visibility="{Binding State.CanChooseAnother, Converter={StaticResource VisibleWhen}}" />
+                    Visibility="{Binding OffersDevice, Converter={StaticResource VisibleWhen}}" />
           </Border>
           <ItemsControl ItemsSource="{Binding Section.Part.Big}" ItemTemplate="{StaticResource Big}" Focusable="False" Margin="{Binding BigOverhang, ElementName=Root}">
             <ItemsControl.ItemsPanel>

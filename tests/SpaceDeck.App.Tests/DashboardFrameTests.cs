@@ -141,6 +141,7 @@ public sealed class DashboardFrameTests
         pc.Dashboards.Selected = broken;
         Assert.True(pc.Dashboards.IsShowing(action));
         Assert.True(pc.Dashboards.IsShowing(action with { DashboardId = whole.Id })); // it has a tile to repair itself
+        Assert.False(pc.Dashboards.IsShowing(action with { DashboardId = whole.Id, Device = "RTX 3060 Ti" })); // that card's tiles are elsewhere
         pc.Dashboards.Selected = whole;
         Assert.False(pc.Dashboards.IsShowing(action));
         Assert.False(pc.Dashboards.IsShowing(new StatusAction(StatusActionKind.ShowGraph, "Show graph", Package)));

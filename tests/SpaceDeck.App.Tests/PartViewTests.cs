@@ -179,7 +179,7 @@ public sealed class PartViewTests : IDisposable
             .Select(e => e.TransformToAncestor(view).TransformBounds(new Rect(e.RenderSize)))];
 
     [Fact]
-    public void AMissingCard_OffersItsButton() => WpfApp.Run(true, () =>
+    public void AMissingDevice_OffersItsButton_ACardDoesNot() => WpfApp.Run(true, () =>
     {
         var spec = new TileSpec { Type = WidgetType.Section, Section = "gpu", Layout = SectionLayouts.Part, Hardware = "lhm:/gpu-nvidia/7", HardwareName = "NVIDIA GeForce GT 1030" };
         using var tile = new TileViewModel(spec, Store(), null!);
@@ -188,8 +188,16 @@ public sealed class PartViewTests : IDisposable
         {
             Assert.Contains(Descendants<TextBlock>(shown), t => t.Text == "Not found: GT 1030");
             var button = Assert.Single(Descendants<Button>(shown), b => b.Command == DashboardCanvas.ChooseDeviceCommand);
+            Assert.Equal(0, button.ActualHeight); // the status line has it, for the whole card
+        }));
+
+        var cpu = new TileSpec { Type = WidgetType.Section, Section = "cpu", Layout = SectionLayouts.Part, Hardware = "lhm:/intelcpu/7", HardwareName = "Intel Core i5-9400" };
+        using var processor = new TileViewModel(cpu, Store(), null!);
+        BindingErrors.AssertNone(WpfApp.Show(() => new PartView { DataContext = processor }, 504, 324, shown =>
+        {
+            var button = Assert.Single(Descendants<Button>(shown), b => b.Command == DashboardCanvas.ChooseDeviceCommand);
             Assert.True(button.ActualHeight > 0);
-            Assert.Same(tile, button.CommandParameter);
+            Assert.Same(processor, button.CommandParameter);
         }));
     });
 

@@ -341,7 +341,34 @@ public sealed partial class DashboardViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(action);
         return action.Kind == StatusActionKind.ShowDashboard && Selected is { } shown
-            && (shown.Id == action.DashboardId || shown.Tiles.Any(t => t.MissingNames.Any()));
+            && (shown.Id == action.DashboardId || (action.Device is null && shown.Tiles.Any(t => t.MissingNames.Any())));
+    }
+
+    /// <summary>"Remove its tiles…" in the status line: takes a missing graphics card's tiles off one dashboard, after asking.</summary>
+    public void RemoveTilesOf(string card, string? dashboardId)
+    {
+        if (Dashboards.FirstOrDefault(d => d.Id == dashboardId) is not { } dashboard || dashboard.TilesOf(card).Select(t => t.Id).ToList() is not { Count: > 0 } asked
+            || !_services.Dialogs.Confirm(RemoveQuestion(card, dashboard)))
+        {
+            return;
+        }
+
+        // The card may have come back while the question was open.
+        if (dashboard.TilesOf(card).Where(t => asked.Contains(t.Id)).ToList() is { Count: > 0 } tiles)
+        {
+            dashboard.RemoveTiles(tiles, LayoutStepNames.RemoveDevice(tiles.Count, card));
+        }
+    }
+
+    internal string RemoveQuestion(string card, DashboardDocumentViewModel dashboard)
+    {
+        var count = dashboard.TilesOf(card).Count;
+        var mixed = dashboard.Tiles.Any(t => t.GoneCard is null && t.MissingNames.Contains(card));
+        var elsewhere = Dashboards.Any(d => d != dashboard && d.Tiles.Any(t => t.MissingNames.Contains(card)));
+        return $"Remove {(count == 1 ? "the tile" : $"the {count} tiles")} of {card} from the dashboard \"{dashboard.Name}\"?"
+            + (mixed ? " Tiles that also show other sensors stay." : "")
+            + (elsewhere ? " Tiles on other dashboards stay." : "")
+            + $" Undo can bring {(count == 1 ? "it" : "them")} back until you close SpaceDeck.";
     }
 
     private void OnSaved(string? step, string? repeatKey)

@@ -243,7 +243,12 @@ public sealed partial class MainViewModel : ObservableObject
                 Open(PageMap.Dashboard);
                 Dashboards.Selected = Dashboards.Dashboards.FirstOrDefault(d => d.Id == action.DashboardId) ?? Dashboards.Selected;
                 System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeAsync( // once the page is there, if it wasn't
-                    () => Dashboards.Selected?.AskForDevice(), System.Windows.Threading.DispatcherPriority.Loaded);
+                    () => Dashboards.Selected?.AskForDevice(action.Device), System.Windows.Threading.DispatcherPriority.Loaded);
+                break;
+            case StatusActionKind.RemoveTiles when action.Device is { } card:
+                Open(PageMap.Dashboard);
+                Dashboards.Selected = Dashboards.Dashboards.FirstOrDefault(d => d.Id == action.DashboardId) ?? Dashboards.Selected;
+                Dashboards.RemoveTilesOf(card, action.DashboardId);
                 break;
             case StatusActionKind.ShowAll:
                 Open("alerts");

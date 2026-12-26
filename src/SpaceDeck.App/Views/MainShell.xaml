@@ -309,6 +309,9 @@
         </Border.Style>
         <DockPanel>
           <c:StateMark DockPanel.Dock="Left" State="{Binding Status.Line.Severity}" Margin="0,0,14,0" VerticalAlignment="Center" />
+          <Button DockPanel.Dock="Right" Content="{Binding StatusLineSecondAction.Text}" Margin="4,0,0,0" VerticalAlignment="Center"
+                  Command="{Binding RunStatusActionCommand}" CommandParameter="{Binding StatusLineSecondAction}" Style="{DynamicResource Ui.Button.Quiet}"
+                  Visibility="{Binding StatusLineSecondAction, Converter={StaticResource VisibleWhen}}" />
           <!-- Two buttons, one shown: the button that repairs what the line is about is filled. -->
           <Button DockPanel.Dock="Right" Content="{Binding StatusLineAction.Text}" Margin="16,0,0,0" VerticalAlignment="Center"
                   Command="{Binding RunStatusActionCommand}" CommandParameter="{Binding StatusLineAction}" Style="{DynamicResource Ui.Button.Filled}"
