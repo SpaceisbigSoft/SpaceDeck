@@ -246,7 +246,7 @@
                       <DockPanel>
                         <Line X1="0" X2="28" Y1="1" Y2="1" Height="2" StrokeThickness="2" Stroke="{Binding Brush}" StrokeDashArray="{Binding Dash}" VerticalAlignment="Center" Margin="0,0,10,0" />
                         <StackPanel VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Sensor.Name}" TextTrimming="CharacterEllipsis">
+                          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis">
                             <TextBlock.Style>
                               <Style TargetType="TextBlock">
                                 <Style.Triggers>
@@ -270,7 +270,7 @@
                     <TextBlock Grid.Column="5" Style="{DynamicResource Ui.Label}" Text="{Binding When}" TextWrapping="NoWrap" VerticalAlignment="Center" Margin="16,0,0,0"
                                Visibility="{Binding IsNarrow, ElementName=Root, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
                     <Button Grid.Column="6" Style="{DynamicResource Ui.Button.Quiet.Small}" Margin="12,0,0,0" VerticalAlignment="Center" Click="Remove_Click"
-                            ToolTip="Take off the charts" AutomationProperties.Name="{Binding Sensor.Name, StringFormat='Take {0} off the charts'}">
+                            ToolTip="Take off the charts" AutomationProperties.Name="{Binding Name, StringFormat='Take {0} off the charts'}">
                       <TextBlock Text="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="{DynamicResource Skin.Size.Small}" />
                     </Button>
                   </Grid>
@@ -336,8 +336,8 @@
                       <!-- Ticking runs the command, which decides; the box follows IsCharted. -->
                       <CheckBox x:Name="Tick" IsChecked="{Binding IsCharted, Mode=OneWay}" Style="{DynamicResource Ui.CheckBox}" VerticalAlignment="Center"
                                 Command="{Binding DataContext.History.ToggleCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
-                                AutomationProperties.Name="{Binding Name, StringFormat='{}{0} on the charts'}">
-                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                AutomationProperties.Name="{Binding PickerName, StringFormat='{}{0} on the charts'}">
+                        <TextBlock Text="{Binding PickerName}" TextTrimming="CharacterEllipsis" />
                       </CheckBox>
                       <!-- Unseen: as wide as the longest text a reading can have, in every skin. -->
                       <TextBlock Grid.Column="1" Style="{DynamicResource Ui.Caption}" Text="0 RPM, stopped" TextWrapping="NoWrap" Visibility="Hidden" Margin="8,0,2,0" />

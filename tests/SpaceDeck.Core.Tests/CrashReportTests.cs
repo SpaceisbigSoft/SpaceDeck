@@ -228,6 +228,11 @@ public class CrashReportTests
         Assert.Equal("CPU Package max 83.0 °C · GPU Power max 412.0 W",
             CrashReports.Highlights(report, TemperatureUnit.Celsius, System.Globalization.CultureInfo.InvariantCulture));
         Assert.Null(CrashReports.Highlights(report with { Sensors = [] }, TemperatureUnit.Celsius));
+
+        // The hardware calls the processor's heat and its watts the same.
+        var both = CrashReports.Summarize([new CrashRingData([CpuTemp, CpuTemp with { Id = "cpu/power", Kind = SensorKind.Power }], [(T0, [83f, 253f])])], CrashReports.SensorWindow);
+        Assert.Equal("CPU Package temperature max 83.0 °C · CPU Package power max 253.0 W",
+            CrashReports.Highlights(report with { Sensors = both.Sensors }, TemperatureUnit.Celsius, System.Globalization.CultureInfo.InvariantCulture));
     }
 
     [Fact]

@@ -545,6 +545,13 @@ public sealed partial class HistoryViewModel : ObservableObject
             sensor.IsCharted = Legend.Any(e => e.Sensor == sensor);
         }
 
+        // Among those that can be in the list: what it leaves out can't be mixed up there.
+        var listed = _store.Sensors.Where(s => !s.IsAdvanced && (!s.IsHidden || s.IsCharted)).ToList();
+        foreach (var (sensor, name) in listed.Zip(SensorNames.Distinct(listed.Select(s => (s.Name, s.Kind, s.GroupName)))))
+        {
+            sensor.PickerName = name;
+        }
+
         IsFull = Legend.Count >= MaxSeries;
 
         // Re-color in order so the palette stays stable as sensors are added and removed.
