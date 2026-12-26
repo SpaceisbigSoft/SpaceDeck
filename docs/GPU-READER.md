@@ -74,14 +74,13 @@ process keeps the rest of the collector running through such a crash, and costs 
 | `Off` | not at all (no GPU sensors; no GPU library is loaded) |
 
 The app's switch "Graphics cards" is a separate key, `Collector:GpuEnabled` (default `true`); `false` acts like `Off` and
-leaves `GpuReader` as it is. Switching on in the app replaces a `"GpuReader": "Off"` with `SeparateProcess`.
+leaves `GpuReader` as it is. Switching on in the app replaces a `"GpuReader": "Off"` with `SeparateProcess`; restoring a backup
+doesn't.
 
 If `SpaceDeck.GpuHost.exe` isn't next to the collector (a `dotnet run` of the collector project alone, or a damaged
 install), the collector logs a warning and reads the GPUs itself, as with `InCollector`.
 
 ## Not done
 
-- No job object: if the collector itself is ended while the reader is stuck inside a driver call, that reader can stay
-  until the call returns (a reader that isn't stuck exits as soon as its input closes).
 - Only GPUs are isolated. Other vendor libraries LHM loads (Intel's `ControlLib.dll` is part of the GPU group, so it is
   covered; FTDI's `Ftd2xx.dll` belongs to the controller group, off by default) stay in the collector.

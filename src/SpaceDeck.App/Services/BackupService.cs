@@ -715,7 +715,7 @@ public sealed partial class BackupService
 
         try
         {
-            if (RestoredCollectorSettings.Request(await File.ReadAllTextAsync(path).ConfigureAwait(false)) is { } request)
+            if (RestoredCollectorSettings.Request(await File.ReadAllTextAsync(path).ConfigureAwait(false), ReadCollectorConfig([])) is { } request)
             {
                 if (!_collectorRestore.Begin(connection))
                 {
