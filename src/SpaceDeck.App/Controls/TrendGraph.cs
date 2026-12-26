@@ -353,17 +353,24 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
             var smooth = ArrayPool<float>.Shared.Rent(capacity);
             try
             {
+                // The reading before the window comes first: without it a smoothed spike would show again just before it leaves.
                 var count = 0;
+                var first = 0;
                 line.Series.ForEach((t, v) =>
                 {
-                    if (t >= since && count < capacity)
+                    if (t < since)
+                    {
+                        (times[0], raw[0]) = (t, v);
+                        count = first = 1;
+                    }
+                    else if (count < capacity)
                     {
                         times[count] = t;
                         raw[count] = v;
                         count++;
                     }
                 });
-                if (count == 0)
+                if (count == first)
                 {
                     continue;
                 }
@@ -373,7 +380,7 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
                     SparklineScale.Smooth(raw.AsSpan(0, count), smooth.AsSpan(0, count)); // keeps the newest: the line ends at the printed value
                 }
 
-                DrawLine(dc, line, new ArraySegment<long>(times, 0, count), ShowsTimes ? raw : smooth, t => (t - since) / (double)(last - since) * width, y);
+                DrawLine(dc, line, new ArraySegment<long>(times, first, count - first), new ArraySegment<float>(ShowsTimes ? raw : smooth, first, count - first), t => (t - since) / (double)(last - since) * width, y);
             }
             finally
             {
@@ -384,8 +391,8 @@ public sealed class TrendGraph : FrameworkElement, IPixelGridElement
         }
     }
 
-    /// <param name="shown">The values, one per time; the array may be longer.</param>
-    private void DrawLine(DrawingContext dc, TrendLine line, IReadOnlyList<long> times, float[] shown, Func<long, double> x, Func<double, double> y)
+    /// <param name="shown">The values, one per time.</param>
+    private void DrawLine(DrawingContext dc, TrendLine line, IReadOnlyList<long> times, IReadOnlyList<float> shown, Func<long, double> x, Func<double, double> y)
     {
         var usualStep = HistoryGaps.UsualStep(times);
         var geometry = new StreamGeometry();
