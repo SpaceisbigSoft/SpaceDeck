@@ -40,8 +40,18 @@ public sealed class SensorRecording
     /// <summary>
     /// At most this many values (frames × sensors, about 256 MB in memory) are loaded; a longer recording is cut there,
     /// like at <see cref="MaxFrames"/>. A gzip file can expand enormously, so the limits apply to what is decompressed.
+    /// Sensor lists take from the same budget what they need in memory (<see cref="CostOf"/>).
     /// </summary>
     public const long MaxTotalValues = 32_000_000;
+
+    /// <summary>
+    /// At most this many characters are read (the most values allowed take about a quarter): past it a file is nearly all
+    /// something else, and reading on would only take time.
+    /// </summary>
+    private const long MaxTotalChars = 1L << 30;
+
+    /// <summary>What a sensor or a piece of hardware takes in memory besides its texts, in values of 8 bytes.</summary>
+    private const int EntryCost = 24;
 
     /// <summary>Longest line read; a catalog of <see cref="MaxSensors"/> sensors fits easily. Longer means a damaged file.</summary>
     public const int MaxLineChars = 16 * 1024 * 1024;
@@ -81,6 +91,9 @@ public sealed class SensorRecording
     public DateTimeOffset? Created { get; }
 
     public long DurationMs => Frames[^1].OffsetMs;
+
+    /// <summary>The file goes on after what was loaded: it is damaged there, was cut off, or is over the limits.</summary>
+    public bool IsCutShort { get; private init; }
 
     /// <summary>A single frame (a hardware report): replay holds the values with a little movement.</summary>
     public bool IsSnapshot => Frames.Count == 1;
@@ -123,9 +136,16 @@ public sealed class SensorRecording
             var catalogs = new List<SensorCatalog>();
             var frames = new List<RecordingFrame>();
             long totalValues = 0;
-            string? line;
-            while ((line = ReadLine(reader, lineBuffer)) is not null && frames.Count < MaxFrames && totalValues < MaxTotalValues)
+            long totalChars = 0;
+            var isCutShort = false;
+            while (NextLine() is { } line)
             {
+                if (frames.Count >= MaxFrames || totalValues >= MaxTotalValues || (totalChars += line.Length + 1) > MaxTotalChars)
+                {
+                    isCutShort = true;
+                    break;
+                }
+
                 if (line.Length == 0)
                 {
                     continue;
@@ -138,6 +158,7 @@ public sealed class SensorRecording
                 }
                 catch (JsonException) when (frames.Count > 0)
                 {
+                    isCutShort = true;
                     break; // cut off mid-line (recording stopped by a crash or a full disk): keep what came before
                 }
 
@@ -147,11 +168,24 @@ public sealed class SensorRecording
                 {
                     if (catalogs.Count >= MaxCatalogs)
                     {
+                        isCutShort = true;
                         break; // keep what came before, like the frame limit
                     }
 
+                    // Before the list is built: a few of the longest lines would already take gigabytes.
+                    totalValues += CostOf(catalogElement, line.Length);
+                    if (totalValues > MaxTotalValues)
+                    {
+                        if (frames.Count == 0)
+                        {
+                            throw new InvalidDataException("The recording's sensor lists are far too big.");
+                        }
+
+                        isCutShort = true;
+                        break;
+                    }
+
                     var catalog = Sanitize(catalogElement.Deserialize<SensorCatalog>(Json) ?? throw new InvalidDataException("Empty catalog line."));
-                    totalValues += catalog.Sensors.Count;
                     catalogs.Add(catalog);
                 }
                 else if (root.TryGetProperty("t", out var t) && root.TryGetProperty("v", out var v) && catalogs.Count > 0)
@@ -188,13 +222,48 @@ public sealed class SensorRecording
                 }
             }
 
-            return new SensorRecording(catalogs, frames, header.Description, header.Created);
+            return new SensorRecording(catalogs, frames, header.Description, header.Created) { IsCutShort = isCutShort };
+
+            string? NextLine()
+            {
+                try
+                {
+                    return ReadLine(reader, lineBuffer);
+                }
+                catch (InvalidDataException) when (frames.Count > 0)
+                {
+                    isCutShort = true; // damaged from here on, or never finished (a crash): keep what came before
+                    return null;
+                }
+            }
         }
         catch (Exception ex) when (ex is JsonException or FormatException or InvalidOperationException or KeyNotFoundException or NotSupportedException
                                        or ArgumentOutOfRangeException)
         {
             throw new InvalidDataException($"The recording is damaged: {ex.Message}", ex);
         }
+    }
+
+    /// <summary>What a catalog line takes in memory, in values of 8 bytes: its entries, and its texts at 2 bytes a character.</summary>
+    /// <exception cref="InvalidDataException">It lists more than <see cref="MaxSensors"/> sensors or pieces of hardware.</exception>
+    private static long CostOf(JsonElement catalog, int chars)
+    {
+        long entries = 0;
+        if (catalog.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var list in catalog.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.Array)) // any case, as it is read
+            {
+                var count = list.Value.GetArrayLength();
+                if (count > MaxSensors)
+                {
+                    throw new InvalidDataException("The recording has too many sensors.");
+                }
+
+                entries += count;
+            }
+        }
+
+        return (entries * EntryCost) + (chars / 4);
     }
 
     /// <summary>
@@ -307,16 +376,23 @@ public sealed class SensorRecording
 public sealed class SensorRecordingWriter : IDisposable
 {
     private static readonly byte[] NewLine = "\n"u8.ToArray();
+
+    /// <summary>The two clocks further apart than this between two samples: the PC's clock was set. Less is a late delivery.</summary>
+    private const long ClockSetMs = 5000;
+
     private readonly GZipStream _gzip;
     private readonly ArrayBufferWriter<byte> _buffer = new(16 * 1024);
     private SensorCatalog? _catalog;
-    private long _firstUnixMs = -1;
+    private readonly int _intervalMs;
+    private long _lastUnixMs = -1;
+    private long? _lastElapsedMs;
     private bool _disposed;
 
     public SensorRecordingWriter(Stream stream, string? description = null, int intervalMs = 1000)
     {
         ArgumentNullException.ThrowIfNull(stream);
         _gzip = new GZipStream(stream, CompressionLevel.Optimal, leaveOpen: false);
+        _intervalMs = intervalMs;
         WriteLine(w =>
         {
             w.WriteStartObject();
@@ -360,7 +436,9 @@ public sealed class SensorRecordingWriter : IDisposable
     }
 
     /// <summary>Writes one sample, in the order of the last catalog. Ignored before the first catalog.</summary>
-    public void WriteValues(long timestampUnixMs, ReadOnlySpan<float?> values)
+    /// <param name="elapsedMs">A clock that is never set (<see cref="Environment.TickCount64"/>). It decides how long ago the last
+    /// sample was when the PC's clock was set in between, or the samples after that would all lie at one moment.</param>
+    public void WriteValues(long timestampUnixMs, ReadOnlySpan<float?> values, long? elapsedMs = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_catalog is null)
@@ -368,12 +446,8 @@ public sealed class SensorRecordingWriter : IDisposable
             return;
         }
 
-        if (_firstUnixMs < 0)
-        {
-            _firstUnixMs = timestampUnixMs;
-        }
-
-        var offset = Math.Max(0, timestampUnixMs - _firstUnixMs);
+        var offset = _lastUnixMs < 0 ? 0 : DurationMs + StepTo(timestampUnixMs, elapsedMs);
+        (_lastUnixMs, _lastElapsedMs) = (timestampUnixMs, elapsedMs);
         var count = Math.Min(values.Length, _catalog.Sensors.Count);
         _buffer.ResetWrittenCount();
         using (var w = new Utf8JsonWriter(_buffer))
@@ -402,6 +476,17 @@ public sealed class SensorRecordingWriter : IDisposable
         _gzip.Write(NewLine);
         FrameCount++;
         DurationMs = offset;
+    }
+
+    private long StepTo(long timestampUnixMs, long? elapsedMs)
+    {
+        var step = timestampUnixMs - _lastUnixMs;
+        if (elapsedMs - _lastElapsedMs is { } elapsed)
+        {
+            return Math.Abs(step - elapsed) > ClockSetMs ? Math.Max(0, elapsed) : Math.Max(0, step);
+        }
+
+        return step >= 0 ? step : _intervalMs;
     }
 
     public void Dispose()
@@ -455,7 +540,7 @@ public static class HardwareReport
                 foreach (var h in hardwareArray.EnumerateArray())
                 {
                     var id = Text(h, "id");
-                    if (id is null || !seenHardware.Add(id))
+                    if (id is null || hardware.Count >= SensorRecording.MaxSensors || !seenHardware.Add(id))
                     {
                         continue;
                     }
@@ -479,6 +564,11 @@ public static class HardwareReport
                     if (id is null || id.StartsWith("calc:", StringComparison.Ordinal))
                     {
                         continue; // calculated sensors are the app's own (see AddSensor)
+                    }
+
+                    if (sensors.Count >= SensorRecording.MaxSensors)
+                    {
+                        break;
                     }
 
                     var hardwareId = Text(s, "hardwareId") ?? HardwareIdOf(id);
@@ -520,10 +610,10 @@ public static class HardwareReport
                 var kind = Enum<SensorKind>(s, "kind", SensorKind.Other);
                 var nominal = Number(s, "nominalValue") ?? Number(s, "nominal");
                 sensors.Add(new SensorInfo(id, hardwareId, Text(s, "name") ?? id, kind, Text(s, "unit") ?? Units.For(kind), SourceOf(id), nominal));
-                values.Add(Number(s, "value") is { } v ? (float)v : null);
+                values.Add(Number(s, "value") is { } v && float.IsFinite((float)v) ? (float)v : null);
             }
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) // the latter: a text with a broken character
         {
             throw new InvalidDataException($"Not a hardware report: {ex.Message}", ex);
         }

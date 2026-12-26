@@ -1,5 +1,6 @@
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Automation;
+using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.Core.Tests;
 
@@ -250,7 +251,8 @@ public class AutomationTests
         var engine = new AutomationEngine("Quiet");
 
         Assert.False(engine.Evaluate(settings, At(0, ["game"])).ShouldSwitch);
-        Assert.Equal("Full", engine.Evaluate(settings, At(1, alert: AlertLevel.Critical)).Target);
+        var alert = engine.Evaluate(settings, At(1, alert: AlertLevel.Critical));
+        Assert.Equal((true, "Full"), (alert.ShouldSwitch, alert.Target));
     }
 
     [Fact]
@@ -319,6 +321,271 @@ public class AutomationTests
         Assert.Equal("Quiet", engine.Evaluate(settings, At(6, cpu: 85)).Target);
     }
 
+    private static AutomationSettings SensorRule(TriggerKind trigger, string sensor, double threshold, string profile) => new()
+    {
+        Enabled = true,
+        CooldownSeconds = 0,
+        Rules = [new AutomationRule { Id = "r", Trigger = trigger, SensorId = sensor, Threshold = threshold, ForSeconds = 10, Profile = profile }],
+    };
+
+    /// <summary>Readings are coming, but <paramref name="value"/> may be missing.</summary>
+    private static AutomationInputs Reading(double seconds, double? value) => new(T0.AddSeconds(seconds), new HashSet<string>(), _ => value, AlertLevel.Normal);
+
+    [Theory]
+    [InlineData(TriggerKind.SensorAbove, "lhm:/cpu/0/temperature/0", 85)]
+    [InlineData(TriggerKind.SensorBelow, "lhm:/lpc/x/fan/0", 60)]
+    public void ACoolingRule_StaysOn_WhenItsSensorGoesMissing(TriggerKind trigger, string sensor, double value)
+    {
+        var settings = SensorRule(trigger, sensor, 80, "Max");
+        var engine = new AutomationEngine("Quiet");
+        engine.Evaluate(settings, Reading(0, value));
+        Assert.Equal("Max", engine.Evaluate(settings, Reading(10, value)).Target);
+        engine.Switched("Max", T0.AddSeconds(10));
+        Assert.Empty(engine.RulesWithoutReading);
+
+        for (var t = 11; t <= 1000; t++)
+        {
+            var gone = engine.Evaluate(settings, Reading(t, t % 2 == 0 ? null : double.NaN));
+            Assert.Equal("Max", gone.Target);
+            Assert.Equal(t >= 21, engine.RulesWithoutReading.Contains("r")); // a short gap is no news
+            Assert.Equal(t >= 21, gone.Reason.Contains("no reading", StringComparison.Ordinal));
+        }
+
+        // Back, and fine again: off after ForSeconds of real readings.
+        var fine = trigger == TriggerKind.SensorAbove ? 40 : 1500;
+        Assert.Equal("Max", engine.Evaluate(settings, Reading(1001, fine)).Target);
+        Assert.Empty(engine.RulesWithoutReading);
+        Assert.Equal("Quiet", engine.Evaluate(settings, Reading(1011, fine)).Target);
+    }
+
+    [Fact]
+    public void ACoolingRule_StillTurnsOn_WhenItsSensorGoesMissingWhileHot_ButNotFromCool()
+    {
+        var settings = SensorRule(TriggerKind.SensorAbove, "lhm:/cpu/0/temperature/0", 80, "Max");
+        var hot = new AutomationEngine("Quiet");
+        hot.Evaluate(settings, Reading(0, 85));
+        Assert.Equal("Quiet", hot.Evaluate(settings, Reading(5, null)).Target);
+        Assert.Equal("Max", hot.Evaluate(settings, Reading(10, null)).Target);
+
+        var cool = new AutomationEngine("Quiet");
+        cool.Evaluate(settings, Reading(0, 40));
+        cool.Evaluate(settings, Reading(1, null));
+        Assert.Equal("Quiet", cool.Evaluate(settings, Reading(500, null)).Target);
+        Assert.Contains("r", cool.RulesWithoutReading); // not silently
+    }
+
+    [Fact]
+    public void AQuietRule_Ends_WhenItsSensorGoesMissing()
+    {
+        var settings = SensorRule(TriggerKind.SensorBelow, "lhm:/cpu/0/temperature/0", 50, "Quiet");
+        var engine = new AutomationEngine("Normal");
+        engine.Evaluate(settings, Reading(0, 40));
+        Assert.Equal("Quiet", engine.Evaluate(settings, Reading(10, 40)).Target);
+        engine.Switched("Quiet", T0.AddSeconds(10));
+
+        Assert.Equal("Quiet", engine.Evaluate(settings, Reading(11, null)).Target);
+        Assert.Equal("Normal", engine.Evaluate(settings, Reading(21, null)).Target);
+    }
+
+    [Fact]
+    public void AQuietRule_EndsInALongGap_ACoolingRuleDoesNot_AndSleepIsNoGap()
+    {
+        foreach (var (trigger, value, atTheEnd) in new[] { (TriggerKind.SensorBelow, 40, "Normal"), (TriggerKind.SensorAbove, 90, "Rule") })
+        {
+            var settings = SensorRule(trigger, "lhm:/cpu/0/temperature/0", 80, "Rule");
+            var engine = new AutomationEngine("Normal");
+            engine.Evaluate(settings, Reading(0, value));
+            engine.Evaluate(settings, Reading(10, value));
+            engine.Switched("Rule", T0.AddSeconds(10));
+
+            Assert.Equal("Rule", engine.Evaluate(settings, Reading(11, null) with { SensorDataAvailable = false }).Target);
+            Assert.Equal("Rule", engine.Evaluate(settings, Reading(9_000, null) with { SensorDataAvailable = false }).Target); // slept
+            for (var t = 9_001; t < 9_130; t++)
+            {
+                engine.Evaluate(settings, Reading(t, null) with { SensorDataAvailable = false });
+            }
+
+            Assert.Equal(atTheEnd, engine.Evaluate(settings, Reading(9_130, null) with { SensorDataAvailable = false }).Target);
+        }
+    }
+
+    [Fact]
+    public void KindOf_WinsOverTheId()
+    {
+        var settings = SensorRule(TriggerKind.SensorBelow, "calc:1", 500, "Max");
+        var engine = new AutomationEngine("Quiet");
+        AutomationInputs At(double seconds, double? value) => Reading(seconds, value) with { KindOf = _ => SensorKind.Fan };
+        engine.Evaluate(settings, At(0, 100));
+        engine.Evaluate(settings, At(10, 100));
+        engine.Evaluate(settings, At(11, null));
+        Assert.Equal("Max", engine.Evaluate(settings, At(60, null)).Target);
+    }
+
+    [Fact]
+    public void Restart_KeepsACoolingRuleOn_UntilReadingsShowItIsCool()
+    {
+        var settings = SensorRule(TriggerKind.SensorAbove, "lhm:/cpu/0/temperature/0", 80, "Max");
+        var engine = new AutomationEngine("Max", baseline: "Quiet");
+        Assert.False(engine.Evaluate(settings, Reading(0, null) with { SensorDataAvailable = false }).ShouldSwitch);
+        Assert.False(engine.Evaluate(settings, Reading(5, 40)).ShouldSwitch);
+        Assert.Equal("Quiet", engine.Evaluate(settings, Reading(15, 40)).Target);
+
+        // The user's own profile: the rule wasn't on.
+        var own = new AutomationEngine("Max", baseline: "Max");
+        own.Evaluate(settings, Reading(0, null));
+        Assert.Empty(own.ActiveRules);
+    }
+
+    [Fact]
+    public void ReplacingTheSensorOfARuleThatIsOn_KeepsItOn_UntilReadingsShowItIsCool()
+    {
+        var settings = SensorRule(TriggerKind.SensorAbove, "lhm:/cpu/0/temperature/0", 80, "Max");
+        var engine = new AutomationEngine("Quiet");
+        engine.Evaluate(settings, Reading(0, 85));
+        engine.Evaluate(settings, Reading(10, 85));
+        engine.Switched("Max", T0.AddSeconds(10));
+
+        settings.Rules[0].SensorId = "lhm:/cpu/0/temperature/1";
+        Assert.False(engine.Evaluate(settings, Reading(11, 40)).ShouldSwitch);
+        Assert.Equal("Quiet", engine.Evaluate(settings, Reading(21, 40)).Target);
+    }
+
+    /// <summary>An hour back, or a day ahead: what waits still takes as long as it should.</summary>
+    [Theory]
+    [InlineData(-3600)]
+    [InlineData(86_400)]
+    public void SettingTheClock_ChangesNoWait(double step)
+    {
+        var settings = SensorRule(TriggerKind.SensorAbove, "cpu", 80, "Max");
+        settings.CooldownSeconds = 30;
+        settings.HoldMinutes = 10;
+        var engine = new AutomationEngine("Quiet");
+        AutomationInputs At(double seconds, double cpu, AlertLevel alert = AlertLevel.Normal) =>
+            new(T0.AddSeconds(seconds + (seconds > 5 ? step : 0)), new HashSet<string>(), _ => cpu, alert, Uptime: TimeSpan.FromSeconds(1000 + seconds));
+
+        engine.Evaluate(settings, At(0, 85));
+        engine.Switched("Quiet", T0); // starts the cool-down
+        Assert.False(engine.Evaluate(settings, At(6, 85)).ShouldSwitch);
+        Assert.False(engine.Evaluate(settings, At(29, 85)).ShouldSwitch); // the rule is on, the cool-down still runs
+        Assert.True(engine.Evaluate(settings, At(30, 85)).ShouldSwitch);
+
+        var held = new AutomationEngine("Quiet");
+        held.Evaluate(settings, At(0, 40));
+        held.ManualSwitch("Silent", T0, settings);
+        Assert.True(held.Evaluate(settings, At(599, 85)).IsHolding);
+        Assert.False(held.Evaluate(settings, At(601, 85)).IsHolding);
+
+        settings.Alerts.CriticalProfile = "Full";
+        var failed = new AutomationEngine("Quiet");
+        failed.Evaluate(settings, At(0, 40, AlertLevel.Critical));
+        failed.SwitchFailed("Full", T0, settings);
+        Assert.False(failed.Evaluate(settings, At(29, 40, AlertLevel.Critical)).ShouldSwitch);
+        Assert.True(failed.Evaluate(settings, At(30, 40, AlertLevel.Critical)).ShouldSwitch);
+    }
+
+    [Fact]
+    public void ASavedPauseFromAClockAhead_LastsNoLongerThanAPause()
+    {
+        var settings = GameRule();
+        settings.HoldMinutes = 10;
+        var engine = new AutomationEngine("Silent", "Silent", T0.AddDays(300));
+        Assert.True(engine.Evaluate(settings, At(0, ["game"])).IsHolding);
+        Assert.False(engine.Evaluate(settings, At(601, ["game"])).IsHolding);
+    }
+
+    [Fact]
+    public void AnAlertProfileThatNeverCame_IsNotTheOneToKeep()
+    {
+        var settings = new AutomationSettings { Alerts = new AlertActions { CriticalProfile = "Full", RevertOnClear = false } };
+        var engine = new AutomationEngine("Quiet");
+        Assert.True(engine.Evaluate(settings, At(0, alert: AlertLevel.Critical)).ShouldSwitch);
+        engine.SwitchFailed("Full", T0, settings);
+
+        var after = engine.Evaluate(settings, At(1));
+        Assert.Equal("Quiet", engine.Baseline);
+        Assert.False(after.IsHolding);
+        Assert.False(engine.Evaluate(settings, At(100)).ShouldSwitch);
+    }
+
+    /// <summary>However late it ends, and whatever the user did meanwhile: no second try starts beside it.</summary>
+    [Fact]
+    public void ASwitchThatHangs_IsWaitedFor_AndALateAnswerCounts()
+    {
+        var settings = new AutomationSettings { Alerts = new AlertActions { CriticalProfile = "Full", RevertOnClear = false } };
+        var engine = new AutomationEngine("Quiet");
+        engine.Evaluate(settings, At(0, alert: AlertLevel.Critical));
+        engine.SwitchStarted("Full");
+        Assert.False(engine.Evaluate(settings, At(90, alert: AlertLevel.Critical)).ShouldSwitch);
+        engine.ManualSwitch("Silent", T0.AddSeconds(91), settings); // picked in FanControl
+        Assert.False(engine.Evaluate(settings, At(92, alert: AlertLevel.Critical)).ShouldSwitch);
+        engine.Evaluate(settings, At(93)); // the alert is over
+        engine.Switched("Full", T0.AddSeconds(100));
+        engine.Evaluate(settings, At(101));
+        Assert.Equal("Full", engine.Baseline);
+
+        engine = new AutomationEngine("Quiet");
+        engine.Evaluate(settings, At(0, alert: AlertLevel.Critical));
+        engine.SwitchStarted("Full");
+        engine.SwitchDropped(); // never tried
+        Assert.True(engine.Evaluate(settings, At(1, alert: AlertLevel.Critical)).ShouldSwitch);
+    }
+
+    /// <summary>The clock is set between two checks, and a switch ends or the user picks before the next one.</summary>
+    [Theory]
+    [InlineData(-3600)]
+    [InlineData(3600)]
+    public void SettingTheClockJustBeforeSomethingIsNoted_CountsOnce(double step)
+    {
+        var settings = SensorRule(TriggerKind.SensorAbove, "cpu", 80, "Max");
+        settings.HoldMinutes = 10;
+        settings.CooldownSeconds = 30;
+        settings.Rules[0].ForSeconds = 0;
+        static TimeSpan Up(double seconds) => TimeSpan.FromSeconds(1000 + seconds);
+        AutomationInputs After(double seconds) =>
+            new(T0.AddSeconds(seconds + step), new HashSet<string>(), _ => 85, AlertLevel.Normal, Uptime: Up(seconds));
+        AutomationEngine Started()
+        {
+            var engine = new AutomationEngine("Quiet");
+            engine.Evaluate(settings, At(0, cpu: 40) with { Uptime = Up(0) });
+            return engine;
+        }
+
+        var held = Started();
+        held.ManualSwitch("Silent", T0.AddSeconds(1 + step), settings, Up(1));
+        Assert.True(held.Evaluate(settings, After(599)).IsHolding);
+        Assert.False(held.Evaluate(settings, After(602)).IsHolding);
+
+        var paused = Started();
+        paused.Pause(T0.AddSeconds(1 + step), settings, Up(1));
+        Assert.True(paused.Evaluate(settings, After(599)).IsHolding);
+        Assert.False(paused.Evaluate(settings, After(602)).IsHolding);
+
+        var switched = Started();
+        switched.Switched("Quiet", T0.AddSeconds(1 + step), Up(1));
+        Assert.False(switched.Evaluate(settings, After(30)).ShouldSwitch);
+        Assert.True(switched.Evaluate(settings, After(31)).ShouldSwitch);
+
+        var failed = Started();
+        failed.SwitchFailed("Max", T0.AddSeconds(1 + step), settings, Up(1));
+        Assert.False(failed.Evaluate(settings, After(30)).ShouldSwitch);
+        Assert.True(failed.Evaluate(settings, After(31)).ShouldSwitch);
+    }
+
+    [Fact]
+    public void WhileASwitchIsOnItsWay_NothingElseIsAskedFor_AndALateAlertProfileIsStillKept()
+    {
+        var settings = new AutomationSettings { Alerts = new AlertActions { CriticalProfile = "Full", RevertOnClear = false } };
+        var engine = new AutomationEngine("Quiet");
+        Assert.True(engine.Evaluate(settings, At(0, alert: AlertLevel.Critical)).ShouldSwitch);
+        engine.SwitchStarted("Full");
+        Assert.False(engine.Evaluate(settings, At(1, alert: AlertLevel.Critical)).ShouldSwitch);
+        Assert.False(engine.Evaluate(settings, At(2)).ShouldSwitch); // the alert ended first
+        engine.Switched("Full", T0.AddSeconds(3));
+
+        Assert.True(engine.Evaluate(settings, At(4)).IsHolding);
+        Assert.Equal("Full", engine.Baseline);
+    }
+
     [Theory]
     [InlineData("22:00", "07:00", "23:30", true)]
     [InlineData("22:00", "07:00", "06:59", true)]
@@ -330,6 +597,49 @@ public class AutomationTests
     [InlineData("bad", "17:00", "10:00", false)]
     public void TimeWindow_Contains(string from, string to, string now, bool expected) =>
         Assert.Equal(expected, TimeWindow.Contains(from, to, TimeOnly.Parse(now, System.Globalization.CultureInfo.InvariantCulture)));
+
+    [Theory]
+    [InlineData("22:30", "22:30")]
+    [InlineData("7:05", "07:05")]
+    [InlineData("10:30 PM", "22:30")]
+    [InlineData(" 10:30pm ", "22:30")]
+    [InlineData("10:30\u202FPM", "22:30")]
+    [InlineData("12:15 AM", "00:15")]
+    [InlineData("7 am", "07:00")]
+    [InlineData("22:30 PM", null)]
+    [InlineData("24:00", null)]
+    [InlineData("half past", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void TimeWindow_TakesBothClocks_AndSavesOneForm(string? typed, string? saved)
+    {
+        var culture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        Assert.Equal(saved is not null, TimeWindow.TryParse(typed, out var time, culture));
+        if (saved is not null)
+        {
+            Assert.Equal(saved, TimeWindow.Saved(time));
+        }
+    }
+
+    /// <summary>What is shown is read back when the rule is saved again: it must never become another time.</summary>
+    [Fact]
+    public void TimeWindow_ShowsATimeOnlyInAFormItCanReadBack()
+    {
+        var english = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        Assert.Equal("10:30 PM", TimeWindow.Shown("22:30", t => t.ToString("h:mm tt", english), english));
+        Assert.Equal("22:30", TimeWindow.Shown("22:30", t => t.ToString("HH:mm", english), english));
+        Assert.Equal("22:30", TimeWindow.Shown("22:30", t => t.ToString("h:mm ", english), english)); // no word for PM
+        Assert.Equal("soon", TimeWindow.Shown("soon", t => t.ToString("h:mm tt", english), english));
+
+        foreach (var culture in System.Globalization.CultureInfo.GetCultures(System.Globalization.CultureTypes.SpecificCultures))
+        {
+            foreach (var pattern in new[] { "t", "h:mm tt", "HH:mm" })
+            {
+                var shown = TimeWindow.Shown("22:30", t => t.ToString(pattern, culture), culture);
+                Assert.True(TimeWindow.TryParse(shown, out var back, culture) && back == new TimeOnly(22, 30), $"{culture.Name} {pattern}: {shown}");
+            }
+        }
+    }
 
     [Theory]
     [InlineData("Game.exe", "GAME")]

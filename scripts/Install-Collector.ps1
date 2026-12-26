@@ -38,6 +38,8 @@ $projects = @(
     (Join-Path $repoRoot "src\SpaceDeck.GpuHost\SpaceDeck.GpuHost.csproj"),
     (Join-Path $repoRoot "src\SpaceDeck.Cli\SpaceDeck.Cli.csproj")
 )
+# .NET resolves a relative path from where the process started, not from PowerShell's current folder.
+if (-not [System.IO.Path]::IsPathRooted($InstallDir)) { $InstallDir = Join-Path (Get-Location -PSProvider FileSystem).ProviderPath $InstallDir }
 $InstallDir = [System.IO.Path]::GetFullPath($InstallDir)
 $exe = Join-Path $InstallDir "SpaceDeck.Collector.exe"
 $dataDir = Join-Path $env:ProgramData "SpaceDeck"
@@ -144,6 +146,16 @@ function Set-AdminOnlyAcl([string]$Path, [switch]$AdoptContents, [switch]$SetAsi
     icacls.exe $Path /inheritance:r /grant:r $aclGrants /Q | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "icacls failed for $Path." }
 
+    # /grant:r replaces only the rights of those three. Anyone else named on the folder itself (whoever made it can add
+    # their own account) would keep theirs, and everything inside would inherit them.
+    $others = @((Get-Acl -LiteralPath $Path).GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]) |
+        ForEach-Object { $_.IdentityReference.Value } |
+        Where-Object { $_ -notin "S-1-5-18", "S-1-5-32-544", "S-1-5-32-545" } | Sort-Object -Unique)
+    foreach ($sid in $others) {
+        icacls.exe $Path /remove "*$sid" /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "icacls /remove failed for $sid on $Path." }
+    }
+
     Remove-Links $Path -SetAsideHardLinks:$SetAsideHardLinks
     if (Get-ChildItem -LiteralPath $Path -Force | Select-Object -First 1) {
         if ($AdoptContents) {
@@ -171,6 +183,18 @@ $cliRunning = Get-Process -Name "spacedeck-cli" -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -and $_.Path.StartsWith($InstallDir, [StringComparison]::OrdinalIgnoreCase) }
 if ($cliRunning) { throw "spacedeck-cli is running from $InstallDir (pid $($cliRunning[0].Id)): close it, then run this script again." }
 
+# A build that fails must not leave the service stopped or half replaced: publish once to a folder of its own while the
+# old service still runs. The same publish into the install folder below then only has to copy.
+$trialDir = Join-Path $repoRoot "artifacts\collector-trial"
+& (Join-Path $PSScriptRoot "Clear-OutputFolder.ps1") -Path $trialDir
+foreach ($project in $projects) {
+    Write-Host "Building $([System.IO.Path]::GetFileNameWithoutExtension($project)) ($Configuration)..."
+    dotnet publish $project -c $Configuration -r $Runtime --self-contained true "-p:DebugType=embedded" `
+        "-p:SatelliteResourceLanguages=en" --nologo -o $trialDir
+    if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for $project; the installed service was left as it was." }
+}
+Remove-Item -LiteralPath $trialDir -Recurse -Force
+
 $existing = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
 if ($existing -and $existing.Status -ne "Stopped") {
     Write-Host "Stopping $serviceName..."
@@ -183,6 +207,8 @@ if ($existing -and $existing.Status -ne "Stopped") {
 $legacyService = "SensorDeckCollector"
 $legacyDataDir = Join-Path $env:ProgramData "SensorDeck"
 $legacyInstallDir = Join-Path $env:ProgramFiles "SensorDeck"
+# SYSTEM, Administrators, TrustedInstaller: the owners the collector trusts too (DataDirectorySecurity).
+$trustedOwners = @("S-1-5-18", "S-1-5-32-544", "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464")
 $old = Get-Service -Name $legacyService -ErrorAction SilentlyContinue
 if ($old) {
     Write-Host "Removing the old $legacyService service (SensorDeck is now SpaceDeck)..."
@@ -194,7 +220,27 @@ if ($old) {
     if ($LASTEXITCODE -ne 0) { throw "Couldn't remove the old $legacyService service." }
 }
 $dataDirEmpty = -not (Test-Path -LiteralPath $dataDir) -or -not (Get-ChildItem -LiteralPath $dataDir -Force | Select-Object -First 1)
-if ((Test-Path -LiteralPath $legacyDataDir) -and $dataDirEmpty) {
+$legacyIsLink = (Test-Path -LiteralPath $legacyDataDir) -and
+    ((Get-Item -LiteralPath $legacyDataDir -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint)
+# An owner that can't be read (whoever made the folder can lock administrators out) counts as not trusted.
+$legacyIsTrusted = $false
+if ((Test-Path -LiteralPath $legacyDataDir) -and -not $legacyIsLink) {
+    try {
+        $legacyOwner = (Get-Acl -LiteralPath $legacyDataDir).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+        $legacyIsTrusted = $trustedOwners -contains $legacyOwner
+    } catch {
+        Write-Warning "The owner of $legacyDataDir can't be read: $($_.Exception.Message)"
+    }
+}
+if ($legacyIsLink) {
+    # Anyone may create folders in ProgramData: a link there could send the copy to files only an administrator can read,
+    # and every user can read the copy. /XJ below is about links inside the folder, not about the folder itself.
+    Write-Warning "$legacyDataDir is a link (junction or symbolic link), not SensorDeck's old data folder: nothing is copied from it."
+} elseif ((Test-Path -LiteralPath $legacyDataDir) -and $dataDirEmpty -and -not $legacyIsTrusted) {
+    # A folder a normal user made there under the old name: its files would become the service's settings and history.
+    Write-Warning "$legacyDataDir isn't owned by Windows or the Administrators group: nothing is copied from it."
+} elseif ((Test-Path -LiteralPath $legacyDataDir) -and $dataDirEmpty) {
+    Set-AdminOnlyAcl $dataDir -SetAsideHardLinks # before anything is in it
     Write-Host "Copying $legacyDataDir to $dataDir..."
     # /XJ /XJD /XJF: links are skipped, never followed. Permissions aren't copied; Set-AdminOnlyAcl below sets them.
     robocopy.exe $legacyDataDir $dataDir /E /XJ /XJD /XJF /COPY:DAT /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
@@ -206,9 +252,15 @@ if (Test-Path -LiteralPath $legacyInstallDir) {
 }
 
 $programFiles = [System.IO.Path]::GetFullPath($env:ProgramFiles).TrimEnd('\') + '\'
-if (-not $InstallDir.StartsWith($programFiles, [StringComparison]::OrdinalIgnoreCase)) {
+$isCustomDir = -not $InstallDir.StartsWith($programFiles, [StringComparison]::OrdinalIgnoreCase)
+if ($isCustomDir) {
     Write-Warning ("$InstallDir is outside Program Files. The service runs these files as SYSTEM: make sure normal users " +
         "can't rename or replace any folder above it, or they could swap in their own program.")
+
+    # Program Files is already admin-only; anywhere else, lock the folder down ourselves, before anything is written into
+    # it: a link in it could send the files elsewhere, and a file could be swapped before the service runs it.
+    Write-Host "Restricting write access to $InstallDir..."
+    Set-AdminOnlyAcl $InstallDir -AdoptContents
 }
 
 # Self-contained like the release (scripts\Publish-Release.ps1), so the folder never mixes a framework-dependent build
@@ -229,10 +281,8 @@ foreach ($project in $projects) {
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for $project." }
 }
 
-if (-not $InstallDir.StartsWith($programFiles, [StringComparison]::OrdinalIgnoreCase)) {
-    # Program Files is already admin-only; anywhere else, lock the folder down ourselves.
-    Write-Host "Restricting write access to $InstallDir..."
-    Set-AdminOnlyAcl $InstallDir -AdoptContents
+if ($isCustomDir) {
+    Set-AdminOnlyAcl $InstallDir -AdoptContents # again: the published files belong to Administrators too
 }
 
 Write-Host "Securing $dataDir..."
@@ -245,7 +295,7 @@ if (-not $existing) {
     New-Service -Name $serviceName `
         -BinaryPathName $binaryPath `
         -DisplayName "SpaceDeck Collector" `
-        -Description "Reads hardware sensors (LibreHardwareMonitor on PawnIO) for the SpaceDeck dashboard. Read-only: never controls fans." `
+        -Description "Reads hardware sensors (LibreHardwareMonitor on PawnIO) for the SpaceDeck dashboard. Never controls fans." `
         -StartupType Automatic | Out-Null
 
     # Restart automatically if it crashes: after 5 s, 5 s, then 30 s; reset the failure count daily.

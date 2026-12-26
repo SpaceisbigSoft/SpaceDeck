@@ -19,17 +19,9 @@ public static class HistoryQuery
 
     /// <summary>
     /// Values read from disk for one chart request before averaging (rows × sensors, about 128 MB), so asking for every
-    /// sample of many sensors over a long span can't exhaust the service's memory. Bigger spans use per-minute rows.
+    /// sample of many sensors over a long span can't exhaust the service's memory. Bigger spans use per-minute or hourly rows.
     /// </summary>
     public const long MaxDiskValues = 32_000_000;
-
-    /// <summary>
-    /// Exports use per-minute rows only for times this far before the raw horizon. The horizon moves with the clock, so
-    /// without slack a continuation starting at the previous answer's horizon would be "older" again on every request
-    /// (a 24 h export crawled forward a few milliseconds per round trip). Raw files are deleted by whole hours, so raw
-    /// rows reach back past the horizon.
-    /// </summary>
-    private const long ExportRawSlackMs = 60_000;
 
     public static HistoryResponse Answer(SensorHub hub, HistoryRequest request, long nowUnixMs)
     {
@@ -61,44 +53,55 @@ public static class HistoryQuery
         long? next = null;
 
         HistoryTable table;
+        long rowMs = 0; // samples
+        Dictionary<long, int[]>? minutes = null;
         if (hub.Disk is null || (hub.History.OldestTimestamp is { } oldest && from >= oldest))
         {
             table = FromSlice(hub.History.Query(ids, from, to), ids.Length);
         }
         else
         {
-            var rawStart = hub.Disk.RawHorizonUnixMs(nowUnixMs);
+            var disk = hub.Disk;
             if (maxPoints > 0)
             {
-                // Charts: per-minute rows for long spans (fast, small), every sample otherwise — unless every sample of
-                // these sensors (at the fastest poll interval) would be too much to hold.
-                var tier = (to - from) / maxPoints >= 60_000 || from < rawStart - 3_600_000L ? HistoryTier.Minute : HistoryTier.Raw;
-                if (tier == HistoryTier.Raw && (to - from) / CollectorOptions.MinPollIntervalMs * ids.Length > MaxDiskValues)
+                var tier = ChartTier(disk, from, to, maxPoints, ids.Length);
+                rowMs = RowMs(tier);
+                var limit = (int)Math.Min(int.MaxValue, MaxDiskValues / (ids.Length * (tier == HistoryTier.Raw ? 1 : 3)));
+                if (tier == HistoryTier.Hour)
                 {
-                    tier = HistoryTier.Minute;
+                    table = disk.ReadHours([.. ids, HourRollup.MinutesId, .. ids.Select(HourRollup.MinutesIdOf)], from, to, Math.Max(1, limit / 3));
+                    minutes = MinutesOf(table, ids.Length);
+                    table = table.Select([.. Enumerable.Range(0, ids.Length)]);
                 }
-
-                var valuesPerRow = ids.Length * (tier == HistoryTier.Minute ? 3 : 1);
-                table = hub.Disk.Read(tier, ids, from, to, (int)Math.Min(int.MaxValue, MaxDiskValues / valuesPerRow));
-            }
-            else if (from < rawStart - ExportRawSlackMs)
-            {
-                // Exports: older than the raw files reach is only kept per minute; the rest follows every sample.
-                var end = Math.Min(to, rawStart - 1);
-                table = hub.Disk.Read(HistoryTier.Minute, ids, from, end, maxRows + 1);
-                table = new HistoryTable(ids.Length, withRange: false).Append(table); // values only, like raw rows
-                if (end < to && table.Count <= maxRows)
+                else
                 {
-                    next = rawStart;
+                    table = disk.Read(tier, ids, from, to, limit);
                 }
             }
             else
             {
-                table = hub.Disk.Read(HistoryTier.Raw, ids, from, to, maxRows + 1);
+                // Exports: every sample as far back as there are any, before that minute rows, before that hourly rows.
+                // One kind per answer; the next request goes on where the finer rows begin.
+                var rawFirst = disk.FirstTime(HistoryTier.Raw, from);
+                var minuteFirst = disk.FirstTime(HistoryTier.Minute, from);
+                var (tier, finerFirst) =
+                    ReachesFurther(HistoryTier.Hour, disk.FirstTime(HistoryTier.Hour, from), Math.Min(minuteFirst, rawFirst)) ? (HistoryTier.Hour, Math.Min(minuteFirst, rawFirst))
+                    : ReachesFurther(HistoryTier.Minute, minuteFirst, rawFirst) ? (HistoryTier.Minute, rawFirst)
+                    : (HistoryTier.Raw, long.MaxValue);
+                rowMs = RowMs(tier);
+                var finerStart = finerFirst == long.MaxValue ? long.MaxValue : finerFirst - (finerFirst % RowMs(tier));
+                table = disk.Read(tier, ids, from, Math.Min(to, finerStart - 1), maxRows + 1);
+                if (tier != HistoryTier.Raw)
+                {
+                    table = new HistoryTable(ids.Length, withRange: false).Append(table); // values only, like raw rows
+                    next = finerStart <= to ? finerStart : null;
+                }
             }
         }
 
-        table = HistoryBuckets.Bucket(table, from, to, maxPoints);
+        var stored = table;
+        table = HistoryBuckets.Bucket(stored, from, to, maxPoints, rowMs);
+        var isCombined = IsCombined(stored, table);
 
         // Too much for one frame: send the first part and say where to continue.
         perRow = ids.Length * (table.Min is null ? 1 : 3);
@@ -116,8 +119,81 @@ public static class HistoryQuery
             HistoryTable.ToColumns(table.Values, ids.Length),
             table.Min is null ? null : HistoryTable.ToColumns(table.Min, ids.Length),
             table.Max is null ? null : HistoryTable.ToColumns(table.Max, ids.Length),
-            next);
+            next,
+            isCombined ? null : rowMs,
+            isCombined || minutes is null ? null : [.. ids.Select((_, c) => table.Times.Select(t => minutes.GetValueOrDefault(t)?[c] ?? 0).ToArray())]);
     }
+
+    /// <summary>In how many minutes of each hour each sensor had readings: its own number, else the one for all; 0 = never noted.</summary>
+    private static Dictionary<long, int[]> MinutesOf(HistoryTable hours, int sensors)
+    {
+        var minutes = new Dictionary<long, int[]>();
+        for (var r = 0; r < hours.Count; r++)
+        {
+            var row = hours.Max![r];
+            minutes[hours.Times[r]] = [.. Enumerable.Range(0, sensors).Select(c =>
+                row[sensors + 1 + c] is var own and > 0 ? (int)Math.Round(own) : row[sensors] is var all and > 0 ? (int)Math.Round(all) : 0)];
+        }
+
+        return minutes;
+    }
+
+    /// <summary>Points made of several stored rows: fewer of them have a row's own time than there were rows.</summary>
+    private static bool IsCombined(HistoryTable stored, HistoryTable points)
+    {
+        if (ReferenceEquals(stored, points))
+        {
+            return false;
+        }
+
+        if (stored.Count > points.Count)
+        {
+            return true;
+        }
+
+        var times = stored.Times.ToHashSet();
+        return points.Times.Count(times.Contains) < stored.Count;
+    }
+
+    /// <summary>What one row of a tier stands for (0: a sample).</summary>
+    private static long RowMs(HistoryTier tier) => tier switch
+    {
+        HistoryTier.Raw => 0,
+        HistoryTier.Minute => 60_000,
+        _ => HourRollup.HourMs,
+    };
+
+    /// <summary>
+    /// The rows a chart is made of: no finer than its points need, coarser when only those reach back to its start, and
+    /// coarser when they would be too much to hold. One kind for the whole range, so its points are evenly spaced.
+    /// </summary>
+    private static HistoryTier ChartTier(DiskHistory disk, long from, long to, int maxPoints, int sensors)
+    {
+        var pointMs = (to - from) / maxPoints;
+        var tier = pointMs >= RowMs(HistoryTier.Hour) ? HistoryTier.Hour
+            : pointMs >= RowMs(HistoryTier.Minute) ? HistoryTier.Minute
+            : HistoryTier.Raw;
+        var first = tier == HistoryTier.Hour ? from : disk.FirstTime(tier, from);
+        for (var coarser = tier + 1; coarser <= HistoryTier.Hour; coarser++)
+        {
+            var coarserFirst = disk.FirstTime(coarser, from);
+            if (ReachesFurther(coarser, coarserFirst, first) || TooMuch(tier, Math.Min(first, coarserFirst)))
+            {
+                tier = coarser;
+                first = coarserFirst;
+            }
+        }
+
+        return tier;
+
+        // Raw rows: at the fastest poll interval.
+        bool TooMuch(HistoryTier rows, long start) => rows == HistoryTier.Raw
+            ? (to - start) / CollectorOptions.MinPollIntervalMs * sensors > MaxDiskValues
+            : (to - start) / RowMs(rows) * sensors * 3 > MaxDiskValues;
+    }
+
+    /// <summary>True when a coarser tier has older rows than a finer one: by more than one row, which starts before its samples.</summary>
+    private static bool ReachesFurther(HistoryTier coarser, long coarserFirst, long finerFirst) => coarserFirst < finerFirst - RowMs(coarser);
 
     private static HistoryTable FromSlice(HistorySlice slice, int columns)
     {

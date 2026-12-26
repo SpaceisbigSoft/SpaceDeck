@@ -8,9 +8,11 @@ namespace SpaceDeck.Collector.Polling;
 /// Runs a source on its own thread, so a device that takes seconds to read (LibreHardwareMonitor's CPU update waiting for
 /// one busy core) doesn't hold up the poll: the GPU reader, the cooler, alerts, history and clients go on every interval.
 /// Every call into the source runs on that one thread, one at a time (LibreHardwareMonitor isn't thread-safe), and a new
-/// read starts only once the last one returned. While a read runs late its old values are shown, and blank after
-/// <see cref="DefaultHold"/>, which the app shows as a missed reading. A read stuck past <see cref="StuckAfter"/> is
-/// logged with the device and the thread's state, and again when it returns.
+/// read starts only once the last one returned. While a read runs late its old values are shown (marked by
+/// <see cref="IsRepeating"/>), and blank after <see cref="DefaultHold"/> or when they are from before a sleep, which the app
+/// shows as a missed reading. A read stuck past <see cref="StuckAfter"/> is logged with the device and the thread's state, and
+/// again when it returns; past <see cref="ToldAfter"/> the status says so. Opening is a job on that thread like any other:
+/// when it takes past <see cref="DefaultOpenWait"/> the poll goes on without this source, which joins in once it is open.
 /// </summary>
 /// <remarks>Members are called from the poll thread, like any source; <see cref="CurrentDevice"/> from any thread.</remarks>
 internal sealed partial class HardwareThreadSource : ISensorSource
@@ -18,8 +20,17 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     /// <summary>How long a poll waits for the read it started (not for one an earlier poll started); a normal one takes well under this.</summary>
     internal static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(1);
 
-    /// <summary>A read running this long blanks the source's values until it returns.</summary>
-    internal static readonly TimeSpan DefaultHold = TimeSpan.FromSeconds(3);
+    /// <summary>
+    /// A read running this long blanks the source's values until it returns. Under full load reads are often a second late, and
+    /// blanking those at once would make every tile flicker; older than this a value is no reading of now.
+    /// </summary>
+    internal static readonly TimeSpan DefaultHold = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long the poll waits for the hardware to open; normally it takes a few seconds.</summary>
+    internal static readonly TimeSpan DefaultOpenWait = TimeSpan.FromSeconds(30);
+
+    /// <summary>A read running this long is told to the user.</summary>
+    internal static readonly TimeSpan ToldAfter = TimeSpan.FromSeconds(10);
 
     /// <summary>How long closing waits for a running read before it leaves the hardware thread to finish by itself.</summary>
     internal static readonly TimeSpan DefaultDisposeWait = TimeSpan.FromSeconds(5);
@@ -33,6 +44,8 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     private readonly TimeSpan _wait;
     private readonly TimeSpan _hold;
     private readonly TimeSpan _disposeWait;
+    private readonly TimeSpan _openWait;
+    private readonly HardwareTurn? _turn;
     private readonly BlockingCollection<Action> _jobs = new();
     private readonly PollTrace _trace;
     private readonly StuckPollWatch _watch;
@@ -40,10 +53,16 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     private Thread? _thread;
     private Timer? _watchTimer;
     private volatile int _nativeThreadId;
-    private bool _disposed;
+    private volatile bool _disposed; // also read by an open that waits on the hardware thread
 
     private Task<ReadResult>? _reading;
     private long _readingStarted;
+    private long _awakeSince; // when the running read started, or the PC woke up during it
+    private string? _notAnswering;
+    private bool _opening; // _reading is the open, not a read
+    private int _resumes;
+    private ReadResult? _shown; // the read _readings came from
+    private ReadResult? _handedOut; // the read the last Read showed
 
     // What the poll thread sees: the catalog and the readings that belong to it, and a newer pair until it takes it.
     private SensorCatalog _catalog = SensorCatalog.Empty;
@@ -56,13 +75,15 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     private ReadResult? _statusFrom; // the status taken with the last read, on the hardware thread (null: ask the source)
 
     private sealed record ReadResult(SensorCatalog Catalog, SensorReading[] Readings, string? Notice, string? SlowDevices,
-        ExceptionDispatchInfo? UpdateError, ExceptionDispatchInfo? ReadError, SourceStatus Status, string? StatusMessage);
+        ExceptionDispatchInfo? UpdateError, ExceptionDispatchInfo? ReadError, SourceStatus Status, string? StatusMessage, int Resumes, long StartedAt, long TakenAt);
 
     /// <param name="wait">How long a poll waits for its read (tests); null for <see cref="DefaultWait"/>.</param>
     /// <param name="hold">How long old values are shown while a read runs (tests); null for <see cref="DefaultHold"/>.</param>
     /// <param name="disposeWait">How long closing waits for a running read (tests); null for <see cref="DefaultDisposeWait"/>.</param>
+    /// <param name="openWait">How long the poll waits for opening (tests); null for <see cref="DefaultOpenWait"/>.</param>
+    /// <param name="turn">Shared by all sources that open the same hardware one after another; null when there is only this one.</param>
     public HardwareThreadSource(ISensorSource inner, ILogger logger, TimeProvider? time = null, TimeSpan? wait = null, TimeSpan? hold = null,
-        TimeSpan? disposeWait = null)
+        TimeSpan? disposeWait = null, TimeSpan? openWait = null, HardwareTurn? turn = null)
     {
         ArgumentNullException.ThrowIfNull(inner);
         _inner = inner;
@@ -71,6 +92,8 @@ internal sealed partial class HardwareThreadSource : ISensorSource
         _wait = wait ?? DefaultWait;
         _hold = hold ?? DefaultHold;
         _disposeWait = disposeWait ?? DefaultDisposeWait;
+        _openWait = openWait ?? DefaultOpenWait;
+        _turn = turn;
         _trace = new PollTrace(_time);
         _watch = new StuckPollWatch(_trace, _time, [StuckAfter]);
     }
@@ -81,9 +104,28 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     public string Name => _inner.Name;
 
     // Taken on the hardware thread with the readings: asking the source from here could pair a status with another's message.
-    public SourceStatus Status => _statusFrom?.Status ?? _inner.Status;
+    public SourceStatus Status => _notAnswering is not null ? SourceStatus.Error : _statusFrom?.Status ?? _inner.Status;
 
-    public string? StatusMessage => _statusFrom is { } from ? from.StatusMessage : _inner.StatusMessage;
+    public string? StatusMessage => _notAnswering ?? (_statusFrom is { } from ? from.StatusMessage : _inner.StatusMessage);
+
+    /// <summary>
+    /// What to tell the user while opening, or a read, doesn't return; null while all is well. Decided once a poll: the read can
+    /// return between the poll asking for the status and for its message.
+    /// </summary>
+    private void LookIfAnswering()
+    {
+        if (!IsBusy || (!_opening && _time.GetElapsedTime(_awakeSince) < ToldAfter))
+        {
+            _notAnswering = null;
+            return;
+        }
+
+        const string missing = "so the processor, motherboard and memory show no values until it does. If this stays, restart the PC.";
+        _notAnswering = _opening && _turn is { IsOver: false }
+            ? $"{_turn.Device ?? "A device"} still hasn't answered an earlier request, {missing}"
+            : _opening ? $"The PC's hardware is taking long to answer at the start, {missing}"
+            : $"{_inner.CurrentDevice ?? "A device"} hasn't answered for over {ToldAfter.TotalSeconds:0} seconds, {missing}";
+    }
 
     public SensorCatalog Catalog => _catalog;
 
@@ -94,30 +136,80 @@ internal sealed partial class HardwareThreadSource : ISensorSource
 
     public string? SlowDevices => _slowDevices;
 
+    /// <summary>The last <see cref="Read"/> showed an earlier read's values again.</summary>
+    public bool IsRepeating { get; private set; }
+
+    /// <summary>Null also while the values are blank: those are of no time, and must not make other sources' look old.</summary>
+    public long? ReadAt { get; private set; }
+
     /// <summary>A read is still running: closing now would wait for it.</summary>
     public bool IsBusy => _reading is { IsCompleted: false };
 
-    /// <summary>True while a read has been running longer than the hold time (its values read blank).</summary>
-    internal bool IsLate => _reading is { IsCompleted: false } && _time.GetElapsedTime(_readingStarted) >= _hold;
+    /// <summary>
+    /// The readings at hand are too old to pass on as new: the read after them has run longer than the hold time (also when
+    /// it returned just now and wasn't taken yet), it was started before the PC slept, or no poll came for longer than any
+    /// interval. Counted from the end of their read, so a computer whose reads always take long isn't blank for good.
+    /// </summary>
+    internal bool IsLate => (_reading is not null && _time.GetElapsedTime(_readingStarted) >= _hold)
+        || (_shown is { } shown && (shown.Resumes != _resumes || _time.GetElapsedTime(shown.TakenAt) >= _hold + LongestInterval));
+
+    private static readonly TimeSpan LongestInterval = TimeSpan.FromMilliseconds(CollectorOptions.MaxPollIntervalMs);
 
     public void Open()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_thread is null)
         {
-            _thread = new Thread(RunJobs) { IsBackground = true, Name = "SpaceDeck hardware" };
+            // A read visits every core in turn and takes a few milliseconds of each. At normal priority a program that keeps one
+            // core busy made it wait there for 3 to 5 s, with the whole board's readings behind it.
+            _thread = new Thread(RunJobs) { IsBackground = true, Name = "SpaceDeck hardware", Priority = ThreadPriority.Highest };
             _thread.Start();
             _watchTimer = new Timer(_ => LookForStuckRead(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
         }
 
-        // Opening waits as long as it takes, as before: the poll has nothing to publish without a catalog.
-        var opened = Run(() =>
+        // One that takes too long goes on by itself, and a later poll takes its result like that of a late read. The poll (GPU,
+        // cooler, history, alerts) must not hang with it.
+        var resumes = _resumes;
+        var before = _turn?.Last;
+        var waitsForOld = _turn is { IsOver: false }; // the old read has hung for long already: no use in waiting for it here
+        _opening = true;
+        _readingStarted = _awakeSince = _time.GetTimestamp();
+        _reading = Run(() =>
         {
-            _inner.Open();
-            return Snapshot(null, null, null);
-        }).GetAwaiter().GetResult();
+            // LibreHardwareMonitor has state for the whole process: closing an old instance late would take the new one's locks
+            // away. So one whose read hangs is closed before the next opens the same hardware.
+            if (before is not null)
+            {
+                Task.WaitAny(before); // not Wait: one that failed to close is over too
+            }
+
+            var started = _time.GetTimestamp();
+            if (!_disposed)
+            {
+                _inner.Open();
+            }
+
+            return Snapshot(null, null, null, resumes, started);
+        });
+        if (Task.WaitAny([_reading], waitsForOld ? TimeSpan.Zero : _openWait) != 0)
+        {
+            LookIfAnswering();
+            if (waitsForOld)
+            {
+                LogOpenAfterOld(_logger, _turn?.Device ?? "unknown device");
+            }
+            else
+            {
+                LogOpenLate(_logger, _openWait.TotalSeconds);
+            }
+
+            return;
+        }
+
+        var opened = TakeReading();
         _catalog = opened.Catalog;
         _readings = opened.Readings;
+        _shown = opened;
         _pending = null;
         _statusFrom = opened;
     }
@@ -129,6 +221,25 @@ internal sealed partial class HardwareThreadSource : ISensorSource
             return;
         }
 
+        try
+        {
+            TakeOrStartRead();
+        }
+        finally
+        {
+            LookIfAnswering();
+        }
+
+        // Thrown here, as the source itself would have: the poll loop logs it.
+        if (_updateError is { } error)
+        {
+            _updateError = null;
+            error.Throw();
+        }
+    }
+
+    private void TakeOrStartRead()
+    {
         if (_reading is { IsCompleted: true })
         {
             Adopt(TakeReading()); // came back after its poll had gone on
@@ -138,19 +249,13 @@ internal sealed partial class HardwareThreadSource : ISensorSource
         // slow every poll (and every other source) by the wait for as long as it runs.
         if (_reading is null)
         {
-            _readingStarted = _time.GetTimestamp();
-            _reading = Run(ReadOnce);
+            _readingStarted = _awakeSince = _time.GetTimestamp();
+            var resumes = _resumes;
+            _reading = Run(() => ReadOnce(resumes));
             if (Task.WaitAny([_reading], _wait) == 0) // doesn't throw for a failed read; TakeReading does
             {
                 Adopt(TakeReading());
             }
-        }
-
-        // Thrown here, as the source itself would have: the poll loop logs it.
-        if (_updateError is { } error)
-        {
-            _updateError = null;
-            error.Throw();
         }
     }
 
@@ -163,6 +268,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
 
         _catalog = pending.Catalog;
         _readings = pending.Readings;
+        _shown = pending;
         _pending = null;
         return true;
     }
@@ -175,6 +281,9 @@ internal sealed partial class HardwareThreadSource : ISensorSource
         }
 
         var late = IsLate;
+        IsRepeating = !late && _shown is not null && ReferenceEquals(_shown, _handedOut);
+        ReadAt = late ? null : _shown?.StartedAt;
+        _handedOut = _shown;
         for (var i = 0; i < _readings.Length; i++)
         {
             into[i] = late ? _readings[i] with { Value = null } : _readings[i];
@@ -196,6 +305,9 @@ internal sealed partial class HardwareThreadSource : ISensorSource
 
     public void OnResumed()
     {
+        _resumes++; // what was read, or began to be read, before the sleep isn't a reading of now
+        _awakeSince = _time.GetTimestamp();
+        LookIfAnswering();
         if (_thread is null || _disposed)
         {
             _inner.OnResumed();
@@ -233,6 +345,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
             _inner.Dispose();
             return null;
         });
+        _turn?.Pass(closed, _inner.CurrentDevice);
         _jobs.CompleteAdding();
         if (Task.WaitAny([closed], _disposeWait) == 0)
         {
@@ -245,8 +358,9 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     }
 
     /// <summary>One read on the hardware thread, with the same steps and error handling as the poll loop's.</summary>
-    private ReadResult ReadOnce()
+    private ReadResult ReadOnce(int resumes)
     {
+        var started = _time.GetTimestamp();
         _trace.Start();
         _trace.Begin($"{_inner.Name}.update", () => _inner.CurrentDevice);
         ExceptionDispatchInfo? updateError = null;
@@ -266,11 +380,11 @@ internal sealed partial class HardwareThreadSource : ISensorSource
             _trace.EndStep(null);
         }
 
-        return Snapshot(notice, _inner.SlowDevices, updateError);
+        return Snapshot(notice, _inner.SlowDevices, updateError, resumes, started);
     }
 
     /// <summary>The source's catalog and readings, taken on the hardware thread.</summary>
-    private ReadResult Snapshot(string? notice, string? slowDevices, ExceptionDispatchInfo? updateError)
+    private ReadResult Snapshot(string? notice, string? slowDevices, ExceptionDispatchInfo? updateError, int resumes, long started)
     {
         var catalog = _inner.Catalog;
         var readings = new SensorReading[catalog.Sensors.Count];
@@ -285,7 +399,8 @@ internal sealed partial class HardwareThreadSource : ISensorSource
             readError = ExceptionDispatchInfo.Capture(ex);
         }
 
-        return new ReadResult(catalog, readings, notice, slowDevices, updateError, readError, _inner.Status, _inner.StatusMessage);
+        return new ReadResult(catalog, readings, notice, slowDevices, updateError, readError, _inner.Status, _inner.StatusMessage,
+            resumes, started, _time.GetTimestamp());
     }
 
     /// <summary>Takes a finished read: its values now, or with its new catalog once the poll asks for that.</summary>
@@ -299,6 +414,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
         if (ReferenceEquals(result.Catalog, _catalog))
         {
             _readings = result.Readings;
+            _shown = result;
             _pending = null;
         }
         else
@@ -311,6 +427,7 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     {
         var reading = _reading!;
         _reading = null;
+        _opening = false;
         return reading.GetAwaiter().GetResult();
     }
 
@@ -379,6 +496,33 @@ internal sealed partial class HardwareThreadSource : ISensorSource
     [LoggerMessage(Level = LogLevel.Warning, Message = "Hardware read still running after {Seconds} s of waiting to close ({Device}); it is left to finish on its own thread, which then closes the old source.")]
     private static partial void LogCloseLeft(ILogger logger, double seconds, string device);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Opening the hardware hasn't finished after {Seconds} s; the other sources go on, and its sensors are added once it has.")]
+    private static partial void LogOpenLate(ILogger logger, double seconds);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The hardware is opened again once the old read returns ({Device}); the other sources go on until then.")]
+    private static partial void LogOpenAfterOld(ILogger logger, string device);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Hardware read returned after {Seconds} s in {Step}.")]
     private static partial void LogReadDone(ILogger logger, long seconds, string step);
+}
+
+/// <summary>Whose turn it is with hardware that only one source may have open: the next one opens after the last one closed.</summary>
+/// <remarks>Poll thread, except the task itself.</remarks>
+internal sealed class HardwareTurn
+{
+    /// <summary>Done (or failed) once the last source closed.</summary>
+    public Task Last { get; private set; } = Task.CompletedTask;
+
+    public bool IsOver => Last.IsCompleted;
+
+    /// <summary>What the last source was reading when it was told to close.</summary>
+    public string? Device { get; private set; }
+
+    /// <summary>A source was told to close; <paramref name="closed"/> ends when it has.</summary>
+    public void Pass(Task closed, string? device)
+    {
+        // One that never got its turn says nothing about the device: the one before it still has it.
+        Device = device ?? (IsOver ? null : Device);
+        Last = closed;
+    }
 }

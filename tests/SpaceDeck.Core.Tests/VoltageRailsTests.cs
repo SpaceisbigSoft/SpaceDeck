@@ -50,6 +50,9 @@ public class VoltageRailsTests
     [InlineData(3.45f, 3.3, RailStatus.Ok)]          // +4.5%
     [InlineData(3.10f, 3.3, RailStatus.Warning)]     // -6.1%
     [InlineData(-11.0f, -12.0, RailStatus.Ok)]       // -12V allows ±10%
+    [InlineData(11.4f, 12.0, RailStatus.Warning)]    // at the limit counts, as for alerts
+    [InlineData(12.6f, 12.0, RailStatus.Warning)]
+    [InlineData(4.75f, 5.0, RailStatus.Warning)]
     [InlineData(3.05f, 3.0, RailStatus.Ok)]          // battery
     [InlineData(2.70f, 3.0, RailStatus.Warning)]
     [InlineData(2.40f, 3.0, RailStatus.Critical)]
@@ -78,5 +81,15 @@ public class VoltageRailsTests
         var (status, text) = VoltageRails.Summarize([ok, none, none, bad]);
         Assert.Equal(RailStatus.Critical, status);
         Assert.StartsWith("1 of 4 rails out of tolerance: +3.3V 3.000 V (-9.1%). 2 have no reading.", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Summarize_CountsNoBatteryAmongTheRails_AndNamesALowOne()
+    {
+        (RailStatus, string) ok = (RailStatus.Ok, "+12V"), good = (RailStatus.Ok, "3.100 V"), low = (RailStatus.Warning, "2.700 V");
+
+        Assert.Equal((RailStatus.Ok, "All 2 standard rails are within tolerance."), VoltageRails.Summarize([ok, ok], [good]));
+        Assert.Equal((RailStatus.Warning, "All 2 standard rails are within tolerance. The CMOS battery is low: 2.700 V."), VoltageRails.Summarize([ok, ok], [low]));
+        Assert.Equal((RailStatus.Unknown, "No standard rails (+12V, +5V, +3.3V, standby) were recognized on this board."), VoltageRails.Summarize([], [good]));
     }
 }

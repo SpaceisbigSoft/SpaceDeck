@@ -8,7 +8,7 @@ collection on usage page 0xFF1A (see `lianli-galahad2.md` for the device and the
 
 | Command | Report | Why |
 |---|---|---|
-| 0x81 status, 0x86 firmware | 0x01 | Readings (already in use) |
+| 0x81 status, 0x86 firmware | 0x01 | Readings (already in use); since plugin 2.0.183 also behind each screen frame, to pace the frames (see 0x0E) |
 | 0x8A set pump, source = motherboard | 0x01 | Pump follows the header (already in use) |
 | **0x0E SendJpeg** | 0x02 | One 480×480 JPEG frame on the screen |
 | **0x83 SetPumpLighting** | 0x01 | The ring of LEDs around the screen: a built-in effect, up to 4 colours |
@@ -29,8 +29,17 @@ USB for 1–3 s and the pump with it), 0x0D/H.264 streaming, 0x0C LCDControl tes
 | 9–10 | Payload bytes in this packet, big-endian u16 (≤ 1013) |
 | 11–1023 | Payload, zero-padded |
 
-A payload is split into 1013-byte chunks. The cooler answers a B command with one B packet (cmd echo); L-Connect
-reads it with a 20 ms timeout and discards it. Status (0x81) replies can arrive in between.
+A payload is split into 1013-byte chunks. ll-control reports that the cooler answers a B command with
+one B packet (cmd echo), and that L-Connect reads it with a 20 ms timeout and discards it. Status (0x81) replies can
+arrive in between.
+
+**Not seen on the dev PC for 0x0E (0x7395 fw 1.6, 2026-12-24, plugin 2.0.182/2.0.183):** 0 of 59 frames were answered
+within 100 ms, and 40 s of passive listening (`spacedeck-cli lianli-listen --seconds 40`) showed 40 status replies and
+nothing else. Whether other B commands (0x14, 0x0C) are answered here is not known.
+
+Other programs: lian-li-linux and CaseHUD read for an answer after each frame (20 ms) and carry on without one; CaseHUD
+says it is not tested on hardware. lian-li-linux always sends JPEGs in 1024-byte report 0x02; CaseHUD uses 512-byte
+report 0x03 on firmware 1.5 and up. SpaceDeck uses report 0x02.
 
 Sources: lian-li-linux `hydroshift_lcd/protocol.rs` (`build_lcd_packet`, B_HEADER_LEN 11, B_MAX_PAYLOAD 1013) and
 `controller.rs` (`send_chunked_with`, `read_ack`); ll-control `docs/development/protocol/galahad2-lcdv2.md`
@@ -43,14 +52,29 @@ Sources: lian-li-linux `hydroshift_lcd/protocol.rs` (`build_lcd_packet`, B_HEADE
 - **Dev PC (0x7395 fw 1.6, 2026-11-26/27, SpaceDeck):** pictures, GIFs and video at up to 30 frames a second with
   0 dropped; frames of about 20 KB take ~3–6 ms to write. Video at JPEG quality 100 (frames of ~128 KB) flashed on
   the screen; quality 85 fixed it. SpaceDeck caps animated frames at 72 KiB (its own budget, not a cooler limit).
-- **Not persistent:** the screen goes back to its built-in display ("LocalUI") about 20 s after the last frame,
-  whatever the LCD mode. A static image must be re-sent at least every ~15 s. SpaceDeck relies on this as its
-  failsafe: when SpaceDeck stops sending, the cooler shows its own screen again.
+- **Persistent on the dev PC (0x7395 fw 1.6, 2026-12-24):** the last frame stayed on for five minutes and more after the
+  frames stopped, with the plugin still polling status (0x81). So SpaceDeck sends a black picture itself
+  (`docs/SCREEN-PIPE.md`, Failsafe). ll-control's notes say the opposite: that the screen goes back to its built-in
+  display ("LocalUI") about 20 s after the last frame, whatever the LCD mode, so that a still picture must be sent again
+  every ~15 s. That was never seen here. Whether the polling makes the difference isn't tested; what the screen does after
+  FanControl closes isn't measured either.
 - No LCDControl (0x0C) "Application" mode is needed first on fw 1.6.
-- A write that fails part-way leaves the cooler's transfer state unknown; the next complete frame recovers it.
+- A write that fails part-way leaves the cooler's transfer state unknown; the next complete frame recovers it, unless
+  the cooler's USB side has hung (next point).
+- **USB hangs on the dev PC (0x7395 fw 1.6, 2026-12-24):** four within 18 hours of moving pictures at 24–30 frames a
+  second (01:32, 03:09, 09:47, 19:20) with plugin 2.0.180, and a fifth at 22:40 with 2.0.183. A write fails with error 31, then every write times out until Windows restarts
+  the USB device. None in 4.4 days at about 0.5 frames a second. An earlier hang (2026-12-18) has no frame data. The
+  cause is not proven.
+- **Pacing since plugin 2.0.183:** a status request (0x81) goes out behind each frame, and the next frame waits up to
+  100 ms for its answer; one missing answer pauses frames for 1 s. Measured on the dev PC (2026-12-24): the answer came
+  32 ms after the frame on average at 1 frame a second, and 27 ms (49 ms at most) at 28.6. How much of that is the
+  cooler's normal reply delay is not measured. Inference, not documented: the cooler takes packets in order, so its
+  answer means it has read the frame. It doesn't prevent the hangs: the test begun
+  2026-12-24 20:10 ended with the one at 22:40.
 
 Sources: ll-control `galahad2-lcdv2.md` §SendJpeg (live captures 2026-04-25, 0x7395 fw 1.6); lian-li-linux
-`controller.rs` `send_jpeg` (report 0x02); CaseHUD (kewe87) `internal/panel/hydroshift.go` (same command).
+`controller.rs` `send_jpeg` (report 0x02); CaseHUD (kewe87) `internal/panel/hydroshift.go` (same command; report 0x03 on
+fw 1.5 and up).
 
 ## 0x83 SetPumpLighting (the screen ring's built-in effects)
 

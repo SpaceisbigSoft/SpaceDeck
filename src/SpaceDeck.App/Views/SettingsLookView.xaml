@@ -1,0 +1,57 @@
+<UserControl x:Class="SpaceDeck.App.Views.SettingsLookView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:themes="clr-namespace:SpaceDeck.App.Themes"
+             xmlns:controls="clr-namespace:SpaceDeck.App.Controls">
+  <UserControl.Resources>
+    <themes:VisibleWhenConverter x:Key="VisibleWhen" />
+  </UserControl.Resources>
+  <StackPanel>
+    <controls:SettingRow Key="look" Title="Look" Help="{Binding Settings.SelectedSkin.Description}">
+      <!-- Not synchronized: a collection view's own current item (the first) must never become the chosen look. -->
+      <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" IsSynchronizedWithCurrentItem="False" ItemsSource="{Binding Settings.Skins}"
+                SelectedItem="{Binding Settings.SelectedSkin}" DisplayMemberPath="Name">
+        <ComboBox.GroupStyle>
+          <GroupStyle>
+            <GroupStyle.HeaderTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Name}" Margin="12,12,12,4" Style="{DynamicResource Ui.Caption}" Visibility="{Binding Name, Converter={StaticResource VisibleWhen}}" />
+              </DataTemplate>
+            </GroupStyle.HeaderTemplate>
+          </GroupStyle>
+        </ComboBox.GroupStyle>
+      </ComboBox>
+    </controls:SettingRow>
+    <controls:SettingRow Key="contrast" Title="High contrast with a Windows contrast theme" Status="{Binding Settings.ContrastThemeNote}"
+                         Help="While a contrast theme is on in Windows, SpaceDeck shows its High contrast look, and afterwards your own again.">
+      <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Settings.FollowsContrastTheme}" />
+    </controls:SettingRow>
+    <controls:SettingRow Key="accent" Title="Accent color" Help="For buttons, switches and marks.">
+      <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Settings.Accents}" SelectedItem="{Binding Settings.Accent}" TextSearch.TextPath="Name">
+        <ComboBox.ItemTemplate>
+          <DataTemplate>
+            <StackPanel Orientation="Horizontal">
+              <Rectangle Width="14" Height="14" Fill="{Binding Brush}" Margin="0,0,8,0" VerticalAlignment="Center" />
+              <TextBlock x:Name="AccentName" Text="{Binding Name}" VerticalAlignment="Center" />
+            </StackPanel>
+            <DataTemplate.Triggers>
+              <!-- "Skin default" in the classic look. -->
+              <DataTrigger Binding="{Binding Hex}" Value="{x:Null}">
+                <Setter TargetName="AccentName" Property="Text" Value="This look’s own" />
+              </DataTrigger>
+            </DataTemplate.Triggers>
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+    </controls:SettingRow>
+    <controls:SettingRow Key="size" Title="Text and layout size">
+      <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Settings.Scales}" SelectedItem="{Binding Settings.Scale}" DisplayMemberPath="Label" />
+    </controls:SettingRow>
+    <controls:SettingRow Key="clock" Title="Clock">
+      <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Settings.ClockFormats}" SelectedItem="{Binding Settings.ClockFormat}" DisplayMemberPath="Label" />
+    </controls:SettingRow>
+    <controls:SettingRow Key="units" Title="Temperature unit">
+      <ComboBox Style="{DynamicResource Ui.ComboBox}" Width="280" ItemsSource="{Binding Settings.TemperatureUnits}" SelectedItem="{Binding Settings.TemperatureUnit}" />
+    </controls:SettingRow>
+  </StackPanel>
+</UserControl>

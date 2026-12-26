@@ -111,6 +111,14 @@ public sealed class ScreenPipeTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Relay_BeforeThePluginListedItsDevices_FramesArentCountedAsRefused()
+    {
+        _relay.Submit(new ScreenFrameRequest(HardwareId, Jpeg(480, 480)), Sender, SenderName);
+        Assert.Equal(0, _relay.Dropped);
+        Assert.Empty(_relay.StatusEntries()); // nothing to say about a cooler nobody has seen
+    }
+
+    [Fact]
     public void Relay_KeepsAtMostSixFramesAtOnce_AndOnlyTheNewest()
     {
         var time = new ManualTimeProvider();
@@ -181,7 +189,7 @@ public sealed class ScreenPipeTests : IAsyncLifetime
         relay.SetConnected(true);
         for (var i = 0; i < 149; i++)
         {
-            relay.CountSent();
+            relay.CountSent(new PendingScreenFrame("LianLi/0", [], 0));
             time.Advance(TimeSpan.FromTicks(TimeSpan.TicksPerSecond / 30));
         }
 
@@ -205,6 +213,66 @@ public sealed class ScreenPipeTests : IAsyncLifetime
         Assert.Contains("0 frames sent", entry.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Relay_TurnsAScreenBlack_WhenItsFramesStop()
+    {
+        var time = new ManualTimeProvider();
+        var relay = new ScreenRelay(_bridge, NullLogger<ScreenRelay>.Instance, time);
+        _bridge.ApplyCatalog(1, WithScreen);
+        relay.SetConnected(true);
+        relay.RestIdleScreens();
+        Assert.Null(relay.Mailbox.Take()); // never a screen SpaceDeck didn't use
+
+        relay.Submit(new ScreenFrameRequest(HardwareId, Jpeg(480, 480, 1)), Sender, SenderName);
+        Assert.NotNull(relay.Mailbox.Take());
+        time.Advance(TimeSpan.FromSeconds(19));
+        relay.RestIdleScreens();
+        Assert.Null(relay.Mailbox.Take());
+
+        relay.SetConnected(false);
+        time.Advance(TimeSpan.FromSeconds(1));
+        relay.RestIdleScreens();
+        Assert.Null(relay.Mailbox.Take());
+        relay.SetConnected(true); // the plugin is back: the cooler still shows the old picture
+        relay.RestIdleScreens();
+        var black = relay.Mailbox.Take();
+        Assert.Equal("LianLi/0", black?.ScreenId);
+        Assert.Equal(ScreenRest.Black(new ScreenInfo(480, 480)), black?.Jpeg);
+        Assert.Null(ScreenFrameRules.Validate(black!.Jpeg, new ScreenInfo(480, 480)));
+
+        // Taken but never written (the connection broke): still due.
+        Assert.True(relay.IsRestPending);
+        relay.RestIdleScreens();
+        Assert.Null(relay.Mailbox.Take());
+        relay.SetConnected(false);
+        relay.SetConnected(true);
+        relay.RestIdleScreens();
+        black = relay.Mailbox.Take(); // at once on the new connection
+        relay.CountSent(Assert.IsType<PendingScreenFrame>(black));
+        Assert.False(relay.IsRestPending);
+
+        // Once more, for a plugin that was in its pause after a slow frame; then no more.
+        time.Advance(ScreenFrameRules.RestAfter - TimeSpan.FromSeconds(1));
+        relay.RestIdleScreens();
+        Assert.Null(relay.Mailbox.Take());
+        time.Advance(TimeSpan.FromSeconds(1));
+        relay.RestIdleScreens();
+        Assert.True(relay.IsRestPending); // a collector that stops now waits for this one too
+        var second = Assert.IsType<PendingScreenFrame>(relay.Mailbox.Take());
+        Assert.Equal(("LianLi/0", true), (second.ScreenId, second.Jpeg.SequenceEqual(ScreenRest.Black(new ScreenInfo(480, 480)))));
+        relay.CountSent(second);
+        Assert.False(relay.IsRestPending);
+        time.Advance(TimeSpan.FromMinutes(5));
+        relay.RestIdleScreens();
+        Assert.Null(relay.Mailbox.Take());
+
+        // Frames go on as before, and count from the new one.
+        relay.Submit(new ScreenFrameRequest(HardwareId, Jpeg(480, 480, 2)), Sender, SenderName);
+        Assert.Equal(Jpeg(480, 480, 2), relay.Mailbox.Take()?.Jpeg);
+        relay.RestIdleScreens();
+        Assert.Null(relay.Mailbox.Take());
+    }
+
     // ---- Screen pipe ------------------------------------------------------------------------------------------------
 
     [Fact]
@@ -221,6 +289,7 @@ public sealed class ScreenPipeTests : IAsyncLifetime
 
         Assert.Equal(ScreenPipeProtocol.Encode("LianLi/0", jpeg), message);
         Assert.Equal("SDSF"u8.ToArray(), message[..4]);
+        await WaitUntilAsync(() => _relay.Sent > 0, timeout.Token); // counted just after the write: a busy PC reads it first
         Assert.Equal(1, _relay.Sent);
         Assert.Equal(Environment.ProcessId, _verifier.LastProcessId);
         Assert.Equal(SourceStatus.Ok, Assert.Single(_relay.StatusEntries()).Status);
@@ -236,6 +305,25 @@ public sealed class ScreenPipeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Stopping_SendsABlackPictureLast()
+    {
+        _bridge.ApplyCatalog(1, WithScreen);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var pipe = await ConnectAsync(PipeDirection.In, timeout.Token);
+        await WaitUntilAsync(() => _relay.IsConnected, timeout.Token);
+        _relay.Submit(new ScreenFrameRequest(HardwareId, Jpeg(480, 480)), Sender, SenderName);
+        await ReadMessageAsync(pipe, timeout.Token);
+
+        var last = ReadMessageAsync(pipe, timeout.Token);
+        await _server.StopAsync(timeout.Token);
+        Assert.Equal(ScreenPipeProtocol.Encode("LianLi/0", ScreenRest.Black(new ScreenInfo(480, 480))), await last);
+
+        _relay.Submit(new ScreenFrameRequest(HardwareId, Jpeg(480, 480)), Sender, SenderName);
+        Assert.False(_relay.Mailbox.HasWaiting); // nothing after it
+        Assert.Equal(0, await ReadOrClosedAsync(pipe, new byte[16], timeout.Token));
+    }
+
+    [Fact]
     public async Task RejectedClient_IsClosedWithoutAByte()
     {
         _verifier.Accept = false;
@@ -247,6 +335,25 @@ public sealed class ScreenPipeTests : IAsyncLifetime
         Assert.Equal(0, await ReadOrClosedAsync(pipe, new byte[16], timeout.Token));
         Assert.False(_relay.IsConnected);
         Assert.Equal(0, _relay.Sent);
+    }
+
+    /// <summary>Another program that tries the pipe doesn't take the cooler's screen from FanControl.</summary>
+    [Fact]
+    public async Task ARejectedClient_DoesNotReplaceTheOneThatIsConnected()
+    {
+        _bridge.ApplyCatalog(1, WithScreen);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var plugin = await ConnectAsync(PipeDirection.In, timeout.Token);
+        await WaitUntilAsync(() => _relay.IsConnected, timeout.Token);
+
+        _verifier.Accept = false;
+        await using var other = await ConnectAsync(PipeDirection.In, timeout.Token);
+        Assert.Equal(0, await ReadOrClosedAsync(other, new byte[16], timeout.Token));
+        Assert.True(_relay.IsConnected);
+
+        var jpeg = Jpeg(480, 480);
+        _relay.Submit(new ScreenFrameRequest(HardwareId, jpeg), Sender, SenderName);
+        Assert.Equal(ScreenPipeProtocol.Encode("LianLi/0", jpeg), await ReadMessageAsync(plugin, timeout.Token));
     }
 
     [Fact]

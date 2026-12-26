@@ -5,6 +5,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.History;
 using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.App.Services;
@@ -12,6 +13,9 @@ namespace SpaceDeck.App.Services;
 /// <summary>One line in the alert history.</summary>
 public sealed record AlertEvent(DateTime Time, string SensorName, string GroupName, AlertLevel From, AlertLevel To, string Message)
 {
+    /// <summary>The device as the lists name it (<see cref="SensorItem.GroupHeading"/>); the files keep <see cref="GroupName"/>.</summary>
+    public string GroupHeading { get; init; } = GroupName;
+
     public bool IsRaise => To > From;
 
     /// <summary>Color to show: the new level for a raise, "ok" for back to normal.</summary>
@@ -38,7 +42,7 @@ public sealed class AlertService : IDisposable
     private const int MaxLogEntries = 500;
 
     /// <summary>The stand-in sensor of the "Monitoring stopped" alert (no real sensor can have this id).</summary>
-    private const string MonitoringId = "app:monitoring";
+    internal const string MonitoringId = "app:monitoring";
 
     /// <summary>Under every reminder: how to stop them without turning repeats off for everything.</summary>
     private const string StopRemindersText = "To stop these reminders, click \"Silence until it clears\" on the Alerts page.";
@@ -51,6 +55,8 @@ public sealed class AlertService : IDisposable
     private readonly List<(SensorItem Sensor, AlertRule Rule, AlertTracker Tracker)> _watched = [];
     /// <summary>Id: the alert's sensor, for critical ones (a missed phone message is sent again). Repeat: a reminder.</summary>
     private readonly List<(string Title, string Text, bool Critical, string? Id, bool Repeat)> _pending = [];
+    /// <summary>Each memory stick's temperature with its own limit sensors.</summary>
+    private readonly List<(SensorItem Stick, IReadOnlyList<SensorItem> Limits)> _sticks = [];
     private readonly ReadingGuard _guard = new();
     private readonly FanMemory _fanMemory;
     private readonly AlertReminders _reminders = new();
@@ -75,6 +81,14 @@ public sealed class AlertService : IDisposable
         _fanMemory = new FanMemory(settings.FansSeenSpinning);
         store.CatalogApplied += Rebuild;
         store.ValuesApplied += Evaluate;
+        _seeksNewLimits = settings.NewLimitsPending == true && !AppMode.IsReplay;
+        store.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(SensorStore.IsSettling) or nameof(SensorStore.TemperatureUnit))
+            {
+                FindNewLimits();
+            }
+        };
 
         // A replay is about recorded values, not this PC: its end isn't "monitoring stopped".
         if (!AppMode.IsReplay)
@@ -104,6 +118,12 @@ public sealed class AlertService : IDisposable
 
     public ObservableCollection<ActiveAlert> Active { get; } = [];
 
+    /// <summary>A year of level changes, also from earlier sessions (for the History page's marks).</summary>
+    public PastAlertFile Past { get; } = new(Path.Combine(AppSettings.Directory, "alert-history.jsonl"), LogFilePath, TimeZoneInfo.Local);
+
+    /// <summary>Raised after a level change was added to <see cref="Log"/> and <see cref="Past"/>.</summary>
+    public event Action? AlertRecorded;
+
     /// <summary>Raised after rules change (so the Alerts page can refresh).</summary>
     public event Action? RulesChanged;
 
@@ -124,6 +144,63 @@ public sealed class AlertService : IDisposable
     public static AlertRule? DefaultRuleFor(SensorItem sensor) => DefaultAlertRules.For(sensor);
 
     public AlertRule? EffectiveRuleFor(SensorItem sensor) => CustomRuleFor(sensor.Id) ?? DefaultRuleFor(sensor);
+
+    /// <summary>
+    /// After an update, for this session: the default limits that are new for what this PC has; null when there are none, or the
+    /// user has looked.
+    /// </summary>
+    public string? NewLimitsText { get; private set; }
+
+    public event Action? NewLimitsChanged;
+
+    private bool _seeksNewLimits;
+
+    private void FindNewLimits()
+    {
+        if (!_seeksNewLimits || _store.IsSettling || _store.Sensors.Count == 0)
+        {
+            return; // a cooler can come a few seconds later than the rest
+        }
+
+        var text = NewLimits.Text(
+            _store.Sensors.Where(s => s.Kind == SensorKind.Temperature && CustomRuleFor(s.Id) is null)
+                .Select(s => (Sensor: s, Rule: DefaultRuleFor(s)))
+                .Where(s => s.Rule is { WarningAbove: not null, CriticalAbove: not null })
+                .Select(s => new NewLimits.Reading(s.Sensor.HardwareKind, s.Sensor.GroupName, s.Sensor.OriginalName, (s.Rule!.WarningAbove!.Value, s.Rule.CriticalAbove!.Value))),
+            DefaultAlertRules.IsLaptop, _store.TemperatureUnit, CultureInfo.CurrentCulture);
+        if (text is null)
+        {
+            NewLimitsSeen(); // nothing to say, also not when a new drive is put in some day
+        }
+
+        if (text != NewLimitsText)
+        {
+            NewLimitsText = text;
+            NewLimitsChanged?.Invoke();
+        }
+    }
+
+    /// <summary>The notice is on screen: it doesn't come back at the next start.</summary>
+    public void NewLimitsSeen()
+    {
+        if (_settings.NewLimitsPending == true)
+        {
+            _settings.NewLimitsPending = false;
+            _settings.Save();
+        }
+    }
+
+    /// <summary>The user went to the limits.</summary>
+    public void CloseNewLimits()
+    {
+        NewLimitsSeen();
+        _seeksNewLimits = false;
+        if (NewLimitsText is not null)
+        {
+            NewLimitsText = null;
+            NewLimitsChanged?.Invoke();
+        }
+    }
 
     /// <summary>Saves a user rule for a sensor (replacing any earlier one) and applies it.</summary>
     public void SetCustomRule(AlertRule rule)
@@ -183,6 +260,8 @@ public sealed class AlertService : IDisposable
     {
         _watched.Clear();
         DefaultAlertRules.IsLaptop = _store.Sensors.Any(s => s.HardwareKind == HardwareKind.Battery);
+        FindSticks();
+        ReadStickLimits();
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var stillWatched = new HashSet<string>(StringComparer.Ordinal);
 
@@ -231,12 +310,20 @@ public sealed class AlertService : IDisposable
                 RemoveActive(id);
             }
         }
+
+        FindNewLimits();
     }
 
     private void Evaluate(long timestampUnixMs)
     {
         _guard.Frame(timestampUnixMs);
         WatchFans(timestampUnixMs);
+        if (ReadStickLimits())
+        {
+            Rebuild();
+            RulesChanged?.Invoke();
+        }
+
         foreach (var (sensor, rule, tracker) in _watched)
         {
             // Below-limits on fans only count once the fan has been seen spinning: an unused header reads 0 RPM.
@@ -250,6 +337,42 @@ public sealed class AlertService : IDisposable
         }
 
         FlushNotifications();
+    }
+
+    /// <summary>The memory sticks among the sensors; a stick reports its limits as temperatures of its own hardware.</summary>
+    private void FindSticks()
+    {
+        _sticks.Clear();
+        foreach (var stick in _store.Sensors.Where(s => s is { HardwareKind: HardwareKind.Memory, Kind: SensorKind.Temperature }).GroupBy(s => s.HardwareId))
+        {
+            var limits = stick.Where(s => !TemperatureNames.IsRealTemperature(s.OriginalName)).ToList();
+            if (limits.Count > 0)
+            {
+                _sticks.AddRange(stick.Except(limits).Select(s => (s, (IReadOnlyList<SensorItem>)limits)));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Takes the sticks' own limits over into their default rules. The sensor list comes before the first readings, so
+    /// this looks again with every reading; true when a limit changed. Without any reading the last known ones stay.
+    /// </summary>
+    private bool ReadStickLimits()
+    {
+        var changed = false;
+        foreach (var (stick, limits) in _sticks)
+        {
+            if (limits.All(l => l.Value is null))
+            {
+                continue;
+            }
+
+            var own = MemoryStickLimits.From(limits.Select(l => (l.OriginalName, l.Value)));
+            changed |= own != (stick.StickLimits ?? (MemoryStickLimits.Warning, MemoryStickLimits.Critical));
+            stick.StickLimits = own;
+        }
+
+        return changed;
     }
 
     /// <summary>Remembers fans that spin, and lets remembered ones count once they had time to start.</summary>
@@ -317,7 +440,7 @@ public sealed class AlertService : IDisposable
                 if (Active.FirstOrDefault(a => a.Sensor.Id == id) is { } alert)
                 {
                     var text = id == MonitoringId ? StoppedText() : Format(alert.Sensor, alert.Sensor.Value ?? double.NaN);
-                    Queue($"{(repeat ? "Still critical" : "Critical")}: {alert.Sensor.Name}", $"{text}, since {Appearance.Time(alert.Since)}\n{alert.Sensor.GroupName}", critical: true, id, repeat);
+                    Queue($"{(repeat ? "Still critical" : "Critical")}: {alert.Sensor.Name}", $"{text}, since {Since(alert)}\n{alert.Sensor.GroupName}", critical: true, id, repeat);
                 }
             }
 
@@ -327,7 +450,7 @@ public sealed class AlertService : IDisposable
                 if (Active.FirstOrDefault(a => a.Sensor.Id == id) is { } alert)
                 {
                     var text = id == MonitoringId ? StoppedText() : Format(alert.Sensor, alert.Sensor.Value ?? double.NaN);
-                    var body = $"{text}, since {Appearance.Time(alert.Since)}\n{alert.Sensor.GroupName}{(repeat ? "\n" + StopRemindersText : "")}";
+                    var body = $"{text}, since {Since(alert)}\n{alert.Sensor.GroupName}{(repeat ? "\n" + StopRemindersText : "")}";
                     _ = PublishToPhoneAsync($"{(repeat ? "Still critical" : "Critical")}: {alert.Sensor.Name}", body, critical: true, repeat, [id]);
                 }
             }
@@ -336,8 +459,11 @@ public sealed class AlertService : IDisposable
         FlushNotifications();
     }
 
+    /// <summary>With the date when it wasn't today.</summary>
+    private static string Since(ActiveAlert alert) => Core.Status.StatusNames.When(alert.Since, DateTime.Now, t => Appearance.Time(t));
+
     private string StoppedText() =>
-        _store.StaleSince is { } since ? $"No readings since {Appearance.Time(since.LocalDateTime)}" : "No readings";
+        _store.StaleSince is { } since ? ReadingState.NoReadingsSince(since.LocalDateTime, DateTime.Now, t => Appearance.Time(t)) : "No readings";
 
     private bool IsStillCritical(string sensorId)
     {
@@ -419,19 +545,25 @@ public sealed class AlertService : IDisposable
         var hint = transition.IsRaise && sensor.Kind == SensorKind.Fan && transition.Value < 1 && sensor.Max is not > 0
             ? "It has spun on this PC before. If you removed it, turn its alert off on the Alerts page."
             : null;
-        Report(sensor, transition.From, transition.To, message, notify, hint);
+        Report(sensor, transition.From, transition.To, message, notify, hint,
+            transition.IsRaise && rule is not null ? CrossedLimit(rule, transition.To, transition.Value) : null, transition.Value);
     }
 
     /// <summary>Puts a level change in the history and the active list, and notifies.</summary>
-    private void Report(SensorItem sensor, AlertLevel from, AlertLevel to, string message, bool notify, string? hint = null)
+    private void Report(SensorItem sensor, AlertLevel from, AlertLevel to, string message, bool notify, string? hint = null,
+        (double Limit, bool IsBelow)? crossed = null, double? value = null)
     {
-        var entry = new AlertEvent(DateTime.Now, sensor.Name, sensor.GroupName, from, to, message);
+        var entry = new AlertEvent(DateTime.Now, sensor.Name, sensor.GroupName, from, to, message) { GroupHeading = sensor.GroupHeading };
         Log.Insert(0, entry);
         while (Log.Count > MaxLogEntries)
         {
             Log.RemoveAt(Log.Count - 1);
         }
 
+        // Before the text log: the first time, this takes over what the log holds.
+        Past.Append(new PastAlertEvent(
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), sensor.Id, OneLine(sensor.Name), OneLine(sensor.GroupName), from, to, OneLine(message),
+            crossed is null ? null : sensor.Kind, value, crossed?.Limit, crossed?.IsBelow == true));
         AppendToFile(entry);
 
         RemoveActive(sensor.Id);
@@ -455,6 +587,9 @@ public sealed class AlertService : IDisposable
                 _reminders.Cleared(sensor.Id);
                 break;
         }
+
+        // Only now: who listens may look at the active list too.
+        AlertRecorded?.Invoke();
 
         // Silenced, and back up from a warning without having cleared: still the same alert.
         if (!notify || silenced)
@@ -498,7 +633,14 @@ public sealed class AlertService : IDisposable
     }
 
     /// <summary>"limit 95.0 °C" / "below 2.600 V": which limit was crossed.</summary>
-    private string LimitText(SensorItem sensor, AlertRule rule, AlertLevel level, double value)
+    private string LimitText(SensorItem sensor, AlertRule rule, AlertLevel level, double value) => CrossedLimit(rule, level, value) switch
+    {
+        { IsBelow: false } above => $"limit {Format(sensor, above.Limit)}",
+        { } below => $"below {Format(sensor, below.Limit)}",
+        null => "limit crossed",
+    };
+
+    private static (double Limit, bool IsBelow)? CrossedLimit(AlertRule rule, AlertLevel level, double value)
     {
         var (above, below) = level == AlertLevel.Critical
             ? (rule.CriticalAbove, rule.CriticalBelow)
@@ -506,10 +648,10 @@ public sealed class AlertService : IDisposable
 
         if (above is { } a && value >= a)
         {
-            return $"limit {Format(sensor, a)}";
+            return (a, false);
         }
 
-        return below is { } b ? $"below {Format(sensor, b)}" : "limit crossed";
+        return below is { } b ? (b, true) : null;
     }
 
     private string Format(SensorItem sensor, double value) =>

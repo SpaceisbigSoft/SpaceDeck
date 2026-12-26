@@ -1,0 +1,489 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Threading;
+using SpaceDeck.App.Controls;
+using SpaceDeck.App.Services;
+using SpaceDeck.App.Themes;
+using SpaceDeck.App.ViewModels;
+using SpaceDeck.Core.Alerts;
+using SpaceDeck.Core.Customization;
+using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Readings;
+
+namespace SpaceDeck.App.Tests;
+
+/// <summary>The new look's tiles: what they say, and that their templates load, fit and bind.</summary>
+public sealed class NewTilesTests : IDisposable
+{
+    private const string Cpu = "lhm:/intelcpu/0";
+    private const string Board = "lhm:/lpc/nct6687d/0";
+    private const string Package = Cpu + "/temperature/0";
+    private const string Core = Cpu + "/temperature/1";
+    private const string Power = Cpu + "/power/0";
+    private const string Rail = Board + "/voltage/0";
+    private const string Battery = Board + "/voltage/1";
+    private const string Fan = Board + "/fan/0";
+    private const string Duty = Board + "/control/0";
+
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "SpaceDeck.App.Tests." + Guid.NewGuid().ToString("N"));
+    private readonly string _previous = AppSettings.Directory;
+    private readonly CollectorClient _client = new("SpaceDeck.App.Tests.None");
+    private readonly SensorStore _store;
+
+    public NewTilesTests()
+    {
+        AppSettings.UseDirectory(_folder); // nothing may touch the real settings
+        _store = new SensorStore(_client, new AppSettings(), new SensorCustomizationService());
+        ReadingStates.Attach(_store); // the cores' limits
+        _store.ApplyCatalog(new SensorCatalog(1,
+            [
+                new HardwareInfo(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm"),
+                new HardwareInfo(Board, "Nuvoton NCT6687D", HardwareKind.SuperIo, null, "lhm"),
+            ],
+            [
+                new SensorInfo(Package, Cpu, "CPU Package", SensorKind.Temperature, "°C", "lhm", null),
+                new SensorInfo(Core, Cpu, "P-Core #1", SensorKind.Temperature, "°C", "lhm", null),
+                new SensorInfo(Power, Cpu, "CPU Package", SensorKind.Power, "W", "lhm", null),
+                new SensorInfo(Rail, Board, "+12V", SensorKind.Voltage, "V", "lhm", 12),
+                new SensorInfo(Battery, Board, "CMOS Battery", SensorKind.Voltage, "V", "lhm", 3),
+                new SensorInfo(Fan, Board, "System Fan #1", SensorKind.Fan, "RPM", "lhm", null),
+                new SensorInfo(Duty, Board, "System Fan #1", SensorKind.Control, "%", "lhm", null),
+            ]));
+        _store.ShowSettling(false);
+        for (var second = 1; second <= 60; second++)
+        {
+            Read(Package, 69, second);
+            Read(Core, 72, second);
+            Read(Power, 95, second);
+            Read(Rail, 12.1f, second);
+            Read(Battery, 3.16f, second);
+            Read(Fan, 1120, second);
+            Read(Duty, 45, second);
+        }
+    }
+
+    public void Dispose()
+    {
+        _client.Dispose();
+        AppSettings.UseDirectory(_previous);
+        if (Directory.Exists(_folder))
+        {
+            Directory.Delete(_folder, recursive: true);
+        }
+    }
+
+    private void Read(string id, float? value, int second) => _store.SensorsById[id].Update(value, value, value, second * 1000);
+
+    private TileViewModel Tile(WidgetType type, int colSpan, int rowSpan, params string[] sensors) =>
+        new(new TileSpec { Type = type, ColSpan = colSpan, RowSpan = rowSpan, Sensors = [.. sensors], Metric = "temperature" }, _store, null!);
+
+    [Fact]
+    public void ANumber_ShowsItsStateLimitAndPlace()
+    {
+        var sensor = _store.SensorsById[Package];
+        sensor.Rule = new AlertRule { SensorId = Package, WarningAbove = 85, CriticalAbove = 95 };
+        using var tile = Tile(WidgetType.BigNumber, 3, 4, Package);
+        var bar = tile.Reading!.Bar;
+        Assert.Equal((BarState.Normal, "", "69", " °C"), (bar.State, bar.StateText, bar.Number, bar.Unit));
+        Assert.Equal((0.69, 0.85), (Math.Round(bar.Position, 4), Math.Round(bar.Mark, 4)));
+        Assert.Contains("85", bar.LimitText, StringComparison.Ordinal);
+
+        Read(Package, 97, 61);
+        Assert.Equal((BarState.Critical, "Critical", 0.85), (bar.State, bar.StateText, Math.Round(bar.Mark, 4)));
+        Assert.Contains("95", bar.LimitText, StringComparison.Ordinal);
+        Assert.Equal("critical from 95", bar.ShortLimitText);
+        Read(Package, 90, 62);
+        Assert.Equal("warns at 85", bar.ShortLimitText);
+    }
+
+    /// <summary>The hardware calls both "CPU Package"; a name the user gave is his.</summary>
+    [Fact]
+    public void AnAutomaticTitle_SaysWhichReadingItIs() => WpfApp.Run(true, () =>
+    {
+        string TitleOf(WidgetType type, string sensor)
+        {
+            using var tile = Tile(type, 3, 4, sensor);
+            return tile.Title;
+        }
+
+        Assert.Equal("CPU package", TitleOf(WidgetType.BigNumber, Package));
+        Assert.Equal("CPU power", TitleOf(WidgetType.Bar, Power));
+        Assert.Equal("CPU power", TitleOf(WidgetType.Chart, Power));
+        _store.Customizations.Set(Power, new SensorOverride { Name = "GPU Package" });
+        Assert.Equal("GPU Package", TitleOf(WidgetType.BigNumber, Power));
+
+        SkinManager.Apply("MonochromeDark", newLook: false);
+        Assert.Equal("CPU Package", TitleOf(WidgetType.BigNumber, Package));
+    });
+
+    /// <summary>One missing card, one name for its button, whether the tile still has other readings or not.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMissingCard_HasTheSameButtonOnEveryTile(bool hasAnother) => WpfApp.Run(true, () =>
+    {
+        const string gone = "lhm:/gpu-nvidia/0/temperature/0";
+        _store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo("lhm:/gpu-nvidia/0", "NVIDIA GeForce RTX 3060 Ti", HardwareKind.Gpu, null, "lhm")],
+            [new SensorInfo(gone, "lhm:/gpu-nvidia/0", "GPU Core", SensorKind.Temperature, "°C", "lhm", null)]));
+        List<HardwareInfo> hardware = [new HardwareInfo(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm")];
+        List<SensorInfo> sensors = [new SensorInfo(Package, Cpu, "CPU Package", SensorKind.Temperature, "°C", "lhm", null)];
+        if (hasAnother)
+        {
+            hardware.Add(new HardwareInfo("lhm:/gpu-amd/0", "AMD Radeon RX 7800 XT", HardwareKind.Gpu, null, "lhm"));
+            sensors.Add(new SensorInfo("lhm:/gpu-amd/0/temperature/0", "lhm:/gpu-amd/0", "GPU Core", SensorKind.Temperature, "°C", "lhm", null));
+        }
+
+        _store.ApplyCatalog(new SensorCatalog(3, hardware, sensors));
+        _store.ShowSettling(false);
+
+        using var number = Tile(WidgetType.BigNumber, 3, 4, gone);
+        using var all = Tile(WidgetType.List, 4, 4, gone);
+        using var some = Tile(WidgetType.List, 4, 4, Package, gone);
+
+        // Without another card there is none to choose, only another sensor.
+        Assert.All([number, all], t => Assert.Equal((hasAnother, !hasAnother, "Choose card…"), (t.CanChooseDevice, t.CanReplace, t.ChooseText)));
+        Assert.Equal((true, hasAnother, "Choose card…"), (some.NeedsRepair, some.RepairsDevice, some.ChooseText));
+        Assert.All([number, all, some], t => Assert.Equal(hasAnother, t.ReplaceableDevice is not null));
+        Assert.Equal("GPU core", number.Title);
+
+        using var fan = Tile(WidgetType.List, 4, 4, Package, "lhm:/lpc/other/fan/9");
+        Assert.Equal((true, false), (fan.NeedsRepair, fan.RepairsDevice));
+    });
+
+    /// <summary>A clock has no fixed top: any tile that shows one makes it learned, and shows it without waiting for another reading.</summary>
+    [Theory]
+    [InlineData(WidgetType.BigNumber)]
+    [InlineData(WidgetType.Bar)]
+    [InlineData(WidgetType.Gauge)]
+    [InlineData(WidgetType.Chart)]
+    public void AClockTile_LearnsItsScale(WidgetType type) => WpfApp.Run(true, () =>
+    {
+        var clock = $"{Cpu}/clock/{type}";
+        _store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm")],
+            [new SensorInfo(clock, Cpu, "P-Core #1", SensorKind.Clock, "MHz", "lhm", null)]));
+        Read(clock, 5400, 61);
+        var settings = new AppSettings();
+        BarPeakScale.Initialize(settings);
+        Assert.False(BarLearning.IsWatched(clock));
+
+        using var tile = Tile(type, 4, 4, clock);
+        var bar = tile.Reading!.Bar;
+        Assert.True(BarLearning.IsWatched(clock));
+        Assert.True(double.IsNaN(bar.Position));
+
+        HighestSeenScale.Store(settings, settings.BarPeaks, clock, 6000);
+        Assert.Equal((0.9, 6000, true), (Math.Round(bar.Position, 4), bar.Maximum, bar.HasRuler));
+    });
+
+    /// <summary>A Vcore's bar runs from the lowest to the highest reading in both looks; a clock's still from 0.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AVcore_RunsFromItsLowestToItsHighest(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        const string vcore = Board + "/voltage/vcore", clock = Cpu + "/clock/range";
+        _store.ApplyCatalog(new SensorCatalog(2,
+            [new HardwareInfo(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm"), new HardwareInfo(Board, "Nuvoton NCT6687D", HardwareKind.SuperIo, null, "lhm")],
+            [new SensorInfo(vcore, Board, "Vcore", SensorKind.Voltage, "V", "lhm", null), new SensorInfo(clock, Cpu, "P-Core #1", SensorKind.Clock, "MHz", "lhm", null)]));
+        Read(vcore, 1.014f, 61);
+        Read(clock, 2700, 61);
+        var settings = new AppSettings();
+        BarPeakScale.Initialize(settings);
+        SectionValue Row(string id) => new(new TileReading(_store.SensorsById[id], new TileSpec { Type = WidgetType.Section }, _store.Display),
+            SectionBars.Of(new TileSpec { Type = WidgetType.Section, BarStyle = SectionBars.Marker }), new SectionRowBar(SectionBars.HighestKey, true));
+        using var volts = Row(vcore);
+        using var speed = Row(clock);
+        using var bar = new ReadingBar(_store.SensorsById[vcore], null, _store.Display);
+        Assert.Equal(0, volts.Fraction); // nothing learned yet
+
+        HighestSeenScale.Store(settings, settings.BarPeaks, clock, 5400);
+        HighestSeenScale.Store(settings, settings.BarPeaks, vcore, 1.316f);
+        HighestSeenScale.Store(settings, settings.BarLows, vcore, 0.712f);
+
+        Assert.Equal((0.5, 0.5), (volts.Fraction, speed.Fraction));
+        Assert.Equal((0.5, true, 0.712), (Math.Round(bar.Position, 4), bar.HasRuler, Math.Round(bar.Minimum, 4)));
+        string Local(double v) => v.ToString("F3", System.Globalization.CultureInfo.CurrentCulture);
+        Assert.Contains($"(the bar runs from {Local(0.712)} to {Local(1.316)} V, the lowest and highest seen)", volts.ToolTip, StringComparison.Ordinal);
+        Assert.Equal(ValueLevel.Normal, volts.NearMaxLevel);
+
+        Read(vcore, 0.712f, 62);
+        Assert.Equal(SeenRange.LeastShare, volts.Fraction, 6);
+        Read(vcore, 1.316f, 63);
+        Assert.Equal((1, ValueLevel.Normal), (volts.Fraction, volts.NearMaxLevel));
+
+        BarPeakScale.Reset([vcore]);
+        Assert.Equal((0, 1), (settings.BarLows.Count, settings.BarPeaks.Count));
+
+        // Every reading counts at once, so the bar ends at the peak shown beside it.
+        foreach (var reading in new[] { 1.268f, 1.266f, 1.268f })
+        {
+            Read(vcore, reading, 64);
+            BarPeakScale.Observe(_store.SensorsById[vcore]);
+        }
+
+        Assert.Equal((1.266f, 1.268f, 1), (settings.BarLows[vcore], settings.BarPeaks[vcore], volts.Fraction));
+        Assert.Contains($"to {Local(1.268)} V, the highest seen; lowest seen: {Local(1.266)} V)", volts.ToolTip, StringComparison.Ordinal);
+        Read(vcore, 1.302f, 65);
+        BarPeakScale.Observe(_store.SensorsById[vcore]);
+        Read(vcore, 1.052f, 66);
+        BarPeakScale.Observe(_store.SensorsById[vcore]);
+        Assert.Equal((1.052f, 1.302f), (settings.BarLows[vcore], settings.BarPeaks[vcore]));
+
+        // What came while the app was closed: the collector's lowest and highest.
+        _store.SensorsById[vcore].Update(1.25f, 1.042f, 1.34f, 67_000);
+        BarPeakScale.Observe(_store.SensorsById[vcore]);
+        Assert.Equal((1.042f, 1.34f), (settings.BarLows[vcore], settings.BarPeaks[vcore]));
+
+        // A clock still has to hold it.
+        Read(clock, 6000, 64);
+        BarPeakScale.Observe(_store.SensorsById[clock]);
+        Assert.Equal(5400, settings.BarPeaks[clock]);
+    });
+
+    /// <summary>The number on a cooler screen asks for itself.</summary>
+    [Fact]
+    public void AClockOnTheCoolerScreen_LearnsItsScaleToo() => WpfApp.Run(true, () =>
+    {
+        const string clock = Cpu + "/clock/screen";
+        _store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo(Cpu, "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm")],
+            [new SensorInfo(clock, Cpu, "P-Core #1", SensorKind.Clock, "MHz", "lhm", null)]));
+        Read(clock, 5400, 61);
+        var settings = new AppSettings();
+        BarPeakScale.Initialize(settings);
+        using var tile = new TileViewModel(new TileSpec { Type = WidgetType.BigNumber, ColSpan = 3, RowSpan = 4, Sensors = [clock] }, _store, null!, fillNumbers: true);
+        Assert.False(tile.Screen.HasScale);
+        Assert.True(BarLearning.IsWatched(clock));
+        HighestSeenScale.Store(settings, settings.BarPeaks, clock, 6000);
+        Assert.Equal((true, 0.9), (tile.Screen.HasScale, Math.Round(tile.Screen.Position, 4)));
+    });
+
+    [Fact]
+    public void ACore_TakesItsProcessorsLimits_AlsoWhenTheyChange()
+    {
+        _store.SensorsById[Package].Rule = new AlertRule { SensorId = Package, WarningAbove = 85, CriticalAbove = 95 };
+        using var tile = Tile(WidgetType.CoreMap, 6, 5);
+        var bar = Assert.Single(tile.CoreGroups.SelectMany(g => g.Cells)).Bar;
+        Read(Core, 96, 61);
+        Assert.Equal(BarState.Critical, bar.State);
+        _store.SensorsById[Package].Rule = new AlertRule { SensorId = Package, WarningAbove = 98 };
+        Assert.Equal(BarState.Normal, bar.State);
+    }
+
+    [Fact]
+    public void Voltages_AreSplit_AndTheBatteryHasNoScale()
+    {
+        using var tile = Tile(WidgetType.Rails, 4, 5, Rail, Battery);
+        Assert.Equal(Rail, Assert.Single(tile.RailRows).Sensor.Id);
+        var battery = Assert.Single(tile.OtherRailRows);
+        Assert.Equal(Battery, battery.Sensor.Id);
+        Assert.False(battery.Bar.HasRuler || battery.Bar.IsDeviation);
+        Assert.False(double.IsNaN(tile.RailScale!.Position));
+    }
+
+    [Fact]
+    public void AFanThatStandsStill_SaysWhetherThatIsMeant()
+    {
+        using var tile = new TileViewModel(new TileSpec { Type = WidgetType.Fans, ColSpan = 4, RowSpan = 4, Sensors = [Fan], ScaleMax = 2000 }, _store, null!);
+        var bar = tile.Readings[0].Bar;
+        Read(Duty, 60, 61);
+        Read(Fan, 0, 61);
+        Assert.Equal((true, true), (bar.HasNotice, bar.HasRuler));
+        Read(Duty, 0, 62);
+        Read(Fan, 0, 62);
+        Assert.Equal((false, false), (bar.HasNotice, bar.HasRuler));
+        Assert.Equal("0 RPM, stopped", bar.RowText);
+        for (var second = 63; second < 90; second++)
+        {
+            Read(Fan, null, second);
+            Assert.False(bar.HasRuler); // neither while a reading is only late nor once it counts as gone
+        }
+
+        Assert.Equal("No reading", bar.RowText);
+        Read(Fan, 900, 90);
+        Assert.True(bar.HasRuler);
+        Read(Fan, null, 91);
+        Assert.True(bar.HasRuler);
+    }
+
+    [Fact]
+    public void ASensorThatIsGone_KeepsItsPlaceInAListAndAText() => WpfApp.Run(true, () =>
+    {
+        using var list = Tile(WidgetType.List, 4, 5, Package, "gone", Fan);
+        Assert.Equal([Package, "Not found", Fan], list.ListRows.Select(r => r is MissingRow m ? m.State.ShortText : ((TileReading)r).Sensor.Id));
+        using var text = Tile(WidgetType.Text, 6, 2, Package, "gone");
+        Assert.Contains("Not found", text.TextValue, StringComparison.Ordinal);
+    });
+
+    /// <summary>"Waiting", a ruler and "Waiting for sensors…" said it three times over a graph.</summary>
+    [Fact]
+    public void BeforeTheFirstReadings_AGraphHasOneLine_AndANumberKeepsItsPlace() => WpfApp.Run(true, () =>
+    {
+        var empty = new SensorStore(_client, new AppSettings(), new SensorCustomizationService());
+        using var chart = new TileViewModel(new TileSpec { Type = WidgetType.Chart, Sensors = [Package] }, empty, null!);
+        using var number = new TileViewModel(new TileSpec { Type = WidgetType.BigNumber, Sensors = [Package] }, empty, null!);
+        Assert.Equal((true, "Waiting for sensors…"), (chart.WaitsInOneLine, chart.StateLine));
+        Assert.False(number.WaitsInOneLine);
+    });
+
+    [Fact]
+    public void TheUptimeTile_WritesDatesAsEverywhere()
+    {
+        var text = ClockTile.SinceText(new DateTime(2026, 12, 23, 13, 51, 0), new DateTime(2026, 12, 24, 0, 7, 0));
+        Assert.DoesNotContain("2026", text, StringComparison.Ordinal);
+        Assert.StartsWith("since " + SpaceDeck.Core.Formatting.DateWords.Short(new DateTime(2026, 12, 23), System.Globalization.CultureInfo.CurrentCulture) + ", ", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALostReading_SaysSinceWhen()
+    {
+        using var tile = Tile(WidgetType.BigNumber, 3, 4, Package);
+        Assert.False(tile.HasNoValue);
+        _store.SensorsById[Package].Blank();
+        Assert.True(tile.HasNoValue);
+        Assert.Equal("–", tile.StateWord);
+        Assert.StartsWith("No reading since ", tile.StateLine, StringComparison.Ordinal);
+        Assert.Equal("S" + tile.StateLine["No reading s".Length..], tile.SinceLine);
+        Assert.False(tile.CanReplace); // the sensor is there
+    }
+
+    [Theory]
+    [InlineData(300, "5 min ago")]
+    [InlineData(3600, "1 h ago")]
+    [InlineData(5400, "90 min ago")]
+    [InlineData(45, "45 s ago")]
+    [InlineData(172_800, "2 d ago")]
+    public void TimesUnderAChart_AreWords(int seconds, string expected) => Assert.Equal(expected, TrendGraph.AgoText(seconds));
+
+    /// <summary>What a template sets on an own control counts, not the control's own default; without it the skin's value does.</summary>
+    [Fact]
+    public void WhatATemplateSets_BeatsTheControlsOwnDefault() => WpfApp.Run(true, () =>
+    {
+        SkinManager.Apply("MonochromeDark", newLook: true);
+        static T Made<T>(string xaml)
+            where T : FrameworkElement
+        {
+            var template = (DataTemplate)XamlReader.Parse($"""
+                <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:c="clr-namespace:SpaceDeck.App.Controls;assembly=SpaceDeck">{xaml}</DataTemplate>
+                """);
+            var shown = new ContentPresenter { Content = "", ContentTemplate = template };
+            shown.Measure(new Size(200, 200));
+            return Assert.IsType<T>(VisualTreeHelper.GetChild(shown, 0));
+        }
+
+        Assert.Equal(Colors.Tomato, Assert.IsType<SolidColorBrush>(Made<Ruler>("<c:Ruler Fill='Tomato' />").Fill).Color);
+        Assert.Same(SkinManager.Brush("Skin.Fill"), Made<Ruler>("<c:Ruler />").Fill);
+        Assert.Equal(SkinManager.Double("Skin.Size.Small", 0), Made<SensorCell>("<c:SensorCell FontSize='{DynamicResource Skin.Size.Small}' />").FontSize);
+        Assert.Equal(SkinManager.Double("Skin.Size.Body", 0), Made<SensorCell>("<c:SensorCell />").FontSize);
+    });
+
+    /// <summary>Each template with the owner's real tile sizes: it loads, binds without errors and isn't higher than its tile.</summary>
+    [Fact]
+    public void EveryTemplate_LoadsBindsAndFits()
+    {
+        var errors = new List<string>();
+        WpfApp.Run(true, () =>
+        {
+            using var found = new BindingErrors();
+            foreach (var skin in new[] { "MonochromeDark", "Monochrome", "FluentDark", "FrostedGlass" })
+            {
+                ShowAll(skin);
+            }
+
+            errors.AddRange(found.Found);
+        });
+
+        // The buttons ask the dashboard around them, which isn't there in this test.
+        BindingErrors.AssertNone(errors.Where(e => !BindingErrors.IsMissingCanvas(e)));
+    }
+
+    private void ShowAll(string skin)
+    {
+        SkinManager.Apply(skin, newLook: true);
+        static ResourceDictionary Load(string file) =>
+            (ResourceDictionary)Application.LoadComponent(new Uri($"/SpaceDeck;component/{file}.xaml", UriKind.Relative));
+
+        var panel = new StackPanel();
+        foreach (var file in new[] { $"Themes/Skins/{skin}", $"Themes/NewLook/{skin}", "Themes/NewLookControls", "Views/NewTiles" })
+        {
+            panel.Resources.MergedDictionaries.Add(Load(file));
+        }
+
+        var tiles = new[]
+        {
+            Tile(WidgetType.BigNumber, 3, 4, Package),
+            Tile(WidgetType.BigNumber, 2, 4, Fan),
+            Tile(WidgetType.BigNumber, 2, 3, Package),
+            Tile(WidgetType.BigNumber, 3, 4, "lhm:/gpu-nvidia/0/temperature/0"),
+            Tile(WidgetType.BigNumber, 2, 4, "lhm:/gpu-nvidia/0/temperature/0"),
+            Tile(WidgetType.Sparkline, 2, 4, Power),
+            new TileViewModel(new TileSpec { Type = WidgetType.Sparkline, ColSpan = 2, RowSpan = 4, Sensors = [Fan], Title = "Motherboard pump" }, _store, null!),
+            Tile(WidgetType.Bar, 3, 2, Power),
+            Tile(WidgetType.Gauge, 3, 5, Package),
+            Tile(WidgetType.Rails, 4, 5, Rail, Battery),
+            Tile(WidgetType.Fans, 4, 5, Fan),
+            Tile(WidgetType.List, 4, 5, Package, Power, Rail, Fan),
+            Tile(WidgetType.List, 4, 5, Package, "gone", Fan),
+            Tile(WidgetType.Rails, 4, 5, Rail, "gone"),
+            Tile(WidgetType.Chart, 4, 6, Package, "gone"),
+            Tile(WidgetType.Text, 6, 3, Package, "gone"),
+            Tile(WidgetType.Chart, 4, 6, Package, Core),
+            Tile(WidgetType.CoreMap, 6, 5),
+            Tile(WidgetType.Text, 6, 1, Package, Fan),
+            Tile(WidgetType.Clock, 3, 3),
+            Tile(WidgetType.Uptime, 3, 2),
+            Tile(WidgetType.Throughput, 4, 5),
+        };
+        try
+        {
+            foreach (var tile in tiles)
+            {
+                var width = (tile.ColSpan * GridLayout.ColumnPitchPx) - GridLayout.GapPx;
+                var height = (tile.RowSpan * GridLayout.RowPitchPx) - GridLayout.GapPx;
+                var template = Assert.IsType<DataTemplate>(panel.TryFindResource("New." + Views.TileTemplateSelector.KeyOf(tile)));
+                var shown = new ContentPresenter { Content = tile, ContentTemplate = template, Width = width };
+                panel.Children.Add(shown);
+                shown.Measure(new Size(width, double.PositiveInfinity));
+                Assert.True(shown.DesiredSize.Height <= height + 0.5 || tile.Type == WidgetType.Uptime, // its number shrinks
+                    $"{tile.Type} {tile.ColSpan}x{tile.RowSpan} in {skin}: {shown.DesiredSize.Height} > {height}");
+                shown.Height = height;
+            }
+
+            panel.Measure(new Size(1032, double.PositiveInfinity));
+            panel.Arrange(new Rect(panel.DesiredSize));
+            panel.UpdateLayout();
+            panel.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            AssertNarrowTilesShowTheirWords(panel, skin);
+        }
+        finally
+        {
+            foreach (var tile in tiles)
+            {
+                tile.Dispose();
+            }
+        }
+    }
+
+    /// <summary>In every skin, also with High contrast's large text: "Replace sensor…" is whole, and a long name takes a second line.</summary>
+    private static void AssertNarrowTilesShowTheirWords(StackPanel panel, string skin)
+    {
+        static IEnumerable<T> Within<T>(DependencyObject root)
+            where T : DependencyObject =>
+            Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root)).Select(i => VisualTreeHelper.GetChild(root, i))
+                .SelectMany(child => child is T found ? Within<T>(child).Prepend(found) : Within<T>(child));
+
+        var narrow = panel.Children.OfType<ContentPresenter>().Where(c => ((TileViewModel)c.Content).IsNarrow).ToList();
+        var button = Assert.Single(narrow.SelectMany(Within<Button>), b => b.Visibility == Visibility.Visible && b.Content is "Replace sensor…" && b.ActualWidth > 0);
+        var room = ((FrameworkElement)VisualTreeHelper.GetParent(button)).ActualWidth;
+        button.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Assert.True(button.DesiredSize.Width <= room, $"The button in {skin}: {button.DesiredSize.Width} > {room}");
+
+        var title = Assert.Single(narrow.SelectMany(Within<TextBlock>), t => t.Text == "Motherboard pump");
+        var (width, height) = (title.ActualWidth, title.ActualHeight);
+        title.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Assert.True(title.DesiredSize.Width <= width + 0.5 || height > title.DesiredSize.Height * 1.5, $"The name in {skin}: {title.DesiredSize.Width} > {width}");
+    }
+}

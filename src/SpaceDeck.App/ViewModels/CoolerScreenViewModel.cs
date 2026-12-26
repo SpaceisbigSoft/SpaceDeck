@@ -5,9 +5,12 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Services.Media;
 using SpaceDeck.Core.Screens;
+using SpaceDeck.Core.Screens.Art;
+using SpaceDeck.Core.Screens.Pixels;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -16,6 +19,8 @@ namespace SpaceDeck.App.ViewModels;
 /// <list type="bullet">
 /// <item>a dashboard: drawn on the UI thread every 1–5 s, or at up to the max frames a second while it has an animated
 /// GIF; encoded off the UI thread;</item>
+/// <item>a ready-made display (<see cref="PumpDisplays"/>): drawn and moved by a <see cref="PumpDisplayPlayer"/>
+/// on its own thread, which gets the readings from here;</item>
 /// <item>a picture, GIF, video or slideshow: a <see cref="ScreenMediaPlayer"/> on its own thread draws, encodes and
 /// sends at the content's own rate up to the max frames a second (a still picture every 5 s).</item>
 /// </list>
@@ -23,8 +28,8 @@ namespace SpaceDeck.App.ViewModels;
 /// </summary>
 public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposable, IScreenPlayerHost
 {
-    /// <summary>A dashboard with a GIF is checked against the pacer this often (the pacer decides when to send).</summary>
-    private static readonly TimeSpan AnimatedPoll = TimeSpan.FromMilliseconds(5);
+    /// <summary>Beside everything that moves on the cooler.</summary>
+    private const string MotionWarning = "Experimental: with moving pictures this cooler’s USB connection can hang after some hours. The coolant reading and the screen then stop until you use “Restart cooler USB”. In every hang so far the pump kept running; check its speed.";
 
     private static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(5);
 
@@ -38,12 +43,27 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     /// <summary>Dashboard frames' JPEG quality within their budget; used by one encode at a time (<c>_busy</c>).</summary>
     private JpegQualityPicker? _qualityPicker;
     private ScreenMediaPlayer? _player;
+    private PumpDisplayPlayer? _displayPlayer;
+    private DispatcherTimer? _colourChange;
+    private DispatcherTimer? _retry;
+    private bool _isColourAsked;
+    private readonly RetryPause _retryPause = new();
     private FramePacer? _pacer;
+
+    /// <summary>For a dashboard with a GIF: how many frames a second its drawing leaves room for, and the setting that was made for.</summary>
+    private FrameRoom? _room;
+    private int _roomFor;
     private IDisposable? _timerResolution;
+    private readonly StoppedScreen _stopped = new();
     private ScreenTarget _target;
     private TimeSpan _lastModeCheck;
     private long _frameNumber;
     private bool _busy;
+    private bool _isRedrawAsked;
+    private bool _redrawAfterSend;
+
+    /// <summary>Cancelled when drawing stops: a frame still waiting for its turn to be sent then never is.</summary>
+    private CancellationTokenSource _drawing = new();
     private bool _disposed;
     private bool _creatingDashboard;
     private bool _importing;
@@ -114,8 +134,9 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     public IReadOnlyList<Option<ScreenContentMode>> ContentModes { get; } =
     [
         new("A dashboard", ScreenContentMode.Dashboard),
+        new("A ready-made display", ScreenContentMode.Display),
         new("A picture", ScreenContentMode.Picture),
-        new("An animated GIF or a video", ScreenContentMode.Animation),
+        new("An animated GIF or a video (experimental)", ScreenContentMode.Animation),
         new("A slideshow of a folder", ScreenContentMode.Slideshow),
     ];
 
@@ -129,7 +150,9 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
                 return;
             }
 
+            StopDrawing(); // the new one starts with a frame at once
             _settings.Content = value.Value;
+            _retryPause.Reset();
             if (_settings.Enabled && value.Value == ScreenContentMode.Dashboard)
             {
                 EnsureDashboard();
@@ -138,6 +161,11 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             _service.Save();
             OnPropertyChanged();
             OnPropertyChanged(nameof(IsDashboardMode));
+            OnPropertyChanged(nameof(IsDisplayMode));
+            OnPropertyChanged(nameof(IsDrawnLive));
+            OnPropertyChanged(nameof(IsMovingDisplay));
+            OnPropertyChanged(nameof(IsGrowingDisplay));
+            OnPropertyChanged(nameof(UsesInterval));
             OnPropertyChanged(nameof(IsFileMode));
             OnPropertyChanged(nameof(IsSlideshowMode));
             OnPropertyChanged(nameof(IsMediaMode));
@@ -149,13 +177,173 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
     public bool IsDashboardMode => _settings.Content == ScreenContentMode.Dashboard;
 
+    public bool IsDisplayMode => _settings.Content == ScreenContentMode.Display;
+
+    /// <summary>A dashboard or a ready-made display: drawn from the readings, at the chosen interval.</summary>
+    public bool IsDrawnLive => IsDashboardMode || IsDisplayMode;
+
     /// <summary>A picture or an animation: one file.</summary>
     public bool IsFileMode => _settings.Content is ScreenContentMode.Picture or ScreenContentMode.Animation;
 
     public bool IsSlideshowMode => _settings.Content == ScreenContentMode.Slideshow;
 
-    /// <summary>Anything but a dashboard: fit and background colour apply.</summary>
-    public bool IsMediaMode => !IsDashboardMode;
+    /// <summary>A file or a folder: fit and background colour apply.</summary>
+    public bool IsMediaMode => !IsDrawnLive;
+
+    /// <summary>The ready-made displays with this screen's colours, by group.</summary>
+    public IReadOnlyList<PumpDisplayChoice> Displays => _displays ??= [.. PumpDisplays.All.Select(d => new PumpDisplayChoice(d, _settings.ColoursOf(d.Id)))];
+
+    private IReadOnlyList<PumpDisplayChoice>? _displays;
+
+    /// <summary>The ready-made display chosen.</summary>
+    public PumpDisplayChoice? Display
+    {
+        get => Displays.First(d => d.Design == PumpDisplays.Find(_settings.DisplayId));
+        set
+        {
+            if (value is null || value.Id == _settings.DisplayId)
+            {
+                return;
+            }
+
+            StopDrawing(); // the new one starts with a frame at once
+            _settings.DisplayId = value.Id;
+            _retryPause.Reset();
+            _service.Save();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(Colours));
+            OnPropertyChanged(nameof(IsMovingDisplay));
+            OnPropertyChanged(nameof(IsGrowingDisplay));
+            OnPropertyChanged(nameof(UsesInterval));
+            UpdateRunning();
+        }
+    }
+
+    /// <summary>The colours of the display chosen, to change them.</summary>
+    public PumpColoursViewModel Colours
+    {
+        get
+        {
+            var choice = Display!;
+            if (_colours?.Choice != choice)
+            {
+                _colours = new PumpColoursViewModel(choice, OnColourChanged) { Moves = _settings.Motion != ScreenMotion.Off, GrowsWith = _settings.GrowsWith };
+            }
+
+            return _colours;
+        }
+    }
+
+    private PumpColoursViewModel? _colours;
+
+    /// <summary>The display chosen moves: it has a motion setting.</summary>
+    public bool IsMovingDisplay => IsDisplayMode && Display!.Design.IsMoving;
+
+    /// <summary>The update interval counts: not for a display that moves, which takes the readings every second.</summary>
+    public bool UsesInterval => IsDrawnLive && !IsMovingDisplay;
+
+    /// <summary>The most frames a second count: for a file that moves, a slideshow with GIFs, or a dashboard with one.</summary>
+    public bool UsesFrameRate => _settings.Content is ScreenContentMode.Animation or ScreenContentMode.Slideshow || (IsDashboardMode && Dashboard?.HasAnimation == true);
+
+    /// <summary>The same places need the warning about moving pictures; a ready-made display has it at its motion setting.</summary>
+    public bool ShowsMotionWarning => UsesFrameRate;
+
+    public string MotionNote => IsMovingDisplay ? "Every display can move. " + MotionWarning : MotionWarning;
+
+    public IReadOnlyList<Option<ScreenMotion>> Motions { get; } =
+    [
+        new("Off", ScreenMotion.Off), new("Light, 10 frames a second", ScreenMotion.Light),
+        new("Smooth, 30 frames a second", ScreenMotion.Smooth),
+    ];
+
+    public Option<ScreenMotion>? Motion
+    {
+        get => Motions.FirstOrDefault(o => o.Value == _settings.Motion);
+        set
+        {
+            if (value is null || value.Value == _settings.Motion)
+            {
+                return;
+            }
+
+            _settings.Motion = value.Value;
+            _colours?.Moves = value.Value != ScreenMotion.Off;
+            _service.Save();
+            OnPropertyChanged();
+            UpdateRunning();
+        }
+    }
+
+    /// <summary>The display chosen has no text and grows with a reading: it can be chosen which.</summary>
+    public bool IsGrowingDisplay => IsDisplayMode && Display!.Design.IsGrowing;
+
+    public IReadOnlyList<Option<PixelGrowth>> Growths { get; } =
+    [
+        new("Load and temperature", PixelGrowth.LoadAndTemperature), new("CPU load", PixelGrowth.CpuLoad), new("GPU load", PixelGrowth.GpuLoad),
+        new("CPU temperature", PixelGrowth.CpuTemperature), new("GPU temperature", PixelGrowth.GpuTemperature),
+    ];
+
+    public Option<PixelGrowth>? GrowsWith
+    {
+        get => Growths.FirstOrDefault(o => o.Value == _settings.GrowsWith);
+        set
+        {
+            if (value is null || value.Value == _settings.GrowsWith)
+            {
+                return;
+            }
+
+            _settings.GrowsWith = value.Value;
+            _colours?.GrowsWith = value.Value;
+            _service.Save();
+            OnPropertyChanged();
+            UpdateRunning();
+        }
+    }
+
+    /// <summary>The preview is on the screen: it then moves as the cooler does. Off when Windows' animations are off.</summary>
+    internal bool IsPreviewWatched
+    {
+        get;
+        set
+        {
+            field = value;
+            _displayPlayer?.IsWatched = value;
+        }
+    }
+
+    /// <summary>Shown at once; stored when the slider has come to a stop, not at every step of it.</summary>
+    private void OnColourChanged(string colourId, string? hex)
+    {
+        _settings.SetColour(Display!.Id, colourId, hex);
+        if (!_isColourAsked)
+        {
+            _isColourAsked = true; // "Shift all colors" changes every one of them at each step
+            _timer.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            {
+                _isColourAsked = false;
+                FeedDisplay();
+            });
+        }
+
+        if (_colourChange is null)
+        {
+            _colourChange = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(600) };
+            _colourChange.Tick += (_, _) => SaveColours();
+        }
+
+        _colourChange.Stop();
+        _colourChange.Start();
+    }
+
+    private void SaveColours()
+    {
+        if (_colourChange is { IsEnabled: true } waiting)
+        {
+            waiting.Stop();
+            _service.Save();
+        }
+    }
 
     /// <summary>The chosen file's name, or what to do.</summary>
     public string FileText => _settings.MediaName ?? (_settings.MediaPath is { } path ? Path.GetFileName(path) : "No file chosen");
@@ -184,9 +372,11 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             }
 
             _settings.DashboardId = value.Id;
+            _retryPause.Reset();
             _service.Save();
             OnPropertyChanged();
             UpdateRunning();
+            Redraw(); // not one interval later
             _service.UpdateScreenUse();
         }
     }
@@ -209,7 +399,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
             _settings.IntervalSeconds = value.Value;
             _service.Save();
-            if (_pacer is null)
+            if (_pacer is null && _displayPlayer is null)
             {
                 _timer.Interval = TimeSpan.FromSeconds(value.Value);
             }
@@ -240,7 +430,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     }
 
     public IReadOnlyList<Option<ImageFit>> Fits { get; } =
-        [new("Fill the screen (crop the edges)", ImageFit.Fill), new("Fit inside (bars in the background colour)", ImageFit.Fit)];
+        [new("Fill the screen (crop the edges)", ImageFit.Fill), new("Fit inside (bars in the background color)", ImageFit.Fit)];
 
     public Option<ImageFit>? Fit
     {
@@ -260,7 +450,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     }
 
     public IReadOnlyList<Option<string>> Backgrounds { get; } =
-        [new("Black", "#000000"), new("Dark grey", "#202020"), new("Dark blue", "#0B1730"), new("White", "#FFFFFF")];
+        [new("Black", "#000000"), new("Dark gray", "#202020"), new("Dark blue", "#0B1730"), new("White", "#FFFFFF")];
 
     public Option<string>? Background
     {
@@ -355,6 +545,9 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             return;
         }
 
+        OnPropertyChanged(nameof(UsesFrameRate));
+        OnPropertyChanged(nameof(ShowsMotionWarning));
+        OnPropertyChanged(nameof(MotionNote));
         if (!_settings.Enabled)
         {
             Stop("Off");
@@ -373,9 +566,14 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             StopPlayer();
             RunDashboard();
         }
+        else if (IsDisplayMode)
+        {
+            StopPlayer();
+            RunDisplay();
+        }
         else
         {
-            StopDashboard();
+            StopDrawing();
             RunMedia();
         }
     }
@@ -384,6 +582,52 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     {
         OnPropertyChanged(nameof(Dashboard));
         UpdateRunning();
+    }
+
+    /// <summary>
+    /// WPF tells windows about a changed skin, but not the renderer's offscreen <see cref="System.Windows.Interop.HwndSource"/>:
+    /// it would keep the old background under the new text. So a new one is made. Also after the last frame without readings.
+    /// </summary>
+    internal void OnSkinChanged()
+    {
+        if (_renderer is not null)
+        {
+            _renderer.Dispose();
+            _renderer = null;
+            _stopped.Sent(false);
+            Redraw();
+        }
+    }
+
+    /// <summary>Draws the dashboard or still display soon, once every tile has heard of what changed.</summary>
+    private void Redraw()
+    {
+        if (!_isRedrawAsked)
+        {
+            _isRedrawAsked = true;
+            _timer.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            {
+                _isRedrawAsked = false;
+                _redrawAfterSend = _busy; // the frame on its way still has the old look
+                if (_timer.IsEnabled && _displayPlayer is null)
+                {
+                    _ = SendFrameAsync();
+                }
+            });
+        }
+    }
+
+    /// <summary>The readings stopped or are back: draw that now, not one interval later (a frame on its way draws it next).</summary>
+    internal void OnReadingsStoppedOrBack()
+    {
+        if (_displayPlayer is not null)
+        {
+            FeedDisplay();
+        }
+        else if (_timer.IsEnabled)
+        {
+            Redraw(); // not at once: the tiles hear of it after this, and would still say "Waiting" or "No reading"
+        }
     }
 
     /// <summary>True while this screen is on and shows <paramref name="dashboard"/>.</summary>
@@ -398,7 +642,10 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         }
 
         _disposed = true;
-        StopDashboard();
+        _retry?.Stop();
+        SaveColours();
+        _displayPlayer?.Stop(wait: true);
+        StopDrawing();
         StopPlayer(wait: true);
     }
 
@@ -406,14 +653,19 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
     private void Stop(string status)
     {
-        StopDashboard();
+        StopDrawing();
         StopPlayer();
         Status = status;
     }
 
-    private void StopDashboard()
+    private void StopDrawing()
     {
+        _stopped.Sent(false); // turned on again without readings, it says so once more
         _timer.Stop();
+        _drawing.Cancel();
+        _drawing = new();
+        _displayPlayer?.Stop(wait: false);
+        _displayPlayer = null;
         _pacer = null;
         _timerResolution?.Dispose();
         _timerResolution = null;
@@ -438,7 +690,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         player?.Stop(wait);
     }
 
-    // ---- A dashboard ------------------------------------------------------------------------------------------------
+    // ---- A dashboard or a ready-made display --------------------------------------------------------------------------------
 
     private void RunDashboard()
     {
@@ -458,22 +710,141 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         if (dashboard.HasAnimation)
         {
             // A GIF on it: drawn as often as the pacer allows, on a fine timer.
-            if (_pacer is null || _pacer.MaxFramesPerSecond != _settings.MaxFramesPerSecond)
+            if (_pacer is null || _roomFor != _settings.MaxFramesPerSecond)
             {
-                _pacer = new FramePacer(_settings.MaxFramesPerSecond, KeepAlive);
+                _roomFor = _settings.MaxFramesPerSecond;
+                _pacer = new FramePacer(_roomFor, KeepAlive);
+                _room = new FrameRoom(_pacer.MaxFramesPerSecond);
             }
 
             _timerResolution ??= TimerResolution.Begin();
-            _timer.Interval = AnimatedPoll;
+            _timer.Interval = _pacer.MinInterval;
         }
         else
         {
-            _pacer = null;
-            _timerResolution?.Dispose();
-            _timerResolution = null;
-            _timer.Interval = TimeSpan.FromSeconds(_settings.IntervalSeconds);
+            UseInterval();
         }
 
+        StartDrawing();
+    }
+
+    private void RunDisplay()
+    {
+        if (_service.DisplayModel(_target) is not { } model)
+        {
+            Stop("Waiting for sensors…");
+            return;
+        }
+
+        if (Display!.Design is { IsMoving: true } design)
+        {
+            RunMovingDisplay(design, model);
+            return;
+        }
+
+        UseInterval();
+        StartDrawing();
+    }
+
+    /// <summary>A new player whenever something changed that isn't a reading or a colour; the timer only hands it the readings.</summary>
+    private void RunMovingDisplay(PumpDisplayDesign design, ArtModel model)
+    {
+        var playback = new PumpDisplayPlayback(design.Id, _settings.Motion, _settings.Rotation, _settings.JpegQuality, _target.Width, _target.Height, design.IsGrowing ? _settings.GrowsWith : default);
+        if (_displayPlayer?.Playback == playback)
+        {
+            return;
+        }
+
+        StopDrawing();
+        Status = "Starting…";
+        var hardwareId = _target.HardwareId;
+        _displayPlayer = new PumpDisplayPlayer(playback, model, Notice() is not null, _settings.ColoursOf(design.Id), (jpeg, stop) => _service.SendAsync(hardwareId, jpeg, stop), _timer.Dispatcher,
+            OnDisplayFrame, OnDisplayProblem) { IsWatched = IsPreviewWatched };
+        _displayPlayer.Start();
+        _timer.Interval = TimeSpan.FromSeconds(1);
+        _timer.Start();
+    }
+
+    /// <summary>The newest readings and colours for the display that moves; nothing for the others.</summary>
+    private void FeedDisplay()
+    {
+        if (_displayPlayer is { } player && _service.DisplayModel(_target) is { } model)
+        {
+            player.Show(model, Notice() is not null, _settings.ColoursOf(player.Playback.DesignId));
+        }
+    }
+
+    private void OnDisplayFrame(PumpDisplayFrame frame)
+    {
+        if (frame.Picture is { } picture)
+        {
+            Preview = picture;
+        }
+
+        var status = frame.IsStopped && Notice() is { } notice ? StoppedText(notice) : DisplayStatus(frame);
+        if (_clock.Elapsed - _lastStatus >= TimeSpan.FromSeconds(1) || frame.IsStopped)
+        {
+            _lastStatus = _clock.Elapsed; // the picture moves, the words need not flicker
+            Status = status;
+        }
+    }
+
+    private TimeSpan _lastStatus;
+
+    /// <summary>Of a display that moves: its rate isn't known after the first frame, and one that stands still has none.</summary>
+    private string DisplayStatus(PumpDisplayFrame frame) =>
+        frame.IsAtRest ? StatusText(frame.Bytes, StillPicture)
+        : _settings.Motion != ScreenMotion.Off && frame.FramesPerSecond < 1 ? "Starting…"
+        : StatusText(frame.Bytes, frame.FramesPerSecond);
+
+    private void OnDisplayProblem(string status, Exception? error)
+    {
+        if (error is null)
+        {
+            Status = status;
+            return;
+        }
+
+        Fail(status, error);
+    }
+
+    /// <summary>
+    /// Stops, and tries again after a while: Windows may have failed for a moment (waking up, a new graphics driver), and the cooler must
+    /// not stay dark until a setting changes.
+    /// </summary>
+    private void Fail(string status, Exception error)
+    {
+        Stop(status);
+        LogOnce(error);
+        if (_retry is null)
+        {
+            _retry = new DispatcherTimer(DispatcherPriority.Background);
+            _retry.Tick += (_, _) =>
+            {
+                _retry.Stop();
+                if (_player is null && _displayPlayer is null && !_timer.IsEnabled)
+                {
+                    UpdateRunning();
+                }
+            };
+        }
+
+        _retry.Interval = _retryPause.AfterFailure(_clock.Elapsed);
+        _retry.Start();
+    }
+
+    private static string StoppedText(string notice) => $"{notice}. The cooler's screen turns black until they are back.";
+
+    private void UseInterval()
+    {
+        _pacer = null;
+        _timerResolution?.Dispose();
+        _timerResolution = null;
+        _timer.Interval = TimeSpan.FromSeconds(_settings.IntervalSeconds);
+    }
+
+    private void StartDrawing()
+    {
         if (!_timer.IsEnabled)
         {
             _meter.Clear();
@@ -485,12 +856,18 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
 
     private void OnTick()
     {
+        if (_displayPlayer is not null)
+        {
+            FeedDisplay();
+            return;
+        }
+
         // A GIF added to the dashboard or taken off it switches between the two paces (checked once a second at most).
         var now = _clock.Elapsed;
         if (now - _lastModeCheck >= TimeSpan.FromSeconds(1) || _pacer is null)
         {
             _lastModeCheck = now;
-            if (Dashboard is { } dashboard && dashboard.HasAnimation != (_pacer is not null))
+            if (IsDashboardMode && Dashboard is { } dashboard && dashboard.HasAnimation != (_pacer is not null))
             {
                 UpdateRunning();
                 return;
@@ -500,18 +877,44 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         if (_pacer is { } pacer)
         {
             // Drawn when a GIF on it shows another frame, and every few seconds for the readings (as without a GIF).
-            var version = _renderer is { } renderer
-                ? FramePacer.ContentVersion(renderer.FramesShown, now, TimeSpan.FromSeconds(_settings.IntervalSeconds))
-                : ++_frameNumber; // nothing drawn yet
+            var version = _renderer is { } renderer ? ContentVersion(renderer, now) : ++_frameNumber; // nothing drawn yet
             if (!_busy && pacer.ShouldSend(now, version))
             {
                 _ = SendFrameAsync();
             }
 
+            WaitForNextFrame();
             return;
         }
 
         _ = SendFrameAsync();
+    }
+
+    private TimeSpan Refresh => TimeSpan.FromSeconds(_settings.IntervalSeconds);
+
+    private long ContentVersion(CoolerScreenRenderer renderer, TimeSpan now) => FramePacer.ContentVersion(renderer.FramesShown, now, Refresh);
+
+    /// <summary>
+    /// With a GIF on the dashboard the timer next looks when a frame may be due, not every few milliseconds. Asked again whenever a
+    /// GIF shows its next frame, and when a frame has gone out.
+    /// </summary>
+    private void WaitForNextFrame()
+    {
+        if (_pacer is not { } pacer || _busy || !_timer.IsEnabled)
+        {
+            return;
+        }
+
+        var now = _clock.Elapsed;
+        var wait = _renderer is { } renderer ? pacer.NextCheck(now, ContentVersion(renderer, now), FramePacer.NextRefresh(now, Refresh)) - now : pacer.MinInterval;
+        _timer.Interval = wait > TimeSpan.FromMilliseconds(1) ? wait : TimeSpan.FromMilliseconds(1);
+    }
+
+    private CoolerScreenRenderer NewRenderer()
+    {
+        var renderer = new CoolerScreenRenderer();
+        renderer.FrameShown += WaitForNextFrame;
+        return renderer;
     }
 
     /// <summary>Turned on without a dashboard (the first time, or after its dashboard was deleted): it gets the built-in one.</summary>
@@ -540,63 +943,142 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     }
 
     /// <summary>
-    /// Draws (UI thread), turns and encodes (off it) and sends one frame of the dashboard. A tick that comes while the
+    /// Draws (UI thread), turns and encodes (off it) and sends one frame of the dashboard or ready-made display. A tick that comes while the
     /// last frame is still on its way is skipped, so frames never queue up.
     /// </summary>
     private async Task SendFrameAsync()
     {
-        if (_busy || !CanRun || _settings.Content != ScreenContentMode.Dashboard || Dashboard is not { } dashboard)
+        if (_busy || !CanRun || !IsDrawnLive)
+        {
+            return;
+        }
+
+        // One of the two: the dashboard, or what the ready-made display says.
+        var content = _settings.Content;
+        var design = _settings.DisplayId;
+        var dashboard = IsDashboardMode ? Dashboard : null;
+        var display = IsDisplayMode ? _service.DisplayModel(_target) : null;
+        if (dashboard is null && display is null)
+        {
+            return;
+        }
+
+        var notice = Notice();
+        if (!_stopped.ShouldDraw(notice is not null))
         {
             return;
         }
 
         _busy = true;
+        var stopped = _drawing.Token;
         try
         {
-            _renderer ??= new CoolerScreenRenderer();
             var rotation = _settings.Rotation;
             var (drawWidth, drawHeight) = ScreenGeometry.DrawSize(_target.Width, _target.Height, rotation);
-            var upright = _renderer.Render(dashboard, drawWidth, drawHeight);
+            BitmapSource upright;
+            var started = _clock.Elapsed;
+            if (dashboard is not null)
+            {
+                upright = (_renderer ??= NewRenderer()).Render(dashboard, drawWidth, drawHeight, notice);
+                dashboard.ScreenPreview = upright;
+            }
+            else
+            {
+                upright = CoolerScreenRenderer.RenderDisplay(design, display!, drawWidth, drawHeight);
+            }
+
             Preview = upright;
-            dashboard.ScreenPreview = upright;
+            var (pacer, version) = (_pacer, _renderer is { } drawnBy ? ContentVersion(drawnBy, started) : 0);
 
             // A dashboard with a GIF on it (paced) shares the animation budget; a plain one is sent every few seconds.
             var budget = _pacer is not null ? ScreenFrameBudget.ForAnimation(_settings.MaxFramesPerSecond) : ScreenFrameRules.MaxJpegBytes;
             var picker = _qualityPicker ??= new JpegQualityPicker(_settings.JpegQuality, budget);
             picker.Configure(_settings.JpegQuality, budget);
-            var jpeg = await Task.Run(() => CoolerScreenRenderer.EncodeJpeg(CoolerScreenRenderer.Rotate(upright, rotation), picker));
+            var drawing = _clock.Elapsed - started;
+            var (jpeg, encoding) = await Task.Run(() =>
+            {
+                var begun = Stopwatch.GetTimestamp();
+                var encoded = CoolerScreenRenderer.EncodeJpeg(CoolerScreenRenderer.Rotate(upright, rotation), picker);
+                return (encoded, Stopwatch.GetElapsedTime(begun));
+            });
+            if (pacer is not null && pacer == _pacer && _room!.After(drawing + encoding) is var most && most != pacer.MaxFramesPerSecond)
+            {
+                _pacer = new FramePacer(most, KeepAlive);
+                _pacer.ShouldSend(started, version); // this one, not what a GIF has shown since
+            }
+
             if (jpeg is null)
             {
                 Status = "This dashboard doesn't fit in a 256 KiB picture: choose a simpler one or a lower quality.";
                 return;
             }
 
-            // Turned off, switched to a picture, or the collector went away while encoding: that frame is never sent.
-            if (!CanRun || _settings.Content != ScreenContentMode.Dashboard)
+            // Turned off, switched to something else, or the collector went away while encoding: that frame is never sent.
+            if (stopped.IsCancellationRequested || !CanRun || _settings.Content != content || (display is not null && _settings.DisplayId != design)
+                || (dashboard is not null && _settings.DashboardId != dashboard.Id))
             {
                 return;
             }
 
-            await _service.SendAsync(_target.HardwareId, jpeg);
+            if (!StoppedScreen.MaySend(notice is not null, Notice() is not null))
+            {
+                return; // the readings stopped (or came back) meanwhile: the next frame says so
+            }
+
+            try
+            {
+                await _service.SendAsync(_target.HardwareId, jpeg, stopped);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException or OperationCanceledException)
+            {
+                // Disconnected mid-send, or the connection closed (app exit, reconnect); the store's state change stops the loop.
+                if (!stopped.IsCancellationRequested)
+                {
+                    Status = "Waiting for the collector…";
+                }
+
+                return;
+            }
+
+            if (stopped.IsCancellationRequested)
+            {
+                return; // the status says "Off" or what runs now
+            }
+
+            _stopped.Sent(notice is not null);
+            if (notice is not null)
+            {
+                Status = StoppedText(notice);
+                return;
+            }
+
             _meter.Add(_clock.Elapsed);
             Status = StatusText(jpeg.Length, _meter.FramesPerSecond(_clock.Elapsed));
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException or OperationCanceledException)
-        {
-            // Disconnected mid-send, or the connection closed (app exit, reconnect); the store's state change stops the loop.
-            Status = "Waiting for the collector…";
-        }
         catch (Exception ex)
         {
-            // Drawing failed (a broken template, out of memory for the bitmap): stop instead of failing every tick.
-            Stop($"Couldn't draw the screen: {ex.Message}");
-            LogOnce(ex);
+            // Drawing failed (a broken template, out of memory for the bitmap): stop for a while instead of failing every tick.
+            if (!stopped.IsCancellationRequested)
+            {
+                Fail($"Couldn't draw the screen: {ex.Message}", ex);
+            }
         }
         finally
         {
             _busy = false;
+            if (_redrawAfterSend)
+            {
+                _redrawAfterSend = false;
+                _stopped.Sent(false);
+                Redraw();
+            }
+
+            WaitForNextFrame();
         }
     }
+
+    /// <summary>"No readings since 9:14 PM" while the readings are stopped and what is shown says so; else null.</summary>
+    private string? Notice() => IsDisplayMode ? _service.NoReadingsForDisplay : _service.NoReadings;
 
     // ---- A picture, an animation, a slideshow -----------------------------------------------------------------------
 
@@ -640,7 +1122,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         StopPlayer();
         Status = "Starting…";
         var hardwareId = _target.HardwareId;
-        _player = new ScreenMediaPlayer(playback, jpeg => _service.SendAsync(hardwareId, jpeg), _timer.Dispatcher, this);
+        _player = new ScreenMediaPlayer(playback, (jpeg, stop) => _service.SendAsync(hardwareId, jpeg, stop), _timer.Dispatcher, this);
         _player.Start();
     }
 
@@ -685,8 +1167,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
             return;
         }
 
-        Stop(status);
-        LogOnce(error);
+        Fail(status, error);
     }
 
     [RelayCommand]
@@ -709,22 +1190,30 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         _importing = true;
         StopPlayer();
         Status = "Copying the file…";
-        string stored;
+        string? stored = null;
+        string? problem = null;
         try
         {
             stored = await Task.Run(() => MediaLibrary.Import(path));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            Status = $"Couldn't copy the file: {ex.Message}";
-            return;
+            problem = $"Couldn't copy the file: {ex.Message}";
         }
         finally
         {
             _importing = false;
         }
 
+        if (stored is null)
+        {
+            UpdateRunning(); // the one before goes on; the status line is its own again
+            _service.ShowError(problem!);
+            return;
+        }
+
         _settings.MediaPath = stored;
+        _retryPause.Reset();
         _settings.MediaName = Path.GetFileName(path);
         _service.Save();
         OnPropertyChanged(nameof(FileText));
@@ -740,6 +1229,7 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
         }
 
         _settings.SlideshowFolder = folder;
+        _retryPause.Reset();
         _service.Save();
         OnPropertyChanged(nameof(FolderText));
         UpdateRunning();
@@ -773,19 +1263,25 @@ public sealed partial class CoolerScreenViewModel : ObservableObject, IDisposabl
     /// <summary>"On · 24.0 fps · 38 KB", or for a slow pace "On · a frame every 2 s · 31 KB, sent 12:34:56".</summary>
     private string StatusText(int bytes, double framesPerSecond)
     {
-        var kilobytes = Math.Max(1, (bytes + 512) / 1024);
         if (framesPerSecond >= 1)
         {
-            return string.Create(CultureInfo.CurrentCulture, $"On · {framesPerSecond:0.0} fps · {kilobytes} KB");
+            return string.Create(CultureInfo.CurrentCulture, $"On · {framesPerSecond:0.0} fps · {Kilobytes(bytes)} KB");
         }
 
-        var pace = _settings.Content == ScreenContentMode.Dashboard
+        return StatusText(bytes, IsMovingDisplay ? "a frame when a reading changes"
+            : IsDrawnLive
             ? string.Create(CultureInfo.CurrentCulture, $"a frame every {_settings.IntervalSeconds} s")
             : _settings.Content == ScreenContentMode.Slideshow
                 ? string.Create(CultureInfo.CurrentCulture, $"a picture every {_settings.SlideSeconds} s")
-                : "a still picture, sent again every 5 s";
-        return string.Create(CultureInfo.CurrentCulture, $"On · {pace} · {kilobytes} KB, sent {DateTime.Now:T}");
+                : StillPicture);
     }
+
+    private const string StillPicture = "a still picture, sent again every 5 s";
+
+    private static string StatusText(int bytes, string pace) =>
+        string.Create(CultureInfo.CurrentCulture, $"On · {pace} · {Kilobytes(bytes)} KB, sent {DateTime.Now:T}");
+
+    private static int Kilobytes(int bytes) => Math.Max(1, (bytes + 512) / 1024);
 
     private void LogOnce(Exception ex)
     {

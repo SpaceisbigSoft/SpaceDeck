@@ -23,8 +23,12 @@ public sealed class DiskHistoryTests : IDisposable
     private const long Hour = 3_600_000;
     private const long Day = 86_400_000;
 
-    private DiskHistory Create(int rawHours = 24, int minuteDays = 7, long maxBytes = 1L << 30, int hourDays = 366) =>
-        new(new DiskHistoryOptions { Directory = _dir, RawHours = rawHours, MinuteDays = minuteDays, MaxBytes = maxBytes, HourDays = hourDays });
+    /// <param name="running">Milliseconds that only run forward, by the sample's time; null = a clock that is right and never stops.</param>
+    private DiskHistory Create(int rawHours = 24, int minuteDays = 7, long maxBytes = 1L << 30, int hourDays = 366, Func<long, long>? running = null) =>
+        new(new DiskHistoryOptions
+        {
+            Directory = _dir, RawHours = rawHours, MinuteDays = minuteDays, MaxBytes = maxBytes, HourDays = hourDays, RunningMs = running ?? (t => t),
+        });
 
     /// <summary>A folder as 0.2.2 left it: no hour files.</summary>
     private void DeleteHourFiles()
@@ -301,8 +305,12 @@ public sealed class DiskHistoryTests : IDisposable
         disk.Append(T0 - (70 * Day) + Hour, [1]);
         Assert.Single(disk.Files(HistoryTier.Hour));
 
+        // After such a pause the date has to prove itself: not at once, but on the third day with readings.
         disk.Append(T0, [1]);
-        Assert.Empty(disk.Files(HistoryTier.Hour));
+        Assert.Single(disk.Files(HistoryTier.Hour));
+        disk.Append(T0 + Day, [1]);
+        disk.Append(T0 + (2 * Day), [1]);
+        Assert.DoesNotContain(disk.Files(HistoryTier.Hour), f => f.End < T0 - (30 * Day));
     }
 
     [Fact]
@@ -356,6 +364,298 @@ public sealed class DiskHistoryTests : IDisposable
         Assert.Contains("raw-20261022-06-fake0000.sdh", names);
     }
 
+    private static SensorHub HubWith(DiskHistory disk, params string[] ids)
+    {
+        var hub = new SensorHub(10, 1000, disk);
+        hub.PublishCatalog(new Core.Model.SensorCatalog(1, [], [.. ids.Select(id => new Core.Model.SensorInfo(id, "h", id, Core.Model.SensorKind.Load, "%", "fake", null))]));
+        return hub;
+    }
+
     [Fact]
-    public void Hash_IsStable() => Assert.Equal(DiskHistory.Hash(["a", "b"]), DiskHistory.Hash(["a", "b"]));
+    public void Hour_KeepsSensorsThatWentAwayBeforeTheRollUp()
+    {
+        // A memory stick read until a crash at half past, and missing after the restart.
+        using (var disk = Create())
+        {
+            disk.SetSensors(["a", "dimm"]);
+            for (var m = 0; m < 30; m++)
+            {
+                disk.Append(T0 + (m * Minute), [m, 40 + m]);
+            }
+        }
+
+        using (var disk = Create())
+        {
+            disk.SetSensors(["a"]);
+            for (var m = 35; m <= 180; m++)
+            {
+                disk.Append(T0 + (m * Minute), [m]);
+            }
+
+            var hours = disk.Read(HistoryTier.Hour, ["dimm", "a"], T0, T0 + Day);
+            Assert.Equal(new[] { T0, T0 + Hour, T0 + (2 * Hour) }, hours.Times);
+            Assert.Equal(new[] { 40f, 54.5f, 69f }, new[] { hours.Min![0][0], hours.Values[0][0], hours.Max![0][0] });
+            Assert.Equal(new[] { 0f, 59f }, new[] { hours.Min![0][1], hours.Max![0][1] }); // from before and after the restart
+            Assert.True(float.IsNaN(hours.Values[1][0]));
+        }
+    }
+
+    [Fact]
+    public void Hour_RepairsHoursSavedWithoutASensor_AndTouchesNoOldFile()
+    {
+        using (var disk = Create())
+        {
+            disk.SetSensors(["a", "dimm"]);
+            for (var m = 0; m < 60; m++)
+            {
+                disk.Append(T0 + (m * Minute), [m, 40 + m]);
+            }
+        }
+
+        // The hour file as collectors before 0.3.0 wrote it: only the sensors of after the restart.
+        DeleteHourFiles();
+        var other = _dir + "-other";
+        try
+        {
+            using (var disk = new DiskHistory(new DiskHistoryOptions { Directory = other }))
+            {
+                disk.SetSensors(["a"]);
+                for (var m = 0; m <= 60; m++)
+                {
+                    disk.Append(T0 + (m * Minute), [m]);
+                }
+            }
+
+            var source = Assert.Single(Directory.GetFiles(other, "hour-*.sdh"));
+            File.Copy(source, Path.Combine(_dir, Path.GetFileName(source)));
+        }
+        finally
+        {
+            Directory.Delete(other, recursive: true);
+        }
+
+        var old = Assert.Single(Directory.GetFiles(_dir, "hour-*.sdh"));
+        var before = File.ReadAllBytes(old);
+        for (var start = 0; start < 2; start++)
+        {
+            using var disk = Create();
+            disk.SetSensors(["a"]);
+            for (var m = 1; m <= 5; m++)
+            {
+                disk.Append(T0 + Hour + (((start * 10) + m) * Minute), [1]);
+            }
+
+            var hours = disk.Read(HistoryTier.Hour, ["a", "dimm"], T0, T0 + Day);
+            Assert.Equal(T0, Assert.Single(hours.Times)); // one row, although it is in two files
+            Assert.Equal(new[] { 29.5f, 69.5f }, hours.Values[0]);
+            Assert.Equal(new[] { 0f, 40f }, hours.Min![0]);
+            Assert.Equal(new[] { 59f, 99f }, hours.Max![0]);
+            Assert.Equal(before, File.ReadAllBytes(old));
+            var files = Directory.GetFiles(_dir, "hour-*.sdh");
+            Assert.Equal(2, files.Length);
+            Assert.Equal(2, files.Select(f => new FileInfo(f).Length).Count(length => length < 200)); // the second start added nothing
+        }
+    }
+
+    [Fact]
+    public void Hour_GoesOnAfterTheClockWasAhead()
+    {
+        // Two hours with the date set three days ahead, then right again; a restart in between or not.
+        for (var restart = 0; restart < 2; restart++)
+        {
+            var disk = Create();
+            disk.SetSensors(["a"]);
+            foreach (var (from, to) in new[] { (0L, 90L), (3 * 1440L, (3 * 1440L) + 130), (95L, 301L) })
+            {
+                if (restart == 1)
+                {
+                    disk.Dispose();
+                    disk = Create();
+                    disk.SetSensors(["a"]);
+                }
+
+                for (var m = from; m <= to; m++)
+                {
+                    disk.Append(T0 + (m * Minute), [m]);
+                }
+            }
+
+            Assert.Equal(new[] { 59f, 119f, 179f, 239f, 299f }, disk.Read(HistoryTier.Hour, ["a"], T0, T0 + Day).Max!.Select(r => r[0]));
+            Assert.Equal(new[] { 59f, 119f, 179f, 239f, 299f, 300f }, disk.ReadHours(["a"], T0, T0 + Day).Max!.Select(r => r[0]));
+            disk.Dispose();
+            Directory.Delete(_dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Retention_KeepsMinuteFilesUntilTheyAreInTheHourFiles()
+    {
+        // Three days of minutes not rolled up, then three weeks without the collector.
+        using (var disk = Create())
+        {
+            disk.SetSensors(["a"]);
+            for (var d = 0; d < 3; d++)
+            {
+                disk.Append(T0 + (d * Day), [d]);
+                disk.Append(T0 + (d * Day) + Minute, [d]);
+            }
+        }
+
+        DeleteHourFiles();
+        using (var disk = Create())
+        {
+            disk.SetSensors(["a"]);
+            var now = T0 + (21 * Day);
+            for (var m = 0; m <= 120; m++)
+            {
+                disk.Append(now + (m * Minute), [9]);
+            }
+
+            var hours = disk.Read(HistoryTier.Hour, ["a"], 0, T0 + (4 * Day));
+            Assert.Equal(new[] { 0f, 1f, 2f }, hours.Values.Select(r => r[0]));
+
+            // And then they go, once the days after the pause confirm the date.
+            for (var h = 3; h <= 50; h++)
+            {
+                disk.Append(now + (h * Hour), [9]);
+            }
+
+            Assert.All(disk.Files(HistoryTier.Minute), f => Assert.True(f.End > now));
+        }
+    }
+
+    [Fact]
+    public void Query_ChartJustPastTheRawFiles_StartsWhereItWasAsked()
+    {
+        using var disk = Create();
+        var hub = HubWith(disk, "a");
+        long now = 0;
+        for (var m = 0; m <= 26 * 60; m++)
+        {
+            now = T0 + (m * Minute);
+            hub.PublishValues(new ValuesMessage(1, m, now, [m], [m], [m]));
+        }
+
+        // Raw files are deleted by whole hours: of 24.5 hours, the first half hour is only there per minute.
+        var from = now - (24 * Hour) - (30 * Minute);
+        var chart = HistoryQuery.Answer(hub, new HistoryRequest(1, ["a"], 0, from, now, MaxPoints: 5000), now);
+        Assert.InRange(chart.TimestampsUnixMs[0], from, from + Minute);
+        Assert.DoesNotContain(null, chart.Values[0]);
+    }
+
+    [Fact]
+    public void Query_ChartAfterTheSizeCapTookRawFiles_UsesMinutes()
+    {
+        using var disk = Create();
+        var hub = HubWith(disk, "a");
+        for (var m = 0; m <= 180; m++)
+        {
+            hub.PublishValues(new ValuesMessage(1, m, T0 + (m * Minute), [m], [m], [m]));
+        }
+
+        var now = T0 + (3 * Hour);
+        foreach (var file in Directory.GetFiles(_dir, "raw-*.sdh").Order(StringComparer.Ordinal).Take(2))
+        {
+            File.Delete(file);
+        }
+
+        var chart = HistoryQuery.Answer(hub, new HistoryRequest(1, ["a"], 0, T0, now, MaxPoints: 5000), now);
+        Assert.Equal(T0, chart.TimestampsUnixMs[0]);
+    }
+
+    [Fact]
+    public void Year_SurvivesTheSizeCapAndRestarts_AndIsAnsweredWithRangeAndGaps()
+    {
+        // A year of 60 sensors, read every six hours, with ten days off in the middle. The cap is small enough that raw
+        // and minute files go over it; the hour files have to stay.
+        const int Rows = 365 * 4;
+        string[] ids = [.. Enumerable.Range(0, 60).Select(i => $"sensor/{i}")];
+        bool Off(int i) => i is >= 800 and < 840;
+        var now = T0 + (Rows * 6L * Hour);
+        var disk = Create(maxBytes: 11_000_000);
+        var hub = HubWith(disk, ids);
+        try
+        {
+            for (var i = 0; i <= Rows; i++)
+            {
+                if (i % 300 == 299)
+                {
+                    disk.Dispose();
+                    disk = Create(maxBytes: 11_000_000);
+                    hub = HubWith(disk, ids);
+                }
+
+                if (Off(i))
+                {
+                    continue;
+                }
+
+                // Two samples in one minute: 1 and a peak.
+                var t = T0 + (i * 6L * Hour);
+                float?[] low = [.. ids.Select(_ => (float?)1)], high = [.. ids.Select(_ => (float?)(i == 100 ? 95 : 3))];
+                hub.PublishValues(new ValuesMessage(1, i * 2, t, low, low, low));
+                hub.PublishValues(new ValuesMessage(1, (i * 2) + 1, t + 1000, high, high, high));
+                if (i == 700)
+                {
+                    File.WriteAllBytes(Path.Combine(_dir, "raw-20270401-00-big00000.sdh"), new byte[11_000_000]);
+                }
+            }
+
+            var hours = disk.Read(HistoryTier.Hour, [ids[0]], T0, now);
+            Assert.Equal(Rows - 40, hours.Count);
+            Assert.False(File.Exists(Path.Combine(_dir, "raw-20270401-00-big00000.sdh")));
+
+            var year = HistoryQuery.Answer(hub, new HistoryRequest(1, [ids[0]], 0, T0, now, MaxPoints: 600), now);
+            Assert.InRange(year.TimestampsUnixMs.Length, 400, 600);
+            Assert.InRange(year.TimestampsUnixMs[0], T0, T0 + Day);
+            Assert.InRange(year.TimestampsUnixMs[^1], now - Day, now);
+            Assert.Equal(95f, year.Max![0].Max()); // the peak is not averaged away
+            Assert.Equal(1f, year.Min![0].Min());
+            var gap = Assert.Single(Enumerable.Range(0, year.Values[0].Length), i => year.Values[0][i] is null);
+            Assert.InRange(year.TimestampsUnixMs[gap], T0 + (799 * 6L * Hour), T0 + (840 * 6L * Hour));
+
+            // An export of the year goes on from hours to minutes to samples, forward and without holes or repeats.
+            var times = new List<long>();
+            long? from = T0;
+            for (var pages = 0; from is not null && pages < 10; pages++)
+            {
+                var page = HistoryQuery.Answer(hub, new HistoryRequest(2, [ids[0]], 0, from, now), now);
+                Assert.True(page.NextFromUnixMs is null || page.NextFromUnixMs > from);
+                times.AddRange(page.TimestampsUnixMs);
+                from = page.NextFromUnixMs;
+            }
+
+            Assert.Null(from);
+            Assert.Equal(times.Order(), times);
+            Assert.Equal(Rows + 1 - 40, times.Select(t => t / Hour).Distinct().Count());
+        }
+        finally
+        {
+            disk.Dispose();
+        }
+    }
+
+    [Fact]
+    public void Query_HoursThePcWasOff_BreakTheLine_AlsoWhenNothingIsCombined()
+    {
+        using var disk = Create();
+        var hub = HubWith(disk, "a");
+        for (var m = 0; m <= 600; m++)
+        {
+            if (m is < 60 or >= 480)
+            {
+                hub.PublishValues(new ValuesMessage(1, m, T0 + (m * Minute), [5], [5], [5]));
+            }
+        }
+
+        var now = T0 + (10 * Hour);
+        var chart = HistoryQuery.Answer(hub, new HistoryRequest(1, ["a"], 0, now - Day, now, MaxPoints: 600), now);
+        var gap = Assert.Single(Enumerable.Range(0, chart.Values[0].Length), i => chart.Values[0][i] is null);
+        Assert.Equal(T0 + Hour, chart.TimestampsUnixMs[gap]);
+        Assert.Null(chart.Min![0][gap]);
+        Assert.Null(chart.Max![0][gap]);
+    }
+
+    [Fact]
+    public void Hash_IsStable() => Assert.Equal("36e65dea", DiskHistory.Hash(["a", "b"])); // the names of files on disk have it
 }

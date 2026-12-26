@@ -6,18 +6,20 @@ using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Screens;
+using SpaceDeck.Core.Screens.Art;
 
 namespace SpaceDeck.App.Services;
 
 /// <summary>
 /// Cooler screens (<c>docs/SCREEN-PIPE.md</c>): one <see cref="CoolerScreenViewModel"/> per screen the collector reports,
-/// each drawing its dashboard and sending it while it is on and the collector is connected. Settings → Cooler screen
+/// each drawing its dashboard or ready-made display and sending it while it is on and the collector is connected. Settings → Cooler screen
 /// shows them. UI thread.
 /// </summary>
 /// <remarks>
 /// Nothing is sent unless the user turned a screen on. Frames stop when a screen is turned off, its dashboard is
 /// deleted, the collector disconnects (or is too old) and when the app exits; nothing is ever re-sent on its own, so the
-/// cooler shows its own screen again about 20 s later. A replay window never draws on a cooler.
+/// collector turns the cooler's screen black about 20 s later. When the readings stop while a dashboard is on, one last frame says
+/// so (<see cref="StoppedScreen"/>) and nothing follows until they are back. A replay window never draws on a cooler.
 /// </remarks>
 public sealed class CoolerScreenService : ObservableObject, IDisposable
 {
@@ -26,6 +28,7 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
     private readonly AppSettings _settings;
     private readonly DialogService _dialogs;
     private bool _disposed;
+    private bool _wasCoolerSilent;
 
     public CoolerScreenService(SensorStore store, DashboardViewModel dashboards, AppSettings settings, DialogService dialogs)
     {
@@ -45,6 +48,7 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
         store.PropertyChanged += OnStoreChanged;
         store.CatalogApplied += Refresh;
         dashboards.Dashboards.CollectionChanged += OnDashboardsChanged;
+        Themes.SkinManager.SkinChanged += OnSkinChanged;
         Refresh();
     }
 
@@ -54,6 +58,10 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
     public ObservableCollection<CoolerScreenViewModel> Screens { get; } = [];
 
     public bool IsEmpty => Screens.Count == 0;
+
+    /// <summary>For the page while <see cref="IsEmpty"/>: just after a start it isn't known yet whether there is a screen.</summary>
+    public string EmptyText => (_store.IsSettling && !AppMode.IsReplay ? "Waiting for the cooler’s screen." : "No cooler with a screen is connected.")
+        + " It appears here once FanControl runs with SpaceDeck’s Lian Li plugin and the plugin reports the screen.";
 
     public ObservableCollection<DashboardDocumentViewModel> Dashboards => _dashboards.Dashboards;
 
@@ -65,7 +73,22 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
         : _store.ConnectionState != ConnectionState.Connected ? "Waiting for the collector…"
         : _store.CollectorProtocolVersion < ProtocolInfo.ScreenVersion ? "The collector is older than this app: update it to use cooler screens."
         : _store.CollectorChangesRefused is { } refused ? refused
+        : IsCoolerSilent ? CoolerSilence.Text
         : null;
+
+    private bool IsCoolerSilent => CoolerSilence.IsSilent(_store.CoolerRestart, _store.SourceStatuses);
+
+    /// <summary>
+    /// "No readings since 9:14 PM" while the readings are stopped, else null. Always null in the classic look: there the
+    /// dashboard goes on with dashes, as before 0.3.
+    /// </summary>
+    internal string? NoReadings => _store.IsStale && Themes.SkinManager.NewLook ? _store.StaleText : null;
+
+    /// <summary>What a ready-made display on this screen says now; null while no sensors are known yet.</summary>
+    internal ArtModel? DisplayModel(ScreenTarget target) => PumpDisplaySource.Of(_store, target.HardwareId);
+
+    /// <summary>The readings are stopped, for a ready-made display: it has one rule for both looks, unlike <see cref="NoReadings"/>.</summary>
+    internal string? NoReadingsForDisplay => PumpDisplaySource.Stopped(_store);
 
     internal void Save() => _settings.Save();
 
@@ -107,6 +130,8 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
 
     internal void RequestEditLayout(DashboardDocumentViewModel dashboard) => EditLayoutRequested?.Invoke(dashboard);
 
+    internal void ShowError(string message) => _dialogs.ShowError(message);
+
     internal string? PickFile(string title, string filter) => _dialogs.PickOpenFile(title, filter);
 
     internal string? PickFolder(string title) => _dialogs.PickFolder(title);
@@ -138,7 +163,7 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
         }
     }
 
-    internal Task SendAsync(string hardwareId, byte[] jpeg) => _store.Client.SendScreenFrameAsync(hardwareId, jpeg);
+    internal Task SendAsync(string hardwareId, byte[] jpeg, CancellationToken cancellationToken) => _store.Client.SendScreenFrameAsync(hardwareId, jpeg, cancellationToken);
 
     public void Dispose()
     {
@@ -151,6 +176,7 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
         _store.PropertyChanged -= OnStoreChanged;
         _store.CatalogApplied -= Refresh;
         _dashboards.Dashboards.CollectionChanged -= OnDashboardsChanged;
+        Themes.SkinManager.SkinChanged -= OnSkinChanged;
         foreach (var screen in Screens)
         {
             screen.Dispose();
@@ -160,11 +186,28 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
 
     private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(SensorStore.IsStale))
+        {
+            foreach (var screen in Screens.Where(s => s.IsDisplayMode || Themes.SkinManager.NewLook))
+            {
+                screen.OnReadingsStoppedOrBack();
+            }
+        }
+
+        if (e.PropertyName == nameof(SensorStore.IsSettling))
+        {
+            OnPropertyChanged(nameof(EmptyText));
+        }
+
         if (e.PropertyName is nameof(SensorStore.Screens) or nameof(SensorStore.ConnectionState)
             or nameof(SensorStore.CollectorProtocolVersion) or nameof(SensorStore.SupportsScreens)
             or nameof(SensorStore.CollectorChangesRefused))
         {
             Refresh();
+        }
+        else if (e.PropertyName is nameof(SensorStore.CoolerRestart) or nameof(SensorStore.SourceStatuses) && IsCoolerSilent != _wasCoolerSilent)
+        {
+            Refresh(); // drawing for a cooler that takes nothing only costs time
         }
     }
 
@@ -178,6 +221,15 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
         UpdateScreenUse();
     }
 
+    /// <summary>Raised for a new look and a new accent too.</summary>
+    private void OnSkinChanged()
+    {
+        foreach (var screen in Screens)
+        {
+            screen.OnSkinChanged();
+        }
+    }
+
     /// <summary>One row per reported screen (settings are kept for screens that are away), then each starts or stops.</summary>
     private void Refresh()
     {
@@ -186,6 +238,7 @@ public sealed class CoolerScreenService : ObservableObject, IDisposable
             return;
         }
 
+        _wasCoolerSilent = IsCoolerSilent;
         var reported = _store.Screens;
         foreach (var gone in Screens.Where(s => reported.All(r => r.HardwareId != s.HardwareId)).ToList())
         {

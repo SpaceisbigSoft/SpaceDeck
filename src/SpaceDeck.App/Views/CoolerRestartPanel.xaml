@@ -1,0 +1,33 @@
+<UserControl x:Class="SpaceDeck.App.Views.CoolerRestartPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:SpaceDeck.App.Controls"
+             xmlns:themes="clr-namespace:SpaceDeck.App.Themes"
+             Focusable="True" IsTabStop="False" FocusVisualStyle="{DynamicResource Ui.FocusRing}"
+             AutomationProperties.Name="{Binding Content.Title}" AutomationProperties.HelpText="{Binding Content.Body}">
+  <UserControl.Resources>
+    <themes:VisibleWhenConverter x:Key="VisibleWhen" />
+  </UserControl.Resources>
+  <!--
+    "Cooler has stopped answering" (Controls board): DataContext = CoolerRestartViewModel, which has every word and says
+    what may be pressed. The only filled button of the page is the one that repairs.
+  -->
+  <Border Style="{DynamicResource Ui.SettingRow}" Visibility="{Binding IsVisible, Converter={StaticResource VisibleWhen}}">
+    <DockPanel>
+      <!-- Critical: the octagon, for a pump that slowed down or can't be read since the restart. -->
+      <controls:StateMark DockPanel.Dock="Left" State="Critical" Margin="0,1,12,0" VerticalAlignment="Top"
+                          Visibility="{Binding Content.IsPumpAlarm, Converter={StaticResource VisibleWhen}}" />
+      <StackPanel>
+        <TextBlock Text="{Binding Content.Title}" Style="{DynamicResource Ui.Label}" />
+        <TextBlock Text="{Binding Content.Body}" Margin="0,8,0,0" Style="{DynamicResource Ui.Caption}" FontSize="{DynamicResource Skin.Size.Body}"
+                   Visibility="{Binding Content.Body, Converter={StaticResource VisibleWhen}}" />
+        <StackPanel Orientation="Horizontal">
+          <Button x:Name="PrimaryButton" Margin="0,12,8,0" Style="{DynamicResource Ui.Button.Filled}" Content="{Binding Content.PrimaryText}"
+                  Command="{Binding PrimaryCommand}" Visibility="{Binding Content.PrimaryText, Converter={StaticResource VisibleWhen}}" />
+          <Button x:Name="SecondaryButton" Margin="0,12,0,0" Style="{DynamicResource Ui.Button}" Content="{Binding Content.SecondaryText}"
+                  Command="{Binding SecondaryCommand}" Visibility="{Binding Content.SecondaryText, Converter={StaticResource VisibleWhen}}" />
+        </StackPanel>
+      </StackPanel>
+    </DockPanel>
+  </Border>
+</UserControl>

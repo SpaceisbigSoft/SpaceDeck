@@ -16,6 +16,7 @@ public sealed class TileReading : ObservableObject, IDisposable
     private readonly TileSpec _spec;
     private readonly DisplayOptions _display;
     private ValueLevel _level;
+    private ReadingBar? _bar;
 
     public TileReading(SensorItem sensor, TileSpec spec, DisplayOptions display)
     {
@@ -31,7 +32,13 @@ public sealed class TileReading : ObservableObject, IDisposable
 
     public string Name => Sensor.Name;
 
+    /// <summary>The reading as the new look shows it; made when first asked for, so the classic look pays nothing.</summary>
+    public ReadingBar Bar => _bar ??= new ReadingBar(Sensor, _spec, _display);
+
     public float? Value => Sensor.Value;
+
+    /// <summary>What to say instead of the value (<see cref="SensorItem.State"/>).</summary>
+    public Core.Model.ReadingState State => Sensor.State;
 
     public TimeSeries History => Sensor.History;
 
@@ -47,8 +54,8 @@ public sealed class TileReading : ObservableObject, IDisposable
 
     public string DisplayUnit => Split(DisplayValue).Unit;
 
-    /// <summary>"min 31.0 °C · max 49.0 °C".</summary>
-    public string MinMaxText => $"min {DisplayMin} · max {DisplayMax}";
+    /// <summary>"min 31.0 °C · max 49.0 °C"; in the new look "Peak 49.0 °C · Low 31.0 °C".</summary>
+    public string MinMaxText => Themes.SkinManager.NewLook ? $"Peak {DisplayMax} · Low {DisplayMin}" : $"min {DisplayMin} · max {DisplayMax}";
 
     public double ScaleMinimum => _spec.ScaleMin ?? 0;
 
@@ -64,7 +71,11 @@ public sealed class TileReading : ObservableObject, IDisposable
         _ => _spec.Accent is { } a ? SkinManager.Brush($"Skin.Series.{a}") : SkinManager.Brush("Skin.Text"),
     };
 
-    public void Dispose() => Sensor.PropertyChanged -= OnSensorChanged;
+    public void Dispose()
+    {
+        Sensor.PropertyChanged -= OnSensorChanged;
+        _bar?.Dispose();
+    }
 
     private ValueLevel ComputeLevel()
     {
@@ -100,6 +111,9 @@ public sealed class TileReading : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(DisplayMin));
                 OnPropertyChanged(nameof(DisplayMax));
                 OnPropertyChanged(nameof(MinMaxText));
+                break;
+            case nameof(SensorItem.State):
+                OnPropertyChanged(nameof(State));
                 break;
             case nameof(SensorItem.ScaleMaximum):
                 OnPropertyChanged(nameof(ScaleMaximum));

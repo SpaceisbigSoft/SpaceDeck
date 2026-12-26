@@ -1,0 +1,144 @@
+<UserControl x:Class="SpaceDeck.App.Views.BarChoicesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:SpaceDeck.App.Controls"
+             xmlns:vm="clr-namespace:SpaceDeck.App.ViewModels"
+             x:Name="Root" Focusable="False">
+  <!-- "Bars in this section" (DataContext: BarChoicesViewModel): each style beside a small bar drawn in it, then one row per choice. -->
+  <UserControl.Resources>
+    <vm:SectionChoiceConverter x:Key="Is" />
+
+    <Style x:Key="Sample" TargetType="c:StepBar">
+      <!-- as the sidebar has them -->
+      <Setter Property="c:FullLoadTone.IsStrong" Value="True" />
+      <Setter Property="Width" Value="99" />
+      <Setter Property="Margin" Value="16,0,0,0" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Fraction" Value="0.6" />
+      <Setter Property="Fill" Value="{Binding BarColour.Value, Converter={StaticResource SeriesBrush}}" />
+    </Style>
+
+    <DataTemplate x:Key="NamedColour">
+      <StackPanel Orientation="Horizontal">
+        <Rectangle Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center" Fill="{Binding Value, Converter={StaticResource SeriesBrush}}" />
+        <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <StackPanel>
+    <TextBlock Text="{Binding Heading, ElementName=Root}" Style="{DynamicResource Ui.Heading}" Margin="0,0,0,8" />
+
+    <!-- One group for the keyboard: the four are children of one panel. -->
+    <Grid Margin="0,0,0,12" Visibility="{Binding HasStyles, ElementName=Root, Converter={StaticResource VisibleWhen}}">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="32" />
+        <RowDefinition Height="32" />
+      </Grid.RowDefinitions>
+      <!-- A 2 % meter from the classic look is drawn with small steps, its marker with the end mark. -->
+      <RadioButton Content="Small steps" Style="{DynamicResource Ui.Radio}"
+                   IsChecked="{Binding BarStyle, Converter={StaticResource Is}, ConverterParameter='steps5 steps2'}" />
+      <RadioButton Grid.Column="2" Content="Large steps" Style="{DynamicResource Ui.Radio}"
+                   IsChecked="{Binding BarStyle, Converter={StaticResource Is}, ConverterParameter=steps10}" />
+      <RadioButton Grid.Row="1" Content="Solid" Style="{DynamicResource Ui.Radio}"
+                   IsChecked="{Binding BarStyle, Converter={StaticResource Is}, ConverterParameter=solid}" />
+      <RadioButton Grid.Row="1" Grid.Column="2" Content="End mark" Style="{DynamicResource Ui.Radio}"
+                   IsChecked="{Binding BarStyle, Converter={StaticResource Is}, ConverterParameter='accent marker'}" />
+      <c:StepBar Grid.Column="1" BarStyle="steps5" Style="{StaticResource Sample}" />
+      <c:StepBar Grid.Column="3" BarStyle="steps10" Style="{StaticResource Sample}" />
+      <c:StepBar Grid.Row="1" Grid.Column="1" BarStyle="solid" Style="{StaticResource Sample}" />
+      <c:StepBar Grid.Row="1" Grid.Column="3" BarStyle="accent" Style="{StaticResource Sample}" />
+    </Grid>
+
+    <Border Style="{DynamicResource Ui.SettingRow}">
+      <DockPanel>
+        <Border DockPanel.Dock="Right" Style="{DynamicResource Ui.Segments}" Margin="16,0,0,0" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal">
+            <RadioButton Content="Whole bar" Style="{DynamicResource Ui.Segment}"
+                         IsChecked="{Binding NearMax, Converter={StaticResource Is}, ConverterParameter=whole}" />
+            <RadioButton Content="Top end" Style="{DynamicResource Ui.Segment}"
+                         IsChecked="{Binding NearMax, Converter={StaticResource Is}, ConverterParameter=top}" />
+            <RadioButton Content="Off" Style="{DynamicResource Ui.Segment}"
+                         IsChecked="{Binding NearMax, Converter={StaticResource Is}, ConverterParameter=off}" />
+          </StackPanel>
+        </Border>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="Color near the maximum" Style="{DynamicResource Ui.Label}" />
+          <TextBlock Text="Load, power and fans change color at full load. Memory warns." Style="{DynamicResource Ui.Caption}" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Border Style="{DynamicResource Ui.SettingRow}" IsEnabled="{Binding HasNearMaxThresholds}">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
+          <ComboBox ItemsSource="{Binding FirstStarts}" SelectedItem="{Binding FirstStart}" Style="{DynamicResource Ui.ComboBox}" Width="86"
+                    AutomationProperties.Name="Memory warns from" />
+          <ComboBox ItemsSource="{Binding SecondStarts}" SelectedItem="{Binding SecondStart}" Style="{DynamicResource Ui.ComboBox}" Width="86" Margin="8,0,0,0"
+                    AutomationProperties.Name="Memory is critical and full load begins from" />
+        </StackPanel>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="Starts at" Style="{DynamicResource Ui.Label}" />
+          <TextBlock Text="Memory warns at the first, critical at the second. Full load uses the second." Style="{DynamicResource Ui.Caption}" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Border Style="{DynamicResource Ui.SettingRow}">
+      <DockPanel>
+        <Border DockPanel.Dock="Right" Style="{DynamicResource Ui.Segments}" Margin="16,0,0,0" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal">
+            <RadioButton Content="{Binding Ink}" Style="{DynamicResource Ui.Segment}"
+                         IsChecked="{Binding TextColor, Converter={StaticResource Is}, ConverterParameter=ink}" />
+            <RadioButton Content="As the bar" Style="{DynamicResource Ui.Segment}"
+                         IsChecked="{Binding TextColor, Converter={StaticResource Is}, ConverterParameter=bar}" />
+            <RadioButton Content="Own" Style="{DynamicResource Ui.Segment}"
+                         IsChecked="{Binding TextColor, Converter={StaticResource Is}, ConverterParameter=own}" />
+          </StackPanel>
+        </Border>
+        <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding NumberColours}" SelectedItem="{Binding NumberColour}" ItemTemplate="{StaticResource NamedColour}"
+                  Style="{DynamicResource Ui.ComboBox}" Width="150" Margin="16,0,0,0" VerticalAlignment="Center"
+                  AutomationProperties.Name="The numbers’ own color" Visibility="{Binding HasOwnTextColor, Converter={StaticResource VisibleWhen}}" />
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="Number color" Style="{DynamicResource Ui.Label}" />
+          <TextBlock Text="{Binding NumberHint}" Style="{DynamicResource Ui.Caption}" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Border Style="{DynamicResource Ui.SettingRow}">
+      <DockPanel>
+        <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding Colours}" SelectedItem="{Binding BarColour}" ItemTemplate="{StaticResource NamedColour}"
+                  Style="{DynamicResource Ui.ComboBox}" Width="150" Margin="16,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Bar color" />
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="Bar color" Style="{DynamicResource Ui.Label}" />
+          <TextBlock Text="{Binding BarColourHint}" Style="{DynamicResource Ui.Caption}" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Border Style="{DynamicResource Ui.SettingRow}">
+      <DockPanel>
+        <Border DockPanel.Dock="Right" Style="{DynamicResource Ui.Segments}" Margin="16,0,0,0" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal">
+            <RadioButton Content="RPM" Style="{DynamicResource Ui.Segment}"
+                         IsChecked="{Binding FanNumbers, Converter={StaticResource Is}, ConverterParameter=rpm}" />
+            <RadioButton Content="Percent" Style="{DynamicResource Ui.Segment}"
+                         IsChecked="{Binding FanNumbers, Converter={StaticResource Is}, ConverterParameter=percent}" />
+          </StackPanel>
+        </Border>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="Fan numbers" Style="{DynamicResource Ui.Label}" />
+          <TextBlock Text="Percent is of the fan’s highest speed." Style="{DynamicResource Ui.Caption}" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+  </StackPanel>
+</UserControl>

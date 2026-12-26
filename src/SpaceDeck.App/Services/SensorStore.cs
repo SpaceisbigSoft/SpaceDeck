@@ -4,9 +4,11 @@ using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Calculated;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
+using SpaceDeck.Core.Readings;
 
 namespace SpaceDeck.App.Services;
 
@@ -21,6 +23,7 @@ public sealed partial class SensorStore : ObservableObject
     private readonly CollectorClient _client;
     private readonly SensorCustomizationService _customizations;
     private SensorItem[] _ordered = [];
+    private (SensorItem Core, SensorItem[] Threads)[] _coreLoads = [];
     private SensorItem[] _calcItems = [];
     private CalculatedSensor[] _calcDefs = [];
     private (float Min, float Max)[] _calcRange = [];
@@ -65,9 +68,19 @@ public sealed partial class SensorStore : ObservableObject
     [ObservableProperty]
     private DateTimeOffset? _staleSince;
 
-    /// <summary>"No data since 9:14 PM" while <see cref="IsStale"/>; null otherwise.</summary>
+    /// <summary>"No readings since 9:14 PM" (classic: "No data since…") while <see cref="IsStale"/>; null otherwise.</summary>
     [ObservableProperty]
     private string? _staleText;
+
+    /// <summary>
+    /// The first half minute after SpaceDeck started, the collector restarted or the PC woke up (<see cref="DeviceWait"/>):
+    /// what isn't there yet is waited for, not called missing. Changes after every sensor's <see cref="SensorItem.State"/>.
+    /// </summary>
+    [ObservableProperty]
+    private bool _isSettling = true;
+
+    private readonly DeviceWait _wait = new();
+    private DateTime _statesDay = DateTime.Today;
 
     /// <summary>The connection as the status dot shows it: connected without readings isn't live.</summary>
     public ConnectionState LiveState => IsStale && ConnectionState == ConnectionState.Connected ? ConnectionState.Connecting : ConnectionState;
@@ -82,6 +95,10 @@ public sealed partial class SensorStore : ObservableObject
     /// <summary>The collector's stability logbook and crash reports; null until it sends them (an older collector never does).</summary>
     [ObservableProperty]
     private StabilityMessage? _stability;
+
+    /// <summary>Whether the cooler's USB connection may be restarted; null until the collector says (an older one never does).</summary>
+    [ObservableProperty]
+    private CoolerRestartMessage? _coolerRestart;
 
     /// <summary>Protocol version the collector reported in Hello (0 before connecting).</summary>
     [ObservableProperty]
@@ -108,6 +125,7 @@ public sealed partial class SensorStore : ObservableObject
             if (state != ConnectionState.Connected)
             {
                 CollectorStatus = null; // stale once disconnected; a fresh one follows the next Hello
+                CoolerRestart = null;
             }
         });
         client.ConnectionProblemChanged += problem => Post(() => ConnectionProblem = problem);
@@ -124,19 +142,30 @@ public sealed partial class SensorStore : ObservableObject
             CollectorProtocolVersion = hello.ProtocolVersion;
             CollectorStatus = null; // a newer one follows (or never, from an older collector)
             Stability = null; // likewise
+            CoolerRestart = null; // likewise
             ServerVersion = hello.ServerVersion;
             PollIntervalMs = hello.PollIntervalMs;
+            StartSettling();
         });
         client.StatusReceived += statuses => Post(() => SourceStatuses = statuses);
         client.StabilityReceived += stability => Post(() => Stability = stability);
+        client.CoolerRestartReceived += state => Post(() =>
+        {
+            CoolerRestart = state;
+            CoolerRestartReceived?.Invoke(); // also when nothing changed: it may be the answer to a press
+        });
         client.CatalogReceived += catalog => Post(() => ApplyCatalog(catalog));
         client.ValuesReceived += OnValues;
         _freshnessTimer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(1) };
         _freshnessTimer.Tick += (_, _) => CheckFreshness();
         _freshnessTimer.Start();
+        Appearance.Changed += RefreshStates; // 12- or 24-hour clock
+        Themes.SkinManager.NewLookChanged += (_, _) => _ = NameSticksAsync();
+        Appearance.Changed += () => OnPropertyChanged(nameof(MinMaxSinceText));
+        Themes.SkinManager.NewLookChanged += (_, _) => OnPropertyChanged(nameof(MinMaxSinceText));
         Themes.SkinManager.SkinChanged += () =>
         {
-            foreach (var item in _ordered.Concat(_calcItems))
+            foreach (var item in AllItems)
             {
                 item.RefreshDisplay();
             }
@@ -163,8 +192,8 @@ public sealed partial class SensorStore : ObservableObject
     /// <summary>"Min/max since 10:42 PM (reset)" / "… since the collector started".</summary>
     public string MinMaxSinceText => CollectorStatus switch
     {
-        { MinMaxResetUnixMs: { } reset } => $"Min/max since {Local(reset):g} (reset)",
-        { StartedUnixMs: > 0 } s => $"Min/max since the collector started, {Local(s.StartedUnixMs):g}",
+        { MinMaxResetUnixMs: { } reset } => $"Min/max since {Appearance.When(Local(reset))} (reset)",
+        { StartedUnixMs: > 0 } s => $"Min/max since the collector started, {Appearance.When(Local(s.StartedUnixMs))}",
         _ => "",
     };
 
@@ -217,7 +246,7 @@ public sealed partial class SensorStore : ObservableObject
             _byId.Remove(_calcItems[i].Id);
         }
 
-        _calcDefs = [.. _settings.CalculatedSensors];
+        _calcDefs = [.. _settings.CalculatedSensors.Select(c => c.Clone())]; // copies: replacing a sensor changes the inputs in place
         var items = new SensorItem[_calcDefs.Length];
         var ranges = new (float, float)[_calcDefs.Length];
         for (var i = 0; i < _calcDefs.Length; i++)
@@ -240,9 +269,30 @@ public sealed partial class SensorStore : ObservableObject
         foreach (var item in _calcItems)
         {
             item.ApplyOverride(_customizations.Get(item.Id));
+            item.SetSettling(IsSettling);
             _byId[item.Id] = item;
             Sensors.Add(item);
         }
+    }
+
+    /// <summary>An input was replaced (<see cref="SensorLinker"/>): the sum is of other sensors now, with its own lows and peaks.</summary>
+    private bool HasCalculatedChanged()
+    {
+        var now = _settings.CalculatedSensors;
+        if (now.Count != _calcDefs.Length)
+        {
+            return true;
+        }
+
+        for (var i = 0; i < _calcDefs.Length; i++)
+        {
+            if (now[i].Id != _calcDefs[i].Id || !Same(now[i], _calcDefs[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool Same(CalculatedSensor a, CalculatedSensor b) =>
@@ -294,15 +344,21 @@ public sealed partial class SensorStore : ObservableObject
     /// </summary>
     public async Task<string?> ResetMinMaxAsync(IReadOnlyList<string>? sensorIds)
     {
-        ResetCalculatedMinMax(sensorIds);
         if (CollectorChangesRefused is { } refused)
         {
-            return refused;
+            return refused; // first: refused means that nothing was reset
         }
 
+        sensorIds = WithThreads(sensorIds);
         try
         {
             await _client.ResetMinMaxAsync(sensorIds);
+            ResetCalculatedMinMax(sensorIds);
+            foreach (var item in AllItems.Where(i => sensorIds is null || sensorIds.Contains(i.Id)))
+            {
+                item.RestartExtremeTimes();
+            }
+
             return null;
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException)
@@ -310,6 +366,11 @@ public sealed partial class SensorStore : ObservableObject
             return "Couldn't reach the collector.";
         }
     }
+
+    /// <summary>A core's load is the app's own: the collector only knows its threads', whose peaks it is made of.</summary>
+    internal IReadOnlyList<string>? WithThreads(IReadOnlyList<string>? sensorIds) =>
+        sensorIds is null ? null
+        : [.. sensorIds.Concat(_coreLoads.Where(c => sensorIds.Contains(c.Core.Id)).SelectMany(c => c.Threads).Select(t => t.Id)).Distinct(StringComparer.Ordinal)];
 
     /// <summary>
     /// Asks the collector to close and reopen its hardware sources. Null when the request went out; otherwise why not,
@@ -330,11 +391,42 @@ public sealed partial class SensorStore : ObservableObject
         try
         {
             await _client.RestartSensorsAsync();
+            StartSettling();
             return null;
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException)
         {
             return "Couldn't reach the collector.";
+        }
+    }
+
+    /// <summary>Raised on the UI thread for every <see cref="CoolerRestart"/> from the collector.</summary>
+    public event Action? CoolerRestartReceived;
+
+    /// <summary>
+    /// Asks the collector to restart the cooler's USB connection (only on the user's press). Null when the request went out;
+    /// otherwise why not, for the user.
+    /// </summary>
+    public async Task<string?> RestartCoolerUsbAsync()
+    {
+        if (CoolerRestart is null)
+        {
+            return SpaceDeck.Core.Cooling.CoolerRestartText.OlderCollector;
+        }
+
+        if (CollectorChangesRefused is { } refused)
+        {
+            return refused;
+        }
+
+        try
+        {
+            await _client.RestartCoolerUsbAsync();
+            return null;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException)
+        {
+            return "Couldn't reach SpaceDeck's background service.";
         }
     }
 
@@ -368,6 +460,14 @@ public sealed partial class SensorStore : ObservableObject
 
     private static DateTime Local(long unixMs) => DateTimeOffset.FromUnixTimeMilliseconds(unixMs).LocalDateTime;
 
+    /// <summary>
+    /// The load of each processor core with several threads (<see cref="Core.Readings.CoreLoads"/>), for sections. Found by id
+    /// too, but not among <see cref="Sensors"/>: the collector doesn't know them, so no list or picker offers them.
+    /// </summary>
+    internal IEnumerable<SensorItem> CoreLoadItems => _coreLoads.Select(c => c.Core);
+
+    private IEnumerable<SensorItem> AllItems => _ordered.Concat(CoreLoadItems).Concat(_calcItems);
+
     /// <summary>All sensors in catalog order. Rebuilt when the collector sends a new catalog.</summary>
     public ObservableCollection<SensorItem> Sensors { get; } = [];
 
@@ -384,6 +484,10 @@ public sealed partial class SensorStore : ObservableObject
     /// <summary>Sensors by their stable collector id (dashboards reference sensors this way).</summary>
     public IReadOnlyDictionary<string, SensorItem> SensorsById => _byId;
 
+    /// <summary>What a sensor measures, also one that is gone; null when that can't be told.</summary>
+    public SensorKind? KindOf(string id) =>
+        _byId.TryGetValue(id, out var sensor) ? sensor.Kind : _customizations.Known(id)?.Kind ?? SensorMatcher.KindFromId(id);
+
     public TemperatureUnit TemperatureUnit
     {
         get => Display.TemperatureUnit;
@@ -397,7 +501,7 @@ public sealed partial class SensorStore : ObservableObject
             Display.TemperatureUnit = value;
             _settings.TemperatureUnit = value;
             _settings.Save();
-            foreach (var item in _ordered.Concat(_calcItems))
+            foreach (var item in AllItems)
             {
                 item.RefreshDisplay();
             }
@@ -419,7 +523,7 @@ public sealed partial class SensorStore : ObservableObject
     {
         if (sensorId is null)
         {
-            foreach (var item in _ordered.Concat(_calcItems))
+            foreach (var item in AllItems)
             {
                 item.ApplyOverride(_customizations.Get(item.Id));
             }
@@ -435,10 +539,18 @@ public sealed partial class SensorStore : ObservableObject
     /// <summary>Once a second: blanks every sensor when the readings stopped (the next frame brings them back).</summary>
     private void CheckFreshness()
     {
+        ShowSettling(_wait.Check(Environment.TickCount64));
+        if (_statesDay != DateTime.Today)
+        {
+            _statesDay = DateTime.Today;
+            RefreshStates(); // "since 9:14 PM" was yesterday now
+            OnPropertyChanged(nameof(MinMaxSinceText)); // so was this
+        }
+
         // TickCount64 also counts time asleep, which is how the rule notices a wake.
         if (_freshness.Check(Environment.TickCount64, DateTimeOffset.Now, ConnectionState == ConnectionState.Connected, PollIntervalMs) && !IsStale)
         {
-            foreach (var item in _ordered.Concat(_calcItems))
+            foreach (var item in AllItems)
             {
                 item.Blank();
             }
@@ -450,17 +562,47 @@ public sealed partial class SensorStore : ObservableObject
     private void ShowFreshness()
     {
         StaleSince = _freshness.StaleSince;
-        StaleText = StaleSince is { } since ? $"No data since {SinceText(since.LocalDateTime)}" : null;
+        StaleText = StaleSince?.LocalDateTime is { } since ? StaleWords(since) : null;
         IsStale = _freshness.IsStale;
     }
 
-    /// <summary>The time, with the date when it wasn't today.</summary>
-    private static string SinceText(DateTime since) =>
-        since.Date == DateTime.Today ? Appearance.Time(since) : $"{since:d} {Appearance.Time(since)}";
+    /// <summary>The classic look keeps its words from 0.2.3; the date reads the same in both.</summary>
+    internal static string StaleWords(DateTime since) =>
+        Themes.SkinManager.NewLook ? ReadingState.NoReadingsSince(since, DateTime.Now, t => Appearance.Time(t))
+        : $"No data since {Core.Status.StatusNames.When(since, DateTime.Now, t => Appearance.Time(t))}";
+
+    private void StartSettling()
+    {
+        _wait.Begin(Environment.TickCount64);
+        ShowSettling(true);
+    }
+
+    internal void ShowSettling(bool settling)
+    {
+        if (settling == IsSettling)
+        {
+            return;
+        }
+
+        foreach (var item in AllItems)
+        {
+            item.SetSettling(settling);
+        }
+
+        IsSettling = settling;
+    }
+
+    private void RefreshStates()
+    {
+        foreach (var item in AllItems)
+        {
+            item.RefreshState();
+        }
+    }
 
     private void Post(Action action) => _dispatcher.InvokeAsync(action);
 
-    private void OnValues(ValuesMessage values)
+    internal void OnValues(ValuesMessage values)
     {
         Interlocked.Exchange(ref _pendingValues, values);
         if (Interlocked.Exchange(ref _valuesScheduled, 1) == 0)
@@ -478,17 +620,33 @@ public sealed partial class SensorStore : ObservableObject
             return;
         }
 
+        if (HasCalculatedChanged())
+        {
+            RebuildCalculated();
+        }
+
         var count = Math.Min(_ordered.Length, values.Values.Length);
         for (var i = 0; i < count; i++)
         {
             _ordered[i].Update(values.Values[i], At(values.Min, i), At(values.Max, i), values.TimestampUnixMs);
         }
 
+        UpdateCoreLoads(values.TimestampUnixMs);
         UpdateCalculated(values.TimestampUnixMs);
         _freshness.DataArrived(Environment.TickCount64, DateTimeOffset.FromUnixTimeMilliseconds(values.TimestampUnixMs));
         ShowFreshness();
         LastUpdate = DateTimeOffset.FromUnixTimeMilliseconds(values.TimestampUnixMs).LocalDateTime;
         ValuesApplied?.Invoke(values.TimestampUnixMs);
+    }
+
+    /// <summary>After the threads: each core's load is that of its busiest one. No lowest value: the threads' own don't tell it.</summary>
+    internal void UpdateCoreLoads(long timestampUnixMs)
+    {
+        foreach (var (core, threads) in _coreLoads)
+        {
+            var shown = threads.Where(t => !t.IsHidden);
+            core.Update(CoreLoads.Busiest(shown.Select(t => t.Value)), null, CoreLoads.Busiest(shown.Select(t => t.Max)), timestampUnixMs);
+        }
     }
 
     private static float? At(float?[] array, int index) => index < array.Length ? array[index] : null;
@@ -524,31 +682,62 @@ public sealed partial class SensorStore : ObservableObject
                 Display))
             .ToArray();
 
-        foreach (var item in items)
+        // Same sensor as before a reconnect or hardware change: its value, min/max and history go on.
+        void Continue(SensorItem item)
         {
-            item.ApplyOverride(_customizations.Get(item.Id));
-
-            // Same sensor as before a reconnect or hardware change: its value, min/max and history go on.
             if (_seen.TryGetValue(item.Id, out var earlier))
             {
                 item.ContinueFrom(earlier, keepValue: !IsStale && _byId.TryGetValue(item.Id, out var shown) && ReferenceEquals(shown, earlier));
             }
 
             _seen[item.Id] = item;
+            item.SetSettling(IsSettling);
         }
 
+        foreach (var item in items)
+        {
+            item.ApplyOverride(_customizations.Get(item.Id));
+            Continue(item);
+        }
+
+        _coreLoads = [.. CoreLoads.Group(catalog.Sensors).Select(g =>
+        {
+            SensorItem[] threads = [.. g.Threads.Select(i => items[i])];
+            var first = threads[0];
+            var core = new SensorItem(new SensorInfo(first.Id + "#core", first.HardwareId, g.Name, SensorKind.Load, first.Unit, "calc", null), first.GroupName, first.HardwareKind, Display);
+            Continue(core);
+            foreach (var thread in threads)
+            {
+                thread.CoreLoad = core;
+            }
+
+            return (core, threads);
+        })];
+
+        foreach (var row in ViewModels.FanRow.Build(items))
+        {
+            row.Fan.Duty = row.Duty;
+        }
+
+        _customizations.RecordHardware(items); // first: it takes the names from before this list
         _customizations.RecordKnown(items);
         MotherboardName = catalog.Hardware.FirstOrDefault(h => h.Kind == HardwareKind.Motherboard)?.Name;
 
         _catalogVersion = catalog.Version;
         _ordered = items;
         _byId = items.GroupBy(i => i.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        foreach (var core in CoreLoadItems)
+        {
+            _byId.TryAdd(core.Id, core);
+        }
+
         Sensors.Clear();
         foreach (var item in items)
         {
             Sensors.Add(item);
         }
 
+        _ = NameSticksAsync();
         BuildCalculated(); // keeps the items of unchanged definitions, with their history and min/max
         Hardware = catalog.Hardware;
         HardwareCount = catalog.Hardware.Count;
@@ -559,6 +748,51 @@ public sealed partial class SensorStore : ObservableObject
             .Select(h => new ScreenTarget(h.Id, h.Name, h.Screen!.Width, h.Screen.Height))];
         CatalogApplied?.Invoke();
         _ = BackfillHistoryAsync(catalog.Version, items);
+    }
+
+    /// <summary>
+    /// The new look calls memory sticks by their slot, as the sidebar does. LibreHardwareMonitor counts from 0, so its
+    /// "DIMM #1" is the stick in slot 2. The classic look keeps the names it had.
+    /// </summary>
+    private async Task NameSticksAsync()
+    {
+        if (!Themes.SkinManager.NewLook)
+        {
+            NameSticks([]);
+            return;
+        }
+
+        if (MemoryModules.IsRead)
+        {
+            NameSticks(MemoryModules.All);
+            return;
+        }
+
+        // Windows can take seconds to answer: never on the UI thread. It answers with an empty list when it can't.
+        var installed = await Task.Run(() => MemoryModules.All);
+        if (Themes.SkinManager.NewLook && NameSticks(installed))
+        {
+            CustomizationApplied?.Invoke(null); // tiles and lists took the names over already
+        }
+    }
+
+    /// <summary>True when a shown name or heading changed.</summary>
+    internal bool NameSticks(IReadOnlyList<MemoryModule> installed)
+    {
+        var sticks = _ordered.Where(s => s is { HardwareKind: HardwareKind.Memory, Kind: SensorKind.Temperature } && MemorySlots.IsStickName(s.OriginalName)).ToList();
+        var names = MemorySlots.StickNames([.. sticks.Select(s => s.OriginalName)], [.. installed.Select(m => m.Slot)]);
+        var changed = false;
+        for (var i = 0; i < sticks.Count; i++)
+        {
+            changed |= sticks[i].SetSlotName(names[i]);
+            var heading = names[i] is { } slot ? MemorySlots.GroupHeading(sticks[i].GroupName, slot) : null;
+            foreach (var sensor in _ordered.Where(s => s.HardwareId == sticks[i].HardwareId))
+            {
+                changed |= sensor.SetSlotHeading(heading);
+            }
+        }
+
+        return changed;
     }
 
     /// <summary>
@@ -590,6 +824,7 @@ public sealed partial class SensorStore : ObservableObject
             for (var i = 0; i < batch.Length && i < response.Values.Length; i++)
             {
                 batch[i].History.Backfill(response.TimestampsUnixMs, batch[i].CorrectRaw(response.Values[i]));
+                batch[i].FindTimes();
             }
         }
     }

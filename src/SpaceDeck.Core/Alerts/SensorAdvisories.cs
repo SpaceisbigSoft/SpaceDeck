@@ -20,6 +20,14 @@ public static class SensorAdvisories
         rpm is { } r && !double.IsNaN(r) && r < 1
         && dutyPercent is { } d && !double.IsNaN(d) && d >= StallDutyPercent;
 
+    /// <summary>
+    /// True when a fan at 0 rpm stopped on purpose: it is known to be driven below <see cref="StallDutyPercent"/>. Without a
+    /// duty nobody can tell (an empty header reads 0 too).
+    /// </summary>
+    public static bool IsStoppedOnPurpose(double? rpm, double? dutyPercent) =>
+        rpm is { } r && !double.IsNaN(r) && r < 1
+        && dutyPercent is { } d && !double.IsNaN(d) && d < StallDutyPercent;
+
     /// <summary>The missed-readings count after one more update: reset by a reading, else one more (saturating).</summary>
     public static int CountMissed(int missed, bool hasReading) =>
         hasReading ? 0 : missed == int.MaxValue ? missed : missed + 1;

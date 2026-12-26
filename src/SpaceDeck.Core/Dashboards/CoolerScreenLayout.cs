@@ -1,4 +1,5 @@
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.Core.Dashboards;
 
@@ -40,9 +41,9 @@ public static class CoolerScreenLayout
             .FirstOrDefault() ?? [];
 
         var coolant = cooler.FirstOrDefault(s => s.Kind == SensorKind.Temperature && Has(s, "Coolant"))
-            ?? cooler.FirstOrDefault(s => s.Kind == SensorKind.Temperature)
+            ?? cooler.FirstOrDefault(IsCoolant) // never just any temperature of the cooler: it may not be the liquid's
             ?? sensors.FirstOrDefault(s => s.Kind == SensorKind.Temperature && Has(s, "Coolant"))
-            ?? PickNamed(sensors, HardwareKind.Cooler, SensorKind.Temperature, ["Coolant", "Liquid", "Water"]);
+            ?? sensors.FirstOrDefault(s => s.HardwareKind == HardwareKind.Cooler && IsCoolant(s));
         var pump = cooler.FirstOrDefault(s => s.Kind == SensorKind.Fan && Has(s, "Pump"))
             ?? sensors.FirstOrDefault(s => s.Kind == SensorKind.Fan && Has(s, "Pump"));
 
@@ -74,13 +75,14 @@ public static class CoolerScreenLayout
     }
 
     /// <summary>The built-in layout for these readings, as a screen layout for a <paramref name="width"/> × <paramref name="height"/> screen.</summary>
-    public static DashboardDocument Create(CoolerScreenPicks picks, int width, int height)
+    /// <param name="newLook">The coolant stands before the graphics card, which is named "GPU core" there; the pump says whose reading it is.</param>
+    public static DashboardDocument Create(CoolerScreenPicks picks, int width, int height, bool newLook = false)
     {
         ArgumentNullException.ThrowIfNull(picks);
         var screen = new DashboardScreen
         {
-            Width = Math.Clamp(width, 1, DashboardScreen.MaxSide),
-            Height = Math.Clamp(height, 1, DashboardScreen.MaxSide),
+            Width = Math.Clamp(width, 1, DashboardScreen.CoolerMaxSide),
+            Height = Math.Clamp(height, 1, DashboardScreen.CoolerMaxSide),
         };
         var doc = new DashboardDocument { Name = Name, Screen = screen };
 
@@ -92,17 +94,17 @@ public static class CoolerScreenLayout
 
         if (picks.Gpu is { } gpu)
         {
-            readings.Add(("GPU", gpu));
+            readings.Add((newLook ? "GPU core" : "GPU", gpu));
         }
 
         if (picks.Coolant is { } coolant)
         {
-            readings.Add(("Coolant", coolant));
+            readings.Insert(newLook && picks.Gpu is not null ? readings.Count - 1 : readings.Count, ("Coolant", coolant));
         }
 
         if (picks.Pump is { } pump)
         {
-            readings.Add(("Pump", pump));
+            readings.Add((newLook ? Status.StatusNames.Pump(pump.HardwareKind) ?? "Pump" : "Pump", pump));
         }
 
         var cells = Arrange(readings.Count, ScreenLayoutGrid.For(screen));
@@ -137,6 +139,8 @@ public static class CoolerScreenLayout
             new CellRect(0, top + middle, columns, rest - middle),
         ];
     }
+
+    private static bool IsCoolant(ScreenSensor sensor) => StatusNames.IsCoolant(sensor.Kind, sensor.OriginalName);
 
     private static bool Has(ScreenSensor sensor, string text) => sensor.OriginalName.Contains(text, StringComparison.OrdinalIgnoreCase);
 

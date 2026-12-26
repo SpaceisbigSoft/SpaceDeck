@@ -172,6 +172,14 @@ if (!isReplay)
         sp.GetRequiredService<ScreenRelay>(),
         sp.GetRequiredService<IPluginClientVerifier>(),
         sp.GetRequiredService<ILogger<ScreenPipeServer>>()));
+
+    // The user's "Restart cooler USB": Windows restarts a hung cooler's USB device (docs/PROTOCOL.md). Never by itself.
+    builder.Services.AddHostedService(sp => new CoolerUsbRestarter(
+        sp.GetRequiredService<SensorHub>(),
+        sp.GetRequiredService<PluginBridgeSource>(),
+        new WindowsCoolerUsb(),
+        new CoolerRestartLog(dataDirectoryUsable ? dataDirectory : null),
+        sp.GetRequiredService<ILogger<CoolerUsbRestarter>>()));
 }
 
 FileLoggerProvider? fileLogger = null;
@@ -188,7 +196,8 @@ void ExitAfterCrash()
     Environment.Exit(1);
 }
 
-builder.Services.AddSingleton<ISensorSourceFactory>(sp => new DefaultSensorSourceFactory(sp.GetService<PluginBridgeSource>(), sp.GetRequiredService<ILoggerFactory>()));
+builder.Services.AddSingleton<ISensorSourceFactory>(sp => new DefaultSensorSourceFactory(sp.GetService<PluginBridgeSource>(), sp.GetRequiredService<ILoggerFactory>(),
+    dataDirectory: dataDirectoryUsable ? dataDirectory : null));
 builder.Services.AddHostedService(sp => new PollingService(
     sp.GetRequiredService<SensorHub>(),
     sp.GetRequiredService<ISensorSourceFactory>(),
@@ -265,13 +274,21 @@ if (crashRingProblem is not null)
     CrashRecorderLog.LogDisabled(startupLogger, crashRingProblem);
 }
 
-if (restartHistory)
+if (!isReplay)
 {
     // A clean stop isn't counted at the next start. Marked as soon as stopping starts: at a Windows shutdown or update
     // reboot the process can be ended before RunAsync returns.
     host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(() =>
     {
-        if (!crashing)
+        // Stopping because a side service failed: end with an error code before Windows hears of a clean stop, or the
+        // collector would stay off. Not in a restart loop: then it is what keeps failing.
+        if (!crashing && FailedServices.FindToRestartFor(host.Services.GetServices<IHostedService>()) is { } failed)
+        {
+            FailedServices.LogFailed(startupLogger, failed.Error, failed.Name);
+            ExitAfterCrash();
+        }
+
+        if (!crashing && restartHistory)
         {
             RestartHistory.Stopped(dataDirectory);
         }

@@ -10,7 +10,8 @@
 
   Not installed: the PawnIO driver (users get it from pawnio.eu; the finish page says so when it's missing).
   Upgrades replace the whole product (major upgrade) and keep %ProgramData%\SpaceDeck and %AppData%\SpaceDeck.
-  Uninstall removes the program files and the service; settings, history and logs stay.
+  Uninstall removes the program files, the service and the "start with Windows" entry of the user who uninstalls; settings,
+  history and logs stay (0.3.0 and later put that entry back when they are installed again), and so does PawnIO (other programs may use it).
   The collector locks down %ProgramData%\SpaceDeck itself when it starts (DataDirectorySecurity).
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
@@ -29,7 +30,14 @@
 
     <!-- Remove the old version before installing the new one, so files and the service are always replaced cleanly. -->
     <MajorUpgrade Schedule="afterInstallInitialize"
-                  DowngradeErrorMessage="A newer version of SpaceDeck is already installed. Uninstall it first to go back to an older version." />
+                  DowngradeErrorMessage="A newer version of SpaceDeck is already installed. Uninstall it first to go back to an older version. Then check in its Settings that it starts with Windows, if you want that." />
+
+    <!--
+      "a": install every file, whatever version the one on the PC has. Windows decides which files to skip before the old
+      SpaceDeck is removed, so a library whose file version went down (MessagePack 3.1.13 says 3.1.0.0, 3.1.12 said 3.1.12.0)
+      would be skipped, then removed with the old version, and be missing. Only our own folder is concerned.
+    -->
+    <Property Id="REINSTALLMODE" Value="amus" />
 
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
@@ -63,6 +71,16 @@
     <Launch Condition="Installed OR NOT OSBUILDNUMBER OR OSBUILDNUMBER &gt;= 19041"
             Message="SpaceDeck needs Windows 10 version 2004 (build 19041) or later, or Windows 11." />
 
+    <!--
+      x64 only: PawnIO's x64 driver can't be loaded by Windows on Arm, so there would be nothing to read. Windows' own
+      setting is asked, as programs under emulation are told "AMD64". Not found: installs anyway.
+    -->
+    <Property Id="OSARCHITECTURE">
+      <RegistrySearch Id="WindowsArchitecture" Root="HKLM" Key="SYSTEM\CurrentControlSet\Control\Session Manager\Environment" Name="PROCESSOR_ARCHITECTURE" Type="raw" Bitness="always64" />
+    </Property>
+    <Launch Condition="Installed OR NOT (OSARCHITECTURE ~= &quot;ARM64&quot;)"
+            Message="SpaceDeck needs a PC with an Intel or AMD processor (x64). It can't read the sensors of Windows on Arm PCs." />
+
     <Icon Id="SpaceDeckIcon.exe" SourceFile="$(var.PublishDir)App\SpaceDeck.exe" />
     <Property Id="ARPPRODUCTICON" Value="SpaceDeckIcon.exe" />
 
@@ -83,9 +101,21 @@
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Open SpaceDeck" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
     <SetProperty Id="WIXUI_EXITDIALOGOPTIONALTEXT"
-                 Value="PawnIO isn't installed yet. SpaceDeck needs this driver to read your sensors: get the official edition from pawnio.eu, then restart the PC (or the SpaceDeck Collector service)."
+                 Value="PawnIO isn't installed yet. SpaceDeck needs this driver to read your sensors: get the official edition from pawnio.eu and install it. SpaceDeck notices it within a minute; no restart is needed."
                  After="AppSearch" Sequence="ui"
                  Condition="NOT PAWNIOINSTALLED AND NOT Installed" />
+    <!--
+      A real uninstall also takes away the app's "start with Windows" entry (AppLifetime.cs), which would point to a file
+      that is gone; the app has the choice in its settings and puts it back at its next start. Not on an upgrade. Runs as the user who uninstalls; no entry there is fine (Return="ignore").
+    -->
+    <SetProperty Id="WixQuietExecCmdLine"
+                 Value="&quot;[System64Folder]reg.exe&quot; delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v SpaceDeck /f"
+                 Before="RemoveStartupEntry" Sequence="execute" Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    <CustomAction Id="RemoveStartupEntry" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="immediate" Return="ignore" Impersonate="yes" />
+    <InstallExecuteSequence>
+      <Custom Action="RemoveStartupEntry" After="InstallFinalize" Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
     <UI>
       <ui:WixUI Id="WixUI_Minimal" />
       <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchSpaceDeck"
@@ -115,7 +145,7 @@
         <ServiceInstall Id="CollectorServiceInstall"
                         Name="SpaceDeckCollector"
                         DisplayName="SpaceDeck Collector"
-                        Description="Reads hardware sensors (LibreHardwareMonitor on PawnIO) for the SpaceDeck dashboard. Read-only: never controls fans."
+                        Description="Reads hardware sensors (LibreHardwareMonitor on PawnIO) for the SpaceDeck dashboard. Never controls fans."
                         Type="ownProcess" Start="auto" Account="LocalSystem" ErrorControl="normal" Vital="yes">
           <!-- Restart after a crash (5 s); the failure count resets daily. -->
           <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart"

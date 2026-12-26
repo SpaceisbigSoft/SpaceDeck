@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A developer tool, never shipped: writes the ready-made cooler displays (Screens/Art) as SVG pages, on any system. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SpaceDeck.Core\SpaceDeck.Core.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -35,6 +35,12 @@ public static class ScreenFrameRules
     public static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// A screen that got no new frame for this long goes black (<see cref="ScreenRest"/>). Well above the 5 s after which
+    /// the app repeats a still picture, so a screen in use never goes black.
+    /// </summary>
+    public static readonly TimeSpan RestAfter = TimeSpan.FromSeconds(20);
+
+    /// <summary>
     /// Null if <paramref name="jpeg"/> may go to a screen of <paramref name="screen"/>'s size; otherwise why not (for
     /// counters and logs). Checks the size limit, the SOI/EOI markers and the structure up to the first scan
     /// (<see cref="TryReadSize"/>: one baseline or progressive frame header with the screen's width and height, then a
@@ -423,6 +429,18 @@ public sealed class ScreenFrameMailbox
 
     /// <summary>Frames replaced before they were sent, or that grew too old (since the collector started).</summary>
     public long Dropped => Interlocked.Read(ref _dropped);
+
+    /// <summary>Whether a frame is waiting.</summary>
+    public bool HasWaiting
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _slots.Count > 0;
+            }
+        }
+    }
 
     /// <summary>Puts the newest frame for a screen, replacing an unsent one. False when all slots are taken by other screens.</summary>
     public bool Put(string screenId, byte[] jpeg)

@@ -78,6 +78,34 @@ public sealed class GpuHostSourceTests : IDisposable
     }
 
     [Fact]
+    public void WhileTooManyOldReadersWontEnd_NoOtherIsStarted()
+    {
+        var time = new ManualTimeProvider();
+        var policy = new ChildRestartPolicy([TimeSpan.FromMinutes(1)], maxCrashes: 10);
+        var stuck = new StuckReaders();
+        var gone = false;
+        stuck.Add(() => gone);
+        for (var i = 1; i < StuckReaders.Max; i++)
+        {
+            stuck.Add(() => false);
+        }
+
+        using var source = new GpuHostSource(BrokenReader(), NullLogger.Instance, time, policy, stuck);
+        source.Open();
+        time.Advance(GpuHostSource.StuckRecheck);
+        source.Update();
+        Assert.Equal((SourceStatus.Error, 0), (source.Status, policy.RecentCrashes)); // not even tried
+        Assert.Contains("can't be ended", source.StatusMessage, StringComparison.Ordinal);
+
+        gone = true;
+        source.Update();
+        Assert.Equal(0, policy.RecentCrashes);
+        time.Advance(GpuHostSource.StuckRecheck);
+        source.Update();
+        Assert.Equal(1, policy.RecentCrashes); // tried
+    }
+
+    [Fact]
     public void AfterAResume_AReaderWaitingToRestart_IsTriedAtOnce()
     {
         var time = new ManualTimeProvider();
@@ -129,7 +157,9 @@ public sealed class GpuHostSourceTests : IDisposable
 
         var sources = new DefaultSensorSourceFactory(gpuHostPath: missing).Create(new CollectorOptions());
 
-        Assert.True(Assert.IsType<LhmSource>(Assert.IsType<HardwareThreadSource>(Assert.Single(sources)).Inner).Options.Gpu);
+        var options = Assert.IsType<LhmSource>(Assert.IsType<HardwareThreadSource>(Assert.Single(sources)).Inner).Options;
+        Assert.True(options.Gpu);
+        Assert.Contains($"{GpuHostProtocol.ExeName} is missing", options.Note, StringComparison.Ordinal); // told in the app, not only in the log
         DisposeAll(sources);
     }
 

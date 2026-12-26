@@ -7,8 +7,8 @@
     The cooler screen, the Lian Li cooler readings and the screen ring need SpaceDeck's FanControl plugin, which the
     MSI doesn't install (FanControl loads its own plugins). This clones the plugin fork into a temporary folder
     (outside this repo, so its Directory.*.props and global.json don't apply), checks out the pinned commit, builds it
-    as the fork's own CI does - the Lighting variant named FanControl.LianLi-SpaceDeck - and writes the zip (the DLL
-    and a read-me) to OutDir. When OutDir has a SHA256SUMS.txt (Build-Installer.ps1 writes one), the zip's checksum is
+    as the fork's own CI does - the Lighting variant named FanControl.LianLi-SpaceDeck - and writes the zip (the
+    DLL, a read-me, and the fork's LICENSE, THIRD-PARTY-NOTICES.txt and SPACEDECK.md) to OutDir. When OutDir has a SHA256SUMS.txt (Build-Installer.ps1 writes one), the zip's checksum is
     added to it. Needs git and the .NET 9 SDK (the fork's global.json pins SDK 9).
 
     The commit that ships is pinned in scripts\FanControlPlugin.commit (a full 40-character SHA, reviewed like any
@@ -75,16 +75,44 @@ try {
 
 New-Item -ItemType Directory -Force -Path $staging | Out-Null
 Copy-Item -LiteralPath (Join-Path $built "FanControl.LianLi-SpaceDeck.dll") -Destination $staging
+# The MIT license asks for its text and the author's name in every copy. A missing file stops the build.
+Copy-Item -LiteralPath (Join-Path $clone "LICENSE") -Destination (Join-Path $staging "LICENSE.txt")
+foreach ($file in "THIRD-PARTY-NOTICES.txt", "SPACEDECK.md") { Copy-Item -LiteralPath (Join-Path $clone $file) -Destination $staging }
 @(
     "SpaceDeck's FanControl plugin $pluginVersion (SpaceisbigSoft/SpaceDeck.FanControl.LianLi, commit $sha)"
+    "Based on FanControl.LianLi by Lewis Gibson (github.com/lewisgibson/FanControl.LianLi), MIT license: see LICENSE.txt."
     ""
     "Needed for SpaceDeck's cooler screen, Lian Li cooler readings and screen ring lighting (Lian Li GA II LCD)."
     ""
-    "Install: in FanControl, use the Install plugin button and choose FanControl.LianLi-SpaceDeck.dll."
-    "FanControl loads it at once. If you had the upstream Lian Li plugin, this one takes over its devices;"
-    "check that your fan curves still point at the Lian Li fans and pump afterwards."
+    "BEFORE YOU INSTALL"
+    "1. Update FanControl. The plugin needs V245 or newer; an older FanControl then shows no sensors at all."
+    "2. FanControl must be in a folder that only administrators can change, such as Program Files."
+    "3. Close L-Connect and keep it from starting with Windows. It and this plugin can't run at the same time."
     ""
-    "Screen ring in OpenRGB: Settings -> SDK Client, add 127.0.0.1 port 6743, tick Save Connection."
+    "INSTALL"
+    "In FanControl, use the Install plugin button and choose FanControl.LianLi-SpaceDeck.dll. FanControl loads it at once."
+    "If you had the original Lian Li plugin, this one takes over its devices."
+    ""
+    "CHECK YOUR COOLING AFTERWARDS, EVERY TIME YOU INSTALL OR UPDATE"
+    "1. The Lian Li controls can be switched off and without their curves. Switch them on, choose their curves again,"
+    "   and save the profile."
+    "2. Galahad II Vision LCD (the GA II LCD among them): the pump follows the motherboard header its pump cable is"
+    "   plugged into, usually Pump Fan. In FanControl, give that header a curve with a minimum of 60 %. In the BIOS, set"
+    "   it to a fixed high speed, or to a curve that reaches full speed well before the CPU's limit: the pump follows"
+    "   the BIOS while FanControl isn't running."
+    "   Galahad II Trinity: the pump keeps the last speed it was given, so never let its curve go below 60 %."
+    "3. Radiator fans: use the higher of coolant and CPU temperature (a Mix curve with Max). If the cooler's USB"
+    "   connection hangs, the coolant reading is gone, and a curve that uses only that no longer controls the fans."
+    "4. Look at the fan and pump speeds: they must all turn."
+    ""
+    "KNOWN PROBLEM"
+    "Moving pictures on the cooler's screen can hang its USB connection. The screen freezes and the coolant reading is"
+    "gone. The pump went on in every hang seen so far, but check it: IF THE PUMP DOESN'T TURN, SHUT THE PC DOWN AT ONCE."
+    "SpaceDeck 0.3.0 and later offers 'Restart cooler USB' (Screens, Cooler screen; in the classic look 'Fix...' in the"
+    "notice bar). It worked in three real hangs. It refuses while the motherboard's pump header reads less than 1,500 RPM"
+    "or the CPU is hot. If it refuses or doesn't help, shut the PC down."
+    ""
+    "Screen ring in OpenRGB: Settings -> SDK Client, add 127.0.0.1 port 6743, check Save Connection."
 ) | Set-Content -LiteralPath (Join-Path $staging "READ ME.txt") -Encoding utf8
 
 $zipName = "FanControl.LianLi-SpaceDeck-$pluginVersion.zip"

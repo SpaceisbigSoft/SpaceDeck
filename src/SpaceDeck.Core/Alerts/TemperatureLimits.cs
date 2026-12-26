@@ -1,0 +1,57 @@
+using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Model;
+
+namespace SpaceDeck.Core.Alerts;
+
+/// <summary>
+/// The built-in warning and critical limits for temperatures, in °C. Deliberately few: only sensors where crossing the line
+/// really means something. What the user sets for a sensor always goes before them.
+/// </summary>
+public static class TemperatureLimits
+{
+    /// <summary>
+    /// A liquid cooler's coolant (owner, 2026-12-24). A general value: the makers' own maximum is mostly near 60 °C, and a loop
+    /// that is well stays below 45 °C.
+    /// </summary>
+    public const double CoolantWarning = 45;
+    public const double CoolantCritical = 50;
+
+    /// <summary>The default limits for a temperature, or null if it has none.</summary>
+    /// <param name="hardwareName">The hardware's own name; a processor's says which one it is.</param>
+    /// <param name="sensorId">The sensor's id; a drive's says whether it has disks.</param>
+    /// <param name="hasBattery">The PC has a battery. Laptop processors routinely run at 95–100 °C under load, by design.</param>
+    /// <param name="stick">A memory stick's own limits, once read.</param>
+    public static (double Warning, double Critical)? For(
+        HardwareKind hardware, string hardwareName, string name, string sensorId, bool hasBattery = false, (double Warning, double Critical)? stick = null)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(sensorId);
+        return hardware switch
+        {
+            // i9-14900K and most modern desktop CPUs throttle at 100 °C; laptop chips sit near it by design. A battery alone
+            // makes no laptop: a UPS on USB can count as one.
+            HardwareKind.Cpu when Is(name, "CPU Package") || Is(name, "Core Max") =>
+                hasBattery && !ProcessorLimits.IsDesktopIntel(hardwareName) ? (97, 100) : (85, 95),
+            HardwareKind.Cpu when Is(name, "Core (Tctl/Tdie)") || Is(name, "Core (Tdie)") || Is(name, "Core (Tctl)") || Is(name, "CCDs Max (Tdie)") =>
+                ProcessorLimits.Ryzen(hardwareName),
+            HardwareKind.Gpu when Is(name, "GPU Core") => (80, 88),
+            HardwareKind.Gpu when Is(name, "GPU Hot Spot") => (95, 105),
+            HardwareKind.Gpu when Is(name, "GPU Memory") => (95, 105), // AMD memory junction
+            HardwareKind.Gpu when Is(name, "GPU Memory Junction") => (95, 105),
+            // Hard disks: WD gives 60 °C as the highest for all WD Blue 3.5-inch models (product brief, read 2026-12-24), and the
+            // warning comes 5 °C before it. NVMe drives throttle around 70–80 °C.
+            HardwareKind.Storage when Is(name, "Temperature") || Is(name, "Composite Temperature") =>
+                sensorId.Contains(":/hdd/", StringComparison.OrdinalIgnoreCase) ? (55, 60) : (60, 70),
+            // The sensor's own limits, once read; a stick with only its limits as temperatures has no reading.
+            HardwareKind.Memory when TemperatureNames.IsRealTemperature(name) => stick ?? (MemoryStickLimits.Warning, MemoryStickLimits.Critical),
+            HardwareKind.SuperIo when Is(name, "VRM MOS") => (90, 105),
+            // Also a loop's sensor on a header of the motherboard. Not a graphics card's own "GPU Liquid": it runs hotter.
+            HardwareKind.Cooler or HardwareKind.Motherboard or HardwareKind.SuperIo or HardwareKind.EmbeddedController when CoolingParts.IsCoolant(name) =>
+                (CoolantWarning, CoolantCritical),
+            _ => null,
+        };
+    }
+
+    private static bool Is(string name, string expected) => name.Equals(expected, StringComparison.OrdinalIgnoreCase);
+}

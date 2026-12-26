@@ -56,14 +56,14 @@ public sealed partial class SidebarSettingsViewModel : ObservableObject
     {
         get
         {
-            var device = Monitors.Find(S.Monitor).DeviceName;
+            var device = Monitors.FindFor(S).DeviceName;
             return MonitorList.FirstOrDefault(m => m.DeviceName == device);
         }
         set
         {
-            if (value is not null && value.DeviceName != S.Monitor)
+            if (value is not null && value.DeviceName != Monitors.FindFor(S).DeviceName)
             {
-                _sidebar.Update(s => s.Monitor = value.DeviceName);
+                _sidebar.Update(s => s.ChooseMonitor(value.DeviceName));
             }
         }
     }
@@ -137,10 +137,31 @@ public sealed partial class SidebarSettingsViewModel : ObservableObject
         }
     }
 
+    /// <summary>The same steps as the sidebar's own menu.</summary>
+    public IReadOnlyList<Option<double>> Opacities { get; } = [new("100 %", 1), new("90 %", 0.9), new("75 %", 0.75), new("60 %", 0.6)];
+
+    public Option<double>? Opacity
+    {
+        get => Opacities.MinBy(o => Math.Abs(o.Value - S.Opacity));
+        set
+        {
+            if (value is not null && value != Opacity)
+            {
+                _sidebar.Update(s => s.Opacity = value.Value);
+            }
+        }
+    }
+
     public bool ReserveSpace
     {
         get => S.ReserveSpace;
         set => _sidebar.Update(s => s.ReserveSpace = value);
+    }
+
+    public bool StatusLine
+    {
+        get => S.StatusLine;
+        set => _sidebar.Update(s => s.StatusLine = value);
     }
 
     public bool HideWhenFullscreen
@@ -167,12 +188,13 @@ public sealed partial class SidebarSettingsViewModel : ObservableObject
             && current.Document.Tiles.All(t => t.Type is WidgetType.Section or WidgetType.Clock)
             ? current
             : null;
-        if (_dialogs.BuildSidebar(S.Columns, existing?.Document) is not { } built)
+        RefreshMonitors();
+        if (_dialogs.BuildSidebar(S.Columns, existing?.Document, MonitorList, Monitor) is not { } built)
         {
             return;
         }
 
-        var (doc, replace) = built;
+        var (doc, replace, monitor) = built;
         DashboardDocumentViewModel dashboard;
         if (replace && existing is not null)
         {
@@ -190,6 +212,10 @@ public sealed partial class SidebarSettingsViewModel : ObservableObject
             s.DashboardId = dashboard.Id;
             s.Columns = Math.Clamp(columns, 2, 6);
             s.Enabled = true;
+            if (monitor is not null && monitor.DeviceName != Monitors.FindFor(s).DeviceName)
+            {
+                s.ChooseMonitor(monitor.DeviceName);
+            }
         });
         Status = replace && existing is not null
             ? $"Updated \"{dashboard.Name}\"."

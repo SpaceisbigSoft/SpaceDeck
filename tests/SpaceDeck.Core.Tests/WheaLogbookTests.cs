@@ -61,6 +61,44 @@ public class WheaLogbookTests
     }
 
     [Fact]
+    public void Prune_LowersEveryCount_AndTheOldestDayIsCountedAgain()
+    {
+        const long day = 24 * Hour;
+        var logbook = new WheaLogbook(bootUnixMs: 0, Zone); // running for more than 30 days
+        logbook.Add(Event(Now - (29 * day) - (4 * Hour), 1, fatal: true), Now); // 19:10 local
+        logbook.Add(Event(Now - (29 * day) - (2 * Hour), 2), Now); // 21:10 local, the same day
+        logbook.Add(Event(Now, 3), Now);
+
+        logbook.Prune(Now + day - (3 * Hour)); // the first one is 30 days old now, the second not yet
+
+        Assert.Equal(2, logbook.Total);
+        Assert.Equal(2, logbook.ThisBoot);
+        Assert.Equal(new[] { new WheaDayCount("2026-12-04", 1, 0), new WheaDayCount("2026-11-05", 1, 0) }, logbook.PerDay());
+    }
+
+    [Fact]
+    public void ARecordIdUsedAgain_AfterTheLogWasCleared_IsAnotherEvent()
+    {
+        var logbook = new WheaLogbook(0, Zone);
+        Assert.True(logbook.Add(Event(Now - Hour, 7), Now));
+        Assert.True(logbook.Add(Event(Now, 7), Now));
+        Assert.False(logbook.Add(Event(Now, 7), Now));
+    }
+
+    [Fact]
+    public void CleanTime_StopsWhenTheLogIsNoLongerRead()
+    {
+        var fine = Message(0, null, null);
+        var broken = fine with { Problem = "Windows' System log couldn't be read." };
+
+        Assert.Equal(Now, StabilityText.CleanUntilUnixMs(fine, connected: true, Now - Hour, Now));
+        Assert.Equal(Now - Hour, StabilityText.CleanUntilUnixMs(broken, connected: true, Now - Hour, Now));
+        Assert.Equal(Now - Hour, StabilityText.CleanUntilUnixMs(fine, connected: false, Now - Hour, Now));
+        Assert.Null(StabilityText.CleanUntilUnixMs(broken, connected: true, null, Now));
+        Assert.Null(StabilityText.CleanUntilUnixMs(broken with { LastUnexpectedShutdownUnixMs = Now - 1 }, connected: true, Now - Hour, Now)); // a crash since
+    }
+
+    [Fact]
     public void CountBetween_IncludesBothEnds()
     {
         var logbook = new WheaLogbook(0, Zone);

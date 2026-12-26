@@ -1,0 +1,78 @@
+<UserControl x:Class="SpaceDeck.App.Views.ScreensPhoneView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:themes="clr-namespace:SpaceDeck.App.Themes"
+             xmlns:controls="clr-namespace:SpaceDeck.App.Controls"
+             xmlns:views="clr-namespace:SpaceDeck.App.Views">
+  <UserControl.Resources>
+    <themes:VisibleWhenConverter x:Key="VisibleWhen" />
+    <controls:StatusBesideSwitchConverter x:Key="BesideSwitch" />
+  </UserControl.Resources>
+  <!-- Screens → Phone: the classic Settings → Network dashboard and Phone notifications. The data for programs has its own tab. -->
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <Grid Margin="0,0,18,24">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" MaxWidth="960" />
+      </Grid.ColumnDefinitions>
+      <StackPanel>
+        <controls:SettingRow Title="Serve on the home network" Status="{Binding Remote.Server.Status, Converter={StaticResource BesideSwitch}}"
+                             Help="Your dashboards, live, in the browser of a phone, tablet, Steam Deck or other PC. Opening a dashboard needs the PIN; nothing is reachable from the internet. The connection isn’t encrypted: use it only in your home network.">
+          <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Remote.Enabled}" />
+        </controls:SettingRow>
+        <controls:SettingRow Title="Windows calls this network public" Visibility="{Binding Remote.Server.IsOnPublicNetwork, Converter={StaticResource VisibleWhen}}"
+                             Problem="Turn the phone page off outside your home network. At home, set the network to private in Windows, or its firewall may keep the other devices out." />
+        <StackPanel Visibility="{Binding Remote.Server.IsRunning, Converter={StaticResource VisibleWhen}}">
+          <controls:SettingRow Title="Open this on the other device" Help="Scan the code with the phone’s camera, or type the address (the first one, if there are several). Android: Chrome menu, then “Add to Home screen”. Steam Deck: the ⛶ button on the page fills the screen.">
+            <StackPanel>
+              <TextBox Style="{DynamicResource Ui.CopyText}" Text="{Binding Remote.AddressText, Mode=OneWay}" AutomationProperties.Name="Address" />
+              <!-- The address only: the PIN is asked for on the page and is never in the code. -->
+              <controls:QrCodeView Text="{Binding Remote.MainAddress}" Width="148" Height="148" HorizontalAlignment="Right" Margin="0,8,0,0"
+                                   Visibility="{Binding Remote.MainAddress, Converter={StaticResource VisibleWhen}}" AutomationProperties.Name="QR code of the address" />
+              <Button Style="{DynamicResource Ui.Button}" HorizontalAlignment="Right" Margin="0,8,0,0" Content="Open here" Command="{Binding Remote.OpenInBrowserCommand}" />
+            </StackPanel>
+          </controls:SettingRow>
+          <controls:SettingRow Title="If the page doesn’t open" Help="Both devices must be on the same home network; a guest Wi-Fi often keeps devices apart. And Windows must let SpaceDeck through its firewall on private networks." />
+          <controls:SettingRow Title="PIN" Help="A new device asks for it once.">
+            <StackPanel Orientation="Horizontal">
+              <TextBox Style="{DynamicResource Ui.CopyText}" FontSize="{DynamicResource Skin.Size.Title}" VerticalAlignment="Center"
+                       Text="{Binding Remote.Pin, Mode=OneWay}" AutomationProperties.Name="PIN" />
+              <Button Style="{DynamicResource Ui.Button}" Margin="16,0,0,0" VerticalAlignment="Center" Content="New PIN" Command="{Binding Remote.NewPinCommand}" />
+            </StackPanel>
+          </controls:SettingRow>
+          <controls:SettingRow Title="Watching now">
+            <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Remote.Server.ClientCount, StringFormat='Devices: {0}'}" />
+          </controls:SettingRow>
+        </StackPanel>
+        <controls:SettingRow Title="Paired devices may switch the fan profile">
+          <CheckBox Style="{DynamicResource Ui.Switch}" IsChecked="{Binding Remote.AllowControl}" />
+        </controls:SettingRow>
+        <controls:SettingRow Title="Port" Help="1024 to 65535." Status="{Binding Remote.PortStatus}">
+          <StackPanel Orientation="Horizontal">
+            <TextBox Style="{DynamicResource Ui.TextBox}" Width="90" Text="{Binding Remote.PortText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Port">
+              <TextBox.InputBindings><KeyBinding Key="Return" Command="{Binding Remote.ApplyPortCommand}" /></TextBox.InputBindings>
+            </TextBox>
+            <Button Style="{DynamicResource Ui.Button}" Margin="8,0,0,0" Content="Apply" Command="{Binding Remote.ApplyPortCommand}" AutomationProperties.Name="Apply the port" />
+          </StackPanel>
+        </controls:SettingRow>
+
+        <Border Style="{DynamicResource NewPages.BlockTitle}"><TextBlock Text="Paired devices" Style="{DynamicResource Ui.Heading}" /></Border>
+        <Border Style="{DynamicResource Ui.SettingRow}" Visibility="{Binding Remote.HasNoDevices, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Text="None yet." Style="{DynamicResource Ui.Caption}" />
+        </Border>
+        <ItemsControl x:Name="DeviceList" ItemsSource="{Binding Remote.Devices}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <controls:SettingRow Title="{Binding Name}" Help="{Binding Seen}">
+                <Button Style="{DynamicResource Ui.Button}" Content="Remove" Command="{Binding DataContext.Remote.ForgetCommand, ElementName=DeviceList}"
+                        CommandParameter="{Binding}" AutomationProperties.Name="{Binding Name, StringFormat='Remove {0}'}" />
+              </controls:SettingRow>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <Border Style="{DynamicResource NewPages.BlockTitle}"><TextBlock Text="Alerts on your phone" Style="{DynamicResource Ui.Heading}" /></Border>
+        <views:PhoneAlertsView DataContext="{Binding Remote}" />
+      </StackPanel>
+    </Grid>
+  </ScrollViewer>
+</UserControl>

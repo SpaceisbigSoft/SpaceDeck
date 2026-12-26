@@ -66,11 +66,211 @@ public sealed class HardwareThreadSourceTests : IDisposable
         Assert.Equal(1, _inner.Updates);
 
         _inner.Gate.Set();
-        Assert.True(SpinWait.SpinUntil(() => !_source.IsLate, TimeSpan.FromSeconds(5))); // the read has returned
+        Assert.True(SpinWait.SpinUntil(() => !_source.IsBusy, TimeSpan.FromSeconds(5))); // the read has returned
+        Assert.Equal([null], Values()); // but wasn't taken yet: the values are still the old ones
         _inner.Next = 3;
         _source.Update(); // takes the late read, then starts a new one
         Assert.Equal([3f], Values());
         Assert.Equal(2, _inner.Updates);
+    }
+
+    [Fact]
+    public void OldValues_AreShownForTwoSecondsAtMost_AndMarkedAsRepeated()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(2), HardwareThreadSource.DefaultHold);
+        _source.Update();
+        Values();
+        Assert.False(_source.IsRepeating);
+
+        _inner.Gate.Reset();
+        _source.Update();
+        Assert.Equal([1f], Values());
+        Assert.True(_source.IsRepeating); // no proof that the pump turns now
+
+        _time.Advance(TimeSpan.FromSeconds(3));
+        _source.Update();
+        Assert.Equal([null], Values());
+        Assert.False(_source.IsRepeating); // blank says it by itself
+
+        _inner.Gate.Set();
+        Assert.True(SpinWait.SpinUntil(() => !_source.IsBusy, TimeSpan.FromSeconds(5)));
+        _source.Update();
+        Values();
+        Assert.False(_source.IsRepeating);
+    }
+
+    /// <summary>A late read that ended just after its poll is handed out by the next one, which can be 5 s later.</summary>
+    [Fact]
+    public void ALateRead_SaysWhenItBegan()
+    {
+        _source.Update();
+        Values();
+        Assert.Equal(_time.GetTimestamp(), _source.ReadAt);
+
+        _inner.Gate.Reset();
+        _inner.Next = 2;
+        var began = _time.GetTimestamp();
+        _source.Update();
+        _inner.Gate.Set();
+        Assert.True(SpinWait.SpinUntil(() => !_source.IsBusy, TimeSpan.FromSeconds(5)));
+        _time.Advance(TimeSpan.FromSeconds(2.9));
+
+        _inner.Gate.Reset(); // and the next read is late too
+        _source.Update();
+        Assert.Equal([2f], Values());
+        Assert.False(_source.IsRepeating);
+        Assert.Equal(began, _source.ReadAt);
+
+        _time.Advance(TimeSpan.FromSeconds(3));
+        _source.Update();
+        Assert.Equal([null], Values());
+        Assert.Null(_source.ReadAt); // blank values are of no time
+    }
+
+    [Fact]
+    public void AReadThatHangs_IsAnErrorNamingTheDevice()
+    {
+        _inner.Gate.Reset();
+        _inner.CurrentDevice = "DIMM #1";
+        _source.Update();
+        _time.Advance(TimeSpan.FromSeconds(9));
+        _source.Update();
+        Assert.Equal((SourceStatus.Ok, null), (_source.Status, _source.StatusMessage));
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        _source.Update();
+        Assert.Equal(SourceStatus.Error, _source.Status);
+        Assert.StartsWith("DIMM #1 hasn't answered for over 10 seconds", _source.StatusMessage, StringComparison.Ordinal);
+
+        _source.OnResumed(); // the time asleep doesn't count
+        Assert.Equal(SourceStatus.Ok, _source.Status);
+
+        _inner.Gate.Set();
+        Assert.True(SpinWait.SpinUntil(() => !_source.IsBusy, TimeSpan.FromSeconds(5)));
+        _time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(SourceStatus.Ok, _source.Status);
+    }
+
+    [Fact]
+    public void AReadThatReturnsBetweenStatusAndMessage_DoesntMixThem()
+    {
+        _inner.Gate.Reset();
+        _source.Update();
+        _time.Advance(HardwareThreadSource.ToldAfter);
+        _source.Update();
+        Assert.Equal(SourceStatus.Error, _source.Status);
+
+        _inner.Gate.Set();
+        Assert.True(SpinWait.SpinUntil(() => !_source.IsBusy, TimeSpan.FromSeconds(5)));
+        Assert.NotNull(_source.StatusMessage); // still this poll's answer
+
+        _source.Update();
+        Assert.Equal((SourceStatus.Ok, null), (_source.Status, _source.StatusMessage));
+    }
+
+    [Fact]
+    public void OpeningThatHangs_DoesntHoldThePoll_AndJoinsInLater()
+    {
+        var inner = new BlockingSource();
+        inner.OpenGate.Reset();
+        using var source = new HardwareThreadSource(inner, NullLogger.Instance, _time, wait: TimeSpan.FromMilliseconds(200), openWait: TimeSpan.FromMilliseconds(50));
+
+        source.Open();
+        Assert.Equal(SourceStatus.Error, source.Status);
+        Assert.Contains("taking long", source.StatusMessage, StringComparison.Ordinal);
+        source.Update();
+        Assert.False(source.TryRefreshCatalog());
+        source.Read([]);
+        Assert.Equal(0, inner.Updates); // no read while it still opens
+
+        inner.OpenGate.Set();
+        Assert.True(SpinWait.SpinUntil(() => !source.IsBusy, TimeSpan.FromSeconds(5)));
+        source.Update();
+        Assert.True(source.TryRefreshCatalog());
+        Assert.Single(source.Catalog.Sensors);
+        Assert.Equal(SourceStatus.Ok, source.Status);
+    }
+
+    [Fact]
+    public void TheNextSource_OpensOnlyAfterAHungOneClosed()
+    {
+        // LHM's locks belong to the process: an old instance that closes late would take the new one's away.
+        var turn = new HardwareTurn();
+        var old = new BlockingSource { CurrentDevice = "DIMM #1" };
+        var first = new HardwareThreadSource(old, NullLogger.Instance, _time, wait: TimeSpan.FromMilliseconds(50), disposeWait: TimeSpan.FromMilliseconds(50), turn: turn);
+        first.Open();
+        old.Gate.Reset();
+        first.Update();
+        first.Dispose();
+
+        var inner = new BlockingSource { MayOpen = () => old.Disposed };
+        using var next = new HardwareThreadSource(inner, NullLogger.Instance, _time, wait: TimeSpan.FromMilliseconds(200), openWait: TimeSpan.FromMilliseconds(50), turn: turn);
+        next.Open();
+        Assert.Equal(SourceStatus.Error, next.Status);
+        Assert.StartsWith("DIMM #1 still hasn't answered", next.StatusMessage, StringComparison.Ordinal);
+
+        old.Gate.Set();
+        Assert.True(SpinWait.SpinUntil(() => !next.IsBusy, TimeSpan.FromSeconds(5)));
+        next.Update(); // throws if it opened too early
+        Assert.True(next.TryRefreshCatalog());
+        Assert.Equal(SourceStatus.Ok, next.Status);
+    }
+
+    [Fact]
+    public void WhileTheOldReadHangs_OpeningTheNextDoesntHoldThePoll()
+    {
+        var turn = new HardwareTurn();
+        var old = new BlockingSource();
+        var first = new HardwareThreadSource(old, NullLogger.Instance, _time, wait: TimeSpan.FromMilliseconds(50), disposeWait: TimeSpan.FromMilliseconds(50), turn: turn);
+        first.Open();
+        old.Gate.Reset();
+        first.Update();
+        first.Dispose();
+
+        using var next = new HardwareThreadSource(new BlockingSource(), NullLogger.Instance, _time, turn: turn); // its usual wait: 30 s
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        next.Open();
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"opening took {watch.ElapsedMilliseconds} ms");
+        Assert.Equal(SourceStatus.Error, next.Status);
+        old.Gate.Set();
+    }
+
+    [Fact]
+    public void ReadingsFromBeforeASleep_AreBlankUntilAReadBegunAfterIt()
+    {
+        _inner.Gate.Reset();
+        _inner.Next = 2;
+        _source.Update(); // the PC goes to sleep in the middle of this read
+        _source.OnResumed();
+        Assert.Equal([null], Values());
+
+        _inner.Gate.Set();
+        Assert.True(SpinWait.SpinUntil(() => !_source.IsBusy, TimeSpan.FromSeconds(5)));
+        _inner.Next = 3;
+        _source.Update(); // drops the read from before the sleep for a new one
+        Assert.Equal([3f], Values());
+
+        _source.OnResumed();
+        _inner.Gate.Reset();
+        _source.Update(); // the first read after the sleep takes long
+        Assert.Equal([null], Values());
+    }
+
+    [Fact]
+    public void ReadingsNobodyAskedForInALongTime_AreNotShownAsNew()
+    {
+        _time.Advance(TimeSpan.FromSeconds(5)); // the slowest interval
+        _inner.Gate.Reset();
+        _source.Update();
+        Assert.Equal([1f], Values());
+
+        _inner.Gate.Set();
+        Assert.True(SpinWait.SpinUntil(() => !_source.IsBusy, TimeSpan.FromSeconds(5)));
+        _source.Update();
+        _time.Advance(TimeSpan.FromMinutes(1));
+        _inner.Gate.Reset();
+        _source.Update();
+        Assert.Equal([null], Values());
     }
 
     [Fact]
@@ -198,6 +398,12 @@ public sealed class HardwareThreadSourceTests : IDisposable
 
         public ManualResetEventSlim Gate { get; } = new(true);
 
+        public ManualResetEventSlim OpenGate { get; } = new(true);
+
+        public Func<bool> MayOpen { get; init; } = () => true;
+
+        public string? CurrentDevice { get; set; }
+
         public volatile int Sensors = 1;
 
         public volatile bool Fail;
@@ -227,6 +433,12 @@ public sealed class HardwareThreadSourceTests : IDisposable
         public void Open()
         {
             Record();
+            OpenGate.Wait();
+            if (!MayOpen())
+            {
+                throw new InvalidOperationException("opened too early");
+            }
+
             Rebuild();
         }
 

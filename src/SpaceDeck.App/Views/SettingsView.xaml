@@ -1,6 +1,8 @@
 <UserControl x:Class="SpaceDeck.App.Views.SettingsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:SpaceDeck.App.Controls"
+             xmlns:views="clr-namespace:SpaceDeck.App.Views">
   <ScrollViewer VerticalScrollBarVisibility="Auto">
     <StackPanel MaxWidth="760" HorizontalAlignment="Left" Margin="0,0,18,0">
 
@@ -9,8 +11,19 @@
         <StackPanel>
           <TextBlock Text="Display" Style="{StaticResource SectionTitle}" />
           <DockPanel Margin="0,12,0,0">
-            <ComboBox DockPanel.Dock="Right" Width="280" ItemsSource="{Binding Skins}" SelectedItem="{Binding SelectedSkin}"
-                      AutomationProperties.Name="Look">
+            <!-- Not synchronized: a collection view's own current item (the first) must never become the chosen look. -->
+            <ComboBox DockPanel.Dock="Right" Width="280" IsSynchronizedWithCurrentItem="False" ItemsSource="{Binding Skins}"
+                      SelectedItem="{Binding SelectedSkin}" TextSearch.TextPath="Name" AutomationProperties.Name="Look">
+              <ComboBox.GroupStyle>
+                <GroupStyle>
+                  <GroupStyle.HeaderTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding Name}" Margin="12,12,12,4" Style="{StaticResource Caption}"
+                                 Visibility="{Binding Name, Converter={StaticResource VisibleWhen}}" />
+                    </DataTemplate>
+                  </GroupStyle.HeaderTemplate>
+                </GroupStyle>
+              </ComboBox.GroupStyle>
               <ComboBox.ItemTemplate>
                 <DataTemplate>
                   <StackPanel>
@@ -22,8 +35,14 @@
             </ComboBox>
             <TextBlock Text="Look" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
           </DockPanel>
+          <!-- Only there while Windows has a contrast theme on. -->
+          <StackPanel Margin="0,8,0,0" Visibility="{Binding ContrastThemeNote, Converter={StaticResource VisibleWhen}}">
+            <CheckBox Content="Show High contrast while Windows has a contrast theme on" IsChecked="{Binding FollowsContrastTheme}" />
+            <TextBlock Text="{Binding ContrastThemeNote}" Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None" />
+          </StackPanel>
           <DockPanel Margin="0,12,0,0">
-            <ComboBox DockPanel.Dock="Right" Width="280" ItemsSource="{Binding TemperatureUnits}" SelectedItem="{Binding TemperatureUnit}" />
+            <ComboBox DockPanel.Dock="Right" Width="280" ItemsSource="{Binding TemperatureUnits}" SelectedItem="{Binding TemperatureUnit}"
+                      AutomationProperties.Name="Temperature unit" />
             <TextBlock Text="Temperature unit" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
           </DockPanel>
           <DockPanel Margin="0,12,0,0">
@@ -63,7 +82,7 @@
             <Button Content="Import board profile…" Command="{Binding ImportBoardProfileCommand}" Margin="0,0,8,0" />
             <Button Content="Reset all" Command="{Binding ResetCustomizationsCommand}" />
           </WrapPanel>
-          <TextBlock Text="{Binding ProfileStatus}" Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" TextTrimming="None"
+          <TextBlock c:LiveRegion.Says="Polite" Text="{Binding ProfileStatus}" Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Visibility="{Binding ProfileStatus, Converter={StaticResource VisibleWhen}}" />
         </StackPanel>
       </Border>
@@ -75,7 +94,7 @@
           <CheckBox Content="Closing the window keeps SpaceDeck running in the tray" IsChecked="{Binding CloseToTray}" Margin="0,12,0,0" />
           <CheckBox Content="Minimizing sends SpaceDeck to the tray" IsChecked="{Binding MinimizeToTray}" Margin="0,8,0,0" />
           <CheckBox Content="Start with Windows (in the tray)" IsChecked="{Binding StartWithWindows}" Margin="0,8,0,0" />
-          <TextBlock Text="{Binding StartupStatus}" Foreground="{DynamicResource Skin.Critical}" Margin="0,6,0,0"
+          <TextBlock c:LiveRegion.Says="Polite" Text="{Binding StartupStatus}" Foreground="{DynamicResource Skin.Critical}" Margin="0,6,0,0"
                      Visibility="{Binding StartupStatus, Converter={StaticResource VisibleWhen}}" />
           <TextBlock Style="{StaticResource Caption}" Margin="0,10,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Text="Alerts keep working while SpaceDeck is in the tray. Hover the tray icon for temperatures; right-click it to open or exit." />
@@ -129,7 +148,7 @@
             <Button Content="Build or update sidebar…" Margin="0,0,8,8" Command="{Binding BuildCommand}" Style="{DynamicResource AccentButtonStyle}" />
           </WrapPanel>
           <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None"
-                     Text="Build sidebar lets you tick sections (CPU with every core's clock and temperature, GPU, RAM, drives, network…) and stacks them into a narrow dashboard. Any other dashboard works too: wider ones are rearranged to fit." />
+                     Text="Build sidebar lets you select sections (CPU with every core's clock and temperature, GPU, RAM, drives, network…) and stacks them into a narrow dashboard. Any other dashboard works too: wider ones are rearranged to fit." />
           <TextBlock Text="{Binding Status}" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Visibility="{Binding Status, Converter={StaticResource VisibleWhen}}" />
         </StackPanel>
@@ -139,8 +158,13 @@
       <Border Style="{StaticResource Section}" Margin="0,0,0,28" DataContext="{Binding CoolerScreens}">
         <StackPanel>
           <TextBlock Text="Cooler screen" Style="{StaticResource SectionTitle}" />
+          <!-- Only when the cooler has stopped answering: takes no room otherwise. -->
+          <Border Margin="0,12,0,0" DataContext="{Binding DataContext.CoolerRestart, RelativeSource={RelativeSource AncestorType=views:SettingsView}}"
+                  Visibility="{Binding IsVisible, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}">
+            <views:CoolerRestartPanel x:Name="RestartPanel" />
+          </Border>
           <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" TextTrimming="None"
-                     Text="Show a dashboard, a picture, an animated GIF, a video or a slideshow on a cooler's own screen (Lian Li GA II LCD). SpaceDeck draws it; FanControl's Lian Li plugin passes it to the cooler. When SpaceDeck stops sending (turned off here, closed, or the collector stops), the cooler shows its own screen again after about 20 seconds." />
+                     Text="Show a dashboard, a picture, an animated GIF, a video or a slideshow on a cooler's own screen (Lian Li GA II LCD). SpaceDeck draws it; FanControl's Lian Li plugin passes it to the cooler. When SpaceDeck stops sending (turned off here, closed, or the collector stops), its screen turns black after about 20 seconds." />
           <TextBlock Style="{StaticResource Caption}" Margin="0,12,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Visibility="{Binding IsEmpty, Converter={StaticResource VisibleWhen}}"
                      Text="No cooler with a screen is connected. It is listed here once FanControl runs with SpaceDeck's Lian Li plugin and the plugin reports the cooler's screen." />
@@ -162,6 +186,9 @@
                         <TextBlock Text="Show" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
                       </DockPanel>
 
+                      <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" TextTrimming="None" Text="{Binding MotionNote}"
+                                 Visibility="{Binding ShowsMotionWarning, Converter={StaticResource VisibleWhen}}" />
+
                       <!-- A dashboard -->
                       <StackPanel Visibility="{Binding IsDashboardMode, Converter={StaticResource VisibleWhen}}">
                         <DockPanel Margin="0,8,0,0">
@@ -182,6 +209,34 @@
                         </WrapPanel>
                         <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" TextTrimming="None"
                                    Text="A dashboard with an animated GIF (a picture tile, or its background) is sent at up to the frames a second below; others at the interval above." />
+                      </StackPanel>
+
+                      <!-- A ready-made display -->
+                      <StackPanel Visibility="{Binding IsDisplayMode, Converter={StaticResource VisibleWhen}}">
+                        <TextBlock Text="Display" Margin="0,8,0,4" Foreground="{DynamicResource Skin.Text}" />
+                        <views:PumpDisplayPicker />
+                        <DockPanel Margin="0,8,0,0" Visibility="{Binding IsGrowingDisplay, Converter={StaticResource VisibleWhen}}">
+                          <ComboBox DockPanel.Dock="Right" Width="260" ItemsSource="{Binding Growths}" SelectedItem="{Binding GrowsWith}" DisplayMemberPath="Label"
+                                    AutomationProperties.Name="What the cooler screen display grows with" />
+                          <TextBlock Text="Grows with" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}"
+                                     ToolTip="There is no text on this display: load and warnings show in the picture, and a critical reading is written over it." />
+                        </DockPanel>
+                        <DockPanel Margin="0,8,0,0" Visibility="{Binding IsMovingDisplay, Converter={StaticResource VisibleWhen}}">
+                          <ComboBox DockPanel.Dock="Right" Width="260" ItemsSource="{Binding Motions}" SelectedItem="{Binding Motion}" DisplayMemberPath="Label"
+                                    AutomationProperties.Name="Cooler screen motion" />
+                          <TextBlock Text="Motion" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
+                        </DockPanel>
+                        <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None" Text="{Binding MotionNote}"
+                                   Visibility="{Binding IsMovingDisplay, Converter={StaticResource VisibleWhen}}" />
+                        <StackPanel Visibility="{Binding Colours.HasSlots, Converter={StaticResource VisibleWhen}}">
+                          <TextBlock Text="Colors" Margin="0,12,0,4" Foreground="{DynamicResource Skin.Text}" />
+                          <views:PumpColoursView DataContext="{Binding Colours}" />
+                        </StackPanel>
+                        <DockPanel Margin="0,8,0,0" Visibility="{Binding UsesInterval, Converter={StaticResource VisibleWhen}}">
+                          <ComboBox DockPanel.Dock="Right" Width="260" ItemsSource="{Binding Intervals}" SelectedItem="{Binding Interval}" DisplayMemberPath="Label"
+                                    AutomationProperties.Name="Cooler screen update interval" />
+                          <TextBlock Text="Update" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
+                        </DockPanel>
                       </StackPanel>
 
                       <!-- A picture, or a GIF / video -->
@@ -219,8 +274,8 @@
                         </DockPanel>
                         <DockPanel Margin="0,8,0,0">
                           <ComboBox DockPanel.Dock="Right" Width="260" ItemsSource="{Binding Backgrounds}" SelectedItem="{Binding Background}" DisplayMemberPath="Label"
-                                    AutomationProperties.Name="Cooler screen background colour" />
-                          <TextBlock Text="Background colour" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
+                                    AutomationProperties.Name="Cooler screen background color" />
+                          <TextBlock Text="Background color" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
                         </DockPanel>
                       </StackPanel>
 
@@ -248,7 +303,7 @@
                           BorderBrush="{DynamicResource Skin.TextFaint}" BorderThickness="1" Background="{DynamicResource Skin.Background}"
                           ToolTip="The last frame sent, shown upright">
                     <Grid>
-                      <Image Source="{Binding Preview}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                      <Image views:PreviewWatch.IsOn="True" Source="{Binding Preview}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
                              AutomationProperties.Name="Cooler screen preview" />
                       <TextBlock Text="Preview" Style="{StaticResource Caption}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                  Visibility="{Binding Preview, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
@@ -266,17 +321,21 @@
         <StackPanel>
           <TextBlock Text="Network dashboard" Style="{StaticResource SectionTitle}" />
           <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" TextTrimming="None"
-                     Text="Shows your dashboards, live, in a browser on another device on your home network: a Steam Deck (desktop-mode browser), an Android phone or tablet, another PC. Only devices you pair with the PIN can connect; nothing is reachable from the internet." />
+                     Text="Shows your dashboards, live, in a browser on another device on your home network: a Steam Deck (desktop-mode browser), an Android phone or tablet, another PC. Opening a dashboard needs the PIN; nothing is reachable from the internet. The connection isn't encrypted: use it only in your home network." />
           <CheckBox Content="Serve dashboards on the home network" IsChecked="{Binding Enabled}" Margin="0,12,0,0" />
           <TextBlock Text="{Binding Server.Status}" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" TextTrimming="None" />
 
+          <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" TextTrimming="None" Foreground="{DynamicResource Skin.Warning}"
+                     Visibility="{Binding Server.IsOnPublicNetwork, Converter={StaticResource VisibleWhen}}"><Run Text="&#xE7BA; " FontFamily="{StaticResource IconFont}" /><Run
+                     Text="Windows calls this network public. Turn the phone page off outside your home network. At home, set the network to private in Windows, or its firewall may keep the other devices out." /></TextBlock>
+
           <StackPanel Visibility="{Binding Server.IsRunning, Converter={StaticResource VisibleWhen}}" Margin="0,12,0,0">
             <TextBlock Text="On the other device, open:" Foreground="{DynamicResource Skin.Text}" />
-            <TextBox Text="{Binding AddressText, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent" Padding="0,4"
+            <TextBox AutomationProperties.Name="Address to open" Text="{Binding AddressText, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent" Padding="0,4"
                      FontFamily="{DynamicResource Skin.Font.Mono}" FontSize="16" Foreground="{DynamicResource Skin.Text}" TextWrapping="Wrap" />
             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
               <TextBlock Text="PIN" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" Margin="0,0,10,0" />
-              <TextBox Text="{Binding Pin, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent"
+              <TextBox AutomationProperties.Name="PIN" Text="{Binding Pin, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent"
                        FontFamily="{DynamicResource Skin.Font.Mono}" FontSize="22" VerticalAlignment="Center" />
               <Button Content="New PIN" Command="{Binding NewPinCommand}" Margin="14,0,0,0" VerticalAlignment="Center" />
               <Button Content="Open here" Command="{Binding OpenInBrowserCommand}" Margin="8,0,0,0" VerticalAlignment="Center" />
@@ -288,7 +347,7 @@
 
           <CheckBox Content="Paired devices may switch the fan profile" IsChecked="{Binding AllowControl}" Margin="0,12,0,0" />
           <DockPanel Margin="0,10,0,0">
-            <Button DockPanel.Dock="Right" Content="Apply" Command="{Binding ApplyPortCommand}" Margin="8,0,0,0" />
+            <Button DockPanel.Dock="Right" Content="Apply" Command="{Binding ApplyPortCommand}" AutomationProperties.Name="Apply port" Margin="8,0,0,0" />
             <TextBox DockPanel.Dock="Right" Width="90" Text="{Binding PortText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" AutomationProperties.Name="Port" />
             <TextBlock Text="Port" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
           </DockPanel>
@@ -301,11 +360,11 @@
           <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Text="Read-only, for Home Assistant, Stream Deck plugins, ESP32 displays and Grafana; they need the network dashboard on. Without pairing, any device on your home network can read every sensor reading. With pairing, a program sends a paired device's token: Home Assistant as the password (any user name), Prometheus as a bearer token. README → Sensor data for other programs shows how to get one." />
           <DockPanel Margin="0,10,0,0">
-            <Button DockPanel.Dock="Right" Content="Apply" Command="{Binding ApplyDataPortCommand}" Margin="8,0,0,0" />
+            <Button DockPanel.Dock="Right" Content="Apply" Command="{Binding ApplyDataPortCommand}" AutomationProperties.Name="Apply data port" Margin="8,0,0,0" />
             <TextBox DockPanel.Dock="Right" Width="90" Text="{Binding DataPortText, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" AutomationProperties.Name="Data port" />
             <TextBlock Text="Also on port (empty = off; LibreHardwareMonitor uses 8085)" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" TextWrapping="Wrap" />
           </DockPanel>
-          <TextBox Text="{Binding DataAddressText, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent" Padding="0,4" Margin="0,6,0,0"
+          <TextBox AutomationProperties.Name="Addresses for other programs" Text="{Binding DataAddressText, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent" Padding="0,4" Margin="0,6,0,0"
                    FontFamily="{DynamicResource Skin.Font.Mono}" Foreground="{DynamicResource Skin.Accent}" TextWrapping="Wrap"
                    Visibility="{Binding HasDataEndpoints, Converter={StaticResource VisibleWhen}}" />
 
@@ -316,7 +375,7 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <DockPanel Margin="0,2">
-                  <Button DockPanel.Dock="Right" Content="Remove" Padding="10,2"
+                  <Button DockPanel.Dock="Right" Content="Remove" Padding="10,2" AutomationProperties.Name="{Binding Name, Mode=OneWay, StringFormat='Remove {0}'}"
                           Command="{Binding DataContext.ForgetCommand, ElementName=DeviceList}" CommandParameter="{Binding}" />
                   <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}">
                     <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding Seen, Mode=OneWay}" Foreground="{DynamicResource Skin.TextMuted}" />
@@ -363,7 +422,7 @@
             <Button Content="Send test" Command="{Binding TestNtfyCommand}" />
             <Button Content="Open topic in browser" Command="{Binding OpenTopicCommand}" Margin="8,0,0,0" />
           </StackPanel>
-          <TextBlock Text="{Binding NtfyStatus}" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" TextTrimming="None"
+          <TextBlock c:LiveRegion.Says="Polite" Text="{Binding NtfyStatus}" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Visibility="{Binding NtfyStatus, Converter={StaticResource VisibleWhen}}" />
         </StackPanel>
       </Border>
@@ -373,18 +432,18 @@
         <StackPanel>
           <TextBlock Text="Shortcuts" Style="{StaticResource SectionTitle}" />
           <DockPanel Margin="0,12,0,0">
-            <Button DockPanel.Dock="Right" Content="Apply" Command="{Binding ApplyHotkeyCommand}" Margin="10,0,0,0" />
+            <Button DockPanel.Dock="Right" Content="Apply" Command="{Binding ApplyHotkeyCommand}" AutomationProperties.Name="Apply shortcuts" Margin="10,0,0,0" />
             <TextBox DockPanel.Dock="Right" Width="160" Text="{Binding OverlayHotkey, UpdateSourceTrigger=PropertyChanged}" Padding="8,5"
                      AutomationProperties.Name="Show/hide dashboard windows shortcut" />
             <TextBlock Text="Show/hide dashboard windows (works in games)" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
           </DockPanel>
-          <TextBlock Text="{Binding HotkeyStatus}" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" TextTrimming="None" />
+          <TextBlock c:LiveRegion.Says="Polite" Text="{Binding HotkeyStatus}" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" TextTrimming="None" />
           <DockPanel Margin="0,12,0,0">
             <TextBox DockPanel.Dock="Right" Width="160" Text="{Binding ClickThroughHotkey, UpdateSourceTrigger=PropertyChanged}" Padding="8,5" Margin="0,0,62,0"
                      AutomationProperties.Name="Click-through shortcut" />
             <TextBlock Text="Click-through on/off for dashboard windows" VerticalAlignment="Center" Foreground="{DynamicResource Skin.Text}" />
           </DockPanel>
-          <TextBlock Text="{Binding ClickThroughHotkeyStatus}" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" TextTrimming="None" />
+          <TextBlock c:LiveRegion.Says="Polite" Text="{Binding ClickThroughHotkeyStatus}" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" TextTrimming="None" />
           <TextBlock Style="{StaticResource Caption}" Margin="0,10,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Text="Leave empty to turn it off. In the main window, Ctrl+1–9 opens a dashboard tab; in a dashboard window, ←/→ or 1–9 switch dashboards (right-click it to rotate them automatically)." />
         </StackPanel>
@@ -405,10 +464,10 @@
             <TextBlock DockPanel.Dock="Right" Width="70" TextAlignment="Right" VerticalAlignment="Center" Style="{StaticResource Numeric}"
                        Text="{Binding PollIntervalMs, StringFormat='{}{0} ms'}" />
             <TextBlock Text="Update every" VerticalAlignment="Center" Width="110" Foreground="{DynamicResource Skin.Text}" />
-            <Slider Minimum="250" Maximum="5000" TickFrequency="250" IsSnapToTickEnabled="True"
+            <Slider AutomationProperties.Name="Update every, in milliseconds" Minimum="250" Maximum="5000" TickFrequency="250" IsSnapToTickEnabled="True"
                     Value="{Binding PollIntervalMs}" VerticalAlignment="Center" Margin="8,0" />
           </DockPanel>
-          <TextBlock Text="{Binding PollStatus}" Style="{StaticResource Caption}" Margin="0,6,0,0"
+          <TextBlock c:LiveRegion.Says="Polite" Text="{Binding PollStatus}" Style="{StaticResource Caption}" Margin="0,6,0,0"
                      Visibility="{Binding PollStatus, Converter={StaticResource VisibleWhen}}" />
           <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" TextTrimming="None"
                      Text="{Binding CollectorModeText}" />
@@ -448,12 +507,12 @@
         <StackPanel>
           <TextBlock Text="Backup &amp; restore" Style="{StaticResource SectionTitle}" />
           <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap" TextTrimming="None"
-                     Text="One file with your dashboards, alert rules, sensor names and scales, calculated sensors, automation and settings, the pictures, GIFs and videos they show (up to 64 MB each), and the collector's settings. Paired network-dashboard devices and access tokens stay on this PC. Recordings and slideshow folders aren't included." />
+                     Text="One file with your dashboards, alert rules, sensor names and scales, calculated sensors, automation and settings, the pictures, GIFs and videos they show (up to 64 MB each), and the collector's settings. Paired network-dashboard devices, access tokens and the ntfy topic stay on this PC. Recordings and slideshow folders aren't included." />
           <WrapPanel Margin="0,12,0,0">
             <Button Content="Save backup…" Margin="0,0,8,8" Command="{Binding SaveBackupCommand}" />
             <Button Content="Restore from backup…" Margin="0,0,8,8" Command="{Binding RestoreBackupCommand}" />
           </WrapPanel>
-          <TextBlock Text="{Binding BackupStatus}" Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None"
+          <TextBlock c:LiveRegion.Says="Polite" Text="{Binding BackupStatus}" Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None"
                      Visibility="{Binding BackupStatus, Converter={StaticResource VisibleWhen}}" />
         </StackPanel>
       </Border>

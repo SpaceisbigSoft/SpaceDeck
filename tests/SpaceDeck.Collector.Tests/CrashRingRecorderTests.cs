@@ -26,7 +26,8 @@ public sealed class CrashRingRecorderTests : IDisposable
 
     private static CrashRingData ReadFile(string path)
     {
-        using var stream = File.OpenRead(path);
+        // The recorder may still have it open for writing, which Windows only allows when it is shared.
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         return CrashRing.Read(stream);
     }
 
@@ -71,6 +72,100 @@ public sealed class CrashRingRecorderTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_dir, "current.sdr")));
         Assert.Equal(new[] { T0 }, ReadFile(next.LastRunFiles[0]).Rows.Select(r => r.TimeUnixMs));
         Assert.Equal(new[] { T0 + 1000 }, ReadFile(next.LastRunFiles[1]).Rows.Select(r => r.TimeUnixMs));
+    }
+
+    private static void Fill(CrashRingRecorder recorder, long from, int samples, params float?[] values)
+    {
+        for (var i = 0; i < samples; i++)
+        {
+            recorder.Append(from + (i * 1000L), values);
+        }
+
+        recorder.Flush();
+    }
+
+    [Fact]
+    public void TwoQuickCatalogChanges_DontPushOutTheMinutesBefore()
+    {
+        using var recorder = new CrashRingRecorder(_dir, startTimer: false);
+        recorder.SetSensors(Catalog(1, ("temp", SensorKind.Temperature)));
+        Fill(recorder, T0, 100, 50f);
+        recorder.SetSensors(Catalog(2, ("temp", SensorKind.Temperature), ("fan", SensorKind.Fan)));
+        Fill(recorder, T0 + 100_000, 3, 50f, 900f);
+        recorder.SetSensors(Catalog(3, ("temp", SensorKind.Temperature)));
+        Fill(recorder, T0 + 103_000, 3, 50f);
+
+        Assert.Equal(100, ReadFile(Path.Combine(_dir, "previous.sdr")).Rows.Count);
+        Assert.Equal(3, ReadFile(Path.Combine(_dir, "current.sdr")).Rows.Count);
+    }
+
+    [Fact]
+    public void ACatalogWithTheSameRecordedSensors_GoesOnInTheSameFile()
+    {
+        using var recorder = new CrashRingRecorder(_dir, startTimer: false);
+        recorder.SetSensors(Catalog(1, ("temp", SensorKind.Temperature)));
+        Fill(recorder, T0, 40, 50f);
+        recorder.SetSensors(Catalog(2, ("temp", SensorKind.Temperature)));
+        Fill(recorder, T0 + 40_000, 40, 50f);
+
+        Assert.False(File.Exists(Path.Combine(_dir, "previous.sdr")));
+        Assert.Equal(80, ReadFile(Path.Combine(_dir, "current.sdr")).Rows.Count);
+    }
+
+    [Fact]
+    public void AfterAWriteError_TheMinutesBeforeAreKept()
+    {
+        using var recorder = new CrashRingRecorder(_dir, startTimer: false);
+        recorder.SetSensors(Catalog(1, ("temp", SensorKind.Temperature)));
+        Fill(recorder, T0, 600, 50f);
+        recorder.FailNextWrite = true;
+        Fill(recorder, T0 + 600_000, 1, 50f);
+        Assert.NotNull(recorder.LastError);
+
+        Fill(recorder, T0 + 601_000, 1, 50f);
+
+        Assert.Null(recorder.LastError);
+        Assert.Equal(600, ReadFile(Path.Combine(_dir, "previous.sdr")).Rows.Count);
+        Assert.Equal(2, ReadFile(Path.Combine(_dir, "current.sdr")).Rows.Count); // the one that failed too
+    }
+
+    [Fact]
+    public void AFileThatCantBeMovedAside_StaysUntilItCan()
+    {
+        var blocked = Path.Combine(_dir, "previous.sdr");
+        using var recorder = new CrashRingRecorder(_dir, startTimer: false);
+        recorder.SetSensors(Catalog(1, ("temp", SensorKind.Temperature)));
+        Fill(recorder, T0, 100, 50f);
+        Directory.CreateDirectory(blocked); // nothing can be moved there
+        recorder.SetSensors(Catalog(2, ("temp", SensorKind.Temperature), ("fan", SensorKind.Fan)));
+        Fill(recorder, T0 + 100_000, 1, 50f, 900f);
+        Fill(recorder, T0 + 101_000, 1, 50f, 900f);
+        Assert.NotNull(recorder.LastError);
+        Assert.Equal(100, ReadFile(Path.Combine(_dir, "current.sdr")).Rows.Count);
+
+        Directory.Delete(blocked);
+        Fill(recorder, T0 + 102_000, 1, 50f, 900f);
+
+        Assert.Null(recorder.LastError);
+        Assert.Equal(100, ReadFile(blocked).Rows.Count);
+        Assert.Equal(3, ReadFile(Path.Combine(_dir, "current.sdr")).Rows.Count);
+    }
+
+    [Fact]
+    public void AFileThatCanNeverBeMovedAside_DoesntStopTheRecording()
+    {
+        using var recorder = new CrashRingRecorder(_dir, startTimer: false);
+        recorder.SetSensors(Catalog(1, ("temp", SensorKind.Temperature)));
+        Fill(recorder, T0, 100, 50f);
+        Directory.CreateDirectory(Path.Combine(_dir, "previous.sdr"));
+        recorder.SetSensors(Catalog(2, ("temp", SensorKind.Temperature), ("fan", SensorKind.Fan)));
+        for (var i = 0; i <= CrashRingRecorder.MaxMoveTries; i++)
+        {
+            Fill(recorder, T0 + 100_000 + (i * 1000L), 1, 50f, 900f);
+        }
+
+        Assert.Null(recorder.LastError);
+        Assert.Equal(CrashRingRecorder.MaxMoveTries + 1, ReadFile(Path.Combine(_dir, "current.sdr")).Rows.Count);
     }
 
     [Fact]

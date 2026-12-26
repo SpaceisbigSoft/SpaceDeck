@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -28,7 +29,7 @@ internal static class RemoteSnapshot
         Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
     };
 
-    public static string State(SensorStore store, IReadOnlyList<DashboardDocumentViewModel> dashboards, FanProfileService fans, RemoteSettings remote)
+    public static string State(SensorStore store, IReadOnlyList<DashboardDocumentViewModel> dashboards, FanProfileService fans, RemoteSettings remote, Core.Status.StatusLine status, bool newLook, long revision)
     {
         using var buffer = new MemoryStream();
         using (var w = new Utf8JsonWriter(buffer))
@@ -39,9 +40,13 @@ internal static class RemoteSnapshot
             w.WriteNumber("serverNowMs", now);
             w.WriteNumber("bootMs", now - Environment.TickCount64);
             w.WriteNumber("pollMs", store.PollIntervalMs);
+            w.WriteNumber("rev", revision);
             WriteSince(w, store);
             w.WriteBoolean("controls", remote.AllowControl);
+            w.WriteString("dec", CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator); // for the few numbers the page writes itself
             w.WriteString("clock", Appearance.ClockFormat);
+            w.WriteBoolean("newLook", newLook);
+            WriteStatus(w, status, newLook);
 
             WriteSkin(w);
 
@@ -55,7 +60,7 @@ internal static class RemoteSnapshot
             w.WriteString("profile", fans.LastProfile);
 
             w.WriteStartObject("sensors");
-            foreach (var s in store.Sensors)
+            foreach (var s in store.Sensors.Concat(store.CoreLoadItems)) // sections show those
             {
                 w.WriteStartObject(s.Id);
                 w.WriteString("n", s.Name);
@@ -80,14 +85,19 @@ internal static class RemoteSnapshot
                 w.WriteString("id", dashboard.Id);
                 w.WriteString("name", dashboard.Name);
                 w.WritePropertyName("tiles");
-                JsonSerializer.Serialize(w, dashboard.Document.Tiles, TileOptions);
+                JsonSerializer.Serialize(w, dashboard.Document.Tiles.Select(t => Shown(t, store)), TileOptions);
                 w.WriteStartObject("extras");
                 foreach (var tile in dashboard.Document.Tiles)
                 {
-                    WriteExtras(w, tile, store);
+                    WriteExtras(w, tile, store, newLook);
                 }
 
                 w.WriteEndObject();
+                if (newLook)
+                {
+                    WriteMissingNames(w, dashboard);
+                }
+
                 w.WriteEndObject();
             }
 
@@ -96,6 +106,66 @@ internal static class RemoteSnapshot
         }
 
         return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    /// <summary>
+    /// The tile with the sensors it shows now, "" for one whose device is gone: the page goes by the ids alone, and a text
+    /// tile by their places. Without the picture's path on this PC, which the page has no use for.
+    /// </summary>
+    internal static TileSpec Shown(TileSpec tile, SensorStore store)
+    {
+        if (tile.Media is not null)
+        {
+            var id = tile.Id;
+            tile = tile.Clone();
+            (tile.Id, tile.Media) = (id, null);
+        }
+
+        if (TileSpec.NeedsNoSensor(tile.Type))
+        {
+            return tile;
+        }
+
+        List<string> ids = [.. tile.Sensors.Select(id => TileDevices.SensorFor(tile, id, store)?.Id ?? "")];
+        if (ids.SequenceEqual(tile.Sensors, StringComparer.Ordinal))
+        {
+            return tile;
+        }
+
+        var copy = tile.Clone();
+        copy.Id = tile.Id;
+        copy.Sensors = ids;
+        return copy;
+    }
+
+    /// <summary>"missing": tile id → the names of its sensors that aren't there, by place.</summary>
+    private static void WriteMissingNames(Utf8JsonWriter w, DashboardDocumentViewModel dashboard)
+    {
+        w.WriteStartObject("missing");
+        foreach (var tile in dashboard.Tiles.Where(t => t.MissingCount > 0))
+        {
+            w.WriteStartArray(tile.Id);
+            foreach (var (_, missing) in tile.Slots())
+            {
+                w.WriteStringValue(missing?.Name);
+            }
+
+            w.WriteEndArray();
+        }
+
+        w.WriteEndObject();
+    }
+
+    /// <summary>"st": the status line, [severity, text]; only in the new look.</summary>
+    private static void WriteStatus(Utf8JsonWriter w, Core.Status.StatusLine status, bool newLook)
+    {
+        if (newLook)
+        {
+            w.WriteStartArray("st");
+            w.WriteStringValue(status.Severity.ToString());
+            w.WriteStringValue(status.Text);
+            w.WriteEndArray();
+        }
     }
 
     /// <summary>"since": when the readings stopped (Unix ms); left out while they come in.</summary>
@@ -107,17 +177,22 @@ internal static class RemoteSnapshot
         }
     }
 
-    /// <summary>One frame per reading: id → [value, text, level, min text, max text]. One more without values when the readings stop.</summary>
-    public static string Values(SensorStore store, long timestampUnixMs)
+    /// <summary>
+    /// One frame per reading: id → [value, text, level, min text, max text]. One more without values when the readings stop.
+    /// "rev" is the state's revision the frame belongs to, "fp" the active fan profile. In the new look also "st", the status line, and "b", per tile what its bars show (<see cref="WriteBars"/>).
+    /// </summary>
+    public static string Values(SensorStore store, long timestampUnixMs, IReadOnlyList<DashboardDocumentViewModel> dashboards, Core.Status.StatusLine status, bool newLook, long revision, string? profile)
     {
         using var buffer = new MemoryStream();
         using (var w = new Utf8JsonWriter(buffer))
         {
             w.WriteStartObject();
             w.WriteNumber("t", timestampUnixMs);
+            w.WriteNumber("rev", revision);
+            w.WriteString("fp", profile);
             WriteSince(w, store);
             w.WriteStartObject("v");
-            foreach (var s in store.Sensors)
+            foreach (var s in store.Sensors.Concat(store.CoreLoadItems))
             {
                 w.WriteStartArray(s.Id);
                 if (s.Value is { } v && float.IsFinite(v))
@@ -137,38 +212,146 @@ internal static class RemoteSnapshot
             }
 
             w.WriteEndObject();
+            WriteStatus(w, status, newLook);
+            if (newLook)
+            {
+                w.WriteStartObject("b");
+                foreach (var dashboard in dashboards)
+                {
+                    foreach (var tile in dashboard.Tiles)
+                    {
+                        // While "Choose rows…" is open the tile shows rows the page doesn't have: no marks rather than another row's.
+                        if (dashboard.Document.Tiles.Contains(tile.Spec))
+                        {
+                            WriteBars(w, tile, store);
+                        }
+                    }
+                }
+
+                w.WriteEndObject();
+            }
+
             w.WriteEndObject();
         }
 
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
-    /// <summary>The last <paramref name="seconds"/> of each sensor's live history: id → [[t…], [v…]].</summary>
-    public static string History(SensorStore store, IEnumerable<string> ids, int seconds)
+    /// <summary>
+    /// Tile id → one row per sensor in the tile's order (sections: row by row; core maps: cell by cell), decided by the same
+    /// rules as on the PC (<see cref="ReadingStates"/>): [state 0–3 (<see cref="Core.Readings.BarState"/>), position 0–1, limit mark 0–1,
+    /// text at the start, at the end, in the middle, the limit in words, the state in words, words for a short row in place of the
+    /// value, the full words, scale start, scale end].
+    /// </summary>
+    private static void WriteBars(Utf8JsonWriter w, TileViewModel tile, SensorStore store)
+    {
+        IEnumerable<(SensorItem? Sensor, MissingRow? Missing, IReadOnlyList<SensorItem>? Total)> rows = tile.Type switch
+        {
+            WidgetType.Section => tile.Section!.Plan.Rows.SelectMany(r => r.Values.OfType<SensorItem>().Select(s => ((SensorItem?)s, (MissingRow?)null, r.Total))),
+            WidgetType.CoreMap => CoreMap.Describe(store.Sensors, tile.Spec.Metric).Groups.SelectMany(g => g.Cells).Select(c => ((SensorItem?)c.Sensor, (MissingRow?)null, (IReadOnlyList<SensorItem>?)null)),
+            _ when TileSpec.NeedsNoSensor(tile.Type) => [],
+            _ => tile.Slots().Select(s => (s.Sensor, s.Missing, (IReadOnlyList<SensorItem>?)null)),
+        };
+        w.WriteStartArray(tile.Id);
+        foreach (var (sensor, missing, total) in rows)
+        {
+            w.WriteStartArray();
+            if (sensor is null)
+            {
+                WriteRow(w, default, null, null, missing?.State, "");
+            }
+            else
+            {
+                var sum = total is not null && total.All(t => t.Value is not null) ? total.Sum(t => (double)t.Value!.Value) : (double?)null;
+                var facts = ReadingStates.FactsOf(sensor, tile.Spec, sum);
+                var state = ReadingStates.StateOf(sensor, facts).State;
+                var scale = ReadingStates.ScaleOf(facts, store.Display);
+                var position = scale.HasScale ? scale.PositionOf(sensor.Value) : null;
+                if (position is { } share && sensor.Kind == SensorKind.Fan && tile.Spec.ScaleMax is null)
+                {
+                    position = FanScale.ShownShare(sensor, share); // full a little earlier, as on the PC (ReadingBar)
+                }
+
+                WriteRow(w, state, scale, position,
+                    store.IsStale ? null : sensor.State, ReadingStates.WordsOf(state, sensor, facts)); // all stopped: one line at the top says it, the tiles only a dash
+            }
+
+            w.WriteEndArray();
+        }
+
+        w.WriteEndArray();
+    }
+
+    private static void WriteRow(Utf8JsonWriter w, Core.Readings.BarState state, Core.Readings.ReadingScale? scale, double? position, ReadingState? says, string stateWords)
+    {
+        var isShown = scale is { HasScale: true };
+        var words = says is null or { Kind: ReadingStateKind.Live } ? null : says;
+        w.WriteNumberValue((int)state);
+        NumberValue(w, position);
+        NumberValue(w, isShown ? scale!.Mark : null);
+        w.WriteStringValue(scale?.MinimumText);
+        w.WriteStringValue(scale?.MaximumText);
+        w.WriteStringValue(scale?.MiddleText);
+        w.WriteStringValue(scale?.LimitTextFor(state));
+        w.WriteStringValue(stateWords);
+        w.WriteStringValue(words?.ShortText);
+        w.WriteStringValue(words is { Kind: ReadingStateKind.NotFound } ? words.Device : words?.Text);
+        NumberValue(w, isShown ? scale!.Minimum : null);
+        NumberValue(w, isShown ? scale!.Maximum : null);
+    }
+
+    private static void NumberValue(Utf8JsonWriter w, double? value)
+    {
+        if (value is { } v && double.IsFinite(v))
+        {
+            w.WriteNumberValue(Math.Round(v, 4));
+        }
+        else
+        {
+            w.WriteNullValue();
+        }
+    }
+
+    /// <summary>
+    /// The last <paramref name="seconds"/> of each sensor's live history, copied: on the UI thread, and <see cref="History"/>
+    /// writes it on any other (an hour of many sensors takes too long there).
+    /// </summary>
+    public static IReadOnlyList<HistorySamples> Samples(SensorStore store, IEnumerable<string> ids, int seconds)
     {
         var since = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - (Math.Clamp(seconds, 10, 3600) * 1000L);
+        var result = new List<HistorySamples>();
+        foreach (var id in ids.Distinct(StringComparer.Ordinal).Take(64))
+        {
+            if (!store.SensorsById.TryGetValue(id, out var sensor))
+            {
+                continue;
+            }
+
+            var times = new List<long>();
+            var values = new List<float>();
+            sensor.History.ForEach((t, v) =>
+            {
+                if (t >= since)
+                {
+                    times.Add(t);
+                    values.Add(v);
+                }
+            });
+            result.Add(new HistorySamples(id, times, values));
+        }
+
+        return result;
+    }
+
+    /// <summary>What the page gets of <see cref="Samples"/>: id → [[t…], [v…]]. Any thread.</summary>
+    public static string History(IReadOnlyList<HistorySamples> samples)
+    {
         using var buffer = new MemoryStream();
         using (var w = new Utf8JsonWriter(buffer))
         {
             w.WriteStartObject();
-            foreach (var id in ids.Distinct(StringComparer.Ordinal).Take(64))
+            foreach (var (id, times, values) in samples)
             {
-                if (!store.SensorsById.TryGetValue(id, out var sensor))
-                {
-                    continue;
-                }
-
-                var times = new List<long>();
-                var values = new List<float>();
-                sensor.History.ForEach((t, v) =>
-                {
-                    if (t >= since)
-                    {
-                        times.Add(t);
-                        values.Add(v);
-                    }
-                });
-
                 w.WriteStartArray(id);
                 w.WriteStartArray();
                 foreach (var t in times)
@@ -220,8 +403,20 @@ internal static class RemoteSnapshot
     }
 
     /// <summary>Things a tile shows that the desktop works out from live sensors: core cells, throughput, fan duty.</summary>
-    private static void WriteExtras(Utf8JsonWriter w, TileSpec tile, SensorStore store)
+    private static void WriteExtras(Utf8JsonWriter w, TileSpec tile, SensorStore store, bool newLook)
     {
+        // The classic page only says more than before 0.3 where another card has the sensor's id: it used to show that card's reading.
+        if (TileDevices.IsSingleSensor(tile.Type) && TileDevices.Of(tile, store) is { } device && TileDevices.SensorFor(tile, store) is null
+            && (newLook || store.SensorsById.ContainsKey(tile.Sensors[0])))
+        {
+            var state = store.IsSettling ? ReadingState.WaitingFor(device.Kind)
+                : ReadingState.NotFound(device.Name is { } name ? Core.Formatting.DisplayNames.Short(name) : null);
+            w.WriteStartObject(tile.Id);
+            w.WriteString("state", state.TextWithDevice);
+            w.WriteEndObject();
+            return;
+        }
+
         switch (tile.Type)
         {
             case WidgetType.CoreMap:
@@ -263,9 +458,14 @@ internal static class RemoteSnapshot
                 break;
 
             case WidgetType.Section:
-                var plan = Sections.Plan(tile, store.Sensors, boardName: store.MotherboardName);
+                var plan = Sections.Plan(tile, store.Sensors, boardName: store.MotherboardName, firstNames: store.Customizations.FirstHardware);
                 w.WriteStartObject(tile.Id);
                 w.WriteString("title", plan.Kind.Title);
+                if ((newLook || plan.IsMissing) && ViewModels.SectionTile.StateOf(plan, store) is { HasValue: false } state)
+                {
+                    w.WriteString("state", state.TextWithDevice); // shown when there are no rows
+                }
+
                 if (plan.HardwareName is { } hardwareName)
                 {
                     w.WriteString("name", hardwareName);
@@ -302,7 +502,7 @@ internal static class RemoteSnapshot
             case WidgetType.Fans:
                 var rows = FanRow.Build(store.Sensors).ToList();
                 w.WriteStartObject(tile.Id);
-                foreach (var id in tile.Sensors)
+                foreach (var id in Shown(tile, store).Sensors)
                 {
                     if (rows.FirstOrDefault(r => r.Fan.Id == id)?.Duty is { } duty)
                     {
@@ -336,6 +536,7 @@ internal static class RemoteSnapshot
             ("bg", "Skin.Background"), ("surface", "Skin.Surface"), ("text", "Skin.Text"), ("muted", "Skin.TextMuted"),
             ("faint", "Skin.TextFaint"), ("accent", "Skin.Accent"), ("onAccent", "Skin.OnAccent"), ("track", "Skin.Track"),
             ("rule", "Skin.Rule"), ("grid", "Skin.Grid"), ("ok", "Skin.Ok"), ("warning", "Skin.Warning"), ("critical", "Skin.Critical"),
+            ("fullLoad", "Skin.FullLoad.Quiet"),
             ("cardBg", "Skin.Card.Background"), ("cardBorder", "Skin.Card.Border"),
         })
         {
@@ -366,3 +567,6 @@ internal static class RemoteSnapshot
             ? $"rgba({c.R},{c.G},{c.B},{(c.A / 255.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)})"
             : "gray";
 }
+
+/// <summary>One sensor's samples, oldest first; a missing one is NaN.</summary>
+internal sealed record HistorySamples(string Id, IReadOnlyList<long> Times, IReadOnlyList<float> Values);

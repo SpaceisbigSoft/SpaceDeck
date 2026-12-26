@@ -269,6 +269,37 @@ public sealed class PipeAccessTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RestartingTheCooler_FromARefusedClient_IsAnswered_FromAnAllowedOne_PassedOn()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var presses = 0;
+        CoolerRestartPress? last = null;
+        _hub.CoolerUsbRestartRequested += press =>
+        {
+            last = press;
+            Interlocked.Increment(ref presses); // every one, also one that the restarter would refuse
+        };
+        _hub.PublishCoolerRestart(new CoolerRestartMessage(CoolerRestartBlock.Answering));
+
+        await using var refused = await ConnectAsync(Refusal, timeout.Token);
+        await ReadStatusAsync(refused, _ => true, timeout.Token);
+        await FrameCodec.WriteAsync(refused, new RestartCoolerUsbRequest(5), timeout.Token);
+        Assert.Equal(Refusal, (await ReadStatusAsync(refused, s => s.ConfigError is not null, timeout.Token)).ConfigError);
+        Assert.Equal(0, Volatile.Read(ref presses));
+
+        await using var allowed = await ConnectAsync(null, timeout.Token);
+        Assert.IsType<HelloMessage>(await FrameCodec.ReadAsync(allowed, timeout.Token));
+        Assert.Equal(CoolerRestartBlock.Answering, Assert.IsType<CoolerRestartMessage>(await FrameCodec.ReadAsync(allowed, timeout.Token)).Block);
+        await FrameCodec.WriteAsync(allowed, new RestartCoolerUsbRequest(5), timeout.Token);
+        while (Volatile.Read(ref presses) == 0)
+        {
+            await Task.Delay(20, timeout.Token);
+        }
+
+        Assert.Equal((1, 5L, true), (Volatile.Read(ref presses), last!.SentUnixMs, last.MayChange()));
+    }
+
+    [Fact]
     public async Task RefusedClient_ManyRequests_AtMostOneAnswerWaits()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));

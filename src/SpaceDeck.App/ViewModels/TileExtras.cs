@@ -91,14 +91,17 @@ public sealed partial class ClockTile : ObservableObject, IDisposable
             Designator = "";
         }
         Seconds = now.ToString("ss", CultureInfo.CurrentCulture);
-        Date = now.ToString("dddd, MMMM d", CultureInfo.CurrentCulture);
+        Date = DateWords.Long(now, CultureInfo.CurrentCulture);
         var up = TimeSpan.FromMilliseconds(Environment.TickCount64);
         Uptime = up.TotalDays >= 1
             ? $"{(int)up.TotalDays} d {up.Hours} h {up.Minutes:00} min"
             : $"{up.Hours} h {up.Minutes:00} min";
         var started = (DateTime.UtcNow - up).ToLocalTime(); // via UTC: the clocks may have changed since
-        Since = $"since {started.ToString("d", CultureInfo.CurrentCulture)} {Appearance.Time(started)}";
+        Since = SinceText(started, DateTime.Now);
     }
+
+    /// <summary>"since Dec 23, 1:51 PM", in both looks: 0.2.3's "12/23/2026" isn't how dates are written here any more.</summary>
+    internal static string SinceText(DateTime started, DateTime now) => $"since {Core.Status.StatusNames.When(started, now, t => Appearance.Time(t))}";
 }
 
 /// <summary>One cell of the core map: a core (or thread) colored by its reading.</summary>
@@ -118,6 +121,8 @@ public sealed partial class CoreCell : ObservableObject, IDisposable
     [ObservableProperty]
     private Brush _foreground = Brushes.Transparent;
 
+    private ReadingBar? _bar;
+
     public CoreCell(SensorItem sensor, string label, double low, double high, DisplayOptions display)
     {
         _sensor = sensor;
@@ -131,9 +136,18 @@ public sealed partial class CoreCell : ObservableObject, IDisposable
 
     public string Label { get; }
 
+    internal SensorItem Sensor => _sensor;
+
+    /// <summary>The core as the new look shows it; made when first asked for.</summary>
+    public ReadingBar Bar => _bar ??= new ReadingBar(_sensor, null, _display);
+
     public string ToolTip => $"{_sensor.Name} · {_sensor.GroupName}";
 
-    public void Dispose() => _sensor.PropertyChanged -= OnSensorChanged;
+    public void Dispose()
+    {
+        _sensor.PropertyChanged -= OnSensorChanged;
+        _bar?.Dispose();
+    }
 
     private void OnSensorChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -206,7 +220,8 @@ public static partial class CoreMap
     public static List<CoreGroup> Build(IEnumerable<SensorItem> sensors, string? metric, DisplayOptions display)
     {
         var layout = Describe(sensors, metric);
-        return [.. layout.Groups.Select(g => new CoreGroup(g.Label, [.. g.Cells.Select(c => new CoreCell(c.Sensor, c.Label, layout.Low, layout.High, display))]))];
+        return [.. layout.Groups.Select(g => new CoreGroup(g.Label, [.. g.Cells.Select(c =>
+            new CoreCell(c.Sensor, c.Label, layout.Low, layout.High, display))]))];
     }
 
     /// <summary>One physical core with its clock, temperature and load sensors (any may be missing).</summary>
@@ -231,6 +246,13 @@ public static partial class CoreMap
         SensorItem? Pick(IEnumerable<(SensorItem Sensor, string Type, int Core, int Thread)> group, SensorKind kind) =>
             group.Where(x => x.Sensor.Kind == kind && !x.Sensor.IsHidden).OrderBy(x => x.Thread).Select(x => x.Sensor).FirstOrDefault();
 
+        // A core with several threads: the load of the busiest one, not of the first. The classic look keeps the first, as before 0.3.
+        SensorItem? PickLoad(IEnumerable<(SensorItem Sensor, string Type, int Core, int Thread)> group)
+        {
+            var loads = group.Where(x => x.Sensor.Kind == SensorKind.Load && !x.Sensor.IsHidden).OrderBy(x => x.Thread).ToList();
+            return SkinManager.NewLook && loads.Count > 1 && loads[0].Thread > 0 ? loads[0].Sensor.CoreLoad ?? loads[0].Sensor : loads.FirstOrDefault().Sensor;
+        }
+
         var result = new List<CoreReadings>();
         var typed = parsed.Where(x => x.Type.Length > 0).ToList();
         if (typed.Count > 0)
@@ -251,7 +273,7 @@ public static partial class CoreMap
                     continue; // a load-only number past the last real core
                 }
 
-                result.Add(new CoreReadings($"{(g.Key.Type == "P" ? "P" : "E")}-Core {g.Key.Core}", clock, temp, Pick(g, SensorKind.Load)));
+                result.Add(new CoreReadings($"{(g.Key.Type == "P" ? "P" : "E")}-Core {g.Key.Core}", clock, temp, PickLoad(g)));
             }
 
             return result;
@@ -262,17 +284,23 @@ public static partial class CoreMap
         var cores = parsed
             .GroupBy(x => x.Core)
             .Select(g => (Core: g.Key, P: twoThreads.Contains(g.Key),
-                          Clock: Pick(g, SensorKind.Clock), Temp: Pick(g, SensorKind.Temperature), Load: Pick(g, SensorKind.Load)))
-            .Where(c => c.Clock is not null || c.Temp is not null || c.Load is not null)
+                          Clock: Pick(g, SensorKind.Clock), Temp: Pick(g, SensorKind.Temperature), Load: PickLoad(g),
+                          IsCore: g.Any(x => x.Sensor.Kind is SensorKind.Clock or SensorKind.Temperature or SensorKind.Load)))
+            .Where(c => c.IsCore)
             .OrderByDescending(c => c.P)
             .ThenBy(c => c.Core)
             .ToList();
 
         var hybrid = cores.Any(c => c.P) && cores.Any(c => !c.P);
-        int p = 0, e = 0;
+        int p = 0, e = 0, all = 0;
         foreach (var c in cores)
         {
-            var label = !hybrid ? $"Core {result.Count + 1}" : c.P ? $"P-Core {++p}" : $"E-Core {++e}";
+            var label = !hybrid ? $"Core {++all}" : c.P ? $"P-Core {++p}" : $"E-Core {++e}";
+            if (c.Clock is null && c.Temp is null && c.Load is null)
+            {
+                continue; // hidden: the others keep their numbers, which their names and choices go by
+            }
+
             result.Add(new CoreReadings(label, c.Clock, c.Temp, c.Load));
         }
 

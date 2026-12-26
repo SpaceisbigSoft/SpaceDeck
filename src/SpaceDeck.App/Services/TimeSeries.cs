@@ -10,16 +10,22 @@ public sealed class TimeSeries
     /// <summary>A sample this much older than the newest one means time went backwards, not a late frame.</summary>
     private const long ClockJumpBackMs = 5 * 60 * 1000;
 
-    private readonly long[] _times;
-    private readonly float[] _values;
+    /// <summary>What a series that may grow holds at least: the longest time a graph of live readings shows.</summary>
+    private const long HoldsMs = 3600 * 1000;
+
+    private readonly int _most;
+    private long[] _times;
+    private float[] _values;
     private int _head;
     private int _count;
 
-    public TimeSeries(int capacity)
+    /// <param name="most">With a short update interval it grows up to this, until it holds an hour; 0 = it never grows.</param>
+    public TimeSeries(int capacity, int most = 0)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 2);
         _times = new long[capacity];
         _values = new float[capacity];
+        _most = Math.Max(capacity, most);
     }
 
     public int Count => _count;
@@ -31,6 +37,38 @@ public sealed class TimeSeries
     public long LastTime => _count == 0 ? 0 : _times[(_head - 1 + _times.Length) % _times.Length];
 
     public event Action? Changed;
+
+    private bool _isStopped;
+
+    /// <summary>No readings come any more (<see cref="SensorItem.IsLost"/>): the new look draws its line faint, or it would look live.</summary>
+    public bool IsStopped
+    {
+        get => _isStopped;
+        internal set
+        {
+            if (value != _isStopped)
+            {
+                _isStopped = value;
+                Changed?.Invoke();
+            }
+        }
+    }
+
+    private bool _hasEnded;
+
+    /// <summary>The readings of every sensor stopped (<see cref="SensorItem.Blank"/>): the newest sample isn't "now". The next one ends it.</summary>
+    public bool HasEnded
+    {
+        get => _hasEnded;
+        internal set
+        {
+            if (value != _hasEnded)
+            {
+                _hasEnded = value;
+                Changed?.Invoke();
+            }
+        }
+    }
 
     public void Add(long timeUnixMs, float? value)
     {
@@ -48,14 +86,8 @@ public sealed class TimeSeries
             _count = 0;
         }
 
-        _times[_head] = timeUnixMs;
-        _values[_head] = Sanitize(value);
-        _head = (_head + 1) % _times.Length;
-        if (_count < _times.Length)
-        {
-            _count++;
-        }
-
+        Push(timeUnixMs, Sanitize(value));
+        _hasEnded = false;
         Changed?.Invoke();
     }
 
@@ -75,6 +107,7 @@ public sealed class TimeSeries
         _head = 0;
         _count = 0;
         other.ForEach(Push);
+        _hasEnded = other._hasEnded;
         Changed?.Invoke();
     }
 
@@ -117,7 +150,7 @@ public sealed class TimeSeries
         }
 
         // Keep the newest samples that fit.
-        var start = Math.Max(0, available - _times.Length);
+        var start = Math.Max(0, available - _most);
         for (var i = start; i < available; i++)
         {
             Push(times[i], Sanitize(values[i]));
@@ -175,12 +208,41 @@ public sealed class TimeSeries
         return (min, max);
     }
 
+    /// <summary>The newest sample that is a reading, or null when there is none.</summary>
+    public (long Time, float Value)? LastReading()
+    {
+        for (var k = 1; k <= _count; k++)
+        {
+            var i = (_head - k + _times.Length) % _times.Length;
+            if (!float.IsNaN(_values[i]))
+            {
+                return (_times[i], _values[i]);
+            }
+        }
+
+        return null;
+    }
+
     private void Push(long time, float value)
     {
+        if (_count == _times.Length && _count < _most && time - FirstTime < HoldsMs)
+        {
+            Grow();
+        }
+
         _times[_head] = time;
         _values[_head] = value;
         _head = (_head + 1) % _times.Length;
         _count = Math.Min(_count + 1, _times.Length);
+    }
+
+    private void Grow()
+    {
+        var size = Math.Min(_most, _times.Length * 2);
+        var (times, values) = (new long[size], new float[size]);
+        var next = 0;
+        ForEach((t, v) => (times[next], values[next++]) = (t, v));
+        (_times, _values, _head) = (times, values, next % size);
     }
 
     private static float Sanitize(float? value) => value is { } v && float.IsFinite(v) ? v : float.NaN;

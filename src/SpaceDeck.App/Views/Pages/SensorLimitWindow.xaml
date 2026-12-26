@@ -1,0 +1,68 @@
+<Window x:Class="SpaceDeck.App.Views.Pages.SensorLimitWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:SpaceDeck.App.Controls"
+        Title="Limits" Width="460" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" KeyDown="OnKeyDown"
+        Background="{DynamicResource Skin.Background}" Foreground="{DynamicResource Skin.Text}"
+        FontFamily="{DynamicResource Skin.Font.Body}">
+  <StackPanel Margin="24,20">
+    <TextBlock Style="{DynamicResource Ui.Heading}" Text="{Binding Sensor.Name}" />
+    <TextBlock Style="{DynamicResource Ui.Caption}" Text="{Binding Sensor.GroupName}" Margin="0,2,0,0" />
+    <DockPanel Margin="0,16,0,0">
+      <TextBlock Style="{DynamicResource Ui.Label}" Text="Now" Width="140" />
+      <c:SensorCell Sensor="{Binding Sensor}" Part="Now" FontWeight="{DynamicResource Skin.Weight.Strong}" />
+    </DockPanel>
+
+    <Grid Margin="0,16,0,0">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="140" />
+        <ColumnDefinition Width="110" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="40" />
+        <RowDefinition Height="40" />
+        <RowDefinition Height="40" />
+        <RowDefinition Height="40" />
+      </Grid.RowDefinitions>
+      <TextBlock Style="{DynamicResource Ui.Label}" Text="Warns at" VerticalAlignment="Center" />
+      <TextBlock Grid.Row="1" Style="{DynamicResource Ui.Label}" Text="Critical from" VerticalAlignment="Center" />
+      <TextBlock Grid.Row="2" Style="{DynamicResource Ui.Label}" Text="Warns below" VerticalAlignment="Center" />
+      <TextBlock Grid.Row="3" Style="{DynamicResource Ui.Label}" Text="Critical below" VerticalAlignment="Center" />
+      <TextBox x:Name="First" Grid.Column="1" Style="{DynamicResource Ui.TextBox}" Text="{Binding WarningAbove}" VerticalAlignment="Center" AutomationProperties.Name="Warns at" />
+      <TextBox Grid.Row="1" Grid.Column="1" Style="{DynamicResource Ui.TextBox}" Text="{Binding CriticalAbove}" VerticalAlignment="Center" AutomationProperties.Name="Critical from" />
+      <TextBox Grid.Row="2" Grid.Column="1" Style="{DynamicResource Ui.TextBox}" Text="{Binding WarningBelow}" VerticalAlignment="Center" AutomationProperties.Name="Warns at or below" />
+      <TextBox Grid.Row="3" Grid.Column="1" Style="{DynamicResource Ui.TextBox}" Text="{Binding CriticalBelow}" VerticalAlignment="Center" AutomationProperties.Name="Critical at or below" />
+      <TextBlock Grid.Column="2" Style="{DynamicResource Ui.Caption}" Text="{Binding Unit, Mode=OneWay}" Margin="8,0,0,0" VerticalAlignment="Center" />
+      <TextBlock Grid.Row="1" Grid.Column="2" Style="{DynamicResource Ui.Caption}" Text="{Binding Unit, Mode=OneWay}" Margin="8,0,0,0" VerticalAlignment="Center" />
+      <TextBlock Grid.Row="2" Grid.Column="2" Style="{DynamicResource Ui.Caption}" Text="{Binding Unit, Mode=OneWay}" Margin="8,0,0,0" VerticalAlignment="Center" />
+      <TextBlock Grid.Row="3" Grid.Column="2" Style="{DynamicResource Ui.Caption}" Text="{Binding Unit, Mode=OneWay}" Margin="8,0,0,0" VerticalAlignment="Center" />
+    </Grid>
+    <TextBlock Style="{DynamicResource Ui.Caption}" Text="Empty = no limit. A reading exactly at a limit counts as past it. A change is saved as soon as you leave its box." Margin="0,4,0,12" TextWrapping="Wrap" TextTrimming="None" />
+
+    <CheckBox Style="{DynamicResource Ui.Switch}" Content="Alert for this sensor" IsChecked="{Binding Enabled}" />
+    <DockPanel Margin="0,12,0,0" Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}">
+      <c:StateMark State="Warning" VerticalAlignment="Top" Margin="0,2,8,0" />
+      <TextBlock Style="{DynamicResource Ui.Label}" c:LiveRegion.Says="Polite" Text="{Binding Error}" />
+    </DockPanel>
+
+    <DockPanel Margin="0,20,0,0" LastChildFill="False">
+      <Button x:Name="Done" DockPanel.Dock="Right" Style="{DynamicResource Ui.Button.Filled}" Content="Done" IsDefault="True" Click="Done_Click" />
+      <Button Style="{DynamicResource Ui.Button}" Command="{Binding ResetCommand}" Visibility="{Binding CanReset, Mode=OneWay, Converter={StaticResource VisibleWhen}}">
+        <TextBlock>
+          <TextBlock.Style>
+            <Style TargetType="TextBlock">
+              <Setter Property="Text" Value="Remove limits" />
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding HasDefault}" Value="True">
+                  <Setter Property="Text" Value="Back to the default" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
+      </Button>
+    </DockPanel>
+  </StackPanel>
+</Window>

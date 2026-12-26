@@ -9,7 +9,7 @@ namespace SpaceDeck.Collector.Plugins;
 /// Cooler screen frames on their way from the app to SpaceDeck's FanControl plugin (<c>docs/SCREEN-PIPE.md</c>): app
 /// clients <see cref="Submit"/> frames, which are checked against the screens the plugin listed, kept to one sender per
 /// screen and rate-limited (<see cref="ScreenFrameGate"/>), then wait in <see cref="Mailbox"/> (newest only, at most 5 s)
-/// for <see cref="ScreenPipeServer"/>. Counts what happened to them for the <c>lianli-screen</c> status entry.
+/// for <see cref="ScreenPipeServer"/>. A screen whose frames stop gets a black picture (<see cref="ScreenRest"/>). Counts what happened to them for the <c>lianli-screen</c> status entry.
 /// Thread-safe: any number of app sessions submit while the pipe server takes.
 /// </summary>
 public sealed partial class ScreenRelay
@@ -20,6 +20,11 @@ public sealed partial class ScreenRelay
     private readonly ILogger<ScreenRelay> _logger;
     private readonly ScreenFrameGate _gate;
     private readonly ScreenFrameRate _rate;
+    private readonly ScreenRest _rest;
+
+    /// <summary>Guards <see cref="_rest"/> and <see cref="_stopping"/>, together with the frames they are about, so a black picture never replaces a newer frame.</summary>
+    private readonly Lock _restGate = new();
+    private bool _stopping;
     private readonly Lock _logGate = new();
     private readonly HashSet<string> _loggedReasons = new(StringComparer.Ordinal);
     private long _sent;
@@ -35,6 +40,7 @@ public sealed partial class ScreenRelay
         _logger = logger;
         _gate = new ScreenFrameGate(timeProvider);
         _rate = new ScreenFrameRate(timeProvider);
+        _rest = new ScreenRest(timeProvider);
         Mailbox = new ScreenFrameMailbox(timeProvider);
     }
 
@@ -74,6 +80,11 @@ public sealed partial class ScreenRelay
             return;
         }
 
+        if (!_bridge.HasScreens)
+        {
+            return; // FanControl's plugin hasn't listed its devices yet (after a start): the app's next frame will do
+        }
+
         if (!_bridge.TryGetScreen(hardwareId, out var screen) || PluginBridgeSource.PluginIdOf(hardwareId) is not { } screenId)
         {
             Refuse("a frame for hardware without a screen");
@@ -101,9 +112,54 @@ public sealed partial class ScreenRelay
             return;
         }
 
-        if (!Mailbox.Put(screenId, jpeg))
+        bool put;
+        lock (_restGate)
+        {
+            if (_stopping)
+            {
+                return; // the black picture is the last one
+            }
+
+            put = Mailbox.Put(screenId, jpeg);
+            if (put)
+            {
+                _rest.FrameSent(screenId, screen);
+            }
+        }
+
+        if (!put)
         {
             Refuse("more screens than the collector keeps frames for");
+        }
+    }
+
+    /// <summary>
+    /// Turns the screens black whose frames stopped <see cref="ScreenFrameRules.RestAfter"/> ago (called once a second). Without
+    /// a plugin nothing can reach the cooler: they stay due until one is connected.
+    /// </summary>
+    internal void RestIdleScreens() => Rest(stopping: false);
+
+    /// <summary>The collector stops: every screen that shows a frame turns black now, and no frame follows. True when a picture is on its way.</summary>
+    internal bool RestAllAndStop() => Rest(stopping: true);
+
+    private bool Rest(bool stopping)
+    {
+        lock (_restGate)
+        {
+            _stopping |= stopping;
+            if (!_connected)
+            {
+                return false;
+            }
+
+            var due = _rest.TakeDue(stopping);
+            foreach (var (screenId, black) in due)
+            {
+                Mailbox.Put(screenId, black);
+                LogRested(_logger, screenId);
+            }
+
+            return due.Count > 0;
         }
     }
 
@@ -117,10 +173,38 @@ public sealed partial class ScreenRelay
     /// <summary>App client <paramref name="senderId"/> disconnected: the screens it sent to are free for the next sender.</summary>
     public void ReleaseSender(long senderId) => _gate.Forget(senderId);
 
-    internal void SetConnected(bool connected) => _connected = connected;
-
-    internal void CountSent()
+    internal void SetConnected(bool connected)
     {
+        lock (_restGate)
+        {
+            _connected = connected;
+            if (connected)
+            {
+                _rest.Reconnected();
+            }
+        }
+    }
+
+    /// <summary>A black picture is due but not written to the plugin yet.</summary>
+    internal bool IsRestPending
+    {
+        get
+        {
+            lock (_restGate)
+            {
+                return _rest.IsWaiting;
+            }
+        }
+    }
+
+    /// <summary>A frame was written to the plugin.</summary>
+    internal void CountSent(PendingScreenFrame frame)
+    {
+        lock (_restGate)
+        {
+            _rest.Written(frame.ScreenId, frame.Jpeg);
+        }
+
         Interlocked.Increment(ref _sent);
         _rate.Count();
     }
@@ -171,6 +255,9 @@ public sealed partial class ScreenRelay
             LogRefused(_logger, reason);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Cooler screen {ScreenId}: no new picture, so a black one is sent.")]
+    private static partial void LogRested(ILogger logger, string screenId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Dropped a cooler screen frame: {Reason}. Further frames dropped for the same reason are only counted.")]
     private static partial void LogRefused(ILogger logger, string reason);

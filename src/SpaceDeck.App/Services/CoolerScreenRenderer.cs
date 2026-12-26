@@ -6,10 +6,12 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using SpaceDeck.App.Controls;
+using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.App.Views;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Screens;
+using SpaceDeck.Core.Screens.Art;
 
 namespace SpaceDeck.App.Services;
 
@@ -41,6 +43,9 @@ internal sealed class CoolerScreenRenderer : IDisposable
     private readonly Border _clip;
     private readonly DashboardCanvas _canvas;
     private readonly AnimatedImage _background;
+    private readonly TextBlock _notice;
+    private readonly TextBlock _strip;
+    private readonly Border _stripPlace;
     private HwndSource? _source;
     private bool _showsBackground;
 
@@ -50,6 +55,7 @@ internal sealed class CoolerScreenRenderer : IDisposable
         {
             IsEditable = false,
             RowMenus = false,
+            ShowsRepairs = false, // text only: nobody can click there
             ShowsBackground = false, // drawn here instead, over the whole screen
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
@@ -62,11 +68,12 @@ internal sealed class CoolerScreenRenderer : IDisposable
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        _root = new Border
-        {
-            Child = new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both, Child = _clip },
-            SnapsToDevicePixels = true,
-        };
+        _notice = new TextBlock { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Visibility = Visibility.Collapsed };
+        DockPanel.SetDock(_notice, Dock.Bottom);
+        var content = new DockPanel();
+        content.Children.Add(_notice);
+        content.Children.Add(new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both, Child = _clip });
+        _root = new Border { Child = content, SnapsToDevicePixels = true };
 
         // As a dashboard window: the skin's background, text color and font.
         _root.SetResourceReference(Border.BackgroundProperty, "Skin.Background");
@@ -79,12 +86,27 @@ internal sealed class CoolerScreenRenderer : IDisposable
         layers.Children.Add(_background);
         layers.Children.Add(_root);
 
+        // The new look says it in the place of the bottom line, so the tiles stay where they are.
+        _strip = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
+        _strip.SetResourceReference(TextBlock.ForegroundProperty, "Skin.Text");
+        _strip.SetResourceReference(TextBlock.FontFamilyProperty, "Skin.Font.Body");
+        _stripPlace = new Border { Child = _strip, VerticalAlignment = VerticalAlignment.Bottom, Visibility = Visibility.Collapsed };
+        layers.Children.Add(_stripPlace);
+
         // An opaque layer under it: a JPEG has no transparency, and see-through skins would otherwise turn black.
         _outer = new Border { Child = layers, Background = Brushes.Black };
+        AnimatedImage.SetPlaysUnseen(_outer, true);
 
         // Every picture or GIF frame shown on it (tiles and background) changes the picture.
-        _outer.AddHandler(AnimatedImage.FrameShownEvent, new RoutedEventHandler((_, _) => FramesShown++));
+        _outer.AddHandler(AnimatedImage.FrameShownEvent, new RoutedEventHandler((_, _) =>
+        {
+            FramesShown++;
+            FrameShown?.Invoke();
+        }));
     }
+
+    /// <summary>With every count of <see cref="FramesShown"/>.</summary>
+    public event Action? FrameShown;
 
     /// <summary>
     /// How many times a picture or GIF frame on the dashboard was shown (only grows): it changes whenever a GIF on it moves on,
@@ -97,7 +119,8 @@ internal sealed class CoolerScreenRenderer : IDisposable
     /// pixels (<see cref="ScreenGeometry.DrawSize"/>: the screen's size, swapped for a quarter turn). The result is
     /// frozen, so it can be turned (<see cref="Rotate"/>) and encoded on another thread.
     /// </summary>
-    public BitmapSource Render(DashboardDocumentViewModel dashboard, int drawWidth, int drawHeight)
+    /// <param name="notice">A line under the tiles ("No readings since 9:14 PM"), or null.</param>
+    public BitmapSource Render(DashboardDocumentViewModel dashboard, int drawWidth, int drawHeight, string? notice = null)
     {
         ArgumentNullException.ThrowIfNull(dashboard);
         if (!ReferenceEquals(_canvas.DataContext, dashboard))
@@ -131,9 +154,21 @@ internal sealed class CoolerScreenRenderer : IDisposable
         _canvas.Width = GridLayout.FullWidthPx + CanvasRight;
         _canvas.Height = CanvasTop + contentHeight + CanvasBottom + 2; // a pixel or two spare, so no scrollbar shows
 
+        var side = Math.Min(drawWidth, drawHeight);
+        var newLook = SkinManager.NewLook;
+        _notice.Text = notice ?? "";
+        _notice.FontSize = side * 0.06; // as on the design sheet: about 29 px on a 480-pixel LCD
+        _notice.Visibility = notice is null || newLook ? Visibility.Collapsed : Visibility.Visible;
+        _strip.Text = notice ?? "";
+        _strip.FontSize = _notice.FontSize;
+        _stripPlace.Height = Math.Round(side * 0.135);
+        _stripPlace.Padding = new Thickness(Math.Round(side * 0.06), 0, Math.Round(side * 0.04), 0);
+        _stripPlace.Visibility = notice is not null && newLook ? Visibility.Visible : Visibility.Collapsed;
+
         _outer.Width = drawWidth;
         _outer.Height = drawHeight;
         _outer.Background = OpaqueBackground();
+        _stripPlace.Background = _outer.Background;
         _root.Padding = new Thickness(Math.Round(Math.Min(drawWidth, drawHeight) * EdgeMargin));
 
         EnsureSource(drawWidth, drawHeight);
@@ -143,6 +178,22 @@ internal sealed class CoolerScreenRenderer : IDisposable
 
         var bitmap = new RenderTargetBitmap(drawWidth, drawHeight, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(_outer);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    /// <summary>
+    /// The same for a ready-made display (<see cref="PumpDisplays"/>). It takes nothing from the skin and has no parts that
+    /// load, so it needs no offscreen window.
+    /// </summary>
+    public static BitmapSource RenderDisplay(string? design, ArtModel model, int drawWidth, int drawHeight, IReadOnlyDictionary<string, string>? colours = null)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var element = new PumpDisplayElement { Design = design, Model = model, Colours = colours, Width = drawWidth, Height = drawHeight };
+        element.Measure(new Size(drawWidth, drawHeight));
+        element.Arrange(new Rect(0, 0, drawWidth, drawHeight));
+        var bitmap = new RenderTargetBitmap(drawWidth, drawHeight, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(element);
         bitmap.Freeze();
         return bitmap;
     }
@@ -188,11 +239,15 @@ internal sealed class CoolerScreenRenderer : IDisposable
         return fitting;
     }
 
+    [ThreadStatic]
+    private static MemoryStream? _jpeg;
+
     private static byte[] Encode(BitmapSource frame, int quality)
     {
         var encoder = new JpegBitmapEncoder { QualityLevel = quality };
         encoder.Frames.Add(BitmapFrame.Create(frame));
-        using var stream = new MemoryStream();
+        var stream = _jpeg ??= new MemoryStream(); // kept: up to 30 frames a second, and a new one grows in large pieces
+        stream.SetLength(0);
         encoder.Save(stream);
         return stream.ToArray();
     }

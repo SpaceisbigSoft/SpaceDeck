@@ -135,6 +135,7 @@ public sealed class PluginPipeSession
 
         var hello = new PluginHello(version, ForLog(root, "plugin"), ForLog(root, "version"), ForLog(root, "instance"));
         Hello = hello;
+        Catalog = null; // another hello is another plugin's: its values need its own catalog
         return new PluginLineResult(hello, null);
     }
 

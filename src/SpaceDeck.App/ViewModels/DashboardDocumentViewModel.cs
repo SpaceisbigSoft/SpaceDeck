@@ -1,18 +1,25 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
+using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Services.Media;
+using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Screens;
 
 namespace SpaceDeck.App.ViewModels;
 
 /// <summary>What every dashboard needs: live sensors, FanControl, storage and dialogs.</summary>
-public sealed record DashboardServices(SensorStore Store, FanProfileService FanProfiles, DashboardRepository Repository, DialogService Dialogs, SensorLinker Linker);
+public sealed record DashboardServices(SensorStore Store, FanProfileService FanProfiles, DashboardRepository Repository, DialogService Dialogs, SensorLinker Linker)
+{
+    public AppSettings? Settings { get; init; }
+}
 
 /// <summary>One dashboard (a tab): its tiles and the edit actions on them. Every change is saved straight away.</summary>
 public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisposable
@@ -35,16 +42,35 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     private DashboardScreen? _screenUse;
     private bool _disposed;
 
+    /// <summary>A held arrow key repeats 30 times a second: the layout is saved once, this long after the last press.</summary>
+    private static readonly TimeSpan NudgeSaveDelay = TimeSpan.FromMilliseconds(300);
+
+    private DispatcherTimer? _nudgeTimer;
+
+    /// <summary>The step of arrow keys that isn't saved yet; null = everything is.</summary>
+    private (string Step, string RepeatKey)? _nudged;
+
     public DashboardDocumentViewModel(DashboardDocument document, DashboardServices services)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(services);
         Document = document;
         _services = services;
+        services.Store.PropertyChanged += OnStoreChanged;
         Rebuild();
     }
 
-    public DashboardDocument Document { get; }
+    /// <summary>Another object after an undo (<see cref="Load"/>): don't keep it.</summary>
+    public DashboardDocument Document { get; private set; }
+
+    /// <summary>
+    /// The layout was saved: the change's name for undo and its repeat key (see <see cref="LayoutHistory.Record"/>); no
+    /// name = no step of the user's.
+    /// </summary>
+    public event Action<string?, string?>? Saved;
+
+    /// <summary>The last save failed (the user was told).</summary>
+    public bool SaveFailed { get; private set; }
 
     public string Id => Document.Id;
 
@@ -56,9 +82,10 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             var name = string.IsNullOrWhiteSpace(value) ? Document.Name : value.Trim();
             if (name != Document.Name)
             {
+                SaveNudges();
                 Document.Name = name;
                 OnPropertyChanged();
-                Save();
+                Save($"rename dashboard to {name}", $"name {Id}");
             }
         }
     }
@@ -99,7 +126,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
 
     /// <summary>Under the square editor's frame: "Cooler screen · 480 × 480 · tiles inside the frame are shown".</summary>
     public string ScreenCaption => EffectiveScreen is { } screen
-        ? string.Create(CultureInfo.CurrentCulture, $"Cooler screen · {screen.Width} × {screen.Height} · only tiles inside the frame are shown")
+        ? string.Create(CultureInfo.CurrentCulture, $"{(screen.IsMonitor ? "Small screen" : "Cooler screen")} · {screen.Width} × {screen.Height} · only tiles inside the frame are shown")
         : "";
 
     /// <summary>Dashboard menu → "Square cooler screen layout": marks (or unmarks) this dashboard as a screen layout.</summary>
@@ -113,10 +140,113 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
                 return;
             }
 
+            SaveNudges();
             var wasLayout = IsScreenLayout;
-            Document.Screen = value ? _screenUse?.Clone() ?? new DashboardScreen() : null;
+            _lastScreen = Document.Screen ?? _lastScreen;
+            Document.Screen = value ? (_lastScreen ?? _screenUse)?.Clone() ?? new DashboardScreen() : null;
             OnScreenChanged(rebuild: wasLayout != IsScreenLayout);
-            Save();
+            Save(value ? "square layout on" : "square layout off");
+        }
+    }
+
+    /// <summary>The screen it had before the layout was switched off: switched on again it is the same, until the app closes.</summary>
+    private DashboardScreen? _lastScreen;
+
+    /// <summary>The check box for it: "Screen layout (1920 × 480)".</summary>
+    public string ScreenLayoutLabel => (Document.Screen ?? _lastScreen) is not { } screen ? "Square layout"
+        : string.Create(CultureInfo.CurrentCulture, $"{(screen.Width == screen.Height ? "Square" : "Screen")} layout ({screen.Width} × {screen.Height})");
+
+    /// <summary>"Move groups to fill a wide window", for this dashboard; off = every tile stays in its place.</summary>
+    public bool MoveGroups
+    {
+        get => Document.MoveGroups == true;
+        set
+        {
+            if (value != MoveGroups)
+            {
+                SaveNudges();
+                Document.MoveGroups = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(MovesGroups));
+                Save(value ? "move groups on" : "move groups off");
+            }
+        }
+    }
+
+    /// <summary><see cref="MoveGroups"/>, except on a screen layout: its tiles belong to the frame.</summary>
+    public bool MovesGroups => MoveGroups && !IsScreenLayout;
+
+    /// <summary>False with a background service too old to start lows and peaks again; one not heard of yet may well.</summary>
+    public bool CanEverResetPeaks => _services.Store.CollectorProtocolVersion is 0 or >= ProtocolInfo.LongHistoryVersion;
+
+    /// <summary>"Lows and peaks since 11:26 PM yesterday"; empty while that isn't known.</summary>
+    public string PeaksSinceText
+    {
+        get
+        {
+            var status = _services.Store.CollectorStatus;
+            long? own = _services.Settings?.PeaksReset.TryGetValue(Id, out var at) == true ? at : null;
+            return PeaksSince.Start(status?.StartedUnixMs, status?.MinMaxResetUnixMs, own) is { } since
+                ? PeaksSince.Text(DateTimeOffset.FromUnixTimeMilliseconds(since).LocalDateTime, DateTime.Now, t => Appearance.Time(t))
+                : "";
+        }
+    }
+
+    /// <summary>Every sensor on this dashboard, also those a section or core map finds itself.</summary>
+    internal IReadOnlyList<string> SensorIds() =>
+        [.. Document.Tiles.SelectMany(t => t.Sensors).Concat(Tiles.SelectMany(t => t.ShownReadings()).Select(r => r.Sensor.Id)).Distinct(StringComparer.Ordinal)];
+
+    private bool CanResetPeaks => _services.Store.SupportsMinMaxReset;
+
+    [RelayCommand(CanExecute = nameof(CanResetPeaks))]
+    private Task ResetPeaksAsync() => ResetMinMaxAsync();
+
+    /// <summary>Restarts min/max for the sensors on this dashboard.</summary>
+    public async Task ResetMinMaxAsync()
+    {
+        if (!_services.Store.SupportsMinMaxReset)
+        {
+            _services.Dialogs.ShowError("Resetting min/max needs the updated collector: rebuild and restart it.");
+            return;
+        }
+
+        var ids = SensorIds();
+        if (ids.Count == 0)
+        {
+            return;
+        }
+
+        if (await _services.Store.ResetMinMaxAsync(ids) is { } problem)
+        {
+            _services.Dialogs.ShowError(problem);
+            return;
+        }
+
+        if (_services.Settings is { } settings)
+        {
+            settings.PeaksReset[Id] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            settings.Save();
+            OnPropertyChanged(nameof(PeaksSinceText));
+        }
+    }
+
+    /// <summary>"Edit layout" in this dashboard's own window: the main window opens it for editing.</summary>
+    public event Action<DashboardDocumentViewModel>? EditRequested;
+
+    [RelayCommand]
+    private void EditLayout() => EditRequested?.Invoke(this);
+
+    private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(SensorStore.MinMaxSinceText):
+                OnPropertyChanged(nameof(PeaksSinceText));
+                break;
+            case nameof(SensorStore.SupportsMinMaxReset):
+                OnPropertyChanged(nameof(CanEverResetPeaks));
+                ResetPeaksCommand.NotifyCanExecuteChanged();
+                break;
         }
     }
 
@@ -136,9 +266,10 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         {
             if (Document.Background is { } background && value != BackgroundFits)
             {
+                SaveNudges();
                 background.Fit = value ? ImageFit.Fit : ImageFit.Fill;
                 OnBackgroundChanged();
-                Save();
+                Save(value ? "fit background" : "fill background");
             }
         }
     }
@@ -151,9 +282,10 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         {
             if (Document.Background is { } background && value != BackgroundDimmed)
             {
+                SaveNudges();
                 background.Opacity = value ? DimmedOpacity : 1;
                 OnBackgroundChanged();
-                Save();
+                Save(value ? "dim background" : "undim background");
             }
         }
     }
@@ -169,11 +301,26 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     public void ApplyScreenLayout(DashboardDocument layout)
     {
         ArgumentNullException.ThrowIfNull(layout);
+        SaveNudges();
         Document.Tiles = [.. layout.Tiles];
         Document.Screen = layout.Screen?.Clone();
         OnScreenChanged(rebuild: false);
         Rebuild();
-        Save();
+        Save($"reset {Name}");
+    }
+
+    /// <summary>Shows another version of this dashboard (undo, redo, an old layout), which is saved already.</summary>
+    public void Load(DashboardDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        document.Id = Id;
+        Document = document;
+        SaveFailed = false;
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(MoveGroups));
+        OnBackgroundChanged();
+        OnScreenChanged(rebuild: false);
+        Rebuild();
     }
 
     /// <summary>Dashboard menu → "Background picture or GIF…". The copy is made off the UI thread (the menu item is off meanwhile).</summary>
@@ -208,10 +355,11 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return; // the dashboard was deleted while the file was being copied
         }
 
+        SaveNudges();
         var old = Document.Background;
         Document.Background = new DashboardBackground { Path = stored, Fit = old?.Fit ?? ImageFit.Fill, Opacity = old?.Opacity ?? 1 };
         OnBackgroundChanged();
-        Save();
+        Save(old is null ? "add background" : "change background");
     }
 
     [RelayCommand]
@@ -222,9 +370,10 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return;
         }
 
+        SaveNudges();
         Document.Background = null;
         OnBackgroundChanged();
-        Save();
+        Save("remove background");
     }
 
     /// <summary>
@@ -252,9 +401,20 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         OnPropertyChanged(nameof(ScreenGrid));
         OnPropertyChanged(nameof(ScreenCaption));
         OnPropertyChanged(nameof(IsMarkedScreenLayout));
+        OnPropertyChanged(nameof(ScreenLayoutLabel));
+        OnPropertyChanged(nameof(MovesGroups));
         if (rebuild)
         {
             Rebuild();
+        }
+    }
+
+    /// <summary>Asks first: there is no undo, and learning a fan's full speed again can take days.</summary>
+    internal void ResetLearnedMaximums(SectionTile section, IReadOnlyList<string> sensorIds)
+    {
+        if (_services.Dialogs.Confirm("Forget the full speeds, highest levels and lowest voltages learned for this section? Its bars learn them again, which can take days. This can't be undone."))
+        {
+            section.ResetLearnedMaximums(sensorIds);
         }
     }
 
@@ -268,23 +428,39 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return; // cancelled
         }
 
+        SaveNudges();
+        var step = $"rename {NameOf(tile)}";
         tile.SyncSpec();
         tile.Spec.Title = string.IsNullOrWhiteSpace(name) || name.Trim() == tile.Title && tile.Spec.Title is null ? null : name.Trim();
         Rebuild();
-        Save();
+        Save(step);
     }
 
     /// <summary>Hides or shows one row of a section tile (right-click → Hide), then saves.</summary>
     public void SetRowHidden(TileViewModel tile, string key, bool hidden)
     {
         ArgumentNullException.ThrowIfNull(tile);
-        var rows = tile.Spec.HiddenRows ?? new List<string>();
+        var label = tile.Section?.NameOf(key) ?? key;
+        var rows = tile.Spec.HiddenRows?.ToList() ?? new List<string>();
         rows.RemoveAll(k => k == key);
         if (hidden)
         {
             rows.Add(key);
         }
 
+        SetHiddenRows(tile, rows, $"{(hidden ? "hide" : "show")} {label}");
+    }
+
+    /// <summary>Shows every hidden row of a section tile again, as one step.</summary>
+    public void ShowAllRows(TileViewModel tile)
+    {
+        ArgumentNullException.ThrowIfNull(tile);
+        SetHiddenRows(tile, [], $"show all rows of {NameOf(tile)}");
+    }
+
+    private void SetHiddenRows(TileViewModel tile, List<string> rows, string step)
+    {
+        SaveNudges();
         tile.Spec.HiddenRows = rows.Count > 0 ? rows : null;
         if (tile.Spec.Type == WidgetType.Section)
         {
@@ -294,13 +470,108 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         }
 
         Rebuild();
-        Save();
+        Save(step);
+    }
+
+    /// <summary>
+    /// "Choose rows…" of a section tile: the tile shows the choices while its window is open. Done saves them as one step,
+    /// Cancel puts the tile back; without a change nothing is saved.
+    /// </summary>
+    [RelayCommand]
+    private void ChooseRows(TileViewModel? tile)
+    {
+        if (tile?.Section is not { } section)
+        {
+            return;
+        }
+
+        SaveNudges();
+        tile.SyncSpec();
+        var spec = tile.Spec;
+        var step = $"choose rows of {NameOf(tile)}";
+        var model = new ChooseRowsViewModel(_services.Store, spec, SectionLayouts.IsPart(spec.Layout) ? section.Part.PartName : section.Look.PartName);
+        model.Changed += () => PreviewRows(spec, model.Result());
+        var isDone = _services.Dialogs.ChooseRows(model);
+        PreviewRows(spec, null);
+        if (isDone && model.IsChanged)
+        {
+            SaveRows(spec, model.Result(), step);
+        }
+    }
+
+    /// <summary>The section "Choose rows…" is open for, and how it looks meanwhile; the document itself keeps the saved one.</summary>
+    private (TileSpec Saved, TileSpec Shown)? _preview;
+
+    /// <summary>Shows a section with other rows without saving anything; null = as it is saved again.</summary>
+    internal void PreviewRows(TileSpec saved, TileSpec? shown)
+    {
+        if (shown is null && _preview is null)
+        {
+            return;
+        }
+
+        _preview = shown is null ? null : (saved, shown);
+        ShowPreview(Document.Tiles.IndexOf(saved));
+    }
+
+    private void ShowPreview(int index)
+    {
+        if (index < 0 || index >= Tiles.Count)
+        {
+            return;
+        }
+
+        // The other tiles only move on screen: their specs are copies here.
+        var layout = Document.Tiles.ToList();
+        if (_preview is { } preview)
+        {
+            layout = [.. Document.Tiles.Select(t => t.Clone())];
+            layout[index] = preview.Shown;
+            FitRows(preview.Saved, preview.Shown, layout);
+        }
+
+        var old = Tiles[index];
+        Tiles[index] = NewTile(layout[index]);
+        old.Dispose();
+        for (var i = 0; i < Tiles.Count; i++)
+        {
+            (Tiles[i].Col, Tiles[i].Row, Tiles[i].ColSpan, Tiles[i].RowSpan) = (layout[i].Col, layout[i].Row, layout[i].ColSpan, layout[i].RowSpan);
+        }
+    }
+
+    /// <summary>The height follows the rows only when there are others than before: a size the user gave the tile stays.</summary>
+    private void FitRows(TileSpec before, TileSpec now, List<TileSpec> tiles)
+    {
+        static bool Same(List<string>? a, List<string>? b) => (a ?? []).ToHashSet(StringComparer.Ordinal).SetEquals(b ?? []);
+        if (!Same(before.HiddenRows, now.HiddenRows) || (before.BigRows is null) != (now.BigRows is null) // none instead of the automatic ones
+            || !Same(before.BigRows, now.BigRows))
+        {
+            now.RowSpan = FitSection(now);
+            GridLayout.ResolveCollisions(tiles, now);
+        }
+    }
+
+    /// <summary>Saves a section's new rows as one step.</summary>
+    internal void SaveRows(TileSpec before, TileSpec now, string step)
+    {
+        var index = Document.Tiles.IndexOf(before);
+        if (index < 0)
+        {
+            return; // the tile went away while the window was open
+        }
+
+        Document.Tiles[index] = now;
+        FitRows(before, now, Document.Tiles);
+        Rebuild();
+        Save(step);
     }
 
     /// <summary>Swaps in a whole new layout (the sidebar builder updating this dashboard) and saves it.</summary>
     public void ReplaceLayout(IEnumerable<TileSpec> tiles, string name)
     {
         ArgumentNullException.ThrowIfNull(tiles);
+        SaveNudges();
+        var step = $"update {Name}";
         Document.Tiles = [.. tiles];
         if (!string.IsNullOrWhiteSpace(name) && name.Trim() != Document.Name)
         {
@@ -309,8 +580,11 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         }
 
         Rebuild();
-        Save();
+        Save(step);
     }
+
+    /// <summary>The dashboard the sidebar shows.</summary>
+    public bool IsSidebar => _services.Settings?.Sidebar.DashboardId is { } id && id == Id;
 
     /// <summary>Re-resolves every tile against the current sensors (new catalog, or after settings changed).</summary>
     public void Rebuild()
@@ -326,6 +600,11 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             Tiles.Add(NewTile(spec));
         }
 
+        if (_preview is { } preview)
+        {
+            ShowPreview(Document.Tiles.IndexOf(preview.Saved)); // new sensors came while "Choose rows…" is open
+        }
+
         OnPropertyChanged(nameof(IsEmpty));
     }
 
@@ -334,7 +613,68 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     /// </summary>
     public void CommitLayout(TileViewModel tile, CellRect target)
     {
+        SaveNudges();
+        if (Place(tile, target) is { } done)
+        {
+            Save(done.Step, done.RepeatKey);
+        }
+    }
+
+    /// <summary>The same for an arrow key: the tile moves at once and is saved shortly after the last press (<see cref="SaveNudges"/>).</summary>
+    public void Nudge(TileViewModel tile, CellRect target)
+    {
         ArgumentNullException.ThrowIfNull(tile);
+        if (_nudged is { } earlier && earlier.RepeatKey != RepeatKeyOf(tile, target))
+        {
+            SaveNudges(); // another tile, or a new size after a move: a step of its own
+        }
+
+        if (Place(tile, target) is not { } done)
+        {
+            return;
+        }
+
+        _nudged = done;
+        if (_nudgeTimer is null)
+        {
+            _nudgeTimer = new DispatcherTimer { Interval = NudgeSaveDelay };
+            _nudgeTimer.Tick += (_, _) => SaveNudges();
+        }
+
+        _nudgeTimer.Stop(); // starts over
+        _nudgeTimer.Start();
+    }
+
+    /// <summary>Tiles were moved with the arrow keys and that isn't saved yet.</summary>
+    public bool HasUnsavedNudges => _nudged is not null;
+
+    /// <summary>Saves what the arrow keys moved, if anything: also before every other change, when editing ends and when the app closes.</summary>
+    public void SaveNudges()
+    {
+        _nudgeTimer?.Stop();
+        if (_nudged is { } done)
+        {
+            _nudged = null;
+            Save(done.Step, done.RepeatKey);
+        }
+    }
+
+    /// <summary>The saved size: the tile itself already shows the new one while it is being resized.</summary>
+    private static string StepOf(TileViewModel tile, CellRect target) =>
+        target.ColSpan != tile.Spec.ColSpan || target.RowSpan != tile.Spec.RowSpan ? "resize" : "move";
+
+    private static string RepeatKeyOf(TileViewModel tile, CellRect target) => $"{StepOf(tile, target)} {tile.Id}";
+
+    /// <summary>Moves the tile and what it pushes away; the step's name and repeat key, or null when the tile is gone.</summary>
+    private (string Step, string RepeatKey)? Place(TileViewModel tile, CellRect target)
+    {
+        ArgumentNullException.ThrowIfNull(tile);
+        if (!Document.Tiles.Contains(tile.Spec))
+        {
+            return null; // undone while it was being dragged
+        }
+
+        var (step, repeatKey) = (StepOf(tile, target), RepeatKeyOf(tile, target));
         foreach (var t in Tiles)
         {
             t.SyncSpec();
@@ -350,12 +690,13 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             t.LoadPosition();
         }
 
-        Save();
+        return ($"{step} {NameOf(tile)}", repeatKey);
     }
 
     [RelayCommand]
     public void AddTile()
     {
+        SaveNudges();
         var spec = _services.Dialogs.EditTile(null);
         if (spec is null)
         {
@@ -371,7 +712,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         Document.Tiles.Add(spec);
         Tiles.Add(NewTile(spec));
         OnPropertyChanged(nameof(IsEmpty));
-        Save();
+        Save($"add {NameOf(Tiles[^1])}");
     }
 
     [RelayCommand]
@@ -383,6 +724,7 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         }
 
         tile.SyncSpec();
+        SaveNudges();
         var edited = _services.Dialogs.EditTile(tile.Spec);
         if (edited is null)
         {
@@ -394,7 +736,12 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         edited.Col = tile.Spec.Col;
         edited.Row = tile.Spec.Row;
         edited.ColSpan = tile.Spec.ColSpan;
-        edited.RowSpan = edited.Type == WidgetType.Section ? FitSection(edited) : tile.Spec.RowSpan;
+        edited.RowSpan = tile.Spec.RowSpan;
+        if (edited.Type == WidgetType.Section)
+        {
+            edited.RowSpan = FitSection(edited);
+        }
+
         GridLayout.Clamp(edited);
 
         var index = Document.Tiles.IndexOf(tile.Spec);
@@ -403,18 +750,118 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return; // the tile went away while the dialog was open (the sidebar builder replaced the layout)
         }
 
+        var step = $"edit {NameOf(tile)}";
         Document.Tiles[index] = edited;
         GridLayout.ResolveCollisions(Document.Tiles, edited);
         Rebuild();
-        Save();
+        Save(step);
     }
 
     private TileViewModel NewTile(TileSpec spec) => new(spec, _services.Store, _services.FanProfiles, fillNumbers: IsScreenLayout);
 
     /// <summary>A section's height follows its rows (24 cores need more room than 3 RAM lines).</summary>
-    private int FitSection(TileSpec spec) => _services.Store.Sensors.Count == 0
-        ? Math.Max(spec.RowSpan, TileSpec.DefaultSize(WidgetType.Section, 0).RowSpan) // no sensors yet: don't shrink it to nothing
-        : Sections.FitRowSpan(Sections.Plan(spec, _services.Store.Sensors, boardName: _services.Store.MotherboardName), showTitle: spec.Title != "");
+    private int FitSection(TileSpec spec)
+    {
+        var store = _services.Store;
+        var plan = Sections.Plan(spec, store.Sensors, boardName: store.MotherboardName, firstNames: store.Customizations.FirstHardware);
+        return store.Sensors.Count == 0 || plan.IsMissing
+            ? Math.Max(spec.RowSpan, TileSpec.DefaultSize(WidgetType.Section, 0).RowSpan) // no sensors yet, or its device is gone: don't shrink it to nothing
+            : Sections.FitRowSpan(plan, spec);
+    }
+
+    /// <summary>
+    /// Sets a section or single-sensor tile to another device (null = the main one, for sections), then saves. A tile whose
+    /// sensor the device doesn't have stays as it is.
+    /// </summary>
+    /// <param name="all">Also every other one of this dashboard that was set to the same missing device.</param>
+    public void SetDevice(TileViewModel tile, string? hardwareId, bool all = false)
+    {
+        ArgumentNullException.ThrowIfNull(tile);
+        SaveNudges();
+        foreach (var t in Tiles)
+        {
+            t.SyncSpec();
+        }
+
+        var name = NameOf(tile);
+        var store = _services.Store;
+        var from = DeviceOf(tile);
+        List<TileSpec> specs = all && hardwareId is not null ? SetToSameDevice(tile, hardwareId) : [tile.Spec];
+        foreach (var spec in specs)
+        {
+            if (spec.Type == WidgetType.Section)
+            {
+                spec.Hardware = hardwareId;
+                spec.HardwareName = Sections.DeviceName(hardwareId, store.Sensors);
+                spec.RowSpan = FitSection(spec);
+                GridLayout.ResolveCollisions(Document.Tiles, spec);
+            }
+            else if (hardwareId is not null && from is not null)
+            {
+                foreach (var (id, sensor) in TileDevices.Replacements(spec, from, hardwareId, store))
+                {
+                    TileDevices.Replace(spec, id, sensor);
+                }
+            }
+        }
+
+        // Rebuilt first: saving copies the tiles' places into their specs, and the old tiles still have the old ones.
+        Rebuild();
+        var device = Sections.DeviceName(hardwareId, store.Sensors) is { } full ? Core.Formatting.DisplayNames.Short(full) : null;
+        Save(LayoutStepNames.SetDevice(name, specs.Count, device));
+    }
+
+    /// <summary>How many of this dashboard's tiles and sections "for all" would set to this device.</summary>
+    public int CountFor(TileViewModel tile, string hardwareId) => SetToSameDevice(tile, hardwareId).Count;
+
+    /// <summary>"Choose card…" in the status line: the view shows the choices for this tile.</summary>
+    public event Action<TileViewModel>? ChooseDeviceRequested;
+
+    /// <summary>Asks for another card or processor for the first tile whose own is gone.</summary>
+    public void AskForDevice()
+    {
+        if (Tiles.FirstOrDefault(t => t.ReplaceableDevice is not null) is { } tile)
+        {
+            ChooseDeviceRequested?.Invoke(tile);
+        }
+    }
+
+    /// <summary>What <see cref="SetDevice"/> can set this tile to.</summary>
+    public IReadOnlyList<Option<string?>> DevicesFor(TileViewModel tile)
+    {
+        ArgumentNullException.ThrowIfNull(tile);
+        var store = _services.Store;
+        if (tile.Section is not null)
+        {
+            return Sections.Devices(tile.Spec.Section, store.Sensors);
+        }
+
+        return DeviceOf(tile) is { } device
+            ? [.. Sections.Devices(device.Kind == Core.Model.HardwareKind.Cpu ? "cpu" : "gpu", store.Sensors)
+                .Where(d => d.Value is { } id && TileDevices.Replacements(tile.Spec, device, id, store).Count > 0)]
+            : [];
+    }
+
+    /// <summary>What a tile was set to; for one with several sensors the device that is gone.</summary>
+    private TileDevice? DeviceOf(TileViewModel tile) => TileDevices.Of(tile.Spec, _services.Store) ?? tile.MissingDevice;
+
+    /// <summary>"Another sensor…" for a tile whose device is gone: asks for any sensor.</summary>
+    public void ChooseSensor(TileViewModel tile)
+    {
+        ArgumentNullException.ThrowIfNull(tile);
+        FixSensors(tile);
+    }
+
+    /// <summary>This dashboard's tiles and sections set to the same missing device that can be set to this one instead.</summary>
+    private List<TileSpec> SetToSameDevice(TileViewModel tile, string hardwareId)
+    {
+        ArgumentNullException.ThrowIfNull(tile);
+        var store = _services.Store;
+        return DeviceOf(tile) is not { } missing ? []
+            : [.. Document.Tiles.Where(t => t.Type == WidgetType.Section
+                ? TileDevices.Of(t, store) is { } device && TileDevices.IsSame(missing, device)
+                : TileDevices.Replacements(t, missing, hardwareId, store).Count > 0)];
+    }
 
     [RelayCommand]
     private void DuplicateTile(TileViewModel? tile)
@@ -424,13 +871,14 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return;
         }
 
+        SaveNudges();
         tile.SyncSpec();
         var copy = tile.Spec.Clone();
         (copy.Col, copy.Row) = GridLayout.FindFreeSpot(Document.Tiles, copy.ColSpan, copy.RowSpan, ScreenGrid?.Columns ?? GridLayout.Columns);
         Document.Tiles.Add(copy);
         Tiles.Add(NewTile(copy));
         OnPropertyChanged(nameof(IsEmpty));
-        Save();
+        Save($"duplicate {NameOf(tile)}");
     }
 
     [RelayCommand]
@@ -441,16 +889,22 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return;
         }
 
+        SaveNudges();
+        var step = $"remove {NameOf(tile)}";
         Document.Tiles.Remove(tile.Spec);
         Tiles.Remove(tile);
         tile.Dispose();
         OnPropertyChanged(nameof(IsEmpty));
-        Save();
+        Save(step);
     }
 
+    /// <summary>What a step calls a tile: its heading, or what kind of tile it is ("clock").</summary>
+    private static string NameOf(TileViewModel tile) => LayoutStepNames.OfTile(tile.Spec, tile.Title);
+
     /// <summary>
-    /// For each of the tile's sensors that no longer exists, asks which sensor replaces it and re-links it everywhere
-    /// (every tile on every dashboard, alerts, History).
+    /// For each of the tile's sensors that is gone, asks which sensor replaces it. One whose id is gone too is re-linked
+    /// everywhere (every tile on every dashboard, alerts, History: <see cref="SensorLinker"/>). Where another device has the id now, that device's alerts
+    /// and names go with the id, so only this tile changes.
     /// </summary>
     [RelayCommand]
     private void FixSensors(TileViewModel? tile)
@@ -460,12 +914,36 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
             return;
         }
 
-        var missing = tile.Spec.Sensors.Where(id => !_services.Store.SensorsById.ContainsKey(id)).Distinct().ToList();
-        foreach (var id in missing)
+        SaveNudges();
+        var store = _services.Store;
+        var spec = tile.Spec;
+        var name = NameOf(tile);
+        foreach (var id in spec.Sensors.Where(id => TileDevices.SensorFor(spec, id, store) is null).Distinct().ToList())
         {
-            if (_services.Dialogs.PickReplacement(id) is { } replacement)
+            if (_services.Dialogs.PickReplacement(id) is not { } replacement)
             {
-                _services.Linker.Relink(id, replacement);
+                continue;
+            }
+
+            if (!store.SensorsById.TryGetValue(replacement, out var sensor))
+            {
+                continue; // gone again while the window was open
+            }
+
+            if (!store.SensorsById.ContainsKey(id))
+            {
+                _services.Linker.Relink(id, sensor);
+            }
+            else
+            {
+                foreach (var t in Tiles)
+                {
+                    t.SyncSpec();
+                }
+
+                TileDevices.Replace(spec, id, sensor);
+                Rebuild();
+                Save(LayoutStepNames.ReplaceSensor(name, sensor.Name));
             }
         }
     }
@@ -473,25 +951,14 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
     /// <summary>Replaces a sensor id in every tile of this dashboard. Returns true if anything changed.</summary>
     public bool ReplaceSensor(string oldId, string newId)
     {
-        var changed = false;
-        foreach (var spec in Document.Tiles)
+        var changedTiles = Document.Tiles.Where(t => t.Sensors.Contains(oldId)).ToList();
+        var changed = Document.ReplaceSensor(oldId, newId);
+        if (_services.Store.SensorsById.TryGetValue(newId, out var sensor))
         {
-            var index = spec.Sensors.IndexOf(oldId);
-            if (index < 0)
+            foreach (var spec in changedTiles)
             {
-                continue;
+                TileDevices.Remember(spec, [sensor]);
             }
-
-            if (spec.Sensors.Contains(newId))
-            {
-                spec.Sensors.RemoveAt(index);
-            }
-            else
-            {
-                spec.Sensors[index] = newId;
-            }
-
-            changed = true;
         }
 
         if (changed)
@@ -508,8 +975,23 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         return changed;
     }
 
-    public void Save()
+    /// <param name="step">The change's name for undo, e.g. "remove GPU power"; null when it isn't the user's.</param>
+    /// <param name="repeatKey">See <see cref="LayoutHistory.Record"/>.</param>
+    public void Save(string? step = null, string? repeatKey = null)
     {
+        if (_nudged is { } nudged)
+        {
+            // This save takes the arrow keys' moves along.
+            _nudgeTimer?.Stop();
+            _nudged = null;
+            (step, repeatKey) = step is null ? (nudged.Step, nudged.RepeatKey) : (step, repeatKey);
+        }
+
+        if (_preview is { } preview)
+        {
+            PreviewRows(preview.Saved, null); // what "Choose rows…" shows is not saved before Done
+        }
+
         foreach (var tile in Tiles)
         {
             tile.SyncSpec();
@@ -518,16 +1000,23 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         try
         {
             _services.Repository.Save(Document);
+            SaveFailed = false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            SaveFailed = true;
             _services.Dialogs.ShowError($"Couldn't save the dashboard: {ex.Message}");
         }
+
+        Saved?.Invoke(step, repeatKey);
     }
 
     public void Dispose()
     {
         _disposed = true;
+        _services.Store.PropertyChanged -= OnStoreChanged;
+        _nudgeTimer?.Stop();
+        _nudged = null; // deleted: saving would bring the file back
         foreach (var tile in Tiles)
         {
             tile.Dispose();

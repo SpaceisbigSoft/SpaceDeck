@@ -4,6 +4,9 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- Its Main is TestChild's: the tests start this program itself as the GPU reader or as FanControl. -->
+    <GenerateProgramFile>false</GenerateProgramFile>
+    <UseAppHost>true</UseAppHost>
   </PropertyGroup>
 
   <ItemGroup>
@@ -22,6 +25,8 @@
     <ProjectReference Include="..\..\src\SpaceDeck.Integrations.FanControl\SpaceDeck.Integrations.FanControl.csproj" />
     <!-- Lian Li decoders (pure, in a Windows-only project because the HID reader lives beside them). -->
     <ProjectReference Include="..\..\src\SpaceDeck.Sources.LianLi\SpaceDeck.Sources.LianLi.csproj" />
+    <!-- Only to have the program next to the tests, which run it (CliTests). -->
+    <ProjectReference Include="..\..\src\SpaceDeck.Cli\SpaceDeck.Cli.csproj" />
   </ItemGroup>
 
 </Project>

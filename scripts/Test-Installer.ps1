@@ -5,10 +5,11 @@
     Installs the SpaceDeck MSI silently, checks it, and uninstalls it again. Used by .github/workflows/build.yml.
 
 .DESCRIPTION
-    1. With -PreviousMsi (an older release), installs that first, so step 2 is an upgrade.
-    2. Installs -Msi, then checks: one SpaceDeck entry in Apps at the new version, the SpaceDeckCollector service
+    1. With -PreviousMsi (an older release), installs that first, so step 2 is an upgrade. Settings of the service and of
+       the app are written and history is collected: after the upgrade and after uninstalling they must still be there.
+    2. Installs -Msi, then checks: every file of the MSI is there, one SpaceDeck entry in Apps at the new version, the SpaceDeckCollector service
        Running, its pipe answering, and %ProgramData%\SpaceDeck locked down (Users may only read).
-    3. Uninstalls, then checks: the service, the Apps entry and C:\Program Files\SpaceDeck are gone, and
+    3. Uninstalls, then checks: the "start with Windows" entry, the service, the Apps entry and C:\Program Files\SpaceDeck are gone, and
        %ProgramData%\SpaceDeck (settings, history, logs) is still there.
     Sensors aren't checked: a runner or VM has no PawnIO and little hardware to read. The installer doesn't need PawnIO
     (without it, only the finish page's text changes).
@@ -73,7 +74,10 @@ function Test-Pipe {
         $pipe.Connect(5000)
         $buffer = [byte[]]::new(1)
         $read = $pipe.ReadAsync($buffer, 0, 1)
-        return $read.Wait(10000) -and $read.Result -eq 1
+        $answered = $read.Wait(10000)
+        if ($answered -and $read.Result -eq 1) { return $true }
+        Write-Host "Pipe connected, but $(if ($answered) { 'closed again' } else { 'nothing came for 10 s' })."
+        return $false
     } catch {
         Write-Host "Pipe not answering yet: $($_.Exception.Message)"
         return $false
@@ -112,7 +116,74 @@ function Assert-Installed([version]$Expected) {
     Write-Host "$dataDir is locked down."
 }
 
+# Every file in the MSI is on the PC with the MSI's content: an upgrade can leave one out (see REINSTALLMODE in Package.wxs).
+function Assert-AllFiles([string]$Package) {
+    $unpacked = Join-Path ([System.IO.Path]::GetTempPath()) "SpaceDeck-msi-$([guid]::NewGuid().ToString('N'))"
+    $p = Start-Process -FilePath msiexec.exe -Wait -PassThru -ArgumentList @('/a', "`"$Package`"", '/qn', "TARGETDIR=`"$unpacked`"")
+    if ($p.ExitCode -ne 0) { throw "msiexec /a failed with exit code $($p.ExitCode)." }
+    $exe = @(Get-ChildItem -LiteralPath $unpacked -Recurse -File -Filter SpaceDeck.exe)
+    if ($exe.Count -ne 1) { throw "Expected one SpaceDeck.exe in the unpacked MSI, found $($exe.Count)." }
+    $root = $exe[0].DirectoryName
+    $files = @(Get-ChildItem -LiteralPath $root -Recurse -File)
+    $wrong = @(foreach ($file in $files) {
+            $name = [System.IO.Path]::GetRelativePath($root, $file.FullName)
+            $installed = Join-Path $installDir $name
+            if (-not (Test-Path -LiteralPath $installed)) { "$name (missing)" }
+            elseif ((Get-FileHash -LiteralPath $installed).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) { "$name (another version)" }
+        })
+    if ($wrong.Count -gt 0) { throw "$($wrong.Count) of $($files.Count) files aren't as in the MSI: $(($wrong | Select-Object -First 20) -join ', ')." }
+    Write-Host "All $($files.Count) files of the MSI are installed."
+}
+
+# Something to lose: settings of the service and of the app, and the history the old version has saved so far.
+function New-UserData {
+    # A service setting that isn't the default. Owned by Administrators, or the service would set the file aside.
+    $config = Join-Path $dataDir 'collector.json'
+    Stop-Service -Name $serviceName -Force
+    Set-Content -LiteralPath $config -Value '{ "Collector": { "PollIntervalMs": 1500 } }' -Encoding utf8NoBOM
+    icacls.exe $config /setowner '*S-1-5-32-544' /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls failed for $config." }
+
+    # The app isn't started here, so its folder is only checked for being left alone.
+    $appDir = Join-Path $env:APPDATA 'SpaceDeck'
+    $settings = Join-Path $appDir 'settings.json'
+    if (-not (Test-Path -LiteralPath $settings)) {
+        New-Item -ItemType Directory -Force -Path $appDir | Out-Null
+        Set-Content -LiteralPath $settings -Value "{ `"InstallerTest`": `"$([guid]::NewGuid())`" }" -Encoding utf8NoBOM
+    }
+
+    Start-Service -Name $serviceName
+    Start-Sleep -Seconds 20 # some history with the new interval
+    Stop-Service -Name $serviceName -Force # everything written; the MSI starts the new service itself
+    $history = @{}
+    Get-ChildItem -LiteralPath (Join-Path $dataDir 'history') -Filter *.sdh -File -ErrorAction SilentlyContinue |
+        ForEach-Object { $history[$_.Name] = $_.Length }
+    Write-Host "Before the upgrade: settings written, $($history.Count) history files."
+    if ($history.Count -eq 0) { Write-Host '::warning::This PC gave no readings, so there was no history to compare.' }
+    @{ Config = $config; Settings = $settings; SettingsHash = (Get-FileHash -LiteralPath $settings).Hash; History = $history }
+}
+
+function Assert-UserData([hashtable]$Data, [string]$When) {
+    $interval = (Get-Content -LiteralPath $Data.Config -Raw | ConvertFrom-Json).Collector.PollIntervalMs
+    if ($interval -ne 1500) { throw "$When, the service's settings are gone (poll interval '$interval')." }
+    if ((Get-FileHash -LiteralPath $Data.Settings).Hash -ne $Data.SettingsHash) { throw "$When, the app's settings.json has changed." }
+    foreach ($name in $Data.History.Keys) {
+        $file = Get-Item -LiteralPath (Join-Path $dataDir "history\$name") -ErrorAction SilentlyContinue
+        if ($null -eq $file) { throw "$When, the history file $name is gone." }
+        if ($file.Length -lt $Data.History[$name]) { throw "$When, the history file $name has become shorter." }
+    }
+    Write-Host "$When, the settings are still there ($($Data.History.Count) history files checked too)."
+}
+
 $Msi = (Resolve-Path -LiteralPath $Msi).Path
+$userData = $null
+# The app's "start with Windows" entry (AppLifetime.cs): an upgrade keeps it, an uninstall takes it away.
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+function Test-StartupEntry { $null -ne (Get-ItemProperty -LiteralPath $runKey -Name SpaceDeck -ErrorAction SilentlyContinue) }
+if (-not (Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey -Force | Out-Null }
+if (-not (Test-StartupEntry)) {
+    New-ItemProperty -LiteralPath $runKey -Name SpaceDeck -Value "`"$installDir\SpaceDeck.exe`" --tray" | Out-Null
+}
 $version = Get-MsiVersion $Msi
 try {
     if ($PreviousMsi) {
@@ -120,28 +191,37 @@ try {
         $previous = Get-MsiVersion $PreviousMsi
         Invoke-Msiexec '/i' $PreviousMsi 'install-previous.log'
         Assert-Installed $previous
+        $userData = New-UserData
         Invoke-Msiexec '/i' $Msi 'upgrade.log'
     } else {
         Invoke-Msiexec '/i' $Msi 'install.log'
     }
+    Assert-AllFiles $Msi
     Assert-Installed $version
+    if (-not (Test-StartupEntry)) { throw 'Installing took away the "start with Windows" entry.' }
+    if ($userData) { Assert-UserData $userData 'After the upgrade' }
 
     Invoke-Msiexec '/x' $Msi 'uninstall.log'
     Wait-Until "The $serviceName service is still there after uninstalling" 30 {
         $null -eq (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)
     }
+    if (Test-StartupEntry) { throw 'The "start with Windows" entry is still there after uninstalling.' }
     if ((Get-UninstallEntries).Count -ne 0) { throw 'SpaceDeck is still listed in Apps after uninstalling.' }
     if (Test-Path -LiteralPath $installDir) {
         $left = @(Get-ChildItem -LiteralPath $installDir -Recurse -Force -File | ForEach-Object { $_.FullName })
         throw "$installDir is still there after uninstalling ($($left.Count) files: $($left -join ', '))."
     }
     if (-not (Test-Path -LiteralPath $dataDir)) { throw "Uninstalling removed $dataDir; settings, history and logs must stay." }
+    if ($userData) { Assert-UserData $userData 'After uninstalling' }
     Write-Host "Uninstalled: service and program files gone, $dataDir kept."
 } catch {
     # The collector's own log says why it didn't start or answer.
     $logs = Join-Path $dataDir 'logs'
     if (Test-Path -LiteralPath $logs) {
         Copy-Item -Path (Join-Path $logs 'collector-*.log') -Destination $LogDir -ErrorAction SilentlyContinue
+        # Its end in this output too, so nobody has to download it first.
+        Get-ChildItem -LiteralPath $logs -Filter 'collector-*.log' | Sort-Object LastWriteTime | Select-Object -Last 1 |
+            Get-Content -Tail 80 | ForEach-Object { Write-Host "  $_" }
     }
     throw
 }

@@ -16,6 +16,17 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!-- Files as SpaceDeck 0.2.3 wrote them. -->
+  <ItemGroup>
+    <None Include="..\Files-0.2.3\*.json" LinkBase="Files-0.2.3" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The designs that show how one is written: the tests go through them too. -->
+  <ItemGroup>
+    <Compile Include="..\..\tools\SpaceDeck.PumpPreview\SampleDesign.cs" Link="SampleDesign.cs" />
+    <Compile Include="..\..\tools\SpaceDeck.PumpPreview\EmberDesign.cs" Link="EmberDesign.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\SpaceDeck.Core\SpaceDeck.Core.csproj" />
   </ItemGroup>

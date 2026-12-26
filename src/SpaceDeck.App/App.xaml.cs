@@ -7,6 +7,7 @@ using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Storage;
 using SpaceDeck.Integrations.FanControl;
 
 namespace SpaceDeck.App;
@@ -65,7 +66,7 @@ public partial class App : Application
         var path = LogCrash(exception);
         AppLifetime.IsExiting = true;
         var answer = MessageBox.Show(
-            $"SpaceDeck couldn't start:\n\n{exception.Message}\n\nDetails were saved to {path}. Open the folder with SpaceDeck's settings and this file?",
+            $"SpaceDeck couldn't start. Restart the PC and try again; if that doesn't help, install SpaceDeck again (your settings stay).\n\nFor a report, the details are in {path}:\n{exception.Message}\n\nOpen the folder with SpaceDeck's settings and this file?",
             "SpaceDeck",
             MessageBoxButton.YesNo,
             MessageBoxImage.Error);
@@ -117,20 +118,28 @@ public partial class App : Application
         // (a tile that asks first waits for this same query, never a second one).
         _ = Task.Run(() => MemoryModules.All);
 
+        // Before anything can change them, a staged restore included.
+        if (!AppMode.IsReplay
+            && LayoutCopy.BeforeFirstStart(AppSettings.Directory, typeof(App).Assembly.GetName().Version ?? new Version(0, 0), BackupService.WithoutSecrets) is { } copyProblem)
+        {
+            StorageNotices.Shared.Report("layout copy", copyProblem);
+        }
+
         var restoreMessage = AppMode.IsReplay || !previousGone ? null : BackupService.ApplyPendingRestore();
 
         var settings = AppSettings.Load();
         if (AppMode.IsReplay)
         {
+            settings.NewLook &= settings.SetupCompleted; // a replay's first start isn't a new install: as before
             settings.SetupCompleted = true; // a replay has nothing to set up
+        }
+        else
+        {
+            AppLifetime.KeepStartWithWindows(settings);
         }
 
         // Skin first: converters and views resolve "Skin.*" resources as soon as they're created.
-        SkinManager.Apply(settings.Skin);
-        if (Appearance.TryParseColor(settings.AccentColor, out var accent))
-        {
-            SkinManager.SetAccent(accent);
-        }
+        ChosenLook.Start(settings);
 
         Appearance.Set(settings.UiScale, settings.ClockFormat);
 
@@ -157,12 +166,16 @@ public partial class App : Application
         services.AddSingleton<RecordingService>();
         services.AddSingleton<RecordingsViewModel>();
         services.AddSingleton<StabilityViewModel>();
+        services.AddSingleton<HistoryLoader>();
+        services.AddSingleton<HistoryMarks>();
         services.AddSingleton<AutomationService>();
         services.AddSingleton<AutomationViewModel>();
         services.AddSingleton<AlertsViewModel>();
         services.AddSingleton<TrayReadout>();
         services.AddSingleton<DashboardViewModel>();
+        services.AddSingleton<StatusLineService>();
         services.AddSingleton<CoolerScreenService>();
+        services.AddSingleton<CoolerRestartViewModel>();
         services.AddSingleton<SensorsViewModel>();
         services.AddSingleton<VoltagesViewModel>();
         services.AddSingleton<FansViewModel>();
@@ -170,6 +183,9 @@ public partial class App : Application
         services.AddSingleton<SettingsViewModel>();
         services.AddSingleton<DiagnosticsViewModel>();
         services.AddSingleton<AboutViewModel>();
+        services.AddSingleton<FanProfilesViewModel>();
+        services.AddSingleton<ScreensPageViewModel>();
+        services.AddSingleton<SettingsPageViewModel>();
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<MainWindow>();
         _services = services.BuildServiceProvider();
@@ -181,18 +197,19 @@ public partial class App : Application
         PowerScale.Initialize(settings);
         BarPeakScale.Initialize(settings);
         BarLearning.Attach(sensorStore);
+        ReadingStates.Attach(sensorStore);
         _services.GetRequiredService<AlertService>();
         _services.GetRequiredService<TrayReadout>();
         // Applies restored collector settings once connected, or says why the collector refused them.
         _services.GetRequiredService<BackupService>().CollectorRestoreRefused += message =>
-            Dispatcher.BeginInvoke(() => MessageBox.Show(message, "SpaceDeck", MessageBoxButton.OK, MessageBoxImage.Warning));
+            Dispatcher.BeginInvoke(() => MessageBox.Show(LookWords.Of(message), "SpaceDeck", MessageBoxButton.OK, MessageBoxImage.Warning));
 
         if (AppMode.IsReplay)
         {
             _replay = new ReplayHost();
             if (!_replay.Start(out var replayError))
             {
-                MessageBox.Show($"Couldn't start the replay of {AppMode.ReplayName}.\n\n{replayError}", "SpaceDeck", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(LookWords.Of($"Couldn't start the replay of {AppMode.ReplayName}.\n\n{replayError}"), "SpaceDeck", MessageBoxButton.OK, MessageBoxImage.Warning);
                 Shutdown();
                 return;
             }
@@ -206,6 +223,18 @@ public partial class App : Application
 
         var window = _services.GetRequiredService<MainWindow>();
         MainWindow = window;
+        var pages = _services.GetRequiredService<MainViewModel>();
+        ActiveWarningsTile.Attach(
+            _services.GetRequiredService<StatusLineService>(),
+            action =>
+            {
+                pages.RunStatusActionCommand.Execute(action);
+                if (action.LeadsToAPage)
+                {
+                    window.RestoreFromTray(); // the tile can be on the sidebar or in a window of its own
+                }
+            },
+            sensor => _services.GetRequiredService<SensorsViewModel>().EditLimitCommand.Execute(sensor));
         if (AppMode.IsReplay)
         {
             window.Title = $"SpaceDeck — replay of {AppMode.ReplayName}";
@@ -226,7 +255,9 @@ public partial class App : Application
         SessionEnding += (_, _) =>
         {
             AppLifetime.IsExiting = true;
+            _services.GetRequiredService<DashboardViewModel>().SaveNudges();
             _services.GetRequiredService<DialogService>().SaveDashboardWindowsForExit();
+            window.RememberPlacement();
             settings.Save();
         };
         _services.GetRequiredService<CollectorClient>().Start();
@@ -245,10 +276,10 @@ public partial class App : Application
                 fans.Refresh();
                 return (fans.Configs.Select(c => c.Name).ToList(), fans.LastProfile);
             };
-            tray.FanProfilePicked += name =>
+            tray.FanProfilePicked += async name =>
             {
-                var result = fans.Switch(name);
-                if (result.Outcome is not (SwitchOutcome.Sent or SwitchOutcome.StartedWithConfig))
+                var result = await fans.SwitchAsync(name);
+                if (!result.IsDone)
                 {
                     tray.Notify("Fan profile", result.Message, critical: false);
                 }
@@ -366,6 +397,17 @@ public partial class App : Application
     {
         var path = LogCrash(e.Exception);
         e.Handled = true;
+        if (_drawingStopped)
+        {
+            return; // SpaceDeck is ending
+        }
+
+        if (IsDrawingStopped(e.Exception))
+        {
+            _drawingStopped = true;
+            ((App)Current).RestartToDraw();
+            return;
+        }
 
         // One box at a time, and the same error at most once a minute; every one is still in the log.
         var message = e.Exception.Message;
@@ -378,7 +420,7 @@ public partial class App : Application
         try
         {
             MessageBox.Show(
-                $"Something went wrong:\n\n{message}\n\nDetails were saved to {path}. SpaceDeck will keep running.",
+                $"Something went wrong in SpaceDeck, and what you did last may not have worked. SpaceDeck keeps running. If this comes back, close it and start it again.\n\nFor a report, the details are in {path}:\n{message}",
                 "SpaceDeck",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
@@ -388,6 +430,78 @@ public partial class App : Application
             _errorShowing = false;
             _lastErrorShown = message;
             _lastErrorShownUtc = DateTime.UtcNow;
+        }
+    }
+
+    /// <summary>UCEERR_RENDERTHREADFAILURE: Windows' part of the drawing has ended (a graphics driver that crashed, no video memory).</summary>
+    private const int RenderThreadFailure = unchecked((int)0x88980406);
+
+    /// <summary>So soon after a start a restart would likely fail the same way, again and again.</summary>
+    private static readonly TimeSpan TooSoonToRestart = TimeSpan.FromMinutes(5);
+
+    private static bool _drawingStopped;
+    private static Timer? _endAnyway;
+
+    internal static bool IsDrawingStopped(Exception? exception)
+    {
+        for (; exception is not null; exception = exception.InnerException)
+        {
+            if (exception.HResult == RenderThreadFailure)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Nothing is drawn any more until SpaceDeck starts again, so it does that itself: everything is saved, and the new one
+    /// waits for this one to end.
+    /// </summary>
+    private void RestartToDraw()
+    {
+        _endAnyway = new Timer(_ => Environment.Exit(1), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        var endsAnyway = AppLifetime.IsExiting || AppLifetime.IsInstallerOpening;
+        SaveEverything(); // first: closing windows may fail as well
+        if (endsAnyway)
+        {
+            // Tray Exit, an update or Windows shutting down: neither a new SpaceDeck nor a question, only an end that is sure to come.
+            AppLifetime.IsExiting = true;
+            _endAnyway.Change(TimeSpan.FromSeconds(15), Timeout.InfiniteTimeSpan);
+            Shutdown(1);
+            return;
+        }
+
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
+        var restarts = !AppMode.IsReplay && DateTime.Now - self.StartTime > TooSoonToRestart
+            && BackupService.Restart(inTray: MainWindow is not { IsVisible: true });
+        AppLifetime.IsExiting = true;
+        if (!restarts)
+        {
+            _errorShowing = true;
+            MessageBox.Show(
+                "Windows stopped drawing SpaceDeck's windows, often because the graphics driver was restarted. SpaceDeck closes now; start it again to go on.",
+                "SpaceDeck",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+
+        _endAnyway.Change(TimeSpan.FromSeconds(15), Timeout.InfiniteTimeSpan);
+        Shutdown(1);
+    }
+
+    private void SaveEverything()
+    {
+        try
+        {
+            _services?.GetService<DashboardViewModel>()?.SaveNudges();
+            (MainWindow as global::SpaceDeck.App.MainWindow)?.RememberPlacement();
+            _services?.GetService<DialogService>()?.SaveDashboardWindowsForExit(); // the settings too
+        }
+        catch (Exception ex)
+        {
+            LogCrash(ex);
         }
     }
 
@@ -403,6 +517,7 @@ public partial class App : Application
     {
         if (_started)
         {
+            _services?.GetService<DashboardViewModel>()?.SaveNudges();
             _services?.GetService<AppSettings>()?.Save();
             _services?.Dispose();
         }

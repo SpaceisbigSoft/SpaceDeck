@@ -17,6 +17,12 @@ public static class ContentSize
     /// <summary>Largest manual size.</summary>
     public const double Maximum = 1.5;
 
+    /// <summary>The smallest text the new look's sidebar may shrink to when it fits itself to the height.</summary>
+    public const double SmallestText = 12;
+
+    /// <summary>The floor for fit to height in the new look's sidebar, whose rows are <paramref name="rowText"/> tall.</summary>
+    public static double SidebarFloor(double rowText) => rowText > SmallestText ? SmallestText / rowText : 1;
+
     /// <summary>The steps "Smaller" / "Larger" take, and the values Settings offers.</summary>
     public const double Step = 0.05;
 

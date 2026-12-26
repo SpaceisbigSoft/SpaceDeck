@@ -11,7 +11,13 @@ public partial class SidebarBuilderWindow : Window
         ArgumentNullException.ThrowIfNull(model);
         DataContext = model;
         InitializeComponent();
+        if (SpaceDeck.App.Themes.SkinManager.NewLook)
+        {
+            Width = 760; // the bar choices stand in one row each
+        }
+
         SpaceDeck.App.Services.Appearance.Attach(this);
+        SpaceDeck.App.Services.DialogRoom.Fit(this, growsWithText: SpaceDeck.App.Themes.SkinManager.NewLook);
         model.RequestClose += () => DialogResult = true;
     }
 }

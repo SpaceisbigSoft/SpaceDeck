@@ -148,13 +148,22 @@ public static class StabilityEvents
     }
 
     /// <summary>
-    /// A WHEA-Logger event, decoded. <paramref name="description"/> is the event's message (<c>FormatDescription()</c>);
+    /// True for a WHEA-Logger event that isn't an error: Windows also logs notes under this name, on some PCs event 3
+    /// (a boot record) at every start. They have level 4 (information) or none; errors have 1 to 3. The ids known to
+    /// report an error count whatever their level.
+    /// </summary>
+    public static bool IsWheaNote(SystemEvent? e) =>
+        e is not null && e.Provider.Equals(WheaProvider, StringComparison.OrdinalIgnoreCase)
+        && e.Level is not (1 or 2 or 3) && e.EventId is not (17 or 18 or 19 or 20 or 46 or 47);
+
+    /// <summary>
+    /// A WHEA-Logger error, decoded; null for any other event and for a note (<see cref="IsWheaNote"/>). <paramref name="description"/> is the event's message (<c>FormatDescription()</c>);
     /// its "Component:", "Error Source:" and "Error Type:" lines are used when present (English Windows), otherwise the
     /// event id and the numeric error source.
     /// </summary>
     public static WheaEventInfo? Whea(SystemEvent? e, string? description)
     {
-        if (e is null || !e.Provider.Equals(WheaProvider, StringComparison.OrdinalIgnoreCase))
+        if (e is null || !e.Provider.Equals(WheaProvider, StringComparison.OrdinalIgnoreCase) || IsWheaNote(e))
         {
             return null;
         }
@@ -183,8 +192,9 @@ public static class StabilityEvents
             details = parts.Count > 0 ? string.Join(" · ", parts) : null;
         }
 
-        // Level 1 (critical) / 2 (error): a fatal error (event 18 and friends); 3 (warning): corrected.
-        var fatal = e.Level is 1 or 2;
+        // Level 1 (critical) / 2 (error): a fatal error (event 18 and friends); 3 (warning): corrected. Without one of
+        // these levels the id decides.
+        var fatal = e.Level is 1 or 2 || (e.Level is not 3 && e.EventId is (18 or 20 or 46));
         return new WheaEventInfo(e.TimeUnixMs, e.EventId, fatal, component, source, type, details, e.RecordId);
     }
 

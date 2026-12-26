@@ -373,6 +373,17 @@ public class ScreenTests
             time.Advance(0.1);
             Assert.Equal(ScreenFrameVerdict.AnotherSender, gate.TryAccept("LianLi/0", 1, Cli));
         }
+
+        while (gate.TryAccept("LianLi/0", 2, App) == ScreenFrameVerdict.Accepted)
+        {
+        }
+
+        time.Advance(0.01);
+        Assert.Equal(ScreenFrameVerdict.OverLimit, gate.TryAccept("LianLi/0", 2, App)); // the last sign of it
+        time.Advance(2.995); // more than three seconds after the last accepted one
+        Assert.Equal(ScreenFrameVerdict.AnotherSender, gate.TryAccept("LianLi/0", 1, Cli));
+        time.Advance(0.006);
+        Assert.Equal(ScreenFrameVerdict.Accepted, gate.TryAccept("LianLi/0", 1, Cli));
     }
 
     [Fact]
@@ -772,7 +783,7 @@ public class ScreenTests
         Assert.Throws<ArgumentException>(() => ScreenPipeProtocol.Encode("LianLi/0", []));
         Assert.Throws<ArgumentException>(() => ScreenPipeProtocol.Encode("LianLi/0", [0xFF, 0xD8, 0x00, 0xD9]));
         Assert.Throws<ArgumentException>(() => ScreenPipeProtocol.Encode("LianLi/0", [0x00, 0xD8, 0xFF, 0xD9]));
-        Assert.Throws<ArgumentException>(() => ScreenPipeProtocol.Encode("LianLi/0", new byte[ScreenPipeProtocol.MaxPayloadBytes + 1]));
+        Assert.Throws<ArgumentException>(() => ScreenPipeProtocol.Encode("LianLi/0", [0xFF, 0xD8, .. new byte[ScreenPipeProtocol.MaxPayloadBytes - 3], 0xFF, 0xD9]));
     }
 
     // ---- Settings ---------------------------------------------------------------------------------------------------

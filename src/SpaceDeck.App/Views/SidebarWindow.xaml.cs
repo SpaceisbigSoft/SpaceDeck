@@ -40,7 +40,7 @@ public partial class SidebarWindow : Window
     private SectionRow? _menuRow;
     private readonly List<Control> _tileItems = [];
 
-    public SidebarWindow(SidebarSettings settings, Action save, Func<IReadOnlyList<DashboardDocumentViewModel>> dashboards, Action turnOff, SensorStore store)
+    public SidebarWindow(SidebarSettings settings, Action save, Func<IReadOnlyList<DashboardDocumentViewModel>> dashboards, Action turnOff, SensorStore store, StatusLineService status)
     {
         ArgumentNullException.ThrowIfNull(settings);
         _settings = settings;
@@ -48,7 +48,9 @@ public partial class SidebarWindow : Window
         _dashboards = dashboards;
         _turnOff = turnOff;
         InitializeComponent();
-        NoData.DataContext = store;
+        var header = new SidebarHeader(store, status);
+        Header.Content = header;
+        ChooseHeader();
         Appearance.Attach(this);
         GlassEffect.Attach(this);
         Opacity = ClampOpacity(settings.Opacity);
@@ -75,6 +77,7 @@ public partial class SidebarWindow : Window
         Closed += (_, _) =>
         {
             Appearance.Changed -= ScheduleDock;
+            header.Dispose();
             _dockTimer.Stop();
             _appBar?.Dispose(); // gives the screen space back
             _appBar = null;
@@ -82,6 +85,9 @@ public partial class SidebarWindow : Window
     }
 
     public void ShowDashboard(DashboardDocumentViewModel? dashboard) => DataContext = dashboard;
+
+    /// <summary>The new look's status line only when it is turned on; else, as in the classic look, a line only when the readings stopped.</summary>
+    private void ChooseHeader() => Header.NewTemplate = (DataTemplate)Resources[_settings.StatusLine ? "Header.New" : "Header.Classic"];
 
     /// <summary>Places the window on its monitor edge (and reserves the space when asked). Safe to call any time.</summary>
     public void Dock()
@@ -91,7 +97,12 @@ public partial class SidebarWindow : Window
             return;
         }
 
-        var monitor = Monitors.Find(_settings.Monitor);
+        var monitor = Monitors.FollowFor(_settings, out var settingsChanged);
+        if (settingsChanged)
+        {
+            _save(); // which monitor it is, for when Windows numbers the displays differently
+        }
+
         _monitorBounds = monitor.Bounds;
         var right = _settings.Edge == SidebarEdge.Right;
         var columns = Math.Clamp(_settings.Columns, SidebarSettings.MinColumns, SidebarSettings.MaxColumns); // the widths the menus offer; a hand-edited value can't fill the screen
@@ -146,7 +157,13 @@ public partial class SidebarWindow : Window
         if (_settings.HideWhenFullscreen && AppBar.IsFullscreenOn(_monitorBounds))
         {
             _hiddenForFullscreen = true;
-            Dispatcher.BeginInvoke(new Action(Hide), DispatcherPriority.Background);
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            {
+                if (_hiddenForFullscreen) // the game may have closed meanwhile, and nothing would show it again
+                {
+                    Hide();
+                }
+            });
         }
     }
 
@@ -186,6 +203,9 @@ public partial class SidebarWindow : Window
                 break;
             case WmDisplayChange:
                 ScheduleDock(); // monitor plugged/unplugged, resolution or scaling changed
+                break;
+            case DisplayMessages.PowerBroadcast when DisplayMessages.IsResume(wParam):
+                ScheduleDock(); // Windows may have moved it while the monitors were off
                 break;
             case WmSettingChange when wParam.ToInt32() == SpiSetWorkArea && !_settings.ReserveSpace:
                 ScheduleDock(); // the taskbar moved or resized (reserved bars hear about it as PosChanged)
@@ -249,11 +269,11 @@ public partial class SidebarWindow : Window
         }
 
         MonitorsMenu.Items.Clear();
-        var current = Monitors.Find(_settings.Monitor).DeviceName;
+        var current = Monitors.FindFor(_settings).DeviceName;
         foreach (var monitor in Monitors.All())
         {
             var item = new MenuItem { Header = SectionRowMenu.MenuText(monitor.Label), IsCheckable = true, IsChecked = monitor.DeviceName == current };
-            item.Click += (_, _) => Change(() => _settings.Monitor = monitor.DeviceName);
+            item.Click += (_, _) => Change(() => _settings.ChooseMonitor(monitor.DeviceName));
             MonitorsMenu.Items.Add(item);
         }
 
@@ -269,6 +289,7 @@ public partial class SidebarWindow : Window
         ArgumentNullException.ThrowIfNull(change);
         change();
         Opacity = ClampOpacity(_settings.Opacity);
+        ChooseHeader();
         DashCanvas.SetContentSize(_settings.FitToHeight, _settings.ContentScale);
         if (_hiddenForFullscreen && !_settings.HideWhenFullscreen)
         {

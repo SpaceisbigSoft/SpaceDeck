@@ -190,13 +190,19 @@ public sealed class HistoryChart : FrameworkElement
             dc.DrawText(text, new Point(plot.Left - text.Width - 8, y - (text.Height / 2)));
         }
 
-        // Relative-time labels: 4 divisions.
+        // Relative-time labels: 4 divisions. The times themselves when every reading stopped: the right end isn't now then.
+        var hasEnded = series.Count > 0 && series.All(s => s.Series.HasEnded && s.Series.LastTime > 0);
         for (var i = 0; i <= 4; i++)
         {
             var secondsAgo = WindowSeconds * (4 - i) / 4;
             var x = plot.Left + (plot.Width * i / 4);
-            var label = secondsAgo == 0 ? "now" : FormatAgo(secondsAgo);
+            var label = hasEnded ? TrendGraph.ClockText(now - (secondsAgo * 1000L), DateTime.Now) : secondsAgo == 0 ? "now" : FormatAgo(secondsAgo);
             var text = Text(label, typeface, dpi);
+            if (hasEnded && i is > 0 and < 4 && ((i == 2 ? 1 : 1.5) * text.Width) + 16 > plot.Width / 4)
+            {
+                continue; // they would run into each other; the outer ones stand beside their place, not around it
+            }
+
             // Max/Min rather than Clamp: Clamp throws if a label is wider than a very narrow plot.
             var tx = Math.Max(plot.Left, Math.Min(x - (text.Width / 2), plot.Right - text.Width));
             dc.DrawText(text, new Point(tx, plot.Bottom + 5));
@@ -241,7 +247,9 @@ public sealed class HistoryChart : FrameworkElement
             geometry.Freeze();
             var pen = new Pen(s.Brush, LineThickness) { LineJoin = PenLineJoin.Round };
             pen.Freeze();
+            dc.PushOpacity(s.Series.IsStopped && Themes.SkinManager.NewLook ? TrendGraph.StoppedOpacity : 1); // classic as before 0.3
             dc.DrawGeometry(null, pen, geometry);
+            dc.Pop();
         }
 
         dc.Pop();

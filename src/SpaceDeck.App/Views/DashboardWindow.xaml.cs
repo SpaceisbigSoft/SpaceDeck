@@ -4,11 +4,13 @@ using System.Windows.Interop;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
 using SpaceDeck.App.ViewModels;
+using SpaceDeck.Core.Dashboards;
 
 namespace SpaceDeck.App.Views;
 
@@ -22,6 +24,8 @@ public partial class DashboardWindow : Window
     private readonly Action _save;
     private readonly Func<IReadOnlyList<DashboardDocumentViewModel>> _all;
     private readonly DispatcherTimer _rotate = new();
+    private readonly WindowReturn _return;
+    private WindowState _lastShownState = WindowState.Normal;
 
     /// <param name="home">The dashboard this window was opened for (its placement is saved under it).</param>
     /// <param name="all">Every dashboard, for ←/→, 1–9 and rotation.</param>
@@ -34,9 +38,17 @@ public partial class DashboardWindow : Window
         Home = home;
         DataContext = home;
         InitializeComponent();
-        NoData.DataContext = store;
+        NoData.SetBinding(TextBlock.TextProperty, new Binding(nameof(SensorStore.StaleText)) { Source = store });
+        NoData.SetBinding(VisibilityProperty, new Binding(nameof(SensorStore.StaleText)) { Source = store, Converter = (IValueConverter)FindResource("VisibleWhen") });
         Appearance.Attach(this);
         GlassEffect.Attach(this);
+        _return = new WindowReturn(this, state.CurrentPlace());
+        _return.Changed += place =>
+        {
+            _state.Set(place);
+            _save();
+            PlaceChanged?.Invoke();
+        };
         Restore();
         ContentSize.FillMenu(SizeMenu, () => _state.FitToHeight, () => DashCanvas.EffectiveScale, SetContentSize);
         _rotate.Tick += (_, _) => Step(1);
@@ -47,6 +59,31 @@ public partial class DashboardWindow : Window
 
     /// <summary>The dashboard this window belongs to (it may be showing another one while rotating).</summary>
     public DashboardDocumentViewModel Home { get; }
+
+    /// <summary>The window belongs to another place now (the user moved it).</summary>
+    public event Action? PlaceChanged;
+
+    /// <summary>There to be seen: neither hidden nor minimized.</summary>
+    public bool IsOnScreen => IsVisible && WindowState != WindowState.Minimized;
+
+    /// <summary>Shows it again after it was hidden or minimized, full screen if it was.</summary>
+    public void Reveal()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = _lastShownState;
+        }
+    }
+
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+        if (WindowState != WindowState.Minimized)
+        {
+            _lastShownState = WindowState;
+        }
+    }
 
     /// <summary>Clicks pass through to the window underneath (a game). Turned off from the tray or the hotkey.</summary>
     public bool ClickThrough
@@ -220,7 +257,12 @@ public partial class DashboardWindow : Window
         Opacity = Math.Clamp(_state.Opacity, 0.4, 1);
         DashCanvas.SetContentSize(_state.FitToHeight, _state.ContentScale);
 
-        // Only reuse the saved position if it's still on a screen (monitors change).
+        if (_return.Opened)
+        {
+            return;
+        }
+
+        // A place saved by 0.2.3 or older (without its monitor): only if it's still on a screen (monitors change).
         var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
         var saved = new Rect(
             _state.Left,
@@ -253,17 +295,7 @@ public partial class DashboardWindow : Window
 
     private void Remember()
     {
-        var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
-        if (!bounds.IsEmpty)
-        {
-            _state.HasPosition = true;
-            _state.Left = bounds.Left;
-            _state.Top = bounds.Top;
-            _state.Width = bounds.Width;
-            _state.Height = bounds.Height;
-        }
-
-        _state.Maximized = WindowState == WindowState.Maximized;
+        _return.Update();
         _state.Topmost = Topmost;
         _state.Opacity = Opacity;
     }
@@ -313,6 +345,24 @@ public partial class DashboardWindow : Window
     }
 
     private void FullScreen_Click(object sender, RoutedEventArgs e) => ToggleFullScreen();
+
+    /// <summary>The right-click menu, from a button.</summary>
+    private void Options_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = ContextMenu!;
+        void Closed(object s, RoutedEventArgs args)
+        {
+            // A right-click opens it at the mouse again.
+            menu.Closed -= Closed;
+            menu.ClearValue(ContextMenu.PlacementProperty);
+            menu.ClearValue(ContextMenu.PlacementTargetProperty);
+        }
+
+        menu.Closed += Closed;
+        menu.PlacementTarget = (UIElement)sender;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 }

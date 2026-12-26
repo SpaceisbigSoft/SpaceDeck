@@ -11,10 +11,12 @@ using System.Windows;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Win32;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Screens;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.ViewModels;
 
@@ -55,6 +57,9 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     /// <summary>The GPU reader's source name (<c>GpuHostSource.SourceName</c> in the collector).</summary>
     private const string GpuSourceName = "gpu";
 
+    /// <summary>The main source's name (<c>LhmMapping.SourceName</c>): processor, motherboard, memory and drives.</summary>
+    private const string MainSourceName = "lhm";
+
     /// <summary>The collector's restart-loop entry (<c>PollingService.RestartLoopStatusSource</c>): not a sensor source.</summary>
     private const string RestartLoopSourceName = "collector";
 
@@ -75,7 +80,19 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     private readonly AppSettings _settings;
     private readonly DialogService _dialogs;
     private readonly ReplayRecorder _recorder;
+    private readonly StatusLineService? _status;
+    private readonly UpdateService? _updates;
+
+    /// <summary>New sensors have no values yet: look again when they do.</summary>
+    private bool _hasNewSensors;
+
+    /// <summary>What the Sensors check said last about <see cref="CountIsAtTheTop"/>.</summary>
+    private bool _saidCountIsAtTheTop;
     private readonly DispatcherTimer _recordTimer;
+    private readonly DispatcherTimer _startTimer;
+
+    /// <summary>The rows were made without current readings: the next reading changes them.</summary>
+    private bool _lacksReadings;
 
     [ObservableProperty]
     private string? _message;
@@ -92,7 +109,10 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     [ObservableProperty]
     private bool _isFirstRun;
 
-    public DiagnosticsViewModel(SensorStore store, FanProfileService fans, AppSettings settings, DialogService dialogs, ReplayRecorder recorder)
+    /// <param name="status">For its count of sensors; null = the checklist gives only its own.</param>
+    /// <param name="updates">For the line about new versions; null = without it.</param>
+    public DiagnosticsViewModel(SensorStore store, FanProfileService fans, AppSettings settings, DialogService dialogs, ReplayRecorder recorder,
+        StatusLineService? status = null, UpdateService? updates = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(recorder);
@@ -115,11 +135,23 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             _refreshTimer.Stop();
             Refresh();
         };
+        _startTimer = new DispatcherTimer();
+        _startTimer.Tick += (_, _) =>
+        {
+            _startTimer.Stop();
+            ScheduleRefresh();
+        };
         store.PropertyChanged += (_, e) =>
         {
+            if (e.PropertyName == nameof(SensorStore.LastUpdate) && (_lacksReadings || _hasNewSensors))
+            {
+                _lacksReadings = _hasNewSensors = false; // once: every reading would put the refresh off again
+                ScheduleRefresh();
+            }
+
             if (e.PropertyName is nameof(SensorStore.ConnectionState) or nameof(SensorStore.SourceStatuses)
                 or nameof(SensorStore.CollectorStatus) or nameof(SensorStore.ServerVersion) or nameof(SensorStore.HardwareCount)
-                or nameof(SensorStore.ConnectionProblem))
+                or nameof(SensorStore.ConnectionProblem) or nameof(SensorStore.IsStale))
             {
                 ScheduleRefresh();
             }
@@ -129,7 +161,36 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
                 OnPropertyChanged(nameof(CanRestartSensors));
             }
         };
-        store.CatalogApplied += ScheduleRefresh;
+        store.CatalogApplied += () =>
+        {
+            _hasNewSensors = true;
+            ScheduleRefresh();
+        };
+        _updates = updates;
+        if (updates is not null)
+        {
+            updates.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(UpdateService.ChecksDaily))
+                {
+                    ScheduleRefresh();
+                }
+            };
+        }
+
+        _status = status;
+        if (status is not null)
+        {
+            status.PropertyChanged += (_, e) =>
+            {
+                // The line's text can change with every reading: only whether it has the count matters.
+                if (e.PropertyName == nameof(StatusLineService.SensorCount)
+                    || (e.PropertyName == nameof(StatusLineService.Line) && CountIsAtTheTop != _saidCountIsAtTheTop))
+                {
+                    ScheduleRefresh();
+                }
+            };
+        }
     }
 
     /// <summary>Set by the main window when this page is shown or left; checks run only while it's visible.</summary>
@@ -166,20 +227,44 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     /// <summary>Instance wrapper so XAML can bind it.</summary>
     public string AppVersionText => AppVersion;
 
+    /// <summary>When the wait for the first reading began (<see cref="Environment.TickCount64"/>).</summary>
+    internal long StartedMs { get; set; } = Environment.TickCount64;
+
+    private TimeSpan StartLeft => StatusPicker.StartTakes - TimeSpan.FromMilliseconds(Environment.TickCount64 - StartedMs);
+
+    /// <summary>The readings stopped, or none came in the time a start takes: a problem, as in the status line.</summary>
+    private bool HasNoReadings => _store.IsStale || (_store.LastUpdate is null && StartLeft <= TimeSpan.Zero);
+
+    /// <summary>"No readings since 9:14 PM" (classic: "No data since…"), as every other place says it.</summary>
+    private string NoReadingsText => (_store.IsStale ? _store.StaleText : null) ?? Themes.LookWords.Pick("No data", "No readings");
+
     /// <summary>"All set" when nothing is a warning or problem.</summary>
     public string Summary => Checks.Any(c => c.State == DiagnosticState.Error)
-        ? "Something needs fixing before SpaceDeck can show everything."
+        ? (_store.IsStale ? $"{NoReadingsText}. " : "") + "Something needs fixing before SpaceDeck can show everything."
+        : _store.LastUpdate is null
+        ? "Starting: waiting for the first readings."
+        : Readings()?.Summary(hasOtherWarnings: Checks.Any(c => c.State == DiagnosticState.Warning && c.Title != _readingTitles[0] && c.Title != _readingTitles[1])) is { } missing
+            ? Themes.LookWords.Of(missing)
         : Checks.Any(c => c.State == DiagnosticState.Warning)
             ? "SpaceDeck works; a few things could be better."
+        : _store.SourceStatuses.Any(s => s is { Source: MainSourceName or GpuSourceName, Status: SourceStatus.Ok, Message.Length: > 0 })
+            ? "SpaceDeck works; the lines below say which readings are missing or need attention."
+        : Readings() is null ? "SpaceDeck is connected; no sensors yet."
             : "Everything is set up.";
+
+    private static readonly string[] _readingTitles = [.. new SetupReadings(true, true, false, false).Lines(canRestart: false).Select(l => l.Title)];
 
     /// <summary>Raised when the user finishes first-run setup (the window navigates to the dashboard).</summary>
     public event Action? SetupFinished;
 
+    /// <summary>The checklist's button to the switch for USB fan and cooler controllers (new look).</summary>
+    public event Action? ControllersSwitchWanted;
+
     [RelayCommand]
     public void Refresh()
     {
-        List<DiagnosticCheck> fresh = [CheckPawnIo(), CheckCollectorService(), CheckConnection(), .. CheckSources(), CheckSensors(), CheckFanControl()];
+        List<DiagnosticCheck> fresh = [CheckPawnIo(), CheckCollectorService(), CheckConnection(), .. CheckSources(), CheckSensors(), .. CheckReadings(), CheckFanControl(), .. CheckControllers(),
+            .. CheckUpdates(), CheckVersions()];
 
         // Update rows in place and only when they changed, so a button isn't replaced under the mouse.
         for (var i = 0; i < fresh.Count; i++)
@@ -200,6 +285,13 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(Summary));
+        _lacksReadings = _store.LastUpdate is null || _store.IsStale;
+        _startTimer.Stop();
+        if (_store.LastUpdate is null && StartLeft is { Ticks: > 0 } left)
+        {
+            _startTimer.Interval = left + TimeSpan.FromMilliseconds(100); // from then on it is a problem
+            _startTimer.Start();
+        }
     }
 
     /// <summary>
@@ -355,7 +447,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         {
             // Installed after the collector opened the hardware: it reads it only once the sensors are opened again.
             return canRestart
-                ? new DiagnosticCheck("PawnIO driver", DiagnosticState.Warning, "PawnIO installed — restart sensors to start reading.",
+                ? new DiagnosticCheck("PawnIO driver", DiagnosticState.Warning, "PawnIO is installed. SpaceDeck notices within a minute and starts reading; restarting the sensors does it at once.",
                     "Restart sensors", RestartSensorsCommand)
                 : new DiagnosticCheck("PawnIO driver", DiagnosticState.Warning,
                     "PawnIO installed — restart the collector service (or the PC) to start reading.");
@@ -364,14 +456,50 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         if (driverMissing || state == "missing")
         {
             return new DiagnosticCheck("PawnIO driver", DiagnosticState.Error,
-                "PawnIO isn't installed. It's the signed driver LibreHardwareMonitor uses to read motherboard and CPU sensors. Install it, then "
-                + (canRestart ? "restart sensors." : "restart the collector."),
+                "PawnIO isn't installed. It's the signed driver that reads the motherboard's and the processor's sensors. "
+                + (canRestart ? "Install it. SpaceDeck notices within a minute." : "Install it, then restart the PC."),
+                "Get PawnIO", new RelayCommand(() => CollectorServiceStatus.OpenUrl(PawnIoUrl)));
+        }
+
+        var version = PawnIoVersion();
+        if (version is not null && detail.StartsWith("Installed", StringComparison.Ordinal))
+        {
+            detail = $"Version {version}. {detail}";
+        }
+
+        if (PawnIoVersions.IsOutdated(version))
+        {
+            return new DiagnosticCheck("PawnIO driver", DiagnosticState.Warning,
+                $"Version {version} is outdated: some games' anti-cheat (FACEIT) blocks versions before 2.1. Install the current one over it.",
                 "Get PawnIO", new RelayCommand(() => CollectorServiceStatus.OpenUrl(PawnIoUrl)));
         }
 
         return state == "running"
             ? new DiagnosticCheck("PawnIO driver", DiagnosticState.Ok, detail)
             : new DiagnosticCheck("PawnIO driver", DiagnosticState.Info, detail);
+    }
+
+    /// <summary>The version PawnIO's installer wrote down ("2.2.0"); null when it didn't.</summary>
+    private static string? PawnIoVersion()
+    {
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            try
+            {
+                using var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+                using var key = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO");
+                if (key?.GetValue("DisplayVersion") is string { Length: > 0 } version)
+                {
+                    return version;
+                }
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+            {
+                // Then it stays unknown.
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Looks for the PawnIO driver service ("running" / "stopped" / "missing" / "unknown").</summary>
@@ -426,7 +554,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
                     (connected && asService != true
                         ? "Not installed as a service: the collector is running from a terminal and stops when you close it. "
                         : "The collector service isn't installed. ")
-                    + (script is not null ? "Install it once (asks for administrator rights)." : "Run scripts\\Install-Collector.ps1 as administrator."),
+                    + (script is not null ? "Install it once (asks for administrator rights)." : "Install SpaceDeck again."),
                     script is not null ? "Install service" : null,
                     script is not null ? new RelayCommand(() => RunInstallScript(script)) : null);
 
@@ -439,6 +567,11 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
     {
         if (_store.ConnectionState != ConnectionState.Connected)
         {
+            if (_store.ConnectionProblem is null && !HasNoReadings)
+            {
+                return new DiagnosticCheck("Connection", DiagnosticState.Info, "Connecting to the collector…"); // part of every start
+            }
+
             return new DiagnosticCheck("Connection", DiagnosticState.Error,
                 _store.ConnectionProblem
                 ?? (_store.ConnectionState == ConnectionState.Connecting ? "Connecting to the collector…" : "Not connected to the collector."));
@@ -471,6 +604,13 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
                 continue;
             }
 
+            if (source.Source == FanMisreads.StatusSource)
+            {
+                // Odd readings the collector left out in the last hour: worth knowing, a warning when a fan has very many.
+                yield return new DiagnosticCheck("Fan speeds", FanMisreads.IsProblem(source.Message) ? DiagnosticState.Warning : DiagnosticState.Info, source.Message ?? source.Status.ToString());
+                continue;
+            }
+
             if (source.Source == RestartLoopSourceName)
             {
                 // The collector keeps stopping unexpectedly: sent as an error, shown as one.
@@ -484,9 +624,16 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             var restart = isGpu && CanRestartSensors ? RestartSensorsCommand : null;
             switch (source.Status)
             {
+                case SourceStatus.Ok when source.Message is { Length: > 0 } note && source.Source == MainSourceName:
+                    // It reads, but not everything: the message says what is missing (0.3.0).
+                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Info, note);
+                    break;
                 case SourceStatus.Ok when isGpu && source.Message is { } note:
                     yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Info, note,
                         restart is null ? null : "Restart sensors", restart);
+                    break;
+                case SourceStatus.Ok when HasNoReadings:
+                    yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Info, "Reports no problem, but no readings arrive.");
                     break;
                 case SourceStatus.Ok:
                     yield return new DiagnosticCheck($"Sensor source: {source.Source}", DiagnosticState.Ok, "Reading hardware normally.");
@@ -505,17 +652,129 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         }
     }
 
+    /// <summary>The status line names the number of sensors only when it has nothing else to say.</summary>
+    private bool CountIsAtTheTop => _status?.Line.Severity == StatusSeverity.Calm;
+
     private DiagnosticCheck CheckSensors()
     {
+        _saidCountIsAtTheTop = CountIsAtTheTop;
+        var connected = _store.ConnectionState == ConnectionState.Connected;
+        if (HasNoReadings && (connected || _store.IsStale))
+        {
+            var canRestart = connected && CanRestartSensors && !AppMode.IsReplay;
+            var why = AppMode.IsReplay ? "The replay has stopped."
+                : !connected ? "There is no connection to the collector."
+                : "The collector is running but sends none. "
+                    + (canRestart ? "Restart the sensors; if that doesn't help, restart the PC." : "If this stays, restart the PC.");
+            return new DiagnosticCheck("Sensors", DiagnosticState.Error, $"{NoReadingsText}. {why}",
+                canRestart ? "Restart sensors" : null, canRestart ? RestartSensorsCommand : null);
+        }
+
         var count = _store.Sensors.Count;
         if (count == 0)
         {
-            return new DiagnosticCheck("Sensors", _store.ConnectionState == ConnectionState.Connected ? DiagnosticState.Error : DiagnosticState.Info,
+            return new DiagnosticCheck("Sensors", connected && _store.LastUpdate is not null ? DiagnosticState.Error : DiagnosticState.Info,
                 "No sensors yet.");
         }
 
         var board = _store.MotherboardName is { } b ? $" · {b}" : "";
-        return new DiagnosticCheck("Sensors", DiagnosticState.Ok, $"{count} sensors on {_store.HardwareCount} devices{board}.");
+        var used = Themes.SkinManager.NewLook && _status is { SensorCount: > 0 and var n } && n < count
+            ? $" {n} of them are in the lists or on dashboards{(_saidCountIsAtTheTop ? ": those are the ones counted at the top" : "")}. The others are advanced, hidden or calculated, or have not sent a reading yet."
+            : "";
+        return new DiagnosticCheck("Sensors", DiagnosticState.Ok, $"{count} sensors on {_store.HardwareCount} devices{board}.{used}");
+    }
+
+    /// <summary>What needs the driver, by what is really read; null while there are no readings to judge by.</summary>
+    private SetupReadings? Readings()
+    {
+        if (_store.LastUpdate is null || _store.IsStale || _store.Sensors.Count == 0)
+        {
+            return null;
+        }
+
+        return new SetupReadings(
+            CpuTemperature: _store.Sensors.Any(s => s is { HardwareKind: HardwareKind.Cpu, Kind: SensorKind.Temperature } && RealReading.IsProcessorTemperature(s.RawValue)),
+            BoardChip: _store.Sensors.Any(s => s is { HardwareKind: HardwareKind.SuperIo, Kind: SensorKind.Voltage or SensorKind.Fan } && RealReading.Is(s.RawValue)),
+            HasBattery: _store.Sensors.Any(s => s.HardwareKind == HardwareKind.Battery),
+            DriverMissing: _store.SourceStatuses.Any(s => s.Status == SourceStatus.DriverMissing));
+    }
+
+    private IEnumerable<DiagnosticCheck> CheckReadings()
+    {
+        foreach (var line in Readings()?.Lines(CanRestartSensors && !AppMode.IsReplay) ?? [])
+        {
+            var restarts = line.CanRestart;
+            yield return new DiagnosticCheck(line.Title,
+                line.Level switch { SetupLevel.Ok => DiagnosticState.Ok, SetupLevel.Note => DiagnosticState.Info, _ => DiagnosticState.Warning },
+                line.Detail, restarts ? "Restart sensors" : null, restarts ? RestartSensorsCommand : null);
+        }
+    }
+
+    /// <summary>New versions are looked for only when the user wants it: this line says so and asks, without a pop-up.</summary>
+    private IEnumerable<DiagnosticCheck> CheckUpdates()
+    {
+        if (_updates is null || AppMode.IsReplay)
+        {
+            yield break;
+        }
+
+        yield return _updates.ChecksDaily
+            ? new DiagnosticCheck("New versions", DiagnosticState.Ok, "SpaceDeck looks for a new version once a day. Nothing is installed until you say so.")
+            : new DiagnosticCheck("New versions", DiagnosticState.Info,
+                "SpaceDeck doesn't look for new versions by itself, so you may miss fixes. If you want, it asks its page on GitHub once a day; nothing about you or your PC is sent.",
+                "Check once a day", new RelayCommand(() => _updates.ChecksDaily = true));
+    }
+
+    /// <summary>Every version that matters when something doesn't work, in one line to read out or copy.</summary>
+    private DiagnosticCheck CheckVersions()
+    {
+        var parts = new List<string> { $"SpaceDeck {AppVersion}", _store.ServerVersion is { } server ? $"collector {server}" : "collector not connected" };
+        void Add(string name, string? version)
+        {
+            if (!string.IsNullOrWhiteSpace(version))
+            {
+                parts.Add($"{name} {version.Trim()}");
+            }
+        }
+
+        Add("PawnIO", PawnIoVersion());
+        if (_fans.Install is { } install)
+        {
+            Add("FanControl", FileVersion(install.ExePath));
+            Add("Lian Li plugin", FileVersion(Path.Combine(Path.GetDirectoryName(install.ExePath) ?? "", "Plugins", "FanControl.LianLi-SpaceDeck.dll")));
+        }
+
+        Add(".NET", Environment.Version.ToString());
+        Add("Windows", Environment.OSVersion.Version.ToString());
+        return new DiagnosticCheck("Versions", _store.ServerVersion is null ? DiagnosticState.Info : DiagnosticState.Ok, string.Join(" · ", parts));
+    }
+
+    private static string? FileVersion(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? FileVersionInfo.GetVersionInfo(path) is { } info ? info.ProductVersion?.Split('+')[0] ?? info.FileVersion : null : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Two programs talking to one USB controller can disturb each other. Whether they do share one can't be seen from here, so
+    /// it only asks to check. After <see cref="CheckFanControl"/>, which looks for FanControl.
+    /// </summary>
+    private IEnumerable<DiagnosticCheck> CheckControllers()
+    {
+        if (_store.CollectorStatus is { ControllersEnabled: true } && _fans.Install is not null)
+        {
+            var newLook = Themes.SkinManager.NewLook; // the classic Settings page can't be opened at one switch
+            yield return new DiagnosticCheck("USB fan and cooler controllers", DiagnosticState.Warning,
+                "SpaceDeck reads these itself, and FanControl is installed too. If FanControl or one of its plugins uses the same controller, the two can disturb each other: then turn this off"
+                + (newLook ? "." : " in Settings.") + " Readings that come through SpaceDeck's Lian Li plugin stay.",
+                newLook ? "Show the switch" : null, newLook ? new RelayCommand(() => ControllersSwitchWanted?.Invoke()) : null);
+        }
     }
 
     private DiagnosticCheck CheckFanControl()
@@ -568,7 +827,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
         }
         catch (Win32Exception ex)
         {
-            Message = ex.NativeErrorCode == ErrorCancelled ? "The administrator prompt was cancelled." : ex.Message;
+            Message = ex.NativeErrorCode == ErrorCancelled ? "The administrator prompt was canceled." : ex.Message;
         }
     }
 
@@ -601,6 +860,7 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             App = AppVersion,
             Collector = _store.ServerVersion,
             Windows = Environment.OSVersion.Version.ToString(),
+            PawnIo = PawnIoVersion(),
             Board = _store.MotherboardName,
             // What Windows lists (PC and BIOS, CPU, graphics cards, drives, monitors, USB coolers and hubs), no serials.
             Detected = HardwareInventory.Collect(),
@@ -620,6 +880,6 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
                 s.Nominal,
             }),
         };
-        return JsonSerializer.Serialize(report, ReportOptions);
+        return Core.Inventory.ReportPrivacy.HideAddresses(JsonSerializer.Serialize(report, ReportOptions));
     }
 }

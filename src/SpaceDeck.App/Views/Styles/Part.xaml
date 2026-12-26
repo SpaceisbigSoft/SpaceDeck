@@ -1,0 +1,9 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:v="clr-namespace:SpaceDeck.App.Views">
+  <!-- A section laid out as a dashboard group for one part of the PC. Picked by TileTemplateSelector. -->
+  <DataTemplate x:Key="Part.Tile.Section">
+    <v:PartView IsPlain="{Binding Stacked, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}, FallbackValue=False}"
+                ShowsRepairs="{Binding ShowsRepairs, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}, FallbackValue=True}" />
+  </DataTemplate>
+</ResourceDictionary>

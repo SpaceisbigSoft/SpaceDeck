@@ -11,8 +11,8 @@
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <style>
   :root {
-    --bg: #111; --surface: #1a1a1a; --text: #f5f5f4; --muted: #a8a29e; --faint: #57534e; --accent: #c2410c; --on-accent: #fff;
-    --track: #2a2a2a; --rule: #333; --grid: #222; --ok: #16a34a; --warning: #d97706; --critical: #dc2626;
+    --bg: #111; --surface: #1a1a1a; --text: #f5f5f4; --muted: #a8a29e; --faint: #78716c; --accent: #c2410c; --on-accent: #fff;
+    --track: #2a2a2a; --rule: #333; --grid: #222; --ok: #16a34a; --warning: #d97706; --critical: #f87171; --full-load: #2563eb;
     --card-bg: transparent; --card-border: #333; --card-border-width: 1px 0 0 0; --radius: 0px;
     --font-display: "Segoe UI", system-ui, sans-serif; --font-body: "Segoe UI", system-ui, sans-serif; --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
   }
@@ -69,6 +69,39 @@
   .center p { color: var(--muted); }
   .center input { width: 100%; font-size: 28px; letter-spacing: .3em; text-align: center; margin: 12px 0; }
   .err { color: var(--critical); min-height: 1.4em; }
+
+  /* The new look: numbers stay white, the bar and a symbol carry the state (as on the PC). */
+  #status { display: flex; align-items: center; gap: 10px; padding: 10px 18px; font-size: 14px; border-bottom: 1px solid var(--rule); }
+  #status[hidden] { display: none; }
+  #status svg, .sym { width: 16px; height: 16px; flex: none; }
+  .head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .head .title { flex: 1; min-width: 0; margin: 0; font-size: 14px; }
+  .head .word { font-size: 13px; white-space: nowrap; }
+  .head .sym { width: 14px; height: 14px; }
+  .main { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  .main .peaks { font-size: 12px; color: var(--muted); line-height: 1.3; white-space: nowrap; }
+  .main .hero { text-align: right; min-width: 0; text-overflow: ellipsis; }
+  .scale { position: relative; height: 16px; flex: none; }
+  .scale > * { position: absolute; }
+  .scale .line { left: 0; right: 0; top: 7px; height: 2px; background: var(--track); border-right: 2px solid var(--track); }
+  .scale .end { right: 0; top: 4px; width: 2px; height: 8px; background: var(--track); }
+  .scale .fill { left: 0; top: 5px; height: 6px; background: var(--text); }
+  .scale.s1 .fill { background: var(--full-load); } .scale.s2 .fill { background: var(--warning); }
+  .scale.s3 .fill { background: var(--critical); top: 3px; height: 10px; }
+  .scale .mark { top: 1px; width: 2px; height: 14px; margin-left: -1px; background: var(--text); outline: 2px solid var(--bg); }
+  .scale .at { top: 2px; width: 4px; height: 12px; margin-left: -2px; background: var(--text); }
+  .scale.s2 .at { background: var(--warning); } .scale.s3 .at { background: var(--critical); }
+  .ends { display: flex; gap: 12px; font-size: 12px; color: var(--muted); }
+  .ends .limit { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ends .limit:empty + span { margin-left: auto; } .ends.mid { justify-content: space-between; } .ends.mid .limit { margin: 0; }
+  .says { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row.new { grid-template-columns: minmax(0, 1fr) 14px 64px 104px; gap: 8px; }
+  .row.new.wide { grid-template-columns: minmax(0, 2fr) 14px minmax(40px, 3fr) minmax(72px, auto); }
+  .row.new .sym { width: 14px; height: 14px; } .row.new .val { font-family: var(--font-body); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .val.off, .section-val.off { color: var(--muted); font-weight: 400; }
+  .lined { border-bottom: 2px solid transparent; } .lined.s1 { border-color: var(--full-load); } .lined.s2 { border-color: var(--warning); } .lined.s3 { border-color: var(--critical); }
+  .section-val .sym { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; }
+  @media (prefers-reduced-motion: reduce) { .bar > i { transition: none; } }
   @media (max-width: 640px) {
     header { padding: 8px 10px 0; } main { padding: 10px; }
     .brand { flex: 1; }
@@ -83,26 +116,31 @@
   <nav class="tabs" id="tabs"></nav>
   <div class="right">
     <select id="profile" hidden aria-label="Fan profile"></select>
-    <span class="dot" id="dot" title="Connecting"></span>
-    <button class="btn" id="fs" title="Full screen">⛶</button>
+    <span class="dot" id="dot" role="img" title="Connecting" aria-label="Connecting"></span>
+    <button class="btn" id="fs" title="Full screen" aria-label="Full screen">⛶</button>
   </div>
 </header>
 <div id="note" role="status" hidden></div>
+<div id="status" role="status" hidden></div>
 <main id="main"></main>
 
 <script>
 "use strict";
 const $ = (sel) => document.querySelector(sel);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+// Where the phone's settings are on the PC: it sends the page with its look, so this is known before pairing.
+const newMenu = () => state ? !!state.newLook : document.documentElement.dataset.look === "new";
 const SVGNS = "http://www.w3.org/2000/svg";
 const svg = (tag, attrs) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs || {}) e.setAttribute(k, attrs[k]); return e; };
 
 let token = localStorage.getItem("sd.token") || "";
 let latest = 0, clockOffset = 0; // PC time of the newest frame; PC clock − this device's clock
-let state = null, values = {}, history = {}, updaters = [], stream = null, current = localStorage.getItem("sd.dashboard");
+let state = null, values = {}, bars = {}, history = {}, updaters = [], stream = null, current = localStorage.getItem("sd.dashboard");
 const MAX_POINTS = 3600;
 let startRun = 0;                    // only the newest start() may go on
-let live = false, lastFrameAt = 0;   // readings are coming in; when the last came (this device's clock)
+let ended = false;                   // the readings stopped: curves are old (false again with the next frame)
+let lastFrameAt = 0;                 // when the last readings came, or the stream was opened (this device's clock)
+let askedRev;                        // the newest layout a frame named that this page has asked for
 
 // ── Pairing ──────────────────────────────────────────────────────────
 function guessName() {
@@ -115,23 +153,25 @@ function guessName() {
 
 function showPairing(message) {
   if (stream) { stream.close(); stream = null; }
-  startRun++; state = null; live = false; updaters = [];
-  $("#bar").hidden = true; $("#note").hidden = true;
+  startRun++; state = null; ended = false; updaters = [];
+  document.documentElement.removeAttribute("style"); // this page's own colors: a skin's red can be hard to read as text
+  document.querySelector('meta[name="theme-color"]').content = "#111111";
+  $("#bar").hidden = true; $("#note").hidden = true; $("#status").hidden = true;
   const main = $("#main"); main.replaceChildren();
   const box = el("form", "center");
   box.append(el("h1", null, "Connect to SpaceDeck"),
-             el("p", null, "Enter the PIN shown in SpaceDeck → Settings → Network dashboard."));
-  const pin = el("input"); pin.inputMode = "numeric"; pin.autocomplete = "one-time-code"; pin.maxLength = 6; pin.placeholder = "000000";
+             el("p", null, newMenu() ? "Enter the PIN shown in SpaceDeck on the PC, under Screens, Phone." : "Enter the PIN shown in SpaceDeck → Settings → Network dashboard."));
+  const pin = el("input"); pin.inputMode = "numeric"; pin.autocomplete = "one-time-code"; pin.maxLength = 6; pin.placeholder = "000000"; pin.setAttribute("aria-label", "PIN");
   const name = el("input"); name.value = guessName(); name.style.fontSize = "16px"; name.style.letterSpacing = "0"; name.setAttribute("aria-label", "Device name");
-  const err = el("div", "err", message || "");
+  const err = el("div", "err", message || ""); err.setAttribute("role", "alert"); // read out when it changes
   const go = el("button", "btn accent", "Connect"); go.type = "submit";
-  box.append(pin, name, err, go);
+  box.append(pin, name, err, go, el("p", null, "The connection isn’t encrypted. Use it only in your home network."));
   box.onsubmit = async (e) => {
     e.preventDefault();
     err.textContent = "";
     try {
       const r = await fetch("/api/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: pin.value, name: name.value }) });
-      if (r.status === 423) { err.textContent = "Pairing is locked after too many wrong PINs. Press \"New PIN\" in SpaceDeck (Settings, Network dashboard), then enter the new PIN."; return; }
+      if (r.status === 423) { err.textContent = `Pairing is locked after too many wrong PINs. Press "New PIN" in SpaceDeck (${newMenu() ? "Screens, Phone" : "Settings, Network dashboard"}), then enter the new PIN.`; return; }
       if (r.status === 429) { err.textContent = "Too many tries. Wait a minute."; return; }
       if (!r.ok) { err.textContent = "Wrong PIN."; return; }
       token = (await r.json()).token;
@@ -163,7 +203,8 @@ async function start() {
     return;
   }
   if (run !== startRun) return;
-  state = next; updaters = []; // the old tiles may show sensors the new state lacks
+  state = next; askedRev = state.rev; updaters = []; // the old tiles may show sensors the new state lacks
+  ended = !!state.since;
   clockOffset = (state.serverNowMs || Date.now()) - Date.now();
   applySkin(state.skin);
   $("#bar").hidden = false;
@@ -172,7 +213,8 @@ async function start() {
   await loadHistory(run);
   if (run !== startRun) return;
   render();
-  if (state.since) showNoData(state.since);
+  if (state.st) showStatus(state.st[0], state.st[1]); else $("#status").hidden = true;
+  if (state.since) showNoData(state.since, state.st);
   openStream();
   // Opened before SpaceDeck had its sensor list (just started, or the collector reconnecting): ask again shortly.
   if (!Object.keys(state.sensors).length) again();
@@ -180,44 +222,107 @@ async function start() {
 
 function openStream() {
   if (stream) stream.close();
-  stream = new EventSource("/api/stream?token=" + encodeURIComponent(token));
-  stream.addEventListener("values", (e) => {
-    const frame = JSON.parse(e.data);
-    values = frame.v; latest = frame.t;
+  let lost = false;
+  lastFrameAt = Date.now(); // the watch below starts now: the first frame may never come
+  stream = listen("/api/stream", { values: (frame) => {
+    // The dashboards were changed: these bars belong to another layout. An older SpaceDeck sends no "rev".
+    if (frame.rev !== undefined && frame.rev !== state.rev) {
+      if (frame.rev > state.rev && frame.rev !== askedRev) { askedRev = frame.rev; start(); }
+      return;
+    }
+    values = frame.v; bars = frame.b || {}; latest = frame.t;
     for (const id in history) {
       const h = history[id], x = values[id];
       if (!x) continue;
       h.t.push(frame.t); h.v.push(x[0]);
       if (h.t.length > MAX_POINTS) { h.t.shift(); h.v.shift(); }
     }
-    if (frame.since) showNoData(frame.since);
+    if (frame.st) showStatus(frame.st[0], frame.st[1]);
+    if (frame.since) showNoData(frame.since, frame.st);
     else {
-      live = true; lastFrameAt = Date.now();
+      ended = false; lastFrameAt = Date.now();
       $("#note").hidden = true; dot(true, "Live");
       for (const u of updaters) u();
     }
-  });
-  stream.addEventListener("reload", () => start());
-  stream.onerror = () => {
+    showProfile(frame.fp);
+  },
+  profile: (p) => showProfile(p.name),
+  reload: () => start(),
+  // Back after a lost connection: the dashboards may have changed meanwhile, and nobody told this page. start() opens a
+  // new stream, which begins with lost = false, so this happens once.
+  open: () => { if (lost) { lost = false; start(); } },
+  error: () => {
+    lost = true;
     dot(false, "Not connected");
     // Paired still? (401 sends us back to pairing.)
     api("/api/state").catch(() => {});
-  };
+  } });
 }
 
-function dot(on, title) { const d = $("#dot"); d.classList.toggle("live", on); d.title = title; }
+// Server-Sent Events by hand: an EventSource can't send the key in a header, only in the address, where it ends up in logs.
+// Comes back by itself 3 seconds after the connection was lost. on: a function per event, and open and error.
+function listen(path, on) {
+  const stop = new AbortController(), stopped = () => stop.signal.aborted;
+  const tell = (name, data) => { try { on[name]?.(data); } catch (e) { console.error(e); } }; // a tile's fault doesn't end the stream
+  const run = async () => {
+    while (!stopped()) {
+      try {
+        const r = await fetch(path, { headers: { Authorization: "Bearer " + token }, cache: "no-store", signal: stop.signal });
+        if (!r.ok) throw new Error("status " + r.status);
+        tell("open");
+        const reader = r.body.getReader(), decoder = new TextDecoder(); let rest = "";
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done || stopped()) break;
+          const messages = (rest + decoder.decode(value, { stream: true })).split("\n\n"); rest = messages.pop();
+          for (const m of messages) {
+            const field = (name) => m.split("\n").find(l => l.startsWith(name + ": "))?.slice(name.length + 2), name = field("event");
+            if (name && !stopped()) tell(name, JSON.parse(field("data") || "{}"));
+          }
+        }
+      } catch { /* below */ }
+      if (stopped()) return;
+      tell("error");
+      await new Promise(next => setTimeout(next, 3000));
+    }
+  };
+  run();
+  return { close: () => stop.abort() };
+}
+
+function dot(on, title) { const d = $("#dot"); d.classList.toggle("live", on); d.title = title; d.setAttribute("aria-label", title); }
 
 const hour12 = () => state.clock === "12" ? true : state.clock === "24" ? false : undefined;
 
+const clock = (at) => at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: hour12() });
+const isToday = (at) => at.toDateString() === new Date().toDateString();
+
+// "Dec 17, 9:14 PM", or just the time when it was today: as SpaceDeck writes it, in this device's language.
+function when(at) {
+  if (isToday(at)) return clock(at);
+  const year = at.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return `${at.toLocaleDateString([], { month: "short", day: "numeric", year })}, ${clock(at)}`;
+}
+
 // The readings stopped (SpaceDeck says so, or nothing reaches this device): no value may look current.
-function showNoData(since) {
-  live = false;
+// status: SpaceDeck's own sentence about it (new look); without one nothing reaches this device any more.
+function showNoData(since, status) {
+  ended = true;
+  for (const id in bars) for (const b of bars[id]) {
+    b[0] = 0; b[1] = null; b[7] = ""; // state, position, words for the state
+    if (b[8] !== "Not found") b[8] = b[9] = null; // "0 RPM, stopped" is old too
+  }
   for (const id in values) values[id] = [null, "–", 0, values[id][3], values[id][4]];
   for (const id in history) { const h = history[id]; if (h.v.length && h.v.at(-1) != null) { h.t.push(h.t.at(-1) + 1); h.v.push(null); } }
-  const at = new Date(since), time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: hour12() });
-  $("#note").textContent = "No data since " + (at.toDateString() === new Date().toDateString() ? time : at.toLocaleDateString() + " " + time);
-  $("#note").hidden = false;
-  dot(false, "No data");
+  const at = new Date(since);
+  if (state.newLook) {
+    if (!status) showStatus("Critical", `No readings since ${when(at)}. SpaceDeck can’t be reached.`);
+    $("#note").hidden = true;
+  } else {
+    $("#note").textContent = "No data since " + when(at);
+    $("#note").hidden = false;
+  }
+  dot(false, state.newLook ? "No readings" : "No data");
   for (const u of updaters) u();
 }
 
@@ -228,18 +333,21 @@ setInterval(() => {
   const now = Date.now(), limit = Math.max(8000, 4 * (state?.pollMs || 1000));
   if (now - lastCheck > 5000) lastFrameAt = Math.max(lastFrameAt, now - limit + 5000);
   lastCheck = now;
-  if (state && live && now - lastFrameAt > limit) showNoData(latest);
+  // Without sensors there is nothing to wait for: start() asks again by itself.
+  if (state && stream && !ended && Object.keys(state.sensors).length && now - lastFrameAt > limit) showNoData(latest || state.serverNowMs || now);
 }, 1000);
 
 async function loadHistory(run) {
   const ids = new Set(); let seconds = 60;
   for (const d of state.dashboards) for (const t of d.tiles) {
-    if (t.type === "Chart" || t.type === "Sparkline") { (t.sensors || []).forEach(id => ids.add(id)); seconds = Math.max(seconds, t.windowSeconds || 300); }
+    if (t.type === "Chart" || t.type === "Sparkline") { (t.sensors || []).forEach(id => id && ids.add(id)); seconds = Math.max(seconds, t.windowSeconds || 300); }
   }
   if (!ids.size) { history = {}; return; }
   const loaded = {};
   try {
-    const r = await api(`/api/history?ids=${encodeURIComponent([...ids].join(","))}&seconds=${Math.min(seconds, 3600)}`);
+    const r = await api(`/api/history?ids=${encodeURIComponent([...ids].join(","))}&seconds=${Math.min(seconds, 3600)}`,
+      // A deadline: the old tiles stand still until this answers. Older browsers have no such signal and wait.
+      { headers: { Authorization: "Bearer " + token }, signal: AbortSignal.timeout?.(5000) });
     const data = await r.json();
     for (const id of ids) loaded[id] = data[id] ? { t: data[id][0], v: data[id][1] } : { t: [], v: [] };
   } catch { for (const id of ids) loaded[id] = { t: [], v: [] }; }
@@ -249,7 +357,7 @@ async function loadHistory(run) {
 function applySkin(s) {
   const root = document.documentElement.style;
   const map = { bg: "--bg", surface: "--surface", text: "--text", muted: "--muted", faint: "--faint", accent: "--accent", onAccent: "--on-accent",
-                track: "--track", rule: "--rule", grid: "--grid", ok: "--ok", warning: "--warning", critical: "--critical", cardBg: "--card-bg", cardBorder: "--card-border" };
+                track: "--track", rule: "--rule", grid: "--grid", ok: "--ok", warning: "--warning", critical: "--critical", fullLoad: "--full-load", cardBg: "--card-bg", cardBorder: "--card-border" };
   for (const k in map) if (s[k]) root.setProperty(map[k], s[k]);
   root.setProperty("--card-border-width", s.cardBorderWidth || "1px 0 0 0");
   root.setProperty("--radius", (s.radius || 0) + "px");
@@ -260,6 +368,27 @@ function applySkin(s) {
   // No mono font set: the page's own mono default, not "Segoe UI".
   root.setProperty("--font-mono", `${fonts(s.fontMono || "Cascadia Mono, Consolas")}, ui-monospace, monospace`);
   document.querySelector('meta[name="theme-color"]').content = s.bg;
+}
+
+// ── New look: symbols and the status line ────────────────────────────
+// Triangle = warning, octagon = critical, check = all well, ring = information or waiting. Shape and colour, never colour alone.
+function symbol(kind) {
+  const s = svg("svg", { viewBox: "0 0 16 16", class: "sym", "aria-hidden": "true" });
+  const bang = () => s.append(svg("rect", { x: 7.2, y: 5, width: 1.6, height: 5, fill: "var(--bg)" }), svg("rect", { x: 7.2, y: 11, width: 1.6, height: 1.6, fill: "var(--bg)" }));
+  if (kind === "Warning") { s.append(svg("path", { d: "M8 1.5 15.2 14.5H.8Z", fill: "var(--warning)" })); bang(); }
+  else if (kind === "Critical") { s.append(svg("path", { d: "M5 .8h6L15.2 5v6L11 15.2H5L.8 11V5Z", fill: "var(--critical)" })); s.append(svg("rect", { x: 7.2, y: 3.8, width: 1.6, height: 5.2, fill: "var(--bg)" }), svg("rect", { x: 7.2, y: 10.4, width: 1.6, height: 1.6, fill: "var(--bg)" })); }
+  else if (kind === "Calm") s.append(svg("path", { d: "M2.5 8.5 6.2 12 13.5 4", fill: "none", stroke: "var(--muted)", "stroke-width": 1.6 }));
+  else s.append(svg("circle", { cx: 8, cy: 8, r: 5.5, fill: "none", stroke: "var(--muted)", "stroke-width": 1.8 }));
+  return s;
+}
+
+function showStatus(severity, sentence) {
+  const line = $("#status");
+  line.hidden = !state?.newLook;
+  // Only what changed: a screen reader reads the line out each time it is rewritten.
+  if (line.dataset.shown === severity + sentence) return;
+  line.dataset.shown = severity + sentence;
+  line.replaceChildren(symbol(severity), el("span", null, sentence));
 }
 
 // ── Chrome ───────────────────────────────────────────────────────────
@@ -275,17 +404,27 @@ function renderTabs() {
 function renderProfiles() {
   const sel = $("#profile");
   sel.hidden = !state.controls || !state.profiles.length;
-  sel.replaceChildren(el("option", null, "Fan profile…"));
+  const none = el("option", null, "Fan profile…"); none.value = "";
+  sel.replaceChildren(none);
   for (const p of state.profiles) { const o = el("option", null, p); o.value = p; o.selected = p === state.profile; sel.append(o); }
   sel.onchange = () => switchProfile(sel.value);
 }
 
+// The active profile, whoever switched it: the PC, a rule or another phone. An older SpaceDeck doesn't send it.
+function showProfile(name) {
+  if (name === undefined || !state || name === state.profile) return;
+  state.profile = name;
+  if (name && !state.profiles.includes(name)) { start(); return; } // saved in FanControl since
+  renderProfiles();
+  for (const b of document.querySelectorAll(".profiles .btn")) b.classList.toggle("on", b.textContent === name);
+}
+
 async function switchProfile(name) {
-  if (!name) return;
+  if (!name) { renderProfiles(); return; }
   try { const r = await api("/api/profile", { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
-        if (r.ok) { state.profile = name; render(); }
-        renderProfiles(); } // a refused switch (429 too soon, 409 FanControl failed) snaps the picker back
+        if (r.ok) showProfile(name); }
   catch { /* shown by the dot */ }
+  if (state) renderProfiles(); // a switch that was refused (429 too soon, 409 FanControl failed) or never arrived snaps the picker back
 }
 
 $("#fs").onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); };
@@ -334,7 +473,10 @@ function render() {
 const S = (id) => state.sensors[id];
 const V = (id) => values[id];
 const text = (id) => V(id)?.[1] ?? "—";
-const split = (t) => { const i = t.indexOf(" "); return i < 0 ? [t, ""] : [t.slice(0, i), t.slice(i + 1)]; };
+// The last space: some number formats have one in the number ("1 250 RPM"). No unit has.
+const split = (t) => { const i = t.lastIndexOf(" "); return i < 0 ? [t, ""] : [t.slice(0, i), t.slice(i + 1)]; };
+// Numbers this page writes itself, with the PC's decimal sign like all the others.
+const fixed = (v, digits) => v.toFixed(digits).replace(".", state?.dec || ".");
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 function level(spec, id) {
@@ -371,29 +513,164 @@ function bar(update) {
 function defaultTitle(t) {
   const first = (t.sensors || []).map(S).find(Boolean);
   switch (t.type) {
-    case "Rails": return "Voltage rails";
-    case "Fans": return "Fans & pump";
+    case "Rails": return newMenu() ? "Voltages" : "Voltage rails";
+    case "Fans": return newMenu() ? "Fans and pump" : "Fans & pump";
     case "Chart": return (t.sensors || []).length === 1 && first ? first.n : "History";
     case "List": return "Sensors";
     case "FanProfiles": return "Fan profile";
     case "CoreMap": return { temperature: "Temperature per core", clock: "Clock per core" }[t.metric] || "Load per thread";
     case "Uptime": return "Windows uptime";
-    case "Throughput": return "Network & disk";
-    case "Section": return { cpu: "CPU", gpu: "GPU", memory: "RAM", storage: "Drives", network: "Network", motherboard: "Motherboard", battery: "Battery" }[t.section] || "Section";
+    case "Throughput": return newMenu() ? "Network and drives" : "Network & disk";
+    case "Section": return { cpu: "CPU", gpu: "GPU", memory: "RAM", storage: "Drives", network: "Network", motherboard: "Motherboard", battery: "Battery", cooling: "Cooling", voltages: "Voltages" }[t.section] || "Section";
+    case "ClosestToLimit": return "Closest to limit";
+    case "ActiveWarnings": return "Warnings";
     case "Label": case "Clock": case "Text": case "Image": return "";
     default: return first ? first.n : "Sensor";
   }
 }
 
-const NO_SENSOR = ["Label", "FanProfiles", "CoreMap", "Clock", "Uptime", "Throughput", "Section", "Image"];
+// ── New look: tiles ──────────────────────────────────────────────────
+// A tile's rows as SpaceDeck decided them (RemoteSnapshot.WriteBars), so the phone and the PC never disagree.
+const STATE = 0, POSITION = 1, MARK = 2, MIN = 3, MAX = 4, MIDDLE = 5, LIMIT = 6, WORD = 7, SHORT = 8, FULL = 9, FROM = 10, TO = 11;
+const NO_ROW = [0, null, null, "", "", null, "", "", null, null, null, null];
+const B = (t, i) => bars[t.id]?.[i] || NO_ROW;
+const missingName = (t, i) => (state.dashboards.find(d => d.id === current)?.missing || {})[t.id]?.[i] || "Sensor";
+const setSymbol = (slot, s) => { if (slot.dataset.s !== String(s)) { slot.dataset.s = s; slot.replaceChildren(...(s >= 2 ? [symbol(s === 3 ? "Critical" : "Warning")] : [])); } };
+
+function scaleBar(t, i, limitShown) {
+  const b = el("div", "scale"), line = el("i", "line"), end = el("i", "end"), fill = el("i", "fill"), mark = el("i", "mark"), at = el("i", "at");
+  b.append(line, end, fill, mark, at);
+  updaters.push(() => {
+    const r = B(t, i), pos = r[POSITION], middle = r[MIDDLE] != null;
+    b.className = "scale s" + r[STATE];
+    b.style.visibility = r[MAX] || pos != null ? "" : "hidden"; // the CMOS battery has no scale
+    fill.hidden = pos == null || middle; at.hidden = pos == null || !middle;
+    // Past its limit a bar always shows a little beyond the mark.
+    fill.style.width = pos == null ? "0" : r[STATE] >= 2 && r[MARK] != null && pos >= r[MARK] ? `max(${pos * 100}%, min(100%, ${r[MARK] * 100}% + 5px))` : pos * 100 + "%";
+    at.style.left = (pos ?? 0) * 100 + "%";
+    mark.hidden = !limitShown || r[MARK] == null; mark.style.left = (r[MARK] ?? 0) * 100 + "%";
+  });
+  return b;
+}
+
+function head(node, t, i, title) {
+  const h = el("div", "head"), slot = el("span"), word = el("span", "word");
+  slot.style.display = "flex";
+  h.append(el("div", "title", title), slot, word); node.append(h);
+  updaters.push(() => { const r = B(t, i); setSymbol(slot, r[STATE]); word.textContent = r[WORD] || "";
+                        h.style.display = title || r[STATE] >= 2 ? "" : "none"; }); // a tile without a title still shows a warning
+}
+
+// The reading, or the words in its place ("Not found"); a stopped sensor shows a dash and says why below.
+function valueOf(t, i, id) {
+  const r = B(t, i);
+  return !id || !S(id) ? r[SHORT] || (Object.keys(state.sensors).length ? "Not found" : "–") : text(id) === "—" ? "–" : text(id);
+}
+
+function newTile(t, title, ids) {
+  const node = el("div", "tile"), id = ids[0];
+  const row = (i, wide, sub) => {
+    const sid = ids[i], r = el("div", "row new" + (wide ? " wide" : "")), left = el("div"), slot = el("span"), val = el("div", "val"), caption = el("div", "caption");
+    left.style.minWidth = "0"; slot.style.display = "flex";
+    left.append(el("div", "name", S(sid)?.n || missingName(t, i)), caption); r.append(left, slot, scaleBar(t, i, false), val);
+    updaters.push(() => { const b = B(t, i), off = b[SHORT] && !(sid && V(sid)?.[0]); // also "0 RPM, stopped"
+      setSymbol(slot, b[STATE]); val.textContent = off ? b[SHORT] : valueOf(t, i, sid); val.classList.toggle("off", !!off);
+      caption.textContent = sub?.(sid) || ""; caption.style.display = caption.textContent ? "" : "none"; });
+    return r;
+  };
+  switch (t.type) {
+    case "BigNumber": case "Bar": {
+      head(node, t, 0, title);
+      const line = el("div", "main"), peaks = el("div", "peaks"), hero = el("div", "hero"), num = el("span"), unit = el("span", "unit");
+      const size = t.type === "Bar" ? 26 : t.rowSpan >= 5 ? 64 : t.rowSpan === 4 ? 52 : 34;
+      hero.append(num, unit); line.append(peaks, hero); node.append(line, scaleBar(t, 0, true));
+      const ends = el("div", "ends"), min = el("span"), limit = el("span", "limit"), max = el("span"), says = el("div", "says");
+      ends.append(min, limit, max); node.append(ends, says);
+      updaters.push(() => {
+        const r = B(t, 0), shown = valueOf(t, 0, id), there = id && V(id)?.[0] != null, x = id && V(id);
+        const [n, u] = there ? split(shown) : [shown, ""];
+        num.textContent = n; unit.textContent = u; hero.style.fontSize = (there || n === "–" ? size : Math.min(size, 28)) + "px";
+        peaks.replaceChildren(...(x && t.showMinMax !== false && t.type !== "Bar" ? [el("div", null, "Peak " + x[4]), el("div", null, "Low " + x[3])] : []));
+        ends.className = r[MIDDLE] != null ? "ends mid" : "ends";
+        min.textContent = r[MIN] || ""; max.textContent = r[MAX] || ""; limit.textContent = r[MIDDLE] ?? r[LIMIT] ?? "";
+        says.textContent = there && !r[SHORT] ? "" : r[FULL] || ""; ends.hidden = !!says.textContent && !there; ends.style.display = ends.hidden ? "none" : "";
+      });
+      return node;
+    }
+    case "Gauge": {
+      head(node, t, 0, title);
+      const s = svg("svg", { viewBox: "0 0 100 86" }), r0 = 40, angle = (f) => Math.PI * (0.75 + f * 1.5);
+      const p = (f, r) => `${50 + r * Math.cos(angle(f))} ${50 + r * Math.sin(angle(f))}`;
+      const arc = (f) => f <= 0.0005 ? "" : `M ${p(0, r0)} A ${r0} ${r0} 0 ${f > 2 / 3 ? 1 : 0} 1 ${p(f, r0)}`;
+      const track = svg("path", { d: arc(1), fill: "none", stroke: "var(--track)", "stroke-width": 2 }), fill = svg("path", { fill: "none" });
+      const mark = svg("path", { stroke: "var(--text)", "stroke-width": 1.5 });
+      const num = svg("text", { x: 50, y: 52, "text-anchor": "middle", fill: "var(--text)", "font-family": "var(--font-display)" });
+      const unit = svg("text", { x: 50, y: 66, "text-anchor": "middle", "font-size": 8, fill: "var(--muted)" });
+      const limit = svg("text", { x: 50, y: 84, "text-anchor": "middle", "font-size": 7, fill: "var(--muted)" });
+      s.append(track, fill, mark, num, unit, limit); node.append(s);
+      updaters.push(() => {
+        const r = B(t, 0), there = id && V(id)?.[0] != null, [n, u] = there ? split(valueOf(t, 0, id)) : [valueOf(t, 0, id), ""];
+        fill.setAttribute("d", r[POSITION] == null ? "" : arc(r[POSITION])); fill.setAttribute("stroke-width", r[STATE] === 3 ? 10 : 6);
+        fill.setAttribute("stroke", ["var(--text)", "var(--full-load)", "var(--warning)", "var(--critical)"][r[STATE]]);
+        mark.setAttribute("d", r[MARK] == null ? "" : `M ${p(r[MARK], 34)} L ${p(r[MARK], 46)}`);
+        num.textContent = n; num.setAttribute("font-size", there ? 18 : 11); unit.textContent = u; limit.textContent = there ? r[LIMIT] || "" : r[FULL] || "";
+      });
+      return node;
+    }
+    case "Sparkline": {
+      head(node, t, 0, title);
+      const v = el("div", "hero"); v.style.fontSize = (t.rowSpan >= 6 ? 52 : 26) + "px";
+      const s = svg("svg", { preserveAspectRatio: "none" }), says = el("div", "says"); node.append(v, s, says);
+      updaters.push(() => { const r = B(t, 0); v.textContent = valueOf(t, 0, id); drawSmall(s, id, t.windowSeconds || 300, r);
+                            says.textContent = id && V(id)?.[0] != null ? "" : r[FULL] || ""; });
+      return node;
+    }
+    case "Rails": case "Fans": case "List": {
+      if (title) node.append(el("div", "title", title));
+      const box = el("div", "rows"), duty = state.dashboards.find(d => d.id === current)?.extras[t.id];
+      ids.forEach((_, i) => box.append(row(i, t.type === "Rails", t.type === "Fans" ? (sid) => duty?.[sid] ? text(duty[sid]) : "" : null)));
+      node.append(box);
+      return node;
+    }
+  }
+  return null;
+}
+
+// Fixed from the scale's start to its end, with the limit as a dashed line and a dot on the value printed above.
+function drawSmall(s, id, windowSeconds, r) {
+  const w = s.clientWidth || 300, h = s.clientHeight || 60, hs = history[id];
+  s.setAttribute("viewBox", `0 0 ${w} ${h}`); s.replaceChildren();
+  if (!hs || r[FROM] == null || r[TO] == null) return;
+  const now = Math.max(hs.t.at(-1) ?? 0, latest, Date.now() + clockOffset - 2000), since = now - windowSeconds * 1000, right = w - 40;
+  const X = (t) => (t - since) / (now - since) * (right - 4), Y = (v) => 3 + (1 - Math.max(0, Math.min(1, (v - r[FROM]) / (r[TO] - r[FROM])))) * (h - 6);
+  const rule = (y, dash) => s.append(svg("line", Object.assign({ x1: 0, x2: right, y1: y, y2: y, stroke: dash ? "var(--muted)" : "var(--rule)", "stroke-width": 1 }, dash ? { "stroke-dasharray": "3 3" } : {})));
+  rule(Y(r[FROM])); rule(Y(r[TO])); if (r[MARK] != null) rule(Y(r[FROM] + r[MARK] * (r[TO] - r[FROM])), true);
+  for (const [v, label] of [[r[FROM], r[MIN]], [r[TO], r[MAX]]]) {
+    const x = svg("text", { x: right + 4, y: v === r[TO] ? 10 : h - 1, "font-size": 11, fill: "var(--muted)" }); x.textContent = label; s.append(x);
+  }
+  let d = "", pen = false, last = null;
+  hs.t.forEach((t, i) => { const v = hs.v[i]; if (t < since || v == null) { pen = false; last = null; return; } last = [X(t), Y(v)]; d += (pen ? "L" : "M") + last[0].toFixed(1) + " " + last[1].toFixed(1) + " "; pen = true; });
+  s.append(svg("path", { d, fill: "none", stroke: "var(--text)", "stroke-width": 1.6, "stroke-linejoin": "round", opacity: faint(id) }));
+  if (last) s.append(svg("circle", { cx: last[0], cy: last[1], r: 2.5, fill: "var(--text)" }));
+}
+
+// As on the PC: a line whose readings stopped is faint (new look). One missed reading is no stop, three are.
+const faint = (id) => { const v = history[id]?.v; return state.newLook && (ended || (v?.length >= 3 && v.slice(-3).every(x => x == null))) ? 0.35 : 1; };
+
+const NO_SENSOR = ["Label", "FanProfiles", "CoreMap", "Clock", "Uptime", "Throughput", "Section", "Image", "ClosestToLimit", "ActiveWarnings"];
 
 function tile(t, extra) {
   const node = el("div", "tile");
   const title = t.title ?? defaultTitle(t);
   const ids = (t.sensors || []).filter(id => S(id));
+  if (state.newLook && !NO_SENSOR.includes(t.type) && (t.sensors || []).length) {
+    const single = t.type !== "Rails" && t.type !== "Fans" && t.type !== "List";
+    const drawn = newTile(t, single && !ids.length && t.title == null && t.type !== "Text" && t.type !== "Chart" ? missingName(t, 0) : title, t.sensors);
+    if (drawn) return drawn; // charts and text tiles look the same in both
+  }
   if (title && t.type !== "Label") node.append(el("div", "title", title));
   if (!NO_SENSOR.includes(t.type) && !ids.length) {
-    node.append(el("div", "missing", Object.keys(state.sensors).length ? "Sensor not found" : "Waiting for sensors…"));
+    node.append(el("div", "missing", extra?.state ? extra.state : !Object.keys(state.sensors).length ? "Waiting for sensors…" : state.newLook ? "Not found" : "Sensor not found"));
     return node;
   }
   const id = ids[0];
@@ -438,21 +715,25 @@ function tile(t, extra) {
       const s = svg("svg", { preserveAspectRatio: "none" }); node.append(s);
       const colors = ids.map((_, i) => state.skin.series[((t.accent ?? 0) + i) % 6]);
       const legend = el("div", "legend"); ids.forEach((x, i) => { const sp = el("span", null, S(x).n); sp.style.setProperty("--c", colors[i]); legend.append(sp); });
-      if (ids.length > 1) node.append(legend);
+      if (state.newLook) t.sensors.forEach((x, i) => { if (!S(x)) { const sp = el("span", "missing"); sp.style.setProperty("--c", "transparent"); legend.append(sp);
+        updaters.push(() => { sp.textContent = `${missingName(t, i)}: ${B(t, i)[SHORT] || "Not found"}`; }); } });
+      if (legend.childElementCount > 1) node.append(legend);
       updaters.push(() => drawLines(s, ids, t.windowSeconds || 300, colors, true));
       break;
     }
     case "Rails": rows(node, ids, (x) => {
       const nom = S(x).nom, v = V(x)?.[0];
       if (nom == null || v == null || nom === 0) return { sub: "", frac: 0, col: "var(--text)" };
-      const dev = (v - nom) / Math.abs(nom); const a = Math.abs(dev);
-      return { sub: (dev >= 0 ? "+" : "") + (dev * 100).toFixed(1) + " %", frac: Math.min(1, a / 0.1), col: a > 0.08 ? "var(--critical)" : a > 0.05 ? "var(--warning)" : "var(--ok)" };
+      // The PC's limits (VoltageRails.Evaluate): a CMOS battery only has a lowest value, and −12 V may be further off.
+      if (Math.abs(nom - 3) < 0.001) return { sub: "", frac: 0, col: v < 2.6 ? "var(--critical)" : v < 2.8 ? "var(--warning)" : "var(--ok)" };
+      const dev = (v - nom) / Math.abs(nom), a = Math.abs(dev), [warning, critical] = nom < 0 ? [0.10, 0.15] : [0.05, 0.08];
+      return { sub: (dev >= 0 ? "+" : "") + fixed(dev * 100, 1) + " %", frac: Math.min(1, a / 0.1), col: a > critical ? "var(--critical)" : a > warning ? "var(--warning)" : "var(--ok)" };
     }); break;
     case "Fans": rows(node, ids, (x) => { const duty = extra?.[x]; return { sub: duty ? text(duty) : "", frac: fraction({}, x), col: color(t, x) }; }); break;
     case "List": rows(node, ids, (x) => ({ sub: "", frac: fraction(t, x), col: color(t, x) })); break;
     case "Throughput": {
       const list = (extra || []).filter(S);
-      if (!list.length) node.append(el("div", "missing", "No transfer-rate sensors. Turn on Drives / Network adapters in SpaceDeck → Settings → Collector."));
+      if (!list.length) node.append(el("div", "missing", newMenu() ? "No transfer rates. Turn on drives or network adapters in SpaceDeck on the PC, under Settings, Troubleshooting." : "No transfer-rate sensors. Turn on Drives / Network adapters in SpaceDeck → Settings → Collector."));
       rows(node, list, (x) => ({ sub: S(x).g, frac: -1, col: "var(--text)" }));
       break;
     }
@@ -467,23 +748,27 @@ function tile(t, extra) {
       if (!state.profiles.length) box.append(el("div", "missing", "FanControl not found"));
       for (const p of state.profiles) {
         const b = el("button", "btn" + (p === state.profile ? " on" : ""), p);
-        b.disabled = !state.controls; b.title = state.controls ? "" : "Turn on remote control in SpaceDeck → Settings → Network dashboard";
+        b.disabled = !state.controls; b.title = state.controls ? "" : newMenu() ? "Turn on “Paired devices may switch the fan profile” in SpaceDeck on the PC, under Screens, Phone" : "Turn on remote control in SpaceDeck → Settings → Network dashboard";
         b.onclick = () => switchProfile(p); box.append(b);
       }
       node.append(box);
       break;
     }
     case "CoreMap": {
-      const wrap = el("div", "cores");
+      const wrap = el("div", "cores"); let coreIndex = 0;
       if (!extra || !extra.groups.some(g => g.cells.length)) wrap.append(el("div", "missing", "No per-core sensors found."));
       for (const g of extra?.groups || []) {
         if (g.label) wrap.append(el("div", "caption", g.label));
         const cells = el("div", "cells");
         for (const [cid, label] of g.cells) {
-          const c = el("div", "cell"), b = el("b"), sm = el("small", null, label); c.append(b, sm); c.title = S(cid)?.n || cid; cells.append(c);
+          const c = el("div", "cell"), b = el("b"), sm = el("small", null, label); c.append(b, sm); c.title = S(cid)?.n || cid; c.dataset.i = coreIndex++; cells.append(c);
           updaters.push(() => { const x = V(cid); const v = x?.[0];
-            b.textContent = v == null ? "–" : S(cid).k === "Clock" ? (v / 1000).toFixed(1) : S(cid).k === "Temperature" ? split(text(cid))[0].split(/[.,]/)[0] + "°" : Math.round(v);
+            b.textContent = v == null ? "–" : S(cid).k === "Clock" ? fixed(v / 1000, 1) : S(cid).k === "Temperature" ? split(text(cid))[0].split(/[.,]/)[0] + "°" : Math.round(v);
             const f = v == null ? 0 : Math.max(0, Math.min(1, (v - extra.low) / Math.max(1e-6, extra.high - extra.low)));
+            if (state.newLook) { // the processor's own limits, as on the PC; "!" so that colour isn't alone
+              const s = B(t, c.dataset.i)[STATE]; sm.textContent = s >= 2 ? label + " !" : label;
+              c.style.background = s >= 2 ? css(s === 3 ? "--critical" : "--warning") : mix(css("--bg"), css("--track"), v == null ? 0.2 : 0.25 + 0.75 * f);
+              c.style.color = css(s >= 2 ? "--bg" : "--text"); return; }
             const hot = S(cid).k === "Temperature" && v >= 95 ? "critical" : S(cid).k === "Temperature" && v >= 85 ? "warning" : "accent";
             c.style.background = mix(css("--track"), css("--" + hot), 0.15 + 0.85 * f);
             c.style.color = f > 0.55 ? css("--on-accent") : css("--text"); });
@@ -505,7 +790,8 @@ function tile(t, extra) {
       const h = el("div", "hero"); h.style.fontSize = "28px"; const since = el("div", "caption"); node.append(h, since);
       const tick = () => { const ms = Date.now() + clockOffset - state.bootMs, d = Math.floor(ms / 864e5), hr = Math.floor(ms / 36e5) % 24, mi = Math.floor(ms / 6e4) % 60;
                            h.textContent = (d ? `${d} d ` : "") + `${hr} h ${String(mi).padStart(2, "0")} min`;
-                           since.textContent = "since " + new Date(state.bootMs).toLocaleString([], { dateStyle: "short", timeStyle: "short", hour12: hour12() }); };
+                           const at = new Date(state.bootMs);
+                           since.textContent = "since " + when(at); };
       tick(); updaters.push(tick);
       break;
     }
@@ -513,7 +799,7 @@ function tile(t, extra) {
       const line = el("div"); line.style.fontFamily = "var(--font-mono)"; line.style.fontSize = "18px"; node.append(line); node.style.justifyContent = "center";
       updaters.push(() => {
         line.textContent = t.text
-          ? t.text.replace(/\{(\d+)(:name)?\}/g, (m, n, nm) => { const sid = (t.sensors || [])[n - 1]; return !sid || !S(sid) ? "–" : nm ? S(sid).n : text(sid); })
+          ? t.text.replace(/\{(\d+)(:name)?\}/g, (m, n, nm) => { const sid = (t.sensors || [])[n - 1]; return !sid || !S(sid) ? (state.newLook && n <= (t.sensors || []).length && n > 0 ? B(t, n - 1)[SHORT] || "–" : "–") : nm ? S(sid).n : text(sid); })
           : ids.map(x => `${S(x).n} ${text(x)}`).join("   ·   ");
       });
       break;
@@ -521,8 +807,8 @@ function tile(t, extra) {
     case "Section": {
       // Rows of label + up to three values, right-aligned in shared columns (like the desktop sidebar).
       if (extra?.name && t.title == null) { const h = node.querySelector(".title"); if (h) h.textContent = extra.name; }
-      const grid = el("div", "section");
-      if (!extra || !extra.rows.length) { const m = el("div", "missing", "Nothing to show"); m.style.gridColumn = "1 / -1"; grid.append(m); }
+      const grid = el("div", "section"); let index = 0; // of the section's readings, as SpaceDeck counts them
+      if (!extra || !extra.rows.length) { const m = el("div", "missing", extra?.state || "Nothing to show"); m.style.gridColumn = "1 / -1"; grid.append(m); }
       for (const r of extra?.rows || []) {
         if (r.heading) { const h = el("div", "section-heading", r.label); grid.append(h); continue; }
         const label = el("div", "section-label", r.label); grid.append(label);
@@ -530,12 +816,18 @@ function tile(t, extra) {
         const ids3 = [null, null, null]; r.ids.slice(0, 3).forEach((sid, i, all) => { ids3[3 - all.length + i] = sid; });
         for (const sid of ids3) {
           const v = el("div", "section-val"); grid.append(v); if (r.gap) v.style.marginTop = "8px";
-          if (sid) updaters.push(() => { v.textContent = S(sid) ? text(sid) : "–"; v.style.color = color({}, sid); });
+          if (sid && state.newLook) {
+            const i = index++, slot = el("span"), value = el("span", "lined"); v.append(slot, value);
+            updaters.push(() => { const b = B(t, i), off = b[SHORT] && !V(sid)?.[0]; setSymbol(slot, b[STATE]);
+                                  value.textContent = off ? b[SHORT] : valueOf(t, i, sid); value.className = "lined s" + b[STATE]; v.classList.toggle("off", !!off); });
+          }
+          else if (sid) updaters.push(() => { v.textContent = S(sid) ? text(sid) : "–"; v.style.color = color({}, sid); });
         }
       }
       node.append(grid);
       break;
     }
+    case "ClosestToLimit": case "ActiveWarnings": node.append(el("div", "missing", "Shown on the PC only.")); break;
     case "Image": break; // pictures stay on the PC: an empty tile keeps the layout
     default: node.append(el("div", "missing", t.type));
   }
@@ -576,10 +868,10 @@ function drawLines(s, ids, windowSeconds, colors, axes) {
   if (axes) for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3, y = Y(v);
     s.append(svg("line", { x1: left, x2: w, y1: y, y2: y, stroke: "var(--grid)", "stroke-width": 1 }));
     const lab = svg("text", { x: left - 4, y: y + 3, "text-anchor": "end", "font-size": 10, fill: "var(--muted)", "font-family": "var(--font-mono)" });
-    lab.textContent = Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1); s.append(lab); }
+    lab.textContent = fixed(v, Math.abs(v) >= 100 ? 0 : 1); s.append(lab); }
   ids.forEach((id, n) => { const hs = history[id]; if (!hs) return; let d = "", pen = false;
     hs.t.forEach((t, i) => { const v = shown(id, hs.v[i]); if (t < since || v == null) { pen = false; return; } d += (pen ? "L" : "M") + X(t).toFixed(1) + " " + Y(v).toFixed(1) + " "; pen = true; });
-    s.append(svg("path", { d, fill: "none", stroke: colors[n], "stroke-width": 1.6, "stroke-linejoin": "round" })); });
+    s.append(svg("path", { d, fill: "none", stroke: colors[n], "stroke-width": 1.6, "stroke-linejoin": "round", opacity: faint(id) })); });
 }
 
 function mix(a, b, t) {
@@ -588,7 +880,7 @@ function mix(a, b, t) {
   return `rgba(${m(0)},${m(1)},${m(2)},${x.length > 3 || y.length > 3 ? m(3) : 1})`;
 }
 
-setInterval(() => { if (state && !document.hidden) start(); }, 5 * 60 * 1000); // pick up dashboard edits
+setInterval(() => { if (state && !document.hidden) start(); }, 5 * 60 * 1000); // in case a message was missed
 start();
 </script>
 </body>

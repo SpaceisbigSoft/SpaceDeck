@@ -9,7 +9,9 @@ using CommunityToolkit.Mvvm.Input;
 using SpaceDeck.App.Controls;
 using SpaceDeck.App.Services;
 using SpaceDeck.App.Themes;
+using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Customization;
+using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 
@@ -36,10 +38,18 @@ public sealed partial class HistoryViewModel : ObservableObject
     private readonly SensorStore _store;
     private readonly AppSettings _settings;
     private readonly DialogService _dialogs;
+    private readonly SensorLinker _linker;
     private readonly DispatcherTimer _longRefresh;
     private Dictionary<string, LongSeries> _longSeries = new(StringComparer.Ordinal);
+    private int _loadedSeconds;
     private int _loadVersion;
     private CancellationTokenSource? _export;
+
+    /// <summary>The user's sensors, in order: what is saved. <see cref="Legend"/> may show another one for a moment (<see cref="_guest"/>).</summary>
+    private readonly List<SensorItem> _own = [];
+
+    /// <summary>The sensor "Show graph" put on the chart: never saved, gone when the user leaves the page.</summary>
+    private SensorItem? _guest;
 
     [ObservableProperty]
     private bool _isLoading;
@@ -62,12 +72,30 @@ public sealed partial class HistoryViewModel : ObservableObject
     [ObservableProperty]
     private string? _hint;
 
-    public HistoryViewModel(SensorStore store, AppSettings settings, SensorLinker linker, DialogService dialogs)
+    /// <summary>The chart takes no more sensors (new look: the other boxes can't be ticked, and it says why).</summary>
+    [ObservableProperty]
+    private bool _isFull;
+
+    /// <summary>"Not found: GPU Core, GPU Hot Spot": chosen sensors that aren't there; null without any, or while they are waited for.</summary>
+    [ObservableProperty]
+    private string? _notFoundText;
+
+    /// <summary>What the list of sensors says when the search finds none; null while there are rows.</summary>
+    [ObservableProperty]
+    private EmptyList? _emptyPicker;
+
+    /// <param name="loader">For the new look's page only, as is <paramref name="marks"/>.</param>
+    public HistoryViewModel(
+        SensorStore store, AppSettings settings, SensorLinker linker, DialogService dialogs, RecordingsViewModel recordings,
+        HistoryLoader? loader = null, HistoryMarks? marks = null)
     {
+        Recordings = recordings;
+        _range = new(() => new HistoryRangeViewModel(this, store, settings, dialogs, loader ?? new HistoryLoader(store), marks));
         _dialogs = dialogs;
         _longRefresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         _longRefresh.Tick += (_, _) => _ = LoadLongAsync();
         ArgumentNullException.ThrowIfNull(linker);
+        _linker = linker;
         linker.Relinked += (_, _) => Restore(); // settings.HistorySensors was rewritten
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(settings);
@@ -87,8 +115,22 @@ public sealed partial class HistoryViewModel : ObservableObject
             {
                 _ = LoadLongAsync();
             }
+            else if (e.PropertyName == nameof(SensorStore.IsSettling))
+            {
+                UpdateNotFound();
+            }
         };
         Themes.SkinManager.SkinChanged += RebuildSeries; // series colors come from the skin
+        SkinManager.NewLookChanged += (_, _) =>
+        {
+            // The new look's page loads its own data: nothing was loaded for this one meanwhile.
+            if (_guest is null)
+            {
+                Hint = null;
+            }
+
+            _ = LoadLongAsync();
+        };
         store.CustomizationApplied += _ =>
         {
             Picker.Refresh(); // renamed / hidden sensors
@@ -107,6 +149,24 @@ public sealed partial class HistoryViewModel : ObservableObject
         new(7 * 24 * 3600, "7 days"),
     ];
 
+    /// <summary>The range in seconds, for the segmented buttons.</summary>
+    public int WindowSeconds
+    {
+        get => SelectedWindow?.Seconds ?? 0;
+        set => SelectedWindow = Windows.FirstOrDefault(w => w.Seconds == value) ?? SelectedWindow;
+    }
+
+    private readonly Lazy<HistoryRangeViewModel> _range;
+
+    /// <summary>What the new look's page adds to the sensors chosen here; made when that page is first opened.</summary>
+    public HistoryRangeViewModel Range => _range.Value;
+
+    /// <summary>The sensor "Show graph" was pressed for, until the user leaves the page. Announced each time.</summary>
+    internal SensorItem? Focus { get; private set; }
+
+    /// <summary>Starts and stops a recording from the chart too.</summary>
+    public RecordingsViewModel Recordings { get; }
+
     /// <summary>Ranges longer than an hour come from the collector's disk history.</summary>
     public bool IsLongWindow => SelectedWindow?.Seconds > LiveWindowLimit;
 
@@ -122,6 +182,13 @@ public sealed partial class HistoryViewModel : ObservableObject
             if (!value)
             {
                 _longRefresh.Stop();
+                Focus = null;
+                if (_guest is not null)
+                {
+                    _guest = null;
+                    Hint = null;
+                    ShowSensors();
+                }
             }
             else if (IsLongWindow && !_longRefresh.IsEnabled)
             {
@@ -136,7 +203,16 @@ public sealed partial class HistoryViewModel : ObservableObject
 
     public ObservableCollection<HistoryLegendEntry> Legend { get; } = [];
 
-    partial void OnSearchTextChanged(string value) => Picker.Refresh();
+    partial void OnSearchTextChanged(string value)
+    {
+        Picker.Refresh();
+        UpdateEmptyPicker();
+    }
+
+    private void UpdateEmptyPicker() => EmptyPicker = Picker.IsEmpty ? SensorWords.Empty("sensor", SearchText, isFiltered: false) : null;
+
+    [RelayCommand]
+    private void ClearSearch() => SearchText = "";
 
     partial void OnSelectedWindowChanged(HistoryWindow? value)
     {
@@ -148,6 +224,7 @@ public sealed partial class HistoryViewModel : ObservableObject
         _settings.HistoryWindowSeconds = value.Seconds;
         _settings.Save();
         OnPropertyChanged(nameof(IsLongWindow));
+        OnPropertyChanged(nameof(WindowSeconds));
         if (IsLongWindow)
         {
             if (_isPageVisible)
@@ -170,7 +247,7 @@ public sealed partial class HistoryViewModel : ObservableObject
     /// <summary>Loads the chosen range for the charted sensors from the collector (averaged to ~600 points).</summary>
     private async Task LoadLongAsync()
     {
-        if (!IsLongWindow || SelectedWindow is not { } window)
+        if (!IsLongWindow || SkinManager.NewLook || SelectedWindow is not { } window)
         {
             return;
         }
@@ -223,6 +300,7 @@ public sealed partial class HistoryViewModel : ObservableObject
             }
 
             _longSeries = series;
+            _loadedSeconds = window.Seconds;
             Hint = response.TimestampsUnixMs.Length == 0 ? "No stored history for this range yet: the collector saves it from now on." : null;
             RebuildSeries();
         }
@@ -233,6 +311,12 @@ public sealed partial class HistoryViewModel : ObservableObject
             if (version == _loadVersion)
             {
                 Hint = "Couldn't load history from the collector.";
+                if (_loadedSeconds != window.Seconds)
+                {
+                    // Another range's lines, drawn as if they were this one's.
+                    _longSeries = new(StringComparer.Ordinal);
+                    RebuildSeries();
+                }
             }
         }
         finally
@@ -267,6 +351,9 @@ public sealed partial class HistoryViewModel : ObservableObject
             return;
         }
 
+        // Before the dialog: that is what the user saw, however long they take over the file's name.
+        var to = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var from = to - (window.Seconds * 1000L);
         var path = _dialogs.PickSaveFile("Export history", $"SpaceDeck history {DateTime.Now:yyyy-MM-dd HHmm}", "CSV file (*.csv)|*.csv");
         if (path is null)
         {
@@ -276,20 +363,18 @@ public sealed partial class HistoryViewModel : ObservableObject
         IsExporting = true;
         using var cancel = new CancellationTokenSource();
         _export = cancel;
-        var to = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var from = to - (window.Seconds * 1000L);
         var progress = new Progress<long>(t => ExportStatus = $"Exporting… {Math.Clamp((t - from) * 100 / Math.Max(1, to - from), 0, 100)} %");
         try
         {
-            var rows = await HistoryExport.ExportAsync(_store.Client, sensors, from, to, path, progress, cancel.Token);
+            var rows = await HistoryExport.ExportAsync(_store.Client, sensors, from, to, path, progress, cancel.Token, _store);
             ExportStatus = $"Saved {rows:N0} rows to {Path.GetFileName(path)}."
                 + (window.Seconds > (_store.CollectorStatus?.HistorySeconds ?? 3600) && !_store.SupportsLongHistory ? " (Only the last hour is available without disk history.)" : "");
         }
         catch (OperationCanceledException)
         {
-            ExportStatus = "Export cancelled.";
+            ExportStatus = "Export canceled.";
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or TimeoutException or ObjectDisposedException)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or TimeoutException or ObjectDisposedException or ArgumentException)
         {
             ExportStatus = $"Export failed: {ex.Message}";
         }
@@ -309,23 +394,72 @@ public sealed partial class HistoryViewModel : ObservableObject
             return;
         }
 
-        var existing = Legend.FirstOrDefault(e => e.Sensor == sensor);
-        if (existing is not null)
+        var isChange = true;
+        if (sensor == _guest)
         {
-            Legend.Remove(existing);
+            _guest = null; // it was never one of the user's
+            isChange = false;
         }
-        else if (Legend.Count >= MaxSeries)
+        else if (Legend.Any(e => e.Sensor == sensor))
+        {
+            _own.Remove(sensor);
+        }
+        else if (_own.Contains(sensor))
+        {
+            _guest = null; // it only made room for the guest
+            isChange = false;
+        }
+        else if (_own.Count >= MaxSeries)
         {
             Hint = $"Up to {MaxSeries} sensors per chart. Remove one first.";
             return;
         }
         else
         {
-            Legend.Add(new HistoryLegendEntry(sensor, Brushes.Transparent));
+            _own.Add(sensor);
+            if (_own.Count >= MaxSeries)
+            {
+                _guest = null; // the user's own go first
+            }
         }
 
         Hint = null;
-        RebuildSeries();
+        ShowSensors();
+        if (isChange)
+        {
+            Save();
+        }
+
+        if (IsLongWindow)
+        {
+            _ = LoadLongAsync();
+        }
+    }
+
+    /// <summary>Adds the fans and pumps that turn, as many as still fit: for "why was it loud?". Those that turn fastest come first.</summary>
+    [RelayCommand]
+    private void AddFans()
+    {
+        var fans = _store.Sensors
+            .Where(s => s is { Kind: SensorKind.Fan, IsHidden: false, IsAdvanced: false, Value: > 0 } && !_own.Contains(s))
+            .OrderByDescending(s => s.Value).ToList();
+        var room = MaxSeries - _own.Count;
+        if (fans.Count == 0 || room <= 0)
+        {
+            Hint = room <= 0 ? $"Up to {MaxSeries} sensors per chart. Remove one first."
+                : _own.Any(s => s.Kind == SensorKind.Fan) ? "Every fan that turns is on the charts already."
+                : "No fan is turning right now.";
+            return;
+        }
+
+        _own.AddRange(fans.Take(room));
+        if (_guest is not null && (_own.Contains(_guest) || _own.Count >= MaxSeries))
+        {
+            _guest = null;
+        }
+
+        Hint = null;
+        ShowSensors();
         Save();
         if (IsLongWindow)
         {
@@ -333,14 +467,72 @@ public sealed partial class HistoryViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// "Show graph": the sensor is on the chart until the user leaves the page. The chosen sensors stay chosen and saved, also
+    /// the one that makes room for it on a full chart.
+    /// </summary>
+    public void Show(SensorItem sensor)
+    {
+        ArgumentNullException.ThrowIfNull(sensor);
+        _guest = _own.Contains(sensor) ? null : sensor;
+        ShowSensors();
+        Hint = _guest is null ? null
+            : _own.Count >= MaxSeries ? $"{sensor.Name} is shown in place of {_own[^1].Name} until you leave this page."
+            : $"{sensor.Name} is shown until you leave this page.";
+        Focus = sensor;
+        OnPropertyChanged(nameof(Focus));
+        if (IsLongWindow)
+        {
+            _ = LoadLongAsync();
+        }
+    }
+
+    /// <summary>Fills the legend from the user's sensors and the guest.</summary>
+    private void ShowSensors()
+    {
+        Legend.Clear();
+        foreach (var sensor in KeptOrder.WithGuest(_own, _guest, MaxSeries))
+        {
+            Legend.Add(new HistoryLegendEntry(sensor, Brushes.Transparent));
+        }
+
+        RebuildSeries();
+    }
+
     [RelayCommand]
     private void Clear()
     {
+        _own.Clear();
+        _guest = null;
         Legend.Clear();
         CancelLoad();
         RebuildSeries();
         _settings.HistorySensors = []; // everything, also sensors that are missing right now
+        _settings.HistoryIsEmpty = true;
         _settings.Save();
+        UpdateNotFound();
+    }
+
+    /// <summary>The chosen sensors that aren't there. Not a calculated one: it is only gone when the user deleted it.</summary>
+    private List<string> MissingIds() => _store.IsSettling || _store.Sensors.Count == 0 ? []
+        : [.. _settings.HistorySensors.Where(id => !_store.SensorsById.ContainsKey(id) && !CalculatedSensor.IsCalculated(id))];
+
+    private void UpdateNotFound()
+    {
+        var names = MissingIds().Select(id =>
+            _store.Customizations.Get(id)?.Name ?? (_store.Customizations.Known(id) is { } known ? known.FirstName ?? known.Name : null) ?? "a sensor").Distinct().ToList();
+        NotFoundText = names.Count == 0 ? null : "Not found: " + string.Join(", ", names);
+    }
+
+    /// <summary>Everything that used the first missing sensor takes another one, as "Replace sensor…" on a tile does it.</summary>
+    [RelayCommand]
+    private void ReplaceMissing()
+    {
+        if (MissingIds().FirstOrDefault() is { } missing && _dialogs.PickReplacement(missing) is { } id
+            && _store.SensorsById.TryGetValue(id, out var sensor) && !_store.SensorsById.ContainsKey(missing))
+        {
+            _linker.Relink(missing, sensor);
+        }
     }
 
     /// <summary>A load still under way no longer counts (its answer or error belongs to another chart).</summary>
@@ -356,6 +548,8 @@ public sealed partial class HistoryViewModel : ObservableObject
         {
             sensor.IsCharted = Legend.Any(e => e.Sensor == sensor);
         }
+
+        IsFull = Legend.Count >= MaxSeries;
 
         // Re-color in order so the palette stays stable as sensors are added and removed.
         var entries = Legend.Select((e, i) => new HistoryLegendEntry(e.Sensor, SkinManager.Brush($"Skin.Series.{i % 6}"))).ToList();
@@ -385,18 +579,18 @@ public sealed partial class HistoryViewModel : ObservableObject
 
     private void Restore()
     {
-        var ids = _settings.HistorySensors.Count > 0
+        var ids = _settings.HistorySensors.Count > 0 || _settings.HistoryIsEmpty
             ? _settings.HistorySensors
             : DefaultIds();
 
-        Legend.Clear();
-        foreach (var sensor in ids.Select(id => _store.SensorsById.GetValueOrDefault(id)).OfType<SensorItem>().Distinct().Take(MaxSeries))
-        {
-            Legend.Add(new HistoryLegendEntry(sensor, Brushes.Transparent));
-        }
-
-        RebuildSeries();
+        // A new sensor list has new items.
+        _own.Clear();
+        _own.AddRange(ids.Select(id => _store.SensorsById.GetValueOrDefault(id)).OfType<SensorItem>().Distinct().Take(MaxSeries));
+        _guest = _guest is not null && _store.SensorsById.GetValueOrDefault(_guest.Id) is { } guest && !_own.Contains(guest) ? guest : null;
+        ShowSensors();
         Picker.Refresh();
+        UpdateEmptyPicker();
+        UpdateNotFound();
         if (IsLongWindow)
         {
             _ = LoadLongAsync();
@@ -417,7 +611,8 @@ public sealed partial class HistoryViewModel : ObservableObject
     {
         // Charted sensors that are missing right now (a graphics card after a driver crash) stay for when they return.
         _settings.HistorySensors = KeptOrder.MergeKept(
-            _settings.HistorySensors, [.. Legend.Select(e => e.Sensor.Id)], _store.SensorsById.ContainsKey);
+            _settings.HistorySensors, [.. _own.Select(s => s.Id)], _store.SensorsById.ContainsKey);
+        _settings.HistoryIsEmpty = _settings.HistorySensors.Count == 0;
         _settings.Save();
     }
 

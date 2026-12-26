@@ -178,15 +178,7 @@ public sealed class FanBar : AnimatedValueElement
     }
 
     /// <summary>Steps lit for a 0–1 fraction: none when stopped, at least one for any speed above zero.</summary>
-    internal static int LitSegments(double fraction, int segments)
-    {
-        if (double.IsNaN(fraction) || fraction <= 0 || segments <= 0)
-        {
-            return 0;
-        }
-
-        return Math.Clamp((int)Math.Round(fraction * segments, MidpointRounding.AwayFromZero), 1, segments);
-    }
+    internal static int LitSegments(double fraction, int segments) => SpaceDeck.Core.Readings.BarPieces.Lit(fraction, segments);
 
     protected override Size MeasureOverride(Size availableSize) =>
         new(double.IsInfinity(availableSize.Width) ? 100 : 0, BarHeight);

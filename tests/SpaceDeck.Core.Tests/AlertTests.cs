@@ -46,6 +46,25 @@ public class AlertTests
     }
 
     [Fact]
+    public void Tracker_FromWarningToCritical_CountsTheCriticalReadingsItHas()
+    {
+        var tracker = new AlertTracker("t");
+        tracker.Update(Temperature, 85, 1);
+        tracker.Update(Temperature, 95, 2);
+        Assert.Equal(AlertLevel.Warning, tracker.Update(Temperature, 95, 3)?.To);
+        Assert.Equal(AlertLevel.Critical, tracker.Update(Temperature, 95, 4)?.To); // its third critical reading
+
+        // A dip back to warning still starts the count again.
+        tracker = new AlertTracker("t");
+        tracker.Update(Temperature, 95, 1);
+        tracker.Update(Temperature, 95, 2);
+        Assert.Equal(AlertLevel.Warning, tracker.Update(Temperature, 85, 3)?.To);
+        Assert.Null(tracker.Update(Temperature, 95, 4));
+        Assert.Null(tracker.Update(Temperature, 95, 5));
+        Assert.Equal(AlertLevel.Critical, tracker.Update(Temperature, 95, 6)?.To);
+    }
+
+    [Fact]
     public void Tracker_SingleSpikeDoesNotRaise()
     {
         var tracker = new AlertTracker("t");
@@ -132,5 +151,29 @@ public class AlertTests
         var t = tracker.Update(null, 85, 10);
         Assert.NotNull(t);
         Assert.Equal(AlertLevel.Normal, t.To);
+    }
+
+    [Fact]
+    public void Tracker_ClearsEachLevelByItself()
+    {
+        var tracker = new AlertTracker("t");
+        for (var i = 0; i < 3; i++)
+        {
+            tracker.Update(Temperature, 92, i);
+        }
+
+        AlertTransition? last = null;
+        foreach (var value in new double[] { 85, 85, 85, 85, 70 })
+        {
+            last = tracker.Update(Temperature, value, 10);
+        }
+
+        Assert.Equal(AlertLevel.Warning, last?.To); // one reading below the warning doesn't end that too
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Null(tracker.Update(Temperature, 70, 20));
+        }
+
+        Assert.Equal(AlertLevel.Normal, tracker.Update(Temperature, 70, 20)?.To);
     }
 }

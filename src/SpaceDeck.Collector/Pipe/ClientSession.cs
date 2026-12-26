@@ -1,5 +1,4 @@
 using System.IO.Pipes;
-using System.Threading.Channels;
 using SpaceDeck.Collector.Plugins;
 using SpaceDeck.Collector.Polling;
 using SpaceDeck.Collector.Storage;
@@ -13,7 +12,8 @@ namespace SpaceDeck.Collector.Pipe;
 /// </summary>
 /// <remarks>
 /// Outgoing messages go through two lanes so a slow client can't stall the poll thread or lose a catalog:
-/// control messages (hello, catalog, status, history) are queued in order and never dropped; value frames
+/// control messages (hello, catalog, status, history) are queued in order, of a status only the newest
+/// (<see cref="ControlQueue"/>); value frames
 /// keep only the latest one. Value frames are only sent after the catalog they belong to.
 /// <para>Any signed-in user can connect, so a session also guards the service against misbehaving clients: frames it
 /// reads are small (<see cref="MaxClientFrameBytes"/>), a client may have only <see cref="MaxPendingHistory"/> history
@@ -22,7 +22,8 @@ namespace SpaceDeck.Collector.Pipe;
 /// queueing answers in memory forever.</para>
 /// <para>The stability logbook (<see cref="StabilityMessage"/>) goes out on the control lane too: after the catalog when
 /// connecting, then whenever the stability monitor publishes (at most every few seconds).</para>
-/// <para>Changes to machine-wide state (settings, min/max, cooler screen pictures, restarting the sensors) are taken only from a client
+/// <para>Changes to machine-wide state (settings, min/max, cooler screen pictures, restarting the sensors or the cooler's
+/// USB connection) are taken only from a client
 /// <see cref="ClientAccess"/> allows, decided when it connected. Every collector status the client gets says whether it
 /// may (<see cref="CollectorStatusMessage.ChangesRefused"/>), and a refused request is answered with that status, its
 /// <see cref="CollectorStatusMessage.ConfigError"/> set to the reason (at most one such answer waits at a time).</para>
@@ -50,7 +51,26 @@ internal sealed partial class ClientSession
     internal const int MaxPendingHistoryTotal = 2 * MaxPendingHistory;
 
     /// <summary>See <see cref="MaxPendingHistoryTotal"/>.</summary>
-    private static readonly SemaphoreSlim GlobalHistorySlots = new(MaxPendingHistoryTotal, MaxPendingHistoryTotal);
+    private static readonly HistoryPlaces OwnHistory = new(MaxPendingHistoryTotal, queriesAtOnce: 2);
+
+    /// <summary>
+    /// Clients that may not change things (another signed-in user) share this instead, so theirs can't use up what the app of
+    /// the user at the screen needs.
+    /// </summary>
+    private static readonly HistoryPlaces OthersHistory = new(MaxPendingHistory, queriesAtOnce: 1);
+
+    /// <summary>The history slots a group of clients shares.</summary>
+    private sealed class HistoryPlaces(int answers, int queriesAtOnce)
+    {
+        /// <summary>Answers being prepared or not yet sent.</summary>
+        public SemaphoreSlim Answers { get; } = new(answers, answers);
+
+        /// <summary>Queries running at once: disk reads are heavy.</summary>
+        public SemaphoreSlim Queries { get; } = new(queriesAtOnce, queriesAtOnce);
+    }
+
+    /// <summary>Picked when the client connects, and kept: a slot goes back where it came from.</summary>
+    private readonly HistoryPlaces _places;
 
     /// <summary>A client that hasn't taken a frame for this long has stopped reading and is disconnected.</summary>
     internal static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(30);
@@ -62,6 +82,7 @@ internal sealed partial class ClientSession
     private readonly NamedPipeServerStream _pipe;
     private readonly SensorHub _hub;
     private readonly ILogger _logger;
+    private readonly bool _isLogged;
     private readonly ScreenRelay? _screens;
     private readonly IPipeClientAccess? _rules;
 
@@ -69,7 +90,7 @@ internal sealed partial class ClientSession
     /// the console changed), under <see cref="_accessLock"/>.</summary>
     private volatile ClientAccess _access;
     private readonly Lock _accessLock = new();
-    private readonly Channel<IProtocolMessage> _control = Channel.CreateUnbounded<IProtocolMessage>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly ControlQueue _control = new();
     private readonly SemaphoreSlim _wake = new(0);
     private ValuesMessage? _latestValues;
     private int _sentCatalogVersion = -1;
@@ -78,7 +99,7 @@ internal sealed partial class ClientSession
     /// <summary>Guards <see cref="_globalSlotsHeld"/> and <see cref="_closed"/>.</summary>
     private readonly Lock _historyLock = new();
 
-    /// <summary><see cref="GlobalHistorySlots"/> this session holds: answers being prepared or not yet sent.</summary>
+    /// <summary><see cref="HistoryPlaces.Answers"/> this session holds: answers being prepared or not yet sent.</summary>
     private int _globalSlotsHeld;
 
     /// <summary>Set when the session ends: its global slots are given back, and no new ones are taken.</summary>
@@ -96,9 +117,13 @@ internal sealed partial class ClientSession
     /// <param name="access">What this client may change, decided when it connected.</param>
     /// <param name="rules">Decides it again at each change request and when the console user changes; null keeps <paramref name="access"/>.</param>
     /// <param name="screens">Where cooler screen frames go; null = none (a replay), and frames are ignored.</param>
+    /// <param name="isLogged">Whether its coming and going, and how it failed, goes in the log.</param>
     public ClientSession(int id, NamedPipeServerStream pipe, SensorHub hub, ILogger logger, ClientAccess access, ScreenRelay? screens = null,
-        IPipeClientAccess? rules = null)
+        IPipeClientAccess? rules = null, bool isLogged = true)
     {
+        ArgumentNullException.ThrowIfNull(access);
+        _isLogged = isLogged;
+        _places = access.ChangesRefused is null ? OwnHistory : OthersHistory;
         _rules = rules;
         _id = id;
         _pipe = pipe;
@@ -111,7 +136,10 @@ internal sealed partial class ClientSession
     public async Task RunAsync(CancellationToken stoppingToken)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        LogConnected(_logger, _id, _access.Client, _access.ChangesRefused is null ? "may" : "may not");
+        if (_isLogged)
+        {
+            LogConnected(_logger, _id, _access.Client, _access.ChangesRefused is null ? "may" : "may not");
+        }
 
         // Hello first, then subscribe, then the snapshot: anything published in between is queued after Hello,
         // and the snapshot is never older than what a subscription delivered.
@@ -121,10 +149,17 @@ internal sealed partial class ClientSession
         _hub.StatusChanged += OnStatus;
         _hub.CollectorStatusChanged += OnCollectorStatus;
         _hub.StabilityChanged += OnStability;
+        _hub.CoolerRestartChanged += OnCoolerRestart;
 
         try
         {
             var (catalog, values, statuses) = _hub.Snapshot();
+            if (_hub.CoolerRestart is { } coolerRestart)
+            {
+                // Before the statuses: when the app reads that the cooler is silent, it knows this collector can restart it.
+                EnqueueControl(coolerRestart);
+            }
+
             if (_hub.CollectorStatus is { } collectorStatus)
             {
                 EnqueueControl(ForThisClient(collectorStatus));
@@ -163,7 +198,10 @@ internal sealed partial class ClientSession
         }
         catch (Exception ex)
         {
-            LogSessionFailed(_logger, ex, _id);
+            if (_isLogged)
+            {
+                LogSessionFailed(_logger, ex, _id);
+            }
         }
         finally
         {
@@ -172,12 +210,16 @@ internal sealed partial class ClientSession
             _hub.StatusChanged -= OnStatus;
             _hub.CollectorStatusChanged -= OnCollectorStatus;
             _hub.StabilityChanged -= OnStability;
+            _hub.CoolerRestartChanged -= OnCoolerRestart;
             ReleaseAllGlobalHistorySlots(); // answers that will never be sent
             _screens?.ReleaseSender(_id); // the screens it sent to are free for the next sender
             await _pipe.DisposeAsync().ConfigureAwait(false);
             _wake.Dispose();
             _historySlots.Dispose();
-            LogDisconnected(_logger, _id);
+            if (_isLogged)
+            {
+                LogDisconnected(_logger, _id);
+            }
         }
     }
 
@@ -194,6 +236,8 @@ internal sealed partial class ClientSession
     private void OnCollectorStatus(CollectorStatusMessage status) => EnqueueControl(ForThisClient(status));
 
     private void OnStability(StabilityMessage stability) => EnqueueControl(stability);
+
+    private void OnCoolerRestart(CoolerRestartMessage state) => EnqueueControl(state);
 
     /// <summary>The status as this client gets it: with why it may not change anything, when it may not.</summary>
     private CollectorStatusMessage ForThisClient(CollectorStatusMessage status) =>
@@ -252,7 +296,7 @@ internal sealed partial class ClientSession
     /// </summary>
     private void RefuseChange(string request)
     {
-        if (!_refusalLogged)
+        if (!_refusalLogged && _isLogged)
         {
             _refusalLogged = true;
             LogChangeRefused(_logger, _id, request, _access.Client);
@@ -282,7 +326,7 @@ internal sealed partial class ClientSession
 
     private void EnqueueControl(IProtocolMessage message)
     {
-        _control.Writer.TryWrite(message);
+        _control.Enqueue(message);
         Wake();
     }
 
@@ -308,7 +352,7 @@ internal sealed partial class ClientSession
         {
             await _wake.WaitAsync(token).ConfigureAwait(false);
 
-            while (_control.Reader.TryRead(out var message))
+            while (_control.TryTake() is { } message)
             {
                 if (message is CatalogMessage catalog)
                 {
@@ -354,7 +398,11 @@ internal sealed partial class ClientSession
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            LogNotReading(_logger, _id);
+            if (_isLogged)
+            {
+                LogNotReading(_logger, _id);
+            }
+
             throw new IOException("The client stopped reading.");
         }
     }
@@ -363,7 +411,16 @@ internal sealed partial class ClientSession
     {
         while (!token.IsCancellationRequested)
         {
-            var message = await FrameCodec.ReadAsync(_pipe, MaxClientFrameBytes, token).ConfigureAwait(false);
+            IProtocolMessage? message;
+            try
+            {
+                message = await FrameCodec.ReadAsync(_pipe, MaxClientFrameBytes, token).ConfigureAwait(false);
+            }
+            catch (InvalidDataException)
+            {
+                return; // not a client of ours: disconnected without a word, or any program could fill the log
+            }
+
             switch (message)
             {
                 case null:
@@ -379,6 +436,10 @@ internal sealed partial class ClientSession
 
                 case RestartSensorsRequest when !MayChange():
                     RefuseChange(nameof(RestartSensorsRequest));
+                    break;
+
+                case RestartCoolerUsbRequest when !MayChange():
+                    RefuseChange(nameof(RestartCoolerUsbRequest));
                     break;
 
                 case ScreenFrameRequest when !MayChange():
@@ -410,6 +471,11 @@ internal sealed partial class ClientSession
                     _hub.RequestRestartSensors();
                     break;
 
+                case RestartCoolerUsbRequest press:
+                    // Logged by the restarter, which knows what is only a repetition.
+                    _hub.RequestCoolerUsbRestart(new CoolerRestartPress(press.SentUnixMs, $"client {_id}, {_access.Client}", MayChange));
+                    break;
+
                 case SetConfigRequest config:
                     LogConfigRequested(_logger, _id, config.PollIntervalMs, config.StorageEnabled, config.NetworkEnabled, config.ControllersEnabled, config.Persist);
                     _hub.RequestConfig(config);
@@ -422,15 +488,12 @@ internal sealed partial class ClientSession
         }
     }
 
-    /// <summary>At most two history queries run at once across all clients (disk reads are heavy).</summary>
-    private static readonly SemaphoreSlim HistoryGate = new(2);
-
     private async Task AnswerHistoryAsync(HistoryRequest request, CancellationToken token)
     {
         // A slot is held from here until the answer is sent (WriteLoopAsync) or the session ends.
         try
         {
-            await GlobalHistorySlots.WaitAsync(token).ConfigureAwait(false);
+            await _places.Answers.WaitAsync(token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -441,7 +504,7 @@ internal sealed partial class ClientSession
         {
             if (_closed)
             {
-                GlobalHistorySlots.Release();
+                _places.Answers.Release();
                 return;
             }
 
@@ -450,7 +513,7 @@ internal sealed partial class ClientSession
 
         try
         {
-            await HistoryGate.WaitAsync(token).ConfigureAwait(false);
+            await _places.Queries.WaitAsync(token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -469,7 +532,7 @@ internal sealed partial class ClientSession
         }
         finally
         {
-            HistoryGate.Release();
+            _places.Queries.Release();
         }
     }
 
@@ -481,7 +544,7 @@ internal sealed partial class ClientSession
             if (_globalSlotsHeld > 0)
             {
                 _globalSlotsHeld--;
-                GlobalHistorySlots.Release();
+                _places.Answers.Release();
             }
         }
     }
@@ -494,7 +557,7 @@ internal sealed partial class ClientSession
             _closed = true;
             if (_globalSlotsHeld > 0)
             {
-                GlobalHistorySlots.Release(_globalSlotsHeld);
+                _places.Answers.Release(_globalSlotsHeld);
                 _globalSlotsHeld = 0;
             }
         }

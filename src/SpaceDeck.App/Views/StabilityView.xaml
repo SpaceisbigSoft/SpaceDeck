@@ -29,12 +29,17 @@
           <TextBlock Text="{Binding CleanDetail}" Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0" />
           <TextBlock Text="{Binding CountsText}" Style="{StaticResource Caption}" TextWrapping="Wrap" TextTrimming="None" Margin="0,2,0,0" />
 
-          <!-- Per day -->
-          <ItemsControl ItemsSource="{Binding Days}" Margin="0,14,0,0">
+          <!-- Per day. A date of last year is longer (it says the year), so the column grows with it. -->
+          <ItemsControl ItemsSource="{Binding Days}" Grid.IsSharedSizeScope="True" Margin="0,14,0,0">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <StackPanel Orientation="Horizontal" Margin="0,2">
-                  <TextBlock Text="{Binding Day}" Width="110" Style="{StaticResource Caption}" />
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto" SharedSizeGroup="StabilityDay" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding Day}" MinWidth="110" Padding="0,0,8,0" Style="{StaticResource Caption}" />
+                  </Grid>
                   <TextBlock Text="{Binding Counts}" FontSize="{DynamicResource Skin.Size.Small}">
                     <TextBlock.Style>
                       <Style TargetType="TextBlock">
@@ -56,12 +61,17 @@
           <TextBlock Text="Recent WHEA errors" Style="{StaticResource SectionTitle}" Margin="0,18,0,0" />
           <TextBlock Text="None in the logbook." Style="{StaticResource Caption}" Margin="0,8,0,0"
                      Visibility="{Binding HasNoWhea, Converter={StaticResource VisibleWhen}}" />
-          <ItemsControl ItemsSource="{Binding WheaEvents}" Margin="0,6,0,0">
+          <ItemsControl ItemsSource="{Binding WheaEvents}" Grid.IsSharedSizeScope="True" Margin="0,6,0,0">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <Border BorderBrush="{DynamicResource Skin.Rule}" BorderThickness="0,0,0,1" Padding="0,6">
                   <DockPanel>
-                    <TextBlock DockPanel.Dock="Left" Text="{Binding When}" Width="150" Style="{StaticResource Caption}" />
+                    <Grid DockPanel.Dock="Left">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" SharedSizeGroup="StabilityWhen" />
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Text="{Binding When}" MinWidth="150" Padding="0,0,8,0" Style="{StaticResource Caption}" />
+                    </Grid>
                     <TextBlock DockPanel.Dock="Left" Text="{Binding Severity}" Width="80" FontSize="{DynamicResource Skin.Size.Small}">
                       <TextBlock.Style>
                         <Style TargetType="TextBlock">

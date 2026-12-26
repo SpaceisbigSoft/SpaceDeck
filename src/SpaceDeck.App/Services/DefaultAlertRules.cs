@@ -11,8 +11,7 @@ namespace SpaceDeck.App.Services;
 public static class DefaultAlertRules
 {
     /// <summary>
-    /// Set when the hardware includes a battery. Laptop CPUs routinely run at 95–100 °C under load (by design), so
-    /// their limits are higher to avoid an alert in every game.
+    /// Set when the hardware includes a battery (<see cref="TemperatureLimits.For"/>).
     /// </summary>
     public static bool IsLaptop { get; set; }
 
@@ -34,30 +33,10 @@ public static class DefaultAlertRules
         };
     }
 
-    private static AlertRule? Temperature(SensorItem sensor)
-    {
-        var name = sensor.OriginalName;
-        (double Warning, double Critical)? limits = sensor.HardwareKind switch
-        {
-            // i9-14900K and most modern desktop CPUs throttle at 100 °C; laptop chips sit near it by design.
-            HardwareKind.Cpu when (Is(name, "CPU Package") || Is(name, "Core Max")) && IsLaptop => (97, 100),
-            HardwareKind.Cpu when Is(name, "CPU Package") || Is(name, "Core Max") => (85, 95),
-            // AMD Ryzen: Zen 4 and Zen 5 boost until 95 °C under load on purpose (Zen 3: 90 °C), and Tctl overshoots that by
-            // a few degrees for seconds at a time (a 7950X under all-core load: 96 °C, peaks of 101 °C, 2026-12-22). 96/100 warned
-            // in every stress test; only a chip that can't hold its limit reaches these.
-            HardwareKind.Cpu when Is(name, "Core (Tctl/Tdie)") || Is(name, "Core (Tdie)") || Is(name, "Core (Tctl)") || Is(name, "CCDs Max (Tdie)") => (100, 105),
-            HardwareKind.Gpu when Is(name, "GPU Core") => (80, 88),
-            HardwareKind.Gpu when Is(name, "GPU Hot Spot") => (95, 105),
-            HardwareKind.Gpu when Is(name, "GPU Memory") => (95, 105), // AMD memory junction
-            HardwareKind.Gpu when Is(name, "GPU Memory Junction") => (95, 105),
-            // NVMe drives throttle around 70–80 °C.
-            HardwareKind.Storage when Is(name, "Temperature") || Is(name, "Composite Temperature") => (60, 70),
-            HardwareKind.SuperIo when Is(name, "VRM MOS") => (90, 105),
-            _ => null,
-        };
-
-        return limits is { } l ? new AlertRule { SensorId = sensor.Id, WarningAbove = l.Warning, CriticalAbove = l.Critical } : null;
-    }
+    private static AlertRule? Temperature(SensorItem sensor) =>
+        TemperatureLimits.For(sensor.HardwareKind, sensor.GroupName, sensor.OriginalName, sensor.Id, IsLaptop, sensor.StickLimits) is { } limits
+            ? new AlertRule { SensorId = sensor.Id, WarningAbove = limits.Warning, CriticalAbove = limits.Critical }
+            : null;
 
     private static AlertRule? Voltage(string id, double nominal)
     {

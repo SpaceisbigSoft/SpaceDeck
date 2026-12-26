@@ -218,12 +218,17 @@ public sealed class DashboardRepositoryTests : IDisposable
     [Fact]
     public void Clone_CopiesSectionSettings()
     {
-        var tile = new TileSpec { Type = WidgetType.Section, Section = "cpu", Hardware = "lhm:/intelcpu/0", Rows = ["core_clock", "core_temp"] };
+        var tile = new TileSpec { Type = WidgetType.Section, Section = "cpu", Hardware = "lhm:/intelcpu/0", HardwareName = "Intel Core i9-14900K", Rows = ["core_clock", "core_temp"] };
         var copy = tile.Clone();
         Assert.Equal("cpu", copy.Section);
         Assert.Equal("lhm:/intelcpu/0", copy.Hardware);
+        Assert.Equal("Intel Core i9-14900K", copy.HardwareName);
         Assert.Equal(tile.Rows, copy.Rows);
         Assert.NotSame(tile.Rows, copy.Rows);
+
+        var chart = new TileSpec { Type = WidgetType.Chart, SensorDevices = new() { ["lhm:/gpu-nvidia/0/load/0"] = "NVIDIA GeForce RTX 3060 Ti" } };
+        Assert.Equal(chart.SensorDevices, chart.Clone().SensorDevices);
+        Assert.NotSame(chart.SensorDevices, chart.Clone().SensorDevices);
         Assert.True(TileSpec.NeedsNoSensor(WidgetType.Section));
     }
 }

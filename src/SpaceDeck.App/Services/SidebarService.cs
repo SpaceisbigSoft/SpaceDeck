@@ -12,8 +12,9 @@ public sealed class SidebarService
     private readonly SensorStore _store;
     private SidebarWindow? _window;
 
-    public SidebarService(AppSettings settings, DashboardViewModel dashboards, SensorStore store)
+    public SidebarService(AppSettings settings, DashboardViewModel dashboards, SensorStore store, StatusLineService status)
     {
+        Status = status;
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(dashboards);
         _settings = settings;
@@ -28,7 +29,19 @@ public sealed class SidebarService
                 _window?.ShowDashboard(Resolve());
             }
         };
+
+        // "Restore my old layout…": the sidebar's place and size belong to it.
+        dashboards.OldSettingsRestored += old =>
+        {
+            Close(); // an open window keeps the settings it was opened with
+            _settings.Sidebar = old.Sidebar;
+            Save();
+            Apply();
+        };
     }
+
+    /// <summary>For the sidebar's header line (<see cref="StatusLineService.Header"/>).</summary>
+    public StatusLineService Status { get; }
 
     public SidebarSettings Settings => _settings.Sidebar;
 
@@ -49,7 +62,7 @@ public sealed class SidebarService
 
         if (_window is null)
         {
-            var window = new SidebarWindow(Settings, SaveAndNotify, () => _dashboards.Dashboards, () => SetEnabled(false), _store);
+            var window = new SidebarWindow(Settings, SaveAndNotify, () => _dashboards.Dashboards, () => SetEnabled(false), _store, Status);
             window.Closed += (_, _) =>
             {
                 if (!ReferenceEquals(_window, window))

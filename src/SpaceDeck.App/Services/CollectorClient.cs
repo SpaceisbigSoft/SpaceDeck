@@ -26,9 +26,10 @@ public sealed class CollectorClient : IDisposable
 
     private readonly string _pipeName;
     private readonly CancellationTokenSource _cts = new();
+    private int _disposed;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly ConcurrentDictionary<int, TaskCompletionSource<HistoryResponse>> _pendingHistory = new();
-    private NamedPipeClientStream? _pipe;
+    private volatile Connection? _open;
     private Task? _loop;
     private int _nextRequestId;
     private int _expectedServerProcessId;
@@ -43,6 +44,12 @@ public sealed class CollectorClient : IDisposable
     {
         _pipeName = pipeName;
     }
+
+    /// <summary>
+    /// How long one message may take to go out. A collector that takes nothing for this long hangs, and every later message
+    /// would wait behind this one: the connection is dropped and made anew.
+    /// </summary>
+    internal TimeSpan WriteTimeout { get; init; } = TimeSpan.FromSeconds(15);
 
     public ConnectionState State { get; private set; } = ConnectionState.Disconnected;
 
@@ -65,6 +72,9 @@ public sealed class CollectorClient : IDisposable
 
     /// <summary>The stability logbook and crash reports (from a collector that sends them; older ones never do).</summary>
     public event Action<StabilityMessage>? StabilityReceived;
+
+    /// <summary>Whether the cooler's USB connection may be restarted (collectors from 0.3.0; older ones never send it).</summary>
+    public event Action<CoolerRestartMessage>? CoolerRestartReceived;
 
     /// <summary>
     /// Why the last connection was refused (another program answered on the pipe, see <see cref="PipeServerIdentity"/>);
@@ -121,12 +131,23 @@ public sealed class CollectorClient : IDisposable
     public Task RestartSensorsAsync(CancellationToken cancellationToken = default) =>
         SendAsync(new RestartSensorsRequest(), cancellationToken);
 
+    /// <summary>The user pressed "Restart cooler USB". Only for a collector that sent a <see cref="CoolerRestartMessage"/>, which
+    /// is also its answer.</summary>
+    public Task RestartCoolerUsbAsync(CancellationToken cancellationToken = default) =>
+        SendAsync(new RestartCoolerUsbRequest(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), cancellationToken);
+
     /// <summary>Sends one cooler screen frame (protocol 4). Throws if not connected; the collector never answers it.</summary>
+    /// <param name="cancellationToken">Ends the wait while another message is still being written; a frame that has begun is finished.</param>
     public Task SendScreenFrameAsync(string hardwareId, byte[] jpeg, CancellationToken cancellationToken = default) =>
         SendAsync(new ScreenFrameRequest(hardwareId, jpeg), cancellationToken);
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
         _cts.Cancel();
         try
         {
@@ -137,7 +158,7 @@ public sealed class CollectorClient : IDisposable
             // Shutting down.
         }
 
-        _pipe?.Dispose();
+        _open?.Pipe.Dispose();
         _cts.Dispose();
         _writeLock.Dispose();
     }
@@ -147,12 +168,21 @@ public sealed class CollectorClient : IDisposable
         await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var pipe = _pipe ?? throw new InvalidOperationException("Not connected to the SpaceDeck collector.");
+            cancellationToken.ThrowIfCancellationRequested(); // cancelled at the moment its turn came
+            var open = _open ?? throw new InvalidOperationException("Not connected to the SpaceDeck collector.");
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+            deadline.CancelAfter(WriteTimeout);
             try
             {
-                // Never the caller's token: cancelling a half-written frame would desync the stream. Only shutdown (or
-                // the pipe breaking) ends a write; the caller's token still cancels the wait for the lock above.
-                await FrameCodec.WriteAsync(pipe, message, _cts.Token).ConfigureAwait(false);
+                // Never the caller's token: cancelling a half-written frame would desync the stream. Only shutdown, the
+                // pipe breaking or the deadline (which drops the connection) ends a write; the caller's token still
+                // cancels the wait for the lock above.
+                await FrameCodec.WriteAsync(open.Pipe, message, deadline.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException ex) when (!_cts.IsCancellationRequested)
+            {
+                Drop(open);
+                throw new IOException("The SpaceDeck collector takes no messages.", ex);
             }
             catch (ObjectDisposedException ex)
             {
@@ -163,6 +193,20 @@ public sealed class CollectorClient : IDisposable
         finally
         {
             _writeLock.Release();
+        }
+    }
+
+    /// <summary>Ends the reading of this connection; <see cref="RunAsync"/> then makes a new one.</summary>
+    private void Drop(Connection connection)
+    {
+        Interlocked.CompareExchange(ref _open, null, connection); // nothing may follow the half-written message
+        try
+        {
+            connection.Ends.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // It ended by itself at the same moment.
         }
     }
 
@@ -187,9 +231,10 @@ public sealed class CollectorClient : IDisposable
                 else
                 {
                     SetConnectionProblem(null);
-                    _pipe = pipe;
+                    using var ends = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    _open = new Connection(pipe, ends);
                     SetState(ConnectionState.Connected);
-                    await ReadLoopAsync(pipe, token).ConfigureAwait(false);
+                    await ReadLoopAsync(pipe, ends.Token).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -197,13 +242,13 @@ public sealed class CollectorClient : IDisposable
                 break;
             }
             catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException or InvalidDataException
-                                           or MessagePack.MessagePackSerializationException)
+                                           or OperationCanceledException or MessagePack.MessagePackSerializationException)
             {
                 // Not running yet, or the connection dropped; retry below.
             }
             finally
             {
-                _pipe = null;
+                _open = null;
                 await pipe.DisposeAsync().ConfigureAwait(false);
                 FailPendingHistory();
             }
@@ -226,38 +271,49 @@ public sealed class CollectorClient : IDisposable
     {
         while (!token.IsCancellationRequested)
         {
-            var message = await FrameCodec.ReadAsync(pipe, token).ConfigureAwait(false);
-            switch (message)
+            if (await FrameCodec.ReadAsync(pipe, token).ConfigureAwait(false) is not { } message)
             {
-                case null:
-                    return;
-                case HelloMessage hello:
-                    HelloReceived?.Invoke(hello);
-                    break;
-                case CatalogMessage catalog:
-                    Volatile.Write(ref _lastCatalog, catalog.Catalog);
-                    CatalogReceived?.Invoke(catalog.Catalog);
-                    break;
-                case ValuesMessage values:
-                    ValuesReceived?.Invoke(values);
-                    break;
-                case SourceStatusMessage status:
-                    StatusReceived?.Invoke(status.Sources);
-                    break;
-                case CollectorStatusMessage collectorStatus:
-                    CollectorStatusReceived?.Invoke(collectorStatus);
-                    break;
-                case StabilityMessage stability:
-                    StabilityReceived?.Invoke(stability);
-                    break;
-                case HistoryResponse history:
-                    if (_pendingHistory.TryRemove(history.RequestId, out var tcs))
-                    {
-                        tcs.TrySetResult(history);
-                    }
-
-                    break;
+                return;
             }
+
+            Received(message);
+        }
+    }
+
+    /// <summary>Tells the listeners about one message from the collector.</summary>
+    internal void Received(IProtocolMessage message)
+    {
+        switch (message)
+        {
+            case HelloMessage hello:
+                HelloReceived?.Invoke(hello);
+                break;
+            case CatalogMessage catalog:
+                Volatile.Write(ref _lastCatalog, catalog.Catalog);
+                CatalogReceived?.Invoke(catalog.Catalog);
+                break;
+            case ValuesMessage values:
+                ValuesReceived?.Invoke(values);
+                break;
+            case SourceStatusMessage status:
+                StatusReceived?.Invoke(status.Sources);
+                break;
+            case CollectorStatusMessage collectorStatus:
+                CollectorStatusReceived?.Invoke(collectorStatus);
+                break;
+            case StabilityMessage stability:
+                StabilityReceived?.Invoke(stability);
+                break;
+            case CoolerRestartMessage coolerRestart:
+                CoolerRestartReceived?.Invoke(coolerRestart);
+                break;
+            case HistoryResponse history:
+                if (_pendingHistory.TryRemove(history.RequestId, out var tcs))
+                {
+                    tcs.TrySetResult(history);
+                }
+
+                break;
         }
     }
 
@@ -308,6 +364,9 @@ public sealed class CollectorClient : IDisposable
             }
         }
     }
+
+    /// <summary>One connection and what ends it, together: a late <see cref="Drop"/> can't hit the next one.</summary>
+    private sealed record Connection(NamedPipeClientStream Pipe, CancellationTokenSource Ends);
 
     private void SetState(ConnectionState state)
     {

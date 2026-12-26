@@ -77,19 +77,21 @@ public sealed class StorageNotices
         Changed?.Invoke();
     }
 
-    /// <summary>Saves <paramref name="file"/> and keeps its "couldn't save" notice in step. Never throws for IO problems.</summary>
-    public void Save(SafeJsonFile file, string text)
+    /// <summary>Saves <paramref name="file"/> and keeps its "couldn't save" notice in step. Never throws for IO problems. True if it was saved.</summary>
+    public bool Save(SafeJsonFile file, string text)
     {
         ArgumentNullException.ThrowIfNull(file);
         var name = Path.GetFileName(file.FilePath);
         try
         {
-            file.Save(text); // refused: Load already said so
+            var saved = file.Save(text); // refused: Load already said so
             Clear("save " + name);
+            return saved;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Report("save " + name, $"Couldn't save {name}: {ex.Message} Your changes last until you close SpaceDeck.");
+            return false;
         }
     }
 }

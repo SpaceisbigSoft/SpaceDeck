@@ -24,6 +24,21 @@ public static class HighestSeen
         return true;
     }
 
+    /// <summary>The same for the lowest: stores <paramref name="value"/> when it is usable and below the known one.</summary>
+    /// <returns>True when the map changed (and wants saving).</returns>
+    public static bool Lower(IDictionary<string, float> lowest, string id, float? value, float limit)
+    {
+        ArgumentNullException.ThrowIfNull(lowest);
+        ArgumentNullException.ThrowIfNull(id);
+        if (value is not { } v || !IsUsable(v, limit) || (lowest.TryGetValue(id, out var known) && IsUsable(known, limit) && v >= known))
+        {
+            return false;
+        }
+
+        lowest[id] = v;
+        return true;
+    }
+
     /// <summary>
     /// The reading shown as 100 %: the larger of the remembered highest and this session's maximum (each only when
     /// usable, so one glitched reading can't squash the bar); null when nothing is known yet.

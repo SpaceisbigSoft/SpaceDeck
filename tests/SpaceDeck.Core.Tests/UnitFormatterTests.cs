@@ -74,4 +74,16 @@ public class UnitFormatterTests
             UnitFormatter.Format(SensorKind.Temperature, 45.26f, TemperatureUnit.Fahrenheit, culture),
             UnitFormatter.Format(SensorKind.Temperature, 45.26f, null, TemperatureUnit.Fahrenheit, culture));
     }
+
+    /// <summary>Windows lets the user type a plain space there; the first plain space is where the unit begins.</summary>
+    [Fact]
+    public void APlainSpaceBetweenThousands_IsNotTheUnits()
+    {
+        var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+        culture.NumberFormat.NumberGroupSeparator = " ";
+        Assert.Equal("1\u00A0250 RPM", UnitFormatter.Format(SensorKind.Fan, 1250, culture: culture));
+        Assert.Equal("1\u00A0250.0 W", UnitFormatter.Format(SensorKind.Power, 1250, 1, culture: culture));
+        Assert.Equal("1\u00A0250", SensorWords.WithoutUnit(SensorKind.Fan, UnitFormatter.Format(SensorKind.Fan, 1250, culture: culture)));
+        Assert.Equal("1\u00A0250.0 of 2\u00A0000 GB", ReadingText.Memory(SensorKind.Data, 1250, 2000, culture));
+    }
 }

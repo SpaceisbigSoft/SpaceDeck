@@ -62,6 +62,12 @@ public enum WidgetType
 
     /// <summary>A picture or animated GIF (<see cref="TileSpec.Media"/>), filled or fitted, at an opacity.</summary>
     Image,
+
+    /// <summary>The readings closest to their warning limit, nearest first (found automatically; 0.3.0).</summary>
+    ClosestToLimit,
+
+    /// <summary>What is wrong right now, with its button; one calm sentence when nothing is (0.3.0).</summary>
+    ActiveWarnings,
 }
 
 /// <summary>One dashboard: a name and its tiles. Saved as one JSON file.</summary>
@@ -91,6 +97,45 @@ public sealed class DashboardDocument
     /// </summary>
     public DashboardScreen? Screen { get; set; }
 
+    /// <summary>
+    /// "Move groups to fill a wide window" (<see cref="GroupFlow"/>). Null (dashboards from before 0.3.0) = false: every
+    /// tile stays where it was put.
+    /// </summary>
+    public bool? MoveGroups { get; set; }
+
+    /// <summary>
+    /// Set on a dashboard SpaceDeck made by itself: what it looked like then (<see cref="AutomaticLayout"/>). While it still
+    /// looks like that, it may be completed when more sensors arrive. Null = the user's own, or from before 0.3.0.
+    /// </summary>
+    public string? MadeAs { get; set; }
+
+    /// <summary>Replaces a sensor id in every tile. Returns true if anything changed.</summary>
+    public bool ReplaceSensor(string oldId, string newId)
+    {
+        var changed = false;
+        foreach (var tile in Tiles)
+        {
+            var index = tile.Sensors.IndexOf(oldId);
+            if (index < 0)
+            {
+                continue;
+            }
+
+            if (tile.Sensors.Contains(newId))
+            {
+                tile.Sensors.RemoveAt(index);
+            }
+            else
+            {
+                tile.Sensors[index] = newId;
+            }
+
+            changed = true;
+        }
+
+        return changed;
+    }
+
     public static string NewId() => Guid.NewGuid().ToString("N")[..12];
 
     /// <summary>A deep copy with a new id (and new tile ids).</summary>
@@ -101,8 +146,16 @@ public sealed class DashboardDocument
         Tiles = [.. Tiles.Select(t => t.Clone())],
         Background = Background?.Clone(),
         Screen = Screen?.Clone(),
+        MoveGroups = MoveGroups,
+        UnreadTiles = UnreadTiles?.ToList(),
         OtherKeys = OtherKeys,
     };
+
+    /// <summary>
+    /// Tiles this version can't show (a kind only a newer one knows, or damaged), exactly as they were in the file: not on
+    /// the dashboard, but saved with it, and tried again at every load. Null = none.
+    /// </summary>
+    public List<JsonElement>? UnreadTiles { get; set; }
 
     /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
     [JsonExtensionData]
@@ -132,11 +185,22 @@ public sealed class DashboardBackground
 /// <summary>The screen a screen layout is made for, in its own pixels (the GA II LCD: 480 × 480).</summary>
 public sealed class DashboardScreen
 {
-    public const int MaxSide = 1024;
+    /// <summary>Of a small monitor in the case (1920 × 480) or any other.</summary>
+    public const int MaxSide = 7680;
+
+    /// <summary>Of a cooler's screen (<see cref="Model.ScreenInfo"/>).</summary>
+    public const int CoolerMaxSide = 1024;
 
     public int Width { get; set; } = 480;
 
     public int Height { get; set; } = 480;
+
+    /// <summary>
+    /// Too large for a cooler, so a Windows monitor: the dashboard's window draws the layout as large as fits. A cooler
+    /// screen's layout keeps its size there, as before 0.3.0.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsMonitor => Width > CoolerMaxSide || Height > CoolerMaxSide;
 
     public DashboardScreen Clone() => new() { Width = Width, Height = Height, OtherKeys = OtherKeys };
 
@@ -210,6 +274,18 @@ public sealed class TileSpec
     /// <summary>Hardware id a section shows (a particular CPU or GPU); null = the main one.</summary>
     public string? Hardware { get; set; }
 
+    /// <summary>
+    /// The name <see cref="Hardware"/> (or the processor or graphics card of a single-sensor tile) had when it was chosen ("NVIDIA GeForce RTX 3060 Ti"): named when it is gone, and
+    /// told apart from another device that got its id (<see cref="Customization.TiedHardware"/>). Null in older files.
+    /// </summary>
+    public string? HardwareName { get; set; }
+
+    /// <summary>
+    /// For a tile with several sensors, as <see cref="HardwareName"/>: sensor id → the name of its processor or graphics card
+    /// when it was chosen. Null in older files, and without such a sensor.
+    /// </summary>
+    public Dictionary<string, string>? SensorDevices { get; set; }
+
     /// <summary>A section's rows that are switched on (option keys); null = the section's defaults.</summary>
     public List<string>? Rows { get; set; }
 
@@ -228,6 +304,18 @@ public sealed class TileSpec
 
     /// <summary>Of <see cref="BarRows"/>, the rows with their number after the bar; null = none.</summary>
     public List<string>? BarNumberRows { get; set; }
+
+    /// <summary>One of <see cref="SectionLayouts"/>: how a section is laid out; null = the sidebar's list.</summary>
+    public string? Layout { get; set; }
+
+    /// <summary>With <see cref="Layout"/> "part": the rows shown as a big number, by automatic name, at most <see cref="SectionLayouts.MaxBigRows"/>.</summary>
+    public List<string>? BigRows { get; set; }
+
+    /// <summary>A section's rows that show their peak, by automatic name; null = none (sections from before 0.3.0).</summary>
+    public List<string>? PeakRows { get; set; }
+
+    /// <summary>A section's row order, by automatic name; rows not named follow in their automatic order. Null = automatic.</summary>
+    public List<string>? RowOrder { get; set; }
 
     /// <summary>
     /// Read from sections saved before <see cref="BarRows"/>: the kinds of row shown as a wide bar, "fans", "load",
@@ -301,11 +389,17 @@ public sealed class TileSpec
         Metric = Metric,
         Section = Section,
         Hardware = Hardware,
+        HardwareName = HardwareName,
+        SensorDevices = SensorDevices is null ? null : new Dictionary<string, string>(SensorDevices, StringComparer.Ordinal),
         Rows = Rows?.ToList(),
         Labels = Labels is null ? null : new Dictionary<string, string>(Labels, StringComparer.Ordinal),
         HiddenRows = HiddenRows?.ToList(),
         BarRows = BarRows?.ToList(),
         BarNumberRows = BarNumberRows?.ToList(),
+        Layout = Layout,
+        BigRows = BigRows?.ToList(),
+        PeakRows = PeakRows?.ToList(),
+        RowOrder = RowOrder?.ToList(),
         Bars = Bars?.ToList(),
         BarStyle = BarStyle,
         BarNumbers = BarNumbers?.ToList(),
@@ -339,6 +433,8 @@ public sealed class TileSpec
         WidgetType.Text => (2, 1),
         WidgetType.Section => (2, 2),
         WidgetType.Image => (1, 1),
+        WidgetType.ClosestToLimit => (4, 2),
+        WidgetType.ActiveWarnings => (3, 2),
         _ => (1, 1),
     };
 
@@ -360,6 +456,8 @@ public sealed class TileSpec
         WidgetType.Text => (6, 1),
         WidgetType.Section => (3, 6),
         WidgetType.Image => (4, 4),
+        WidgetType.ClosestToLimit => (7, 2),
+        WidgetType.ActiveWarnings => (5, 2),
         _ => (3, 3),
     };
 
@@ -370,7 +468,7 @@ public sealed class TileSpec
     /// <summary>Widgets that need no sensor at all.</summary>
     public static bool NeedsNoSensor(WidgetType type) =>
         type is WidgetType.Label or WidgetType.FanProfiles or WidgetType.CoreMap or WidgetType.Clock or WidgetType.Uptime or WidgetType.Throughput
-            or WidgetType.Section or WidgetType.Image;
+            or WidgetType.Section or WidgetType.Image or WidgetType.ClosestToLimit or WidgetType.ActiveWarnings;
 
     /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
     [JsonExtensionData]

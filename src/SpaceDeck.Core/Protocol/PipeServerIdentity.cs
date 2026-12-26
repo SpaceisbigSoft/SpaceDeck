@@ -21,6 +21,7 @@ namespace SpaceDeck.Core.Protocol;
 /// that isn't elevated. Either way it is rejected.</item>
 /// <item>Replay pipe: the server must be the exact collector process the app started (<see cref="IsProcess"/>).</item>
 /// </list>
+/// When Windows doesn't say whether the service runs, nothing is accepted.
 /// Everything is fail-closed: anything that can't be checked counts as "not the collector".
 /// </summary>
 public static class PipeServerIdentity
@@ -39,6 +40,7 @@ public static class PipeServerIdentity
     private const uint TokenQuery = 0x0008;
     private const int TokenElevationClass = 20;
     private const int ErrorAccessDenied = 5;
+    private const int ErrorServiceDoesNotExist = 1060;
     private const uint ScManagerConnect = 0x0001;
     private const uint ServiceQueryStatus = 0x0004;
     private const int ScStatusProcessInfo = 0;
@@ -71,7 +73,13 @@ public static class PipeServerIdentity
             return false;
         }
 
-        if (RunningServiceProcessId() is { } servicePid)
+        if (!TryGetServiceProcessId(out var runningPid))
+        {
+            problem = "Windows couldn't say whether the SpaceDeck collector service is running, so the program answering on its connection can't be checked. Data is not shown.";
+            return false;
+        }
+
+        if (runningPid is { } servicePid)
         {
             problem = servicePid == serverPid
                 ? null
@@ -165,13 +173,17 @@ public static class PipeServerIdentity
         return false;
     }
 
-    /// <summary>The service's process id while it has one (running, starting or stopping); null if stopped, missing or unreadable.</summary>
-    private static uint? RunningServiceProcessId()
+    /// <summary>
+    /// The service's process id while it has one (running, starting or stopping); null if it is stopped or not installed.
+    /// False when Windows didn't say: then nobody knows, which must not count as stopped.
+    /// </summary>
+    private static bool TryGetServiceProcessId(out uint? processId)
     {
+        processId = null;
         var manager = OpenSCManager(null, null, ScManagerConnect);
         if (manager == IntPtr.Zero)
         {
-            return null;
+            return false;
         }
 
         try
@@ -179,7 +191,7 @@ public static class PipeServerIdentity
             var service = OpenService(manager, ServiceName, ServiceQueryStatus);
             if (service == IntPtr.Zero)
             {
-                return null;
+                return Marshal.GetLastPInvokeError() == ErrorServiceDoesNotExist;
             }
 
             try
@@ -187,12 +199,18 @@ public static class PipeServerIdentity
                 var status = new byte[ServiceStatusProcessSize];
                 if (!QueryServiceStatusEx(service, ScStatusProcessInfo, status, status.Length, out _))
                 {
-                    return null;
+                    return false;
                 }
 
                 var state = BinaryPrimitives.ReadUInt32LittleEndian(status.AsSpan(CurrentStateOffset));
                 var pid = BinaryPrimitives.ReadUInt32LittleEndian(status.AsSpan(ProcessIdOffset));
-                return state != ServiceStopped && pid != 0 ? pid : null;
+                if (state == ServiceStopped)
+                {
+                    return true;
+                }
+
+                processId = pid;
+                return pid != 0;
             }
             finally
             {

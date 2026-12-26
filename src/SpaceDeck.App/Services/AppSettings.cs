@@ -5,20 +5,25 @@ using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Automation;
 using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Layout;
 using SpaceDeck.Core.Remote;
 using SpaceDeck.Core.Screens;
 using SpaceDeck.Core.Storage;
+using CoreRect = SpaceDeck.Core.Screens.PixelRect;
 
 namespace SpaceDeck.App.Services;
 
 /// <summary>Per-user UI settings, stored in <c>%AppData%\SpaceDeck\settings.json</c>.</summary>
 public sealed class AppSettings
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
+
+    private static JsonSerializerOptions CreateJsonOptions()
     {
-        WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
-    };
+        var options = new JsonSerializerOptions { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
+        FiniteNumbers.AddTo(options);
+        return options;
+    }
 
     /// <summary>%AppData%\SpaceDeck.</summary>
     public static string DefaultDirectory { get; } =
@@ -37,10 +42,31 @@ public sealed class AppSettings
     /// <summary>Visual skin id (one of <c>SkinManager.Available</c>, see Themes/Skins); "Monochrome" by default.</summary>
     public string Skin { get; set; } = "Monochrome";
 
+    /// <summary>
+    /// The skin in its new form (0.3) instead of as it was before ("classic"). False when the file doesn't say, so an
+    /// update never changes anybody's look; only a brand-new install starts with it on (see <see cref="Load"/>).
+    /// </summary>
+    public bool NewLook { get; set; }
+
+    /// <summary>
+    /// The High contrast skin stands in for <see cref="Skin"/> while Windows has a contrast theme on (<see cref="ChosenLook"/>).
+    /// Null = a file from before this choice; decided at the next start.
+    /// </summary>
+    public bool? FollowContrastTheme { get; set; }
+
     /// <summary>Sensor ids picked on the History page.</summary>
     public List<string> HistorySensors { get; set; } = [];
 
+    /// <summary>The user took every sensor off the History page: it stays empty instead of getting the usual ones again.</summary>
+    public bool HistoryIsEmpty { get; set; }
+
     public int HistoryWindowSeconds { get; set; } = 300;
+
+    /// <summary>The same for the new look's page, which has longer ranges too; 0 = as <see cref="HistoryWindowSeconds"/>.</summary>
+    public int HistoryRangeSeconds { get; set; }
+
+    /// <summary>New look: crashes and alerts aren't marked on the History page.</summary>
+    public bool HistoryHidesMarks { get; set; }
 
     /// <summary>Optional override when FanControl isn't found automatically.</summary>
     public string? FanControlExePath { get; set; }
@@ -76,6 +102,24 @@ public sealed class AppSettings
 
     /// <summary>The window's close button hides SpaceDeck to the tray instead of quitting.</summary>
     public bool CloseToTray { get; set; }
+
+    /// <summary>
+    /// <see cref="CloseToTray"/> was chosen, in the question at the first close or in Settings. False in settings from before
+    /// 0.3.0: whoever hasn't turned it on is asked once.
+    /// </summary>
+    public bool CloseAnswered { get; set; }
+
+    /// <summary>
+    /// The choice behind Windows' own "start with Windows" entry, which an uninstall removes: after installing again the entry is put
+    /// back (<see cref="AppLifetime.KeepStartWithWindows"/>). Null = never seen on.
+    /// </summary>
+    public bool? StartWithWindows { get; set; }
+
+    /// <summary>
+    /// An update brought limits that this user hasn't been told of (<see cref="AlertService.NewLimitsText"/>). Null in settings from
+    /// before 0.3.0, which <see cref="Load"/> takes for true; a new installation has false.
+    /// </summary>
+    public bool? NewLimitsPending { get; set; }
 
     /// <summary>Minimizing hides SpaceDeck to the tray instead of the taskbar.</summary>
     public bool MinimizeToTray { get; set; }
@@ -115,14 +159,22 @@ public sealed class AppSettings
     /// </summary>
     public int PeakLearning { get; set; }
 
+    private const int CurrentPeakLearning = 1;
+
     /// <summary>Highest watts seen per power sensor id (100 % of a power bar in a section).</summary>
     public Dictionary<string, float> PowerMaxWatts { get; set; } = new();
+
+    /// <summary>The same, counting only while the processor or graphics card was busy: until then its highest is no measure of full load.</summary>
+    public Dictionary<string, float> PowerBusyWatts { get; set; } = new();
 
     /// <summary>
     /// Highest reading seen per sensor id for the other section bars without a fixed top (clocks, voltages, memory
     /// without a known total…): their 100 %.
     /// </summary>
     public Dictionary<string, float> BarPeaks { get; set; } = new();
+
+    /// <summary>Lowest reading seen per voltage id: its bar runs from here to its <see cref="BarPeaks"/>, not from 0.</summary>
+    public Dictionary<string, float> BarLows { get; set; } = new();
 
     /// <summary>The screen-edge sidebar (off by default).</summary>
     public SidebarSettings Sidebar { get; set; } = new();
@@ -170,6 +222,9 @@ public sealed class AppSettings
     /// <summary>Where each dashboard's own window was, keyed by dashboard id (restored next time, reopened at startup).</summary>
     public Dictionary<string, DashboardWindowState> DashboardWindows { get; set; } = new();
 
+    /// <summary>When the lows and peaks of a dashboard were last reset (Unix ms), by dashboard id: the background service only reports a reset of all.</summary>
+    public Dictionary<string, long> PeaksReset { get; set; } = new();
+
     /// <summary>Where the main window was and how big (restored at the next start); null until it has been shown.</summary>
     public WindowPlacement? MainWindowPlacement { get; set; }
 
@@ -184,11 +239,11 @@ public sealed class AppSettings
     public static AppSettings Load()
     {
         var file = new SafeJsonFile(FilePath);
-        var tokensHashed = false;
+        var mustSave = false;
         var loaded = file.Load(json =>
         {
             var parsed = Parse(json);
-            tokensHashed = parsed is not null && Normalize(parsed);
+            mustSave = parsed is not null && Normalize(parsed);
             return parsed;
         });
         if (file.Problem("your settings") is { } problem)
@@ -197,12 +252,22 @@ public sealed class AppSettings
         }
 
         // No file at all = first run.
-        loaded ??= new AppSettings { SetupCompleted = file.State != StoredFileState.Missing };
-        loaded._file = file;
-        if (tokensHashed)
+        var firstRun = file.State == StoredFileState.Missing;
+        // FollowContrastTheme set: ChosenLook then has nothing to decide, and writes no defaults over a file that couldn't be read.
+        loaded ??= new AppSettings { SetupCompleted = !firstRun, NewLook = firstRun, PeakLearning = CurrentPeakLearning, FollowContrastTheme = true, NewLimitsPending = false };
+        loaded.NewLimitsPending ??= true;
+        if (firstRun && !AppMode.IsReplay)
         {
-            loaded.Save(); // the plain tokens leave the file now, not at the next unrelated save
-            if (file.CanSave) // else nothing was saved, and the copy may be the only good one
+            // What somebody has already told Windows need not be looked for again here.
+            loaded.UiScale = Core.Accessibility.WindowsAids.FirstScale(ChosenLook.WindowsTextSize());
+            loaded.Skin = Core.Accessibility.WindowsAids.FirstSkin(Themes.SkinManager.WindowsUsesLightTheme());
+        }
+
+        loaded._file = file;
+        if (mustSave)
+        {
+            // The plain tokens leave the file now, not at the next unrelated save; so do programs' keys among the devices.
+            if (loaded.TrySave()) // else the copy may be the only good one
             {
                 TryDelete(file.CopyPath); // …and the copy of the old file that save just made
             }
@@ -215,7 +280,20 @@ public sealed class AppSettings
     /// <exception cref="JsonException">Not settings this version can read (damaged, or a value only a newer one knows).</exception>
     internal static AppSettings? Parse(string json) => JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
 
-    /// <summary>Repairs missing and out-of-range values. True if plain device tokens were hashed (the file should be saved).</summary>
+    /// <summary><see cref="Parse"/> with missing and out-of-range values repaired, as at startup.</summary>
+    /// <exception cref="JsonException">As for <see cref="Parse"/>.</exception>
+    internal static AppSettings? ParseRepaired(string json)
+    {
+        var settings = Parse(json);
+        if (settings is not null)
+        {
+            Normalize(settings);
+        }
+
+        return settings;
+    }
+
+    /// <summary>Repairs missing and out-of-range values. True if plain device tokens were hashed or keys moved (the file should be saved).</summary>
     private static bool Normalize(AppSettings loaded)
     {
         loaded.HistorySensors = [.. (loaded.HistorySensors ?? []).Where(id => id is not null)]; // hand-edited "null"
@@ -223,6 +301,7 @@ public sealed class AppSettings
         // throw later on the UI thread (hand edits, restored backups): dropped here.
         loaded.DashboardWindows = new Dictionary<string, DashboardWindowState>(
             (loaded.DashboardWindows ?? new()).Where(kv => kv.Value is not null));
+        loaded.PeaksReset ??= new();
         loaded.AlertRules = [.. (loaded.AlertRules ?? []).Where(r => r is not null && !string.IsNullOrEmpty(r.SensorId))];
         loaded.Skin ??= "Monochrome";
         loaded.Automation ??= new();
@@ -251,22 +330,29 @@ public sealed class AppSettings
         loaded.Sidebar ??= new();
         loaded.FanMaxRpm ??= new();
         loaded.FanFullRpm ??= new();
-        if (loaded.PeakLearning < 1)
+        if (loaded.PeakLearning < CurrentPeakLearning)
         {
             // Fan maxima learned from single readings could hold a glitch (one at ~3,600 RPM left a ~1,790 RPM fan
             // half full): learn them again from held levels. Power and other peaks are kept (resettable per section).
             loaded.FanMaxRpm.Clear();
-            loaded.PeakLearning = 1;
+            loaded.PeakLearning = CurrentPeakLearning;
         }
         loaded.FansSeenSpinning ??= new();
         loaded.AlertRepeatMinutes = Math.Clamp(loaded.AlertRepeatMinutes, 0, 1440);
         loaded.PowerMaxWatts ??= new();
+        loaded.PowerBusyWatts ??= new();
         loaded.BarPeaks ??= new();
+        loaded.BarLows ??= new();
         loaded.Sidebar.Opacity = Math.Clamp(loaded.Sidebar.Opacity, SidebarSettings.MinOpacity, 1);
         loaded.Sidebar.Columns = Math.Clamp(loaded.Sidebar.Columns, SidebarSettings.MinColumns, SidebarSettings.MaxColumns);
         loaded.Remote.Devices = [.. (loaded.Remote.Devices ?? []).Where(d => d is not null)];
         var tokensHashed = HashPlainTokens(loaded.Remote.Devices);
         loaded.Remote.Devices = [.. loaded.Remote.Devices.Where(d => RemoteTokens.IsHash(d.TokenHash))];
+        var programsMoved = loaded.Remote.Devices.Exists(d => d.DataOnly); // written so by builds of 0.3.0 before its release
+        loaded.Remote.Programs = [.. (loaded.Remote.Programs ?? []).Where(d => d is not null && RemoteTokens.IsHash(d.TokenHash)),
+            .. loaded.Remote.Devices.Where(d => d.DataOnly)];
+        loaded.Remote.Devices.RemoveAll(d => d.DataOnly);
+        loaded.Remote.Programs.ForEach(d => d.DataOnly = true); // whatever a hand edit says: the list decides
         if (loaded.Remote.Pin is not { Length: 6 } pin || !pin.All(char.IsAsciiDigit))
         {
             loaded.Remote.Pin = RemoteSettings.NewPin(); // hand-edited: an empty or short PIN must never pair
@@ -278,19 +364,31 @@ public sealed class AppSettings
         loaded.QuietFrom ??= "23:00";
         loaded.QuietTo ??= "07:00";
         loaded.CoolerScreens = CoolerScreenSettings.Clean(loaded.CoolerScreens);
-        return tokensHashed;
+        return tokensHashed || programsMoved;
     }
 
     /// <summary>
     /// Writes settings.json, so that a crash or power cut leaves the old file or the new one (<see cref="SafeJsonFile"/>).
     /// Serialized, because background work may save too. A failed save shows in the notice bar.
     /// </summary>
-    public void Save()
+    public void Save() => TrySave();
+
+    /// <summary><see cref="Save"/>; true when the file now holds these settings.</summary>
+    internal bool TrySave()
     {
         lock (SaveLock)
         {
             _file ??= new SafeJsonFile(FilePath);
-            StorageNotices.Shared.Save(_file, JsonSerializer.Serialize(this, JsonOptions));
+            return StorageNotices.Shared.Save(_file, JsonSerializer.Serialize(this, JsonOptions));
+        }
+    }
+
+    /// <summary>The text <see cref="Save"/> writes.</summary>
+    internal string ToJson()
+    {
+        lock (SaveLock)
+        {
+            return JsonSerializer.Serialize(this, JsonOptions);
         }
     }
 
@@ -348,6 +446,20 @@ public sealed class WindowPlacement
 
     public bool Maximized { get; set; }
 
+    /// <summary>The same place with the monitor it is on; null in settings from 0.2.3 or older.</summary>
+    public RememberedPlace? Place { get; set; }
+
+    /// <summary><see cref="Place"/>, unless an older SpaceDeck has moved the window since.</summary>
+    internal RememberedPlace? CurrentPlace() =>
+        Place is { IsUsable: true } p && p.Agrees(new CoreRect(Left, Top, Width, Height), Maximized) ? p : null;
+
+    internal void Set(RememberedPlace place)
+    {
+        Place = place;
+        (Left, Top, Width, Height) = place.ToWindowUnits();
+        Maximized = place.Maximized;
+    }
+
     /// <inheritdoc cref="AppSettings.OtherKeys"/>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? OtherKeys { get; set; }
@@ -368,6 +480,21 @@ public sealed class DashboardWindowState
     public double Height { get; set; } = 800;
 
     public bool Maximized { get; set; }
+
+    /// <inheritdoc cref="WindowPlacement.Place"/>
+    public RememberedPlace? Place { get; set; }
+
+    /// <inheritdoc cref="WindowPlacement.CurrentPlace"/>
+    internal RememberedPlace? CurrentPlace() =>
+        HasPosition && Place is { IsUsable: true } p && p.Agrees(new CoreRect(Left, Top, Width, Height), Maximized) ? p : null;
+
+    internal void Set(RememberedPlace place)
+    {
+        Place = place;
+        HasPosition = true;
+        (Left, Top, Width, Height) = place.ToWindowUnits();
+        Maximized = place.Maximized;
+    }
 
     public bool Topmost { get; set; }
 
@@ -417,8 +544,18 @@ public sealed class SidebarSettings
     /// <summary>The dashboard it shows (null = the first one).</summary>
     public string? DashboardId { get; set; }
 
-    /// <summary>Monitor device name (e.g. \\.\DISPLAY2); null or unplugged = the primary monitor.</summary>
+    /// <summary>Monitor device name (e.g. \\.\DISPLAY2); null or unplugged = the primary monitor. Change it with <see cref="ChooseMonitor"/>.</summary>
     public string? Monitor { get; set; }
+
+    /// <summary>Which monitor that is, however Windows numbers the displays; null until the sidebar has been on it (0.2.3 and older).</summary>
+    public RememberedMonitor? MonitorIdentity { get; set; }
+
+    /// <summary>Puts the sidebar on another monitor; its identity is filled in when the sidebar docks there.</summary>
+    public void ChooseMonitor(string deviceName)
+    {
+        Monitor = deviceName;
+        MonitorIdentity = null;
+    }
 
     public SidebarEdge Edge { get; set; } = SidebarEdge.Right;
 
@@ -430,6 +567,9 @@ public sealed class SidebarSettings
 
     /// <summary>0.4–1.</summary>
     public double Opacity { get; set; } = 1;
+
+    /// <summary>The new look's first line: "All within limits" and the clock, or what is wrong. Off: only a word when the readings stopped.</summary>
+    public bool StatusLine { get; set; }
 
     /// <summary>Width in dashboard columns (2–6; 3 ≈ 250 px). Wider dashboards reflow to fit.</summary>
     public int Columns { get; set; } = 3;
@@ -475,7 +615,18 @@ public sealed class RemoteSettings
     /// <summary>Shown in SpaceDeck; typed on a new device to pair it.</summary>
     public string Pin { get; set; } = NewPin();
 
+    /// <summary>Browsers: they may open the dashboards, and with <see cref="AllowControl"/> switch the fan profile.</summary>
     public List<RemoteDevice> Devices { get; set; } = [];
+
+    /// <summary>
+    /// Paired programs (<see cref="RemoteDevice.DataOnly"/>). Apart from <see cref="Devices"/>, as 0.2.3 doesn't know the difference
+    /// and would open everything to them.
+    /// </summary>
+    public List<RemoteDevice> Programs { get; set; } = [];
+
+    /// <summary>Everything that is paired.</summary>
+    [JsonIgnore]
+    public IEnumerable<RemoteDevice> AllPaired => Devices.Concat(Programs);
 
     public static string NewPin() =>
         System.Security.Cryptography.RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
@@ -507,6 +658,10 @@ public sealed class RemoteDevice
 
     public DateTimeOffset? LastSeen { get; set; }
 
+    /// <summary>Paired as a program ("for": "data"): only <c>/data.json</c> and <c>/metrics</c>, not the dashboards or fan profiles. Then it is one of <see cref="RemoteSettings.Programs"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DataOnly { get; set; }
+
     /// <inheritdoc cref="AppSettings.OtherKeys"/>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? OtherKeys { get; set; }
@@ -515,7 +670,7 @@ public sealed class RemoteDevice
 /// <summary>ntfy (ntfy.sh or a self-hosted server): alerts also go to the ntfy phone app.</summary>
 public sealed class NtfySettings
 {
-    public const string DefaultServer = "https://ntfy.sh";
+    public const string DefaultServer = RestoredSettings.DefaultPhoneServer;
 
     public bool Enabled { get; set; }
 

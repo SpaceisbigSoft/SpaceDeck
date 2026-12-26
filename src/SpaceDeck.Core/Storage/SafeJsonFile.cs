@@ -94,9 +94,22 @@ public sealed class SafeJsonFile
             return value;
         }
 
-        var copyIsGood = TryRead(CopyPath, parse, RetryStep, out var copy, out var copyText) == ReadResult.Ok;
+        // Without the file the copy is all there is: a locked one is waited for as long as the file itself.
+        var copyRead = TryRead(CopyPath, parse, read == ReadResult.Locked ? RetryStep : _retryFor, out var copy, out var copyText);
+        var copyIsGood = copyRead == ReadResult.Ok;
         switch (read)
         {
+            case ReadResult.Missing or ReadResult.Damaged when copyRead == ReadResult.Locked:
+                State = StoredFileState.Locked; // the next saves would write over what may be the only good version
+                CanSave = false;
+                return null;
+
+            case ReadResult.Missing when copyRead == ReadResult.Damaged:
+                // Not a first run: there was a file once.
+                KeptAs = KeepDamaged(CopyPath);
+                CanSave = KeptAs is not null;
+                break;
+
             case ReadResult.Locked:
                 State = StoredFileState.Locked;
                 UsedCopy = copyIsGood;
@@ -111,7 +124,7 @@ public sealed class SafeJsonFile
                 _fileIsGood = false;
                 if (copyIsGood || keepDamaged)
                 {
-                    KeptAs = KeepDamaged();
+                    KeptAs = KeepDamaged(FilePath);
                 }
 
                 CanSave = KeptAs is not null;
@@ -148,22 +161,54 @@ public sealed class SafeJsonFile
             return false;
         }
 
-        if (_fileIsGood && File.Exists(FilePath))
-        {
-            try
-            {
-                // Copied, not renamed: there is never a moment without the file itself.
-                File.Copy(FilePath, CopyPath, overwrite: true);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // The copy is only a second safety net; the save matters more.
-            }
-        }
-
-        WriteAtomic(FilePath, text);
+        WriteAtomic(FilePath, text, KeepCopy);
         _fileIsGood = true;
         return true;
+    }
+
+    /// <summary>
+    /// Makes the file on disk the ".bak", once the new one is safely written beside it: a save that fails before that (disk
+    /// full) leaves both as they were.
+    /// </summary>
+    private void KeepCopy()
+    {
+        if (!_fileIsGood || !File.Exists(FilePath))
+        {
+            return;
+        }
+
+        try
+        {
+            var text = File.ReadAllText(FilePath);
+            if (!IsJson(text))
+            {
+                KeepDamaged(FilePath); // damaged since it was read: the copy there is may be the last good one
+                return;
+            }
+
+            // Copied, not renamed: there is never a moment without the file itself. Written beside the last copy first, so a
+            // full disk leaves that one whole.
+            WriteAtomic(CopyPath, text);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The copy is only a second safety net; the save matters more.
+        }
+    }
+
+    private static bool IsJson(string text)
+    {
+        try
+        {
+            using (System.Text.Json.JsonDocument.Parse(text))
+            {
+                return true;
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -189,7 +234,10 @@ public sealed class SafeJsonFile
     /// Writes <paramref name="text"/> to a temporary file, waits until it is really on the disk, then puts it in place in
     /// one step: a crash, a full disk or a power cut leaves either the old file or the new one, never a cut-off or empty one.
     /// </summary>
-    public static void WriteAtomic(string path, string text)
+    public static void WriteAtomic(string path, string text) => WriteAtomic(path, text, null);
+
+    /// <param name="beforeReplacing">Runs when the new file is on the disk and the old one still in its place.</param>
+    private static void WriteAtomic(string path, string text, Action? beforeReplacing)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         if (Path.GetDirectoryName(path) is { Length: > 0 } directory)
@@ -206,6 +254,7 @@ public sealed class SafeJsonFile
                 stream.Flush(flushToDisk: true);
             }
 
+            beforeReplacing?.Invoke();
             for (var attempt = 1; ; attempt++)
             {
                 try
@@ -273,12 +322,12 @@ public sealed class SafeJsonFile
         }
     }
 
-    private string? KeepDamaged()
+    private static string? KeepDamaged(string path)
     {
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
         for (var n = 1; n <= 20; n++)
         {
-            var target = $"{FilePath}.unreadable-{stamp}{(n == 1 ? "" : "-" + n.ToString(CultureInfo.InvariantCulture))}";
+            var target = $"{path}.unreadable-{stamp}{(n == 1 ? "" : "-" + n.ToString(CultureInfo.InvariantCulture))}";
             if (File.Exists(target))
             {
                 continue;
@@ -286,7 +335,7 @@ public sealed class SafeJsonFile
 
             try
             {
-                File.Copy(FilePath, target, overwrite: false);
+                File.Copy(path, target, overwrite: false);
                 return target;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

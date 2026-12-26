@@ -1,6 +1,6 @@
 # Screen pipe — cooler screen frames from the collector to the FanControl plugin
 
-SpaceDeck can show one of its dashboards on a cooler's own screen (first: the Lian Li GA II LCD, 480×480). The app
+SpaceDeck can show one of its dashboards, or a ready-made display, on a cooler's own screen (first: the Lian Li GA II LCD, 480×480). The app
 draws the frame, the collector passes it on, and SpaceDeck's FanControl plugin
 (`SpaceisbigSoft/SpaceDeck.FanControl.LianLi`, branch `spacedeck`) sends it to the cooler, because the plugin is the
 only program that opens the cooler (one owner, one lock for status, pump and screen).
@@ -12,17 +12,23 @@ SpaceDeck.App ──app pipe (ScreenFrame)──► Collector ──\\.\pipe\Spa
 ```
 
 **Note (pictures, GIFs, videos):** besides a dashboard, the app can show a still picture, an animated GIF, a video
-or a slideshow (Settings → Cooler screen). Those are drawn, scaled and turned in the app and arrive here as the same
+or a slideshow (Screens → Cooler screen; classic look: Settings → Cooler screen). Those are drawn, scaled and turned in the app and arrive here as the same
 ScreenFrame JPEGs, at most 30 a second (the app's own "max frames a second", 24 by default); nothing on this pipe
-changes, and every rule below (one sender per screen, never a repeated frame, the 20 s failsafe) applies as it is.
+changes, and every rule below (one sender per screen, never a repeated frame, black after 20 s) applies as it is.
 
 **What a frame can do:** show a picture on the cooler's screen. Nothing on this pipe is a fan, pump or lighting
 command, and the plugin builds every USB packet itself; the only bytes from the pipe that reach the cooler are a
 JPEG's, as the payload of 0x0E SendJpeg (`docs/registers/lianli-galahad2-screen-and-ring.md`).
 
-**Failsafe:** the cooler drops a frame and shows its built-in screen about 20 s after the last one. Every stage only
-ever passes *new* frames on and never repeats an old one, so when the app stops drawing (closed, crashed, the screen
-turned off in Settings), the cooler shows its own screen again within ~25 s. Nothing has to be undone.
+**Failsafe:** the cooler keeps the last frame for good (dev PC, 0x7395 fw 1.6, 2026-12-24: five minutes and more), so old
+numbers would look current. Every stage only ever passes *new* frames on and never repeats an old one. When the app stops
+drawing (closed, crashed, the screen turned off in Settings), the collector sends a black picture 20 s after the last
+frame (`ScreenRest`), and once more 20 s later, because the plugin may just be in its 15 s pause after a slow frame; one that
+couldn't be written to the plugin stays due. When the collector stops, it sends one at once and closes the pipe about 0.3 s after it was written. Only screens
+that got a frame from this collector are turned black. Not covered: FanControl closed or a collector that is killed while
+the app is closed too (nothing is left that could send). When the readings
+stop while a dashboard or a ready-made display is on, the app (for a dashboard in the new look only; the classic look goes on with dashes) sends one last new frame
+with dashes and "No readings since 9:14 PM", then nothing until they are back.
 
 ## 1. Which coolers have a screen — plugin pipe catalog
 
@@ -37,7 +43,7 @@ The plugin's `catalog` line (`docs/PLUGIN-PIPE.md`, version 1) gets an optional 
 - The plugin lists it only for a cooler it can drive a screen on (product 0x7391, 0x7395).
 
 The collector shows it to the app as part of the hardware info (hardware id `lianli:/LianLi/0`, screen size), so
-Settings can list "Cooler screens".
+the app can list the cooler screens.
 
 ## 2. App → collector
 
@@ -127,10 +133,18 @@ it has no screen for is ignored (logged once).
   5 s without sending.
 - Sends it on that cooler's worker thread, between the status polls, as 0x0E in 1013-byte B packets, at most
   30 frames a second per cooler on average and at most one per worker tick: a token bucket of 3, refilled at 30 a
-  second, so jittered frames at up to 30 a second are all sent at once; a frame without a token waits for a later
+  second, so jittered frames at up to 30 a second need not wait for a token; a frame without one waits for a later
   tick, replaced by any newer one. The status poll
   stays at most every 500 ms however often frames wake the worker. A failed write costs the frame and is logged; fan
-  and pump control never wait on a screen frame for more than one transfer.
+  and pump control never wait on a screen frame for more than one transfer and, since 2.0.183, the wait below.
+- **Waits for the cooler between frames (since plugin 2.0.183):** it sends a status request (0x81) behind each frame and
+  waits up to 100 ms for the answer before the next frame; one missing answer pauses frames for 1 s. A frame that
+  arrives meanwhile stays in the slot, replaced by any newer one. The cooler sends nothing back for 0x0E itself (dev PC,
+  0x7395 fw 1.6, 2026-12-24). Measured there: answers 32 ms after the frame on average at 1 frame a second, 27 ms (49 ms
+  at most) at 28.6.
+  Why: that day the cooler's USB side hung four times within 18 hours of moving pictures at 24–30 frames a second, and
+  only a restart of the USB device by Windows brought it back. The cause is not proven, and whether the wait prevents it
+  is open (24-hour test since 2026-12-24 20:10). Details: `docs/registers/lianli-galahad2-screen-and-ring.md`, 0x0E.
 - Once a minute while frames are sent, `plugin.log` has one line per cooler: frames sent, frames dropped before
   sending (replaced or expired), the average and longest time to write one frame, and the average frame size.
 - Never repeats a frame, never sends anything to the screen without a frame, and sends nothing to the screen when

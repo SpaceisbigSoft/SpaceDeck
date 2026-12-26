@@ -24,6 +24,9 @@ public enum NoticeKind
     Storage,
     Alerts,
     PausedAutomation,
+
+    /// <summary>Once after an update: default limits that are new on this PC (<see cref="Alerts.NewLimits"/>).</summary>
+    NewLimits,
 }
 
 /// <summary>How much a collector or sensor-source problem matters next to the other notices.</summary>
@@ -93,6 +96,9 @@ public static class AppNotices
             ? new(NoticeSeverity.Info, until is null ? "Automation rules are paused until you resume them." : $"Automation rules are paused until {until}.", "Resume")
             : null;
 
+    /// <summary>Default limits that came with an update (<see cref="NewLimits.Text"/>), until the user looks at them; null when none.</summary>
+    public static AppNotice? ForNewLimits(string? text) => text is null ? null : new(NoticeSeverity.Info, text, "Show limits");
+
     /// <summary>A problem with the user's own files (settings not read or not saved), until the user closes it; null when none.</summary>
     public static AppNotice? ForStorage(string? problem) => problem is null ? null : new(NoticeSeverity.Warning, problem, "OK");
 
@@ -105,11 +111,15 @@ public static class AppNotices
     /// PCs have no such hardware.
     /// </summary>
     /// <param name="hardware">The catalog's hardware; it keeps the plugin's once it has connected.</param>
-    public static SourceStatusEntry? SourceProblem(IEnumerable<SourceStatusEntry> sources, IEnumerable<HardwareInfo> hardware)
+    public static SourceStatusEntry? SourceProblem(IEnumerable<SourceStatusEntry> sources, IEnumerable<HardwareInfo> hardware) =>
+        SourceProblems(sources, hardware).FirstOrDefault();
+
+    /// <summary>All problems <see cref="SourceProblem"/> picks from, most severe first.</summary>
+    public static IReadOnlyList<SourceStatusEntry> SourceProblems(IEnumerable<SourceStatusEntry> sources, IEnumerable<HardwareInfo> hardware)
     {
         ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(hardware);
-        return sources
+        return [.. sources
             .Where(s => s.Status != SourceStatus.Ok && s.Source != ScreenPipeProtocol.StatusSource
                 && !(s.Source == PluginSource && s.Status == SourceStatus.DeviceNotFound && !hardware.Any(h => h.Source == PluginSource)))
             .OrderBy(s => s.Status switch
@@ -118,18 +128,18 @@ public static class AppNotices
                 SourceStatus.DriverMissing => 1,
                 SourceStatus.NotElevated => 2,
                 _ => 3,
-            })
-            .FirstOrDefault();
+            })];
     }
 
     /// <summary>
     /// What the notice bar shows, most important first: no readings at all (anything else on screen is old then),
-    /// critical alerts, the user's files, sensor-source errors, warnings, information, paused rules. An alert's level has
+    /// critical alerts, the user's files, sensor-source errors, warnings, information, paused rules, new limits. An alert's level has
     /// its own debounce and hysteresis (<see cref="AlertTracker"/>), so the bar doesn't flip with a reading at its limit.
     /// </summary>
     /// <param name="system">The collector or sensor-source problem there is, or null.</param>
     /// <param name="alerts">The highest active alert level.</param>
-    public static NoticeKind Pick(SystemNoticeRank? system, bool storage, AlertLevel alerts, bool paused) =>
+    /// <param name="newLimits">An update brought limits the user hasn't looked at.</param>
+    public static NoticeKind Pick(SystemNoticeRank? system, bool storage, AlertLevel alerts, bool paused, bool newLimits = false) =>
         system == SystemNoticeRank.NoReadings ? NoticeKind.System
         : alerts == AlertLevel.Critical && system != SystemNoticeRank.Replay ? NoticeKind.Alerts
         : storage ? NoticeKind.Storage
@@ -137,5 +147,6 @@ public static class AppNotices
         : alerts != AlertLevel.Normal ? NoticeKind.Alerts
         : system is not null ? NoticeKind.System
         : paused ? NoticeKind.PausedAutomation
+        : newLimits ? NoticeKind.NewLimits
         : NoticeKind.None;
 }

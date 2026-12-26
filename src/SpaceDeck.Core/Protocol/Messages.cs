@@ -23,6 +23,8 @@ namespace SpaceDeck.Core.Protocol;
 [Union(9, typeof(ScreenFrameRequest))]
 [Union(10, typeof(StabilityMessage))]
 [Union(11, typeof(RestartSensorsRequest))]
+[Union(12, typeof(RestartCoolerUsbRequest))]
+[Union(13, typeof(CoolerRestartMessage))]
 public interface IProtocolMessage;
 
 public static class ProtocolInfo
@@ -88,6 +90,9 @@ public sealed record HistoryRequest(
 /// <see cref="Min"/>/<see cref="Max"/> are set when samples were combined (per point). When the answer was too big for
 /// one frame, <see cref="NextFromUnixMs"/> says where to continue.
 /// </summary>
+/// <param name="RowMs">What one row stands for: 0 = a sample, a minute or an hour. Null = several stored rows were combined
+/// into a point, or the collector is older than 0.3.0.</param>
+/// <param name="RowMinutes">With hourly rows: in how many minutes of each hour a sensor had readings, parallel to <see cref="Values"/>; 0 = not known.</param>
 [MessagePackObject]
 public sealed record HistoryResponse(
     [property: Key(0)] int RequestId,
@@ -96,7 +101,9 @@ public sealed record HistoryResponse(
     [property: Key(3)] float?[][] Values,
     [property: Key(4)] float?[][]? Min = null,
     [property: Key(5)] float?[][]? Max = null,
-    [property: Key(6)] long? NextFromUnixMs = null) : IProtocolMessage;
+    [property: Key(6)] long? NextFromUnixMs = null,
+    [property: Key(7)] long? RowMs = null,
+    [property: Key(8)] int[][]? RowMinutes = null) : IProtocolMessage;
 
 /// <summary>Client → server (v3): restart min/max tracking for these sensors, or all when <see cref="SensorIds"/> is null.</summary>
 [MessagePackObject]
@@ -126,6 +133,120 @@ public sealed record ScreenFrameRequest(
 public sealed record RestartSensorsRequest : IProtocolMessage;
 
 /// <summary>
+/// Client → server (appended in 0.3.0 within v4): the user pressed "Restart cooler USB". The collector checks everything
+/// itself (<c>CoolerRestartRules</c>) and finds the device itself: the request names none. Send it only to a collector that
+/// sent a <see cref="CoolerRestartMessage"/>; taken only from a client that may change things (as
+/// <see cref="SetConfigRequest"/>). The answer is a fresh <see cref="CoolerRestartMessage"/>.
+/// </summary>
+/// <param name="SentUnixMs">When the user pressed. A press that is older than a few seconds when the collector gets to it, or that
+/// doesn't say, is refused: a restart must not come as a surprise.</param>
+[MessagePackObject]
+public sealed record RestartCoolerUsbRequest([property: Key(0)] long? SentUnixMs = null) : IProtocolMessage;
+
+/// <summary>
+/// Server → client (appended in 0.3.0 within v4): whether the cooler's USB connection may be restarted now, and how the last
+/// restart went. Sent after Hello and when it changes; an older collector never sends it.
+/// </summary>
+/// <param name="Block">Why a restart is refused now, or <see cref="CoolerRestartBlock.None"/>. What this one client may do is
+/// <see cref="CollectorStatusMessage.ChangesRefused"/>.</param>
+/// <param name="Stage">The last restart, until the cooler has answered for a while.</param>
+/// <param name="SilentSinceUnixMs">Since when the cooler hasn't answered; null while it does.</param>
+/// <param name="PumpRpm">The motherboard's pump header; null when there is no reading (also while a jump of its speed waits to be
+/// confirmed), or nothing to decide.</param>
+/// <param name="CpuCelsius">The hottest CPU reading; null as above.</param>
+/// <param name="AvailableAtUnixMs">When a time limit ends (<see cref="CoolerRestartBlock.TooSoon"/>, <see cref="CoolerRestartBlock.TooManyToday"/>,
+/// <see cref="CoolerRestartBlock.PcJustStarted"/>, <see cref="CoolerRestartBlock.ClockUnsure"/>).</param>
+/// <param name="PumpAlarm">What the pump did since the last restart started.</param>
+/// <param name="CoolantCelsius">The coolant, once the cooler answers again.</param>
+/// <param name="PumpHeader">The name of the header <paramref name="PumpRpm"/> is from; null when the board has none named for a
+/// pump, or nothing to decide. Whether the cooler's pump is on it isn't known: say what the header reads, not what the pump does.</param>
+/// <param name="PumpElsewhere">Another header that turns, when the pump header has read 0 rpm all along or there is none; else null.</param>
+[MessagePackObject]
+public sealed record CoolerRestartMessage(
+    [property: Key(0)] CoolerRestartBlock Block,
+    [property: Key(1)] CoolerRestartStage Stage = CoolerRestartStage.None,
+    [property: Key(2)] long? SilentSinceUnixMs = null,
+    [property: Key(3)] int? PumpRpm = null,
+    [property: Key(4)] int? CpuCelsius = null,
+    [property: Key(5)] long? AvailableAtUnixMs = null,
+    [property: Key(6)] CoolerPumpAlarm PumpAlarm = CoolerPumpAlarm.None,
+    [property: Key(7)] float? CoolantCelsius = null,
+    [property: Key(8)] CoolerRestartRun? LastRun = null,
+    [property: Key(9)] string? PumpHeader = null,
+    [property: Key(10)] string? PumpElsewhere = null) : IProtocolMessage;
+
+/// <param name="Attempts">How often Windows was asked (again only when it refused).</param>
+/// <param name="ExitCode">Windows' last answer (0 = restarted); null while it hasn't given one.</param>
+/// <param name="StoppedBy">Windows refused, and this check no longer held before the next try; else <see cref="CoolerRestartBlock.None"/>.</param>
+/// <param name="PumpHeader">The header the lowest speed or the pump alarm is from; with several, not always the one shown now.</param>
+[MessagePackObject]
+public sealed record CoolerRestartRun(
+    [property: Key(0)] long StartedUnixMs,
+    [property: Key(1)] int Attempts,
+    [property: Key(2)] int? ExitCode,
+    [property: Key(3)] int? PumpBeforeRpm,
+    [property: Key(4)] int? PumpLowestRpm,
+    [property: Key(5)] CoolerRestartBlock StoppedBy = CoolerRestartBlock.None,
+    [property: Key(6)] string? PumpHeader = null);
+
+/// <summary>Why the cooler's USB connection may not be restarted. Wire format: append only.</summary>
+public enum CoolerRestartBlock
+{
+    None,
+
+    /// <summary>No plugin is connected that reports on a cooler.</summary>
+    NoCooler,
+
+    /// <summary>The cooler answers, or was only just lost: nothing to restart.</summary>
+    Answering,
+    SilentTooShort,
+    NotSeenByWindows,
+    Unsupported,
+    SeveralCoolers,
+    PumpNoReading,
+    PumpSlow,
+    PumpNotSteady,
+    CpuNoReading,
+    CpuHot,
+    Running,
+    TooSoon,
+    TooManyToday,
+    CannotRecord,
+
+    /// <summary>Only in <see cref="CoolerRestartRun.StoppedBy"/>: the client that asked may no longer change things, or is gone.</summary>
+    NotAllowed,
+
+    /// <summary>The PC started less than 10 minutes ago and the last restart was before that: only the clock knows how long.</summary>
+    PcJustStarted,
+
+    /// <summary>As <see cref="TooManyToday"/>, but the PC's clock contradicts the times that were written down.</summary>
+    ClockUnsure,
+
+    /// <summary>As <see cref="CannotRecord"/>, but the file with the times just can't be opened at the moment; it is tried again.</summary>
+    CannotReadTimes,
+}
+
+/// <summary>How the last restart of the cooler's USB connection went. Wire format: append only.</summary>
+public enum CoolerRestartStage
+{
+    None,
+    Working,
+    AnsweringAgain,
+    StillNoAnswer,
+
+    /// <summary>Windows didn't restart the device.</summary>
+    WindowsRefused,
+}
+
+/// <summary>What the pump did during and after a restart. Wire format: append only.</summary>
+public enum CoolerPumpAlarm
+{
+    None,
+    Slow,
+    NoReading,
+}
+
+/// <summary>
 /// Client → server: change collector settings. Null fields are left unchanged. With <see cref="Persist"/> the
 /// collector also writes the result to collector.json, so it survives a restart.
 /// </summary>
@@ -145,6 +266,8 @@ public sealed record SetConfigRequest(
 /// min/max and send cooler screen pictures; otherwise why not, for the user (<c>docs/PROTOCOL.md</c>, Permissions).
 /// <see cref="CanRestartSensors"/> (appended in 0.2.3, still protocol 4) is true from a collector that takes
 /// <see cref="RestartSensorsRequest"/>; older ones never send it, so the app hides its button.
+/// <see cref="HourlyHistory"/> (appended in 0.3.0, still protocol 4) is true from a collector that answers history requests
+/// from its hourly files too, up to a year; others, early 0.3.0 builds among them, only reach back as far as their minutes.
 /// </summary>
 [MessagePackObject]
 public sealed record CollectorStatusMessage(
@@ -161,7 +284,8 @@ public sealed record CollectorStatusMessage(
     [property: Key(10)] long? MinMaxResetUnixMs = null,
     [property: Key(11)] bool DiskHistory = false,
     [property: Key(12)] string? ChangesRefused = null,
-    [property: Key(13)] bool CanRestartSensors = false) : IProtocolMessage;
+    [property: Key(13)] bool CanRestartSensors = false,
+    [property: Key(14)] bool HourlyHistory = false) : IProtocolMessage;
 
 /// <summary>Server → client: health of each source, so the UI can show "PawnIO missing" etc.</summary>
 [MessagePackObject]

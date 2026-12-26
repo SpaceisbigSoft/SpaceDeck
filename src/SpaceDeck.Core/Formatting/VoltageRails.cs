@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Model;
 
 namespace SpaceDeck.Core.Formatting;
@@ -14,6 +15,9 @@ public static partial class VoltageRails
 
     /// <summary>Beyond this deviation a rail is critical rather than a warning.</summary>
     public const double CriticalTolerance = 0.08;
+
+    /// <summary>How far from nominal a rail warns and is critical. ATX allows −12 V twice as much as the others.</summary>
+    public static (double Warning, double Critical) TolerancesOf(double nominal) => nominal < 0 ? (0.10, 0.15) : (AtxTolerance, CriticalTolerance);
 
     /// <summary>CMOS battery: below this it's worth replacing soon; below the critical level, settings may be lost.</summary>
     public const double BatteryWarningVolts = 2.8;
@@ -91,20 +95,60 @@ public static partial class VoltageRails
 
         if (IsBattery(n))
         {
-            return v >= BatteryWarningVolts ? RailStatus.Ok
-                : v >= BatteryCriticalVolts ? RailStatus.Warning
+            return v > BatteryWarningVolts ? RailStatus.Ok
+                : v > BatteryCriticalVolts ? RailStatus.Warning
                 : RailStatus.Critical;
         }
 
-        // -12V has a looser ±10% ATX tolerance.
-        var tolerance = n < 0 ? 0.10 : AtxTolerance;
-        var critical = n < 0 ? 0.15 : CriticalTolerance;
-        var deviation = Math.Abs(Deviation(v, n));
+        // Rounded, as 11.4 V is a hair less in a reading's precision; and at the limit counts as past it, as for alerts.
+        var (tolerance, critical) = TolerancesOf(n);
+        var deviation = Math.Round(Math.Abs(Deviation(v, n)), 6);
 
-        return deviation <= tolerance ? RailStatus.Ok
-            : deviation <= critical ? RailStatus.Warning
+        return deviation < tolerance ? RailStatus.Ok
+            : deviation < critical ? RailStatus.Warning
             : RailStatus.Critical;
     }
+
+    /// <summary>The same bands as <see cref="Evaluate"/> as limits, for a rail without an alert rule (the default rules leave out −12 V).</summary>
+    public static AlertRule LimitsFor(string sensorId, double nominal)
+    {
+        if (IsBattery(nominal))
+        {
+            return new AlertRule { SensorId = sensorId, WarningBelow = BatteryWarningVolts, CriticalBelow = BatteryCriticalVolts };
+        }
+
+        var (warning, critical) = TolerancesOf(nominal);
+        warning *= Math.Abs(nominal);
+        critical *= Math.Abs(nominal);
+        return new AlertRule
+        {
+            SensorId = sensorId,
+            WarningBelow = Math.Round(nominal - warning, 3),
+            WarningAbove = Math.Round(nominal + warning, 3),
+            CriticalBelow = Math.Round(nominal - critical, 3),
+            CriticalAbove = Math.Round(nominal + critical, 3),
+        };
+    }
+
+    /// <summary>The verdict without the CMOS battery among the rails: it has a lowest voltage and no tolerance, so it is named only when low.</summary>
+    /// <param name="batteries">Each battery's status and reading.</param>
+    public static (RailStatus Status, string Text) Summarize(
+        IReadOnlyList<(RailStatus Status, string Text)> rails, IReadOnlyList<(RailStatus Status, string Text)> batteries)
+    {
+        ArgumentNullException.ThrowIfNull(rails);
+        ArgumentNullException.ThrowIfNull(batteries);
+        var (status, text) = rails.Count == 0 && batteries.Count > 0
+            ? (RailStatus.Unknown, "No standard rails (+12V, +5V, +3.3V, standby) were recognized on this board.")
+            : Summarize(rails);
+        foreach (var low in batteries.Where(b => b.Status is RailStatus.Warning or RailStatus.Critical))
+        {
+            status = status == RailStatus.Critical ? status : low.Status;
+            text = $"{text.TrimEnd()} The CMOS battery is low: {low.Text}.";
+        }
+
+        return (status, text);
+    }
+
     /// <summary>
     /// The Voltages page's one-line verdict. "Within tolerance" needs a reading from every rail: one without counts as
     /// unknown, never as good.

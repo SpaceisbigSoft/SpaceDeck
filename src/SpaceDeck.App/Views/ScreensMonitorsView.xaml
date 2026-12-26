@@ -1,0 +1,46 @@
+<UserControl x:Class="SpaceDeck.App.Views.ScreensMonitorsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:themes="clr-namespace:SpaceDeck.App.Themes"
+             xmlns:controls="clr-namespace:SpaceDeck.App.Controls">
+  <UserControl.Resources>
+    <themes:VisibleWhenConverter x:Key="VisibleWhen" />
+  </UserControl.Resources>
+  <!-- Screens → Other monitors: dashboards in their own windows. -->
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <Grid Margin="0,0,18,24">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" MaxWidth="960" />
+      </Grid.ColumnDefinitions>
+      <StackPanel>
+        <controls:SettingRow Title="Show a dashboard on another monitor" Help="It opens in its own window. Drag it where you want it.">
+          <Button x:Name="OpenButton" Style="{DynamicResource Ui.Button}" Content="Open a dashboard…" Click="OpenButton_Click" />
+        </controls:SettingRow>
+
+        <controls:SettingRow Title="New dashboard for a small screen" Status="{Binding Status}"
+                             Help="For a monitor of 1920 × 480 or 480 × 1920 pixels. In its own window it fills one.">
+          <Button Style="{DynamicResource Ui.Button}" Content="New dashboard…" Command="{Binding NewForSmallScreenCommand}" />
+        </controls:SettingRow>
+
+        <Border Style="{DynamicResource NewPages.BlockTitle}"><TextBlock Text="Dashboard windows" Style="{DynamicResource Ui.Heading}" /></Border>
+        <Border Style="{DynamicResource Ui.SettingRow}" Visibility="{Binding HasNoWindows, Converter={StaticResource VisibleWhen}}">
+          <TextBlock Text="No dashboard has had its own window yet." Style="{DynamicResource Ui.Caption}" />
+        </Border>
+        <ItemsControl x:Name="WindowList" ItemsSource="{Binding Windows}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <controls:SettingRow Title="{Binding Name}" Help="{Binding State}">
+                <Button Style="{DynamicResource Ui.Button}" Content="{Binding ButtonText}" AutomationProperties.Name="{Binding ButtonName}"
+                        Command="{Binding DataContext.OpenCommand, ElementName=WindowList}" CommandParameter="{Binding DashboardId}" />
+              </controls:SettingRow>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Border Style="{DynamicResource Ui.SettingRow}">
+          <TextBlock Style="{DynamicResource Ui.Caption}"
+                     Text="Right-click a dashboard window for always on top, opacity, size, full screen, click-through, switching dashboards by itself, and closing it." />
+        </Border>
+      </StackPanel>
+    </Grid>
+  </ScrollViewer>
+</UserControl>

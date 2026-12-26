@@ -43,6 +43,9 @@ public sealed class KnownSensor
 
     public SensorKind Kind { get; set; }
 
+    /// <summary>The name first seen with this id, when another sensor has the id now (a swapped card); else null.</summary>
+    public string? FirstName { get; set; }
+
     /// <summary>Hardware/group name, e.g. "NVIDIA GeForce RTX 3060 Ti".</summary>
     public string Hardware { get; set; } = "";
 }
@@ -55,6 +58,15 @@ public sealed class SensorCustomizations
     public Dictionary<string, SensorOverride> Overrides { get; set; } = new(StringComparer.Ordinal);
 
     public Dictionary<string, KnownSensor> Known { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Processors and graphics cards by hardware id, with the name first seen there; never overwritten, so a section saved
+    /// without a name (<see cref="Dashboards.TileSpec.HardwareName"/>) still knows its card after a swap.
+    /// </summary>
+    public Dictionary<string, string> FirstHardware { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>The hardware ids whose name in <see cref="FirstHardware"/> is known to be right (<see cref="TiedHardware.Remember"/>).</summary>
+    public HashSet<string> CheckedHardware { get; set; } = new(StringComparer.Ordinal);
 
     /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
     [JsonExtensionData]
@@ -149,6 +161,10 @@ public static class CustomizationStore
         c.Known = new Dictionary<string, KnownSensor>(
             (c.Known ?? new Dictionary<string, KnownSensor>()).Where(kv => !string.IsNullOrEmpty(kv.Key) && kv.Value is not null),
             StringComparer.Ordinal);
+        c.FirstHardware = new Dictionary<string, string>(
+            (c.FirstHardware ?? new Dictionary<string, string>()).Where(kv => !string.IsNullOrEmpty(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value)),
+            StringComparer.Ordinal);
+        c.CheckedHardware = new HashSet<string>((c.CheckedHardware ?? []).Where(c.FirstHardware.ContainsKey), StringComparer.Ordinal);
         return c;
     }
 

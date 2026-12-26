@@ -15,6 +15,16 @@ public class SensorAdvisoriesTests
     public void IsStalled_OnlyForZeroRpmWhileDriven(double? rpm, double? duty, bool expected) =>
         Assert.Equal(expected, SensorAdvisories.IsStalled(rpm, duty));
 
+    [Theory]
+    [InlineData(0.0, 0.0, true)]
+    [InlineData(0.0, 29.0, true)]
+    [InlineData(0.0, 30.0, false)] // stalled
+    [InlineData(0.0, null, false)] // an empty header reads 0 too
+    [InlineData(600.0, 20.0, false)]
+    [InlineData(null, 0.0, false)]
+    public void IsStoppedOnPurpose_NeedsALowDuty(double? rpm, double? duty, bool expected) =>
+        Assert.Equal(expected, SensorAdvisories.IsStoppedOnPurpose(rpm, duty));
+
     [Fact]
     public void IsStalled_IgnoresNaN()
     {

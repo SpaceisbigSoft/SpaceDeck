@@ -1,0 +1,61 @@
+<UserControl x:Class="SpaceDeck.App.Views.RowBarsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="False">
+  <!--
+    "Which rows show a bar" (DataContext: SectionRowChoices). In the tile editor a row can also be hidden and renamed here
+    (IsFull); the sidebar builder only lists the rows that can have a bar.
+  -->
+  <UserControl.Resources>
+    <DataTemplate x:Key="BarTicks">
+      <StackPanel Orientation="Horizontal">
+        <CheckBox Content="Bar" IsChecked="{Binding IsBar}" Style="{DynamicResource Ui.CheckBox}" Width="106"
+                  AutomationProperties.Name="{Binding AutomaticName, StringFormat='{}{0} as a bar'}" />
+        <!-- Without a bar a row always has its number. -->
+        <CheckBox Content="Number" IsChecked="{Binding HasNumber}" IsEnabled="{Binding IsBar}" Style="{DynamicResource Ui.CheckBox}" Width="86"
+                  AutomationProperties.Name="{Binding AutomaticName, StringFormat='Number after the {0} bar'}" />
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate x:Key="Short">
+      <Border Style="{DynamicResource Ui.SettingRow}" Padding="0,8">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="196" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Text="{Binding Name}" Style="{DynamicResource Ui.Label}" VerticalAlignment="Center" Margin="0,0,16,0" />
+          <ContentControl Grid.Column="1" Content="{Binding}" ContentTemplate="{StaticResource BarTicks}" Focusable="False" />
+        </Grid>
+      </Border>
+    </DataTemplate>
+
+    <DataTemplate x:Key="Full">
+      <Border Style="{DynamicResource Ui.SettingRow}" Padding="0,6">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="196" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="208" />
+          </Grid.ColumnDefinitions>
+          <CheckBox IsChecked="{Binding IsShown}" Style="{DynamicResource Ui.CheckBox}" VerticalAlignment="Center" Margin="0,0,16,0"
+                    AutomationProperties.Name="{Binding AutomaticName, StringFormat='Show {0}'}">
+            <TextBlock Text="{Binding AutomaticName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding AutomaticName}" />
+          </CheckBox>
+          <TextBox Grid.Column="1" Text="{Binding Custom, UpdateSourceTrigger=PropertyChanged}" Style="{DynamicResource Ui.TextBox}" Tag="Automatic" VerticalAlignment="Center" MaxWidth="280"
+                   HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding AutomaticName, StringFormat='New name for {0}'}" />
+          <ContentControl Grid.Column="2" Content="{Binding}" ContentTemplate="{StaticResource BarTicks}" Focusable="False" Margin="16,0,0,0" VerticalAlignment="Center"
+                          Visibility="{Binding CanBeBar, Converter={StaticResource VisibleWhen}}" />
+          <TextBlock Grid.Column="2" Text="{Binding BarHint}" Style="{DynamicResource Ui.Caption}" Margin="16,0,0,0" VerticalAlignment="Center"
+                     Visibility="{Binding BarHint, Converter={StaticResource VisibleWhen}}" />
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <StackPanel>
+    <TextBlock x:Name="Heading" Text="Which rows show a bar" Style="{DynamicResource Ui.Heading}" Margin="0,0,0,8" />
+    <TextBlock x:Name="Hint" Text="Uncheck a row to hide it. An empty name is the automatic one." Style="{DynamicResource Ui.Caption}" Margin="0,-4,0,8" />
+    <ItemsControl x:Name="List" Focusable="False" />
+  </StackPanel>
+</UserControl>

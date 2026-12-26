@@ -61,6 +61,107 @@ public sealed class HistoryTable
         }
     }
 
+    /// <summary>
+    /// Makes one row of neighbouring rows with the same time (sort first): the lowest and highest of all, the mean of their
+    /// averages (each counts as much as the others), and where only one row has a reading, that one.
+    /// </summary>
+    public void MergeSameTimes()
+    {
+        var last = 0;
+        int[]? counts = null; // how many averages are in each value of the row so far; only there while rows are merged
+        for (var r = 1; r < Count; r++)
+        {
+            if (Times[r] == Times[last])
+            {
+                // New arrays: a row's lowest and highest can be the very array of its values.
+                var low = Merge(Min?[last], Min?[r], Math.Min);
+                var high = Merge(Max?[last], Max?[r], Math.Max);
+                counts ??= [.. Values[last].Select(v => float.IsNaN(v) ? 0 : 1)];
+                var values = new float[Columns];
+                for (var c = 0; c < values.Length; c++)
+                {
+                    var (a, b) = (Values[last][c], Values[r][c]);
+                    values[c] = float.IsNaN(b) ? a : float.IsNaN(a) ? b : ((a * counts[c]) + b) / (counts[c] + 1);
+                    counts[c] += float.IsNaN(b) ? 0 : 1;
+                }
+
+                Values[last] = values;
+                Set(last, Values[last], low, high);
+                continue;
+            }
+
+            last++;
+            counts = null;
+            if (last != r)
+            {
+                Times[last] = Times[r];
+                Set(last, Values[r], Min?[r], Max?[r]);
+            }
+        }
+
+        var extra = Count - last - 1;
+        if (extra > 0)
+        {
+            Times.RemoveRange(last + 1, extra);
+            Values.RemoveRange(last + 1, extra);
+            Min?.RemoveRange(last + 1, extra);
+            Max?.RemoveRange(last + 1, extra);
+        }
+
+        void Set(int row, float[] values, float[]? low, float[]? high)
+        {
+            Values[row] = values;
+            if (Min is not null)
+            {
+                Min[row] = low!;
+            }
+
+            if (Max is not null)
+            {
+                Max[row] = high!;
+            }
+        }
+
+        static float[]? Merge(float[]? a, float[]? b, Func<float, float, float> both) => a is null || b is null
+            ? null
+            : [.. a.Zip(b, (x, y) => float.IsNaN(x) ? y : float.IsNaN(y) ? x : both(x, y))];
+    }
+
+    /// <summary>The same rows with only these columns, in this order.</summary>
+    public HistoryTable Select(int[] columns)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+        var result = new HistoryTable(columns.Length, Min is not null);
+        float[] Pick(float[] row) => [.. columns.Select(c => row[c])];
+        for (var r = 0; r < Count; r++)
+        {
+            result.Add(Times[r], Pick(Values[r]), Min is null ? null : Pick(Min[r]), Max is null ? null : Pick(Max[r]));
+        }
+
+        return result;
+    }
+
+    /// <summary>The same rows with one more column at the end, or with <paramref name="column"/> replaced.</summary>
+    /// <param name="values">One per row.</param>
+    public HistoryTable With(float[] values, int column = -1)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var result = new HistoryTable(column < 0 ? Columns + 1 : Columns, Min is not null);
+        for (var r = 0; r < Count; r++)
+        {
+            float[] Put(float[] row)
+            {
+                float[] copy = column < 0 ? [.. row, 0] : [.. row];
+                copy[column < 0 ? ^1 : column] = values[r];
+                return copy;
+            }
+
+            result.Add(Times[r], Put(Values[r]), Min is null ? null : Put(Min[r]), Max is null ? null : Put(Max[r]));
+        }
+
+        return result;
+    }
+
     /// <summary>Adds another table's rows (its values only when this table has no range).</summary>
     public HistoryTable Append(HistoryTable other)
     {
@@ -129,24 +230,44 @@ public sealed class HistoryTable
 /// <summary>Averages history rows into at most N evenly spaced points, keeping each point's min and max.</summary>
 public static class HistoryBuckets
 {
-    public static HistoryTable Bucket(HistoryTable table, long fromUnixMs, long toUnixMs, int maxPoints)
+    /// <param name="table">Rows, oldest first.</param>
+    /// <param name="maxPoints">0 = every row as it is.</param>
+    /// <param name="rowMs">What one row stands for (a minute, an hour), so one missing row is a gap; 0 = samples, whose gaps
+    /// <see cref="HistoryGaps"/> finds.</param>
+    /// <returns>Points with a range. Where there are no samples (the PC was off), one point without readings breaks the line.</returns>
+    public static HistoryTable Bucket(HistoryTable table, long fromUnixMs, long toUnixMs, int maxPoints, long rowMs = 0)
     {
         ArgumentNullException.ThrowIfNull(table);
-        if (maxPoints <= 0 || table.Count <= maxPoints)
+        if (maxPoints <= 0)
         {
-            if (table.Min is not null || maxPoints <= 0)
-            {
-                return table;
-            }
+            return table;
+        }
 
+        var step = rowMs > 0 ? rowMs : HistoryGaps.UsualStep(table.Times);
+        bool GapBefore(int r) => rowMs > 0
+            ? r > 0 && table.Times[r] - table.Times[r - 1] > rowMs + (rowMs / 2)
+            : HistoryGaps.IsBefore(table.Times, r, step);
+
+        var nothing = new float[table.Columns];
+        Array.Fill(nothing, float.NaN);
+        if (table.Count <= maxPoints)
+        {
             // Callers asked for points: always include a range, even when nothing had to be combined.
             var withRange = new HistoryTable(table.Columns, withRange: true);
             for (var i = 0; i < table.Count; i++)
             {
-                withRange.Add(table.Times[i], table.Values[i]);
+                if (GapBefore(i))
+                {
+                    withRange.Add(table.Times[i - 1] + Math.Max(1, step), nothing);
+                }
+
+                withRange.Add(table.Times[i], table.Values[i], table.Min?[i], table.Max?[i]);
             }
 
-            return withRange;
+            if (withRange.Count <= maxPoints)
+            {
+                return withRange;
+            }
         }
 
         var span = Math.Max(1, toUnixMs - fromUnixMs + 1);
@@ -197,12 +318,11 @@ public static class HistoryBuckets
                 Flush();
                 Reset();
 
-                // Skipped buckets mean a gap (collector off): a NaN point stops charts drawing a line across it.
-                if (bucket != long.MinValue && b > bucket + 1)
+                // Skipped buckets with a gap (collector off): a NaN point stops charts drawing a line across it. Without
+                // one, the points are only closer together than the samples.
+                if (bucket != long.MinValue && b > bucket + 1 && GapBefore(r))
                 {
-                    var gap = new float[columns];
-                    Array.Fill(gap, float.NaN);
-                    result.Add(fromUnixMs + ((bucket + 1) * width), gap, gap, gap);
+                    result.Add(fromUnixMs + ((bucket + 1) * width), nothing);
                 }
 
                 bucket = b;

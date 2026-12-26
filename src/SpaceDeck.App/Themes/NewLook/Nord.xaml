@@ -1,0 +1,27 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+  <!-- New look of Nord: only what differs from Skins/Nord.xaml, which is loaded first and stays as it was (classic). -->
+
+  <SolidColorBrush x:Key="Skin.Line.Second" Color="#C5CDDB" />
+  <!-- 3:1, like every other state mark. -->
+  <SolidColorBrush x:Key="Skin.Unknown" Color="#A4AFC3" />
+  <SolidColorBrush x:Key="Skin.Connecting" Color="#A4AFC3" />
+  <SolidColorBrush x:Key="Skin.Disconnected" Color="#FDA4AA" />
+  <!-- Colour 3 of the classic skin is (nearly) its warning or full-load colour. -->
+  <SolidColorBrush x:Key="Skin.Series.3" Color="#7FD1C1" />
+
+  <!-- Skin.Rule where a line must stay behind others (unavailable controls, the line under tabs). -->
+  <SolidColorBrush x:Key="Skin.Rule.Quiet" Color="#4C566A" />
+
+  <!-- The accent choice "Blue": the classic one is the full-load blue. -->
+  <SolidColorBrush x:Key="Skin.Accent.Blue" Color="#8FC1FF" />
+  <!-- "Indigo": the classic one is too close to the full-load blue. -->
+  <SolidColorBrush x:Key="Skin.Accent.Indigo" Color="#B4A7FF" />
+
+  <sys:Double x:Key="Skin.Size.Heading">16</sys:Double>
+  <sys:Double x:Key="Skin.Size.Tiny">12</sys:Double>
+  <sys:Double x:Key="Skin.BarThickness">6</sys:Double>
+
+</ResourceDictionary>

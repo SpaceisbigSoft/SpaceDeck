@@ -40,6 +40,34 @@ public static partial class MemorySlots
         return null;
     }
 
+    /// <summary>LibreHardwareMonitor's name for a stick's temperature: "DIMM #1", counted from 0.</summary>
+    public static bool IsStickName(string name) => StickNumber().IsMatch(name);
+
+    /// <summary>
+    /// The sticks' names by slot ("DIMM #1", "DIMM #3" in slots 2 and 4 → "DIMM 2", "DIMM 4"). Both lists are in slot order.
+    /// All null when it isn't certain which stick is where: other counts, an unknown slot, or one number twice.
+    /// </summary>
+    public static IReadOnlyList<string?> StickNames(IReadOnlyList<string> sticks, IReadOnlyList<int?> slots)
+    {
+        ArgumentNullException.ThrowIfNull(sticks);
+        ArgumentNullException.ThrowIfNull(slots);
+        var isCertain = sticks.Count == slots.Count && slots.All(s => s is not null) && slots.Distinct().Count() == slots.Count && sticks.All(IsStickName);
+        return [.. sticks.Select((_, i) => isCertain ? string.Create(CultureInfo.InvariantCulture, $"DIMM {slots[i]}") : null)];
+    }
+
+    /// <summary>
+    /// The heading over a stick with its slot in place of the number counted from 0: "G.Skill DDR5 - #1" → "G.Skill DDR5 - DIMM 2",
+    /// "F5-8000J4048F24G (#1)" → "F5-8000J4048F24G (DIMM 2)". A name without such a number stays.
+    /// </summary>
+    /// <param name="slotName">From <see cref="StickNames"/>.</param>
+    public static string GroupHeading(string groupName, string slotName) => TrailingNumber().Replace(groupName, slotName);
+
+    [GeneratedRegex(@"#\d{1,2}(?=\)?$)", RegexOptions.CultureInvariant)]
+    private static partial Regex TrailingNumber();
+
+    [GeneratedRegex(@"^DIMM #\d{1,2}$", RegexOptions.CultureInvariant)]
+    private static partial Regex StickNumber();
+
     [GeneratedRegex(@"DIMM[_ -]?(?<ch>[A-H])(?<n>[1-4])\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex LetterDigit();
 

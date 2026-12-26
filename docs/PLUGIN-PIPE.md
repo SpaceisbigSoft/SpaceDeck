@@ -2,8 +2,10 @@
 
 The SpaceDeck collector takes sensor readings from SpaceDeck's own FanControl plugin (the Lian Li plugin,
 `SpaceisbigSoft/SpaceDeck.FanControl.LianLi`) over a second named pipe. Readings only: nothing on this pipe is ever a command,
-and the collector never acts on what it receives except to show it. SpaceDeck's app and collector stay read-only for
-fans and pumps; FanControl, through the plugin, does all fan control.
+and nothing received here makes the collector act by itself. It shows the readings, and uses one of them as a condition: when
+the user presses "Restart cooler USB", the plugin must have reported the cooler as `notAnswering` for at least 2 minutes
+([PROTOCOL.md](PROTOCOL.md#restarting-the-coolers-usb-connection)). SpaceDeck's app and collector never control fans or
+pumps; FanControl, through the plugin, does all fan control.
 
 ## Transport
 
@@ -120,8 +122,10 @@ unknown `state` or an id already listed is skipped. At most 32 devices are kept.
   minutes ago. Its temperature and screen are off. Check the pump speed in FanControl."), which the app shows in its
   notice bar and in Diagnostics; the age goes on between lines. The screen pipe's status (`lianli-screen`) is then `Error`
   too if that cooler has a screen, and `DeviceNotFound` while it is `missing`. `recovering` shows nothing. Only the
-  feeding connection's `health` counts, and it is forgotten when that connection ends or another takes over. The
-  collector only shows this: it never restarts a device.
+  feeding connection's `health` counts, and it is forgotten when that connection ends or another takes over. A
+  problem stays until a newer line says otherwise; the restart button counts no line older than 75 s. Of two connections the one accepted last feeds; an older one that sends a catalog then is closed. The
+  collector does nothing by itself about it; a cooler that has been `notAnswering` for 2 minutes is one of the conditions
+  for the user's "Restart cooler USB" (`docs/PROTOCOL.md`, Restarting the cooler's USB connection).
 - Values go blank 3 s after the last `values` line, and on disconnect. The catalog is kept for the collector's
   lifetime (sensors that are gone read blank), so dashboards stay laid out across plugin restarts; a new catalog
   adds sensors. An id keeps its first name, kind and hardware until the collector restarts. Over the collector's
@@ -129,4 +133,4 @@ unknown `state` or an id already listed is skipped. At most 32 devices are kept.
 - One client feeds the source at a time: a new connection replaces the old one (the newest is the live FanControl).
   It takes over when its first valid catalog arrives, and the older connection is closed then.
 - Read timeout 30 s with no complete line disconnects (the plugin sends `values` every second).
-- Nothing received is ever used for anything but display, history, alerts and the app's automation rules.
+- Nothing received is ever used for anything but display, history, alerts, the app's automation rules and the check above.

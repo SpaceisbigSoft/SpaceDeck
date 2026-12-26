@@ -1,6 +1,7 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:t="clr-namespace:SpaceDeck.App.Themes">
+                    xmlns:t="clr-namespace:SpaceDeck.App.Themes"
+                    xmlns:c="clr-namespace:SpaceDeck.App.Controls">
 
   <!--
     Shared styles. Every color, font and size comes from the active skin (Themes/Skins/*.xaml, "Skin.*" keys)
@@ -15,6 +16,8 @@
   <t:ToDoubleConverter x:Key="ToDouble" />
   <t:SeriesBrushConverter x:Key="SeriesBrush" />
   <t:NotConverter x:Key="Not" />
+  <t:IsConverter x:Key="Is" />
+  <c:PlainWordsConverter x:Key="PlainWords" />
 
   <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
@@ -65,11 +68,32 @@
     <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
   </Style>
 
+  <!-- Keyboard focus of tabs, the menu and table cells: shown by WPF only while the keyboard is used, so nothing looks different at rest. -->
+  <Style x:Key="ClassicFocusRing">
+    <Setter Property="Control.Template">
+      <Setter.Value>
+        <ControlTemplate>
+          <Rectangle Margin="-3,0" Stroke="{DynamicResource Skin.Text}" StrokeThickness="2" SnapsToDevicePixels="True" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="ClassicFocusRing.Inside">
+    <Setter Property="Control.Template">
+      <Setter.Value>
+        <ControlTemplate>
+          <Rectangle Stroke="{DynamicResource Skin.Text}" StrokeThickness="2" SnapsToDevicePixels="True" />
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- Navigation: plain text links; the selected one is bold ink with a short accent rule. -->
   <Style x:Key="NavItemStyle" TargetType="ListBoxItem">
     <Setter Property="Margin" Value="0,1" />
     <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ClassicFocusRing}" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ListBoxItem">
@@ -102,7 +126,7 @@
   <Style x:Key="ChipStyle" TargetType="ListBoxItem">
     <Setter Property="Margin" Value="0,0,18,0" />
     <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="FocusVisualStyle" Value="{StaticResource ClassicFocusRing}" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="ListBoxItem">
@@ -191,7 +215,7 @@
         <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
           <Setter Property="Background" Value="Transparent" />
           <Setter Property="BorderThickness" Value="0" />
-          <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+          <Setter Property="FocusVisualStyle" Value="{StaticResource ClassicFocusRing.Inside}" />
           <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
           <Style.Triggers>
             <Trigger Property="IsSelected" Value="True">

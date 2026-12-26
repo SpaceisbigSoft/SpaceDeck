@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:SpaceDeck.App.ViewModels"
         xmlns:views="clr-namespace:SpaceDeck.App.Views"
+        xmlns:controls="clr-namespace:SpaceDeck.App.Controls"
         Title="SpaceDeck"
         Width="1320" Height="860" MinWidth="960" MinHeight="600"
         WindowStartupLocation="CenterScreen"
@@ -11,21 +12,27 @@
         FontFamily="{DynamicResource Skin.Font.Body}">
 
   <Window.Resources>
-    <!-- Each page view model renders with its view. -->
+    <ResourceDictionary>
+    <ResourceDictionary.MergedDictionaries>
+      <ResourceDictionary Source="Views/Pages/PageTemplates.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+    <!-- Each page view model renders with its view (those with a new look: PageTemplates.xaml). -->
     <DataTemplate DataType="{x:Type vm:DashboardViewModel}"><views:DashboardView /></DataTemplate>
-    <DataTemplate DataType="{x:Type vm:SensorsViewModel}"><views:SensorsView /></DataTemplate>
-    <DataTemplate DataType="{x:Type vm:VoltagesViewModel}"><views:VoltagesView /></DataTemplate>
-    <DataTemplate DataType="{x:Type vm:FansViewModel}"><views:FansView /></DataTemplate>
-    <DataTemplate DataType="{x:Type vm:HistoryViewModel}"><views:HistoryView /></DataTemplate>
-    <DataTemplate DataType="{x:Type vm:AlertsViewModel}"><views:AlertsView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><views:SettingsView /></DataTemplate>
-    <DataTemplate DataType="{x:Type vm:AutomationViewModel}"><views:AutomationView /></DataTemplate>
-    <DataTemplate DataType="{x:Type vm:RecordingsViewModel}"><views:RecordingsView /></DataTemplate>
-    <DataTemplate DataType="{x:Type vm:StabilityViewModel}"><views:StabilityView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:DiagnosticsViewModel}"><views:DiagnosticsView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:AboutViewModel}"><views:AboutView /></DataTemplate>
+    </ResourceDictionary>
   </Window.Resources>
 
+  <!-- The window as it was before 0.3 (classic) and the new one (Views/MainShell.xaml); only the chosen one exists. -->
+  <controls:LookSwitch Content="{Binding}">
+    <controls:LookSwitch.NewTemplate>
+      <DataTemplate>
+        <views:MainShell />
+      </DataTemplate>
+    </controls:LookSwitch.NewTemplate>
+    <controls:LookSwitch.ClassicTemplate>
+      <DataTemplate>
   <Grid>
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="208" />
@@ -49,7 +56,7 @@
                      Text="{Binding Store.LastUpdate, Converter={StaticResource TimeText}, ConverterParameter=seconds}" />
         </StackPanel>
 
-        <ListBox ItemsSource="{Binding NavItems}" SelectedItem="{Binding SelectedNav}"
+        <ListBox AutomationProperties.Name="Pages" ItemsSource="{Binding NavItems}" SelectedItem="{Binding SelectedNav}"
                  ItemContainerStyle="{StaticResource NavItemStyle}"
                  Background="Transparent" BorderThickness="0" Padding="0"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -152,11 +159,14 @@
           <TextBlock Text="{Binding BannerSeverity, Converter={StaticResource StatusGlyph}}" FontFamily="{StaticResource IconFont}"
                      FontSize="16" VerticalAlignment="Center" Margin="0,0,12,0"
                      Foreground="{Binding BannerSeverity, Converter={StaticResource StatusToBrush}}" />
-          <TextBlock Text="{Binding BannerText}" TextWrapping="Wrap" VerticalAlignment="Center" Style="{StaticResource Body}" />
+          <TextBlock controls:LiveRegion.Says="Polite" Text="{Binding BannerText}" TextWrapping="Wrap" VerticalAlignment="Center" Style="{StaticResource Body}" />
         </DockPanel>
       </Border>
 
       <ContentControl Grid.Row="2" Content="{Binding SelectedNav.Page}" Margin="40,0,40,28" Focusable="False" />
     </Grid>
   </Grid>
+      </DataTemplate>
+    </controls:LookSwitch.ClassicTemplate>
+  </controls:LookSwitch>
 </Window>

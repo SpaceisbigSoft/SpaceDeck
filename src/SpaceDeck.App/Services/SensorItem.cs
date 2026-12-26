@@ -4,6 +4,7 @@ using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Readings;
 
 namespace SpaceDeck.App.Services;
 
@@ -27,7 +28,7 @@ public enum ValueLevel
 /// </summary>
 public sealed class SensorItem : ObservableObject
 {
-    /// <summary>One hour at the default 1 s poll interval.</summary>
+    /// <summary>One hour at the default 1 s poll interval; read more often, the older samples are thinned out to an hour all the same.</summary>
     public const int HistoryCapacity = 3600;
 
     // Fallback warning/critical points for temperatures that have no alert rule (rules drive Level otherwise).
@@ -44,7 +45,6 @@ public sealed class SensorItem : ObservableObject
         _display = display;
         Id = info.Id;
         HardwareId = info.HardwareId;
-        Name = info.Name;
         OriginalName = info.Name;
         GroupName = groupName;
         HardwareKind = hardwareKind;
@@ -59,12 +59,38 @@ public sealed class SensorItem : ObservableObject
         _scaleMaximum = InitialScale(Kind, Nominal);
     }
 
+    /// <summary>The unit choice this sensor's texts follow.</summary>
+    internal DisplayOptions Display => _display;
+
     public string Id { get; }
 
     public string HardwareId { get; }
 
     /// <summary>The name shown everywhere: the user's rename, or the hardware's own name.</summary>
-    public string Name { get; private set; }
+    public string Name => _givenName ?? AutomaticName;
+
+    private string? _givenName;
+    private string? _slotName;
+
+    /// <summary>What it is called without a rename: a memory stick by its slot in the new look, else the hardware's own name.</summary>
+    public string AutomaticName => _slotName ?? OriginalName;
+
+    /// <summary>
+    /// "DIMM 2", numbered as the sidebar does (<see cref="MemorySlots.StickNames"/>); null = the hardware's own name. True when
+    /// the shown name changed.
+    /// </summary>
+    internal bool SetSlotName(string? name)
+    {
+        var before = Name;
+        _slotName = name;
+        if (Name == before)
+        {
+            return false;
+        }
+
+        OnPropertyChanged(nameof(Name));
+        return true;
+    }
 
     /// <summary>The hardware's own name. Use this (not <see cref="Name"/>) to recognize sensors in code.</summary>
     public string OriginalName { get; }
@@ -72,7 +98,7 @@ public sealed class SensorItem : ObservableObject
     /// <summary>Hidden by the user: left out of lists and pickers, still works where already used.</summary>
     public bool IsHidden { get; private set; }
 
-    public bool IsRenamed => !string.Equals(Name, OriginalName, StringComparison.Ordinal);
+    public bool IsRenamed => _givenName is not null && (_slotName is not null || !string.Equals(_givenName, OriginalName, StringComparison.Ordinal));
 
     /// <summary>A scale/offset correction is applied to the readings.</summary>
     public bool HasCorrection => _correction is not null;
@@ -104,6 +130,25 @@ public sealed class SensorItem : ObservableObject
 
     /// <summary>Group header, e.g. "MSI PRO Z790-A WIFI · Nuvoton NCT6687D".</summary>
     public string GroupName { get; }
+
+    private string? _slotHeading;
+
+    /// <summary>The heading over the sensor in the table: <see cref="GroupName"/>, with a memory stick's slot in the new look.</summary>
+    public string GroupHeading => _slotHeading ?? GroupName;
+
+    /// <summary>True when the heading changed. Lists that group by it must refresh.</summary>
+    internal bool SetSlotHeading(string? heading)
+    {
+        var before = GroupHeading;
+        _slotHeading = heading;
+        if (GroupHeading == before)
+        {
+            return false;
+        }
+
+        OnPropertyChanged(nameof(GroupHeading));
+        return true;
+    }
 
     public HardwareKind HardwareKind { get; }
 
@@ -168,6 +213,9 @@ public sealed class SensorItem : ObservableObject
         }
     }
 
+    /// <summary>A memory stick's temperature: the limits the stick reports itself, set by the alert service for the default rule.</summary>
+    internal (double Warning, double Critical)? StickLimits { get; set; }
+
     private float? _rememberedRpm;
 
     /// <summary>The speed this fan has reached on this PC before, set by the alert service once it had time to spin up.</summary>
@@ -195,12 +243,69 @@ public sealed class SensorItem : ObservableObject
     /// </summary>
     public bool IsStale => SensorAdvisories.IsStale(_hadReading, _missedReadings);
 
+    /// <summary>It delivers, or did: also before this app started (then the collector has a minimum or maximum for it).</summary>
+    public bool HasDelivered => _hadReading || Min is not null || Max is not null;
+
+    /// <summary>
+    /// The readings stopped, for the status line: like <see cref="IsStale"/>, but also for a sensor that was already gone
+    /// when the app started.
+    /// </summary>
+    public bool IsLost => SensorAdvisories.IsStale(HasDelivered, _missedReadings);
+
+    private DateTime? _lastReading;
+    private bool _settling;
+
+    /// <summary>What to say instead of the value ("No reading since 9:14 PM"…); <see cref="ReadingState.Live"/> while there is one.</summary>
+    public ReadingState State { get; private set; } = ReadingState.Live;
+
+    /// <summary>A fan's duty sensor, set with every new sensor list: tells a fan that stopped on purpose from a stalled one.</summary>
+    public SensorItem? Duty { get; internal set; }
+
+    /// <summary>A thread's load: the load of its whole core (<see cref="CoreLoads"/>), set with every new sensor list; null for anything else.</summary>
+    internal SensorItem? CoreLoad { get; set; }
+
+    /// <summary>The first half minute after a start, a collector restart or a wake (<see cref="SensorStore.IsSettling"/>).</summary>
+    internal void SetSettling(bool settling)
+    {
+        _settling = settling;
+        RefreshState();
+    }
+
+    /// <summary>Works out <see cref="State"/> again (also after midnight, when "since" gets its date).</summary>
+    internal void RefreshState()
+    {
+        var hasValue = Value is { } v && float.IsFinite(v);
+        var state = hasValue && Kind == SensorKind.Fan && Level == ValueLevel.Normal && SensorAdvisories.IsStoppedOnPurpose(Value, Duty?.Value)
+            && !OriginalName.Contains("pump", StringComparison.OrdinalIgnoreCase) // a pump never stops on purpose
+                ? ReadingState.StoppedFan
+                : ReadingState.OfSensor(hasValue, _settling, IsLost, _lastReading, HardwareKind, DateTime.Now, t => Appearance.Time(t));
+        if (state != State)
+        {
+            State = state;
+            OnPropertyChanged(nameof(State));
+        }
+    }
+
+    /// <summary>
+    /// When the last good value came in (local time), also from before the app started if the collector still has it; null
+    /// when it isn't known. Kept for as long as the app runs: the history forgets after an hour.
+    /// </summary>
+    public DateTime? LastReading => _lastReading;
+
     public float? Min { get; private set; }
 
     public float? Max { get; private set; }
 
+    private ExtremeTimes _extremes = new();
+
+    /// <summary>When <see cref="Min"/> was reached (local time); null when that isn't known.</summary>
+    public DateTimeOffset? MinAt => LocalTime(_extremes.MinAt);
+
+    /// <summary>When <see cref="Max"/> was reached (local time); null when that isn't known.</summary>
+    public DateTimeOffset? MaxAt => LocalTime(_extremes.MaxAt);
+
     /// <summary>Recent samples for sparklines and charts (backfilled from the collector on connect).</summary>
-    public TimeSeries History { get; } = new(HistoryCapacity);
+    public TimeSeries History { get; } = new(HistoryCapacity, most: 4 * HistoryCapacity); // an hour at the shortest interval too
 
     /// <summary>Upper end of the bar/gauge scale: fixed for percentages and temperatures, grows with the session max otherwise.</summary>
     public double ScaleMaximum => _scaleMaximum;
@@ -221,9 +326,13 @@ public sealed class SensorItem : ObservableObject
 
     public RailStatus RailStatus => VoltageRails.Evaluate(Value, Nominal);
 
-    public string DeviationText =>
+    /// <summary>"+0.8 %" from nominal; the classic look keeps its narrow "+0.8%".</summary>
+    public string DeviationText => Themes.SkinManager.NewLook ? SpacedDeviationText : SpacedDeviationText.Replace(" ", "", StringComparison.Ordinal);
+
+    /// <summary>"+0.8 %" in both looks, as every other percentage is written.</summary>
+    internal string SpacedDeviationText =>
         HasTolerance && Nominal is { } n && Value is { } v
-            ? string.Create(CultureInfo.CurrentCulture, $"{VoltageRails.Deviation(v, n) * 100:+0.0;-0.0;0.0}%")
+            ? string.Create(CultureInfo.CurrentCulture, $"{VoltageRails.Deviation(v, n) * 100:+0.0;-0.0;0.0} %")
             : "";
 
     /// <summary>Signed fractional deviation from nominal (0.026 = +2.6 %), or null.</summary>
@@ -235,7 +344,7 @@ public sealed class SensorItem : ObservableObject
     /// </summary>
     internal void ApplyOverride(SensorOverride? o)
     {
-        var newName = string.IsNullOrWhiteSpace(o?.Name) ? OriginalName : o!.Name!;
+        var oldName = Name;
         var newCorrection = o is { HasCorrection: true } ? o.Clone() : null;
         var oldCorrection = _correction;
 
@@ -247,14 +356,19 @@ public sealed class SensorItem : ObservableObject
             Value = Value is { } v ? Remap(v) : null;
             Min = Min is { } mn ? Remap(mn) : null;
             Max = Max is { } mx ? Remap(mx) : null;
-            if (Min is { } a && Max is { } b && a > b)
+            var swapped = Min is { } a && Max is { } b && a > b;
+            if (swapped)
             {
-                (Min, Max) = (b, a); // negative scale
+                (Min, Max) = (Max, Min); // negative scale
             }
+
+            _extremes.Convert(Min, Max, swapped);
 
             OnPropertyChanged(nameof(Value));
             OnPropertyChanged(nameof(Min));
             OnPropertyChanged(nameof(Max));
+            OnPropertyChanged(nameof(MinAt));
+            OnPropertyChanged(nameof(MaxAt));
             OnPropertyChanged(nameof(HasCorrection));
 
             // Bars/gauges: start the scale over for the corrected range.
@@ -270,9 +384,9 @@ public sealed class SensorItem : ObservableObject
             UpdateLevel();
         }
 
-        if (newName != Name)
+        _givenName = string.IsNullOrWhiteSpace(o?.Name) ? null : o!.Name;
+        if (Name != oldName)
         {
-            Name = newName;
             OnPropertyChanged(nameof(Name));
             OnPropertyChanged(nameof(IsRenamed));
         }
@@ -327,6 +441,11 @@ public sealed class SensorItem : ObservableObject
         var wasStale = IsStale;
         var hasReading = value is { } reading && float.IsFinite(reading);
         _hadReading |= hasReading;
+        if (hasReading)
+        {
+            _lastReading = DateTimeOffset.FromUnixTimeMilliseconds(timestampUnixMs).LocalDateTime;
+        }
+
         _missedReadings = SensorAdvisories.CountMissed(_missedReadings, hasReading);
         if (IsStale != wasStale)
         {
@@ -350,7 +469,75 @@ public sealed class SensorItem : ObservableObject
             GrowScale(max);
             UpdateLevel(); // a fan's first maximum arms its rule, also while the value stays 0
         }
+
+        var (minAt, maxAt) = (_extremes.MinAt, _extremes.MaxAt);
+        if (_extremes.Update(value, min, max, timestampUnixMs))
+        {
+            FindInHistory();
+        }
+
+        NotifyExtremeTimes(minAt, maxAt);
+
+        History.IsStopped = IsLost;
+
+        // Not for a sensor that stays silent: its words stay the same. A fan's duty may change while it stays at 0 RPM.
+        if (hasReading ? !ReferenceEquals(State, ReadingState.Live) || Kind == SensorKind.Fan : State.HasValue)
+        {
+            RefreshState();
+        }
     }
+
+    /// <summary>
+    /// After the collector's history was loaded: looks up when min and max were reached, and when the last reading came, where
+    /// that isn't known.
+    /// </summary>
+    internal void FindTimes()
+    {
+        if (_lastReading is null && History.LastReading() is { } last)
+        {
+            _lastReading = DateTimeOffset.FromUnixTimeMilliseconds(last.Time).LocalDateTime; // it stopped before the app started
+            RefreshState();
+        }
+
+        var (minAt, maxAt) = (_extremes.MinAt, _extremes.MaxAt);
+        FindInHistory();
+        NotifyExtremeTimes(minAt, maxAt);
+    }
+
+    /// <summary>Min and max were reset: their times start over too.</summary>
+    internal void RestartExtremeTimes() => _extremes.Restart();
+
+    private void FindInHistory()
+    {
+        if (_extremes.MinAt is not null && _extremes.MaxAt is not null)
+        {
+            return;
+        }
+
+        long? minAt = null, maxAt = null;
+        History.ForEach((time, v) =>
+        {
+            minAt = v == Min ? time : minAt;
+            maxAt = v == Max ? time : maxAt;
+        });
+        _extremes.Fill(minAt, maxAt);
+    }
+
+    private void NotifyExtremeTimes(long? minAt, long? maxAt)
+    {
+        if (_extremes.MinAt != minAt)
+        {
+            OnPropertyChanged(nameof(MinAt));
+        }
+
+        if (_extremes.MaxAt != maxAt)
+        {
+            OnPropertyChanged(nameof(MaxAt));
+        }
+    }
+
+    private static DateTimeOffset? LocalTime(long? unixMs) =>
+        unixMs is { } ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime() : null;
 
     private void SetValue(float? value)
     {
@@ -388,17 +575,22 @@ public sealed class SensorItem : ObservableObject
             OnPropertyChanged(nameof(IsStale));
         }
 
+        History.IsStopped = IsLost;
+        History.HasEnded = true;
         SetValue(null);
+        RefreshState();
     }
 
     /// <summary>
     /// Continues the same sensor from an earlier catalog (a reconnect, or hardware was added), so nothing blinks or
     /// starts over. Call on a new item, after <see cref="ApplyOverride"/>.
     /// </summary>
+    /// <remarks>Not when another model has the id now (a new graphics card in the old one's slot): that one starts afresh.</remarks>
     /// <param name="keepValue">False when that catalog is older than the last one: its value is long gone.</param>
     internal void ContinueFrom(SensorItem earlier, bool keepValue)
     {
-        if (earlier.Id != Id || earlier.Kind != Kind || earlier.Unit != Unit || !SameCorrection(earlier._correction, _correction))
+        if (earlier.Id != Id || earlier.Kind != Kind || earlier.Unit != Unit || !SameCorrection(earlier._correction, _correction)
+            || !TiedHardware.IsSame(earlier.GroupName, GroupName))
         {
             return;
         }
@@ -406,9 +598,11 @@ public sealed class SensorItem : ObservableObject
         History.CopyFrom(earlier.History);
         _hadReading = earlier._hadReading;
         _missedReadings = earlier._missedReadings;
+        _lastReading = earlier._lastReading;
         _scaleMaximum = Math.Max(_scaleMaximum, earlier._scaleMaximum);
         Min = earlier.Min;
         Max = earlier.Max;
+        _extremes = earlier._extremes.Copy();
         if (keepValue)
         {
             Value = earlier.Value;
@@ -418,7 +612,9 @@ public sealed class SensorItem : ObservableObject
             History.AddGap();
         }
 
+        History.IsStopped = IsLost;
         UpdateLevel();
+        RefreshState();
     }
 
     /// <summary>Re-renders all text and colors, e.g. after switching °C/°F or the skin.</summary>
@@ -445,18 +641,25 @@ public sealed class SensorItem : ObservableObject
     private static bool SameCorrection(SensorOverride? a, SensorOverride? b) =>
         (a is null && b is null) || (a is not null && b is not null && a.Scale == b.Scale && a.Offset == b.Offset);
 
-    private void UpdateLevel()
+    /// <summary>What <see cref="Level"/> would be for a value, by the limits as they are now. For use on any thread.</summary>
+    internal Func<float?, ValueLevel> LevelRule()
     {
-        var level = ValueLevel.Normal;
-        if (_rule is not null && (!_rule.Enabled || !_rule.HasLimits))
+        var (rule, isArmed, kind, isAdvanced, nominal) = (_rule?.Clone(), IsRuleArmed, Kind, IsAdvanced, Nominal);
+        return value => LevelOf(rule, isArmed, kind, isAdvanced, nominal, value);
+    }
+
+    private static ValueLevel LevelOf(AlertRule? rule, bool isArmed, SensorKind kind, bool isAdvanced, double? nominal, float? value)
+    {
+        if (rule is not null && (!rule.Enabled || !rule.HasLimits))
         {
             // The user switched this sensor's alert off: no warning colors either.
-            level = ValueLevel.Normal;
+            return ValueLevel.Normal;
         }
-        else if (_rule is not null)
+
+        if (rule is not null)
         {
-            level = IsRuleArmed && Value is { } v && !float.IsNaN(v)
-                ? _rule.Classify(v) switch
+            return isArmed && value is { } v && !float.IsNaN(v)
+                ? rule.Classify(v) switch
                 {
                     AlertLevel.Critical => ValueLevel.Critical,
                     AlertLevel.Warning => ValueLevel.Warning,
@@ -464,13 +667,15 @@ public sealed class SensorItem : ObservableObject
                 }
                 : ValueLevel.Normal;
         }
-        else if (Kind == SensorKind.Temperature && Value is { } t && !IsAdvanced)
+
+        if (kind == SensorKind.Temperature && value is { } t && !isAdvanced)
         {
-            level = t >= TemperatureCritical ? ValueLevel.Critical : t >= TemperatureWarning ? ValueLevel.Warning : ValueLevel.Normal;
+            return t >= TemperatureCritical ? ValueLevel.Critical : t >= TemperatureWarning ? ValueLevel.Warning : ValueLevel.Normal;
         }
-        else if (HasNominal)
+
+        if (nominal is not null)
         {
-            level = RailStatus switch
+            return VoltageRails.Evaluate(value, nominal) switch
             {
                 RailStatus.Critical => ValueLevel.Critical,
                 RailStatus.Warning => ValueLevel.Warning,
@@ -478,6 +683,12 @@ public sealed class SensorItem : ObservableObject
             };
         }
 
+        return ValueLevel.Normal;
+    }
+
+    private void UpdateLevel()
+    {
+        var level = LevelOf(_rule, IsRuleArmed, Kind, IsAdvanced, Nominal, Value);
         if (level != _level)
         {
             _level = level;
@@ -541,7 +752,13 @@ public sealed class SensorItem : ObservableObject
 
     private static (string Number, string Unit) SplitUnit(string text)
     {
+        // Not the space of "1 250 RPM": some people set that as the thousands separator in Windows.
         var space = text.IndexOf(' ', StringComparison.Ordinal);
+        while (space >= 0 && space + 1 < text.Length && char.IsAsciiDigit(text[space + 1]))
+        {
+            space = text.IndexOf(' ', space + 1);
+        }
+
         return space < 0 ? (text, "") : (text[..space], text[(space + 1)..]);
     }
 }

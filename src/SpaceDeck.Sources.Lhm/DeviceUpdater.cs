@@ -8,9 +8,27 @@ namespace SpaceDeck.Sources.Lhm;
 /// Reads LibreHardwareMonitor's devices one by one, so a device that fails doesn't stop the ones after it (their last
 /// values would freeze and look live). Remembers which devices failed and which took long.
 /// </summary>
-/// <remarks>One thread, except <see cref="CurrentDevice"/>.</remarks>
-internal sealed class DeviceUpdater
+/// <remarks>
+/// <para>A motherboard chip is read only while this thread holds the lock other programs take for it (<see cref="ChipLock"/>):
+/// without it LHM would skip the read and leave the old values. When the lock can't be had, the chip reads blank for that poll:
+/// a gap is honest, an old pump speed is not. <see cref="ChipWait"/> outlasts one fan set by FanControl, and Windows hands the
+/// lock to the one who waits, so only a program that holds it on and on costs readings.</para>
+/// <para>An AMD processor is read behind such a lock too, but it isn't held here meanwhile: that read visits every core and can
+/// take seconds on a busy PC, while other programs (FanControl's own LibreHardwareMonitor) wait only 10 ms and then go on with
+/// an old processor temperature. So the lock is only waited for, and whether LHM got it is seen from its sensors
+/// (<see cref="KeptOldTemperatures"/>).</para>
+/// <para>One thread, except <see cref="CurrentDevice"/>.</para>
+/// </remarks>
+/// <param name="lockOf">The lock for a kind of device; null (or returning null) reads without one.</param>
+/// <param name="time">For the log's hourly line (tests).</param>
+internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = null, TimeProvider? time = null)
 {
+    /// <summary>How long one update waits for a chip's lock, for all chips behind that lock together.</summary>
+    internal static readonly TimeSpan ChipWait = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>Reads a busy chip must miss in a row before the user is told.</summary>
+    internal const int BusyShown = 10;
+
     /// <summary>A device that takes this long is named in the slow-poll log line.</summary>
     internal static readonly TimeSpan SlowDevice = TimeSpan.FromMilliseconds(200);
 
@@ -21,6 +39,10 @@ internal sealed class DeviceUpdater
     private const int MaxLogged = 200;
 
     private readonly Dictionary<IHardware, int> _failures = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<IHardware, int> _busy = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<HardwareType, bool> _entered = []; // by lock: whether this update's first try got it
+    private readonly Dictionary<HardwareType, ChipWaitLog> _waits = [];
+    private bool _allFailed;
     private readonly HashSet<string> _logged = new(StringComparer.Ordinal);
     private readonly List<string> _notices = [];
     private readonly List<(string Name, long Ms)> _slow = [];
@@ -32,8 +54,11 @@ internal sealed class DeviceUpdater
     /// <summary>"DIMM #1 3388, DIMM #3 3394": devices of the last <see cref="Update"/> over <see cref="SlowDevice"/>, or null.</summary>
     public string? SlowDevices => _slow.Count == 0 ? null : string.Join(", ", _slow.Select(d => FormattableString.Invariant($"{d.Name} {d.Ms}")));
 
-    /// <summary>True when the device's last read failed: its sensors hold old values.</summary>
-    public bool HasFailed(IHardware hardware) => _failures.ContainsKey(hardware);
+    /// <summary>True when the device's last read failed or was skipped: its sensors hold old values.</summary>
+    public bool HasFailed(IHardware hardware) => _allFailed || _failures.ContainsKey(hardware) || _busy.ContainsKey(hardware);
+
+    /// <summary>Reading stopped before or between the devices: all of them hold old values until an <see cref="Update"/> gets through.</summary>
+    public void FailAll() => _allFailed = true;
 
     /// <summary>The devices that keep failing, for the status; null when none does.</summary>
     public string? Problem
@@ -41,14 +66,22 @@ internal sealed class DeviceUpdater
         get
         {
             var names = _failures.Where(f => f.Value >= FailuresShown).Select(f => NameOf(f.Key)).ToList();
-            return names.Count == 0 ? null
-                : $"{string.Join(", ", names)} can't be read right now, so {(names.Count == 1 ? "its" : "their")} sensors show no value. Other devices are read normally.";
+            var busy = _busy.Where(b => b.Value >= BusyShown).Select(b => NameOf(b.Key)).ToList();
+            return names.Count + busy.Count == 0 ? null
+                : string.Join(" ", new[]
+                {
+                    names.Count == 0 ? null : $"{string.Join(", ", names)} can't be read right now, so {(names.Count == 1 ? "its" : "their")} sensors show no value.",
+                    busy.Count == 0 ? null : $"Another program (such as FanControl) keeps {string.Join(", ", busy)} busy, so {(busy.Count == 1 ? "its" : "their")} sensors show no value.",
+                    "Other devices are read normally.",
+                }.OfType<string>());
         }
     }
 
     /// <summary>Lines for the log since the last call (each failing device once), or null.</summary>
     public string? TakeNotice()
     {
+        _notices.AddRange(_waits.Values.Select(w => w.Take()).OfType<string>());
+
         if (_notices.Count == 0)
         {
             return null;
@@ -63,9 +96,12 @@ internal sealed class DeviceUpdater
     public void Update(IEnumerable<IHardware> hardware, Func<IHardware, bool>? skip = null)
     {
         _slow.Clear();
+        _entered.Clear();
+        _allFailed = true;
         try
         {
             UpdateAll(hardware, skip);
+            _allFailed = false;
         }
         finally
         {
@@ -76,9 +112,10 @@ internal sealed class DeviceUpdater
     /// <summary>Forgets devices that are gone.</summary>
     public void Keep(IReadOnlySet<IHardware> current)
     {
-        foreach (var gone in _failures.Keys.Where(h => !current.Contains(h)).ToList())
+        foreach (var gone in _failures.Keys.Concat(_busy.Keys).Where(h => !current.Contains(h)).ToList())
         {
             _failures.Remove(gone);
+            _busy.Remove(gone);
         }
     }
 
@@ -100,13 +137,39 @@ internal sealed class DeviceUpdater
     {
         _current = NameOf(hw);
         var started = Stopwatch.GetTimestamp();
+        var chip = lockOf?.Invoke(hw.HardwareType);
+        if (chip is not null && !TryEnter(chip, hw.HardwareType))
+        {
+            _busy[hw] = _busy.GetValueOrDefault(hw) + 1;
+            NoteIfSlow(hw, started);
+            return;
+        }
+
+        var misses = _busy.GetValueOrDefault(hw);
+        _busy.Remove(hw);
         try
         {
-            hw.Update();
+            if (IsAmdCpu(hw))
+            {
+                chip?.Exit();
+                ForgetMinimums(hw);
+                hw.Update();
+                if (KeptOldTemperatures(hw))
+                {
+                    _busy[hw] = misses + 1;
+                }
+            }
+            else
+            {
+                hw.Update();
+                chip?.Exit();
+            }
+
             _failures.Remove(hw);
         }
         catch (Exception ex)
         {
+            chip?.ExitAll(); // LHM may have thrown before giving back its own hold: other programs would wait for good
             _failures[hw] = _failures.GetValueOrDefault(hw) + 1;
             var id = hw.Identifier?.ToString() ?? "";
             if (_logged.Count < MaxLogged && _logged.Add(id))
@@ -115,6 +178,55 @@ internal sealed class DeviceUpdater
             }
         }
 
+        NoteIfSlow(hw, started);
+    }
+
+    /// <summary>LHM reads its temperatures and power only while it has the PCI bus lock, and keeps the old values without a word when it doesn't get it.</summary>
+    internal static bool IsAmdCpu(IHardware hw) =>
+        hw.HardwareType == HardwareType.Cpu && hw.Identifier?.ToString().StartsWith("/amdcpu", StringComparison.Ordinal) == true;
+
+    /// <summary>LHM sets a sensor's lowest value again whenever it writes the sensor: the mark for <see cref="KeptOldTemperatures"/>. SpaceDeck keeps its own lowest values.</summary>
+    private static void ForgetMinimums(IHardware hw)
+    {
+        foreach (var sensor in hw.Sensors.Where(s => s.SensorType == SensorType.Temperature))
+        {
+            sensor.ResetMin();
+        }
+    }
+
+    /// <summary>True when the last read wrote none of the temperatures that hold a value: they are from an earlier read.</summary>
+    private static bool KeptOldTemperatures(IHardware hw)
+    {
+        var temperatures = hw.Sensors.Where(s => s.SensorType == SensorType.Temperature && s.Value is { } v && float.IsFinite(v)).ToList();
+        return temperatures.Count > 0 && temperatures.TrueForAll(s => s.Min is null);
+    }
+
+    /// <summary>Waits for the chip's lock, but not again in this update once another program kept it for the whole wait.</summary>
+    private bool TryEnter(IChipLock chip, HardwareType type)
+    {
+        if (_entered.TryGetValue(type, out var before))
+        {
+            return chip.TryEnter(before ? ChipWait : TimeSpan.Zero); // another chip behind the same lock: not counted again
+        }
+
+        var started = Stopwatch.GetTimestamp();
+        var entered = _entered[type] = chip.TryEnter(ChipWait);
+        if (!_waits.TryGetValue(type, out var log))
+        {
+            _waits[type] = log = new ChipWaitLog(time ?? TimeProvider.System, type switch
+            {
+                HardwareType.EmbeddedController => "embedded controller",
+                HardwareType.Cpu => "processor's sensors",
+                _ => "motherboard chip",
+            });
+        }
+
+        log.Add(entered, Stopwatch.GetElapsedTime(started));
+        return entered;
+    }
+
+    private void NoteIfSlow(IHardware hw, long started)
+    {
         var elapsed = Stopwatch.GetElapsedTime(started);
         if (elapsed >= SlowDevice)
         {

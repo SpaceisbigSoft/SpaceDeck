@@ -22,6 +22,12 @@ public sealed class GpuHostFeed
     /// <summary>Values older than this read blank (a reader that stopped answering, before it is ended).</summary>
     public static readonly TimeSpan DefaultStaleAfter = TimeSpan.FromSeconds(12);
 
+    /// <summary>
+    /// A request unanswered this long blanks the values, as other sources do: a reader that hangs must not leave its last
+    /// numbers standing as new ones until it is ended.
+    /// </summary>
+    public static readonly TimeSpan UnansweredAfter = TimeSpan.FromSeconds(3);
+
     private readonly TimeSpan _staleAfter;
 
     // Feeding side, guarded by _gate.
@@ -38,12 +44,15 @@ public sealed class GpuHostFeed
     private int _runCatalogVersion = -1;
 
     private volatile Snapshot _snapshot = new(SensorCatalog.Empty, Run: 0, HasCatalog: false, Values: [], ValuesAt: TimeSpan.Zero, Answers: 0, Status: null,
-        RunHardware: 0);
+        RunHardware: 0, Missing: [], OnlyBuiltIn: false);
 
     // Poll-thread side.
     private SensorCatalog _published = SensorCatalog.Empty;
     private float?[] _min = [];
     private float?[] _max = [];
+
+    /// <summary><see cref="Answers"/> when a request went unanswered: those values stay blank until newer ones arrive.</summary>
+    private long _timedOutAt = -1;
 
     /// <param name="staleAfter">Values older than this read blank; null for <see cref="DefaultStaleAfter"/>.</param>
     public GpuHostFeed(TimeSpan? staleAfter = null)
@@ -53,7 +62,7 @@ public sealed class GpuHostFeed
 
     /// <summary>What the poll thread sees. Values are in kept-catalog order; a shorter array means "the rest are blank".</summary>
     private sealed record Snapshot(SensorCatalog Catalog, long Run, bool HasCatalog, float?[] Values, TimeSpan ValuesAt, long Answers,
-        SourceStatusEntry? Status, int RunHardware);
+        SourceStatusEntry? Status, int RunHardware, IReadOnlyList<string> Missing, bool OnlyBuiltIn);
 
     /// <summary>The catalog the poll loop works with; changes only in <see cref="TryRefreshCatalog"/>.</summary>
     public SensorCatalog Catalog => _published;
@@ -70,6 +79,12 @@ public sealed class GpuHostFeed
     /// <summary>Devices (GPUs) in the current run's last catalog; 0 when it found none or sent none yet (any thread).</summary>
     public int RunHardware => _snapshot.RunHardware;
 
+    /// <summary>Names of the GPUs seen in earlier catalogs that the current run's last one doesn't list; empty before it (any thread).</summary>
+    public IReadOnlyList<string> Missing => _snapshot.Missing;
+
+    /// <summary>The current run found GPUs, and every one of them is built into a processor (any thread).</summary>
+    public bool OnlyBuiltIn => _snapshot.OnlyBuiltIn;
+
     /// <summary>The status the current run's reader last reported, or null (any thread).</summary>
     public SourceStatusEntry? Status => _snapshot.Status;
 
@@ -81,7 +96,7 @@ public sealed class GpuHostFeed
         {
             _map = [];
             _runCatalogVersion = -1;
-            _snapshot = _snapshot with { Run = run, HasCatalog = false, Values = [], ValuesAt = TimeSpan.Zero, Status = null, RunHardware = 0 };
+            _snapshot = Blank(run);
         }
     }
 
@@ -97,9 +112,15 @@ public sealed class GpuHostFeed
 
             _map = [];
             _runCatalogVersion = -1;
-            _snapshot = _snapshot with { Run = 0, HasCatalog = false, Values = [], ValuesAt = TimeSpan.Zero, Status = null, RunHardware = 0 };
+            _snapshot = Blank(0);
         }
     }
+
+    /// <summary>The kept catalog without anything a run sent.</summary>
+    private Snapshot Blank(long run) => _snapshot with
+    {
+        Run = run, HasCatalog = false, Values = [], ValuesAt = TimeSpan.Zero, Status = null, RunHardware = 0, Missing = [], OnlyBuiltIn = false,
+    };
 
     /// <summary>
     /// The run's catalog (sent after opening and whenever it changes). New ids are added to the kept catalog; values
@@ -158,9 +179,13 @@ public sealed class GpuHostFeed
             _map = map;
             _runCatalogVersion = catalog.Version;
             var kept = grew ? new SensorCatalog(current.Catalog.Version + 1, [.. _hardware], [.. _sensors]) : current.Catalog;
+            var found = catalog.Hardware.Where(h => h is not null).ToList();
+            var foundIds = found.Select(h => h.Id).ToHashSet(StringComparer.Ordinal);
             _snapshot = current with
             {
-                Catalog = kept, HasCatalog = true, Values = [], ValuesAt = TimeSpan.Zero, RunHardware = catalog.Hardware.Count(h => h is not null),
+                Catalog = kept, HasCatalog = true, Values = [], ValuesAt = TimeSpan.Zero, RunHardware = found.Count,
+                Missing = [.. _hardware.Where(h => !foundIds.Contains(h.Id)).Select(h => h.Name)],
+                OnlyBuiltIn = found.Count > 0 && found.TrueForAll(MissingGpuWatch.IsBuiltIn),
             };
             return true;
         }
@@ -227,10 +252,11 @@ public sealed class GpuHostFeed
 
     /// <summary>
     /// Copies the values into <paramref name="into"/> (length = <see cref="Catalog"/>'s sensor count), blank when no run
-    /// feeds or the last values are older than the stale limit at <paramref name="now"/>. Min/max are kept here, across
-    /// runs (poll thread).
+    /// feeds, the last values are older than the stale limit at <paramref name="now"/>, or a request made at
+    /// <paramref name="askedAt"/> (null: none is open) has had no answer for <see cref="UnansweredAfter"/>. Min/max are kept
+    /// here, across runs (poll thread).
     /// </summary>
-    public void Read(Span<SensorReading> into, TimeSpan now)
+    public void Read(Span<SensorReading> into, TimeSpan now, TimeSpan? askedAt = null)
     {
         if (into.Length != _published.Sensors.Count)
         {
@@ -238,11 +264,17 @@ public sealed class GpuHostFeed
         }
 
         var snapshot = _snapshot;
-        var fresh = snapshot.Run != 0 && snapshot.Values.Length > 0 && now - snapshot.ValuesAt <= _staleAfter;
+        if (askedAt is { } asked && now - asked >= UnansweredAfter)
+        {
+            _timedOutAt = snapshot.Answers;
+        }
+
+        var fresh = snapshot.Run != 0 && snapshot.Values.Length > 0 && now - snapshot.ValuesAt <= _staleAfter
+            && snapshot.Answers != _timedOutAt;
         for (var i = 0; i < into.Length; i++)
         {
             float? value = fresh && i < snapshot.Values.Length ? snapshot.Values[i] : null;
-            if (value is { } v && !float.IsNaN(v))
+            if (value is { } v && float.IsFinite(v))
             {
                 _min[i] = _min[i] is { } min ? Math.Min(min, v) : v;
                 _max[i] = _max[i] is { } max ? Math.Max(max, v) : v;

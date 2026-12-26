@@ -1,0 +1,32 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+  <!-- New look of Paper: only what differs from Skins/Paper.xaml, which is loaded first and stays as it was (classic). -->
+
+  <!-- Normal bars and lines are ink: the skin's own colour is too close to its warning or critical. -->
+  <SolidColorBrush x:Key="Skin.Fill" Color="#2B2A27" />
+  <SolidColorBrush x:Key="Skin.Line" Color="#2B2A27" />
+  <SolidColorBrush x:Key="Skin.Line.Second" Color="#625C51" />
+  <!-- Darker than the classic one, so it stays apart from the amber for red-green colour-blind eyes. -->
+  <SolidColorBrush x:Key="Skin.Critical" Color="#8E1420" />
+  <!-- 3:1, like every other state mark. -->
+  <SolidColorBrush x:Key="Skin.Unknown" Color="#746D5F" />
+  <SolidColorBrush x:Key="Skin.Connecting" Color="#8E8980" />
+  <SolidColorBrush x:Key="Skin.Disconnected" Color="#8E1420" />
+  <!-- Colour 3 of the classic skin is (nearly) its warning or full-load colour. -->
+  <SolidColorBrush x:Key="Skin.Series.3" Color="#5B4B8A" />
+
+  <!-- Skin.Rule where a line must stay behind others (unavailable controls, the line under tabs). -->
+  <SolidColorBrush x:Key="Skin.Rule.Quiet" Color="#DCD3C1" />
+
+  <!-- The accent choice "Blue": the classic one is the full-load blue. -->
+  <SolidColorBrush x:Key="Skin.Accent.Blue" Color="#1E3A8A" />
+  <!-- "Indigo": the classic one is too close to the full-load blue. -->
+  <SolidColorBrush x:Key="Skin.Accent.Indigo" Color="#4C1D95" />
+
+  <sys:Double x:Key="Skin.Size.Heading">16</sys:Double>
+  <sys:Double x:Key="Skin.Size.Tiny">12</sys:Double>
+  <sys:Double x:Key="Skin.BarThickness">6</sys:Double>
+
+</ResourceDictionary>

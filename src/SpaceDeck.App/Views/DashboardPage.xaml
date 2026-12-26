@@ -1,0 +1,94 @@
+<UserControl x:Class="SpaceDeck.App.Views.DashboardPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:SpaceDeck.App.Controls"
+             xmlns:t="clr-namespace:SpaceDeck.App.Themes"
+             xmlns:v="clr-namespace:SpaceDeck.App.Views">
+  <!--
+    The dashboard page of the new look (DataContext: DashboardViewModel). Its tabs and main buttons are in the window's
+    header (MainShell); here are the commands for editing, all with a button of their own, and the tiles.
+  -->
+  <UserControl.Resources>
+    <t:VisibleWhenConverter x:Key="VisibleWhen" />
+    <t:NotConverter x:Key="Not" />
+  </UserControl.Resources>
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="40" />
+    </Grid.RowDefinitions>
+
+    <!-- ── While editing ─────────────────────────────────────────── -->
+    <StackPanel Margin="0,0,0,16" Visibility="{Binding IsEditing, Converter={StaticResource VisibleWhen}}">
+      <WrapPanel>
+        <Button Content="Add tile…" Command="{Binding AddTileCommand}" Style="{DynamicResource Ui.Button}" Margin="0,0,4,4" />
+        <Button Content="Rename dashboard…" Command="{Binding RenameDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4" />
+        <Button Content="Duplicate dashboard" Command="{Binding DuplicateDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4" />
+        <!-- Without a background it picks one at once; with one it opens the choices for it. -->
+        <Button Content="Background…" Click="Background_Click" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
+                ToolTip="A picture or GIF behind the tiles">
+          <Button.ContextMenu>
+            <ContextMenu>
+              <MenuItem Header="Choose another picture or GIF…" Command="{Binding Selected.ChooseBackgroundCommand}" />
+              <MenuItem Header="Fit it inside (don’t crop it)" IsCheckable="True" IsChecked="{Binding Selected.BackgroundFits}"
+                        IsEnabled="{Binding Selected.HasBackground}" />
+              <MenuItem Header="Dim it" IsCheckable="True" IsChecked="{Binding Selected.BackgroundDimmed}"
+                        IsEnabled="{Binding Selected.HasBackground}" />
+              <MenuItem Header="Remove it" Command="{Binding Selected.RemoveBackgroundCommand}" IsEnabled="{Binding Selected.HasBackground}" />
+            </ContextMenu>
+          </Button.ContextMenu>
+        </Button>
+        <CheckBox Content="{Binding Selected.ScreenLayoutLabel}" IsChecked="{Binding Selected.IsMarkedScreenLayout}" Style="{DynamicResource Ui.CheckBox}"
+                  Margin="8,0,12,4" MinHeight="32" ToolTip="For a cooler screen or a small monitor: edit in a frame of the screen’s shape. It shows exactly that area." />
+        <Button Content="Import…" Command="{Binding ImportDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
+                ToolTip="Adds a dashboard from a file" />
+        <Button Content="Export…" Command="{Binding ExportDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4"
+                ToolTip="Saves this dashboard to a file" />
+        <Button Content="Move tab left" Command="{Binding MoveLeftCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,4" />
+        <Button Content="Move tab right" Command="{Binding MoveRightCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,0,4" />
+      </WrapPanel>
+      <c:SideBySidePanel Margin="0,8,0,0" RowGap="4">
+        <WrapPanel VerticalAlignment="Center">
+          <CheckBox IsChecked="{Binding Selected.MoveGroups}" IsEnabled="{Binding Selected.IsScreenLayout, Converter={StaticResource Not}}"
+                    Style="{DynamicResource Ui.Switch}" Margin="-12,0,12,0" AutomationProperties.Name="Move groups to fill a wide window" />
+          <TextBlock Text="Move groups to fill a wide window" Style="{DynamicResource Ui.Label}" VerticalAlignment="Center" Margin="0,4,12,4" />
+          <TextBlock VerticalAlignment="Center" FontSize="{DynamicResource Skin.Size.Small}" Foreground="{DynamicResource Skin.TextMuted}" TextWrapping="Wrap">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock">
+                <Setter Property="Text" Value="Only when you resize it. Tiles keep their size. Off keeps every tile in place." />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding Selected.IsScreenLayout}" Value="True">
+                    <Setter Property="Text" Value="Not for a layout with a frame: its tiles stay inside." />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+        </WrapPanel>
+        <WrapPanel>
+          <Button Content="Restore my old layout…" Command="{Binding RestoreOldLayoutCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,4,0"
+                  ToolTip="Your dashboards and the sidebar as they were before the last update"
+                  Visibility="{Binding HasOldLayout, Converter={StaticResource VisibleWhen}}" />
+          <Button Content="Reset to default layout…" Command="{Binding ResetDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" Margin="0,0,20,0" />
+          <Button Content="Delete dashboard…" Command="{Binding DeleteDashboardCommand}" Style="{DynamicResource Ui.Button.Quiet}" />
+        </WrapPanel>
+      </c:SideBySidePanel>
+      <TextBlock Text="Click a tile for its buttons. Drag it to move it, or its lower right corner to resize it." Style="{DynamicResource Ui.Caption}" Margin="0,8,0,0" />
+    </StackPanel>
+
+    <!-- ── Tiles ─────────────────────────────────────────────────── -->
+    <v:DashboardCanvas Grid.Row="1" DataContext="{Binding Selected}" />
+    <TextBlock Grid.Row="1" Text="Waiting for the first readings." Style="{DynamicResource Ui.Caption}" VerticalAlignment="Top"
+               Visibility="{Binding IsWaiting, Converter={StaticResource VisibleWhen}}" />
+
+    <!-- After Done, or after a change made without editing, until the next edit. The row is always there: it is the page's bottom margin. -->
+    <StackPanel Grid.Row="2" Orientation="Horizontal" VerticalAlignment="Center"
+                Visibility="{Binding ShowLayoutSaved, Converter={StaticResource VisibleWhen}}">
+      <TextBlock Text="{Binding LayoutSavedText}" VerticalAlignment="Center" FontSize="{DynamicResource Skin.Size.Body}" Foreground="{DynamicResource Skin.TextMuted}"
+                 c:LiveRegion.Says="Polite" />
+      <Button Content="Undo" Command="{Binding UndoCommand}" Style="{DynamicResource Ui.Button.Small}" Margin="12,0,0,0"
+              ToolTip="{Binding UndoText}" AutomationProperties.Name="{Binding UndoText}" />
+    </StackPanel>
+  </Grid>
+</UserControl>

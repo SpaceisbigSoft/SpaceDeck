@@ -53,6 +53,9 @@ public sealed partial class SensorEditViewModel : ObservableObject, IDisposable
         ? "Correction: reading × scale + offset (offset in °C)"
         : "Correction: reading × scale + offset";
 
+    /// <summary>The offset's name in the new look.</summary>
+    public string ThenAddLabel => Sensor.Kind == SensorKind.Temperature ? "Then add (in °C)" : "Then add";
+
     public void Dispose() => Sensor.PropertyChanged -= OnSensorChanged;
 
     private void OnSensorChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -65,7 +68,8 @@ public sealed partial class SensorEditViewModel : ObservableObject, IDisposable
 
     public SensorItem Sensor { get; }
 
-    public string OriginalName => Sensor.OriginalName;
+    /// <summary>What it is called without a name of the user's.</summary>
+    public string OriginalName => Sensor.AutomaticName;
 
     /// <summary>"Hardware reports 1.104 V → shown as 12.144 V".</summary>
     public string Preview
@@ -93,19 +97,19 @@ public sealed partial class SensorEditViewModel : ObservableObject, IDisposable
     {
         if (!TryParse(ScaleText, out var scale) || scale == 0)
         {
-            Error = "Scale must be a number other than 0 (1 = unchanged).";
+            Error = Themes.LookWords.Pick("Scale must be a number other than 0 (1 = unchanged).", "“Multiply by” must be a number other than 0. 1 changes nothing.");
             return;
         }
 
         if (!TryParse(OffsetText, out var offset))
         {
-            Error = "Offset must be a number (0 = unchanged).";
+            Error = Themes.LookWords.Pick("Offset must be a number (0 = unchanged).", "“Then add” must be a number. 0 changes nothing.");
             return;
         }
 
         _customizations.Set(Sensor.Id, new SensorOverride
         {
-            Name = string.IsNullOrWhiteSpace(NameText) || NameText.Trim() == Sensor.OriginalName ? null : NameText.Trim(),
+            Name = string.IsNullOrWhiteSpace(NameText) || NameText.Trim() == OriginalName ? null : NameText.Trim(),
             Hidden = Hidden,
             Scale = scale,
             Offset = offset,

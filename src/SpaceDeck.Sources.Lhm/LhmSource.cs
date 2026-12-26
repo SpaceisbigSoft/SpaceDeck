@@ -18,7 +18,12 @@ public sealed class LhmSource : ISensorSource
 
     /// <summary>The device each of <see cref="_sensors"/> belongs to.</summary>
     private IHardware[] _owners = [];
-    private readonly DeviceUpdater _devices = new();
+    private readonly DeviceUpdater _devices;
+
+    // Our own handles to the locks LHM shares with other programs (ChipLock); null when LHM has none.
+    private ChipLock? _isaBusLock;
+    private ChipLock? _ecLock;
+    private ChipLock? _pciLock;
     private volatile bool _catalogDirty;
 
     // Every device (and sub-device) whose SensorAdded/SensorRemoved we listen to. LHM adds a sensor only once it has
@@ -55,9 +60,26 @@ public sealed class LhmSource : ISensorSource
     /// <summary>What <see cref="StatusMessage"/> says went wrong in reading; null while reading works.</summary>
     private string? _problem;
 
+    // What nearly every PC has and this source didn't find (HardwareGaps), looked at while something is missing.
+    private readonly MemoryModulesSeen _modulesSeen;
+    private bool _cpuTemperatureSeen;
+    private int _modules;
+    private int _modulesInstalled;
+    private string? _gaps;
+
+    private readonly ClockStepWatch _clock = new();
+
     public LhmSource(LhmOptions? options = null)
     {
         _options = options ?? new LhmOptions();
+        _modulesSeen = new MemoryModulesSeen(_options.MemoryModulesFile);
+        _devices = new DeviceUpdater(type => type switch
+        {
+            HardwareType.SuperIO => _isaBusLock,
+            HardwareType.EmbeddedController => _ecLock,
+            HardwareType.Cpu => _pciLock,
+            _ => null,
+        });
     }
 
     public string Name => LhmMapping.SourceName;
@@ -94,6 +116,15 @@ public sealed class LhmSource : ISensorSource
         private set => _wantsReopen = value;
     }
 
+    /// <summary>Opens LibreHardwareMonitor (tests: one that fails).</summary>
+    internal Action<Computer> OpenComputer { get; init; } = static computer => computer.Open();
+
+    /// <summary>After opening failed it is tried again this long after the first failure, then no more: each failed try can leave a little behind in LHM.</summary>
+    internal RedetectSchedule OpenRetries { get; init; } = new([TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10)]);
+
+    /// <summary>When opening first failed; null when it didn't, or a later try worked.</summary>
+    private long? _openFailedAt;
+
     public void Open()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -104,20 +135,22 @@ public sealed class LhmSource : ISensorSource
 
         // Check prerequisites first, but open regardless: GPU (vendor APIs) and some other
         // sensors still work without PawnIO or admin rights, and a partial view beats none.
-        PawnIo = PawnIoDetector.Detect();
-        var elevated = Elevation.IsElevated();
+        // The GPU reader needs neither: the collector's own source says what is missing without them.
+        PawnIo = _options.GpusOnly ? null : PawnIoDetector.Detect();
+        var elevated = _options.GpusOnly || Elevation.IsElevated();
 
         if (!elevated)
         {
-            SetStatus(SourceStatus.NotElevated, "Not running as administrator: motherboard, CPU and memory sensors will be missing.");
+            SetStatus(SourceStatus.NotElevated, Join("Not running as administrator: motherboard, CPU and memory sensors will be missing.", _options.Note));
         }
-        else if (PawnIo.State == PawnIoState.NotInstalled)
+        else if (PawnIo is { State: PawnIoState.NotInstalled })
         {
-            SetStatus(SourceStatus.DriverMissing, PawnIo.Detail);
+            SetStatus(SourceStatus.DriverMissing, Join(PawnIo.Detail, _options.Note));
         }
         else
         {
-            SetStatus(SourceStatus.Ok, PawnIo.State == PawnIoState.Unknown ? PawnIo.Detail : null);
+            SetStatus(SourceStatus.Ok, Join(PawnIo is { State: PawnIoState.Unknown } ? PawnIo.Detail : null,
+                HardwareGaps.DescribeDriver(PawnIo?.Version), _options.Note));
         }
 
         _openStatus = Status;
@@ -140,10 +173,27 @@ public sealed class LhmSource : ISensorSource
 
             computer.HardwareAdded += OnHardwareChanged;
             computer.HardwareRemoved += OnHardwareChanged;
-            computer.Open();
+            OpenComputer(computer);
             _computer = computer;
             _openedAt = Stopwatch.GetTimestamp();
             _pawnIoCheckedAt = _openedAt;
+            if (_options.Motherboard)
+            {
+                _isaBusLock = OpenLock(ChipLock.IsaBus);
+                _ecLock = OpenLock(ChipLock.EmbeddedController);
+            }
+
+            if (_options.Cpu && !_options.GpusOnly && computer.Hardware.Any(DeviceUpdater.IsAmdCpu))
+            {
+                _pciLock = OpenLock(ChipLock.PciBus);
+            }
+
+            if (PawnIo is { State: PawnIoState.Stopped })
+            {
+                PawnIo = PawnIoDetector.Detect(); // LHM starts it on demand: only one that still doesn't run now is a problem
+            }
+
+            _modulesInstalled = CountInstalledModules(computer);
 
             // Prime values so the first Read isn't all nulls.
             ReadDevices(computer);
@@ -165,28 +215,76 @@ public sealed class LhmSource : ISensorSource
                 // Open itself failed: release whatever it did open (driver handles) rather than leak it.
                 computer.HardwareAdded -= OnHardwareChanged;
                 computer.HardwareRemoved -= OnHardwareChanged;
-                try
-                {
-                    computer.Close();
-                }
-                catch (Exception)
-                {
-                    // Already failing; the open error below is the one worth reporting.
-                }
+                Release(computer);
             }
 
-            SetStatus(SourceStatus.Error, $"LibreHardwareMonitor failed to open: {ex.Message}");
+            _openFailedAt ??= Stopwatch.GetTimestamp();
+            SetStatus(SourceStatus.Error, $"LibreHardwareMonitor failed to open: {ex.Message}"
+                + (OpenRetries.IsFinished ? " Try \"Restart sensors\" in Diagnostics, or restart the PC." : " Trying again shortly."));
         }
+    }
+
+    /// <summary>
+    /// Lets go of what a computer whose Open threw did open. Its Close does nothing then, so it is opened once more with every
+    /// group off, which works unless LHM's own start is what fails; closing it then closes the groups of the first try too.
+    /// </summary>
+    private static void Release(Computer computer)
+    {
+        try
+        {
+            computer.IsCpuEnabled = false;
+            computer.IsGpuEnabled = false;
+            computer.IsMotherboardEnabled = false;
+            computer.IsMemoryEnabled = false;
+            computer.IsControllerEnabled = false;
+            computer.IsPsuEnabled = false;
+            computer.IsBatteryEnabled = false;
+            computer.IsStorageEnabled = false;
+            computer.IsNetworkEnabled = false;
+            computer.Open();
+            computer.Close();
+        }
+        catch (Exception)
+        {
+            // Already failing; the open error is the one worth reporting.
+        }
+    }
+
+    /// <summary>After a failed open: opens again when the next try is due.</summary>
+    private void OpenAgainIfDue()
+    {
+        if (_disposed || _openFailedAt is not { } failedAt || !OpenRetries.IsDue(Stopwatch.GetElapsedTime(failedAt), missing: true))
+        {
+            return;
+        }
+
+        Open();
+        _catalogDirty = _computer is not null; // the GPU reader sends the new catalog only when TryRefreshCatalog says so
+        if (_computer is not null)
+        {
+            _openFailedAt = null;
+        }
+
+        _notice = Join(_computer is not null
+            ? Join($"LibreHardwareMonitor opened on try {OpenRetries.Attempts + 1}.", _problem is null ? null : StatusMessage)
+            : $"Try {OpenRetries.Attempts + 1} to open the hardware: {StatusMessage}", _notice);
     }
 
     public void Update()
     {
         if (_computer is null)
         {
+            OpenAgainIfDue();
             return;
         }
 
         CheckPawnIoAgain();
+        if (_options.Cpu && !_options.GpusOnly && !WantsReopen && _clock.WentBack(DateTime.UtcNow, Stopwatch.GetElapsedTime(_openedAt)))
+        {
+            WantsReopen = true;
+            _notice = "The PC's clock was set back; reopening the hardware, or the processor's watts would stand still until the clock catches up.";
+        }
+
         try
         {
             if (_motherboardProblem is not null)
@@ -207,10 +305,13 @@ public sealed class LhmSource : ISensorSource
 
             ReadDevices(_computer);
             SetProblem(_motherboardProblem ?? _devices.Problem);
+            LookForGaps(_computer);
         }
         catch (Exception ex)
         {
-            // Not one device (those are handled one by one): keep polling and report until it works again.
+            // Not one device (those are handled one by one): keep polling and report until it works again. No sensor was
+            // surely read, so all read blank: old values would look new.
+            _devices.FailAll();
             SetProblem($"Update failed: {ex.Message}");
         }
     }
@@ -270,6 +371,10 @@ public sealed class LhmSource : ISensorSource
         }
 
         _watched.Clear();
+        _isaBusLock?.Dispose();
+        _ecLock?.Dispose();
+        _pciLock?.Dispose();
+        (_isaBusLock, _ecLock, _pciLock) = (null, null, null);
         if (_computer is not null)
         {
             _computer.HardwareAdded -= OnHardwareChanged;
@@ -351,10 +456,12 @@ public sealed class LhmSource : ISensorSource
         _notice = "The motherboard group is on again.";
     }
 
-    /// <summary>While PawnIO is missing, looks for it every <see cref="PawnIoRecheck"/>; once there, asks to be reopened.</summary>
+    /// <summary>While PawnIO is missing (or doesn't run), looks for it every <see cref="PawnIoRecheck"/>; once there, asks to be reopened.</summary>
     private void CheckPawnIoAgain()
     {
-        if (_openStatus != SourceStatus.DriverMissing || WantsReopen
+        // Installed but not running at the start: also looked at again, while there is no processor temperature.
+        var stopped = _openStatus == SourceStatus.Ok && !_cpuTemperatureSeen && PawnIo is { State: PawnIoState.Stopped };
+        if ((_openStatus != SourceStatus.DriverMissing && !stopped) || WantsReopen
             || Stopwatch.GetElapsedTime(_pawnIoCheckedAt) < PawnIoRecheck)
         {
             return;
@@ -362,11 +469,23 @@ public sealed class LhmSource : ISensorSource
 
         _pawnIoCheckedAt = Stopwatch.GetTimestamp();
         var pawnIo = PawnIoDetector.Detect();
+        if (stopped)
+        {
+            if (pawnIo.State == PawnIoState.Running)
+            {
+                PawnIo = pawnIo;
+                WantsReopen = true;
+                _notice = "The PawnIO driver runs now; reopening the hardware to read it.";
+            }
+
+            return;
+        }
+
         if (pawnIo.State is PawnIoState.Running or PawnIoState.Stopped)
         {
             PawnIo = pawnIo;
             WantsReopen = true;
-            _openStatusMessage = "PawnIO installed — restart sensors to start reading.";
+            _openStatusMessage = "PawnIO was just installed: SpaceDeck starts reading with it within a minute.";
             if (_problem is null)
             {
                 SetStatus(_openStatus, _openStatusMessage);
@@ -406,11 +525,115 @@ public sealed class LhmSource : ISensorSource
         _problem = problem;
         if (problem is null)
         {
-            SetStatus(_openStatus, _openStatusMessage);
+            SetStatus(_openStatus, Join(_openStatusMessage, _gaps));
         }
         else
         {
             SetStatus(SourceStatus.Error, problem);
+        }
+    }
+
+    private ChipLock? OpenLock(string name)
+    {
+        var chipLock = ChipLock.TryOpen(name, out var problem);
+        if (chipLock is null)
+        {
+            _notice = Join(_notice, $"The lock {name} can't be opened ({problem}), so a reading of its chip may be old while another program uses the chip.");
+        }
+
+        return chipLock;
+    }
+
+    private static string? Join(params string?[] sentences)
+    {
+        var said = string.Join(" ", sentences.Where(s => !string.IsNullOrEmpty(s)));
+        return said.Length == 0 ? null : said;
+    }
+
+    /// <summary>
+    /// The source works, but a processor temperature, the board's chip or memory modules are missing: says so in the status
+    /// message. Not without the driver or administrator rights: then the status names the reason already.
+    /// </summary>
+    private void LookForGaps(Computer computer)
+    {
+        var open = Stopwatch.GetElapsedTime(_openedAt);
+        if (_options.GpusOnly || _openStatus != SourceStatus.Ok)
+        {
+            return;
+        }
+
+        _cpuTemperatureSeen |= !_options.Cpu || CountTemperatures((h, _) => h.HardwareType == HardwareType.Cpu) > 0;
+        var before = 0;
+        if (_options is { Memory: true, MemoryTemperatures: true })
+        {
+            if (_modules == 0 || _modules < _modulesSeen.Count)
+            {
+                _modules = Math.Max(_modules, CountTemperatures(IsModuleTemperature));
+            }
+
+            if (open >= HardwareGaps.MemorySettledAfter)
+            {
+                // Counted once more here, for modules that came after the first; and one taken out isn't missing.
+                _modules = Math.Max(_modules, CountTemperatures(IsModuleTemperature));
+                before = _modulesInstalled > 0 ? Math.Min(_modulesSeen.Count, _modulesInstalled) : _modulesSeen.Count;
+                _modulesSeen.Set(Math.Max(_modules, before));
+            }
+        }
+
+        if (open < HardwareGaps.SettledAfter)
+        {
+            return;
+        }
+
+        var gaps = HardwareGaps.Describe(new HardwareFound(
+            _cpuTemperatureSeen,
+            PawnIo is { State: PawnIoState.Stopped },
+            !_options.Motherboard || _motherboardProblem is not null || !IsSuperIoMissing(computer),
+            computer.Hardware.SelectMany(h => h.SubHardware).Any(h => h.HardwareType == HardwareType.EmbeddedController),
+            _modules,
+            before));
+        if (gaps == _gaps)
+        {
+            return;
+        }
+
+        _gaps = gaps;
+        if (gaps is not null)
+        {
+            _notice = Join(_notice, gaps); // for the log too: a support question starts there
+        }
+
+        if (_problem is null)
+        {
+            SetStatus(_openStatus, Join(_openStatusMessage, gaps));
+        }
+    }
+
+    private int CountTemperatures(Func<IHardware, ISensor, bool> which)
+    {
+        var count = 0;
+        for (var i = 0; i < _sensors.Length; i++)
+        {
+            var sensor = _sensors[i];
+            count += sensor.SensorType == SensorType.Temperature && sensor.Value is { } v && !float.IsNaN(v) && which(_owners[i], sensor) ? 1 : 0;
+        }
+
+        return count;
+    }
+
+    /// <summary>A memory module's own temperature is its first; the others are its fixed limits.</summary>
+    private static bool IsModuleTemperature(IHardware hardware, ISensor sensor) => sensor.Index == 0 && IsMemoryModule(hardware);
+
+    /// <summary>Memory modules in the PC by its BIOS; 0 when it doesn't say.</summary>
+    private static int CountInstalledModules(Computer computer)
+    {
+        try
+        {
+            return computer.SMBios.MemoryDevices.Count(d => d.Size > 0);
+        }
+        catch (Exception)
+        {
+            return 0; // only makes the hint about missing modules less sure
         }
     }
 

@@ -10,6 +10,11 @@
     <PackageReference Include="MessagePack" />
   </ItemGroup>
 
+  <!-- The widths of the cooler displays' fonts, made by tools/Make-PumpFonts.py. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Screens\Art\ArtFontWidths.txt" LogicalName="ArtFontWidths.txt" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="SpaceDeck.Core.Tests" />
   </ItemGroup>

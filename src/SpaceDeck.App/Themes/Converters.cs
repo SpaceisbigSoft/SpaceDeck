@@ -4,10 +4,11 @@ using System.Windows.Data;
 using System.Windows.Media;
 using SpaceDeck.App.Services;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.Themes;
 
-/// <summary>RailStatus, ValueLevel, AlertLevel, DiagnosticState or NoticeSeverity → skin status brush (Ok/Warning/Critical/Unknown).</summary>
+/// <summary>RailStatus, ValueLevel, AlertLevel, DiagnosticState, NoticeSeverity or StatusSeverity → skin status brush (Ok/Warning/Critical/Unknown).</summary>
 public sealed class StatusToBrushConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value switch
@@ -26,6 +27,9 @@ public sealed class StatusToBrushConverter : IValueConverter
         SpaceDeck.Core.Alerts.NoticeSeverity.Info => SkinManager.Brush("Skin.TextMuted"),
         SpaceDeck.Core.Alerts.NoticeSeverity.Warning => SkinManager.Brush("Skin.Warning"),
         SpaceDeck.Core.Alerts.NoticeSeverity.Critical => SkinManager.Brush("Skin.Critical"),
+        StatusSeverity.Calm or StatusSeverity.Waiting or StatusSeverity.Info => SkinManager.Brush("Skin.TextMuted"),
+        StatusSeverity.Warning => SkinManager.Brush("Skin.Warning"),
+        StatusSeverity.Critical => SkinManager.Brush("Skin.Critical"),
         _ => SkinManager.Brush("Skin.Unknown"),
     };
 
@@ -45,6 +49,12 @@ public static class StatusGlyphs
 
     public const string Advisory = "\uE946";
 
+    /// <summary>A check mark: everything is fine.</summary>
+    public const string Calm = "\uE73E";
+
+    /// <summary>A ring: waiting, or something to know that is no problem.</summary>
+    public const string Ring = "\uEA3A";
+
     /// <summary>
     /// What a glyph Run shows when there is nothing to flag: one space, not "". WPF draws an empty Run set in the icon
     /// font as two missing-glyph boxes (seen on the PC 2026-12-05); a space draws as a space.
@@ -54,7 +64,7 @@ public static class StatusGlyphs
 
 /// <summary>
 /// A status → its glyph (<see cref="StatusGlyphs"/>), or <see cref="StatusGlyphs.None"/> when there is nothing to flag. Accepts ValueLevel,
-/// AlertLevel, RailStatus, DiagnosticState and NoticeSeverity, and true (advisory, for flags such as IsStale).
+/// AlertLevel, RailStatus, DiagnosticState, NoticeSeverity and StatusSeverity, and true (advisory, for flags such as IsStale).
 /// Parameter "after" puts a space before the glyph, "before" one after it, for use in a Run next to text.
 /// </summary>
 public sealed class StatusToGlyphConverter : IValueConverter
@@ -64,9 +74,11 @@ public sealed class StatusToGlyphConverter : IValueConverter
         var glyph = value switch
         {
             ValueLevel.Warning or RailStatus.Warning or SpaceDeck.Core.Alerts.AlertLevel.Warning
-                or SpaceDeck.App.ViewModels.DiagnosticState.Warning or SpaceDeck.Core.Alerts.NoticeSeverity.Warning => StatusGlyphs.Warning,
+                or SpaceDeck.App.ViewModels.DiagnosticState.Warning or SpaceDeck.Core.Alerts.NoticeSeverity.Warning or StatusSeverity.Warning => StatusGlyphs.Warning,
             ValueLevel.Critical or RailStatus.Critical or SpaceDeck.Core.Alerts.AlertLevel.Critical
-                or SpaceDeck.App.ViewModels.DiagnosticState.Error or SpaceDeck.Core.Alerts.NoticeSeverity.Critical => StatusGlyphs.Critical,
+                or SpaceDeck.App.ViewModels.DiagnosticState.Error or SpaceDeck.Core.Alerts.NoticeSeverity.Critical or StatusSeverity.Critical => StatusGlyphs.Critical,
+            StatusSeverity.Calm => StatusGlyphs.Calm,
+            StatusSeverity.Waiting or StatusSeverity.Info => StatusGlyphs.Ring,
             true or SpaceDeck.Core.Alerts.NoticeSeverity.Info => StatusGlyphs.Advisory,
             _ => "",
         };
@@ -89,6 +101,19 @@ public sealed class SeriesBrushConverter : IValueConverter
         value is int i ? SkinManager.Brush($"Skin.Series.{((i % 6) + 6) % 6}") : SkinManager.Brush("Skin.Text");
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
+/// <summary>
+/// For the buttons of a segmented choice: checked while the value is the parameter ("Fans", "300"); checking one sets it.
+/// </summary>
+public sealed class IsConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        string.Equals(System.Convert.ToString(value, CultureInfo.InvariantCulture), parameter as string, StringComparison.Ordinal);
+
+    // The button that was let go says nothing: the new one sets the value.
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is true ? System.Convert.ChangeType(parameter, targetType, CultureInfo.InvariantCulture) : Binding.DoNothing;
 }
 
 /// <summary>true ↔ false.</summary>

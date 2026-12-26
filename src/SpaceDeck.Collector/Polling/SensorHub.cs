@@ -17,10 +17,15 @@ public sealed class SensorHub
     private ValuesMessage? _latestValues;
     private SourceStatusEntry[] _statuses = [];
     private readonly Lock _configLock = new();
-    private SetConfigRequest? _pendingConfig;
+
+    /// <summary>Settings changes waiting for the poll thread, merged: those to be saved, and those for now only (none of them
+    /// changed again by a later one to be saved), which are applied after them.</summary>
+    private SetConfigRequest? _pendingSaved;
+    private SetConfigRequest? _pendingForNow;
     private bool _pendingRestartSensors;
     private CollectorStatusMessage? _collectorStatus;
     private StabilityMessage? _stability;
+    private CoolerRestartMessage? _coolerRestart;
     private int _pollIntervalMs;
 
     // Min/max resets waiting for the poll thread, merged: "all sensors", or a set of ids (bounded, so a client
@@ -45,6 +50,26 @@ public sealed class SensorHub
 
     /// <summary>Why long history isn't being saved right now, or null while it is (or is switched off).</summary>
     internal string? DiskProblem { get; set; }
+
+    /// <summary>
+    /// The values being published now repeat an earlier poll's, because a hardware read is late (<see cref="ISensorSource.IsRepeating"/>).
+    /// For a check that must not rest on old numbers; asked from <see cref="ValuesPublished"/>.
+    /// </summary>
+    internal bool IsRepeating { get; set; }
+
+    /// <summary>
+    /// When the values being published now were read (<see cref="ISensorSource.ReadAt"/>, the oldest of the sources); null = now.
+    /// Asked from <see cref="ValuesPublished"/>, like <see cref="IsRepeating"/> and <see cref="IsHeldBack"/>.
+    /// </summary>
+    internal long? ReadAt { get; set; }
+
+    /// <summary>Whether the value at this place in the catalog is an older one, shown while a jump waits to be confirmed.</summary>
+    internal Func<int, bool> IsHeldBack { get; set; } = _ => false;
+
+    /// <summary>The sources are about to be closed (and mostly opened again): no readings until then. On the poll thread.</summary>
+    internal event Action? SourcesClosing;
+
+    internal void AnnounceSourcesClosing() => SourcesClosing?.Invoke();
 
     /// <summary>The last minutes of readings, kept so they survive a crash (null when off).</summary>
     public CrashRingRecorder? CrashRing { get; }
@@ -119,6 +144,36 @@ public sealed class SensorHub
         }
     }
 
+    /// <summary>Whether the cooler's USB connection may be restarted changed. Raised on the restarter's threads.</summary>
+    public event Action<CoolerRestartMessage>? CoolerRestartChanged;
+
+    /// <summary>A client that may change things pressed "Restart cooler USB". Handled at once or refused, never kept for later.</summary>
+    internal event Action<CoolerRestartPress>? CoolerUsbRestartRequested;
+
+    /// <summary>The latest state of the cooler's USB restart, or null when this collector offers none (a replay).</summary>
+    public CoolerRestartMessage? CoolerRestart
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _coolerRestart;
+            }
+        }
+    }
+
+    internal void RequestCoolerUsbRestart(CoolerRestartPress press) => CoolerUsbRestartRequested?.Invoke(press);
+
+    internal void PublishCoolerRestart(CoolerRestartMessage message)
+    {
+        lock (_lock)
+        {
+            _coolerRestart = message;
+        }
+
+        Raise(CoolerRestartChanged, message);
+    }
+
     /// <summary>Current settings/run mode, or null before the poll thread has started.</summary>
     public CollectorStatusMessage? CollectorStatus
     {
@@ -148,16 +203,32 @@ public sealed class SensorHub
         ArgumentNullException.ThrowIfNull(request);
         lock (_configLock)
         {
-            _pendingConfig = _pendingConfig is not { } p
-                ? request
-                : new SetConfigRequest(
-                    request.PollIntervalMs ?? p.PollIntervalMs,
-                    request.StorageEnabled ?? p.StorageEnabled,
-                    request.NetworkEnabled ?? p.NetworkEnabled,
-                    request.ControllersEnabled ?? p.ControllersEnabled,
-                    request.Persist || p.Persist);
+            if (!request.Persist)
+            {
+                _pendingForNow = Merge(_pendingForNow, request);
+                return;
+            }
+
+            _pendingSaved = Merge(_pendingSaved, request);
+            if (_pendingForNow is { } n)
+            {
+                n = new SetConfigRequest(
+                    request.PollIntervalMs is null ? n.PollIntervalMs : null,
+                    request.StorageEnabled is null ? n.StorageEnabled : null,
+                    request.NetworkEnabled is null ? n.NetworkEnabled : null,
+                    request.ControllersEnabled is null ? n.ControllersEnabled : null);
+                _pendingForNow = n == new SetConfigRequest(null, null, null) ? null : n;
+            }
         }
     }
+
+    /// <summary>Both changes as one; <paramref name="later"/>'s fields win.</summary>
+    private static SetConfigRequest Merge(SetConfigRequest? earlier, SetConfigRequest later) => earlier is not { } e ? later : new SetConfigRequest(
+        later.PollIntervalMs ?? e.PollIntervalMs,
+        later.StorageEnabled ?? e.StorageEnabled,
+        later.NetworkEnabled ?? e.NetworkEnabled,
+        later.ControllersEnabled ?? e.ControllersEnabled,
+        later.Persist);
 
     /// <summary>Asks the poll thread to close and reopen the hardware sources ("Restart sensors"); several asks count once.</summary>
     public void RequestRestartSensors()
@@ -186,17 +257,26 @@ public sealed class SensorHub
         {
             lock (_configLock)
             {
-                return _pendingConfig is not null || _pendingRestartSensors;
+                return _pendingSaved is not null || _pendingForNow is not null || _pendingRestartSensors;
             }
         }
     }
 
+    /// <summary>The next settings change to apply, or null.</summary>
     internal SetConfigRequest? TakeConfigRequest()
     {
         lock (_configLock)
         {
-            var request = _pendingConfig;
-            _pendingConfig = null;
+            var request = _pendingSaved ?? _pendingForNow;
+            if (_pendingSaved is not null)
+            {
+                _pendingSaved = null;
+            }
+            else
+            {
+                _pendingForNow = null;
+            }
+
             return request;
         }
     }
@@ -317,3 +397,9 @@ public sealed class SensorHub
         }
     }
 }
+
+/// <summary>One press of "Restart cooler USB".</summary>
+/// <param name="SentUnixMs">When it was pressed, by the client; null when the client didn't say.</param>
+/// <param name="Client">Who, for the log.</param>
+/// <param name="MayChange">Whether that client may change things at this moment (asked again before every further try).</param>
+internal sealed record CoolerRestartPress(long? SentUnixMs, string Client, Func<bool> MayChange);

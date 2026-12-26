@@ -16,6 +16,43 @@ public class SensorItemTests
         return pump;
     }
 
+    [Theory]
+    [InlineData(true, "+0.8 %")]
+    [InlineData(false, "+0.8%")] // the classic look stays as it was
+    public void ADeviation_IsWrittenAsOtherPercentages(bool newLook, string expected) => WpfApp.Run(newLook, () =>
+    {
+        var rail = new SensorItem(new SensorInfo("rail", "board", "+12V", SensorKind.Voltage, "V", "lhm", 12), "Board", HardwareKind.SuperIo, new DisplayOptions());
+        rail.Update(12.096f, 12, 12.2f, 1_000);
+        Assert.Equal(expected, rail.DeviationText);
+    });
+
+    [Fact]
+    public void ASpaceBetweenThousands_IsPartOfTheNumber() => WpfApp.Run(() =>
+    {
+        var culture = (System.Globalization.CultureInfo)System.Globalization.CultureInfo.GetCultureInfo("en-US").Clone();
+        culture.NumberFormat.NumberGroupSeparator = " ";
+        System.Globalization.CultureInfo.CurrentCulture = culture; // WpfApp.Run sets it back
+        var pump = Pump();
+        pump.Update(1250, 0, 1250, 2_000);
+        Assert.Equal(("1\u00A0250", "RPM"), (pump.DisplayNumber, pump.DisplayUnit));
+    });
+
+    [Fact]
+    public void AnotherModelWithTheOldId_StartsAfresh()
+    {
+        SensorItem Card(string name) => new(new SensorInfo("lhm:/gpu-nvidia/0/temperature/0", "lhm:/gpu-nvidia/0", "GPU Core", SensorKind.Temperature, "°C", "lhm", null), name, HardwareKind.Gpu, new DisplayOptions());
+        var old = Card("NVIDIA GeForce RTX 3060 Ti");
+        old.Update(70, 30, 80, 1_000);
+
+        var same = Card("NVIDIA GeForce RTX 3060 Ti");
+        same.ContinueFrom(old, keepValue: true);
+        Assert.Equal((70f, 1), (same.Value, same.History.Count));
+
+        var other = Card("NVIDIA GeForce RTX 5070");
+        other.ContinueFrom(old, keepValue: true);
+        Assert.Equal((null, null, 0), (other.Value, other.Max, other.History.Count));
+    }
+
     [Fact]
     public void AnEmptyHeader_IsNotArmed()
     {

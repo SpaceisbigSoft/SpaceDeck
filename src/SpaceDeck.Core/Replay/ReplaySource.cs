@@ -74,9 +74,10 @@ public sealed class ReplaySource : ISensorSource
         SwitchCatalog(_recording.Frames[0].CatalogIndex);
         Status = SourceStatus.Ok;
         var name = _path is not null ? Path.GetFileName(_path) : _recording.Description ?? "recording";
-        StatusMessage = _recording.IsSnapshot
+        StatusMessage = (_recording.IsSnapshot
             ? $"Replaying {name} (a snapshot; values move a little so charts look alive)."
-            : $"Replaying {name} ({TimeSpan.FromMilliseconds(_recording.DurationMs):h\\:mm\\:ss}, loops).";
+            : $"Replaying {name} ({TimeSpan.FromMilliseconds(_recording.DurationMs):h\\:mm\\:ss}, loops).")
+            + (_recording.IsCutShort ? " The file is damaged or too long after that: what follows is missing." : "");
     }
 
     public void Update()

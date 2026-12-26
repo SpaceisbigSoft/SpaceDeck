@@ -1,0 +1,445 @@
+<UserControl x:Class="SpaceDeck.App.Views.PartView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:SpaceDeck.App.Controls"
+             xmlns:v="clr-namespace:SpaceDeck.App.Views"
+             x:Name="Root" Focusable="False">
+  <!--
+    A section as a dashboard group for one part of the PC (DataContext: TileViewModel; what it shows is PartLook's): big
+    numbers on rulers, the cores, then rows. Sizes comes from the width alone, and hidden texts hold the number columns at
+    their widest, so nothing moves when a number grows or a state changes. What doesn't fit below scrolls.
+  -->
+  <UserControl.Resources>
+    <v:PeakWordsConverter x:Key="PeakWords" />
+
+    <Style x:Key="PartText" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{DynamicResource Skin.Font.Body}" />
+      <Setter Property="FontSize" Value="{DynamicResource Skin.Size.Body}" />
+      <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
+      <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+
+    <Style x:Key="PartLabel" TargetType="TextBlock" BasedOn="{StaticResource PartText}">
+      <Setter Property="Foreground" Value="{DynamicResource Skin.TextMuted}" />
+    </Style>
+
+    <Style x:Key="PartValue" TargetType="TextBlock" BasedOn="{StaticResource PartText}">
+      <Setter Property="FontWeight" Value="{DynamicResource Skin.Weight.Strong}" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+    </Style>
+
+    <!-- Peaks and limits. -->
+    <Style x:Key="PartSmall" TargetType="TextBlock" BasedOn="{StaticResource PartText}">
+      <Setter Property="FontSize" Value="{DynamicResource Skin.Size.Small}" />
+      <Setter Property="Foreground" Value="{DynamicResource Skin.TextMuted}" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+    </Style>
+
+    <!-- Scale ends and notes. -->
+    <Style x:Key="PartFaint" TargetType="TextBlock" BasedOn="{StaticResource PartSmall}">
+      <Setter Property="Foreground" Value="{DynamicResource Skin.TextFaint}" />
+    </Style>
+
+    <Style x:Key="PartHero" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{DynamicResource Skin.Font.Display}" />
+      <Setter Property="FontWeight" Value="{DynamicResource Skin.Weight.Hero}" />
+      <Setter Property="FontSize" Value="{Binding Sizes.NumberSize, RelativeSource={RelativeSource AncestorType=v:PartView}}" />
+      <Setter Property="Foreground" Value="{DynamicResource Skin.Text}" />
+      <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+    </Style>
+
+    <!-- A value without a bar gets a 2 px line under it past its limit. DataContext: a ReadingBar. -->
+    <Style x:Key="StateLine" TargetType="Rectangle">
+      <Setter Property="Height" Value="2" />
+      <Setter Property="VerticalAlignment" Value="Bottom" />
+      <Setter Property="SnapsToDevicePixels" Value="True" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding State}" Value="Warning">
+          <Setter Property="Fill" Value="{DynamicResource Skin.Warning}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Critical">
+          <Setter Property="Fill" Value="{DynamicResource Skin.Critical}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- ── A big number: name and state, symbol and number, ruler, its texts, low and peak. DataContext: a PartRow. ── -->
+    <DataTemplate x:Key="Big">
+      <StackPanel Margin="{Binding BigMargin, RelativeSource={RelativeSource AncestorType=v:PartView}}" Background="Transparent" ToolTip="{Binding Bar.ToolTip}">
+        <DockPanel MinHeight="20">
+          <TextBlock x:Name="Word" DockPanel.Dock="Right" Margin="6,0,0,0" Text="{Binding Bar.StateText}" Style="{StaticResource PartSmall}"
+                     Foreground="{DynamicResource Skin.Text}" />
+          <!-- In a narrow group, which has no line for low and peak. -->
+          <TextBlock x:Name="NarrowPeak" DockPanel.Dock="Right" Margin="6,0,0,0" Text="{Binding Bar.PeakText, Converter={StaticResource PeakWords}}" ToolTip="{Binding Bar.ExtremesToolTip}"
+                     Style="{StaticResource PartSmall}" Visibility="Collapsed" />
+          <TextBlock Text="{Binding Label, Mode=OneTime}" Style="{StaticResource PartLabel}" />
+        </DockPanel>
+        <Grid Height="{Binding Sizes.NumberHeight, RelativeSource={RelativeSource AncestorType=v:PartView}}">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <c:StateMark x:Name="Mark" Size="16" Margin="0,0,6,0" VerticalAlignment="Center" State="{Binding Bar.State}" HasNotice="{Binding Bar.HasNotice}" />
+          <!-- The digits' own empty space above and below lies over the lines around them. A longer number ("2,910 RPM") is
+               smaller, by what its widest value needs and not by what it is now. -->
+          <Viewbox Grid.Column="1" Margin="0,-6,0,-6" StretchDirection="DownOnly" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <Grid>
+              <TextBlock Style="{StaticResource PartHero}" Visibility="Hidden"><Run
+                         Text="{Binding Bar.WidestNumber, Mode=OneWay}" /><Run
+                         Text="{Binding Bar.Unit, Mode=OneWay}" FontSize="{Binding Sizes.UnitSize, RelativeSource={RelativeSource AncestorType=v:PartView}}" /></TextBlock>
+              <TextBlock Style="{StaticResource PartHero}"><Run
+                         Text="{Binding Bar.Number, Mode=OneWay}" /><Run
+                         Text="{Binding Bar.Unit, Mode=OneWay}" FontSize="{Binding Sizes.UnitSize, RelativeSource={RelativeSource AncestorType=v:PartView}}" Foreground="{DynamicResource Skin.TextMuted}" /></TextBlock>
+            </Grid>
+          </Viewbox>
+        </Grid>
+        <StackPanel x:Name="Scale">
+          <Grid Height="14">
+            <c:PeakRuler x:Name="Ruler" Value="{Binding Bar.Position}" Mark="{Binding Bar.Mark}" Peak="{Binding Bar.PeakPosition}" State="{Binding Bar.State}"
+                         Fill="{Binding Bar.Fill, Mode=OneTime}" Visibility="{Binding Bar.HasRuler, Converter={StaticResource VisibleWhen}}" />
+            <c:DeviationRuler Nominal="{Binding Bar.Nominal, Mode=OneTime}" Value="{Binding Bar.Position}" State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}"
+                              Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}}" />
+          </Grid>
+          <c:RulerLabels MinHeight="16" Mark="{Binding Bar.Mark}">
+            <TextBlock Text="{Binding Bar.MinimumText}" Style="{StaticResource PartFaint}" />
+            <TextBlock Text="{Binding Bar.MaximumText}" Style="{StaticResource PartFaint}" ToolTip="{Binding Bar.ScaleToolTip}" />
+            <TextBlock Text="{Binding Bar.MiddleText}" Style="{StaticResource PartFaint}" />
+            <TextBlock Text="{Binding Bar.ShortLimitText}" Style="{StaticResource PartSmall}"
+                       Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+          </c:RulerLabels>
+        </StackPanel>
+        <DockPanel x:Name="Extremes" MinHeight="18" Background="Transparent" ToolTip="{Binding Bar.ExtremesToolTip}">
+          <TextBlock DockPanel.Dock="Right" Margin="4,0,0,0" Text="{Binding Bar.PeakText}" Style="{StaticResource PartSmall}" />
+          <TextBlock Text="{Binding Bar.LowText}" Style="{StaticResource PartSmall}" HorizontalAlignment="Left" />
+        </DockPanel>
+      </StackPanel>
+      <DataTemplate.Triggers>
+        <!-- The symbol says these two; full load has none, so it has its word. -->
+        <DataTrigger Binding="{Binding Bar.State}" Value="Warning">
+          <Setter TargetName="Word" Property="Visibility" Value="Collapsed" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Bar.State}" Value="Critical">
+          <Setter TargetName="Word" Property="Visibility" Value="Collapsed" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding ShowsBar, Mode=OneTime}" Value="False">
+          <Setter TargetName="Scale" Property="Visibility" Value="Hidden" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding ShowsPeak, Mode=OneTime}" Value="False">
+          <Setter TargetName="Extremes" Property="Visibility" Value="Hidden" />
+          <Setter TargetName="Ruler" Property="Peak" Value="NaN" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Bar.IsLive}" Value="False">
+          <Setter TargetName="Word" Property="Text" Value="{Binding Bar.RowText}" />
+          <Setter TargetName="Ruler" Property="Peak" Value="NaN" />
+        </DataTrigger>
+        <!-- "0 RPM" stands there already. -->
+        <DataTrigger Binding="{Binding Bar.StateText}" Value="Stopped">
+          <Setter TargetName="Word" Property="Text" Value="Stopped" />
+          <Setter TargetName="Scale" Property="Visibility" Value="Hidden" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Bar.IsLost}" Value="True">
+          <Setter TargetName="Mark" Property="State" Value="Warning" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding DataContext.HasStopped, RelativeSource={RelativeSource AncestorType=v:PartView}}" Value="True">
+          <Setter TargetName="Word" Property="Visibility" Value="Collapsed" />
+          <Setter TargetName="Mark" Property="State" Value="{x:Null}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Sizes.HasPeaks, RelativeSource={RelativeSource AncestorType=v:PartView}}" Value="False">
+          <Setter TargetName="Extremes" Property="Visibility" Value="Collapsed" />
+        </DataTrigger>
+        <!-- Not beside a word for the state. -->
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding Sizes.HasPeaks, RelativeSource={RelativeSource AncestorType=v:PartView}}" Value="False" />
+            <Condition Binding="{Binding ShowsPeak, Mode=OneTime}" Value="True" />
+            <Condition Binding="{Binding Bar.IsLive}" Value="True" />
+            <Condition Binding="{Binding Bar.StateText}" Value="" />
+          </MultiDataTrigger.Conditions>
+          <Setter TargetName="NarrowPeak" Property="Visibility" Value="Visible" />
+        </MultiDataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- ── One core: its number, its temperature (its clock without one). The symbol's room is before the number: after the temperature,
+         where three digits must fit too, it would stand beside the next core's number. DataContext: a PartCore. ── -->
+    <DataTemplate x:Key="Core">
+      <StackPanel Orientation="Horizontal" Height="{Binding Sizes.CoreHeight, RelativeSource={RelativeSource AncestorType=v:PartView}}" Background="Transparent">
+        <c:StateMark Size="10" Margin="0,0,2,0" VerticalAlignment="Center" State="{Binding Temperature.State}" />
+        <TextBlock Width="{Binding CoreNumberWidth, RelativeSource={RelativeSource AncestorType=v:PartView}}" Text="{Binding Number, Mode=OneTime}" Style="{StaticResource PartFaint}" HorizontalAlignment="Left" />
+        <Grid MinWidth="{Binding CoreTextWidth, RelativeSource={RelativeSource AncestorType=v:PartView}}" VerticalAlignment="Center">
+          <Grid HorizontalAlignment="Left" DataContext="{Binding Temperature, Mode=OneTime}" ToolTip="{Binding ToolTip}"
+                Visibility="{Binding Converter={StaticResource VisibleWhen}}">
+            <TextBlock x:Name="Degrees" Style="{StaticResource PartLabel}" FontSize="{DynamicResource Skin.Size.Row}" Text="{Binding Number, StringFormat={}{0}°}" />
+            <Rectangle Style="{StaticResource StateLine}" />
+          </Grid>
+          <TextBlock x:Name="Speed" Text="{Binding Clock.Number}" Style="{StaticResource PartLabel}" FontSize="{DynamicResource Skin.Size.Row}"
+                     HorizontalAlignment="Left" Visibility="Collapsed" />
+        </Grid>
+      </StackPanel>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding Temperature, Mode=OneTime}" Value="{x:Null}">
+          <Setter TargetName="Speed" Property="Visibility" Value="Visible" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding IsHottest}" Value="True">
+          <Setter TargetName="Degrees" Property="FontWeight" Value="{DynamicResource Skin.Weight.Strong}" />
+          <Setter TargetName="Degrees" Property="Foreground" Value="{DynamicResource Skin.Text}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Temperature.IsLive}" Value="False">
+          <Setter TargetName="Degrees" Property="Text" Value="{Binding Number}" />
+        </DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- ── The cores of one kind. DataContext: a PartCoreGroup. ── -->
+    <DataTemplate x:Key="CoreGroup">
+      <StackPanel>
+        <Grid Height="{Binding Sizes.RowHeight, RelativeSource={RelativeSource AncestorType=v:PartView}}">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" SharedSizeGroup="PartPeak" />
+            <ColumnDefinition Width="Auto" SharedSizeGroup="PartLimit" />
+          </Grid.ColumnDefinitions>
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Margin="6,0,0,0" Text="{Binding ClockText}" Style="{StaticResource PartValue}"
+                       ToolTip="The highest clock of these cores at this moment. It changes many times a second." />
+            <TextBlock Text="{Binding Title, Mode=OneTime}" Style="{StaticResource PartLabel}" />
+          </DockPanel>
+          <Grid Grid.Column="1" Margin="6,0,0,0" MinWidth="{Binding Sizes.PeakMin, RelativeSource={RelativeSource AncestorType=v:PartView}}"
+                Visibility="{Binding Sizes.HasPeaks, RelativeSource={RelativeSource AncestorType=v:PartView}, Converter={StaticResource VisibleWhen}}">
+            <TextBlock x:Name="Peak" Text="{Binding PeakText, Converter={StaticResource PeakWords}}" Style="{StaticResource PartSmall}" />
+          </Grid>
+        </Grid>
+        <ItemsControl ItemsSource="{Binding Cores, Mode=OneTime}" ItemTemplate="{StaticResource Core}" Focusable="False">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <UniformGrid Columns="{Binding Sizes.CoresPerLine, RelativeSource={RelativeSource AncestorType=v:PartView}}" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+        </ItemsControl>
+      </StackPanel>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding Sizes.IsWide, RelativeSource={RelativeSource AncestorType=v:PartView}}" Value="False">
+          <Setter TargetName="Peak" Property="Text" Value="{Binding PeakText, Converter={StaticResource PeakWords}, ConverterParameter=bare}" />
+        </DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- ── A row: name, symbol, bar, value, peak, limit. DataContext: a PartRow. ── -->
+    <DataTemplate x:Key="Row">
+      <Grid Height="{Binding Sizes.RowHeight, RelativeSource={RelativeSource AncestorType=v:PartView}}" Background="Transparent" ToolTip="{Binding Bar.ToolTip}">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" SharedSizeGroup="PartLabel" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Grid Margin="0,0,6,0" MinWidth="{Binding Sizes.LabelMin, RelativeSource={RelativeSource AncestorType=v:PartView}}">
+          <TextBlock x:Name="Name" Text="{Binding Label, Mode=OneTime}" Style="{StaticResource PartLabel}" HorizontalAlignment="Left"
+                     MaxWidth="{Binding Sizes.LabelMax, RelativeSource={RelativeSource AncestorType=v:PartView}}" />
+          <!-- A long name with a short form gives way to the bars; the tooltip and the screen reader have it whole. -->
+          <c:FirstThatFits x:Name="Names" HorizontalAlignment="Left" Visibility="Collapsed"
+                           MaxWidth="{Binding Sizes.LabelRoom, RelativeSource={RelativeSource AncestorType=v:PartView}}">
+            <c:FirstThatFits.ToolTip>
+              <StackPanel>
+                <TextBlock Text="{Binding Label, Mode=OneTime}" />
+                <TextBlock Text="{Binding Bar.ToolTip}" Visibility="{Binding Bar.ToolTip, Converter={StaticResource VisibleWhen}}" />
+              </StackPanel>
+            </c:FirstThatFits.ToolTip>
+            <TextBlock Text="{Binding Label, Mode=OneTime}" Style="{StaticResource PartLabel}" />
+            <TextBlock Text="{Binding ShortLabel, Mode=OneTime}" Style="{StaticResource PartLabel}" AutomationProperties.Name="{Binding Label, Mode=OneTime}" />
+          </c:FirstThatFits>
+        </Grid>
+        <c:StateMark x:Name="Mark" Grid.Column="1" Size="14" Margin="0,0,6,0" VerticalAlignment="Center" State="{Binding Bar.State}" HasNotice="{Binding Bar.HasNotice}" />
+        <Grid Grid.Column="2">
+          <!-- Words in place of a value lie over these columns, which keep their widths. -->
+          <Grid x:Name="Reading">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" SharedSizeGroup="PartValue" />
+              <ColumnDefinition Width="Auto" SharedSizeGroup="PartPeak" />
+              <ColumnDefinition Width="Auto" SharedSizeGroup="PartLimit" />
+            </Grid.ColumnDefinitions>
+            <Grid x:Name="Bars" Visibility="{Binding Sizes.HasBars, RelativeSource={RelativeSource AncestorType=v:PartView}, Converter={StaticResource VisibleWhen}}">
+              <c:PeakRuler x:Name="Ruler" VerticalAlignment="Center" Height="14" Value="{Binding Bar.Position}" Mark="{Binding Bar.Mark}" Peak="{Binding Bar.PeakPosition}"
+                           State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}" Visibility="{Binding Bar.HasRuler, Converter={StaticResource VisibleWhen}}" />
+              <c:DeviationRuler VerticalAlignment="Center" ShowsNominal="True" Nominal="{Binding Bar.Nominal, Mode=OneTime}" Value="{Binding Bar.Position}" State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}"
+                                Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}}" />
+            </Grid>
+            <Grid x:Name="Value" Grid.Column="1" Margin="6,0,0,0" MinWidth="{Binding Sizes.ValueMin, RelativeSource={RelativeSource AncestorType=v:PartView}}">
+              <TextBlock Text="{Binding Bar.WidestValue}" Style="{StaticResource PartValue}" Visibility="Hidden" />
+              <Grid HorizontalAlignment="Right" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Bar.ValueText}" Style="{StaticResource PartValue}" />
+                <Rectangle x:Name="Line" DataContext="{Binding Bar, Mode=OneTime}" Style="{StaticResource StateLine}" Visibility="Collapsed" />
+              </Grid>
+            </Grid>
+            <Grid Grid.Column="2" Margin="6,0,0,0" MinWidth="{Binding Sizes.PeakMin, RelativeSource={RelativeSource AncestorType=v:PartView}}" Background="Transparent" ToolTip="{Binding Bar.ExtremesToolTip}"
+                  Visibility="{Binding Sizes.HasPeaks, RelativeSource={RelativeSource AncestorType=v:PartView}, Converter={StaticResource VisibleWhen}}">
+              <TextBlock x:Name="Peak" Text="{Binding Bar.PeakText, Converter={StaticResource PeakWords}}" Style="{StaticResource PartSmall}" />
+            </Grid>
+            <Grid Grid.Column="3" Margin="6,0,0,0" MinWidth="{Binding Sizes.LimitMin, RelativeSource={RelativeSource AncestorType=v:PartView}}"
+                  Visibility="{Binding Sizes.HasLimits, RelativeSource={RelativeSource AncestorType=v:PartView}, Converter={StaticResource VisibleWhen}}">
+              <TextBlock x:Name="Limit" MaxWidth="96" Text="{Binding Bar.ScaleText}" ToolTip="{Binding Bar.ScaleToolTip}" Style="{StaticResource PartFaint}" />
+            </Grid>
+          </Grid>
+          <!-- Without room for the time just "No reading": half a time says nothing. -->
+          <c:FirstThatFits x:Name="Words" Visibility="Collapsed">
+            <TextBlock x:Name="LongWords" Text="{Binding Bar.WordsText}" Style="{StaticResource PartLabel}" HorizontalAlignment="Right" />
+            <TextBlock Text="{Binding Bar.RowText}" Style="{StaticResource PartLabel}" HorizontalAlignment="Right" />
+          </c:FirstThatFits>
+        </Grid>
+      </Grid>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding HasShortLabel, Mode=OneTime}" Value="True">
+          <Setter TargetName="Name" Property="Visibility" Value="Collapsed" />
+          <Setter TargetName="Names" Property="Visibility" Value="Visible" />
+        </DataTrigger>
+        <!-- Alone under the heading "Peak"; a voltage has its deviation there unless its peak is ticked. -->
+        <DataTrigger Binding="{Binding Sizes.IsWide, RelativeSource={RelativeSource AncestorType=v:PartView}}" Value="False">
+          <Setter TargetName="Peak" Property="Text" Value="{Binding Bar.PeakText, Converter={StaticResource PeakWords}, ConverterParameter=bare}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding ShowsPeak, Mode=OneTime}" Value="False">
+          <Setter TargetName="Peak" Property="Text" Value="{Binding Bar.DeviationText}" />
+          <Setter TargetName="Ruler" Property="Peak" Value="NaN" />
+        </DataTrigger>
+        <!-- With a column for it on the right it is said there. -->
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding ShowsPeak, Mode=OneTime}" Value="False" />
+            <Condition Binding="{Binding Sizes.HasLimits, RelativeSource={RelativeSource AncestorType=v:PartView}}" Value="True" />
+          </MultiDataTrigger.Conditions>
+          <Setter TargetName="Peak" Property="Text" Value="" />
+        </MultiDataTrigger>
+        <!-- Unless there is no room for the bar: the row would show nothing at all. -->
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding ShowsNumber, Mode=OneTime}" Value="False" />
+            <Condition Binding="{Binding Sizes.HasBars, RelativeSource={RelativeSource AncestorType=v:PartView}}" Value="True" />
+          </MultiDataTrigger.Conditions>
+          <Setter TargetName="Value" Property="Visibility" Value="Hidden" />
+        </MultiDataTrigger>
+        <!-- Without a bar the state is a line under the value, beside the symbol. -->
+        <DataTrigger Binding="{Binding ShowsBar, Mode=OneTime}" Value="False">
+          <Setter TargetName="Bars" Property="Visibility" Value="Collapsed" />
+          <Setter TargetName="Limit" Property="Visibility" Value="Collapsed" />
+          <Setter TargetName="Line" Property="Visibility" Value="Visible" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Sizes.HasBars, RelativeSource={RelativeSource AncestorType=v:PartView}}" Value="False">
+          <Setter TargetName="Line" Property="Visibility" Value="Visible" />
+        </DataTrigger>
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding Bar.HasRuler}" Value="False" />
+            <Condition Binding="{Binding Bar.IsDeviation}" Value="False" />
+          </MultiDataTrigger.Conditions>
+          <Setter TargetName="Line" Property="Visibility" Value="Visible" />
+        </MultiDataTrigger>
+        <DataTrigger Binding="{Binding Bar.IsLive}" Value="False">
+          <Setter TargetName="Reading" Property="Visibility" Value="Hidden" />
+          <Setter TargetName="Words" Property="Visibility" Value="Visible" />
+          <Setter TargetName="Ruler" Property="Peak" Value="NaN" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Sizes.HasPeaks, RelativeSource={RelativeSource AncestorType=v:PartView}}" Value="False">
+          <Setter TargetName="LongWords" Property="Text" Value="{Binding Bar.RowText}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Bar.IsLost}" Value="True">
+          <Setter TargetName="Mark" Property="State" Value="Warning" />
+        </DataTrigger>
+        <!-- Everything stopped: dashes; the status line has the words and the button. -->
+        <DataTrigger Binding="{Binding DataContext.HasStopped, RelativeSource={RelativeSource AncestorType=v:PartView}}" Value="True">
+          <Setter TargetName="Reading" Property="Visibility" Value="Visible" />
+          <Setter TargetName="Words" Property="Visibility" Value="Collapsed" />
+          <Setter TargetName="Mark" Property="State" Value="{x:Null}" />
+        </DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- The scroll bar lies on the content, so the numbers make room for it. -->
+    <Style x:Key="Scrolled" TargetType="StackPanel">
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding ComputedVerticalScrollBarVisibility, ElementName=Scroller}" Value="Visible">
+          <Setter Property="Margin" Value="0,0,14,0" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+  </UserControl.Resources>
+
+  <Border x:Name="Frame" ClipToBounds="True">
+    <Border.Style>
+      <Style TargetType="Border" BasedOn="{StaticResource Section}">
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding IsPlain, ElementName=Root}" Value="True">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+    </Border.Style>
+    <DockPanel x:Name="Body">
+      <DockPanel.Style>
+        <Style TargetType="DockPanel">
+          <Style.Triggers>
+            <!-- A skin without cards: only the grid's gap would part a peak from the next group's names. -->
+            <MultiDataTrigger>
+              <MultiDataTrigger.Conditions>
+                <Condition Binding="{Binding Padding.Right, ElementName=Frame}" Value="0" />
+                <Condition Binding="{Binding IsPlain, ElementName=Root}" Value="False" />
+              </MultiDataTrigger.Conditions>
+              <Setter Property="Margin" Value="0,-2,12,0" />
+            </MultiDataTrigger>
+          </Style.Triggers>
+        </Style>
+      </DockPanel.Style>
+      <Grid x:Name="Heading" DockPanel.Dock="Top" MinHeight="22">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <TextBlock x:Name="HeadingText" VerticalAlignment="Bottom" TextTrimming="CharacterEllipsis" FontFamily="{DynamicResource Skin.Font.Body}"
+                   Visibility="{Binding HasTitle, Converter={StaticResource VisibleWhen}}"><Run
+                   Text="{Binding Section.Part.PartName, Mode=OneWay}" FontSize="{DynamicResource Skin.Size.Heading}"
+                   FontWeight="{DynamicResource Skin.Weight.Strong}" Foreground="{DynamicResource Skin.Text}" /><Run
+                   Text="{Binding HeadingNote, ElementName=Root, Mode=OneWay}" FontSize="{DynamicResource Skin.Size.Small}"
+                   Foreground="{DynamicResource Skin.TextFaint}" /></TextBlock>
+        <TextBlock Grid.Column="1" VerticalAlignment="Bottom" Text="Peak"
+                   Visibility="{Binding HasPeakHeading, ElementName=Root, Converter={StaticResource VisibleWhen}}">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock" BasedOn="{StaticResource PartSmall}">
+              <Setter Property="Margin" Value="8,0,0,1" />
+              <Style.Triggers>
+                <!-- Over its numbers, which make room for the scroll bar (Scrolled). -->
+                <DataTrigger Binding="{Binding ComputedVerticalScrollBarVisibility, ElementName=Scroller}" Value="Visible">
+                  <Setter Property="Margin" Value="8,0,14,1" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
+      </Grid>
+      <c:ScrollStop AutomationProperties.Name="{Binding Section.Part.PartName, Mode=OneWay}">
+      <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" PreviewMouseWheel="OnWheel">
+        <StackPanel Style="{StaticResource Scrolled}" Grid.IsSharedSizeScope="True">
+          <TextBlock Text="{Binding Section.EmptyText}" Style="{StaticResource PartLabel}" TextWrapping="Wrap"
+                     Visibility="{Binding Section.IsEmpty, Converter={StaticResource VisibleWhen}}" />
+          <Border Visibility="{Binding ShowsRepairs, ElementName=Root, Converter={StaticResource VisibleWhen}}">
+            <Button Content="{Binding Section.ChooseText}" Style="{DynamicResource Ui.Button.Small}" HorizontalAlignment="Left" Margin="0,8,0,4"
+                    Command="{x:Static v:DashboardCanvas.ChooseDeviceCommand}" CommandParameter="{Binding}"
+                    Visibility="{Binding State.CanChooseAnother, Converter={StaticResource VisibleWhen}}" />
+          </Border>
+          <ItemsControl ItemsSource="{Binding Section.Part.Big}" ItemTemplate="{StaticResource Big}" Focusable="False" Margin="{Binding BigOverhang, ElementName=Root}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <UniformGrid Columns="{Binding Sizes.BigColumns, RelativeSource={RelativeSource AncestorType=v:PartView}}" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+          </ItemsControl>
+          <ItemsControl ItemsSource="{Binding Section.Part.CoreGroups}" ItemTemplate="{StaticResource CoreGroup}" Focusable="False" />
+          <ItemsControl ItemsSource="{Binding Section.Part.Rows}" ItemTemplate="{StaticResource Row}" Focusable="False" />
+        </StackPanel>
+      </ScrollViewer>
+      </c:ScrollStop>
+    </DockPanel>
+  </Border>
+</UserControl>

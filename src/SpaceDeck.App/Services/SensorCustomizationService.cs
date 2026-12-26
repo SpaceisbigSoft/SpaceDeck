@@ -1,5 +1,6 @@
 using System.IO;
 using SpaceDeck.Core.Customization;
+using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Storage;
 
 namespace SpaceDeck.App.Services;
@@ -12,6 +13,7 @@ public sealed class SensorCustomizationService
 {
     private readonly SafeJsonFile _file = new(Path.Combine(AppSettings.Directory, "sensors.json"));
     private readonly SensorCustomizations _data;
+    private bool _hardwareAdded;
 
     public SensorCustomizationService()
     {
@@ -30,6 +32,26 @@ public sealed class SensorCustomizationService
     public SensorOverride? Get(string sensorId) => _data.Overrides.TryGetValue(sensorId, out var o) ? o : null;
 
     public KnownSensor? Known(string sensorId) => _data.Known.TryGetValue(sensorId, out var k) ? k : null;
+
+    /// <summary>The name a processor or graphics card with this hardware id was first seen with; null when it never was.</summary>
+    public string? FirstHardware(string hardwareId) =>
+        _data.FirstHardware.TryGetValue(hardwareId, out var name) ? name : TiedHardware.NameFromSensors(_data.Known, hardwareId);
+
+    /// <summary>The processor or graphics card a sensor id belongs to, also when it isn't there; null for other sensors.</summary>
+    public string? FirstHardwareIdOf(string sensorId) =>
+        _data.FirstHardware.Keys.FirstOrDefault(id => sensorId.StartsWith(id + "/", StringComparison.Ordinal));
+
+    /// <summary>
+    /// Remembers which processor or graphics card each hardware id belongs to, before <see cref="RecordKnown"/> overwrites
+    /// what the sensors were last seen as.
+    /// </summary>
+    public void RecordHardware(IEnumerable<SensorItem> sensors)
+    {
+        foreach (var device in sensors.Where(s => s.HardwareKind is HardwareKind.Cpu or HardwareKind.Gpu).GroupBy(s => s.HardwareId))
+        {
+            _hardwareAdded |= TiedHardware.Remember(_data, device.Key, device.First().GroupName, device.Select(s => s.Id));
+        }
+    }
 
     /// <summary>Saves (or clears, when empty) a sensor's customization.</summary>
     public void Set(string sensorId, SensorOverride? value)
@@ -76,12 +98,17 @@ public sealed class SensorCustomizationService
     /// <summary>Remembers names/kinds of the sensors in the current catalog (saved only when something new appears).</summary>
     public void RecordKnown(IEnumerable<SensorItem> sensors)
     {
-        var changed = false;
+        var changed = _hardwareAdded;
+        _hardwareAdded = false;
         foreach (var s in sensors)
         {
             if (!_data.Known.TryGetValue(s.Id, out var k) || k.Name != s.OriginalName || k.Kind != s.Kind || k.Hardware != s.GroupName)
             {
-                _data.Known[s.Id] = new KnownSensor { Name = s.OriginalName, Kind = s.Kind, Hardware = s.GroupName };
+                _data.Known[s.Id] = new KnownSensor
+                {
+                    Name = s.OriginalName, Kind = s.Kind, Hardware = s.GroupName,
+                    FirstName = k?.FirstName ?? (k is not null && k.Name != s.OriginalName ? k.Name : null),
+                };
                 changed = true;
             }
         }

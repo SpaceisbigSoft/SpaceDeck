@@ -135,8 +135,9 @@ public abstract class AnimatedValueElement : FrameworkElement
         // Compared on the drawn (clamped) scale, so changes beyond either end don't animate a mark that can't move.
         var moved = Math.Abs(Math.Clamp((to - element.Minimum) / span, 0, 1) - Math.Clamp((from - element.Minimum) / span, 0, 1));
 
-        // An arc gauge draws along a curve about 2.4 × its size; 3 × leans toward animating.
-        var length = 3 * Math.Max(element.ActualWidth, element.ActualHeight);
-        return moved * length < 1;
+        return moved * element.TravelLength < 1;
     }
+
+    /// <summary>How far the mark moves from one end of the scale to the other. An arc gauge draws along a curve about 2.4 × its size; 3 × leans toward animating.</summary>
+    protected virtual double TravelLength => 3 * Math.Max(ActualWidth, ActualHeight);
 }

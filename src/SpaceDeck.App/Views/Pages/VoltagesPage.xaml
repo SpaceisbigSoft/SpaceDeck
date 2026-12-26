@@ -1,0 +1,64 @@
+<UserControl x:Class="SpaceDeck.App.Views.Pages.VoltagesPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:SpaceDeck.App.Controls"
+             xmlns:p="clr-namespace:SpaceDeck.App.Views.Pages">
+  <!-- New look of Views/VoltagesView: the same view model. -->
+  <DockPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,18,4">
+      <c:StateMark VerticalAlignment="Top" Margin="0,2,10,0">
+        <c:StateMark.Style>
+          <Style TargetType="c:StateMark">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding OverallStatus}" Value="Warning">
+                <Setter Property="State" Value="Warning" />
+                <Setter Property="Visibility" Value="Visible" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding OverallStatus}" Value="Critical">
+                <Setter Property="State" Value="Critical" />
+                <Setter Property="Visibility" Value="Visible" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </c:StateMark.Style>
+      </c:StateMark>
+      <TextBlock Style="{DynamicResource Ui.Label}" Text="{Binding Summary}" />
+    </DockPanel>
+    <!-- Only while the scale it explains is shown. -->
+    <Border DockPanel.Dock="Top" Visibility="{Binding Empty, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
+      <TextBlock Style="{DynamicResource Ui.Caption}" Margin="0,0,18,8"
+                 Visibility="{Binding ShowsExtra, ElementName=Table, Converter={StaticResource VisibleWhen}}"
+                 Text="The scale reaches from 8 % below to 8 % above the nominal voltage. The wide part is the allowed 5 %, the thin mark the nominal voltage." />
+    </Border>
+
+    <p:SensorTable x:Name="Table" ItemsSource="{Binding View}" Actions="{Binding Sensors}" Empty="{Binding Empty}" ExtraHeading="Off nominal" ExtraInWords="Deviation">
+      <p:SensorTable.ExtraTemplate>
+        <DataTemplate>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="56" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <c:SensorCell Sensor="{Binding}" Part="Deviation" />
+            <c:ToleranceBar Grid.Column="1" Height="12" VerticalAlignment="Center" Span="0.08"
+                            Deviation="{Binding Deviation, Converter={StaticResource ToDouble}}"
+                            Track="{DynamicResource Skin.Track}" Band="{DynamicResource Skin.BandOk}" Marker="{DynamicResource Skin.Fill}"
+                            Visibility="{Binding HasTolerance, Converter={StaticResource VisibleWhen}}">
+              <c:ToleranceBar.Style>
+                <Style TargetType="c:ToleranceBar">
+                  <Setter Property="OutOfTolerance" Value="{DynamicResource Skin.Warning}" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding Level}" Value="Critical">
+                      <Setter Property="OutOfTolerance" Value="{DynamicResource Skin.Critical}" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </c:ToleranceBar.Style>
+            </c:ToleranceBar>
+          </Grid>
+        </DataTemplate>
+      </p:SensorTable.ExtraTemplate>
+    </p:SensorTable>
+  </DockPanel>
+</UserControl>

@@ -14,7 +14,7 @@ namespace SpaceDeck.Cli;
 /// the app does (<c>docs/SCREEN-PIPE.md</c>), at 1 to 30 frames a second. Tests the whole path (collector, screen pipe,
 /// FanControl plugin, cooler) without the app, and how many frames a second it carries: once a second it prints the frames
 /// sent, the frames the collector dropped and the rate achieved, and warns once when the collector refuses its frames
-/// because another sender (the app) holds the screen. When it ends, the cooler shows its own screen again after about 20
+/// because another sender (the app) holds the screen. When it ends, the collector turns the cooler's screen black after about 20
 /// seconds.
 /// </summary>
 internal static class ScreenTestCommand
@@ -143,6 +143,7 @@ internal static class ScreenTestCommand
 
             var fps = settings.FramesPerSecond;
             var rate = fps == 1 ? "once a second" : string.Create(CultureInfo.InvariantCulture, $"{fps} times a second");
+            var before = ScreenPipeCounts.TryFind(state.ScreenStatus?.Message);
             Console.WriteLine($"Sending a test picture to {target.Name} ({target.Id}, {screen.Width} × {screen.Height}) {rate} for {settings.Seconds} s at JPEG quality {settings.Quality}. Ctrl+C to stop.");
             var (sent, elapsed) = await SendAsync(pipe, target.Id, screen, settings, state, reader, cts.Token).ConfigureAwait(false);
 
@@ -153,16 +154,24 @@ internal static class ScreenTestCommand
             }
 
             Console.WriteLine(string.Create(CultureInfo.CurrentCulture,
-                $"Sent {sent} frames in {elapsed.TotalSeconds:0.0} s ({sent / Math.Max(0.001, elapsed.TotalSeconds):0.0} a second). The cooler shows its own screen again in about 20 s."));
+                $"Sent {sent} frames in {elapsed.TotalSeconds:0.0} s ({sent / Math.Max(0.001, elapsed.TotalSeconds):0.0} a second)."));
             await Task.Delay(TimeSpan.FromSeconds(1.5), cts.Token).ConfigureAwait(false); // the next status, with the last frames counted
             Console.WriteLine(state.ScreenStatus is { } status
                 ? $"Collector: {status.Message ?? status.Status.ToString()}"
                 : "Collector: no screen pipe status (an older collector?).");
+            var after = ScreenPipeCounts.TryFind(state.ScreenStatus?.Message);
+            if (ScreenPipeCounts.AllLost(before, after, sent, HoldsScreen(after?.Sender)))
+            {
+                Console.Error.WriteLine("None of the pictures reached the cooler: another program holds its screen, or FanControl's Lian Li plugin isn't connected.");
+                return 1;
+            }
+
+            Console.WriteLine("The cooler's screen turns black in about 20 s, unless SpaceDeck goes on with it.");
             return 0;
         }
         catch (OperationCanceledException)
         {
-            Console.WriteLine("Stopped. The cooler shows its own screen again in about 20 s.");
+            Console.WriteLine("Stopped. The cooler's screen turns black in about 20 s.");
             return 0;
         }
         catch (IOException)

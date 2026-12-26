@@ -9,6 +9,7 @@ namespace SpaceDeck.Core.GpuHost;
 /// least one power value among them: a live card's power changes by milliwatts from one read to the next, while an idle
 /// card can hold one temperature, clock and load for minutes. And only a busy GPU (some load above 0 % and some power above
 /// 0 W): an unused iGPU reads 0 W and 0 % for minutes, and an AMD card's whole-number values can sit still while idle.
+/// Blank values are left out: a reader that was started again may no longer list a sensor the catalog keeps.
 /// Pure: the caller passes the time.
 /// </summary>
 /// <remarks>Not thread-safe: used from the poll thread.</remarks>
@@ -22,6 +23,9 @@ public sealed class FrozenGpuWatch
     private int _catalogVersion = -1;
     private int _catalogCount = -1;
 
+    /// <summary>At the last look, a GPU that was frozen before its reader was restarted had no values yet: nothing says it works again.</summary>
+    public bool IsWaiting { get; private set; }
+
     /// <param name="frozenAfter">How long the values must stay the same; null for <see cref="DefaultFrozenAfter"/>.</param>
     public FrozenGpuWatch(TimeSpan? frozenAfter = null)
     {
@@ -29,15 +33,23 @@ public sealed class FrozenGpuWatch
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(_frozenAfter, TimeSpan.Zero, nameof(frozenAfter));
     }
 
-    private sealed class Gpu(int[] sensors, SensorKind[] kinds)
+    private sealed class Gpu(int[] sensors, string[] ids, SensorKind[] kinds)
     {
+        public string[] Ids { get; } = ids;
+
         public int[] Sensors { get; } = sensors;
 
         public SensorKind[] Kinds { get; } = kinds;
 
-        public float[]? Last { get; set; }
+        public float?[]? Last { get; set; }
 
         public TimeSpan Since { get; set; }
+
+        /// <summary>Frozen at the last look.</summary>
+        public bool IsFrozen { get; set; }
+
+        /// <summary>The reader was restarted, or its catalog changed, while this GPU was frozen: <see cref="Last"/> stays frozen until a value differs.</summary>
+        public bool IsHeld { get; set; }
     }
 
     /// <summary>
@@ -57,33 +69,44 @@ public sealed class FrozenGpuWatch
             return [];
         }
 
+        IsWaiting = false;
         List<string>? frozen = null;
         foreach (var (id, gpu) in _gpus)
         {
-            var values = new float[gpu.Sensors.Length];
-            var complete = true;
+            var values = new float?[gpu.Sensors.Length];
             for (var i = 0; i < values.Length; i++)
             {
-                if (readings[gpu.Sensors[i]].Value is { } v && !float.IsNaN(v))
-                {
-                    values[i] = v;
-                }
-                else
-                {
-                    complete = false; // blank already (reader down, or a value it lost): nothing to flag
-                    break;
-                }
+                values[i] = readings[gpu.Sensors[i]].Value is { } v && !float.IsNaN(v) ? v : null;
             }
 
-            if (!complete || gpu.Last is not { } last || !last.AsSpan().SequenceEqual(values))
+            if (gpu.IsHeld && gpu.Last is { } held)
             {
-                gpu.Last = complete ? values : null;
+                if (Array.TrueForAll(values, v => v is null))
+                {
+                    IsWaiting = true; // the new reader hasn't answered yet
+                    continue;
+                }
+
+                if (!Differs(held, values))
+                {
+                    (frozen ??= []).Add(id);
+                    continue;
+                }
+
+                gpu.IsHeld = false;
+            }
+
+            gpu.IsFrozen = false;
+            if (gpu.Last is not { } last || !last.AsSpan().SequenceEqual(values))
+            {
+                gpu.Last = values;
                 gpu.Since = now;
                 continue;
             }
 
             if (now - gpu.Since >= _frozenAfter && IsBusy(gpu, values))
             {
+                gpu.IsFrozen = true;
                 (frozen ??= []).Add(id);
             }
         }
@@ -91,17 +114,52 @@ public sealed class FrozenGpuWatch
         return frozen ?? (IReadOnlyList<string>)[];
     }
 
-    /// <summary>Starts over (the reader was restarted): values must stay the same a full period again.</summary>
+    /// <summary>
+    /// The reader was restarted: values must stay the same a full period again. Not for a GPU that was frozen: a new reader that
+    /// gets the same values from a driver that stopped answering has nothing new, so it stays frozen until one of them changes.
+    /// </summary>
     public void Forget()
     {
         foreach (var gpu in _gpus.Values)
         {
-            gpu.Last = null;
+            if (gpu.IsFrozen)
+            {
+                gpu.IsHeld = true;
+            }
+            else
+            {
+                gpu.Last = null;
+            }
         }
     }
 
+    /// <summary>
+    /// Some value is another one than before, or none can be compared. One that is blank now or was then says nothing: a new
+    /// reader may not list every sensor, or list more.
+    /// </summary>
+    private static bool Differs(float?[] before, float?[] values)
+    {
+        var compared = false;
+        for (var i = 0; i < values.Length; i++)
+        {
+            if (values[i] is not { } now || before[i] is not { } then)
+            {
+                continue;
+            }
+
+            if (now != then)
+            {
+                return true;
+            }
+
+            compared = true;
+        }
+
+        return !compared;
+    }
+
     /// <summary>Some load above 0 and some power above 0: an idle or parked GPU is never "frozen".</summary>
-    private static bool IsBusy(Gpu gpu, float[] values)
+    private static bool IsBusy(Gpu gpu, float?[] values)
     {
         bool load = false, power = false;
         for (var i = 0; i < values.Length; i++)
@@ -120,6 +178,7 @@ public sealed class FrozenGpuWatch
     {
         _catalogVersion = catalog.Version;
         _catalogCount = catalog.Sensors.Count;
+        var frozen = _gpus.Where(g => g.Value.IsFrozen).ToDictionary(StringComparer.Ordinal);
         _gpus.Clear();
         var byHardware = new Dictionary<string, List<int>>(StringComparer.Ordinal);
         var withPower = new HashSet<string>(StringComparer.Ordinal);
@@ -147,7 +206,13 @@ public sealed class FrozenGpuWatch
         {
             if (withPower.Contains(id))
             {
-                _gpus[id] = new Gpu([.. list], [.. list.Select(i => catalog.Sensors[i].Kind)]);
+                var gpu = _gpus[id] = new Gpu([.. list], [.. list.Select(i => catalog.Sensors[i].Id)], [.. list.Select(i => catalog.Sensors[i].Kind)]);
+                if (frozen.TryGetValue(id, out var old) && old.Last is { } last)
+                {
+                    // A sensor more or less doesn't make its old values new.
+                    gpu.Last = [.. gpu.Ids.Select(s => Array.IndexOf(old.Ids, s) is >= 0 and var at ? last[at] : null)];
+                    gpu.IsFrozen = gpu.IsHeld = true;
+                }
             }
         }
     }

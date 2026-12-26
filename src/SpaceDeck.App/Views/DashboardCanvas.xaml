@@ -4,13 +4,20 @@
              xmlns:c="clr-namespace:SpaceDeck.App.Controls"
              xmlns:w="clr-namespace:SpaceDeck.App.Widgets"
              xmlns:v="clr-namespace:SpaceDeck.App.Views"
+             xmlns:t="clr-namespace:SpaceDeck.App.Themes"
              x:Name="Root">
   <!--
     One dashboard: tiles on the 12-column grid. In edit mode each tile gets an outline, a toolbar
     (settings · duplicate · delete) and a resize grip, and can be dragged; the drop target is shown as a ghost.
-    Tile visuals are the DataTemplates below, picked per widget type by TileTemplateSelector.
+    Tile visuals are the DataTemplates below, picked per widget type by TileTemplateSelector; the new look's are in NewTiles.xaml.
   -->
   <UserControl.Resources>
+    <ResourceDictionary>
+    <ResourceDictionary.MergedDictionaries>
+      <ResourceDictionary Source="NewTiles.xaml" />
+      <ResourceDictionary Source="Styles/Part.xaml" />
+      <ResourceDictionary Source="Styles/Limits.xaml" />
+    </ResourceDictionary.MergedDictionaries>
     <v:TileTemplateSelector x:Key="TileSelector" />
     <v:PartialMissingConverter x:Key="PartialMissing" />
 
@@ -59,7 +66,7 @@
       Big number on a cooler screen layout: title, unit and warning sign large enough to read on a 480-pixel LCD
       (ScreenTileText). The Viewboxes only ever shrink: a long title or value gets smaller instead of being cut off.
     -->
-    <DataTemplate x:Key="Tile.BigNumber.Screen">
+    <DataTemplate x:Key="Tile.BigNumber.Screen.Classic">
       <Border Style="{StaticResource TileFrame}">
         <StackPanel>
           <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,0,0,2"
@@ -86,6 +93,15 @@
                      Visibility="{Binding ShowMinMax, Converter={StaticResource VisibleWhen}}" />
         </StackPanel>
       </Border>
+    </DataTemplate>
+
+    <DataTemplate x:Key="Tile.BigNumber.Screen.New">
+      <v:ScreenNumberView />
+    </DataTemplate>
+
+    <DataTemplate x:Key="Tile.BigNumber.Screen">
+      <c:LookSwitch Content="{Binding}" ClassicTemplate="{StaticResource Tile.BigNumber.Screen.Classic}"
+                    NewTemplate="{StaticResource Tile.BigNumber.Screen.New}" />
     </DataTemplate>
 
     <!-- Gauge -->
@@ -385,7 +401,7 @@
     </DataTemplate>
 
     <!-- Hardware section (sidebar style): icon heading, hardware name, aligned rows -->
-    <DataTemplate x:Key="Tile.Section">
+    <DataTemplate x:Key="Tile.Section.Classic">
       <Border Style="{StaticResource TileFrame}">
         <StackPanel Grid.IsSharedSizeScope="True">
           <StackPanel Orientation="Horizontal" Margin="0,0,0,4" Visibility="{Binding HasTitle, Converter={StaticResource VisibleWhen}}">
@@ -394,8 +410,13 @@
             <TextBlock Text="{Binding Title}" FontSize="{DynamicResource Skin.Size.Body}" FontWeight="{DynamicResource Skin.Weight.Strong}"
                        Foreground="{DynamicResource Skin.Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
           </StackPanel>
-          <TextBlock Text="Nothing to show: no matching sensors, or every row is switched off." Style="{StaticResource Caption}"
+          <TextBlock Text="{Binding Section.EmptyText}" Style="{StaticResource Caption}"
                      TextWrapping="Wrap" TextTrimming="None" Visibility="{Binding Section.IsEmpty, Converter={StaticResource VisibleWhen}}" />
+          <Border Visibility="{Binding ShowsRepairs, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}, Converter={StaticResource VisibleWhen}}">
+            <Button Content="Choose another…" HorizontalAlignment="Left" Margin="0,8,0,4" Padding="12,4" Click="ChooseDevice_Click"
+                    ToolTip="{Binding Section.ChooseText}" AutomationProperties.Name="{Binding Section.ChooseText}"
+                    Visibility="{Binding State.CanChooseAnother, Converter={StaticResource VisibleWhen}}" />
+          </Border>
           <ItemsControl ItemsSource="{Binding Section.Rows}" Focusable="False">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
@@ -447,6 +468,15 @@
           </ItemsControl>
         </StackPanel>
       </Border>
+    </DataTemplate>
+
+    <DataTemplate x:Key="Tile.Section.New">
+      <v:SectionView IsPlain="{Binding Stacked, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}}"
+                     ShowsRepairs="{Binding ShowsRepairs, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}}" />
+    </DataTemplate>
+
+    <DataTemplate x:Key="Tile.Section">
+      <c:LookSwitch Content="{Binding}" ClassicTemplate="{StaticResource Tile.Section.Classic}" NewTemplate="{StaticResource Tile.Section.New}" />
     </DataTemplate>
 
     <!-- Per-core heat map -->
@@ -509,12 +539,15 @@
     <!-- Uptime -->
     <DataTemplate x:Key="Tile.Uptime">
       <Border Style="{StaticResource TileFrame}">
-        <StackPanel>
-          <TextBlock Text="{Binding Title}" Style="{StaticResource TileTitle}" />
-          <TextBlock Text="{Binding Clock.Uptime}" FontFamily="{DynamicResource Skin.Font.Display}" FontSize="{Binding CompactNumberSize}"
-                     FontWeight="{DynamicResource Skin.Weight.Hero}" Foreground="{DynamicResource Skin.Text}" TextTrimming="CharacterEllipsis" />
-          <TextBlock Text="{Binding Clock.Since}" Style="{StaticResource TileCaption}" Margin="0,4,0,0" />
-        </StackPanel>
+        <!-- In the usual two rows the number gets smaller, or the line below it is cut in half. -->
+        <DockPanel VerticalAlignment="Top">
+          <TextBlock DockPanel.Dock="Top" Text="{Binding Title}" Style="{StaticResource TileTitle}" />
+          <TextBlock DockPanel.Dock="Bottom" Text="{Binding Clock.Since}" Style="{StaticResource TileCaption}" Margin="0,4,0,0" />
+          <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+            <TextBlock Text="{Binding Clock.Uptime}" FontFamily="{DynamicResource Skin.Font.Display}" FontSize="{Binding CompactNumberSize}"
+                       FontWeight="{DynamicResource Skin.Weight.Hero}" Foreground="{DynamicResource Skin.Text}" />
+          </Viewbox>
+        </DockPanel>
       </Border>
     </DataTemplate>
 
@@ -579,15 +612,24 @@
         <StackPanel>
           <TextBlock Text="{Binding Title}" Style="{StaticResource TileTitle}" />
           <TextBlock Text="{Binding MissingText}" Style="{StaticResource Caption}" FontSize="14" Margin="0,6,0,0" />
-          <TextBlock Text="The hardware may have changed. Pick the sensor that replaces it, or remove this tile." Style="{StaticResource Caption}"
-                     Foreground="{DynamicResource Skin.TextFaint}" TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0"
-                     Visibility="{Binding IsWaiting, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
-          <Button Content="Replace sensor…" HorizontalAlignment="Left" Margin="0,10,0,0" Padding="12,4"
-                  Command="{Binding DataContext.FixSensorsCommand, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}}"
-                  CommandParameter="{Binding}"
-                  Visibility="{Binding CanReplace, Converter={StaticResource VisibleWhen}}" />
+          <StackPanel Visibility="{Binding ShowsRepairs, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}, Converter={StaticResource VisibleWhen}}">
+            <TextBlock Text="The hardware may have changed. Pick the sensor that replaces it, or remove this tile." Style="{StaticResource Caption}"
+                       Foreground="{DynamicResource Skin.TextFaint}" TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0"
+                       Visibility="{Binding IsWaiting, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+            <Button Content="Choose another…" HorizontalAlignment="Left" Margin="0,10,0,0" Padding="12,4" Click="ChooseDevice_Click"
+                    Visibility="{Binding CanChooseDevice, Converter={StaticResource VisibleWhen}}" />
+            <Button Content="Replace sensor…" HorizontalAlignment="Left" Margin="0,10,0,0" Padding="12,4"
+                    Command="{Binding DataContext.FixSensorsCommand, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}}"
+                    CommandParameter="{Binding}"
+                    Visibility="{Binding CanReplace, Converter={StaticResource VisibleWhen}}" />
+          </StackPanel>
         </StackPanel>
       </Border>
+    </DataTemplate>
+
+    <!-- The same on a cooler screen: the new look says it in words large enough to read there. -->
+    <DataTemplate x:Key="Tile.Missing.Screen">
+      <c:LookSwitch Content="{Binding}" ClassicTemplate="{StaticResource Tile.Missing}" NewTemplate="{StaticResource Tile.BigNumber.Screen.New}" />
     </DataTemplate>
 
     <!-- Small square icon button used on the tile toolbar. The icon font is set on the ContentPresenter, not the
@@ -614,6 +656,95 @@
         </Setter.Value>
       </Setter>
     </Style>
+
+    <!--
+      The new look while editing: everything lies outside the tile, so its content doesn't move. A click or Tab chooses a tile
+      and shows its buttons above it (below in the first row), over its neighbour. The surface is a Button for keyboard and
+      screen reader; Enter changes the tile, the arrows move it, Shift and the arrows resize it, Delete removes it.
+    -->
+    <Style x:Key="NewEditSurface" TargetType="Button">
+      <Setter Property="OverridesDefaultStyle" Value="True" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="Cursor" Value="SizeAll" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Background="Transparent" />
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <DataTemplate x:Key="NewEditChrome">
+      <Grid x:Name="Chrome" Margin="-5" IsKeyboardFocusWithinChanged="NewChrome_FocusChanged">
+        <Rectangle x:Name="Outline" Stroke="{DynamicResource Skin.Control.Edge}" StrokeThickness="1" StrokeDashArray="4 3"
+                   SnapsToDevicePixels="True" IsHitTestVisible="False" />
+        <Rectangle x:Name="Chosen" Margin="-1" Stroke="{DynamicResource Skin.Text}" StrokeThickness="2" SnapsToDevicePixels="True"
+                   IsHitTestVisible="False" Visibility="Collapsed" />
+        <!-- Preview events: a held-down Button takes MouseMove for itself, so a drag never got it. -->
+        <Button x:Name="Surface" Style="{StaticResource NewEditSurface}"
+                AutomationProperties.Name="{Binding Title, StringFormat='Tile {0}'}"
+                AutomationProperties.HelpText="Enter to change, arrows to move, Shift and arrows to resize, Delete to remove"
+                ToolTip="Drag to move, click for its buttons, double-click to change"
+                Click="NewChrome_Click" PreviewKeyDown="NewChrome_KeyDown"
+                PreviewMouseLeftButtonDown="Move_MouseDown" PreviewMouseMove="Drag_MouseMove" PreviewMouseLeftButtonUp="Drag_MouseUp"
+                LostMouseCapture="Drag_LostCapture" />
+        <!-- Larger than what it shows. -->
+        <Border Width="24" Height="24" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="Transparent"
+                Cursor="SizeNWSE" ToolTip="Drag to resize"
+                MouseLeftButtonDown="Resize_MouseDown" MouseMove="Drag_MouseMove" MouseLeftButtonUp="Drag_MouseUp"
+                LostMouseCapture="Drag_LostCapture">
+          <Path Data="M 12,2 L 2,12 M 12,7 L 7,12" Stroke="{DynamicResource Skin.TextMuted}" StrokeThickness="1.2"
+                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,2,2" />
+        </Border>
+        <!-- A Canvas of no height: the buttons may be wider than a narrow tile. -->
+        <Canvas x:Name="Tools" Height="0" VerticalAlignment="Top" Visibility="Collapsed">
+          <Grid x:Name="ToolRow" Canvas.Bottom="4" MinWidth="{Binding ActualWidth, ElementName=Tools}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border Background="{DynamicResource Skin.Surface}" CornerRadius="4">
+              <Button Content="Change…" Style="{DynamicResource Ui.Button.Small}"
+                      Command="{Binding DataContext.EditTileCommand, ElementName=Root}" CommandParameter="{Binding}" />
+            </Border>
+            <Border Grid.Column="1" Margin="6,0,0,0" Background="{DynamicResource Skin.Surface}" CornerRadius="4"
+                    Visibility="{Binding Section, Converter={StaticResource VisibleWhen}}">
+              <Button Content="Choose rows…" Style="{DynamicResource Ui.Button.Small}"
+                      Command="{Binding DataContext.ChooseRowsCommand, ElementName=Root}" CommandParameter="{Binding}" />
+            </Border>
+            <Border Grid.Column="2" Margin="6,0,0,0" Background="{DynamicResource Skin.Surface}" CornerRadius="4">
+              <Button Content="Duplicate" Style="{DynamicResource Ui.Button.Small}"
+                      Command="{Binding DataContext.DuplicateTileCommand, ElementName=Root}" CommandParameter="{Binding}" />
+            </Border>
+            <Border Grid.Column="3" Margin="6,0,0,0" HorizontalAlignment="Right" Background="{DynamicResource Skin.Surface}" CornerRadius="4">
+              <Button Content="Remove tile" Style="{DynamicResource Ui.Button.Small}"
+                      Command="{Binding DataContext.DeleteTileCommand, ElementName=Root}" CommandParameter="{Binding}" />
+            </Border>
+          </Grid>
+        </Canvas>
+      </Grid>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding IsTopRow}" Value="True">
+          <Setter TargetName="Tools" Property="VerticalAlignment" Value="Bottom" />
+          <Setter TargetName="ToolRow" Property="Canvas.Top" Value="4" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding IsRightHalf}" Value="True">
+          <Setter TargetName="ToolRow" Property="Canvas.Right" Value="0" />
+        </DataTrigger>
+        <Trigger SourceName="Chrome" Property="IsMouseOver" Value="True">
+          <Setter TargetName="Outline" Property="Stroke" Value="{DynamicResource Skin.Text}" />
+        </Trigger>
+        <Trigger SourceName="Chrome" Property="IsKeyboardFocusWithin" Value="True">
+          <Setter TargetName="Outline" Property="Visibility" Value="Collapsed" />
+          <Setter TargetName="Chosen" Property="Visibility" Value="Visible" />
+          <Setter TargetName="Tools" Property="Visibility" Value="Visible" />
+        </Trigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
+    </ResourceDictionary>
   </UserControl.Resources>
 
   <Grid>
@@ -626,6 +757,7 @@
     <c:AnimatedImage x:Name="PageBackground" Grid.RowSpan="2" IsHitTestVisible="False" Visibility="Collapsed"
                      MediaPath="{Binding BackgroundPath}" Fit="{Binding BackgroundFit}" Opacity="{Binding BackgroundOpacity}" />
 
+    <c:ScrollStop AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="Arrow keys, Page Up and Page Down scroll">
     <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
       <!--
         Right margin: Fluent scrollbars overlay content; keep tiles clear of it (unscaled, so the sidebar's width math holds).
@@ -663,12 +795,18 @@
           <Canvas x:Name="GhostLayer" IsHitTestVisible="False">
             <Rectangle x:Name="Ghost" Visibility="Collapsed" Fill="{DynamicResource Skin.Hover}"
                        Stroke="{DynamicResource Skin.Accent}" StrokeThickness="1" StrokeDashArray="4 3" />
+            <!-- The same in the new look. -->
+            <Border x:Name="DropPlace" Visibility="Collapsed" Background="{DynamicResource Skin.Notice}"
+                    BorderBrush="{DynamicResource Skin.Control.Edge}" BorderThickness="1" SnapsToDevicePixels="True">
+              <TextBlock Text="Drops here" Style="{DynamicResource Ui.Label}" Foreground="{DynamicResource Skin.TextMuted}"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
           </Canvas>
 
           <ItemsControl x:Name="TilesHost" ItemsSource="{Binding Tiles}" Focusable="False">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
-                <c:DashboardGridPanel Loaded="Panel_Loaded" />
+                <c:DashboardGridPanel Loaded="Panel_Loaded" MoveGroups="{Binding MovesGroups}" />
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemContainerStyle>
@@ -684,24 +822,79 @@
               <DataTemplate>
                 <Grid>
                   <ContentControl Content="{Binding}" ContentTemplateSelector="{StaticResource TileSelector}" Focusable="False"
-                                  IsHitTestVisible="{Binding EditMode, ElementName=Root, Converter={StaticResource Not}}" />
+                                  IsHitTestVisible="{Binding EditMode, ElementName=Root, Converter={StaticResource Not}}">
+                    <ContentControl.Style>
+                      <Style TargetType="ContentControl">
+                        <Style.Triggers>
+                          <!-- Not with the keyboard either: Enter on a fan profile's button would switch the fans. -->
+                          <DataTrigger Binding="{Binding EditMode, ElementName=Root}" Value="True">
+                            <Setter Property="KeyboardNavigation.TabNavigation" Value="None" />
+                            <Setter Property="KeyboardNavigation.ControlTabNavigation" Value="None" />
+                            <Setter Property="KeyboardNavigation.DirectionalNavigation" Value="None" />
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </ContentControl.Style>
+                  </ContentControl>
 
                   <!-- Some (not all) of a multi-sensor tile's sensors are gone: a small fix link (view mode). -->
-                  <Button Content="⚠ Fix missing sensor" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,0,0" Padding="8,2"
-                          FontSize="{DynamicResource Skin.Size.Small}" Foreground="{DynamicResource Skin.Warning}"
-                          Command="{Binding DataContext.FixSensorsCommand, ElementName=Root}" CommandParameter="{Binding}">
-                    <Button.Visibility>
-                      <MultiBinding Converter="{StaticResource PartialMissing}">
-                        <Binding Path="MissingCount" />
-                        <Binding Path="IsMissing" />
-                        <Binding Path="IsWaiting" />
-                        <Binding Path="EditMode" ElementName="Root" />
-                      </MultiBinding>
-                    </Button.Visibility>
-                  </Button>
+                  <Grid>
+                  <Grid.Style>
+                    <Style TargetType="Grid">
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding Path=(t:SkinManager.NewLook)}" Value="True">
+                          <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </Grid.Style>
+                  <Grid Visibility="{Binding ShowsRepairs, RelativeSource={RelativeSource AncestorType=v:DashboardCanvas}, Converter={StaticResource VisibleWhen}}">
+                    <Button Content="⚠ Fix missing sensor" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,0,0" Padding="8,2"
+                            FontSize="{DynamicResource Skin.Size.Small}" Foreground="{DynamicResource Skin.Warning}"
+                            Command="{Binding DataContext.FixSensorsCommand, ElementName=Root}" CommandParameter="{Binding}">
+                      <Button.Visibility>
+                        <MultiBinding Converter="{StaticResource PartialMissing}">
+                          <Binding Path="MissingCount" />
+                          <Binding Path="IsMissing" />
+                          <Binding Path="IsWaiting" />
+                          <Binding Path="EditMode" ElementName="Root" />
+                        </MultiBinding>
+                      </Button.Visibility>
+                    </Button>
+                  </Grid>
+                  </Grid>
+
+                  <!-- The new look's edit mode, made only while editing. (Its button for missing sensors is part of the tile.) -->
+                  <ContentControl Content="{Binding}" Focusable="False">
+                    <ContentControl.Style>
+                      <Style TargetType="ContentControl">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                          <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                              <Condition Binding="{Binding Path=(t:SkinManager.NewLook)}" Value="True" />
+                              <Condition Binding="{Binding EditMode, ElementName=Root}" Value="True" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="Visibility" Value="Visible" />
+                            <Setter Property="ContentTemplate" Value="{StaticResource NewEditChrome}" />
+                          </MultiDataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </ContentControl.Style>
+                  </ContentControl>
 
                   <!-- Edit chrome -->
-                  <Grid Margin="-6" Visibility="{Binding EditMode, ElementName=Root, Converter={StaticResource VisibleWhen}}">
+                  <Grid Margin="-6">
+                    <Grid.Style>
+                      <Style TargetType="Grid">
+                        <Setter Property="Visibility" Value="{Binding EditMode, ElementName=Root, Converter={StaticResource VisibleWhen}}" />
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding Path=(t:SkinManager.NewLook)}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </Grid.Style>
                     <Rectangle Stroke="{DynamicResource Skin.TextFaint}" StrokeThickness="1" StrokeDashArray="4 3" IsHitTestVisible="False" />
                     <Border Background="Transparent" Cursor="SizeAll" ToolTip="Drag to move · double-click for settings"
                             MouseLeftButtonDown="Move_MouseDown" MouseMove="Drag_MouseMove" MouseLeftButtonUp="Drag_MouseUp"
@@ -728,14 +921,26 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
-          <TextBlock Text="This dashboard is empty. Choose “Add tile” to put sensors on it." Style="{StaticResource Caption}" FontSize="14"
-                     Margin="0,8,0,0" VerticalAlignment="Top"
-                     Visibility="{Binding IsEmpty, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}" />
+          <TextBlock FontSize="14" Margin="0,8,0,0" VerticalAlignment="Top" TextWrapping="Wrap" TextTrimming="None"
+                     Visibility="{Binding IsEmpty, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+                <Setter Property="Text" Value="This dashboard is empty. Choose “Add tile” to put sensors on it." />
+                <Style.Triggers>
+                  <!-- There the button shows only while the layout is edited. -->
+                  <DataTrigger Binding="{Binding Path=(t:SkinManager.NewLook)}" Value="True">
+                    <Setter Property="Text" Value="This dashboard is empty. To put sensors on it, choose “Edit layout” in the main window, then “Add tile…”." />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
         </Grid>
       </Border>
     </ScrollViewer>
+    </c:ScrollStop>
 
-    <!-- Fit to height hit its 70 % floor: the rest scrolls. Shown below the content, never over it. -->
+    <!-- Fit to height hit its floor (70 %; in the new look's sidebar 12 px text): the rest scrolls. Shown below the content, never over it. -->
     <TextBlock x:Name="FitHint" Grid.Row="1" Visibility="Collapsed" Style="{StaticResource Caption}" Margin="0,2,16,4"
                TextWrapping="Wrap" TextTrimming="None" IsHitTestVisible="False" />
   </Grid>

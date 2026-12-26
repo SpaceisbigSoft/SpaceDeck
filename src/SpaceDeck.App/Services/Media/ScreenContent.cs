@@ -122,6 +122,12 @@ internal sealed class VideoContent : IScreenContent
 
     public void Seek(TimeSpan time)
     {
+        if (_nextTime is { } late && AnimationTimeline.LagToSkip(time, late) is var lag && lag > TimeSpan.Zero)
+        {
+            _loopStart += lag; // the PC slept, or the decoder can't keep up: go on from here
+            _nextTime = late + lag;
+        }
+
         for (var i = 0; i < MaxFramesPerSeek && _nextTime is { } due && due <= time; i++)
         {
             Promote();

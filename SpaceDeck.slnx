@@ -20,8 +20,16 @@
     <File Path="scripts/Build-Installer.ps1" />
     <File Path="scripts/Get-ReleaseNotes.ps1" />
     <File Path="scripts/Invoke-Tests.ps1" />
+    <File Path="scripts/Clear-OutputFolder.ps1" />
     <File Path="scripts/Test-ReleaseExists.ps1" />
+    <File Path="scripts/Test-ReleaseReady.ps1" />
     <File Path="scripts/Uninstall-Collector.ps1" />
+  </Folder>
+  <Folder Name="/tools/">
+    <File Path="tools/Make-Pictures.ps1" />
+    <File Path="tools/Make-PumpFonts.py" />
+    <Project Path="tools/SpaceDeck.PumpPreview/SpaceDeck.PumpPreview.csproj" />
+    <Project Path="tools/SpaceDeck.Pictures/SpaceDeck.Pictures.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/SpaceDeck.Core.Tests/SpaceDeck.Core.Tests.csproj" />

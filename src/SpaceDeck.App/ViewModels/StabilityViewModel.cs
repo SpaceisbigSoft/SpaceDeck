@@ -44,6 +44,9 @@ public sealed partial class StabilityViewModel : ObservableObject
     /// <summary>The reports (and temperature unit) the crash rows were built from, so expanded rows stay open.</summary>
     private string _crashSignature = "";
 
+    /// <summary>When the collector was last known to read the System log; null when it never was since the app started.</summary>
+    private long? _lastReadUnixMs;
+
     [ObservableProperty]
     private string? _statusText;
 
@@ -100,7 +103,8 @@ public sealed partial class StabilityViewModel : ObservableObject
 
     private void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(SensorStore.Stability) or nameof(SensorStore.ConnectionState))
+        if (e.PropertyName is nameof(SensorStore.Stability) or nameof(SensorStore.ConnectionState)
+            or nameof(SensorStore.TemperatureUnit))
         {
             Rebuild();
         }
@@ -139,7 +143,7 @@ public sealed partial class StabilityViewModel : ObservableObject
         foreach (var day in stability.WheaPerDay.Take(14))
         {
             var label = DateOnly.TryParseExact(day.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
-                ? date.ToString("ddd d MMM", CultureInfo.CurrentCulture)
+                ? DayOf(date.ToDateTime(TimeOnly.MinValue))
                 : day.Day;
             var counts = day.Fatal > 0 ? $"{day.Corrected} corrected, {day.Fatal} fatal" : $"{day.Corrected} corrected";
             Days.Add(new WheaDayRow(label, counts, day.Fatal > 0));
@@ -181,7 +185,17 @@ public sealed partial class StabilityViewModel : ObservableObject
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var since = StabilityText.CleanSinceUnixMs(stability);
-        CleanText = $"{StabilityText.Duration(TimeSpan.FromMilliseconds(now - since))} clean";
+        var connected = _store.ConnectionState == ConnectionState.Connected;
+        _lastReadUnixMs = StabilityText.CleanUntilUnixMs(stability, connected, _lastReadUnixMs, now);
+        if (_lastReadUnixMs is not { } until)
+        {
+            CleanText = "Not known";
+            CleanDetail = "Windows' System log can't be read at the moment, so hardware errors and crashes may be missing here.";
+            CountsText = "";
+            return;
+        }
+
+        CleanText = $"{StabilityText.Duration(TimeSpan.FromMilliseconds(until - since))} clean{(connected && stability.Problem is null ? "" : $" until {When(until)}")}";
 
         var whea = stability.LastWheaUnixMs ?? long.MinValue;
         var crash = stability.LastUnexpectedShutdownUnixMs ?? long.MinValue;
@@ -245,10 +259,12 @@ public sealed partial class StabilityViewModel : ObservableObject
         return new CrashRow(report.Cause, when, CrashReports.Highlights(report, unit), report.BugCheckMeaning, facts, sensors, sensors.Count == 0 ? report.SensorNote : null, caption);
     }
 
-    /// <summary>"Sat 5 Dec 21:14".</summary>
-    private static string When(long unixMs)
+    /// <summary>"Sat, Dec 5, 9:14 PM".</summary>
+    internal static string When(long unixMs)
     {
         var local = DateTimeOffset.FromUnixTimeMilliseconds(unixMs).LocalDateTime;
-        return $"{local.ToString("ddd d MMM", CultureInfo.CurrentCulture)} {Appearance.Time(local)}";
+        return $"{DayOf(local)}, {Appearance.Time(local)}";
     }
+
+    private static string DayOf(DateTime day) => DateWords.Short(day, DateTime.Now, CultureInfo.CurrentCulture, weekday: true);
 }

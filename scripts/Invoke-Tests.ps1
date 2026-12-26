@@ -18,12 +18,12 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not [System.IO.Path]::IsPathRooted($ResultsDir)) { $ResultsDir = Join-Path $repoRoot $ResultsDir }
 
 $minimum = @{
-    "SpaceDeck.Core.Tests"      = 1080
-    "SpaceDeck.Collector.Tests" = 185
-    "SpaceDeck.App.Tests"       = 95
+    "SpaceDeck.Core.Tests"      = 3100
+    "SpaceDeck.Collector.Tests" = 490
+    "SpaceDeck.App.Tests"       = 520
 }
 
-if (Test-Path -LiteralPath $ResultsDir) { Remove-Item -LiteralPath $ResultsDir -Recurse -Force } # never count old results
+& (Join-Path $PSScriptRoot "Clear-OutputFolder.ps1") -Path $ResultsDir # never count old results
 $problems = @()
 foreach ($project in Get-ChildItem -Path (Join-Path $repoRoot "tests") -Filter *.csproj -Recurse -File) {
     $name = $project.BaseName

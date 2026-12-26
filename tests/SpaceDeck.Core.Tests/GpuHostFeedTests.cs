@@ -223,6 +223,65 @@ public class GpuHostFeedTests
     }
 
     [Fact]
+    public void ARequestWithoutAnAnswer_BlanksTheValuesAfterThreeSeconds()
+    {
+        var feed = new GpuHostFeed();
+        feed.StartRun(1);
+        feed.ApplyCatalog(1, Catalog(1, Temp));
+        feed.TryRefreshCatalog();
+        feed.ApplyValues(1, Values(1, 61f), S(1));
+        var readings = new SensorReading[1];
+
+        feed.Read(readings, S(4.9), askedAt: S(2));
+        Assert.Equal(61f, readings[0].Value);
+        feed.Read(readings, S(5), askedAt: S(2));
+        Assert.Null(readings[0].Value);
+        feed.Read(readings, S(6), askedAt: S(5.9)); // asked again: still no new value, so not the old one either
+        Assert.Null(readings[0].Value);
+        feed.Read(readings, S(6));
+        Assert.Null(readings[0].Value);
+        feed.ApplyValues(1, Values(1, 62f), S(7));
+        feed.Read(readings, S(7));
+        Assert.Equal(62f, readings[0].Value);
+    }
+
+    [Fact]
+    public void WithASlowInterval_TheLastAnswerIsShown_WhileTheNextIsUnderWay()
+    {
+        var feed = new GpuHostFeed();
+        feed.StartRun(1);
+        feed.ApplyCatalog(1, Catalog(1, Temp));
+        feed.TryRefreshCatalog();
+        feed.ApplyValues(1, Values(1, 61f), S(1));
+        var readings = new SensorReading[1];
+        feed.Read(readings, S(6), askedAt: S(5.8));
+        Assert.Equal(61f, readings[0].Value);
+    }
+
+    [Fact]
+    public void Missing_NamesTheCardsTheRunDoesntList()
+    {
+        var builtIn = new HardwareInfo("lhm:/gpu-intel-integrated/8086_a780", "Intel UHD Graphics 770", HardwareKind.Gpu, null, "lhm");
+        var card = new HardwareInfo(Gpu, "NVIDIA GeForce RTX 4090", HardwareKind.Gpu, null, "lhm");
+        var feed = new GpuHostFeed();
+        feed.StartRun(1);
+        feed.ApplyCatalog(1, new SensorCatalog(1, [builtIn], []));
+        Assert.True(feed.OnlyBuiltIn);
+        Assert.Empty(feed.Missing);
+
+        feed.StartRun(2);
+        Assert.False(feed.OnlyBuiltIn);
+        feed.ApplyCatalog(2, new SensorCatalog(1, [builtIn, card], []));
+        Assert.False(feed.OnlyBuiltIn);
+        Assert.Empty(feed.Missing);
+
+        feed.StartRun(3);
+        Assert.Empty(feed.Missing); // not known yet
+        feed.ApplyCatalog(3, new SensorCatalog(1, [builtIn], []));
+        Assert.Equal(["NVIDIA GeForce RTX 4090"], feed.Missing);
+    }
+
+    [Fact]
     public void RunIds_StartAtOne()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new GpuHostFeed().StartRun(0));

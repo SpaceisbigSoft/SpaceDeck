@@ -1,0 +1,195 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
+using SpaceDeck.App.Controls;
+using SpaceDeck.App.Themes;
+using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.History;
+using SpaceDeck.Core.Model;
+
+namespace SpaceDeck.App.Tests;
+
+/// <summary>The History page's chart in a window that is never shown: it draws, answers the keyboard and says what it shows.</summary>
+public sealed class RangeChartTests
+{
+    private const long Minute = 60_000;
+    private const long From = 1_766_500_000_000;
+    private const long To = From + (100 * Minute);
+
+    private static RangeChartLine Line(string id, int index, int count = 101, int gapAt = -1) => new(
+        new HistoryLine(id, [.. Enumerable.Range(0, count).Select(i =>
+        {
+            var value = i == gapAt ? float.NaN : 40 + (i % 50);
+            return new HistoryPoint(From + (i * (To - From) / (count - 1)), value, value - 2, value + 2);
+        })]),
+        id.ToUpperInvariant(), index);
+
+    private static RangeChart Make() => new()
+    {
+        Lines = [Line("a", 0), Line("b", 1, gapAt: 50)],
+        Kind = SensorKind.Temperature,
+        FromUnixMs = From,
+        ToUnixMs = To,
+        PointMs = Minute,
+        Limits = [new RangeChartLimit(85), new RangeChartLimit(95, IsCritical: true)],
+        Marks =
+        [
+            new HistoryMark(HistoryMarkKind.Warning, From + (10 * Minute), From + (14 * Minute), "GPU hot spot 96 °C, warns at 95"),
+            new HistoryMark(HistoryMarkKind.Crash, From + (60 * Minute), null, "Windows crashed"),
+        ],
+    };
+
+    private static List<ButtonBase> MarksOf(RangeChart chart) =>
+        [.. Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(chart)).Select(i => VisualTreeHelper.GetChild(chart, i)).OfType<ButtonBase>()];
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Draws_InEverySkin(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        foreach (var skin in (string[])["Monochrome", "MonochromeDark", "HighContrast"])
+        {
+            SkinManager.Apply(skin, newLook);
+            var errors = WpfApp.Show(Make, 900, 220, view =>
+            {
+                Assert.True(((IPixelGridElement)view).DrawnUnit > 0);
+                Assert.Equal(2, MarksOf((RangeChart)view).Count);
+            });
+            BindingErrors.AssertNone(errors);
+        }
+    });
+
+    [Fact]
+    public void Draws_WithoutLinesAndWithoutRoom() => WpfApp.Run(() =>
+    {
+        WpfApp.Show(() => new RangeChart { FromUnixMs = From, ToUnixMs = To }, 900, 220);
+        WpfApp.Show(() => new RangeChart(), 900, 220);
+        WpfApp.Show(Make, 30, 20, view => Assert.False(((RangeChart)view).Press(Key.Left, ModifierKeys.None)));
+        WpfApp.Show(
+            () => new RangeChart { FromUnixMs = From, ToUnixMs = To, Lines = [new RangeChartLine(new HistoryLine("a", []), "A", -1)], ZoomsScale = true, TemperatureUnit = TemperatureUnit.Fahrenheit },
+            300, 90);
+    });
+
+    [Fact]
+    public void Draws_SixLongLines() => WpfApp.Run(() => WpfApp.Show(
+        () => new RangeChart { FromUnixMs = From, ToUnixMs = To, Kind = SensorKind.Temperature, Lines = [.. Enumerable.Range(0, 6).Select(i => Line($"s{i}", i, 2000, 100 * i))] },
+        1600, 260,
+        view => ((RangeChart)view).ActiveSensorId = "s4"));
+
+    /// <summary>A long name is cut, in a narrow chart too; a year of points and texts on lines are no trouble.</summary>
+    [Theory]
+    [InlineData(200)]
+    [InlineData(900)]
+    public void Draws_LimitsWithNames(double width) => WpfApp.Run(true, () => WpfApp.Show(
+        () => new RangeChart
+        {
+            FromUnixMs = From, ToUnixMs = To, Kind = SensorKind.Temperature, Lines = [.. Enumerable.Range(0, 6).Select(i => Line($"s{i}", i, 9000))],
+            Limits = [new RangeChartLimit(85, Names: string.Join(", ", Enumerable.Repeat("A sensor with a long name", 6))), new RangeChartLimit(85, SensorId: "s0"), new RangeChartLimit(95, IsCritical: true, Names: "S0")],
+        },
+        width, 220));
+
+    [Fact]
+    public void Keys_ReadSelectAndZoom() => WpfApp.Run(() => WpfApp.Show(Make, 900, 220, view =>
+    {
+        var chart = (RangeChart)view;
+        var picked = new List<RangeSelection>();
+        chart.RangeSelected += (_, e) => picked.Add(e.Selection);
+
+        Assert.False(chart.Press(Key.Escape, ModifierKeys.None)); // the page's own: zoom out
+        Assert.False(chart.Press(Key.Enter, ModifierKeys.None));
+
+        Assert.True(chart.Press(Key.Home, ModifierKeys.None));
+        Assert.Equal(From, chart.HoverUnixMs);
+        Assert.True(chart.Press(Key.Right, ModifierKeys.Shift));
+        Assert.True(chart.Press(Key.Right, ModifierKeys.Shift | ModifierKeys.Control));
+        Assert.Equal(From + (11 * Minute), chart.HoverUnixMs);
+        Assert.True(chart.Press(Key.Enter, ModifierKeys.None));
+        Assert.Equal(new RangeSelection(From, From + (11 * Minute)), Assert.Single(picked));
+
+        // The first Escape drops a selection, the second the readout.
+        Assert.True(chart.Press(Key.Left, ModifierKeys.Shift));
+        Assert.True(chart.Press(Key.Escape, ModifierKeys.None));
+        Assert.NotNull(chart.HoverUnixMs);
+        Assert.True(chart.Press(Key.Escape, ModifierKeys.None));
+        Assert.Null(chart.HoverUnixMs);
+        Assert.Single(picked);
+    }));
+
+    [Fact]
+    public void ThePointer_DropsWhatTheKeysPicked() => WpfApp.Run(() => WpfApp.Show(Make, 900, 220, view =>
+    {
+        var chart = (RangeChart)view;
+        chart.Press(Key.Home, ModifierKeys.None);
+        chart.Press(Key.Right, ModifierKeys.Shift);
+        Assert.Contains(" to ", chart.ReadoutText()[..chart.ReadoutText().IndexOf(". A ", StringComparison.Ordinal)], StringComparison.Ordinal);
+        chart.TakeFromKeyboard();
+        Assert.DoesNotContain(" to ", chart.ReadoutText()[..chart.ReadoutText().IndexOf(". A ", StringComparison.Ordinal)], StringComparison.Ordinal);
+        Assert.False(chart.Press(Key.Enter, ModifierKeys.None)); // nothing to zoom to
+    }));
+
+    [Fact]
+    public void Readout_IsSharedBetweenCharts() => WpfApp.Run(() =>
+    {
+        // Bound to one property, as on the page; here a slider's tag stands in for the view model.
+        var shared = new Slider();
+        RangeChart Bound()
+        {
+            var chart = Make();
+            chart.SetBinding(RangeChart.HoverUnixMsProperty, new Binding(nameof(FrameworkElement.Tag)) { Source = shared });
+            return chart;
+        }
+
+        var panel = new UniformGrid { Children = { Bound(), Bound() } };
+        WpfApp.Show(() => panel, 1200, 220, _ =>
+        {
+            var (first, second) = ((RangeChart)panel.Children[0], (RangeChart)panel.Children[1]);
+            first.Press(Key.Home, ModifierKeys.None);
+            Assert.Equal(From, second.HoverUnixMs);
+            Assert.Contains("A 40 °C (38 °C to 42 °C)", second.ReadoutText(), StringComparison.Ordinal);
+        });
+    });
+
+    [Fact]
+    public void Marks_AreButtonsWithWords() => WpfApp.Run(() => WpfApp.Show(Make, 900, 220, view =>
+    {
+        var chart = (RangeChart)view;
+        IReadOnlyList<HistoryMark>? clicked = null;
+        chart.MarkClicked += (_, e) => clicked = e.Marks;
+        var marks = MarksOf(chart);
+        Assert.StartsWith("Warning. ", AutomationProperties.GetName(marks[0]), StringComparison.Ordinal);
+        Assert.Contains("warns at 95", (string)marks[0].ToolTip, StringComparison.Ordinal);
+        Assert.True(marks[0].IsTabStop);
+        Assert.False(marks[1].IsTabStop); // from there with the arrow keys
+
+        marks[1].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Assert.Equal(HistoryMarkKind.Crash, Assert.Single(clicked!).Kind);
+
+        // A range that moves on keeps the buttons, and the focus with them.
+        chart.ToUnixMs += Minute;
+        chart.UpdateLayout();
+        Assert.Same(marks[0], MarksOf(chart)[0]);
+    }));
+
+    [Fact]
+    public void ScreenReaders_GetNameLowestAndHighest() => WpfApp.Run(() => WpfApp.Show(Make, 900, 220, view =>
+    {
+        AutomationProperties.SetName(view, "Temperatures");
+        var name = UIElementAutomationPeer.CreatePeerForElement(view).GetName();
+        Assert.StartsWith("Temperatures. A: lowest 38.0 °C, highest 91.0 °C at ", name, StringComparison.Ordinal);
+        Assert.Contains("B: lowest", name, StringComparison.Ordinal);
+    }));
+
+    [Fact]
+    public void Dashes_TellTheLinesApart()
+    {
+        Assert.Empty(RangeChart.DashFor(0));
+        Assert.Equal(6, Enumerable.Range(0, 6).Select(i => RangeChart.DashFor(i).ToString()).Distinct().Count());
+        Assert.Same(RangeChart.DashFor(1), RangeChart.DashFor(7));
+        Assert.Equal("Skin.Series.5", RangeChart.ColourKeyFor(-1));
+    }
+}

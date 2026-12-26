@@ -24,6 +24,8 @@ public sealed partial class PollingService : BackgroundService
 
     private static readonly TimeSpan WaitSlice = TimeSpan.FromMilliseconds(100);
 
+    private static readonly TimeSpan ShortestInterval = TimeSpan.FromMilliseconds(CollectorOptions.MinPollIntervalMs);
+
     /// <summary>
     /// Opening LibreHardwareMonitor is heavy (driver, WMI, SMART wakes drives), so sources are reopened at most this
     /// often however fast clients toggle the sensor groups; a later change waits for the next slot.
@@ -74,7 +76,10 @@ public sealed partial class PollingService : BackgroundService
     private readonly TimeSpan _restartLoopDelay;
 
     /// <summary>Unexpected ends that made this a restart loop; 0 when it isn't one (or no longer is).</summary>
-    private int _restartLoop;
+    private volatile int _restartLoop;
+
+    /// <summary>The collector still counts as being in a restart loop: over once it ran long enough. Any thread.</summary>
+    internal bool IsInRestartLoop => _restartLoop > 0;
     private readonly PollTrace _trace = new(TimeProvider.System);
     private readonly HourlyLogLimit _slowLines = new(SlowPollLinesPerHour, TimeProvider.System);
     private TimeSpan _asleep;
@@ -99,10 +104,23 @@ public sealed partial class PollingService : BackgroundService
 
     // Load readings that can't be real (below 0 %, or a D3D engine above 100 %) are replaced by the last good one.
     private readonly LoadRangeFilter _loads = new();
+
+    // Just after a wake: fixed voltages that still read 0, and the first power reading.
+    private readonly WakeFilter _wake = new();
+
+    // Misread fan speeds of the last full hour, for Diagnostics; null when there were none.
+    private string? _fanNote;
+    private int _pollsThisHour;
+    private readonly Dictionary<string, (string Name, int Count)> _misreadsThisHour = new(StringComparer.Ordinal);
+    private long _fanNoteDueMs = Environment.TickCount64 + (long)GlitchLogEvery.TotalMilliseconds;
+
+    /// <summary>Sensors whose lowest and highest are kept although they are gone, before the gone ones are let go.</summary>
+    private const int MaxMinMax = 10_000;
     private long _glitchLogDueMs = Environment.TickCount64 + (long)GlitchLogEvery.TotalMilliseconds;
 
-    // Min/max restarted by a client ("reset min/max"): tracked here instead of the source's since-start values.
-    private readonly Dictionary<string, (float Min, float Max)> _resetMinMax = new(StringComparer.Ordinal);
+    // Lowest and highest of every sensor, from the published values: a source's own would keep what the filters leave out.
+    // Restarted by a client ("reset min/max").
+    private readonly Dictionary<string, (float Min, float Max)> _minMax = new(StringComparer.Ordinal);
     private readonly long _startedUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     private long? _minMaxResetUnixMs;
 
@@ -135,6 +153,7 @@ public sealed partial class PollingService : BackgroundService
         _extraStatuses = extraStatuses;
         ArgumentNullException.ThrowIfNull(options);
         _hub = hub;
+        _hub.IsHeldBack = _glitches.IsHeldBack;
         _factory = factory;
         _logger = new SafeLogger(logger); // nothing on the poll thread, its crash path included, may stop at a log line
 
@@ -270,8 +289,11 @@ public sealed partial class PollingService : BackgroundService
             planned = planned > TimeSpan.Zero ? planned : TimeSpan.Zero;
             var waitStarted = Stopwatch.GetTimestamp();
             var wait = planned;
-            // Wait in short slices so a settings change from the app applies promptly even at a 5 s interval.
-            while (wait > TimeSpan.Zero && !token.IsCancellationRequested && !_hub.HasPendingConfig)
+            // Wait in short slices so a settings change from the app applies promptly even at a 5 s interval. But no poll sooner
+            // than the shortest interval after the last: a client that sends changes on and on would make the collector read
+            // the hardware and write collector.json without a pause.
+            while (wait > TimeSpan.Zero && !token.IsCancellationRequested
+                && !(_hub.HasPendingConfig && elapsed + Stopwatch.GetElapsedTime(waitStarted) >= ShortestInterval))
             {
                 var slice = wait < WaitSlice ? wait : WaitSlice;
                 token.WaitHandle.WaitOne(slice);
@@ -299,6 +321,7 @@ public sealed partial class PollingService : BackgroundService
 
         LogResumed(_logger, (long)slept.TotalSeconds, SettleAfterResume.TotalSeconds);
         _resumedAt = Stopwatch.GetTimestamp();
+        _wake.Resumed();
         foreach (var source in _sources)
         {
             source.OnResumed();
@@ -363,6 +386,8 @@ public sealed partial class PollingService : BackgroundService
 
     private void Tick()
     {
+        var readAt = Stopwatch.GetTimestamp();
+
         // Not read at all while the hardware wakes up: LibreHardwareMonitor would keep a 0 as the lowest value for good.
         if (!IsSettling)
         {
@@ -383,18 +408,28 @@ public sealed partial class PollingService : BackgroundService
         var values = new float?[_buffer.Length];
         var min = new float?[_buffer.Length];
         var max = new float?[_buffer.Length];
-        var tracked = _resetMinMax.Count > 0 && _ids.Length == _buffer.Length;
+        var tracked = _minMax.Count > 0 && _ids.Length == _buffer.Length;
+        var sinceWake = _resumedAt is { } wokeAt ? Stopwatch.GetElapsedTime(wokeAt) : TimeSpan.MaxValue;
+        _pollsThisHour++;
+        var source = 0;
         for (var i = 0; i < _buffer.Length; i++)
         {
-            values[i] = _loads.Filter(i, _glitches.Filter(i, _buffer[i].Value));
+            while (source + 1 < _offsets.Length && i >= _offsets[source + 1])
+            {
+                source++;
+            }
+
+            var isRepeat = source < _sources.Count && _sources[source].IsRepeating;
+            var raw = _buffer[i].Value is { } read && float.IsInfinity(read) ? null : _buffer[i].Value; // a division by zero somewhere
+            values[i] = _loads.Filter(i, _glitches.Filter(i, _wake.Filter(i, raw, sinceWake), isRepeat));
             min[i] = _buffer[i].Min;
             max[i] = _buffer[i].Max;
-            if (tracked && _resetMinMax.TryGetValue(_ids[i], out var range))
+            if (tracked && _minMax.TryGetValue(_ids[i], out var range))
             {
-                if (values[i] is { } v && !float.IsNaN(v))
+                if (values[i] is { } v && !float.IsNaN(v) && _glitches.IsSettled(i))
                 {
                     range = (float.IsNaN(range.Min) ? v : Math.Min(range.Min, v), float.IsNaN(range.Max) ? v : Math.Max(range.Max, v));
-                    _resetMinMax[_ids[i]] = range;
+                    _minMax[_ids[i]] = range;
                 }
 
                 min[i] = float.IsNaN(range.Min) ? null : range.Min;
@@ -402,6 +437,8 @@ public sealed partial class PollingService : BackgroundService
             }
         }
 
+        _hub.IsRepeating = !IsSettling && _sources.Any(s => s.IsRepeating);
+        _hub.ReadAt = _sources.Min(s => s.ReadAt) ?? readAt;
         _hub.PublishValues(new ValuesMessage(_catalogVersion, ++_sequence, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), values, min, max), _trace);
         LogDroppedGlitches();
         if (_hub.Disk?.TakeNotice() is { } diskNotice)
@@ -474,10 +511,10 @@ public sealed partial class PollingService : BackgroundService
 
         if (all)
         {
-            _resetMinMax.Clear();
+            _minMax.Clear();
             foreach (var id in _ids)
             {
-                _resetMinMax[id] = (float.NaN, float.NaN);
+                _minMax[id] = (float.NaN, float.NaN);
             }
 
             _minMaxResetUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -488,7 +525,7 @@ public sealed partial class PollingService : BackgroundService
             var known = _ids.ToHashSet(StringComparer.Ordinal);
             foreach (var id in ids.Where(known.Contains))
             {
-                _resetMinMax[id] = (float.NaN, float.NaN);
+                _minMax[id] = (float.NaN, float.NaN);
             }
 
             LogMinMaxReset(_logger, ids.Length);
@@ -502,15 +539,20 @@ public sealed partial class PollingService : BackgroundService
 
     private void ApplyPendingConfig()
     {
-        if (_hub.TakeConfigRequest() is not { } request)
+        // One at a time, in order: a change to save and one for now only are kept apart.
+        while (_hub.TakeConfigRequest() is { } request)
         {
-            return;
+            ApplyConfig(request);
         }
+    }
 
+    private void ApplyConfig(SetConfigRequest request)
+    {
         if (request.PollIntervalMs is { } interval)
         {
             _settings.PollIntervalMs = CollectorOptions.ClampInterval(interval);
             _hub.SetPollInterval(_settings.PollIntervalMs);
+            _hub.History.Grow(_settings.HistoryCapacity());
             LogIntervalChanged(_logger, _settings.PollIntervalMs);
         }
 
@@ -545,7 +587,7 @@ public sealed partial class PollingService : BackgroundService
         {
             try
             {
-                CollectorConfigFile.Save(_configPath, _settings);
+                CollectorConfigFile.Save(_configPath, _settings, request);
                 LogConfigSaved(_logger, _configPath);
             }
             catch (Exception ex)
@@ -620,7 +662,8 @@ public sealed partial class PollingService : BackgroundService
             StartedUnixMs: _startedUnixMs,
             MinMaxResetUnixMs: _minMaxResetUnixMs,
             DiskHistory: _hub.Disk is not null,
-            CanRestartSensors: !_settings.IsReplay)); // a replay has no hardware to restart
+            CanRestartSensors: !_settings.IsReplay, // a replay has no hardware to restart
+            HourlyHistory: _hub.Disk is not null));
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Restarting the sensors ({Why}).")]
     private static partial void LogRestartSensors(ILogger logger, string why);
@@ -653,6 +696,7 @@ public sealed partial class PollingService : BackgroundService
 
     private void CloseSources()
     {
+        _hub.AnnounceSourcesClosing();
         foreach (var source in _sources)
         {
             try
@@ -689,31 +733,29 @@ public sealed partial class PollingService : BackgroundService
         _names = [.. sensors.Select(s => s.Name)];
         _glitches.SetSensors(sensors);
         _loads.SetSensors(sensors);
+        _wake.SetSensors(sensors);
 
-        // Keep resets only for sensors that still exist; after a "reset all", new sensors start fresh too.
-        var current = _ids.ToHashSet(StringComparer.Ordinal);
-        foreach (var gone in _resetMinMax.Keys.Where(id => !current.Contains(id)).ToList())
+        // A sensor that is gone keeps its lowest and highest: after "Restart sensors" some come back a few polls later.
+        if (_minMax.Count > MaxMinMax)
         {
-            _resetMinMax.Remove(gone);
-        }
-
-        if (_minMaxResetUnixMs is not null)
-        {
-            foreach (var id in _ids)
+            var current = _ids.ToHashSet(StringComparer.Ordinal);
+            foreach (var gone in _minMax.Keys.Where(id => !current.Contains(id)).ToList())
             {
-                _resetMinMax.TryAdd(id, (float.NaN, float.NaN));
+                _minMax.Remove(gone);
             }
         }
 
-        // Fan and pump speeds and loads always keep their min/max here, from the filtered values: the source's own would
-        // keep a misread (a doubled speed as the maximum, a -252,158 % load as the minimum) for as long as it runs.
+        // Every sensor's min/max is kept here, from the filtered values: the source's own would keep a misread for as long as
+        // it runs (a doubled fan speed, a load of -252,158 %, the power just after a wake).
+        // A replay's come with the recording, but for the readings that are filtered.
         for (var i = 0; i < _ids.Length; i++)
         {
-            if (_glitches.Applies(i) || _loads.Applies(i))
+            if (!_settings.IsReplay || _minMaxResetUnixMs is not null || _glitches.Applies(i) || _loads.Applies(i))
             {
-                _resetMinMax.TryAdd(_ids[i], (float.NaN, float.NaN));
+                _minMax.TryAdd(_ids[i], (float.NaN, float.NaN));
             }
         }
+
         var merged = new SensorCatalog(++_catalogVersion, hardware, sensors);
         _hub.PublishCatalog(merged);
         LogCatalogPublished(_logger, merged.Version, hardware.Count, sensors.Count);
@@ -725,6 +767,11 @@ public sealed partial class PollingService : BackgroundService
         if (CheckDisk() is { } disk)
         {
             statuses.Add(disk);
+        }
+
+        if (_fanNote is { } fans)
+        {
+            statuses.Add(new SourceStatusEntry(FanMisreads.StatusSource, SourceStatus.Ok, fans));
         }
 
         if (_restartLoop > 0)
@@ -771,22 +818,43 @@ public sealed partial class PollingService : BackgroundService
     private void LogDroppedGlitches(bool force = false)
     {
         var now = Environment.TickCount64;
+        if (now >= _fanNoteDueMs)
+        {
+            CountMisreads(_glitches.TakeDropped());
+            _fanNoteDueMs = now + (long)GlitchLogEvery.TotalMilliseconds;
+            _fanNote = FanMisreads.Describe([.. _misreadsThisHour.Values], _pollsThisHour);
+            _misreadsThisHour.Clear();
+            _pollsThisHour = 0;
+        }
+
         if (!force && now < _glitchLogDueMs)
         {
             return;
         }
 
         _glitchLogDueMs = now + (long)GlitchLogEvery.TotalMilliseconds;
-        var dropped = _glitches.TakeDropped();
-        if (dropped.Count > 0)
-        {
-            LogGlitchesDropped(_logger, DescribeDropped(dropped));
-        }
+        CountMisreads(_glitches.TakeDropped());
 
         var loads = _loads.TakeDropped();
         if (loads.Count > 0)
         {
             LogLoadsDropped(_logger, DescribeDropped(loads));
+        }
+    }
+
+    /// <summary>Logs the misread speeds dropped and adds them to this hour's, which a change of the catalog doesn't interrupt.</summary>
+    private void CountMisreads(IReadOnlyList<(int Index, int Count)> dropped)
+    {
+        foreach (var (index, count) in dropped)
+        {
+            var name = index < _names.Length ? _names[index] : "?";
+            var id = index < _ids.Length ? _ids[index] : name; // two boards may both have a "Fan #1"
+            _misreadsThisHour[id] = (name, _misreadsThisHour.GetValueOrDefault(id).Count + count);
+        }
+
+        if (dropped.Count > 0)
+        {
+            LogGlitchesDropped(_logger, DescribeDropped(dropped));
         }
     }
 
@@ -812,7 +880,7 @@ public sealed partial class PollingService : BackgroundService
     [LoggerMessage(Level = LogLevel.Information, Message = "Catalog v{Version}: {HardwareCount} hardware, {SensorCount} sensors.")]
     private static partial void LogCatalogPublished(ILogger logger, int version, int hardwareCount, int sensorCount);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Fan and pump speeds: single misreadings left out since the last such line: {Dropped}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Fan and pump speeds: misreadings left out since the last such line: {Dropped}.")]
     private static partial void LogGlitchesDropped(ILogger logger, string dropped);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Loads: impossible readings (below 0 %, or a D3D engine far above 100 %) left out since the last such line: {Dropped}.")]

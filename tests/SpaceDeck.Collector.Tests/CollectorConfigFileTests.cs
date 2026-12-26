@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using SpaceDeck.Core.Protocol;
 
 namespace SpaceDeck.Collector.Tests;
 
@@ -54,6 +55,36 @@ public sealed class CollectorConfigFileTests : IDisposable
         Assert.True(JsonNode.Parse(File.ReadAllText(path))!["Collector"]!["NetworkEnabled"]!.GetValue<bool>());
         Assert.Equal("{ not json", File.ReadAllText(path + ".bak"));
         Assert.False(File.Exists(path + ".tmp"));
+    }
+
+    [Fact]
+    public void Save_KeepsTheFirstUnreadableFile()
+    {
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "collector.json");
+        File.WriteAllText(path, "{ the owner's, with a typo");
+        CollectorConfigFile.Save(path, new CollectorOptions());
+        File.WriteAllText(path, "{ broken again");
+        CollectorConfigFile.Save(path, new CollectorOptions());
+
+        Assert.Equal("{ the owner's, with a typo", File.ReadAllText(path + ".bak"));
+        Assert.Equal("{ broken again", File.ReadAllText(path + ".bak2"));
+    }
+
+    [Fact]
+    public void Save_OnlyWhatWasAskedFor()
+    {
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "collector.json");
+        File.WriteAllText(path, """{ "Collector": { "StorageEnabled": false } }""");
+
+        // The drives are on for now only; another setting is saved.
+        CollectorConfigFile.Save(path, new CollectorOptions { StorageEnabled = true, PollIntervalMs = 500 }, new SetConfigRequest(500, null, null, Persist: true));
+
+        var section = JsonNode.Parse(File.ReadAllText(path))!["Collector"]!;
+        Assert.False(section["StorageEnabled"]!.GetValue<bool>());
+        Assert.Equal(500, section["PollIntervalMs"]!.GetValue<int>());
+        Assert.Null(section["NetworkEnabled"]);
     }
 
     [Fact]

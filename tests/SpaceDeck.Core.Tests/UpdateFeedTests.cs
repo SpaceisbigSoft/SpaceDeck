@@ -51,6 +51,34 @@ public class UpdateFeedTests
     }
 
     [Fact]
+    public void An_installer_of_another_version_is_not_the_releases()
+    {
+        var release = Parse(Release(MsiAsset.Replace("0.2.0", "0.1.0", StringComparison.Ordinal).Replace("v0.1.0", "v0.2.0", StringComparison.Ordinal) + "," + SumsAsset));
+        Assert.NotNull(release);
+        Assert.Equal(["SpaceDeck-0.1.0-x64.msi", "SHA256SUMS.txt"], release.Assets.Select(a => a.Name));
+        Assert.False(release.CanInstall);
+    }
+
+    [Fact]
+    public void A_test_versions_installer_left_in_the_release_is_passed_over()
+    {
+        var release = Parse(Release(MsiAsset.Replace("SpaceDeck-0.2.0-x64", "SpaceDeck-0.2.0-beta.1-x64", StringComparison.Ordinal) + "," + MsiAsset + "," + SumsAsset));
+        Assert.Equal("SpaceDeck-0.2.0-x64.msi", release!.Installer!.Name);
+    }
+
+    [Theory]
+    [InlineData("\"many\"")]
+    [InlineData("null")]
+    [InlineData("1.5")]
+    public void An_unusable_size_costs_only_the_size(string size)
+    {
+        var release = Parse(Release(MsiAsset.Replace("93000000", size, StringComparison.Ordinal) + "," + SumsAsset));
+        Assert.NotNull(release);
+        Assert.True(release.CanInstall);
+        Assert.Equal(0, release.Installer!.Size);
+    }
+
+    [Fact]
     public void Prereleases_and_drafts_are_ignored()
     {
         Assert.Null(Parse(Release(MsiAsset, "v0.3.0-beta.1", prerelease: true)));
@@ -99,6 +127,45 @@ public class UpdateFeedTests
             new Uri($"https://github.com/SpaceisbigSoft/SpaceDeck/releases/download/V0.2.0/{Name}"), "v0.2.0", Name));
         Assert.False(UpdateDownloadPolicy.IsReleaseFileAddress(
             new Uri($"https://github.com/SpaceisbigSoft/SpaceDeck/releases/download/v0.2.0/{Name}#x"), "v0.2.0", Name));
+    }
+
+    /// <summary>One thing wrong at a time in the right link, in either file: the checksums decide what the installer may be.</summary>
+    [Theory]
+    [InlineData("https://", "http://")]
+    [InlineData("github.com", "github.com.evil.example")]
+    [InlineData("github.com", "evil.example")]
+    [InlineData("github.com", "github.com:8443")]
+    [InlineData("github.com", "user@github.com")]
+    [InlineData("github.com", "github.com@evil.example")]
+    [InlineData("github.com", "g\u0456thub.com")] // a Cyrillic i
+    public void AnAddressWithOneThingWrong_IsNotDownloadedFrom(string right, string wrong)
+    {
+        foreach (var broken in new[] { MsiAsset, SumsAsset })
+        {
+            var asset = broken.Replace(right, wrong, StringComparison.Ordinal);
+            Assert.NotEqual(broken, asset);
+            var release = Parse(Release(broken == MsiAsset ? asset + "," + SumsAsset : MsiAsset + "," + asset));
+            Assert.NotNull(release);
+            Assert.False(release.CanInstall);
+            Assert.Single(release.Assets);
+        }
+
+        // The same for where a download is redirected to.
+        const string Target = "https://github.com/a/b";
+        Assert.True(UpdateDownloadPolicy.IsAllowedAddress(new Uri(Target)));
+        Assert.False(UpdateDownloadPolicy.IsAllowedAddress(new Uri(Target.Replace(right, wrong, StringComparison.Ordinal))));
+    }
+
+    [Fact]
+    public void Checksum_file_takes_no_other_files_line_for_the_installers()
+    {
+        const string Name = "SpaceDeck-0.2.0-x64.msi";
+        var other = new string('f', 64);
+        Assert.Equal(Hash, Sha256Sums.Find($"{other}  {Name}.bak\n{other}  old/{Name}\n{other}  x{Name}\n{Hash}  {Name}\n", Name));
+        Assert.Null(Sha256Sums.Find($"{other}  {Name}.bak\n{other}  old/{Name}\n", Name));
+        Assert.Null(Sha256Sums.Find($"{new string('g', 64)}  {Name}", Name)); // no hex
+        Assert.Null(Sha256Sums.Find($"{Hash}0  {Name}", Name)); // too long
+        Assert.Null(Sha256Sums.Find("", Name));
     }
 
     [Theory]

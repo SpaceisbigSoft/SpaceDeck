@@ -64,8 +64,9 @@ public sealed class CalculatedSensor
     };
 
     /// <summary>
-    /// The result for these input values (null/NaN = no reading). Sum/average/min/max use the inputs that have a
-    /// reading; a difference needs all of them. Null when nothing can be computed.
+    /// The result for these input values (null/NaN = no reading). Average/min/max use the inputs that have a
+    /// reading; a sum and a difference need all of them, or a part would look like a real, lower total. Null when nothing can
+    /// be computed.
     /// </summary>
     public static double? Evaluate(CalcOperation operation, IReadOnlyList<double?> values, double factor = 1, double offset = 0)
     {
@@ -74,7 +75,7 @@ public sealed class CalculatedSensor
         double? result = operation switch
         {
             _ when values.Count == 0 => null,
-            CalcOperation.Difference when present.Count != values.Count => null,
+            CalcOperation.Difference or CalcOperation.Sum when present.Count != values.Count => null,
             CalcOperation.Difference => present[0] - present.Skip(1).Sum(),
             _ when present.Count == 0 => null,
             CalcOperation.Sum => present.Sum(),
@@ -86,6 +87,9 @@ public sealed class CalculatedSensor
 
         return result is { } r ? (r * factor) + offset : null;
     }
+
+    /// <summary>Without any one input there is no result; the other operations go on with the inputs they have.</summary>
+    public bool NeedsAll => Operation is CalcOperation.Sum or CalcOperation.Difference;
 
     public double? Evaluate(IReadOnlyList<double?> values) => Evaluate(Operation, values, Factor, Offset);
 

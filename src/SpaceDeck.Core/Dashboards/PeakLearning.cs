@@ -5,6 +5,7 @@ namespace SpaceDeck.Core.Dashboards;
 /// once the samples cover that long. A highest-seen scale (<see cref="HighestSeen"/>) learns from this instead of from
 /// single readings, so a one-off misread (a fan header reporting double for one poll, a power spike of one sample) can't
 /// become a bar's 100 % (2026-12-05: a board fan running ~1,790 RPM had learned ~3,600 and showed half full).
+/// Voltages don't learn from this but from every reading (<see cref="SeenRange"/>).
 /// Not thread-safe: the app calls it under its scales' lock.
 /// </summary>
 public sealed class SustainedLevel
@@ -17,6 +18,12 @@ public sealed class SustainedLevel
     /// misreads one reading in 100 misreads two in a row every day or two.
     /// </summary>
     private const int MinSamples = 3;
+
+    /// <summary>
+    /// Samples closer together than this are one reading seen by several bars: they ask one after the other, and the fastest
+    /// update rate is 250 ms.
+    /// </summary>
+    internal const long SameReadingMs = 100;
 
     private readonly Dictionary<string, Queue<(long Ms, float Value)>> _samples = new(StringComparer.Ordinal);
     private readonly long _holdMs;
@@ -59,9 +66,16 @@ public sealed class SustainedLevel
             _samples[id] = queue;
         }
 
-        if (queue.Count > 0 && nowMs <= LastMs(queue))
+        if (queue.Count > 0 && nowMs - LastMs(queue) < SameReadingMs)
         {
             return Held(queue, nowMs);
+        }
+
+        // Nothing for a while (sleep, a restarted collector): what is older says nothing about a level that held. The slowest
+        // update rate is 5 s.
+        if (queue.Count > 0 && nowMs - LastMs(queue) > Math.Max(_holdMs * 2, 10_000))
+        {
+            queue.Clear();
         }
 
         queue.Enqueue((nowMs, value!.Value));
@@ -86,13 +100,13 @@ public sealed class SustainedLevel
             return null;
         }
 
-        var min = float.MaxValue;
+        var held = queue.Peek().Value;
         foreach (var (_, v) in queue)
         {
-            min = Math.Min(min, v);
+            held = Math.Min(held, v);
         }
 
-        return min;
+        return held;
     }
 
     private static long LastMs(Queue<(long Ms, float Value)> queue)
@@ -215,7 +229,7 @@ public sealed class FullSpeedLearner
             queue.Clear(); // no readings for a while (sleep, collector restarted): who knows what the duty did meanwhile
         }
 
-        if (nowMs > last)
+        if (queue.Count == 0 || nowMs - last >= SustainedLevel.SameReadingMs)
         {
             queue.Enqueue((nowMs, rpm!.Value));
         }
@@ -250,9 +264,10 @@ public sealed class FullSpeedLearner
     /// <param name="stored">The full speed stored for this fan; 0 = none.</param>
     public float? Learn(string id, long nowMs, float? rpm, float? duty, float limit, float stored)
     {
-        if (Add(id, nowMs, rpm, duty, limit) is not { } full)
+        var before = LastMs(id);
+        if (Add(id, nowMs, rpm, duty, limit) is not { } full || LastMs(id) == before)
         {
-            return null;
+            return null; // the same reading for another bar isn't more evidence
         }
 
         if (!_evidence.TryGetValue(id, out var evidence))
@@ -283,6 +298,8 @@ public sealed class FullSpeedLearner
         _samples.Remove(id);
         _evidence.Remove(id);
     }
+
+    private long? LastMs(string id) => _samples.TryGetValue(id, out var queue) && queue.Count > 0 ? queue.Last().Ms : null;
 
     /// <summary>The last sample but one is far above the samples on both sides of it.</summary>
     private static bool EndsWithSpike(Queue<(long Ms, float Rpm)> queue)

@@ -1,0 +1,10 @@
+name: An idea
+description: Something SpaceDeck should do or do better
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do, and what is in the way?
+      description: What you need it for helps more than how it should look. SpaceDeck only reads; it never controls fans or pumps itself.
+    validations:
+      required: true

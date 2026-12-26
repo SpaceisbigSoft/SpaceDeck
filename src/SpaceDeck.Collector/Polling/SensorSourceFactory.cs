@@ -26,10 +26,13 @@ public interface ISensorSourceFactory
 /// </param>
 /// <param name="loggerFactory">Loggers for the GPU reader; null for none (tests).</param>
 /// <param name="gpuHostPath">Full path of the GPU reader; null for <see cref="GpuHostProtocol.ExeName"/> next to the collector.</param>
+/// <param name="dataDirectory">Where the hardware source remembers what an earlier start found; null when it may not write there.</param>
 public sealed partial class DefaultSensorSourceFactory(PluginBridgeSource? pluginBridge = null, ILoggerFactory? loggerFactory = null,
-    string? gpuHostPath = null) : ISensorSourceFactory
+    string? gpuHostPath = null, string? dataDirectory = null) : ISensorSourceFactory
 {
     private readonly ILoggerFactory _loggerFactory = loggerFactory ?? NullLoggerFactory.Instance;
+    private readonly HardwareTurn _hardwareTurn = new();
+    private readonly StuckReaders _stuckReaders = new();
     private readonly string _gpuHostPath = gpuHostPath ?? Path.Combine(AppContext.BaseDirectory, GpuHostProtocol.ExeName);
 
     public IReadOnlyList<ISensorSource> Create(CollectorOptions options)
@@ -41,12 +44,14 @@ public sealed partial class DefaultSensorSourceFactory(PluginBridgeSource? plugi
         }
 
         var gpuReader = options.GpuReader;
+        string? note = null;
         if (gpuReader == GpuReaderMode.SeparateProcess && !File.Exists(_gpuHostPath))
         {
             // A debug run straight from the collector's build folder, or a damaged install: read the GPUs as before
             // rather than not at all.
             LogGpuHostMissing(_loggerFactory.CreateLogger<DefaultSensorSourceFactory>(), _gpuHostPath);
             gpuReader = GpuReaderMode.InCollector;
+            note = $"The file {GpuHostProtocol.ExeName} is missing (an antivirus program may have removed it), so graphics cards are read in a less safe way. Installing SpaceDeck again puts it back.";
         }
 
         var sources = new List<ISensorSource>
@@ -61,12 +66,14 @@ public sealed partial class DefaultSensorSourceFactory(PluginBridgeSource? plugi
                 Network = options.NetworkEnabled,
                 Controller = options.ControllersEnabled,
                 MemoryTemperatures = options.MemoryTemperaturesEnabled,
-            }), _loggerFactory.CreateLogger<HardwareThreadSource>()),
+                MemoryModulesFile = dataDirectory is null ? null : Path.Combine(dataDirectory, "memory-modules.txt"),
+                Note = note,
+            }), _loggerFactory.CreateLogger<HardwareThreadSource>(), turn: _hardwareTurn),
         };
 
         if (gpuReader == GpuReaderMode.SeparateProcess)
         {
-            sources.Add(new GpuHostSource(_gpuHostPath, _loggerFactory.CreateLogger<GpuHostSource>()));
+            sources.Add(new GpuHostSource(_gpuHostPath, _loggerFactory.CreateLogger<GpuHostSource>(), stuck: _stuckReaders));
         }
 
         if (pluginBridge is not null)

@@ -1,0 +1,237 @@
+using System.ComponentModel;
+using System.Windows;
+using SpaceDeck.App.Controls;
+using SpaceDeck.App.Services;
+using SpaceDeck.App.Themes;
+using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Readings;
+using SpaceDeck.Core.Status;
+
+namespace SpaceDeck.App.ViewModels;
+
+/// <summary>What only the new look's tile templates (Views/NewTiles.xaml) ask for. Worked out when asked.</summary>
+public sealed partial class TileViewModel
+{
+    private static readonly int[] ChartColours = [0, 1, 3, 1, 5, 4];
+
+    /// <summary>A tile of two columns: no room for both a symbol and its word, or for a button beside a text.</summary>
+    public bool IsNarrow => ColSpan <= 2;
+
+    /// <summary>Three rows or less: the tile leaves out what its tooltip says too.</summary>
+    public bool IsShort => RowSpan <= 3;
+
+    /// <summary>One or two rows.</summary>
+    public bool IsVeryShort => RowSpan <= 2;
+
+    /// <summary>In the dashboard's first row: while editing, its buttons go below it, as there is nothing above.</summary>
+    public bool IsTopRow => Row == 0;
+
+    /// <summary>In the right half: while editing, its buttons line up with its right edge, so they stay in view.</summary>
+    public bool IsRightHalf => Col >= GridLayout.Columns / 2;
+
+    /// <summary>The unit beside the large number.</summary>
+    public double UnitSize => Math.Max(SkinManager.Double("Skin.Size.Small", 12), Math.Round(HeroSize * 0.4));
+
+    /// <summary>Words stand in place of the number (<see cref="StateWord"/>, <see cref="StateLine"/>).</summary>
+    public bool HasNoValue => IsMissing || !State.HasValue;
+
+    /// <summary>A graph or a list that waits says so in one line, as the groups do; a single reading keeps the place of its number and ruler.</summary>
+    public bool WaitsInOneLine => State.Kind == ReadingStateKind.Waiting && Type is not (WidgetType.BigNumber or WidgetType.Gauge or WidgetType.Bar);
+
+    /// <summary>All readings stopped: the status line says so once, and the tile only shows dashes.</summary>
+    public bool HasStopped => _store.IsStale;
+
+    /// <summary>Some, not all, of the tile's sensors are gone.</summary>
+    public bool NeedsRepair => MissingCount > 0 && !IsMissing && !IsWaiting;
+
+    /// <summary>In place of the number: "–", "Waiting", "Not found".</summary>
+    public string StateWord => State.Kind switch
+    {
+        ReadingStateKind.Live or ReadingStateKind.StoppedFan => "",
+        ReadingStateKind.NoReading => "–",
+        _ => State.ShortText,
+    };
+
+    /// <summary>The line below it: since when, what it waits for, or which device is gone.</summary>
+    public string StateLine => State.Kind switch
+    {
+        ReadingStateKind.NoReading or ReadingStateKind.Waiting => State.Text,
+        ReadingStateKind.NotFound => State.Device ?? "",
+        _ => "",
+    };
+
+    /// <summary>The same where "No reading" already stands above it: "Since 9:14 PM" fits a small tile.</summary>
+    public string SinceLine => State.Kind == ReadingStateKind.NoReading ? State.SinceText : StateLine;
+
+    /// <summary>The button that finds a replacement for a device that is gone.</summary>
+    public string ChooseText => (MissingDevice?.Kind ?? ((Spec.Hardware ?? Spec.Sensors.FirstOrDefault()) is { } id ? ReadingState.KindOfId(id) : null)) switch
+    {
+        HardwareKind.Gpu => "Choose card…",
+        HardwareKind.Cpu => "Choose processor…",
+        _ => "Choose another…",
+    };
+
+    /// <summary>With <see cref="NeedsRepair"/>: a card is gone and there is another, so the button is the one a tile without any reading has.</summary>
+    public bool RepairsDevice => _hasOtherDevice;
+
+    /// <summary>The graphics card or processor that is gone, when this PC has another one to choose; else null.</summary>
+    internal HardwareKind? ReplaceableDevice =>
+        (Section is { } section ? section.MissingName is null ? null : Sections.DeviceKind(Spec.Section) : MissingDevice?.Kind) is (HardwareKind.Cpu or HardwareKind.Gpu) and var kind
+            && (Section is null ? _hasOtherDevice : _store.Sensors.Any(s => s.HardwareKind == kind)) ? kind : null;
+
+    /// <summary>The rails with a scale around their nominal value.</summary>
+    public IReadOnlyList<TileReading> RailRows => [.. Readings.Where(r => r.Bar.IsDeviation)];
+
+    /// <summary>The voltages without one: the CMOS battery, a Vcore.</summary>
+    public IReadOnlyList<TileReading> OtherRailRows => [.. Readings.Where(r => !r.Bar.IsDeviation)];
+
+    public bool HasRailRows => RailScale is not null;
+
+    /// <summary>The scale printed below the rails; they all have the same one.</summary>
+    public ReadingBar? RailScale => Readings.FirstOrDefault(r => r.Bar.IsDeviation)?.Bar;
+
+    /// <summary>A list's rows in the order the sensors were chosen: <see cref="TileReading"/>s, and a <see cref="MissingRow"/> for each that isn't there.</summary>
+    public IReadOnlyList<object> ListRows =>
+        [.. Slots().Select(s => s.Missing ?? (object?)Readings.FirstOrDefault(r => r.Sensor == s.Sensor)).OfType<object>()];
+
+    /// <summary>Every reading this tile may mark, with what decides its mark: the tile's settings (a core map has none) and a memory's total.</summary>
+    internal IEnumerable<(SensorItem Sensor, TileSpec? Tile, double? Total)> ShownReadings() => Type switch
+    {
+        WidgetType.Section => Section!.Plan.Rows.SelectMany(row => row.Values.OfType<SensorItem>()
+            .Select(s => (s, (TileSpec?)Spec, row.Total is { } parts && parts.All(p => p.Value is not null) ? parts.Sum(p => (double)p.Value!.Value) : (double?)null))),
+        WidgetType.CoreMap => CoreGroups.SelectMany(g => g.Cells).Select(c => (c.Sensor, (TileSpec?)null, (double?)null)),
+        WidgetType.Text => [], // words without marks
+        _ => Readings.Select(r => (r.Sensor, (TileSpec?)Spec, (double?)null)),
+    };
+
+    /// <summary>A row's height: 28, or a little less where the tile was sized for the classic look's rows.</summary>
+    public double ListRowHeight
+    {
+        get
+        {
+            var scaleTexts = Type == WidgetType.Rails && HasRailRows ? 20 : 0;
+            var room = (RowSpan * GridLayout.RowPitchPx) - GridLayout.GapPx - FrameHeight - (HasTitle ? 24 : 0) - scaleTexts - (NeedsRepair ? 34 : 0);
+            var rows = Readings.Count + _missing.Count;
+            return rows == 0 ? 28 : Math.Clamp(Math.Floor(room / rows), 24, 28);
+        }
+    }
+
+    /// <summary>The widest a row's name gets; the bar keeps the rest.</summary>
+    public double RowLabelWidth => Math.Round(((ColSpan * GridLayout.ColumnPitchPx) - GridLayout.GapPx) * 0.36);
+
+    /// <summary>The graph's lines: ink, then dashed grey; more than two get the skin's colours. The tile's own colour comes first.</summary>
+    public IReadOnlyList<TrendLine> TrendLines => _trendLines ??= [.. Readings.Select((r, i) => new TrendLine(
+        r.History,
+        SkinManager.Brush(Spec.Accent is { } accent && i == 0 ? $"Skin.Series.{SectionColours.NormalizeAccent(accent)}"
+            : i == 0 ? "Skin.Line"
+            : i == 1 ? "Skin.Line.Second"
+            : $"Skin.Series.{ChartColours[i % ChartColours.Length]}"),
+        IsDashed: i % 2 == 1,
+        r.Name,
+        v => r.Bar.Format(v)))];
+
+    private IReadOnlyList<TrendLine>? _trendLines;
+
+    /// <summary>One line needs no name beside the tile's title, unless others are gone: then it isn't plain which one is left.</summary>
+    public bool HasLegend => Readings.Count > 1 || !HasTitle || (MissingCount > 0 && Readings.Count > 0);
+
+    /// <summary>The title where it shares a line with the number: the motherboard's pump has a short name, or it would take a second line in a narrow tile.</summary>
+    public string LineTitle => IsNarrow && Spec.Title is null && Title == StatusNames.Pump(HardwareKind.SuperIo) ? StatusNames.ShortBoardPump : Title;
+
+    /// <summary>The scale of a chart with several readings: the one that reaches highest (<see cref="ReadingScale.Together"/>); null while one has none.</summary>
+    public ReadingScale? ChartScale
+    {
+        get
+        {
+            if (!_followsScales)
+            {
+                _followsScales = true;
+                foreach (var reading in Readings)
+                {
+                    reading.Bar.PropertyChanged += OnScaleChanged; // it goes with the tile
+                }
+            }
+
+            return _chartScale ??= ReadingScale.Together([.. Readings.Select(r => r.Bar.Scale)]);
+        }
+    }
+
+    private bool _followsScales;
+
+    /// <summary>A clock's or transfer rate's 100 % was learned: another reading may reach highest now.</summary>
+    private void OnScaleChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ReadingBar.Minimum) or nameof(ReadingBar.Maximum)
+            or nameof(ReadingBar.MinimumText) or nameof(ReadingBar.MaximumText)) // the texts also for a new unit
+        {
+            _chartScale = null;
+            OnPropertyChanged(nameof(ChartScale));
+        }
+    }
+
+    private ReadingScale? _chartScale;
+
+    /// <summary>" °C" after a chart's title, when all its readings share it.</summary>
+    public string ChartUnit
+    {
+        get
+        {
+            var units = Readings.Where(r => r.Sensor.Kind != SensorKind.Throughput)
+                .Select(r => r.Bar.Format(0)).Select(t => t.IndexOf(' ', StringComparison.Ordinal) is >= 0 and var at ? t[at..] : "").Distinct().ToList();
+            return units.Count == 1 && Readings.All(r => r.Sensor.Kind != SensorKind.Throughput) ? units[0] : "";
+        }
+    }
+
+    /// <summary>The tile's frame around its content, from the skin's card.</summary>
+    private static double FrameHeight
+    {
+        get
+        {
+            static Thickness Of(string key) => Application.Current?.TryFindResource(key) is Thickness t ? t : default;
+            var (padding, border) = (Of("Skin.Card.Padding"), Of("Skin.Card.BorderThickness"));
+            return padding.Top + padding.Bottom + border.Top + border.Bottom;
+        }
+    }
+
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        switch (e.PropertyName)
+        {
+            case nameof(IsWaiting):
+                OnPropertyChanged(nameof(NeedsRepair));
+                OnPropertyChanged(nameof(ListRowHeight));
+                break;
+            case nameof(MissingRows):
+                OnPropertyChanged(nameof(ListRows));
+                break;
+            case nameof(State):
+                OnPropertyChanged(nameof(HasNoValue));
+                OnPropertyChanged(nameof(WaitsInOneLine));
+                OnPropertyChanged(nameof(StateWord));
+                OnPropertyChanged(nameof(StateLine));
+                OnPropertyChanged(nameof(SinceLine));
+                break;
+            case nameof(ColSpan):
+                OnPropertyChanged(nameof(IsNarrow));
+                OnPropertyChanged(nameof(LineTitle));
+                OnPropertyChanged(nameof(RowLabelWidth));
+                break;
+            case nameof(RowSpan):
+                OnPropertyChanged(nameof(IsShort));
+                OnPropertyChanged(nameof(IsVeryShort));
+                OnPropertyChanged(nameof(ListRowHeight));
+                break;
+            case nameof(HeroSize):
+                OnPropertyChanged(nameof(UnitSize));
+                break;
+            case nameof(Row):
+                OnPropertyChanged(nameof(IsTopRow));
+                break;
+            case nameof(Col):
+                OnPropertyChanged(nameof(IsRightHalf));
+                break;
+        }
+    }
+}

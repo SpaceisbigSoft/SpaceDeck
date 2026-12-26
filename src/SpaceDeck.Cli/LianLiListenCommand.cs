@@ -11,9 +11,10 @@ namespace SpaceDeck.Cli;
 /// <c>spacedeck-cli lianli-listen</c>: an experiment with the Lian Li Galahad II cooler. By default read-only: opens
 /// the cooler on SpaceDeck's own handle, sends nothing, and records the reports that arrive while another program
 /// polls it. With <c>--query</c> it asks the cooler itself, once for its firmware and then for its status every
-/// second, but only after 3 s of silence (no other program polling) and never while L-Connect runs; it sends nothing
+/// second, but only after 3 s of silence (no other program polling); it sends nothing
 /// but those two queries (<see cref="GalahadProtocol.IsQuery"/>). Answers: does this cooler's status reply carry the
-/// coolant temperature, and does a second reader see another program's replies.
+/// coolant temperature. Never while FanControl or L-Connect runs (one program at a time opens the cooler), and only in debug
+/// builds.
 /// </summary>
 internal static class LianLiListenCommand
 {
@@ -33,11 +34,10 @@ internal static class LianLiListenCommand
         output.Line($"Duration : {seconds} s");
         output.Line("");
         output.Line("Programs that may poll Lian Li devices:");
-        var lConnectRunning = WriteProcesses(output);
-        if (query && lConnectRunning)
+        if (WriteProcesses(output))
         {
-            output.Line("L-Connect is running: it drives the cooler, so SpaceDeck won't send queries. Listening only.");
-            query = false;
+            output.Line("Close the program above first: only one program may have the cooler open. Nothing was opened.");
+            return 1;
         }
 
         output.Line("");
@@ -163,11 +163,11 @@ internal static class LianLiListenCommand
     }
 
     /// <summary>Lists programs that may drive Lian Li devices. Returns true if L-Connect is among them.</summary>
+    /// <summary>Lists the programs that open Lian Li coolers; true when one runs.</summary>
     private static bool WriteProcesses(Output output)
     {
         string[] names = ["FanControl", "FanControl.Service", "LConnectService", "LConnectServiceWatcher", "L-Connect 3", "SignalRgb", "OpenRGB"];
         var any = false;
-        var lConnect = false;
         foreach (var name in names)
         {
             foreach (var p in Process.GetProcessesByName(name))
@@ -186,7 +186,6 @@ internal static class LianLiListenCommand
 
                     output.Line($"  {p.ProcessName} (pid {p.Id}, session {session})");
                     any = true;
-                    lConnect |= name.StartsWith('L');
                 }
             }
         }
@@ -196,7 +195,7 @@ internal static class LianLiListenCommand
             output.Line("  none found");
         }
 
-        return lConnect;
+        return any;
     }
 
     /// <summary>Reads one collection and keeps its numbers.</summary>

@@ -11,6 +11,7 @@
   <SolidColorBrush x:Key="Skin.Background" Color="#282A36" />
   <SolidColorBrush x:Key="Skin.Surface" Color="#2B2D3A" />
   <SolidColorBrush x:Key="Skin.Hover" Color="#3B3E51" />
+  <SolidColorBrush x:Key="Skin.Notice" Color="#3B3E51" />
   <SolidColorBrush x:Key="Skin.Rule" Color="#44475A" />
   <SolidColorBrush x:Key="Skin.RuleStrong" Color="#BD93F9" />
   <SolidColorBrush x:Key="Skin.Text" Color="#F8F8F2" />
@@ -18,11 +19,13 @@
   <SolidColorBrush x:Key="Skin.TextFaint" Color="#9A9EBC" />
   <SolidColorBrush x:Key="Skin.Accent" Color="#BD93F9" />
   <SolidColorBrush x:Key="Skin.OnAccent" Color="#282A36" />
+  <SolidColorBrush x:Key="Skin.Control.Edge" Color="#9A9EBC" />
 
   <!-- ── Data marks ──────────────────────────────────────────────── -->
   <SolidColorBrush x:Key="Skin.Track" Color="#7D7F89" />
   <SolidColorBrush x:Key="Skin.Fill" Color="#BD93F9" />
   <SolidColorBrush x:Key="Skin.Line" Color="#BD93F9" />
+  <SolidColorBrush x:Key="Skin.Line.Second" Color="#FF79C6" />
   <SolidColorBrush x:Key="Skin.Grid" Color="#44475A" />
   <SolidColorBrush x:Key="Skin.BandOk" Color="#3B3E51" />
 
@@ -30,6 +33,9 @@
   <SolidColorBrush x:Key="Skin.Ok" Color="#50FA7B" />
   <SolidColorBrush x:Key="Skin.Warning" Color="#F1FA8C" />
   <SolidColorBrush x:Key="Skin.Critical" Color="#FC8983" />
+  <SolidColorBrush x:Key="Skin.FullLoad" Color="#4474FF" />
+  <!-- On dashboards; the sidebar has the one above. -->
+  <SolidColorBrush x:Key="Skin.FullLoad.Quiet" Color="#4474FF" />
   <SolidColorBrush x:Key="Skin.Unknown" Color="#7D82A6" />
   <SolidColorBrush x:Key="Skin.Connected" Color="#50FA7B" />
   <SolidColorBrush x:Key="Skin.Connecting" Color="#7D82A6" />
@@ -54,8 +60,10 @@
   <sys:Double x:Key="Skin.Size.Hero">54</sys:Double>
   <sys:Double x:Key="Skin.Size.Large">30</sys:Double>
   <sys:Double x:Key="Skin.Size.Title">28</sys:Double>
+  <sys:Double x:Key="Skin.Size.Heading">13</sys:Double>
   <sys:Double x:Key="Skin.Size.Body">14</sys:Double>
   <sys:Double x:Key="Skin.Size.Small">12</sys:Double>
+  <sys:Double x:Key="Skin.Size.Row">13</sys:Double>
   <sys:Double x:Key="Skin.Size.Tiny">11</sys:Double>
 
   <!-- ── Cards (tiles and page sections) ─────────────────────────── -->

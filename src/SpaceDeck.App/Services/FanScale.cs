@@ -35,7 +35,15 @@ public static class FanScale
     /// </summary>
     public const double FullShare = 0.97;
 
-    private static readonly TimeSpan ReloadAfter = TimeSpan.FromMinutes(2);
+    /// <summary>
+    /// The same while the fan is driven at 100 %: a pump runs up to 5 % slower than its fastest with colder or thicker
+    /// coolant, and there is no more to get (owner, 2026-12-23: 3,529 of 3,676 RPM). Below it the fan really is slow.
+    /// </summary>
+    public const double FullShareAtFullDuty = 0.9;
+
+    private const float FullDuty = 99;
+
+    private const long ReloadAfterMs = 2 * 60 * 1000;
     private static readonly Lock Gate = new();
     private static readonly HighestSeenScale Seen = new(settings => settings.FanMaxRpm, MaxPlausibleRpm);
     private static readonly FullSpeedLearner FullSpeed = new();
@@ -43,7 +51,8 @@ public static class FanScale
     private static Func<string, SensorItem?> _find = _ => null;
     private static FanProfileService? _fans;
     private static IReadOnlyDictionary<string, FanCalibration> _calibrations = new Dictionary<string, FanCalibration>();
-    private static DateTime _loadedUtc = DateTime.MinValue;
+    private static long? _loadedAt;
+    private static bool _isLoading;
 
     /// <summary>Call once at startup.</summary>
     /// <param name="find">Looks up a sensor by id (the fan's duty sensor).</param>
@@ -54,6 +63,13 @@ public static class FanScale
         _fans = fans;
         _find = find;
         Seen.Initialize(settings);
+        if (fans is not null)
+        {
+            lock (Gate)
+            {
+                ReloadIfStale(); // ready by the time the first bar is drawn
+            }
+        }
     }
 
     /// <summary>The RPM shown as 100 % for this fan, and where it came from; null max when nothing is known yet.</summary>
@@ -77,8 +93,15 @@ public static class FanScale
                 return (full, FanMaxSource.FullDuty);
             }
 
-            return Seen.MaxFor(fan) is { } seen ? (seen, FanMaxSource.HighestSeen) : (null, FanMaxSource.None);
+            return Seen.LevelFor(fan) is { } seen ? (seen, FanMaxSource.HighestSeen) : (null, FanMaxSource.None);
         }
+    }
+
+    /// <summary>A fan's share of its 100 % as a bar shows it: 1 from <see cref="FullShare"/> up, or <see cref="FullShareAtFullDuty"/>.</summary>
+    public static double ShownShare(SensorItem fan, double share)
+    {
+        ArgumentNullException.ThrowIfNull(fan);
+        return share >= (fan.Duty?.Value >= FullDuty ? FullShareAtFullDuty : FullShare) ? 1 : share;
     }
 
     /// <summary>
@@ -129,23 +152,44 @@ public static class FanScale
         }
     }
 
+    /// <summary>
+    /// Reads FanControl's files again now and then, in the background: this is called from property getters on the UI
+    /// thread. Until they are read, the last calibrations count. Call with <see cref="Gate"/> held.
+    /// </summary>
     private static void ReloadIfStale()
     {
-        if (DateTime.UtcNow - _loadedUtc < ReloadAfter || AppMode.IsReplay)
+        if (_isLoading || (_loadedAt is { } at && Environment.TickCount64 - at < ReloadAfterMs) || AppMode.IsReplay)
         {
             return;
         }
 
-        _loadedUtc = DateTime.UtcNow;
+        _isLoading = true;
+        var install = _fans?.Install;
+        var configuredPath = _settings?.FanControlExePath;
+        _ = Task.Run(() => Load(install, configuredPath));
+    }
+
+    private static void Load(FanControlInstall? install, string? configuredPath)
+    {
+        IReadOnlyDictionary<string, FanCalibration>? read = null;
         try
         {
-            var install = _fans?.Install ?? FanControlLocator.Find(_settings?.FanControlExePath);
-            _calibrations = install is null ? new Dictionary<string, FanCalibration>() : FanCalibrations.Read(install);
+            install ??= FanControlLocator.Find(configuredPath);
+            read = install is null ? new Dictionary<string, FanCalibration>() : FanCalibrations.Read(install);
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
         {
             // FanControl saving a config at that moment, or its folder unreadable: keep the last calibrations and try
-            // again at the next reload (this runs inside property getters, which must not throw).
+            // again at the next reload.
+        }
+        finally
+        {
+            lock (Gate)
+            {
+                _calibrations = read ?? _calibrations;
+                _loadedAt = Environment.TickCount64;
+                _isLoading = false;
+            }
         }
     }
 }

@@ -4,6 +4,7 @@ using Microsoft.Win32;
 using SpaceDeck.App.ViewModels;
 using SpaceDeck.App.Views;
 using SpaceDeck.Core.Dashboards;
+using SpaceDeck.Core.Layout;
 using SpaceDeck.Core.Screens;
 
 namespace SpaceDeck.App.Services;
@@ -16,8 +17,16 @@ public sealed class DialogService
     private readonly FanProfileService _fans;
     private readonly List<DashboardWindow> _dashboardWindows = [];
 
+    /// <summary>The windows of dashboards deleted since the start, by dashboard id, for undo: the place, and whether it was open.</summary>
+    private readonly Dictionary<string, (DashboardWindowState State, bool WasOpen)> _removedWindows = new(StringComparer.Ordinal);
+
     /// <summary>Every dashboard (set by the dashboard page) — dashboard windows can switch between them.</summary>
     public Func<IReadOnlyList<DashboardDocumentViewModel>> AllDashboards { get; set; } = () => [];
+
+    /// <summary>A dashboard was changed, added, moved or deleted (raised by the dashboard page): the phone page follows.</summary>
+    public event Action? DashboardsChanged;
+
+    public void OnDashboardsChanged() => DashboardsChanged?.Invoke();
 
     /// <summary>The dashboard selected on the dashboard page (opened by the overlay hotkey when no window is open).</summary>
     public Func<DashboardDocumentViewModel?> SelectedDashboard { get; set; } = () => null;
@@ -35,7 +44,7 @@ public sealed class DialogService
         }
     }
 
-    /// <summary>Global hotkey: hides all dashboard windows if any is visible, else shows them (or opens the current one).</summary>
+    /// <summary>Global hotkey: hides all dashboard windows if any is on the screen (minimized ones aren't), else shows them (or opens the current one).</summary>
     public void ToggleDashboardWindows()
     {
         if (_dashboardWindows.Count == 0)
@@ -48,7 +57,7 @@ public sealed class DialogService
             return;
         }
 
-        var anyVisible = _dashboardWindows.Any(w => w.IsVisible);
+        var anyVisible = _dashboardWindows.Any(w => w.IsOnScreen);
         foreach (var window in _dashboardWindows)
         {
             if (anyVisible)
@@ -57,7 +66,7 @@ public sealed class DialogService
             }
             else
             {
-                window.Show();
+                window.Reveal();
             }
         }
     }
@@ -67,10 +76,13 @@ public sealed class DialogService
         _store = store;
         _settings = settings;
         _fans = fans;
+        SystemEvents.DisplaySettingsChanged += (_, _) => // on Windows' own thread; lives as long as the app
+            Application.Current?.Dispatcher.BeginInvoke(() => DashboardWindowsChanged?.Invoke());
     }
 
     private static Window? Owner =>
-        Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? Application.Current?.MainWindow;
+        Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive)
+            ?? (Application.Current?.MainWindow is { IsVisible: true } main ? main : null); // in the tray it can't own a dialog
 
     /// <summary>Add (<paramref name="existing"/> null) or edit a tile. Returns the new spec, or null if cancelled.</summary>
     public TileSpec? EditTile(TileSpec? existing)
@@ -79,13 +91,18 @@ public sealed class DialogService
         return window.ShowDialog() == true ? window.Result : null;
     }
 
+    /// <summary>"Choose rows…" of a section tile. True for Done; the model has the result.</summary>
+    public bool ChooseRows(ChooseRowsViewModel model) => new ChooseRowsWindow(model) { Owner = Owner }.ShowDialog() == true;
+
     /// <summary>The "Build sidebar" checklist. Returns the layout and whether it replaces <paramref name="existing"/>; null if cancelled.</summary>
     /// <param name="existing">The sidebar dashboard to update, or null for a new one.</param>
-    public (SpaceDeck.Core.Dashboards.DashboardDocument Document, bool Replace)? BuildSidebar(int columns, SpaceDeck.Core.Dashboards.DashboardDocument? existing)
+    /// <param name="monitors">The monitors to choose from, and the sidebar's now.</param>
+    public (SpaceDeck.Core.Dashboards.DashboardDocument Document, bool Replace, MonitorInfo? Monitor)? BuildSidebar(
+        int columns, SpaceDeck.Core.Dashboards.DashboardDocument? existing, IReadOnlyList<MonitorInfo> monitors, MonitorInfo? monitor)
     {
-        var model = new SidebarBuilderViewModel(_store, columns, existing);
+        var model = new SidebarBuilderViewModel(_store, columns, existing) { MonitorList = monitors, Monitor = monitor };
         return new SidebarBuilderWindow(model) { Owner = Owner }.ShowDialog() == true && model.Result is { } doc
-            ? (doc, model.ReplaceExisting)
+            ? (doc, model.ReplaceExisting, model.Monitor)
             : null;
     }
 
@@ -96,10 +113,13 @@ public sealed class DialogService
         new SensorEditWindow(model) { Owner = Owner }.ShowDialog();
     }
 
+    /// <summary>One sensor's limits; each change is saved as soon as it is typed, as on the Alerts page.</summary>
+    public void EditLimits(AlertRuleRow row) => new Views.Pages.SensorLimitWindow(row) { Owner = Owner }.ShowDialog();
+
     /// <summary>Add (<paramref name="existing"/> null) or edit a calculated sensor; saves or deletes it in the store.</summary>
     public void EditCalculatedSensor(SpaceDeck.Core.Calculated.CalculatedSensor? existing)
     {
-        using var model = new CalculatedSensorViewModel(_store, existing);
+        using var model = new CalculatedSensorViewModel(_store, existing, id => PickReplacement(id, "Pick what replaces it. Only this calculated sensor changes."));
         if (new CalculatedSensorWindow(model) { Owner = Owner }.ShowDialog() != true)
         {
             return;
@@ -144,9 +164,10 @@ public sealed class DialogService
     }
 
     /// <summary>Asks which sensor replaces a missing one. Returns its id, or null if cancelled.</summary>
-    public string? PickReplacement(string missingId)
+    /// <param name="whatMoves">What the choice changes, when that isn't everything the sensor is used in.</param>
+    public string? PickReplacement(string missingId, string? whatMoves = null)
     {
-        var window = new RelinkWindow(new RelinkViewModel(_store, missingId)) { Owner = Owner };
+        var window = new RelinkWindow(new RelinkViewModel(_store, missingId, whatMoves)) { Owner = Owner };
         return window.ShowDialog() == true ? window.Result : null;
     }
 
@@ -157,15 +178,22 @@ public sealed class DialogService
         return window.ShowDialog() == true && !string.IsNullOrWhiteSpace(window.Value) ? window.Value.Trim() : null;
     }
 
+    /// <summary>"New dashboard" in the new look: the dashboard to add, or null if cancelled.</summary>
+    public DashboardDocument? NewDashboard(NewDashboardViewModel model) =>
+        new NewDashboardWindow(model) { Owner = Owner }.ShowDialog() == true ? model.Create() : null;
+
     public bool Confirm(string message) =>
         Show(message, MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK;
 
     public void ShowError(string message) => Show(message, MessageBoxButton.OK, MessageBoxImage.Warning);
 
-    private static MessageBoxResult Show(string message, MessageBoxButton buttons, MessageBoxImage image) =>
-        Owner is { } owner
+    private static MessageBoxResult Show(string message, MessageBoxButton buttons, MessageBoxImage image)
+    {
+        message = Themes.LookWords.Of(message);
+        return Owner is { } owner
             ? MessageBox.Show(owner, message, "SpaceDeck", buttons, image)
             : MessageBox.Show(message, "SpaceDeck", buttons, image);
+    }
 
     public string? PickOpenFile() => PickOpenFile("Import dashboard", "SpaceDeck dashboard (*.json)|*.json|All files (*.*)|*.*");
 
@@ -221,9 +249,13 @@ public sealed class DialogService
         _settings.Save();
     }
 
-    /// <summary>Closes the window showing this dashboard, if any (e.g. when it's deleted).</summary>
+    /// <summary>
+    /// The dashboard goes (deleted, or undo took it away): closes its window, if any, and forgets the place, except for
+    /// <see cref="ReturnDashboardWindow"/>.
+    /// </summary>
     public void CloseDashboardWindow(DashboardDocumentViewModel dashboard)
     {
+        var wasOpen = _dashboardWindows.Any(w => ReferenceEquals(w.Home, dashboard));
         foreach (var window in _dashboardWindows.ToList())
         {
             if (ReferenceEquals(window.Home, dashboard))
@@ -236,10 +268,52 @@ public sealed class DialogService
             }
         }
 
-        if (_settings.DashboardWindows.Remove(dashboard.Id))
+        if (_settings.DashboardWindows.Remove(dashboard.Id, out var state))
+        {
+            _removedWindows[dashboard.Id] = (state, wasOpen);
+            _settings.Save();
+            DashboardWindowsChanged?.Invoke();
+        }
+    }
+
+    /// <summary>A dashboard came back: its window gets its place again.</summary>
+    /// <param name="reopen">Also opens it if it was open (undo and redo); otherwise it stays closed.</param>
+    public void ReturnDashboardWindow(DashboardDocumentViewModel dashboard, bool reopen)
+    {
+        if (!_removedWindows.Remove(dashboard.Id, out var removed) || !_settings.DashboardWindows.TryAdd(dashboard.Id, removed.State))
+        {
+            return;
+        }
+
+        if (!reopen || !removed.WasOpen)
         {
             _settings.Save();
+            DashboardWindowsChanged?.Invoke();
+            return;
         }
+
+        var active = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive);
+        OpenDashboardWindow(dashboard); // saves too
+        active?.Activate(); // the next Ctrl+Z belongs to the window of this one
+    }
+
+    /// <summary>A dashboard window opened, closed or belongs somewhere else now, or monitors came or went. On the UI thread.</summary>
+    public event Action? DashboardWindowsChanged;
+
+    /// <summary>
+    /// The dashboards that have (or had) their own window, in tab order: the monitor each belongs to and whether that is
+    /// connected now.
+    /// </summary>
+    public IReadOnlyList<PlacedWindow> DashboardWindowList()
+    {
+        var monitors = Monitors.Connected();
+        return
+        [
+            .. AllDashboards()
+                .Where(d => _settings.DashboardWindows.ContainsKey(d.Id))
+                .Select(d => PlacedWindows.Describe(
+                    d.Id, d.Name, _dashboardWindows.Any(w => ReferenceEquals(w.Home, d)), _settings.DashboardWindows[d.Id].CurrentPlace(), monitors)),
+        ];
     }
 
     /// <summary>Shows a dashboard in its own borderless window (full screen, or on a second monitor).</summary>
@@ -248,7 +322,7 @@ public sealed class DialogService
         var existing = _dashboardWindows.FirstOrDefault(w => ReferenceEquals(w.Home, dashboard));
         if (existing is not null)
         {
-            existing.Show();
+            existing.Reveal();
             existing.Activate();
             return;
         }
@@ -256,6 +330,11 @@ public sealed class DialogService
         if (!_settings.DashboardWindows.TryGetValue(dashboard.Id, out var state))
         {
             state = new DashboardWindowState();
+            if (PlacedWindows.FullScreenFor(dashboard.Document.Screen, Monitors.Connected()) is { } place)
+            {
+                state.Set(place); // made for a monitor of this size: the first time it opens full screen there
+            }
+
             _settings.DashboardWindows[dashboard.Id] = state;
         }
 
@@ -263,8 +342,14 @@ public sealed class DialogService
         _settings.Save();
 
         var window = new DashboardWindow(state, _settings.Save, dashboard, AllDashboards, _store);
-        window.Closed += (_, _) => _dashboardWindows.Remove(window);
+        window.Closed += (_, _) =>
+        {
+            _dashboardWindows.Remove(window);
+            DashboardWindowsChanged?.Invoke();
+        };
+        window.PlaceChanged += () => DashboardWindowsChanged?.Invoke();
         _dashboardWindows.Add(window);
         window.Show();
+        DashboardWindowsChanged?.Invoke();
     }
 }

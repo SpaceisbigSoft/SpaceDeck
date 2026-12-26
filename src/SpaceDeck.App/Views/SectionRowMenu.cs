@@ -16,15 +16,25 @@ public static class SectionRowMenu
     {
         TileViewModel? tile = null;
         SectionRow? row = null;
+        string? partRow = null;
         for (var element = originalSource as DependencyObject; element is not null;
              element = element is Visual ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element))
         {
             if (element is FrameworkElement fe)
             {
-                row ??= fe.DataContext as SectionRow;
+                row ??= fe.DataContext as SectionRow ?? (fe.DataContext as SectionLookRow)?.Row;
+                partRow ??= fe.DataContext switch
+                {
+                    PartRow part => part.Key,
+
+                    // Cores are hidden by their kind: one of them alone would leave a gap in the numbers.
+                    PartCoreGroup cores => cores.Key,
+                    _ => null,
+                };
                 if (fe.DataContext is TileViewModel t)
                 {
                     tile = t;
+                    row ??= partRow is null ? null : t.Section?.RowOf(partRow);
                     break;
                 }
             }
@@ -68,8 +78,7 @@ public static class SectionRowMenu
             var show = new MenuItem { Header = "Show hidden row" };
             foreach (var key in hidden.ToList())
             {
-                var label = tile.Spec.Labels?.GetValueOrDefault(key) is { Length: > 0 } custom ? custom : key;
-                var item = new MenuItem { Header = MenuText(label) };
+                var item = new MenuItem { Header = MenuText(tile.Section?.NameOf(key) ?? key) };
                 item.Click += (_, _) => dashboard.SetRowHidden(tile, key, hidden: false);
                 show.Items.Add(item);
             }
@@ -78,13 +87,7 @@ public static class SectionRowMenu
             {
                 show.Items.Add(new Separator());
                 var all = new MenuItem { Header = "Show all" };
-                all.Click += (_, _) =>
-                {
-                    foreach (var key in hidden.ToList())
-                    {
-                        dashboard.SetRowHidden(tile, key, hidden: false);
-                    }
-                };
+                all.Click += (_, _) => dashboard.ShowAllRows(tile);
                 show.Items.Add(all);
             }
 
@@ -95,11 +98,18 @@ public static class SectionRowMenu
         {
             var reset = new MenuItem
             {
-                Header = "Reset learned maximums",
-                ToolTip = "Learn the bars' 100 % again: fans' full speed, power's and other bars' highest held level. FanControl calibrations stay.",
+                Header = "Reset learned maximums…",
+                ToolTip = "Learn the bars' 100 % again: fans' full speed, power's and other bars' highest held level, voltages' lowest and highest reading. FanControl calibrations stay.",
             };
-            reset.Click += (_, _) => section.ResetLearnedMaximums(learned);
+            reset.Click += (_, _) => dashboard.ResetLearnedMaximums(section, learned);
             items.Add(reset);
+        }
+
+        if (tile.Section is not null && Themes.SkinManager.NewLook)
+        {
+            var choose = new MenuItem { Header = "Choose rows…" };
+            choose.Click += (_, _) => dashboard.ChooseRowsCommand.Execute(tile);
+            items.Add(choose);
         }
 
         var edit = new MenuItem { Header = tile.Type == Core.Dashboards.WidgetType.Section ? "Edit this section…" : "Edit this tile…" };

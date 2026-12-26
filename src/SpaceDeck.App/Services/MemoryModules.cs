@@ -9,7 +9,7 @@ namespace SpaceDeck.App.Services;
 /// <param name="Locator">The firmware's slot name, e.g. "Controller0-DIMMA2".</param>
 public sealed record MemoryModule(int? Slot, string Locator, string PartNumber, string Manufacturer, long CapacityBytes)
 {
-    /// <summary>"Slot 2", or the firmware's slot name when it isn't numbered.</summary>
+    /// <summary>"Slot 2", or the firmware's slot name when it isn't numbered: a section's key for the stick, and its name in the classic look.</summary>
     public string SlotLabel => Slot is { } n ? $"Slot {n}" : Locator;
 }
 
@@ -25,6 +25,9 @@ public static class MemoryModules
 
     /// <summary>The modules, in slot order (empty if Windows didn't say, or in a replay of another PC).</summary>
     public static IReadOnlyList<MemoryModule> All => AppMode.IsReplay ? Array.Empty<MemoryModule>() : Installed.Value;
+
+    /// <summary><see cref="All"/> answers at once.</summary>
+    public static bool IsRead => AppMode.IsReplay || Installed.IsValueCreated;
 
     /// <summary>"F5-8000J4048F24G", or "A + B" for mixed modules; null when unknown.</summary>
     public static string? PartNumbers(IReadOnlyList<MemoryModule> modules)
