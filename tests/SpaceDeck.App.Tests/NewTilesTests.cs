@@ -120,6 +120,24 @@ public sealed class NewTilesTests : IDisposable
         Assert.Equal("CPU Package", TitleOf(WidgetType.BigNumber, Package));
     });
 
+    /// <summary>A tile says "Board pump" to leave room for the value; its tooltip has the full name. A name the user gave stays.</summary>
+    [Fact]
+    public void TheBoardPumpsTooltip_HasItsFullName() => WpfApp.Run(true, () =>
+    {
+        const string pump = Board + "/fan/pump";
+        _store.ApplyCatalog(new SensorCatalog(2, [new HardwareInfo(Board, "Nuvoton NCT6687D", HardwareKind.SuperIo, null, "lhm")],
+            [new SensorInfo(pump, Board, "Pump Fan", SensorKind.Fan, "RPM", "lhm", null)]));
+        (string, string) NamesOf(string? title)
+        {
+            using var tile = new TileViewModel(new TileSpec { Type = WidgetType.Sparkline, Sensors = [pump], Title = title }, _store, null!);
+            return (tile.Title, tile.FullTitle);
+        }
+
+        Assert.Equal(("Board pump", "Motherboard pump"), NamesOf(null));
+        Assert.Equal(("Board pump", "Motherboard pump"), NamesOf("Motherboard pump"));
+        Assert.Equal(("Loop", "Loop"), NamesOf("Loop"));
+    });
+
     /// <summary>One missing card, one name for its button, whether the tile still has other readings or not.</summary>
     [Theory]
     [InlineData(true)]
@@ -467,23 +485,131 @@ public sealed class NewTilesTests : IDisposable
         }
     }
 
-    /// <summary>In every skin, also with High contrast's large text: "Replace sensor…" is whole, and a long name takes a second line.</summary>
+    /// <summary>In every skin, also with High contrast's large text: "Replace sensor…" is whole, and a graph's long name leaves the value its line.</summary>
     private static void AssertNarrowTilesShowTheirWords(StackPanel panel, string skin)
     {
-        static IEnumerable<T> Within<T>(DependencyObject root)
-            where T : DependencyObject =>
-            Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root)).Select(i => VisualTreeHelper.GetChild(root, i))
-                .SelectMany(child => child is T found ? Within<T>(child).Prepend(found) : Within<T>(child));
-
         var narrow = panel.Children.OfType<ContentPresenter>().Where(c => ((TileViewModel)c.Content).IsNarrow).ToList();
         var button = Assert.Single(narrow.SelectMany(Within<Button>), b => b.Visibility == Visibility.Visible && b.Content is "Replace sensor…" && b.ActualWidth > 0);
         var room = ((FrameworkElement)VisualTreeHelper.GetParent(button)).ActualWidth;
         button.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         Assert.True(button.DesiredSize.Width <= room, $"The button in {skin}: {button.DesiredSize.Width} > {room}");
 
+        var graphs = narrow.Where(c => ((TileViewModel)c.Content).Type == WidgetType.Sparkline).SelectMany(Within<TrendGraph>).ToList();
+        Assert.Equal(2, graphs.Count);
+        var tops = graphs.Select(g => g.TranslatePoint(default, narrow.Single(g.IsDescendantOf)).Y).ToList();
+        Assert.Equal(tops[0], tops[1], 3); // "CPU power" and "Front radiator fan"
         var title = Assert.Single(narrow.SelectMany(Within<TextBlock>), t => t.Text == "Front radiator fan");
-        var (width, height) = (title.ActualWidth, title.ActualHeight);
-        title.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        Assert.True(title.DesiredSize.Width <= width + 0.5 || height > title.DesiredSize.Height * 1.5, $"The name in {skin}: {title.DesiredSize.Width} > {width}");
+        Assert.Equal((TextTrimming.CharacterEllipsis, "Front radiator fan"), (title.TextTrimming, title.ToolTip));
     }
+
+    [Theory]
+    [InlineData("warns at 95", "95")]
+    [InlineData("warns at 85, critical from 95", "85")] // the line is the first one's, also once it is critical
+    [InlineData("warns below 500 or above 1,500", "1,500")]
+    [InlineData("warns below 500, critical from 2,000", "2,000")]
+    [InlineData("warns at 80 %", "80 %")]
+    [InlineData("no limit set", "")]
+    public void AGraphsLimit_HasTheNumberOfItsLine(string words, string number) => Assert.Equal(number, TrendGraph.NumberOf(words));
+
+    /// <summary>A graph from 0 to 119 px with numbers 16 px high in 12 px type.</summary>
+    [Theory]
+    [InlineData(null, -2.0, 105.0)]
+    [InlineData(24.0, -2.0, 105.0)] // 80 of 100
+    [InlineData(16.0, -8.0, 105.0)] // 95 of 110: the top number moves up to its line
+    [InlineData(6.0, null, 105.0)] // closer still: it goes
+    [InlineData(0.0, null, 105.0)]
+    [InlineData(104.0, -2.0, 111.0)]
+    [InlineData(115.0, -2.0, null)]
+    public void AGraphsEndNumbers_MakeRoomForTheLimits(double? limit, double? maximum, double? minimum) =>
+        Assert.Equal((maximum, minimum), TrendGraph.EndTexts(0, 119, limit, 16, 12));
+
+    [Theory]
+    [InlineData("GPU hot spot", 12, "GPU hot spot")]
+    [InlineData("NVIDIA GeForce RTX 3060 Ti hot spot temperature", 24, "… hot spot temperature")]
+    [InlineData("Front temperature", 6, "…ature")]
+    [InlineData("Temperature", 6, "…ature")]
+    [InlineData("Fan", 0, "…")]
+    public void ALongName_IsCutAtTheFront(string name, int room, string shown) => Assert.Equal(shown, TileName.CutFront(name, words => words.Length <= room));
+
+    /// <summary>A long name: two lines where the tile has room below its bar, else one that keeps its end; a state's word moves nothing.</summary>
+    [Fact]
+    public void ALongNamesEnd_IsAlwaysShown() => WpfApp.Run(true, () =>
+    {
+        const string name = "NVIDIA GeForce RTX 3060 Ti hot spot temperature";
+        var normal = Shown(WidgetType.BigNumber, 4, name);
+        Assert.Equal((name, true), (normal.Text, normal.Lines > 1.5));
+        _store.SensorsById[Package].Rule = new AlertRule { SensorId = Package, WarningAbove = 60 };
+        var warning = Shown(WidgetType.BigNumber, 4, name);
+        Assert.EndsWith("hot spot temperature", warning.Text, StringComparison.Ordinal);
+        Assert.Equal(normal.Lines, warning.Lines, 2);
+
+        Assert.True(Shown(WidgetType.Bar, 4, name).Lines > 1.5);
+        foreach (var type in new[] { WidgetType.BigNumber, WidgetType.Bar })
+        {
+            var flat = Shown(type, 2, name);
+            Assert.StartsWith("…", flat.Text, StringComparison.Ordinal);
+            Assert.EndsWith("temperature", flat.Text, StringComparison.Ordinal);
+            Assert.True(flat.Lines < 1.5);
+        }
+
+        var brief = Shown(WidgetType.BigNumber, 4, "Hot spot");
+        Assert.Equal(("Hot spot", true), (brief.Text, brief.Lines < 1.5));
+
+        (string Text, double Lines) Shown(WidgetType type, int rows, string title)
+        {
+            using var tile = new TileViewModel(new TileSpec { Type = type, ColSpan = 3, RowSpan = rows, Sensors = [Package], Title = title }, _store, null!);
+            (string, double) found = default;
+            BindingErrors.AssertNone(WpfApp.Show(
+                () =>
+                {
+                    var resources = (ResourceDictionary)Application.LoadComponent(new Uri("/SpaceDeck;component/Views/NewTiles.xaml", UriKind.Relative));
+                    var shown = new ContentControl { Content = tile, ContentTemplate = (DataTemplate)resources["New.Tile." + type] };
+                    shown.Resources.MergedDictionaries.Add(resources);
+                    return shown;
+                },
+                (3 * GridLayout.ColumnPitchPx) - GridLayout.GapPx,
+                (rows * GridLayout.RowPitchPx) - GridLayout.GapPx,
+                view =>
+                {
+                    var text = Assert.IsType<TextBlock>(Assert.Single(Within<TileName>(view)).Child);
+                    Assert.Equal(title, text.ToolTip);
+                    found = (text.Text, text.ActualHeight / (text.FontSize * text.FontFamily.LineSpacing));
+                }));
+            return found;
+        }
+    });
+
+    /// <summary>A graph's name has the room of a symbol that isn't there; when the symbol comes, the value stays where it was.</summary>
+    [Fact]
+    public void AGraphsValue_StaysWhenItsSymbolComes() => WpfApp.Run(true, () =>
+    {
+        using var tile = Tile(WidgetType.Sparkline, 2, 4, Package);
+        BindingErrors.AssertNone(WpfApp.Show(
+            () =>
+            {
+                var resources = (ResourceDictionary)Application.LoadComponent(new Uri("/SpaceDeck;component/Views/NewTiles.xaml", UriKind.Relative));
+                var shown = new ContentControl { Content = tile, ContentTemplate = (DataTemplate)resources["New.Tile.Sparkline"] };
+                shown.Resources.MergedDictionaries.Add(resources);
+                return shown;
+            },
+            (2 * GridLayout.ColumnPitchPx) - GridLayout.GapPx,
+            (4 * GridLayout.RowPitchPx) - GridLayout.GapPx,
+            view =>
+            {
+                (double Name, double Value) Places() => (Within<TextBlock>(view).Single(t => t.Text == tile.Title).ActualWidth,
+                    Within<TextBlock>(view).Single(t => t.Text == tile.Reading!.Bar.Text).TranslatePoint(default, view).X);
+                var before = Places();
+                _store.SensorsById[Package].Rule = new AlertRule { SensorId = Package, WarningAbove = 60 };
+                view.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                view.UpdateLayout();
+                var after = Places();
+                Assert.Equal(BarState.Warning, tile.Reading!.Bar.State);
+                Assert.Equal((before.Name - 18, before.Value), (after.Name, after.Value));
+            }));
+    });
+
+    private static IEnumerable<T> Within<T>(DependencyObject root)
+        where T : DependencyObject =>
+        Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root)).Select(i => VisualTreeHelper.GetChild(root, i))
+            .SelectMany(child => child is T found ? Within<T>(child).Prepend(found) : Within<T>(child));
 }

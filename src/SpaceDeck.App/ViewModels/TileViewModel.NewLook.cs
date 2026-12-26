@@ -30,6 +30,11 @@ public sealed partial class TileViewModel
     /// <summary>In the right half: while editing, its buttons line up with its right edge, so they stay in view.</summary>
     public bool IsRightHalf => Col >= GridLayout.Columns / 2;
 
+    /// <summary>The title in full, for its tooltip: "Motherboard pump" where the tile says "Board pump".</summary>
+    public string FullTitle =>
+        Reading?.Sensor is { } sensor && StatusNames.IsPumpHeader(sensor.Kind, sensor.HardwareKind, sensor.OriginalName)
+            && Title == StatusNames.Pump(sensor.HardwareKind) ? StatusNames.ClassicPump(sensor.HardwareKind)! : Title;
+
     /// <summary>The unit beside the large number.</summary>
     public double UnitSize => Math.Max(SkinManager.Double("Skin.Size.Small", 12), Math.Round(HeroSize * 0.4));
 
