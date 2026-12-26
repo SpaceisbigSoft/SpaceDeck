@@ -30,6 +30,12 @@ public sealed partial class TileViewModel
     /// <summary>In the right half: while editing, its buttons line up with its right edge, so they stay in view.</summary>
     public bool IsRightHalf => Col >= GridLayout.Columns / 2;
 
+    /// <summary>A Cooling group: how many fans a PC has isn't known when a dashboard is made, so it is shown as high as its rows.</summary>
+    public bool GrowsWithRows => SkinManager.NewLook && Type == WidgetType.Section && Spec.Section == "cooling" && SectionLayouts.IsPart(Spec.Layout);
+
+    /// <summary>The user's own choices that decide how high it must be: after a change of these it takes its new height at once.</summary>
+    internal string RowsSetup => $"{RowSpan}/{ColSpan}/{Spec.Rows?.Count}/{Spec.HiddenRows?.Count}/{Spec.BigRows?.Count}";
+
     /// <summary>The unit beside the large number.</summary>
     public double UnitSize => Math.Max(SkinManager.Double("Skin.Size.Small", 12), Math.Round(HeroSize * 0.4));
 
@@ -122,7 +128,7 @@ public sealed partial class TileViewModel
         }
     }
 
-    /// <summary>The widest a row's name gets; the bar keeps the rest.</summary>
+    /// <summary>The widest a row's name gets; the bar keeps the rest. Where the columns stretch, the view takes as much more (<see cref="StretchedConverter"/>).</summary>
     public double RowLabelWidth => Math.Round(((ColSpan * GridLayout.ColumnPitchPx) - GridLayout.GapPx) * 0.36);
 
     /// <summary>The graph's lines: ink, then dashed grey; more than two get the skin's colours. The tile's own colour comes first.</summary>

@@ -66,6 +66,16 @@ public sealed class PartialMissingConverter : System.Windows.Data.IMultiValueCon
         throw new NotSupportedException();
 }
 
+/// <summary>A width made for the usual columns, times how much wider they are here (<see cref="DashboardGridPanel.StretchProperty"/>).</summary>
+public sealed class StretchedConverter : System.Windows.Data.IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object? parameter, System.Globalization.CultureInfo culture) =>
+        values is [double width, double stretch] ? Math.Round(width * Math.Max(1, stretch)) : double.PositiveInfinity;
+
+    public object[] ConvertBack(object? value, Type[] targetTypes, object? parameter, System.Globalization.CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
 /// <summary>
 /// Shows one dashboard (DataContext: <see cref="DashboardDocumentViewModel"/>) and handles dragging and resizing
 /// tiles in edit mode. Positions snap to grid cells; the drop is committed (with collision push-down) on mouse-up.
@@ -256,6 +266,9 @@ public partial class DashboardCanvas : UserControl
         get => (bool)GetValue(ShowsBackgroundProperty);
         set => SetValue(ShowsBackgroundProperty, value);
     }
+
+    /// <summary>In the new look the dashboard takes the window's whole width and shows all fans (<see cref="DashboardGridPanel.FitsWindow"/>). Off for the cooler's picture.</summary>
+    public bool FitsWindow { get; init; } = true;
 
     /// <summary>True when tiles show their edit chrome and can be dragged.</summary>
     public bool EditMode => (bool)GetValue(EditModeProperty);
@@ -584,6 +597,12 @@ public partial class DashboardCanvas : UserControl
         FillMonitor();
         var dashboard = DataContext as DashboardDocumentViewModel;
         var grid = dashboard?.ScreenGrid;
+        if (_panel is not null && _panel.FitsWindow != (FitsWindow && grid is null))
+        {
+            _panel.FitsWindow = !_panel.FitsWindow;
+            Dispatcher.InvokeAsync(UpdateScreenLayer, DispatcherPriority.Loaded); // the frame again, once the columns have their new width
+        }
+
         var background = ShowsBackground && dashboard?.HasBackground == true;
         PageBackground.Visibility = background && grid is null ? Visibility.Visible : Visibility.Collapsed;
 

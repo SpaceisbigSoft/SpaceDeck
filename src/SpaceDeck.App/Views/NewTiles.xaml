@@ -9,10 +9,11 @@
   <!--
     The new look of the dashboard tiles: "New.Tile.<WidgetType>", picked by TileTemplateSelector. A kind without one here
     keeps its classic template. The data is the tile's TileViewModel; ReadingBar has each reading's state, scale and texts.
-    Sizes fit the tiles as they are (246 and 160 px wide, 4 rows of 48 px); nothing moves when a state changes, so symbols
+    Sizes fit the tiles as they are at least (246 and 160 px wide, 4 rows of 48 px); nothing moves when a state changes, so symbols
     and value columns keep their room. Everything here comes from this file or by DynamicResource: it loads on its own.
   -->
   <t:VisibleWhenConverter x:Key="New.VisibleWhen" />
+  <v:StretchedConverter x:Key="New.Stretched" />
 
   <!-- ── Shared styles ── -->
   <Style x:Key="New.Frame" TargetType="Border">
@@ -449,8 +450,14 @@
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" SharedSizeGroup="RowValue" />
       </Grid.ColumnDefinitions>
-      <TextBlock Text="{Binding Name}" Style="{StaticResource New.Label}" VerticalAlignment="Center"
-                 MaxWidth="{Binding DataContext.RowLabelWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+      <TextBlock Text="{Binding Name}" Style="{StaticResource New.Label}" VerticalAlignment="Center">
+        <TextBlock.MaxWidth>
+          <MultiBinding Converter="{StaticResource New.Stretched}">
+            <Binding Path="DataContext.RowLabelWidth" RelativeSource="{RelativeSource AncestorType=ItemsControl}" />
+            <Binding Path="(c:DashboardGridPanel.Stretch)" RelativeSource="{RelativeSource Self}" />
+          </MultiBinding>
+        </TextBlock.MaxWidth>
+      </TextBlock>
       <c:StateMark Size="12" Grid.Column="1" State="{Binding Bar.State}" HasNotice="{Binding Bar.HasNotice}" VerticalAlignment="Center" Margin="6,0,9,0" />
       <c:Ruler Grid.Column="2" VerticalAlignment="Center" Value="{Binding Bar.Position}" State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}"
                Visibility="{Binding Bar.HasRuler, Converter={StaticResource New.VisibleWhen}}" />
@@ -505,8 +512,14 @@
         <ColumnDefinition Width="*" />
         <ColumnDefinition Width="Auto" SharedSizeGroup="RowValue" />
       </Grid.ColumnDefinitions>
-      <TextBlock Text="{Binding Name, Mode=OneTime}" Style="{StaticResource New.Label}" VerticalAlignment="Center"
-                 MaxWidth="{Binding DataContext.RowLabelWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+      <TextBlock Text="{Binding Name, Mode=OneTime}" Style="{StaticResource New.Label}" VerticalAlignment="Center">
+        <TextBlock.MaxWidth>
+          <MultiBinding Converter="{StaticResource New.Stretched}">
+            <Binding Path="DataContext.RowLabelWidth" RelativeSource="{RelativeSource AncestorType=ItemsControl}" />
+            <Binding Path="(c:DashboardGridPanel.Stretch)" RelativeSource="{RelativeSource Self}" />
+          </MultiBinding>
+        </TextBlock.MaxWidth>
+      </TextBlock>
       <TextBlock Grid.Column="3" Text="{Binding State.ShortText, Mode=OneTime}" Style="{StaticResource New.Text}" Foreground="{DynamicResource Skin.TextFaint}"
                  Margin="12,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center" />
     </Grid>

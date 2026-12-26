@@ -54,6 +54,10 @@
         <Style TargetType="v:DashboardCanvas">
           <Setter Property="Margin" Value="32,26,32,20" />
           <Style.Triggers>
+            <!-- The canvas keeps 16 px free at its right for the scroll bar: with it both margins are 32. -->
+            <DataTrigger Binding="{Binding Path=(t:SkinManager.NewLook)}" Value="True">
+              <Setter Property="Margin" Value="32,26,16,20" />
+            </DataTrigger>
             <!-- Made for a small monitor, which needs its edges (ScreenLayoutGrid.MonitorMarginPx). -->
             <DataTrigger Binding="{Binding EffectiveScreen.IsMonitor}" Value="True">
               <Setter Property="Margin" Value="12" />
