@@ -110,7 +110,8 @@ now. The look from before 0.3.0 is still in the Look list, as "classic".*
    "Add to Home screen" in the phone's browser menu makes it look like an app.
 
 **Requirements:** Windows 10 (2004 or later) or Windows 11 on a real PC with an Intel or AMD processor (x64). Windows on
-Arm isn't supported, and virtual machines expose few or no sensors.
+Arm isn't supported, and virtual machines expose few or no sensors. AMD processors older than Ryzen (FX, A-series)
+show no temperature, clock, power or load, because LibreHardwareMonitor 0.9.6 doesn't list them.
 
 **Closing the window:** the first time, SpaceDeck asks whether to keep running in the tray or to end. Alerts, sidebar, phone page
 and cooler screen go on only while it runs. Change it in Settings → Start-up and tray (classic look: Settings → Window & tray).

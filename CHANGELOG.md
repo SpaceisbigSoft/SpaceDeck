@@ -9,12 +9,17 @@ Settings → About and updates (in the classic look About → Updates).
 ## [0.3.1] - unreleased
 
 Steadier readings and a tidier new look. Numbers no longer drop out for a few seconds while the PC is busy, marks and colors
-no longer flicker at a limit, and dashboards use the whole width of their window. After a new graphics card, SpaceDeck
-helps you put everything that used the old one in order. Your dashboards, limits and choice of look stay.
+no longer flicker at a limit, and dashboards use the whole width of their window. PCs with AMD processors, Radeon cards and
+AMD boards show the right readings under the right names. After a new graphics card, SpaceDeck helps you put everything that
+used the old one in order. Your dashboards, limits and choice of look stay.
 
 Good to know before you update:
 - **The FanControl plugin in this release is 2.0.242.** It is the one that came with 0.3.0: if you have it, there is
   nothing to install.
+- **AMD PCs were checked with example PCs** made from the sensor library's own code and one tester's report, not with every
+  processor, card and board. If something looks wrong on yours, please send a hardware report
+  (Settings → Troubleshooting).
+- The installer can say once or twice that a restart is required. In our test of 0.3.0 no restart was needed.
 - Update the app and the background service together; the installer does both. With the service of 0.3.0 the new
   switches are missing, and calculated sensors aren't recorded.
 - The known problem of 0.3.0 is still there: moving pictures can hang the cooler's USB connection (Lian Li GA II LCD).
@@ -41,10 +46,11 @@ Good to know before you update:
 ### Changed
 In both looks:
 - **Readings no longer disappear for a few seconds when another program keeps the processor busy.** The last values stay for
-  up to 8 seconds. They can raise an alert, but never end one. History doesn't record them and shows a gap when it lasts longer
+  up to 8 seconds (a graphics card's for 3). They can raise an alert, but never end one. History doesn't record them and shows a gap when it lasts longer
   than about 3 seconds. "No readings" appears after 8 seconds of silence instead of 5.
 - Graphics cards, drives, network adapters and memory temperatures that you switched off are called "Switched off", on the
   phone page too, and no longer ask for a replacement.
+- Times are shown in hours and minutes, such as a laptop battery's "1 h 54 min" left, instead of seconds.
 - Voltage alerts end sooner once the voltage is clearly back.
 - Deleting a calculated sensor also deletes its limits.
 - The Stability page says what it counts, for example "74 hours (3 days) since the last hardware error", instead of "clean".
@@ -77,11 +83,39 @@ In the new look only:
 - While you edit a dashboard, the buttons stand in three fixed rows, at the same place on every dashboard.
 - Sensor tables: "Sensor / Type" is one heading, and only "Sensor" on "Fans and pump" and on "Voltages".
 
+### Fixed for AMD PCs
+**Processors**
+- Without a working PawnIO driver the readings are blank instead of 0 °C and 0 W, and SpaceDeck says what is missing.
+- An old temperature no longer passes as a new one while another program uses the same lock, and there is no invented 1.55 V.
+- Cooler displays, crash reports, recordings and the cooler restart go by the real temperature and the cores' clock, not by the
+  memory's clock or a reading that stands too high.
+- Limits: Ryzen 9 9950X3D2, Ryzen 8000G and 8000F and Ryzen AI 400G warn at 94 °C, critical at 100 °C; before, they didn't
+  warn in time. Ryzen 1600X, 1700X, 1800X and 2700X and the first Threadrippers no longer warn 10 to 27 °C too early.
+- Clearer names and hints: "CPU power" instead of "Package", and a core voltage on PCs whose board doesn't report one.
+- With more than 64 threads, loads aren't listed twice and small charts no longer show another sensor's past.
+
+**Radeon cards and graphics in the processor**
+- With a card and graphics in the processor, the card is the main one everywhere: sidebar, tray, cooler screen and new
+  dashboards too. Both keep their own names when the driver numbers them anew.
+- Graphics in the processor no longer warn that their small share of memory is full, and warn at 100 °C instead of 80 °C.
+- "GPU memory activity" and "GPU core power" have names of their own. Replacing an NVIDIA card with a Radeon, or back, no
+  longer mixes up how busy the memory is with how full it is.
+
+**Motherboards**
+- No false "CMOS battery" alert on Gigabyte X570 AORUS MASTER and ULTRA.
+- No "Coolant: No reading" on ASUS boards without a coolant probe, and no "Pump 0 RPM" for an empty pump header in the tray
+  and on new dashboards.
+- The board's temperature, pump duty, chipset and VRM readings are found on more boards, and boards with two sensor chips
+  tell their fans apart.
+
 ### Fixed
 - **Things that flickered or jumped:** marks and colors of a reading right at its limit; "Full load" beside the peak;
   the order in "Closest to limit"; cores' clocks and power in lists; the Warnings tile with a short and a long message;
   units of transfer rates; small trend lines at a one-second spike; fan bars at the edge of a step; History's scale when a
   peak wavers around its top; the limit boxes on the Alerts page while you type.
+- The setup checklist no longer warns about FanControl's Lian Li plugin on PCs that never had such a cooler.
+- An alert on a calculated sensor ends when a graphics card or drive it needs is switched off.
+- Impossible temperatures and watts of processors and graphics cards are left out.
 - The Alerts pages say when a limit can't work because its sensor is missing, instead of "Nothing needs attention".
 - An alert with an upper and a lower limit close together now ends once the reading is back between them.
 - Changing one limit no longer rounds the sensor's other limits.
