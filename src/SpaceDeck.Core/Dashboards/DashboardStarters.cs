@@ -359,11 +359,7 @@ public static class DashboardStarters
             : null;
 
     private static List<List<StarterSensor>> GpusByImportance(IReadOnlyList<StarterSensor> sensors) =>
-        [.. sensors.Where(s => s.HardwareKind == HardwareKind.Gpu)
-            .GroupBy(s => s.HardwareId)
-            .OrderByDescending(g => g.Any(s => s.Kind == SensorKind.Temperature))
-            .ThenByDescending(g => g.Count())
-            .Select(g => g.ToList())];
+        GpuOrder.MainFirst(sensors.Where(s => s.HardwareKind == HardwareKind.Gpu), s => new GpuSensor(s.HardwareId, s.HardwareName, s.Kind));
 
     /// <summary>A card's hot spot, or its temperature when it reports none.</summary>
     private static StarterSensor? HotSpot(List<StarterSensor> card) =>

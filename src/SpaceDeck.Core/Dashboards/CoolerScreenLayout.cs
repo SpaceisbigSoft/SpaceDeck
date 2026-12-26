@@ -5,7 +5,8 @@ namespace SpaceDeck.Core.Dashboards;
 
 /// <summary>What the cooler screen layout needs to know about a sensor (the app maps its live sensors to this).</summary>
 /// <param name="OriginalName">The name the hardware reports (never the user's rename), so the picks recognize it.</param>
-public sealed record ScreenSensor(string Id, string HardwareId, HardwareKind HardwareKind, SensorKind Kind, string OriginalName, bool IsAdvanced);
+/// <param name="HardwareName">Tells a graphics card from graphics in the processor.</param>
+public sealed record ScreenSensor(string Id, string HardwareId, HardwareKind HardwareKind, SensorKind Kind, string OriginalName, bool IsAdvanced, string HardwareName = "");
 
 /// <summary>The readings the built-in cooler screen layout shows, most important first; any may be missing.</summary>
 public sealed record CoolerScreenPicks(ScreenSensor? Cpu, ScreenSensor? Gpu, ScreenSensor? Coolant, ScreenSensor? Pump);
@@ -33,12 +34,7 @@ public static class CoolerScreenLayout
     {
         ArgumentNullException.ThrowIfNull(sensors);
         var cooler = sensors.Where(s => s.HardwareId == coolerHardwareId).ToList();
-        var gpu = sensors.Where(s => s.HardwareKind == HardwareKind.Gpu)
-            .GroupBy(s => s.HardwareId)
-            .OrderByDescending(g => g.Any(s => s.Kind == SensorKind.Temperature))
-            .ThenByDescending(g => g.Count())
-            .Select(g => g.ToList())
-            .FirstOrDefault() ?? [];
+        var gpu = GpuOrder.MainFirst(sensors.Where(s => s.HardwareKind == HardwareKind.Gpu), s => new GpuSensor(s.HardwareId, s.HardwareName, s.Kind)).FirstOrDefault() ?? [];
 
         var coolant = cooler.FirstOrDefault(s => s.Kind == SensorKind.Temperature && Has(s, "Coolant"))
             ?? cooler.FirstOrDefault(IsCoolant) // never just any temperature of the cooler: it may not be the liquid's

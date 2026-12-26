@@ -25,11 +25,7 @@ public static class DefaultDashboard
         SensorItem? Find(HardwareKind hardware, SensorKind kind, string sensorName) =>
             sensors.FirstOrDefault(s => s.HardwareKind == hardware && s.Kind == kind && s.OriginalName.Equals(sensorName, StringComparison.OrdinalIgnoreCase));
 
-        // Some graphics in a processor have a temperature too: the card still leads.
-        var gpus = GpusByImportance(sensors)
-            .OrderByDescending(g => g.Any(s => s.Kind == SensorKind.Temperature))
-            .ThenBy(g => GpuNames.IsIntegrated(g[0].GroupName))
-            .ToList();
+        var gpus = GpusByImportance(sensors);
         var gpu = gpus.FirstOrDefault() ?? new List<SensorItem>();
         var gpu2 = gpus.Skip(1).FirstOrDefault(g => g.Any(s => s.Kind == SensorKind.Temperature));
 
@@ -166,7 +162,7 @@ public static class DefaultDashboard
 
     /// <summary>The processor, graphics card, coolant and pump a cooler screen shows.</summary>
     internal static CoolerScreenPicks PickForCooler(IEnumerable<SensorItem> sensors, string? coolerHardwareId) => CoolerScreenLayout.Pick(
-        sensors.Select(s => new ScreenSensor(s.Id, s.HardwareId, s.HardwareKind, s.Kind, s.OriginalName, s.IsAdvanced)).ToList(), coolerHardwareId);
+        sensors.Select(s => new ScreenSensor(s.Id, s.HardwareId, s.HardwareKind, s.Kind, s.OriginalName, s.IsAdvanced, s.GroupName)).ToList(), coolerHardwareId);
 
     /// <summary>One of the ready-made dashboards of "New dashboard" for the sensors there are (<see cref="DashboardStarters"/>).</summary>
     public static StarterResult CreateStarter(DashboardStarter starter, IReadOnlyList<SensorItem> sensors, DashboardScreen? screen = null)
@@ -188,14 +184,9 @@ public static class DefaultDashboard
     internal static SensorItem? CpuPackage(IReadOnlyList<SensorItem> sensors, string hardwareId) =>
         Pick([.. sensors.Where(s => s.HardwareId == hardwareId)], HardwareKind.Cpu, SensorKind.Temperature, CpuTemperatureNames, anyFallback: false);
 
-    /// <summary>GPUs in order of importance: discrete (has a temperature) first, then by how many sensors they report.</summary>
+    /// <summary>GPUs in order of importance (<see cref="GpuOrder"/>).</summary>
     internal static List<List<SensorItem>> GpusByImportance(IReadOnlyList<SensorItem> sensors) =>
-        sensors.Where(s => s.HardwareKind == HardwareKind.Gpu)
-            .GroupBy(s => s.HardwareId)
-            .OrderByDescending(g => g.Any(s => s.Kind == SensorKind.Temperature))
-            .ThenByDescending(g => g.Count())
-            .Select(g => g.ToList())
-            .ToList();
+        GpuOrder.MainFirst(sensors.Where(s => s.HardwareKind == HardwareKind.Gpu), s => new GpuSensor(s.HardwareId, s.GroupName, s.Kind));
 
     /// <summary>Intel first, then AMD (Zen: Tctl/Tdie), then generic names (one list, kept in Core).</summary>
     internal static readonly string[] CpuTemperatureNames = [.. CoolerScreenLayout.CpuTemperatureNames];
