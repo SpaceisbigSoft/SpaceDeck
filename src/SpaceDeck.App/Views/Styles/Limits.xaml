@@ -128,6 +128,8 @@
     <DataTemplate.Triggers>
       <DataTrigger Binding="{Binding Path=(c:FitPanel.IsTight), RelativeSource={RelativeSource AncestorType=c:FitPanel}}" Value="True">
         <Setter TargetName="Below" Property="Visibility" Value="Collapsed" />
+        <!-- The button takes room beside it: "No readings since …" must not lose its time. -->
+        <Setter TargetName="Sentence" Property="TextWrapping" Value="Wrap" />
         <Setter TargetName="One" Property="Visibility" Value="Visible" />
       </DataTrigger>
       <DataTrigger Binding="{Binding MainAction}" Value="{x:Null}">
