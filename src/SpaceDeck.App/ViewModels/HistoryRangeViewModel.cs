@@ -645,7 +645,15 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
     private static bool IsCoolant(SensorItem sensor) => sensor.Kind == SensorKind.Temperature
         && (sensor.HardwareKind == HardwareKind.Cooler || sensor.OriginalName.Contains("Coolant", StringComparison.OrdinalIgnoreCase));
 
-    private static IReadOnlyList<string> NamesOf(IEnumerable<SensorItem> sensors) => SensorNames.Distinct(sensors.Select(s => (s.ListName, s.Kind)));
+    /// <summary>Two graphics cards have a "GPU core" each: those say which card.</summary>
+    internal static IReadOnlyList<string> NamesOf(IEnumerable<SensorItem> sensors)
+    {
+        var list = sensors.ToList();
+        var names = SensorNames.Distinct(list.Select(s => (s.ListName, s.Kind)));
+        var shared = list.Zip(names, (s, name) => (s, name)).Where(x => x.s.HardwareKind == HardwareKind.Gpu)
+            .GroupBy(x => (x.name, x.s.Kind)).Where(g => g.Select(x => x.s.HardwareId).Distinct().Skip(1).Any()).SelectMany(g => g.Select(x => x.s)).ToHashSet();
+        return shared.Count == 0 ? names : [.. list.Zip(names, (s, name) => shared.Contains(s) ? $"{name} ({DisplayNames.Short(s.GroupName)})" : name)];
+    }
 
     private void ShowLines()
     {
