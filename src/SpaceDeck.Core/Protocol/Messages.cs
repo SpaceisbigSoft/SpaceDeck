@@ -71,7 +71,15 @@ public sealed record ValuesMessage(
     [property: Key(2)] long TimestampUnixMs,
     [property: Key(3)] float?[] Values,
     [property: Key(4)] float?[] Min,
-    [property: Key(5)] float?[] Max) : IProtocolMessage;
+    [property: Key(5)] float?[] Max,
+    [property: Key(6)] bool[]? Repeated = null) : IProtocolMessage
+{
+    /// <summary>This value was sent before: the hardware read after it hasn't returned. Fine to show, but no proof of anything now.</summary>
+    public bool IsRepeated(int index) => Repeated is { } repeated && index < repeated.Length && repeated[index];
+
+    /// <summary>What was read for this message, in catalog order: null where an earlier value is only repeated. For whatever records.</summary>
+    public float?[] ReadValues() => Repeated is null ? Values : [.. Values.Select((v, i) => IsRepeated(i) ? null : v)];
+}
 
 /// <summary>
 /// Client → server: history of some sensors. Either the last <see cref="WindowSeconds"/>, or (v3) the range

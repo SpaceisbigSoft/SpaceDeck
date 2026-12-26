@@ -44,6 +44,7 @@ public class FrameCodecTests
             new HelloMessage(ProtocolInfo.Version, "0.1.0", 1000),
             new CatalogMessage(SampleCatalog()),
             new ValuesMessage(3, 42, 1_761_177_600_000, [12.096f, null], [11.9f, null], [12.2f, 1400f]),
+            new ValuesMessage(3, 43, 1_761_177_601_000, [12.096f, null], [11.9f, null], [12.2f, 1400f], Repeated: [true, false]),
             new HistoryRequest(7, ["lhm:/lpc/nct6799d/0/fan/0"], 300),
             new HistoryResponse(7, [1, 2], ["a"], [[1f, null]]),
             new SetConfigRequest(500, true, null),

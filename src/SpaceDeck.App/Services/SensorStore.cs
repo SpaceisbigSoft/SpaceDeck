@@ -370,21 +370,23 @@ public sealed partial class SensorStore : ObservableObject
 
             // One reused buffer: this runs for every calculated sensor on every frame.
             _calcInputs.Clear();
+            var isRepeated = false;
             foreach (var id in def.Inputs)
             {
                 _calcInputs.Add(_byId.TryGetValue(id, out var s) ? s.Value : null);
+                isRepeated |= s?.IsRepeated == true;
             }
 
             float? value = def.Evaluate(_calcInputs) is { } v && double.IsFinite(v) ? (float)v : null;
             var (min, max) = _calcRange[i];
-            if (value is { } f)
+            if (value is { } f && !isRepeated)
             {
                 min = float.IsNaN(min) ? f : Math.Min(min, f);
                 max = float.IsNaN(max) ? f : Math.Max(max, f);
                 _calcRange[i] = (min, max);
             }
 
-            _calcItems[i].Update(value, float.IsNaN(min) ? null : min, float.IsNaN(max) ? null : max, timestampUnixMs);
+            _calcItems[i].Update(value, float.IsNaN(min) ? null : min, float.IsNaN(max) ? null : max, timestampUnixMs, isRepeated);
         }
     }
 
@@ -682,7 +684,7 @@ public sealed partial class SensorStore : ObservableObject
         var count = Math.Min(_ordered.Length, values.Values.Length);
         for (var i = 0; i < count; i++)
         {
-            _ordered[i].Update(values.Values[i], At(values.Min, i), At(values.Max, i), values.TimestampUnixMs);
+            _ordered[i].Update(values.Values[i], At(values.Min, i), At(values.Max, i), values.TimestampUnixMs, values.IsRepeated(i));
         }
 
         UpdateCoreLoads(values.TimestampUnixMs);
@@ -699,7 +701,7 @@ public sealed partial class SensorStore : ObservableObject
         foreach (var (core, threads) in _coreLoads)
         {
             var shown = threads.Where(t => !t.IsHidden);
-            core.Update(CoreLoads.Busiest(shown.Select(t => t.Value)), null, CoreLoads.Busiest(shown.Select(t => t.Max)), timestampUnixMs);
+            core.Update(CoreLoads.Busiest(shown.Select(t => t.Value)), null, CoreLoads.Busiest(shown.Select(t => t.Max)), timestampUnixMs, threads.Any(t => t.IsRepeated));
         }
     }
 

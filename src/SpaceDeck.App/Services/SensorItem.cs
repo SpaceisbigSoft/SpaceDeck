@@ -234,6 +234,15 @@ public sealed class SensorItem : ObservableObject
 
     public float? Value { get; private set; }
 
+    /// <summary>
+    /// <see cref="Value"/> is an earlier one, shown again because a hardware read is late (<see cref="Core.Protocol.ValuesMessage.Repeated"/>).
+    /// It is shown like any other, but alerts, what is learned and the graphs wait for the next real one.
+    /// </summary>
+    public bool IsRepeated { get; private set; }
+
+    /// <summary><see cref="Value"/> when it was read just now; null while it is only repeated. For whatever judges or learns from it.</summary>
+    public float? ValueNow => IsRepeated ? null : Value;
+
     private bool _hadReading;
     private int _missedReadings;
 
@@ -426,8 +435,9 @@ public sealed class SensorItem : ObservableObject
         return result;
     }
 
-    internal void Update(float? value, float? min, float? max, long timestampUnixMs)
+    internal void Update(float? value, float? min, float? max, long timestampUnixMs, bool isRepeated = false)
     {
+        IsRepeated = isRepeated && value is not null;
         if (_correction is { } c)
         {
             value = value is { } v && !float.IsNaN(v) ? (float)c.Apply(v) : value;
@@ -436,12 +446,15 @@ public sealed class SensorItem : ObservableObject
             (min, max) = c.Scale < 0 ? (cmax, cmin) : (cmin, cmax);
         }
 
-        History.Add(timestampUnixMs, value);
+        if (!IsRepeated)
+        {
+            History.Add(timestampUnixMs, value);
+        }
 
         var wasStale = IsStale;
         var hasReading = value is { } reading && float.IsFinite(reading);
         _hadReading |= hasReading;
-        if (hasReading)
+        if (hasReading && !IsRepeated)
         {
             _lastReading = DateTimeOffset.FromUnixTimeMilliseconds(timestampUnixMs).LocalDateTime;
         }
@@ -568,6 +581,7 @@ public sealed class SensorItem : ObservableObject
     internal void Blank()
     {
         History.AddGap();
+        IsRepeated = false;
         var wasStale = IsStale;
         _missedReadings = SensorAdvisories.StaleAfterMissedReadings;
         if (IsStale != wasStale)
@@ -606,6 +620,7 @@ public sealed class SensorItem : ObservableObject
         if (keepValue)
         {
             Value = earlier.Value;
+            IsRepeated = earlier.IsRepeated;
         }
         else
         {

@@ -270,7 +270,9 @@ LibreHardwareMonitor (`lhm`) is read on its own thread, one device after another
 other `lhm` devices but not the poll: the GPU reader, the cooler, history and clients go on every interval. A poll waits
 up to 1 s for an `lhm` read it started itself; while a read an earlier poll started is still running, a poll doesn't
 wait for it and goes on with the last values (which the pump check of `RestartCoolerUsbRequest` doesn't count). A read still
-running after 2 s makes the `lhm` values null until it returns, and no new one starts before then; after 10 s the `lhm`
+running after 8 s makes the `lhm` values null until it returns, and no new one starts before then. Until then the last
+values are sent again: `ValuesMessage.Repeated` (key 6, null when there are none) is true at their places, the history has
+no reading there, and the app shows them but raises, ends and learns nothing by them. After 10 s the `lhm`
 status is `Error` with the device's name. Opening is waited for 30 s; then the poll goes on without the `lhm` sensors, and
 they are added once it returns. The hardware thread runs at a raised priority, so a busy core doesn't hold it up. A restart of the sensors (a group change, "Restart sensors") waits while
 an `lhm` read runs, up to 60 s; closing then waits at most 5 s more and leaves a hung read to finish on its own. The
@@ -283,7 +285,10 @@ collector's log says which device:
   `Poll running again after …` when it has.
 - `Hardware read stuck for 2 s in lhm.update (Intel Core i9-14900K); … Thread: Ready, CPU 812 ms, priority 10, cores 0x20
   (group 0).` when an `lhm` read runs over 2 s (then every 10 min), with Windows' state of the reading thread (`Ready`:
-  waiting for a core; `Wait (…)`: a driver or lock) and the cores it may run on; `Hardware read returned after …` when it has.
+  waiting for a core; `Wait (…)`: a driver or lock) and the cores it may run on; `Hardware read returned after …` when it has,
+  with the processors the read was seen tied to (looked at once a second from 1 s on) and the three programs that used the
+  most processor time since the first line, with their base priority. "No program" points to a driver.
+- `The poll waited 6.5 s for the hardware read instead of 1.0 s …` when the poll thread itself didn't get to run.
 
 A motherboard chip is read while the collector holds the lock other programs take for it
 (`Global\Access_ISABUS.HTP.Method`, for embedded controllers `Global\Access_EC`), waiting up to 250 ms for it. When

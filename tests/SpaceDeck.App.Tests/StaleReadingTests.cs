@@ -41,6 +41,26 @@ public class StaleReadingTests
     }
 
     [Fact]
+    public void ARepeatedValue_StaysOnScreen_ButIsNoReading()
+    {
+        var item = Item();
+        item.Update(95, 30, 96, 1000);
+        for (var i = 2; i <= 8; i++)
+        {
+            item.Update(95, 30, 96, i * 1000, isRepeated: true);
+            Assert.Equal((95f, null, ValueLevel.Critical), (item.Value, item.ValueNow, item.Level));
+            Assert.False(item.IsStale);
+        }
+
+        Assert.Single(Samples(item.History));
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(1000).LocalDateTime, item.LastReading);
+
+        item.Update(50, 30, 96, 9000);
+        Assert.Equal((50f, 50f), (item.Value, item.ValueNow));
+        Assert.Equal(2, item.History.Count);
+    }
+
+    [Fact]
     public void IsLost_AlsoForASensorGoneBeforeTheAppStarted()
     {
         var never = Item();

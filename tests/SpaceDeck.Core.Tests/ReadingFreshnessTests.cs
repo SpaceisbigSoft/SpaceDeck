@@ -31,11 +31,11 @@ public class ReadingFreshnessTests
     }
 
     [Theory]
-    [InlineData(250, 5_000)]
-    [InlineData(1_000, 5_000)]
-    [InlineData(2_000, 6_000)]
+    [InlineData(250, 8_000)]
+    [InlineData(1_000, 8_000)]
+    [InlineData(3_000, 9_000)]
     [InlineData(5_000, 15_000)]
-    public void Limit_IsFiveSecondsOrThreePolls(int poll, long expected) => Assert.Equal(expected, ReadingFreshness.LimitMs(poll));
+    public void Limit_IsEightSecondsOrThreePolls(int poll, long expected) => Assert.Equal(expected, ReadingFreshness.LimitMs(poll));
 
     [Fact]
     public void StaysFreshWhileReadingsCome() => Assert.False(Run(60, data: true));
@@ -46,7 +46,7 @@ public class ReadingFreshnessTests
         Run(3, data: true);
         var last = Wall;
 
-        Assert.False(Run(4));
+        Assert.False(Run(7)); // a stall of the whole collector, 2026-12-26
         Assert.True(Run(1));
         Assert.Equal(last, _freshness.StaleSince);
 
@@ -56,7 +56,7 @@ public class ReadingFreshnessTests
         Data();
         Assert.False(_freshness.IsStale);
         Assert.Null(_freshness.StaleSince);
-        Assert.False(Run(4));
+        Assert.False(Run(7));
     }
 
     [Fact]
@@ -85,14 +85,14 @@ public class ReadingFreshnessTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AfterSleepOrAStallTheReadingsGetTimeToComeBack(bool connected)
+    [InlineData(true, 8)]
+    [InlineData(false, 5)]
+    public void AfterSleepOrAStallTheReadingsGetTimeToComeBack(bool connected, int seconds)
     {
         Run(3, data: true);
         _now += 8 * 3600 * 1000;
 
-        Assert.False(Run(5, connected));
+        Assert.False(Run(seconds, connected));
         Assert.True(Run(1, connected));
     }
 
@@ -115,7 +115,7 @@ public class ReadingFreshnessTests
     [Fact]
     public void ConnectedButNeverAReadingIsStale()
     {
-        Assert.False(Run(5));
+        Assert.False(Run(8));
         Assert.True(Run(1));
         Assert.Equal(Start.AddSeconds(1), _freshness.StaleSince);
     }

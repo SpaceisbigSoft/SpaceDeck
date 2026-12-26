@@ -7,7 +7,11 @@ namespace SpaceDeck.Core.Status;
 /// <summary>One reading in one place on screen, with the facts its mark is decided by there.</summary>
 /// <param name="HardwareId">The device it belongs to.</param>
 /// <param name="Value">Null when there is none right now.</param>
-public sealed record ShownReading(ReadingFacts Facts, string HardwareId, double? Value);
+public sealed record ShownReading(ReadingFacts Facts, string HardwareId, double? Value)
+{
+    /// <summary>An earlier value shown again, because a hardware read is late: it neither starts nor ends what is counted.</summary>
+    public bool IsRepeated { get; init; }
+}
 
 /// <summary>An alert as the alert service has it: raised after a few readings past the limit, ended when clearly back.</summary>
 public sealed record RaisedAlert(string SensorId, AlertLevel Level, DateTime Since, bool IsSilenced = false, bool IsMonitoring = false);
@@ -102,8 +106,9 @@ public sealed class LimitWatch
                 _items[key] = item = new Item();
             }
 
-            item.Warning.Update(level >= AlertLevel.Warning, alert?.Level >= AlertLevel.Warning, now, Stays);
-            item.Critical.Update(level >= AlertLevel.Critical, alert?.Level >= AlertLevel.Critical, now, Stays);
+            var isRepeated = shown.TrueForAll(s => s.Reading.IsRepeated);
+            item.Warning.Update(level >= AlertLevel.Warning, alert?.Level >= AlertLevel.Warning, now, Stays, isRepeated);
+            item.Critical.Update(level >= AlertLevel.Critical, alert?.Level >= AlertLevel.Critical, now, Stays, isRepeated);
             var counted = item.Critical.IsOn ? AlertLevel.Critical : item.Warning.IsOn ? AlertLevel.Warning : AlertLevel.Normal;
             isUncounted |= level != AlertLevel.Normal && counted == AlertLevel.Normal;
 
@@ -229,8 +234,13 @@ public sealed class LimitWatch
         /// <summary>When the reading crossed the limit, not when it was counted.</summary>
         public DateTime Since { get; private set; }
 
-        public void Update(bool isPast, bool isRaised, DateTime now, TimeSpan stays)
+        public void Update(bool isPast, bool isRaised, DateTime now, TimeSpan stays, bool isRepeated)
         {
+            if (isRepeated && _isOn is not null)
+            {
+                return; // the next real reading decides, with the time since the crossing
+            }
+
             if (_isOn == isPast)
             {
                 _otherSince = null;
