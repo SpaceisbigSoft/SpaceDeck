@@ -29,7 +29,7 @@ public sealed class FullLoadTrackerTests
 
     /// <summary>A game at 84, 87, 83 and 88 % showed "Full load" and "peak 100" in turns.</summary>
     [Fact]
-    public void TheWords_ComeWithFullLoad_GoAtOnce_AndReturnOnlyAtTheThreshold()
+    public void TheWords_ComeWithFullLoad_GoAtOnce_AndReturnOnlyAfterSecondsAtTheThreshold()
     {
         var tracker = new FullLoadTracker();
         Run(tracker, 0.95, 0, 9);
@@ -43,11 +43,17 @@ public sealed class FullLoadTrackerTests
             var shown = tracker.HasWordsAt(share, 90); // the row asks before the reading is added
             tracker.Update(share, 90, second++ * 1000L);
             Assert.True(tracker.IsFull);
-            Assert.Equal(shown, tracker.HasWordsAt(share, 90));
+            Assert.True(!shown || tracker.HasWordsAt(share, 90));
             return shown;
         }
 
-        Assert.Equal([true, false, false, false, false, true, true], new double?[] { 0.86, 0.84, 0.87, 0.83, 0.89, 0.9, 0.86 }.Select(Words));
+        Assert.Equal([true, false, false, false, false, false, false], new double?[] { 0.86, 0.84, 0.87, 0.83, 0.89, 0.91, 0.84 }.Select(Words));
+        for (var i = 0; i < 60; i++)
+        {
+            Assert.False(Words(i % 2 == 0 ? 0.84 : 0.91));
+        }
+
+        Assert.Equal([false, false, false, false, false, false, true], new double?[] { 0.86, 0.9, 0.95, 0.9, 0.95, 0.9, 0.86 }.Select(Words)); // four seconds
         Assert.Equal([false, true], new double?[] { null, 0.86 }.Select(Words)); // one missed reading
         Run(tracker, 0.2, second, second + 10);
         Assert.False(tracker.IsFull || tracker.HasWords);
