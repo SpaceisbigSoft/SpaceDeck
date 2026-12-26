@@ -63,6 +63,10 @@ internal sealed class DeviceUpdater(Func<HardwareType, IChipLock?>? lockOf = nul
     public bool IsBlank(IHardware hardware, ISensor sensor) =>
         HasFailed(hardware) || (_amdCpus.TryGetValue(hardware, out var read) && read.IsBlank(sensor));
 
+    /// <summary>The sensor's reading; null while <see cref="IsBlank"/>.</summary>
+    public float? ValueOf(IHardware hardware, ISensor sensor) =>
+        HasFailed(hardware) ? null : _amdCpus.TryGetValue(hardware, out var read) ? read.ValueOf(sensor) : sensor.Value;
+
     /// <summary>Reading stopped before or between the devices: all of them hold old values until an <see cref="Update"/> gets through.</summary>
     public void FailAll() => _allFailed = true;
 

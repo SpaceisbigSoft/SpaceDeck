@@ -26,13 +26,19 @@ internal sealed class AmdCpuRead(IHardware cpu)
     /// </summary>
     public bool KeptOldTemperatures { get; private set; }
 
+    /// <summary>The highest and average chiplet temperature, worked out again without a chiplet that wasn't read.</summary>
+    private readonly Dictionary<ISensor, float> _corrected = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The sensor's reading; null for one that is none.</summary>
+    public float? ValueOf(ISensor sensor) => _blank.Contains(sensor) ? null : _corrected.TryGetValue(sensor, out var value) ? value : sensor.Value;
+
     /// <summary>What this sensor holds is no reading.</summary>
     public bool IsBlank(ISensor sensor) => _blank.Contains(sensor);
 
     /// <summary>LHM sets a sensor's lowest value again whenever it writes the sensor: the mark for a new one. SpaceDeck keeps its own lowest values.</summary>
     public void Starting()
     {
-        foreach (var sensor in cpu.Sensors.Where(IsOwnTemperature))
+        foreach (var sensor in cpu.Sensors.Where(s => IsOwnTemperature(s) || IsChiplet(s)))
         {
             sensor.ResetMin();
         }
@@ -41,6 +47,7 @@ internal sealed class AmdCpuRead(IHardware cpu)
     public void Ended()
     {
         _blank.Clear();
+        _corrected.Clear();
         var sensors = cpu.Sensors;
         var known = sensors.Where(s => IsOwnTemperature(s) && s.Value is { } v && float.IsFinite(v)).ToList();
         var written = known.Exists(s => s.Min is not null);
@@ -70,6 +77,34 @@ internal sealed class AmdCpuRead(IHardware cpu)
                     _blank.Add(voltage);
                 }
             }
+
+            LeaveOutOldChiplets(sensors);
+        }
+    }
+
+    /// <summary>
+    /// LHM keeps a chiplet's last temperature without a word when its register reads nothing, and goes on taking it into the
+    /// highest and the average: an alert on "CCDs Max (Tdie)" would never end.
+    /// </summary>
+    private void LeaveOutOldChiplets(ISensor[] sensors)
+    {
+        var chiplets = sensors.Where(s => IsChiplet(s) && !IsOfAllChiplets(s) && s.Value is not null).ToLookup(s => s.Min is not null);
+        if (!chiplets[false].Any())
+        {
+            return;
+        }
+
+        _blank.UnionWith(chiplets[false]);
+        foreach (var all in sensors.Where(IsOfAllChiplets))
+        {
+            if (!chiplets[true].Any())
+            {
+                _blank.Add(all);
+            }
+            else
+            {
+                _corrected[all] = all.Name.StartsWith("CCDs Max", StringComparison.Ordinal) ? chiplets[true].Max(s => s.Value!.Value) : chiplets[true].Average(s => s.Value!.Value);
+            }
         }
     }
 
@@ -86,6 +121,8 @@ internal sealed class AmdCpuRead(IHardware cpu)
     /// <summary>"CCD1 (Tdie)" …, and the highest and average of them: "CCDs Max (Tdie)", "CCDs Average (Tdie)".</summary>
     private static bool IsChiplet(ISensor sensor) =>
         sensor.SensorType == SensorType.Temperature && sensor.Name.StartsWith("CCD", StringComparison.Ordinal) && sensor.Name.EndsWith("(Tdie)", StringComparison.Ordinal);
+
+    private static bool IsOfAllChiplets(ISensor sensor) => IsChiplet(sensor) && sensor.Name.StartsWith("CCDs ", StringComparison.Ordinal);
 
     /// <summary>"Core #1 VID": from a register that never is 0 for every core while the driver works.</summary>
     private static bool IsCoreVoltage(ISensor sensor) => sensor.SensorType == SensorType.Voltage && sensor.Name.EndsWith(" VID", StringComparison.Ordinal);

@@ -285,6 +285,34 @@ public class DeviceUpdaterTests
     }
 
     [Fact]
+    public void AChipletThatIsntRead_IsBlank_AndNotInTheHighest()
+    {
+        var names = new[] { "Core (Tctl/Tdie)", "CCD1 (Tdie)", "CCD2 (Tdie)", "CCDs Max (Tdie)", "CCDs Average (Tdie)" };
+        var sensors = names.Select(n => new FakeSensor(SensorType.Temperature, n)).ToArray();
+        var cpu = new FakeHardware("Ryzen", "amdcpu", "0") { HardwareType = HardwareType.Cpu, Sensors = sensors };
+        float?[] Read(params float?[] written) // null: LHM doesn't write it
+        {
+            cpu.OnUpdate = () =>
+            {
+                for (var i = 0; i < written.Length; i++)
+                {
+                    if (written[i] is { } v)
+                    {
+                        sensors[i].Write(v);
+                    }
+                }
+            };
+            _updater.Update([cpu]);
+            return [.. sensors.Select(s => _updater.ValueOf(cpu, s))];
+        }
+
+        Assert.Equal([97, 96, 80, 96, 88], Read(97, 96, 80, 96, 88));
+        Assert.Equal([56, null, 55, 55, 55], Read(56, null, 55, 96, 75.5f)); // LHM still counts the 96
+        Assert.Equal([56, null, null, null, null], Read(56, null, null, 96, 75.5f));
+        Assert.Equal([57, 50, 54, 54, 52], Read(57, 50, 54, 54, 52));
+    }
+
+    [Fact]
     public void AnAmdCpusVoltage_IsBlank_WhenTheVeryFirstReadMissedTheLock()
     {
         var volts = new FakeSensor(SensorType.Voltage, "SoC (SVI2 TFN)");

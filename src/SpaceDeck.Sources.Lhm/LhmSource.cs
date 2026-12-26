@@ -366,7 +366,7 @@ public sealed class LhmSource : ISensorSource
         {
             var s = _sensors[i];
             // A device that failed still holds its last values: blank, not frozen.
-            var value = _devices.IsBlank(_owners[i], s) ? null : s.Value;
+            var value = _devices.ValueOf(_owners[i], s);
             into[i] = _halvedBatteries.Contains(s)
                 ? new SensorReading(BoardFixes.BatteryVolts(value), BoardFixes.BatteryVolts(s.Min), BoardFixes.BatteryVolts(s.Max))
                 : new SensorReading(value, s.Min, s.Max);
