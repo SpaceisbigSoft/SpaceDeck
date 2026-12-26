@@ -45,7 +45,7 @@ public class StatusPickerTests
         Check(off, StatusSeverity.Info, "Not read, because graphics cards are switched off: RTX 3060 Ti.", "Show checks", "Switched off: RTX 3060 Ti");
         Assert.Equal("Not read, because graphics cards are switched off: RTX 3060 Ti.", Assert.Single(StatusPicker.Pick(off).Alerts).Text);
         Check(off with { IsSettling = true }, StatusSeverity.Info, "Not read, because graphics cards are switched off: RTX 3060 Ti.", "Show checks", "Switched off: RTX 3060 Ti"); // not waited for
-        Check(off with { Alerts = [HotSpot()] }, StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95. Since 9:10 PM.", "Show graph", "1 warning"); // nothing is missing
+        Check(off with { Alerts = [HotSpot()] }, StatusSeverity.Warning, "GPU hot spot is 96 °C, warns at 95 °C. Since 9:10 PM.", "Show graph", "1 warning"); // nothing is missing
 
         var drive = new StatusMissing("990 PRO temperature", "main") { SwitchedOff = "drives" };
         Check(off with { Missing = [card, drive] }, StatusSeverity.Info,
