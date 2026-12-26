@@ -279,14 +279,17 @@ public static class RangeChartGeometry
         return UnitFormatter.Format(kind, (float)value, decimals, unit, culture);
     }
 
-    /// <summary>"Warns at 85 °C", "Critical from 95 °C".</summary>
-    public static string LimitText(SensorKind kind, double value, bool isCritical, TemperatureUnit unit = TemperatureUnit.Celsius, IFormatProvider? culture = null)
+    /// <summary>"Warns at 85 °C", "Critical from 95 °C", "Warns at or below 500 RPM".</summary>
+    public static string LimitText(SensorKind kind, double value, bool isCritical, TemperatureUnit unit = TemperatureUnit.Celsius, IFormatProvider? culture = null, bool isBelow = false)
     {
-        return $"{(isCritical ? "Critical from" : "Warns at")} {LimitValueText(kind, value, unit, culture)}";
+        return $"{(isBelow ? isCritical ? "Critical at or below" : "Warns at or below" : isCritical ? "Critical from" : "Warns at")} {LimitValueText(kind, value, unit, culture)}";
     }
 
-    /// <summary>The limit alone, "85 °C": beside its sign, where there is no room for the words.</summary>
-    public static string LimitValueText(SensorKind kind, double value, TemperatureUnit unit = TemperatureUnit.Celsius, IFormatProvider? culture = null)
+    /// <summary>The limit alone, "85 °C" or "≤ 500 RPM": beside its sign, where there is no room for the words.</summary>
+    public static string ShortLimitText(SensorKind kind, double value, TemperatureUnit unit = TemperatureUnit.Celsius, IFormatProvider? culture = null, bool isBelow = false) =>
+        (isBelow ? "≤ " : "") + LimitValueText(kind, value, unit, culture);
+
+    private static string LimitValueText(SensorKind kind, double value, TemperatureUnit unit, IFormatProvider? culture)
     {
         var shown = ShownUnit.Of(kind, unit, Math.Abs(value));
         return shown.WithUnit(shown.ToShown(value).ToString("#,0.###", culture ?? CultureInfo.CurrentCulture));

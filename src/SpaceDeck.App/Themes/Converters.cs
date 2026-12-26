@@ -156,7 +156,7 @@ public sealed class VisibleWhenConverter : IValueConverter
             visible = !visible;
         }
 
-        return visible ? Visibility.Visible : Visibility.Collapsed;
+        return visible ? Visibility.Visible : parameter is "hidden" ? Visibility.Hidden : Visibility.Collapsed; // "hidden" keeps its room
     }
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;

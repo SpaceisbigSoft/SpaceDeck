@@ -79,12 +79,12 @@
       <!-- Apart from the two that move in time. Always there, so nothing moves with the first zoom. -->
       <Button Style="{DynamicResource Ui.Button.Small}" Content="Zoom out" Command="{Binding BackCommand}" Margin="0,0,16,0" VerticalAlignment="Center"
               ToolTip="Back to the time shown before you zoomed in (Esc)" />
-      <!-- The time shown is never cut off: it wraps, and "Loading…" stands in the line below, where it takes no room from it. -->
+      <!-- The time shown is never cut off: it wraps, and "Loading…" stands in the line below, where its room is kept. -->
       <StackPanel VerticalAlignment="Center">
         <TextBlock x:Name="ShownTime" Style="{DynamicResource Ui.Label}" Text="{Binding RangeText}" FontWeight="{DynamicResource Skin.Weight.Strong}" />
         <DockPanel>
           <TextBlock DockPanel.Dock="Right" Style="{DynamicResource Ui.Caption}" Text="Loading…" Margin="12,0,0,0"
-                     Visibility="{Binding IsLoading, Converter={StaticResource VisibleWhen}}" />
+                     Visibility="{Binding IsLoading, Converter={StaticResource VisibleWhen}, ConverterParameter=hidden}" />
           <TextBlock Style="{DynamicResource Ui.Caption}" Text="Drag across a chart to zoom" />
         </DockPanel>
       </StackPanel>

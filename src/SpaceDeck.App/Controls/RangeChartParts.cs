@@ -16,10 +16,10 @@ public sealed record RangeChartLine(HistoryLine Line, string Name, int ColourInd
 
 /// <summary>A dashed line at an alert limit.</summary>
 /// <param name="Value">In the sensor's base unit (°C).</param>
-/// <param name="Text">Null = "Warns at 85 °C", "Critical from 95 °C".</param>
+/// <param name="IsBelow">It counts at or below the value, a fan's that may stop.</param>
 /// <param name="SensorId">Set = shown only while this sensor's line is the active one.</param>
 /// <param name="Names">Whose limit it is, said in the tooltip; null where nobody has to ask.</param>
-public sealed record RangeChartLimit(double Value, bool IsCritical = false, string? Text = null, string? SensorId = null, string? Names = null);
+public sealed record RangeChartLimit(double Value, bool IsCritical = false, bool IsBelow = false, string? SensorId = null, string? Names = null);
 
 /// <summary>What a limit is called in the margin beside the plot.</summary>
 /// <param name="Short">Where the page is too narrow for <paramref name="Full"/>.</param>
@@ -28,7 +28,9 @@ public sealed record RangeLimitText(string Full, string Short)
     public static RangeLimitText Of(RangeChartLimit limit, SensorKind kind, TemperatureUnit unit)
     {
         ArgumentNullException.ThrowIfNull(limit);
-        return new(limit.Text ?? RangeChartGeometry.LimitText(kind, limit.Value, limit.IsCritical, unit), RangeChartGeometry.LimitValueText(kind, limit.Value, unit));
+        return new(
+            RangeChartGeometry.LimitText(kind, limit.Value, limit.IsCritical, unit, isBelow: limit.IsBelow),
+            RangeChartGeometry.ShortLimitText(kind, limit.Value, unit, isBelow: limit.IsBelow));
     }
 }
 

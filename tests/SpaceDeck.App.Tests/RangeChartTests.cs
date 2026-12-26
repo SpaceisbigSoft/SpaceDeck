@@ -140,6 +140,15 @@ public sealed class RangeChartTests
             Assert.Equal(("85 °C", "Warns at 85 °C"), (Assert.Single(chart.ShownLimits).Text.Text, chart.LimitTip));
             Assert.NotNull(chart.ShownLimits[0].Box);
         });
+
+        // A low one still says so, with room for the sign; beside a high one of the same number.
+        WpfApp.Show(() => With(new(80), new(80, IsBelow: true)), 300, 220, view =>
+        {
+            var chart = (RangeChart)view;
+            Assert.Equal(["80 °C", "≤ 80 °C"], chart.ShownLimits.Select(l => l.Text.Text));
+            Assert.All(chart.ShownLimits, l => Assert.True(l.Box!.Value.Right <= 300));
+            Assert.Equal("Warns at 80 °C\nWarns at or below 80 °C", chart.LimitTip);
+        });
     });
 
     /// <summary>The room follows the page's limits, not the line under the pointer, and is the same in a chart without any and in the lane.</summary>
@@ -248,6 +257,8 @@ public sealed class RangeChartTests
             WpfApp.Show(() => new StackPanel { Children = { lane, chart } }, width, 240, _ =>
             {
                 Assert.True(chart.PlotBox is { Width: >= 40 }, $"no plot at {width}");
+                Assert.NotNull(chart.LimitTip); // also where no words fit: at the plot's right edge
+                Assert.True(chart.LimitArea is { Width: >= 10, Height: > 10 } area && area.Left >= chart.PlotBox!.Value.Right, $"no tooltip at {width}");
                 Assert.All(chart.ShownLimits, l => Assert.True(l.Box is not { } box || box.Right <= width));
                 Assert.Equal(chart.PlotBox!.Value.Right, span.TranslatePoint(new Point(span.ActualWidth, 0), lane).X, 6);
             });

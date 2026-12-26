@@ -5,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using SpaceDeck.App.Services;
@@ -307,6 +308,8 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     internal List<RangeBox> PeakBoxes { get; } = [];
 
     internal Rect ReadoutBox { get; private set; }
+
+    internal Rect LimitArea => LayoutInformation.GetLayoutSlot(_limitArea);
 
     internal string? LimitTip => _limitArea.ToolTip as string;
 
@@ -678,13 +681,16 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
     {
         _limitWords = _layout is { } layout ? LimitsIn(layout) : [];
         var boxes = _limitWords.Select(l => l.Box).OfType<RangeBox>().ToList();
-        var tip = boxes.Count == 0 ? "" : string.Join('\n', _limitWords.Select(l => l.Tip ?? (l.Box is null ? l.Text.Text : null)).OfType<string>()); // also one without room
+        var tip = string.Join('\n', _limitWords.Select(l => l.Tip ?? (l.Box is null ? l.Text.Text : null)).OfType<string>()); // also one without room
         if (_limitArea.ToolTip as string != (tip.Length == 0 ? null : tip))
         {
             _limitArea.ToolTip = tip.Length == 0 ? null : tip;
         }
 
-        _limitArea.Arrange(boxes.Count == 0 ? default : new Rect(new Point(boxes[0].Left, boxes[0].Top), new Point(boxes.Max(b => b.Right), boxes[^1].Bottom)));
+        // Without room for any words: the edge right of the plot has the tooltip.
+        _limitArea.Arrange(tip.Length == 0 || _layout is not { } drawn ? default
+            : boxes.Count == 0 ? new Rect(drawn.Plot.Right, drawn.Plot.Top, drawn.Margin, drawn.Plot.Height)
+            : new Rect(new Point(boxes[0].Left, boxes[0].Top), new Point(boxes.Max(b => b.Right), boxes[^1].Bottom)));
     }
 
     /// <summary>Another piece of time was chosen; not the same one that moved on with the readings.</summary>
@@ -1195,7 +1201,7 @@ public sealed class RangeChart : FrameworkElement, IPixelGridElement
         var active = ActiveIndex < Data.Length ? Data[ActiveIndex].Line.SensorId : null;
 
         // A limit that several sensors share is one line.
-        return (Limits ?? []).Where(l => double.IsFinite(l.Value) && (l.SensorId is null || l.SensorId == active)).DistinctBy(l => (l.Value, l.IsCritical, l.Text));
+        return (Limits ?? []).Where(l => double.IsFinite(l.Value) && (l.SensorId is null || l.SensorId == active)).DistinctBy(l => (l.Value, l.IsCritical, l.IsBelow));
     }
 
     private double OpacityOf(int index) => Lines![index].IsStopped ? TrendGraph.StoppedOpacity : 1;

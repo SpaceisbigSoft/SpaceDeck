@@ -655,7 +655,11 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
             var sensors = _groups[i].Places.Select(p => (Place: p, Sensor: _sensors[p])).ToList();
             var names = NamesOf(sensors.Select(s => s.Sensor)); // its heading says the kind: added only where one chart has two of a name
             Charts[i].Lines = [.. sensors.Zip(names, (s, name) => new RangeChartLine(LineOf(s.Sensor), name, s.Place, IsStopped: endsNow && s.Sensor.History.IsStopped))];
-            Charts[i].Limits = [.. LimitsOf([.. sensors.Select(s => s.Sensor)])];
+            List<RangeChartLimit> limits = [.. LimitsOf([.. sensors.Select(s => s.Sensor)])];
+            if (!limits.SequenceEqual(Charts[i].Limits))
+            {
+                Charts[i].Limits = limits; // only then: the chart is measured again
+            }
         }
 
         List<RangeLimitText> words = [.. Charts.SelectMany(c => c.Limits.Select(l => RangeLimitText.Of(l, c.Kind, _store.TemperatureUnit))).Distinct()];
@@ -695,7 +699,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
             yield return new RangeChartLimit(
                 value,
                 isCritical,
-                isBelow ? $"{(isCritical ? "Critical" : "Warns")} at or below {UnitFormatter.Format(sensor.Kind, (float)value, _store.TemperatureUnit)}" : null,
+                isBelow,
                 sensor.Id == History.Focus?.Id ? null : sensor.Id,
                 owners.Count == sensors.Count ? null : string.Join(", ", owners.Select(s => s.ListName)));
         }

@@ -857,9 +857,11 @@ public class PagesTests
 
         // The room beside the charts: for each of them, whichever line is active, and the same while readings come in.
         var page = range.PageLimits;
+        limits = range.Charts[0].Limits;
         Assert.Equal(3, page.Count);
         range.Take(new HistoryLoad(new HistoryRangeData(0, 1000, 10, [new HistoryLine("lhm:/cpu/0", [new HistoryPoint(5, 90, 90, 90)])]), null, null));
         Assert.Same(page, range.PageLimits);
+        Assert.Same(limits, range.Charts[0].Limits);
     });
 
     [Fact]
@@ -1179,11 +1181,15 @@ public class PagesTests
             range.IsLoading = false;
             WpfApp.Settle();
             var (room, oneLine) = (shown.ActualWidth, shown.ActualHeight);
+            var hint = Descendants(content).OfType<TextBlock>().Single(t => t.Text == "Drag across a chart to zoom");
+            var hintRoom = hint.ActualWidth;
+            Assert.False(loading.IsVisible);
 
             range.IsLoading = true;
             WpfApp.Settle();
             Assert.True(loading.IsVisible);
             Assert.Equal((room, oneLine), (shown.ActualWidth, shown.ActualHeight));
+            Assert.Equal(hintRoom, hint.ActualWidth); // else it wraps, and the charts move
 
             range.RangeText = "Dec 22, 2025, 11:55:10 PM to Dec 23, 2025, 12:04:20 AM, and longer than any";
             WpfApp.Settle();
