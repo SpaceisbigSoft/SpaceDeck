@@ -673,7 +673,7 @@ public sealed partial class HistoryRangeViewModel : ObservableObject
             yield return new RangeChartLimit(
                 value,
                 isCritical,
-                isBelow ? $"{(isCritical ? "Critical" : "Warns")} below {UnitFormatter.Format(sensor.Kind, (float)value, _store.TemperatureUnit)}" : null,
+                isBelow ? $"{(isCritical ? "Critical" : "Warns")} at or below {UnitFormatter.Format(sensor.Kind, (float)value, _store.TemperatureUnit)}" : null,
                 sensor.Id == History.Focus?.Id ? null : sensor.Id,
                 owners.Count == sensors.Count ? null : string.Join(", ", owners.Select(s => s.Name)));
         }

@@ -132,9 +132,10 @@ public class StatusPickerTests
     }
 
     [Theory]
-    [InlineData(SensorKind.Voltage, 11.28, 12.6, 11.4, "Rail is 11.28 V, warns below 11.4.")]
+    [InlineData(SensorKind.Voltage, 11.28, 12.6, 11.4, "Rail is 11.28 V, warns at or below 11.4.")]
     [InlineData(SensorKind.Voltage, 12.63, 12.6, 11.4, "Rail is 12.63 V, warns at 12.6.")]
-    [InlineData(SensorKind.Fan, 0d, null, 1200d, "Rail is 0 RPM, warns below 1,200.")]
+    [InlineData(SensorKind.Fan, 0d, null, 1200d, "Rail is 0 RPM, warns at or below 1,200.")]
+    [InlineData(SensorKind.Fan, 1200d, null, 1200d, "Rail is 1,200 RPM, warns at or below 1,200.")]
     [InlineData(SensorKind.Load, 91.4, 80d, null, "Rail is 91 %, warns at 80.")]
     public void Alert_NamesTheLimitItIsPast(SensorKind kind, double value, double? above, double? below, string text)
     {

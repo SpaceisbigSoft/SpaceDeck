@@ -175,7 +175,7 @@ public sealed partial class AlertRuleRow : ObservableObject
         {
             _owner.SetError(this, Themes.LookWords.Pick(
                 $"{Sensor.Name}: the critical limit must be past the warning one (higher for ≥, lower for ≤). Not saved.",
-                $"{Sensor.Name}: “Critical from” can’t be lower than “Warns at”, and “Critical below” can’t be higher than “Warns below”. Not saved."));
+                $"{Sensor.Name}: “Critical from” can’t be lower than “Warns at”, and “Critical at or below” can’t be higher than “Warns at or below”. Not saved."));
             return false;
         }
 

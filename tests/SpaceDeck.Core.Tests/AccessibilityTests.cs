@@ -12,7 +12,8 @@ public class AccessibilityTests
 
     [Theory]
     [InlineData("CPU package is 97 °C, warns at 95. Since 9:14 PM.", "CPU package is 98.5 °C, warns at 95. Since 9:15 PM.")]
-    [InlineData("Pump is 1,690 RPM, warns below 1700.", "Pump is 890 RPM, warns below 1700.")]
+    [InlineData("Pump is 1,690 RPM, warns at or below 1700.", "Pump is 890 RPM, warns at or below 1700.")]
+    [InlineData("VRAM used is 85 % (6.8 of 8 GB), warns at 80 %.", "VRAM used is 9 % (0.7 of 8 GB), warns at 80 %.")]
     [InlineData("Downloading… 4 %", "Downloading… 57 %")]
     [InlineData("Downloading… 3 MB", "Downloading… 14 MB")]
     [InlineData("Recording… 0:09 (stops by itself after 10 minutes).", "Recording… 1:10 (stops by itself after 10 minutes).")]

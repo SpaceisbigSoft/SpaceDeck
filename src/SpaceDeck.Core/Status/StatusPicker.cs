@@ -468,7 +468,7 @@ public static class StatusPicker
         }
 
         var value = alert.Value is not { } v || !double.IsFinite(v) ? null
-            : alert.Total is { } total ? ReadingText.Memory(alert.Kind, v, total, input.Culture)
+            : alert.Total is { } total ? $"{Percent(v, total, input)} ({ReadingText.Memory(alert.Kind, v, total, input.Culture)})" // its limit is in percent
             : Value(alert.Kind, v, input);
         var limit = Limit(alert, input);
         if (alert.IsLost)
@@ -480,7 +480,7 @@ public static class StatusPicker
         return value is null ? $"{alert.Name}: no reading." : $"{alert.Name} is {(alert.IsHeld ? "back at " : "")}{value}{limit}.";
     }
 
-    /// <summary>", warns at 95", ", critical below 200": the limit it is past; empty when the rule has none for this level.</summary>
+    /// <summary>", warns at 95", ", critical at or below 200": the limit it is past; empty when the rule has none for this level.</summary>
     private static string Limit(StatusAlert alert, StatusInput input)
     {
         var critical = alert.Level == AlertLevel.Critical;
@@ -495,12 +495,14 @@ public static class StatusPicker
         }
 
         return above is { } high ? $", {(critical ? "critical from" : "warns at")} {Number(high)}"
-            : below is { } low ? $", {(critical ? "critical below" : "warns below")} {Number(low)}"
+            : below is { } low ? $", {(critical ? "critical at or below" : "warns at or below")} {Number(low)}"
             : "";
 
         // Used memory in GB: its limits are set in percent.
-        string Number(double limit) => alert.Total is { } total ? (limit / total * 100).ToString("0", input.Culture) + " %" : LimitValue(alert.Kind, limit, input);
+        string Number(double limit) => alert.Total is { } total ? Percent(limit, total, input) : LimitValue(alert.Kind, limit, input);
     }
+
+    private static string Percent(double part, double total, StatusInput input) => (part / total * 100).ToString("0", input.Culture) + " %";
 
     private static string Value(SensorKind kind, double value, StatusInput input) => kind switch
     {
