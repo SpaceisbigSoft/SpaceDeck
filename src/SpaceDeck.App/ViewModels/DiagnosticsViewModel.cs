@@ -708,9 +708,12 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             return null;
         }
 
+        // Framework's PCs have their fans on the embedded controller and no other chip. On ASUS boards that one has only a few more.
+        var isFramework = _store.MotherboardName?.StartsWith("Framework", StringComparison.OrdinalIgnoreCase) == true;
         return new SetupReadings(
             CpuTemperature: _store.Sensors.Any(s => s is { HardwareKind: HardwareKind.Cpu, Kind: SensorKind.Temperature } && RealReading.IsProcessorTemperature(s.RawValue)),
-            BoardChip: _store.Sensors.Any(s => s is { HardwareKind: HardwareKind.SuperIo, Kind: SensorKind.Voltage or SensorKind.Fan } && RealReading.Is(s.RawValue)),
+            BoardChip: _store.Sensors.Any(s => (s.HardwareKind == HardwareKind.SuperIo || (s.HardwareKind == HardwareKind.EmbeddedController && isFramework))
+                && s.Kind is SensorKind.Voltage or SensorKind.Fan && RealReading.Is(s.RawValue)),
             HasBattery: _store.Sensors.Any(s => s.HardwareKind == HardwareKind.Battery),
             DriverMissing: _store.SourceStatuses.Any(s => s.Status == SourceStatus.DriverMissing));
     }

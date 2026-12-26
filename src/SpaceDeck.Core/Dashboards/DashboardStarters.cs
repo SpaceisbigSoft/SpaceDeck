@@ -19,8 +19,9 @@ public enum DashboardStarter
 /// <param name="Runs">A fan that turns now: it comes first where there is no room for all.</param>
 /// <param name="IsDriven">A fan whose duty is known (<see cref="CoolingFan"/>).</param>
 /// <param name="HasTurned">A fan that has been seen turning; null = not known yet.</param>
+/// <param name="HasDelivered">It has given a reading at least once; an ASUS board's "Water In" without a probe never does.</param>
 public sealed record StarterSensor(string Id, string HardwareId, string HardwareName, HardwareKind HardwareKind, SensorKind Kind,
-    string OriginalName, string Name, bool IsExtra = false, bool Runs = false, bool IsDriven = false, bool? HasTurned = null);
+    string OriginalName, string Name, bool IsExtra = false, bool Runs = false, bool IsDriven = false, bool? HasTurned = null, bool HasDelivered = true);
 
 /// <summary>A ready-made dashboard, and in words what it does without on this PC.</summary>
 /// <param name="Missing">Parts it would show that this PC has no readings for.</param>
@@ -372,12 +373,13 @@ public static class DashboardStarters
 
     /// <summary>The coolant's own temperature; another one of the cooler may not be the liquid's.</summary>
     private static StarterSensor? Coolant(IReadOnlyList<StarterSensor> sensors) =>
-        sensors.Where(s => s is { Kind: SensorKind.Temperature, IsExtra: false, HardwareKind: HardwareKind.Cooler or HardwareKind.SuperIo or HardwareKind.EmbeddedController } && CoolingParts.IsCoolant(s.OriginalName))
+        sensors.Where(s => s is { Kind: SensorKind.Temperature, IsExtra: false, HardwareKind: HardwareKind.Cooler or HardwareKind.SuperIo or HardwareKind.EmbeddedController }
+                && CoolingParts.IsCoolant(s.OriginalName) && (s.HardwareKind == HardwareKind.Cooler || s.HasDelivered))
             .OrderBy(s => s.HardwareKind == HardwareKind.Cooler ? 0 : 1).FirstOrDefault();
 
-    /// <summary>The cooler's own pump speed before the motherboard's.</summary>
+    /// <summary>The cooler's own pump speed before the motherboard's; not a header where nothing has ever turned.</summary>
     private static StarterSensor? Pump(IReadOnlyList<StarterSensor> sensors) =>
-        sensors.Where(s => s.Kind == SensorKind.Fan && Has(s, "Pump")).OrderByDescending(s => s.HardwareKind == HardwareKind.Cooler).FirstOrDefault();
+        sensors.Where(s => s.Kind == SensorKind.Fan && Has(s, "Pump") && (s.HardwareKind == HardwareKind.Cooler || s.HasTurned != false)).OrderByDescending(s => s.HardwareKind == HardwareKind.Cooler).FirstOrDefault();
 
     private static bool HasMemoryUsed(IReadOnlyList<StarterSensor> sensors) =>
         sensors.Any(s => s is { HardwareKind: HardwareKind.Memory, Kind: SensorKind.Data } && Has(s, "Used") && !s.HardwareName.Contains("Virtual", StringComparison.OrdinalIgnoreCase));
