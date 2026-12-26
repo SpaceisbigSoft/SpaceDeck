@@ -180,30 +180,57 @@ public sealed class ReadingRulesTests
         Assert.Equal(c.PositionOf(45), f.PositionOf(45));
     }
 
-    /// <summary>The words beside a bar and in the sensor table, which no state changes.</summary>
+    /// <summary>The words beside a bar and in the sensor table, which no state changes, and a mark for each number in them.</summary>
     [Theory]
-    [InlineData(85.0, 95.0, null, null, "warns at 85, critical from 95", "limits 85 and 95")]
-    [InlineData(85.0, null, null, null, "warns at 85", "warns at 85")]
-    [InlineData(null, 95.0, null, null, "critical from 95", "critical from 95")]
-    [InlineData(null, null, 80.0, 60.0, "warns below 80, critical below 60", "limits below 80 and 60")]
-    [InlineData(85.0, null, null, 10.0, "warns at 85", "warns at 85")] // on two sides: "limits 85 and 10" would be wrong
-    [InlineData(80.0, 90.0, 20.0, 10.0, "warns below 20 or above 80", "warns below 20 or above 80")]
-    public void TwoLimits_AreAlwaysBothWritten(double? warning, double? critical, double? low, double? lowest, string text, string narrow)
+    [InlineData(85.0, 95.0, null, null, "warns at 85, critical from 95", "limits 85 and 95", "85 and 95", "0.85 0.95")]
+    [InlineData(85.0, null, null, null, "warns at 85", "warns at 85", "warns at 85", "0.85")]
+    [InlineData(null, 95.0, null, null, "critical from 95", "critical from 95", "critical from 95", "0.95")]
+    [InlineData(null, null, 80.0, 60.0, "warns below 80, critical below 60", "below 80 and 60", "80 and 60", "0.6v 0.8v")]
+    [InlineData(null, null, 80.0, null, "warns below 80", "warns below 80", "warns below 80", "0.8v")]
+    [InlineData(85.0, null, null, 10.0, "warns at 85, critical below 10", "below 10, above 85", "10 and 85", "0.1v 0.85")]
+    [InlineData(null, 95.0, 10.0, null, "warns below 10, critical from 95", "below 10, above 95", "10 and 95", "0.1v 0.95")]
+    [InlineData(80.0, 90.0, 20.0, 10.0, "warns below 20 or above 80", "below 20, above 80", "20 and 80", "0.2v 0.8")]
+    public void EveryWrittenLimit_HasItsMark(double? warning, double? critical, double? low, double? lowest, string text, string narrow, string shortest, string marks)
     {
         var facts = CpuTemperature() with { Rule = new AlertRule { WarningAbove = warning, CriticalAbove = critical, WarningBelow = low, CriticalBelow = lowest } };
         var scale = ReadingScale.Of(facts, culture: Us);
-        Assert.Equal((text, narrow), (scale.BothLimitsText, scale.NarrowLimitsText));
+        Assert.Equal((text, text, narrow, shortest), (scale.BothLimitsText, scale.Words.Full, scale.Words.Narrow, scale.Words.Shortest));
+        Assert.Equal(marks, string.Join(' ', scale.Marks.All.Select(m => m.At.ToString("0.##", Us) + (m.IsLow ? "v" : ""))));
+    }
+
+    /// <summary>A bar from 0 to 90 names only the limits it reaches; the table and the tooltip have both.</summary>
+    [Fact]
+    public void ATilesOwnScale_NamesOnlyWhatItReaches()
+    {
+        var facts = CpuTemperature() with { TileMinimum = 0, TileMaximum = 90 };
+        var short90 = ReadingScale.Of(facts, culture: Us);
+        Assert.Equal(("warns at 85", "warns at 85", "warns at 85, critical from 95"), (short90.Words.Full, short90.Words.Narrow, short90.BothLimitsText));
+        Assert.Single(short90.Marks.All);
+        var late = ReadingScale.Of(facts with { TileMinimum = 90, TileMaximum = 100 }, culture: Us);
+        Assert.Equal(("critical from 95", "critical from 95", 0.5), (late.Words.Full, late.Words.Single, late.SingleMark));
+        Assert.Equal(("", 0), (ReadingScale.Of(facts with { TileMaximum = 60 }, culture: Us) is var none ? none.Words.Full : null, none.Marks.All.Count()));
+
+        // A learned end grows when a reading passes the limit: the words must not come with the state.
+        var power = Facts(SensorKind.Power, HardwareKind.Cpu) with { Maximum = 180, Rule = new AlertRule { WarningAbove = 250 } };
+        Assert.Equal("warns at 250", ReadingScale.Of(power, culture: Us).Words.Full);
+    }
+
+    [Fact]
+    public void AGraphsLine_HasItsOwnNumber()
+    {
+        var scale = ReadingScale.Of(CpuTemperature() with { Rule = new AlertRule { WarningBelow = 10, CriticalAbove = 95 } }, culture: Us);
+        Assert.Equal(("critical from 95", 0.95), (scale.MarkText, scale.Mark));
     }
 
     [Fact]
     public void ARail_AndAStoppedFan_KeepTheirWords()
     {
         var rail = ReadingScale.Of(Facts(SensorKind.Voltage, HardwareKind.SuperIo, "+12V") with { Nominal = 12 }, culture: Us);
-        Assert.Equal(("warns below 11.4 or above 12.6", "warns below 11.4 or above 12.6"), (rail.BothLimitsText, rail.NarrowLimitsText));
+        Assert.Equal(("warns below 11.4 or above 12.6", "warns below 11.4 or above 12.6"), (rail.BothLimitsText, rail.Words.Full));
         var fan = Facts(SensorKind.Fan, HardwareKind.SuperIo, "Pump Fan") with { Maximum = 3620, Rule = new AlertRule { CriticalBelow = 200 } };
-        Assert.Equal("if it stops", ReadingScale.Of(fan, culture: Us).BothLimitsText);
+        Assert.Equal("if it stops", ReadingScale.Of(fan, culture: Us).Words.Narrow);
         var vram = Facts(SensorKind.SmallData, HardwareKind.Gpu, "GPU Memory Used") with { Maximum = 8192, MaximumIsReal = true };
-        Assert.Equal("limits 80 and 90 %", ReadingScale.Of(vram, culture: Us).NarrowLimitsText);
+        Assert.Equal("limits 80 and 90 %", ReadingScale.Of(vram, culture: Us).Words.Narrow);
     }
 
     [Fact]

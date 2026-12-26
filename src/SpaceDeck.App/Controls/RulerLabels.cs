@@ -14,6 +14,23 @@ public sealed class RulerLabels : Panel
         nameof(Mark), typeof(double), typeof(RulerLabels),
         new FrameworkPropertyMetadata(double.NaN, FrameworkPropertyMetadataOptions.AffectsArrange));
 
+    /// <summary>For words that end at a mark of their own; NaN = at <see cref="Mark"/>.</summary>
+    public static readonly DependencyProperty EndsAtProperty = DependencyProperty.RegisterAttached(
+        "EndsAt", typeof(double), typeof(RulerLabels),
+        new FrameworkPropertyMetadata(double.NaN, FrameworkPropertyMetadataOptions.AffectsParentArrange));
+
+    public static double GetEndsAt(DependencyObject element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        return (double)element.GetValue(EndsAtProperty);
+    }
+
+    public static void SetEndsAt(DependencyObject element, double value)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        element.SetValue(EndsAtProperty, value);
+    }
+
     /// <summary>The limit's share of the scale: its words end there. NaN = beside the end value.</summary>
     public double Mark
     {
@@ -46,7 +63,8 @@ public sealed class RulerLabels : Panel
             }
         }
 
-        double? LimitLeft(int index) => WidthOf(index) > 0 ? RulerGeometry.LimitTextLeft(finalSize.Width, Mark, WidthOf(index), WidthOf(0), WidthOf(1)) : null;
+        double MarkOf(int index) => GetEndsAt(InternalChildren[index]) is var own && double.IsFinite(own) ? own : Mark;
+        double? LimitLeft(int index) => WidthOf(index) > 0 ? RulerGeometry.LimitTextLeft(finalSize.Width, MarkOf(index), WidthOf(index), WidthOf(0), WidthOf(1)) : null;
         Put(0, 0);
         Put(1, Math.Max(0, finalSize.Width - WidthOf(1)));
         Put(2, (finalSize.Width - WidthOf(2)) / 2);

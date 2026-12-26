@@ -98,7 +98,7 @@
         </Grid>
         <StackPanel x:Name="Scale">
           <Grid Height="14">
-            <c:PeakRuler x:Name="Ruler" Value="{Binding Bar.Position}" Mark="{Binding Bar.Mark}" CriticalMark="{Binding Bar.CriticalMark}" Peak="{Binding Bar.PeakPosition}" State="{Binding Bar.State}"
+            <c:PeakRuler x:Name="Ruler" Value="{Binding Bar.Position}" Marks="{Binding Bar.Marks}" Peak="{Binding Bar.PeakPosition}" State="{Binding Bar.State}"
                          Fill="{Binding Bar.Fill, Mode=OneTime}" Visibility="{Binding Bar.HasRuler, Converter={StaticResource VisibleWhen}}" />
             <c:DeviationRuler Nominal="{Binding Bar.Nominal, Mode=OneTime}" Value="{Binding Bar.Position}" State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}"
                               Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}}" />
@@ -111,7 +111,9 @@
                        Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
             <TextBlock Text="{Binding Bar.ShortLimitText}" Style="{StaticResource PartSmall}"
                        Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
-            <TextBlock Text="{Binding Bar.FirstLimitText}" Style="{StaticResource PartSmall}"
+            <TextBlock Text="{Binding Bar.ShortestLimitText}" Style="{StaticResource PartSmall}"
+                       Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
+            <TextBlock c:RulerLabels.EndsAt="{Binding Bar.FirstLimitMark}" Text="{Binding Bar.FirstLimitText}" Style="{StaticResource PartSmall}"
                        Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
           </c:RulerLabels>
         </StackPanel>
@@ -254,7 +256,7 @@
               <ColumnDefinition Width="Auto" SharedSizeGroup="PartLimit" />
             </Grid.ColumnDefinitions>
             <Grid x:Name="Bars" Visibility="{Binding Sizes.HasBars, RelativeSource={RelativeSource AncestorType=v:PartView}, Converter={StaticResource VisibleWhen}}">
-              <c:PeakRuler x:Name="Ruler" VerticalAlignment="Center" Height="14" Value="{Binding Bar.Position}" Mark="{Binding Bar.Mark}" CriticalMark="{Binding Bar.CriticalMark}" Peak="{Binding Bar.PeakPosition}"
+              <c:PeakRuler x:Name="Ruler" VerticalAlignment="Center" Height="14" Value="{Binding Bar.Position}" Marks="{Binding Bar.Marks}" Peak="{Binding Bar.PeakPosition}"
                            State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}" Visibility="{Binding Bar.HasRuler, Converter={StaticResource VisibleWhen}}" />
               <c:DeviationRuler VerticalAlignment="Center" ShowsNominal="True" Nominal="{Binding Bar.Nominal, Mode=OneTime}" Value="{Binding Bar.Position}" State="{Binding Bar.State}" Fill="{Binding Bar.Fill, Mode=OneTime}"
                                 Visibility="{Binding Bar.IsDeviation, Converter={StaticResource VisibleWhen}}" />

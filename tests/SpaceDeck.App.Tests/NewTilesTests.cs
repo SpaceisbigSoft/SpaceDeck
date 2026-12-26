@@ -90,7 +90,7 @@ public sealed class NewTilesTests : IDisposable
         var bar = tile.Reading!.Bar;
         Assert.Equal((BarState.Normal, "", "69", " °C"), (bar.State, bar.StateText, bar.Number, bar.Unit));
         Assert.Equal((0.69, 0.85), (Math.Round(bar.Position, 4), Math.Round(bar.Mark, 4)));
-        Assert.Equal(0.95, Math.Round(bar.CriticalMark, 4));
+        Assert.Equal([0.85, 0.95], bar.Marks.All.Select(m => Math.Round(m.At, 4)));
         const string Both = "warns at 85, critical from 95";
         Assert.Equal((Both, "limits 85 and 95", "warns at 85"), (bar.LimitText, bar.ShortLimitText, bar.FirstLimitText));
 
@@ -100,6 +100,59 @@ public sealed class NewTilesTests : IDisposable
         Read(Package, 90, 62);
         Assert.Equal((Both, "limits 85 and 95", "warns at 85"), (bar.LimitText, bar.ShortLimitText, bar.FirstLimitText));
     }
+
+    [Fact]
+    public void AFanWithTwoLowLimits_HasTwoMarks()
+    {
+        _store.SensorsById[Fan].Rule = new AlertRule { SensorId = Fan, WarningBelow = 800, CriticalBelow = 600 };
+        using var tile = new TileViewModel(new TileSpec { Type = WidgetType.Bar, ColSpan = 3, RowSpan = 3, Sensors = [Fan], ScaleMin = 0, ScaleMax = 1000 }, _store, null!);
+        var bar = tile.Reading!.Bar;
+        Assert.Equal([new RulerMark(0.6, IsLow: true), new RulerMark(0.8, IsLow: true)], bar.Marks.All);
+        Assert.Equal(("warns below 800, critical below 600", "below 800 and 600", "below 800 and 600"), (bar.LimitText, bar.ShortLimitText, bar.ScaleText));
+    }
+
+    /// <summary>Between 100 px of scale texts: first a shorter form with both numbers, then one limit, which ends at its own mark.</summary>
+    [Theory]
+    [InlineData(200, 0)]
+    [InlineData(120, 1)]
+    [InlineData(80, 2)]
+    [InlineData(50, 3)]
+    public void WordsForTheLimits_GiveWayToShorterOnes(double width, int shown) => WpfApp.Run(true, () =>
+        WpfApp.Show(() =>
+        {
+            var panel = new RulerLabels { Mark = 0.95 };
+            foreach (var size in new double[] { 0, 0, 0, 150, 100, 60, 30 })
+            {
+                panel.Children.Add(new Border { Width = size, Height = 10 });
+            }
+
+            RulerLabels.SetEndsAt(panel.Children[6], 0.85);
+            return panel;
+        }, width, 40, view =>
+        {
+            var panel = (RulerLabels)view;
+            var left = Enumerable.Range(3, 4).Select(i => panel.Children[i].TranslatePoint(default, panel).X).ToList();
+            Assert.Equal(shown, Assert.Single(Enumerable.Range(0, 4), i => left[i] > -1000));
+            if (shown == 3)
+            {
+                Assert.Equal((0.85 * panel.ActualWidth) - 3 - 30, left[3], 3);
+            }
+        }));
+
+    /// <summary>The tick at the scale's end would close the gap of a limit that stands there.</summary>
+    [Fact]
+    public void AMarkAtTheVeryEnd_KeepsItsGap() => WpfApp.Run(true, () =>
+    {
+        var bar = new Ruler { Width = 100, Height = 20, Value = 1, Marks = RulerMarks.Of([new(0.8), new(1)]), State = BarState.Critical };
+        bar.Measure(new Size(100, 20));
+        bar.Arrange(new Rect(0, 0, 100, 20));
+        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(100, 20, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(bar);
+        var pixels = new byte[100 * 20 * 4];
+        bitmap.CopyPixels(pixels, 400, 0);
+        byte Alpha(int x) => pixels[(10 * 400) + (x * 4) + 3];
+        Assert.Equal((255, 0, 255, 0), (Alpha(50), Alpha(79), Alpha(90), Alpha(99)));
+    });
 
     /// <summary>Two marks on the bar, and the longest words that fit; a critical reading moves none of them.</summary>
     [Theory]
@@ -119,7 +172,7 @@ public sealed class NewTilesTests : IDisposable
                     .Select(t => (t.Text, At: t.TransformToAncestor(shown).Transform(default))).Where(t => t.At.X > -1000).Select(t => (t.Text, t.At.X, t.At.Y)),
             ];
             var ruler = Within<Ruler>(shown).Single(r => r.IsVisible);
-            Assert.Equal((0.85, 0.95), (Math.Round(ruler.Mark, 4), Math.Round(ruler.CriticalMark, 4)));
+            Assert.Equal([0.85, 0.95], ruler.Marks.All.Select(m => Math.Round(m.At, 4)));
             var before = Texts();
             Assert.Equal(["0", "100", words], before.Select(t => t.Text));
             Read(Package, 97, 61);
