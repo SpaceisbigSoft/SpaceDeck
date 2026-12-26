@@ -6,6 +6,7 @@ using SpaceDeck.App.ViewModels;
 using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Model;
+using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Status;
 
 namespace SpaceDeck.App.Tests;
@@ -108,6 +109,35 @@ public sealed class RemoteSnapshotTests : IDisposable
     {
         using var json = JsonDocument.Parse(RemoteSnapshot.Values(_store, 1000, [_dashboard], Status, newLook: false, revision: 7, profile: null));
         Assert.Equal(["t", "rev", "fp", "v"], json.RootElement.EnumerateObject().Select(p => p.Name));
+    }
+
+    /// <summary>A repeated value is shown, but the page's graph must not draw a point for it.</summary>
+    [Fact]
+    public void ARepeatedValue_IsMarked()
+    {
+        Assert.Equal(5, Sent().Count);
+        _store.SensorsById[Cpu].Update(97, 38, 97, 2000, isRepeated: true);
+        var sent = Sent();
+        Assert.Equal((6, 97, 1), (sent.Count, sent[0].GetInt32(), sent[5].GetInt32()));
+        _store.SensorsById[Cpu].Update(96, 38, 97, 3000);
+        Assert.Equal(5, Sent().Count);
+
+        List<JsonElement> Sent()
+        {
+            using var json = JsonDocument.Parse(RemoteSnapshot.Values(_store, 1000, [_dashboard], Status, newLook: false, revision: 0, profile: null));
+            return [.. json.RootElement.GetProperty("v").GetProperty(Cpu).EnumerateArray().Select(e => e.Clone())];
+        }
+    }
+
+    [Fact]
+    public void ASwitchedOffCard_IsCalledThatOnThePage()
+    {
+        _store.ApplyCatalog(new SensorCatalog(3, [new HardwareInfo("lhm:/intelcpu/0", "Intel Core i9-14900K", HardwareKind.Cpu, null, "lhm")],
+            [new SensorInfo(Cpu, "lhm:/intelcpu/0", "CPU Package", SensorKind.Temperature, "°C", "lhm", null)]));
+        _store.CollectorStatus = new CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: false);
+        using var json = JsonDocument.Parse(RemoteSnapshot.Values(_store, 1000, [_dashboard], Status, newLook: true, revision: 7, profile: null));
+        var row = json.RootElement.GetProperty("b").GetProperty("list")[0];
+        Assert.Equal(("Switched off", "RTX 3060 Ti"), (row[8].GetString(), row[9].GetString()));
     }
 
     /// <summary>The samples are copied on the UI thread and written on another, while readings go on.</summary>

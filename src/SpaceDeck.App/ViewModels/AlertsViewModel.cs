@@ -274,6 +274,7 @@ public sealed partial class AlertsViewModel : ObservableObject
             else if (e.PropertyName == nameof(SensorStore.CollectorStatus))
             {
                 FindMissingRules(); // or "Switched off"
+                FindBlocked();
                 OnPropertyChanged(nameof(NothingRightNowText));
             }
             else if (e.PropertyName is nameof(SensorStore.IsStale) or nameof(SensorStore.StaleText) or nameof(SensorStore.LastUpdate) or nameof(SensorStore.SourceStatuses))
@@ -305,9 +306,9 @@ public sealed partial class AlertsViewModel : ObservableObject
     public StatusLineService Status { get; }
 
     /// <summary>"Active now" without a row. While readings are waited for nothing was checked, so nothing is said to be fine.</summary>
-    public string NothingActiveText => Status.Line.Severity == StatusSeverity.Waiting ? "Waiting for readings." : "Nothing needs attention.";
+    public string NothingActiveText => Status.Line.Severity == StatusSeverity.Waiting ? "Waiting for readings." : NothingRightNowText;
 
-    /// <summary>The classic page's "Right now" without a row. From the store: the status line rests in that look.</summary>
+    /// <summary>The classic page's "Right now" without a row: what keeps limits from warning, or that all is well. From the store: the status line rests in that look.</summary>
     public string NothingRightNowText => _store.IsStale ? $"{_store.StaleText ?? "No data"}."
         : _store.LastUpdate is null ? "Waiting for readings."
         : AppNotices.SourceProblem(_store.SourceStatuses, _store.Hardware) is { Status: SourceStatus.Error, Message: { Length: > 0 } problem } ? problem // as in the bar above
@@ -323,6 +324,15 @@ public sealed partial class AlertsViewModel : ObservableObject
     private string? _swapNotice;
 
     public static StatusAction CheckSwapAction { get; } = new(StatusActionKind.CheckSwap, "Check…");
+
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName == nameof(NothingRightNowText))
+        {
+            OnPropertyChanged(nameof(NothingActiveText));
+        }
+    }
 
     /// <summary>
     /// Limits that are on and can't warn, as their sensor isn't there or is switched off (a memory stick's stays in the list then).

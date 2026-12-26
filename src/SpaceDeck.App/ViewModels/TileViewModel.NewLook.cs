@@ -42,10 +42,10 @@ public sealed partial class TileViewModel
     /// <summary>All readings stopped: the status line says so once, and the tile only shows dashes.</summary>
     public bool HasStopped => _store.IsStale;
 
-    /// <summary>Some, not all, of the tile's sensors are gone.</summary>
-    public bool NeedsRepair => MissingCount > 0 && !IsMissing && !IsWaiting;
+    /// <summary>Some, not all, of the tile's sensors are gone, and not just switched off.</summary>
+    public bool NeedsRepair => GoneCount > 0 && !IsMissing && !IsWaiting;
 
-    /// <summary>In place of the number: "–", "Waiting", "Not found".</summary>
+    /// <summary>In place of the number: "–", "Waiting", "Not found", "Switched off".</summary>
     public string StateWord => State.Kind switch
     {
         ReadingStateKind.Live or ReadingStateKind.StoppedFan => "",
@@ -53,11 +53,11 @@ public sealed partial class TileViewModel
         _ => State.ShortText,
     };
 
-    /// <summary>The line below it: since when, what it waits for, or which device is gone.</summary>
+    /// <summary>The line below it: since when, what it waits for, or which device is gone or switched off.</summary>
     public string StateLine => State.Kind switch
     {
         ReadingStateKind.NoReading or ReadingStateKind.Waiting => State.Text,
-        ReadingStateKind.NotFound => State.Device ?? "",
+        ReadingStateKind.NotFound or ReadingStateKind.SwitchedOff => State.Device ?? "",
         _ => "",
     };
 

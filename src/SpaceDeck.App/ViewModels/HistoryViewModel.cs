@@ -78,9 +78,13 @@ public sealed partial class HistoryViewModel : ObservableObject
     [ObservableProperty]
     private bool _isFull;
 
-    /// <summary>"Not found: GPU Core, GPU Hot Spot": chosen sensors that aren't there; null without any, or while they are waited for.</summary>
+    /// <summary>"Not found: GPU Core, GPU Hot Spot", or "Switched off: …": chosen sensors that aren't there; null without any, or while they are waited for.</summary>
     [ObservableProperty]
     private string? _notFoundText;
+
+    /// <summary>Some of them aren't just switched off, so another sensor can take their place.</summary>
+    [ObservableProperty]
+    private bool _canReplaceMissing;
 
     /// <summary>What the list of sensors says when the search finds none; null while there are rows.</summary>
     [ObservableProperty]
@@ -117,7 +121,7 @@ public sealed partial class HistoryViewModel : ObservableObject
             {
                 _ = LoadLongAsync();
             }
-            else if (e.PropertyName == nameof(SensorStore.IsSettling))
+            else if (e.PropertyName is nameof(SensorStore.IsSettling) or nameof(SensorStore.SwitchedOff))
             {
                 UpdateNotFound();
             }
@@ -545,14 +549,19 @@ public sealed partial class HistoryViewModel : ObservableObject
     }
 
     /// <summary>The chosen sensors that aren't there. Not a calculated one: it is only gone when the user deleted it.</summary>
-    private List<string> MissingIds() => _store.IsSettling || _store.Sensors.Count == 0 ? []
-        : [.. _settings.HistorySensors.Where(id => !_store.SensorsById.ContainsKey(id) && !CalculatedSensor.IsCalculated(id))];
+    private List<string> MissingIds(bool switchedOff = false) => (_store.IsSettling && !switchedOff) || _store.Sensors.Count == 0 ? []
+        : [.. _settings.HistorySensors.Where(id => !_store.SensorsById.ContainsKey(id) && !CalculatedSensor.IsCalculated(id)
+            && _store.IsSwitchedOff(ReadingState.KindOfId(id)) == switchedOff)];
 
     private void UpdateNotFound()
     {
-        var names = MissingIds().Select(id =>
-            _store.Customizations.Get(id)?.Name ?? (_store.Customizations.Known(id) is { } known ? known.FirstName ?? known.Name : null) ?? "a sensor").Distinct().ToList();
-        NotFoundText = names.Count == 0 ? null : "Not found: " + string.Join(", ", names);
+        var (gone, off) = (MissingIds(), MissingIds(switchedOff: true));
+        var parts = new[] { Say("Not found", gone), Say("Switched off", off) }.OfType<string>().ToList();
+        NotFoundText = parts.Count == 0 ? null : string.Join(" · ", parts);
+        CanReplaceMissing = gone.Count > 0;
+
+        string? Say(string what, List<string> ids) => ids.Count == 0 ? null : $"{what}: " + string.Join(", ", ids.Select(id =>
+            _store.Customizations.Get(id)?.Name ?? (_store.Customizations.Known(id) is { } known ? known.FirstName ?? known.Name : null) ?? "a sensor").Distinct());
     }
 
     /// <summary>Everything that used the first missing sensor takes another one, as "Replace sensor…" on a tile does it.</summary>

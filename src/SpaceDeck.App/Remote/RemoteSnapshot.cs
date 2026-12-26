@@ -178,7 +178,8 @@ internal static class RemoteSnapshot
     }
 
     /// <summary>
-    /// One frame per reading: id → [value, text, level, min text, max text]. One more without values when the readings stop.
+    /// One frame per reading: id → [value, text, level, min text, max text], and 1 at the end for a value that
+    /// is only repeated (<see cref="SensorItem.IsRepeated"/>): the page shows it and draws no point for it. One more without values when the readings stop.
     /// "rev" is the state's revision the frame belongs to, "fp" the active fan profile. In the new look also "st", the status line, and "b", per tile what its bars show (<see cref="WriteBars"/>).
     /// </summary>
     public static string Values(SensorStore store, long timestampUnixMs, IReadOnlyList<DashboardDocumentViewModel> dashboards, Core.Status.StatusLine status, bool newLook, long revision, string? profile)
@@ -208,6 +209,11 @@ internal static class RemoteSnapshot
                 w.WriteNumberValue((int)s.Level);
                 w.WriteStringValue(s.DisplayMin);
                 w.WriteStringValue(s.DisplayMax);
+                if (s.IsRepeated)
+                {
+                    w.WriteNumberValue(1);
+                }
+
                 w.WriteEndArray();
             }
 
@@ -295,7 +301,7 @@ internal static class RemoteSnapshot
         w.WriteStringValue(scale?.LimitTextFor(state));
         w.WriteStringValue(stateWords);
         w.WriteStringValue(words?.ShortText);
-        w.WriteStringValue(words is { Kind: ReadingStateKind.NotFound } ? words.Device : words?.Text);
+        w.WriteStringValue(words is { Kind: ReadingStateKind.NotFound or ReadingStateKind.SwitchedOff } ? words.Device : words?.Text);
         NumberValue(w, isShown ? scale!.Minimum : null);
         NumberValue(w, isShown ? scale!.Maximum : null);
     }
@@ -405,12 +411,20 @@ internal static class RemoteSnapshot
     /// <summary>Things a tile shows that the desktop works out from live sensors: core cells, throughput, fan duty.</summary>
     private static void WriteExtras(Utf8JsonWriter w, TileSpec tile, SensorStore store, bool newLook)
     {
+        if (!TileSpec.NeedsNoSensor(tile.Type) && tile.Sensors.Count > 0 && tile.Sensors.All(id => TileDevices.SensorFor(tile, id, store) is null)
+            && SwitchedOffState(tile, store) is { } off)
+        {
+            w.WriteStartObject(tile.Id);
+            w.WriteString("state", off.TextWithDevice);
+            w.WriteEndObject();
+            return;
+        }
+
         // The classic page only says more than before 0.3 where another card has the sensor's id: it used to show that card's reading.
         if (TileDevices.IsSingleSensor(tile.Type) && TileDevices.Of(tile, store) is { } device && TileDevices.SensorFor(tile, store) is null
             && (newLook || store.SensorsById.ContainsKey(tile.Sensors[0])))
         {
-            var state = store.IsSettling ? ReadingState.WaitingFor(device.Kind)
-                : ReadingState.NotFound(device.Name is { } name ? Core.Formatting.DisplayNames.Short(name) : null);
+            var state = store.StateOfMissing(device.Kind, device.Name is { } name ? Core.Formatting.DisplayNames.Short(name) : null);
             w.WriteStartObject(tile.Id);
             w.WriteString("state", state.TextWithDevice);
             w.WriteEndObject();
@@ -461,7 +475,8 @@ internal static class RemoteSnapshot
                 var plan = Sections.Plan(tile, store.Sensors, boardName: store.MotherboardName, firstNames: store.Customizations.FirstHardware);
                 w.WriteStartObject(tile.Id);
                 w.WriteString("title", plan.Kind.Title);
-                if ((newLook || plan.IsMissing) && ViewModels.SectionTile.StateOf(plan, store) is { HasValue: false } state)
+                if (ViewModels.SectionTile.StateOf(plan, store) is { HasValue: false } state
+                    && (newLook || plan.IsMissing || state.Kind == ReadingStateKind.SwitchedOff))
                 {
                     w.WriteString("state", state.TextWithDevice); // shown when there are no rows
                 }
@@ -513,6 +528,15 @@ internal static class RemoteSnapshot
                 w.WriteEndObject();
                 break;
         }
+    }
+
+    /// <summary>What a tile without any of its sensors says when the first of them is only switched off, as on the PC; else null.</summary>
+    private static ReadingState? SwitchedOffState(TileSpec tile, SensorStore store)
+    {
+        var device = TileDevices.Of(tile, tile.Sensors[0], store);
+        var kind = device?.Kind ?? ReadingState.KindOfId(tile.Sensors[0]);
+        var name = device?.Name ?? store.Customizations.Known(tile.Sensors[0])?.Hardware;
+        return store.IsSwitchedOff(kind) ? ReadingState.SwitchedOff(name is null ? null : Core.Formatting.DisplayNames.Short(name)) : null;
     }
 
     /// <summary>JSON has no NaN/Infinity: write null instead of throwing.</summary>

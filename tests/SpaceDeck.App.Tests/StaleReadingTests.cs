@@ -40,6 +40,27 @@ public class StaleReadingTests
         Assert.Equal(3, item.History.Count);
     }
 
+    /// <summary>The classic look's mark went on and off with every reading at a limit.</summary>
+    [Fact]
+    public void AReadingAtItsLimit_KeepsItsLevel_AlsoByATilesOwnLimit()
+    {
+        var item = new SensorItem(new SensorInfo("cpu", "cpu", "CPU Package", SensorKind.Temperature, "°C", "lhm", null), "CPU", HardwareKind.Cpu, new DisplayOptions());
+        using var tile = new TileReading(item, new Core.Dashboards.TileSpec { Warning = 70 }, new DisplayOptions());
+        Assert.Equal([(false, true), (true, true), (true, true), (false, true), (false, false), (false, false)], new[] { 79f, 80, 79, 78, 68, 69 }.Select(Read));
+        Read(80);
+        item.Rule = new Core.Alerts.AlertRule { WarningAbove = 81 }; // another limit starts over
+        Assert.Equal(ValueLevel.Normal, item.Level);
+        Read(81);
+        item.Blank();
+        Assert.Equal((false, false), Read(69));
+
+        (bool Sensor, bool Tile) Read(float value)
+        {
+            item.Update(value, 20, 90, 1000);
+            return (item.Level == ValueLevel.Warning, tile.Level == ValueLevel.Warning);
+        }
+    }
+
     [Fact]
     public void ARepeatedValue_StaysOnScreen_ButIsNoReading()
     {

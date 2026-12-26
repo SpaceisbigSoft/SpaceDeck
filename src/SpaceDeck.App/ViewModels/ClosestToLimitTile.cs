@@ -172,7 +172,9 @@ public sealed partial class ClosestToLimitTile : ObservableObject, IDisposable
         row.IsPast = entry.IsPast;
         row.State = entry.State;
         row.ShareText = entry.ShareText();
-        row.ValueText = facts.Kind is SensorKind.Data or SensorKind.SmallData && facts.MaximumIsReal
+        row.ValueText = facts.Kind == SensorKind.Throughput && sensor.Value is not null ? sensor.DisplayValue // it keeps its unit
+            : facts.Kind == SensorKind.Throughput && row.ValueText.Length > 0 ? row.ValueText // a missed reading: the last one stands in
+            : facts.Kind is SensorKind.Data or SensorKind.SmallData && facts.MaximumIsReal
             ? ReadingText.Memory(facts.Kind, entry.Value, facts.Maximum)
             : ReadingText.Tile(facts.Kind, (float)entry.Value, null, sensor.HasNominal, _store.TemperatureUnit);
         row.LimitText = limits.LimitTextFor(entry.State);

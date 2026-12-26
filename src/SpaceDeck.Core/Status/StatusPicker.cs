@@ -243,7 +243,8 @@ public static class StatusPicker
 
             // Information, as with "Not found": but nobody would notice that a warning can't come any more.
             problems.AddRange(input.Blocked.Select(b => new Problem(StatusSeverity.Info, $"{b.Name} has no value, so its limits and rules don’t work. {b.Why}",
-                b.NotFound.Count > 0 ? new(StatusActionKind.ReplaceInput, "Replace…", b.SensorId) : null, b.SensorId)));
+                b.NotFound.Count > 0 ? new(StatusActionKind.ReplaceInput, "Replace…", b.SensorId)
+                    : b.SwitchedOff.Count > 0 ? ShowChecks : null, b.SensorId)));
         }
 
         if (SwitchedOff(input) is { Count: > 0 } off)

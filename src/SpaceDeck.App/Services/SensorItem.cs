@@ -36,7 +36,10 @@ public sealed class SensorItem : ObservableObject
     private const float TemperatureWarning = 80f;
     private const float TemperatureCritical = 90f;
 
+    private static readonly AlertRule TemperatureLimits = new() { WarningAbove = TemperatureWarning, CriticalAbove = TemperatureCritical };
+
     private readonly DisplayOptions _display;
+    private readonly HeldLevel _held = new();
     private ValueLevel _level;
     private double _scaleMaximum;
 
@@ -611,6 +614,7 @@ public sealed class SensorItem : ObservableObject
     {
         History.AddGap();
         IsRepeated = false;
+        _held.Forget();
         var wasStale = IsStale;
         _missedReadings = SensorAdvisories.StaleAfterMissedReadings;
         if (IsStale != wasStale)
@@ -734,6 +738,18 @@ public sealed class SensorItem : ObservableObject
     private void UpdateLevel()
     {
         var level = LevelOf(_rule, IsRuleArmed, Kind, IsAdvanced, Nominal, Value);
+
+        // At its limit the mark went on and off with every reading: it stays until the reading is clearly back.
+        var limits = _rule is not null ? (IsRuleArmed && _rule.Enabled ? _rule : null) : Kind == SensorKind.Temperature && !IsAdvanced ? TemperatureLimits : null;
+        if (limits is not null)
+        {
+            level = (ValueLevel)_held.Next(limits, Value);
+        }
+        else
+        {
+            _held.Forget();
+        }
+
         if (level != _level)
         {
             _level = level;

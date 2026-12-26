@@ -2,8 +2,10 @@ using System.ComponentModel;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using SpaceDeck.App.Themes;
+using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Dashboards;
 using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.Readings;
 
 namespace SpaceDeck.App.Services;
 
@@ -15,6 +17,7 @@ public sealed class TileReading : ObservableObject, IDisposable
 {
     private readonly TileSpec _spec;
     private readonly DisplayOptions _display;
+    private readonly HeldLevel _held = new();
     private ValueLevel _level;
     private ReadingBar? _bar;
 
@@ -85,14 +88,7 @@ public sealed class TileReading : ObservableObject, IDisposable
             return Sensor.Level;
         }
 
-        if (Sensor.Value is not { } v || float.IsNaN(v))
-        {
-            return ValueLevel.Normal;
-        }
-
-        return _spec.Critical is { } c && v >= c ? ValueLevel.Critical
-            : _spec.Warning is { } w && v >= w ? ValueLevel.Warning
-            : ValueLevel.Normal;
+        return (ValueLevel)_held.Next(new AlertRule { WarningAbove = _spec.Warning, CriticalAbove = _spec.Critical }, Sensor.Value);
     }
 
     private void OnSensorChanged(object? sender, PropertyChangedEventArgs e)
@@ -114,6 +110,11 @@ public sealed class TileReading : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(MinMaxText));
                 break;
             case nameof(SensorItem.State):
+                if (Sensor.IsStale)
+                {
+                    _held.Forget();
+                }
+
                 OnPropertyChanged(nameof(State));
                 break;
             case nameof(SensorItem.ScaleMaximum):

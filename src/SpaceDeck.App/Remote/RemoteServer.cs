@@ -122,6 +122,10 @@ public sealed partial class RemoteServer : ObservableObject, IDisposable
             {
                 Reload(); // what is still missing now says "Not found" instead of "Waiting"
             }
+            else if (e.PropertyName == nameof(SensorStore.SwitchedOff))
+            {
+                Reload(); // or "Switched off"
+            }
             else if (e.PropertyName == nameof(SensorStore.TemperatureUnit))
             {
                 Reload(); // the charts' axis

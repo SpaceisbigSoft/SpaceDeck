@@ -152,6 +152,15 @@ public sealed class AutomationAppTests : IDisposable
         store.SaveCalculated(total);
         Assert.Equal("No value. Not found: lhm:/gone/temperature/0. No reading: Download.", BlockedSensors.Of(store, total.SensorId)!.Reason);
 
+        // Switched off: named, and nothing has to take its place.
+        total.Inputs = [Package, "lhm:/gpu-nvidia/0/power/0"];
+        store.SaveCalculated(total);
+        Assert.Single(BlockedSensors.Of(store, total.SensorId)!.NotFound);
+        store.CollectorStatus = new Core.Protocol.CollectorStatusMessage(1000, true, true, true, 3600, true, true, "x", null, MemoryTemperaturesEnabled: true, GpuEnabled: false);
+        Assert.Equal("No value. Switched off: lhm:/gpu-nvidia/0/power/0.", BlockedSensors.Of(store, total.SensorId)!.Reason);
+        row.Update(isActive: false, isWithoutReading: true, store);
+        Assert.False(row.CanReplace);
+
         // There, but it never delivered.
         total.Inputs = [Package, Download];
         store.SaveCalculated(total);
