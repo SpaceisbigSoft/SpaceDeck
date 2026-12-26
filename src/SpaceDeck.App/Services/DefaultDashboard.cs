@@ -155,10 +155,11 @@ public static class DefaultDashboard
 
     /// <summary>
     /// The pump that a tile or the tray shows: the first that turns or isn't read yet, else the cooler's own, else one that has stopped.
-    /// Null when there are only headers where nothing has ever turned: many boards list one that is empty.
+    /// Null when there are only headers where nothing has ever turned: many boards list one that is empty. Outside a start nobody
+    /// waits for a reading any more, but a header that comes with the driver hasn't given its first one yet either.
     /// </summary>
     internal static SensorItem? PumpToShow(IReadOnlyList<SensorItem> pumps) =>
-        pumps.FirstOrDefault(p => p.Value is null ? Sections.HasTurned(p) != false : p.Value > 0)
+        pumps.FirstOrDefault(p => p.Value is null ? !p.HasDelivered || Sections.HasTurned(p) != false : p.Value > 0)
         ?? pumps.FirstOrDefault(p => p.HardwareKind == HardwareKind.Cooler)
         ?? pumps.FirstOrDefault(p => Sections.HasTurned(p) == true);
 

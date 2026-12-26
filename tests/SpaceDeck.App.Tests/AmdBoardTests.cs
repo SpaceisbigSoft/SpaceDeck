@@ -91,6 +91,14 @@ public sealed class AmdBoardTests
             WpfApp.Settle();
         }
 
+        /// <summary>Other values for the same sensor list.</summary>
+        public void Read(params Reading[] readings)
+        {
+            Assert.Equal(_readings.Select(r => r.Id), readings.Select(r => r.Id));
+            _readings = readings;
+            Read();
+        }
+
         public string? PumpTile => First.Tiles.Find(t => t.Title is "Pump" or "Board pump" or "Cooler pump") is { } tile ? NameOf(tile.Sensors[0]) : null;
 
         public string NameOf(string id) => Store.SensorsById[id].OriginalName;
@@ -318,6 +326,57 @@ public sealed class AmdBoardTests
         var line = pc.Checks().Checks.Single(c => c.Title == "Motherboard fans and voltages");
         Assert.Equal(isRead ? DiagnosticState.Ok : DiagnosticState.Warning, line.State);
         Assert.Contains(Sections.Available(pc.Store.Sensors), c => c.Kind == Sections.Motherboard);
+    });
+
+    private static Reading[] TwoPumps(float water, float aio) => [Cpu, .. Fans("lhm:/lpc/nct6701d/0", ("CPU Fan", 1200), ("Water Pump", water), ("AIO Pump", aio))];
+
+    [Fact]
+    public void ThePumpIsChosenOnce_AlsoWhileStillStarting() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc("ASUS ROG CROSSHAIR X870E APEX", TwoPumps(0, 2900));
+        pc.Read();
+        Assert.Equal("AIO Pump", pc.PumpTile);
+        var tiles = pc.First.Tiles;
+        pc.Read(TwoPumps(2000, 0));
+        pc.Read(TwoPumps(0, 2900));
+        pc.Store.ShowSettling(false);
+        pc.Read(TwoPumps(2000, 0));
+        Assert.Same(tiles, pc.First.Tiles);
+    });
+
+    /// <summary>The graphics card's reader starts again just when the fans are chosen.</summary>
+    [Fact]
+    public void ACardThatIsGoneForAMoment_KeepsItsTiles() => WpfApp.Run(true, () =>
+    {
+        Reading card = new("lhm:/gpu-nvidia/0", HardwareKind.Gpu, SensorKind.Temperature, 0, "GPU Core", 50);
+        using var pc = new Pc("ASUS ROG STRIX X870E-E GAMING WIFI", [.. TwoPumps(0, 2900), card]);
+        pc.Find(TwoPumps(0, 2900));
+        pc.Read();
+        pc.Store.ShowSettling(false);
+        pc.Read();
+        Assert.Contains(pc.First.Tiles, t => t.Sensors.Contains(card.Id));
+        pc.Find([.. TwoPumps(0, 2900), card]);
+        pc.Read();
+        Assert.Contains(pc.First.Tiles, t => t.Sensors.Contains(card.Id));
+        Assert.Equal("AIO Pump", pc.PumpTile);
+    });
+
+    /// <summary>The motherboard comes only after PawnIO was installed, long after the start.</summary>
+    [Theory]
+    [InlineData(2900, "AIO Pump")]
+    [InlineData(0, null)]
+    public void ABoardThatComesLater_BringsItsPump_IfItTurns(float rpm, string? expected) => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc("ASUS ROG STRIX X870E-E GAMING WIFI", Cpu);
+        pc.Read();
+        pc.Store.ShowSettling(false);
+        pc.Read();
+        pc.Find([Cpu, .. Fans("lhm:/lpc/nct6701d/0", ("CPU Fan", 1200), ("AIO Pump", null))]);
+        Assert.Equal("AIO Pump", pc.PumpTile); // nobody knows yet
+        pc.Read();
+        Assert.Equal("AIO Pump", pc.PumpTile);
+        pc.Read([Cpu, .. Fans("lhm:/lpc/nct6701d/0", ("CPU Fan", 1200), ("AIO Pump", rpm))]);
+        Assert.Equal(expected, pc.PumpTile);
     });
 
     /// <summary>Gigabyte's MA790X-DS4 has two duties for the processor's fan, the second under the number of another fan.</summary>
