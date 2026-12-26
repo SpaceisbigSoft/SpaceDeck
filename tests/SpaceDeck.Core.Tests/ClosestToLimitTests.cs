@@ -173,6 +173,17 @@ public sealed class ClosestToLimitTests
         Assert.Equal(["one", "two"], Ids(Pair(99, 98)));
     }
 
+    /// <summary>"past it" stood beside 84 °C with a limit of 85.</summary>
+    [Fact]
+    public void WhileOnlyTheMarkStands_TheWordsGoByTheReading()
+    {
+        var held = Temperature("cpu", 84, 85, peak: 84);
+        held = held with { Facts = held.Facts with { Held = AlertLevel.Warning } };
+        var entries = Update(Temperature("near", 99.5, 100), held);
+        Assert.Equal(["cpu", "near"], entries.Select(e => e.Facts.Id)); // the marked one is first
+        Assert.Equal((BarState.Warning, false, "99 %", "99 %"), (entries[0].State, entries[0].IsPast, entries[0].ShareText(En), entries[0].PeakText(En)));
+    }
+
     /// <summary>The same readings for as long as an entry must be nearer.</summary>
     private List<string> Lasting(params LimitReading[] readings)
     {
@@ -192,7 +203,13 @@ public sealed class ClosestToLimitTests
         Assert.Equal(["core1"], Ids(Cores(70, 69)));
         var same = Assert.Single(Update(Cores(70, 71)));
         Assert.Equal(("core1", 0.76), (same.Facts.Id, same.PeakShare)); // the peak of all of them
-        Assert.Equal(["core2"], Ids(Cores(70, 73)));
+        for (var i = 0; i < 20; i++)
+        {
+            Assert.Equal(["core1"], Ids(Cores(70, i % 2 == 0 ? 75 : 68))); // the hottest changed with every reading
+        }
+
+        Assert.Equal(["core1"], Ids(Cores(70, 73)));
+        Assert.Equal(["core2"], Lasting(Cores(70, 73)));
     }
 
     [Fact]

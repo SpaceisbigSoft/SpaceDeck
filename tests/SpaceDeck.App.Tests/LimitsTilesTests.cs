@@ -135,9 +135,13 @@ public sealed class LimitsTilesTests
 
         // The same objects, moved: a bar must not jump to another reading's place.
         var core = closest.Shown[3];
+        pc.Read(Core, 80); // at its limit: ahead at once, and not only after ten seconds
+        closest.Refresh();
+        Assert.Same(core, closest.Shown[1]);
         pc.Read(Core, 79);
         closest.Refresh();
         Assert.Same(core, closest.Shown[1]);
+        Assert.Equal((false, BarState.Warning), (core.IsPast, core.State)); // the mark stays a little, the words don't
         Assert.Same(vram, closest.Shown[0]);
         closest.Fits = 2;
         Assert.Equal(["VRAM", "GPU core"], closest.Shown.Select(r => r.Name));

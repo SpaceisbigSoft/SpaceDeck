@@ -504,7 +504,7 @@ public static class StatusPicker
             return $"No {alert.Name} reading{since}." + (value is null ? "" : $" It was {value}{limit}.");
         }
 
-        return value is null ? $"{alert.Name}: no reading." : $"{alert.Name} is {(alert.IsHeld ? "back at " : "")}{value}{limit}.";
+        return value is null ? $"{alert.Name}: no reading." : $"{alert.Name} is {(alert.IsHeld || alert.IsJustBack ? "back at " : "")}{value}{limit}.";
     }
 
     /// <summary>", warns at 95", ", critical at or below 200": the limit it is past; empty when the rule has none for this level.</summary>

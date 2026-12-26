@@ -28,8 +28,9 @@ public sealed record WatchedSensor(string Name, SensorKind Kind, double? LastVal
 /// limit has no mark any more: it is still listed, but not counted.
 /// </summary>
 /// <remarks>
-/// <para>A mark comes with the first reading past its limit; what is counted changes only once a reading has been past its limit, or back within
-/// it, for <see cref="Stays"/>: a processor under load crosses its limit for a second again and again. Meanwhile, and for
+/// <para>A mark comes with the first reading past its limit and stays until it is clearly back (<see cref="LimitMemory"/>). What is
+/// counted changes only once that has lasted for <see cref="Stays"/>, and a count begins only with a reading that is itself past the
+/// limit, not one that merely still has its mark: a processor under load touches its limit for a second again and again. Meanwhile, and for
 /// <see cref="Quiet"/> after, <see cref="HasUncounted"/> keeps the top from saying that nothing is past a limit.</para>
 /// <para>All cores of a processor that only borrow its limit count as one, named after one of the worst; so do the readings
 /// of one memory.</para>
@@ -80,9 +81,9 @@ public sealed class LimitWatch
 
             var id = reading.Facts.Id;
             _limited.Add(id);
-            var shown = new Shown(reading, limits, LevelOf(reading));
-            if (!worst.TryGetValue(id, out var other) || shown.Level > other.Level
-                || (shown.Level == other.Level && limits.Source == LimitSource.AlertRule && other.Limits.Source != LimitSource.AlertRule))
+            var shown = new Shown(reading, limits, LevelOf(reading), StrictLevelOf(reading));
+            if (!worst.TryGetValue(id, out var other) || shown.Level > other.Level || (shown.Level == other.Level && shown.Strict > other.Strict)
+                || (shown.Level == other.Level && shown.Strict == other.Strict && limits.Source == LimitSource.AlertRule && other.Limits.Source != LimitSource.AlertRule))
             {
                 worst[id] = shown;
             }
@@ -101,15 +102,17 @@ public sealed class LimitWatch
         {
             var alert = raised.GetValueOrDefault(key);
             var level = shown.Max(s => s.Level);
+            var strict = shown.Max(s => s.Strict);
             if (!_items.TryGetValue(key, out var item))
             {
                 _items[key] = item = new Item();
             }
 
             var isRepeated = shown.TrueForAll(s => s.Reading.IsRepeated);
-            item.Warning.Update(level >= AlertLevel.Warning, alert?.Level >= AlertLevel.Warning, now, Stays, isRepeated);
-            item.Critical.Update(level >= AlertLevel.Critical, alert?.Level >= AlertLevel.Critical, now, Stays, isRepeated);
+            item.Warning.Update(strict >= AlertLevel.Warning, level >= AlertLevel.Warning, alert?.Level >= AlertLevel.Warning, now, Stays, isRepeated);
+            item.Critical.Update(strict >= AlertLevel.Critical, level >= AlertLevel.Critical, alert?.Level >= AlertLevel.Critical, now, Stays, isRepeated);
             var counted = item.Critical.IsOn ? AlertLevel.Critical : item.Warning.IsOn ? AlertLevel.Warning : AlertLevel.Normal;
+            item.IsJustBack = counted != AlertLevel.Normal && strict < counted && now - (counted == AlertLevel.Critical ? item.Critical : item.Warning).LastPast >= Stays;
             isUncounted |= level != AlertLevel.Normal && counted == AlertLevel.Normal;
 
             // The one named stays while it is among the worst: the hottest core changes with every reading.
@@ -145,7 +148,7 @@ public sealed class LimitWatch
                 continue;
             }
 
-            Add(id, spell.Level, spell.Since, spell.IsHeld);
+            Add(id, spell.Level, spell.Since, spell.IsHeld, item?.IsJustBack == true);
         }
 
         foreach (var alert in alerts.Where(a => !listed.Contains(a.SensorId)))
@@ -155,7 +158,7 @@ public sealed class LimitWatch
 
         return result;
 
-        void Add(string id, AlertLevel level, DateTime since, bool isHeld)
+        void Add(string id, AlertLevel level, DateTime since, bool isHeld, bool isJustBack = false)
         {
             listed.Add(id);
             var alert = raised.GetValueOrDefault(id);
@@ -172,6 +175,7 @@ public sealed class LimitWatch
                 IsSilenced: alert?.IsSilenced == true, sensor.IsLost, sensor.LastReading, isHeld, alert?.IsMonitoring == true)
             {
                 Raised = alert?.Level ?? AlertLevel.Normal,
+                IsJustBack = isJustBack,
                 IsOnlyShown = alert is null && !IsOwnRule(shown),
                 IsSectionLimit = alert is null && bySection,
                 IsOneOfTheCores = shown is not null && IsBorrowingCore(shown, raised),
@@ -192,6 +196,10 @@ public sealed class LimitWatch
         };
     }
 
+    /// <summary>The level of the reading itself, whatever mark it still has.</summary>
+    private static AlertLevel StrictLevelOf(ShownReading reading) =>
+        LevelOf(reading.Facts.Held == AlertLevel.Normal ? reading : reading with { Facts = reading.Facts with { Held = AlertLevel.Normal } });
+
     /// <summary>Its alert will be raised if the reading stays; a core only borrows the processor's rule.</summary>
     private static bool IsOwnRule(Shown? shown) =>
         shown is { Limits.Source: LimitSource.AlertRule } && (shown.Limits.Rule.SensorId.Length == 0 || shown.Limits.Rule.SensorId == shown.Reading.Facts.Id);
@@ -210,7 +218,7 @@ public sealed class LimitWatch
 
     private static bool HasValue(ShownReading reading) => reading.Value is { } v && double.IsFinite(v);
 
-    private sealed record Shown(ShownReading Reading, ReadingLimits Limits, AlertLevel Level);
+    private sealed record Shown(ShownReading Reading, ReadingLimits Limits, AlertLevel Level, AlertLevel Strict);
 
     /// <summary>What is counted as one.</summary>
     private sealed class Item
@@ -218,6 +226,9 @@ public sealed class LimitWatch
         public Stay Warning { get; } = new();
 
         public Stay Critical { get; } = new();
+
+        /// <summary><see cref="StatusAlert.IsJustBack"/>.</summary>
+        public bool IsJustBack { get; set; }
 
         /// <summary>The sensor its sentence is about.</summary>
         public string? Named { get; set; }
@@ -234,11 +245,23 @@ public sealed class LimitWatch
         /// <summary>When the reading crossed the limit, not when it was counted.</summary>
         public DateTime Since { get; private set; }
 
-        public void Update(bool isPast, bool isRaised, DateTime now, TimeSpan stays, bool isRepeated)
+        /// <summary>When a reading was last past the limit itself.</summary>
+        public DateTime LastPast { get; private set; }
+
+        /// <param name="isStrict">The reading is past the limit now.</param>
+        /// <param name="isMarked">Or it still has its mark: enough to go on counting, not to begin.</param>
+        public void Update(bool isStrict, bool isMarked, bool isRaised, DateTime now, TimeSpan stays, bool isRepeated)
         {
+            LastPast = isStrict || now < LastPast ? now : LastPast;
             if (isRepeated && _isOn is not null)
             {
                 return; // the next real reading decides, with the time since the crossing
+            }
+
+            var isPast = _isOn is null ? isStrict : isMarked;
+            if (_isOn == false && isMarked && !isStrict && !isRaised)
+            {
+                return; // touched for a moment: only another reading past the limit, while the mark stands, makes it last
             }
 
             if (_isOn == isPast)

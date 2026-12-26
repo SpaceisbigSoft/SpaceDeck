@@ -210,7 +210,7 @@ public static partial class ReadingRules
         var topOnly = reading.Colours.NearMax == SectionColours.Top;
         if (LimitsInEffect(reading) is { } limits)
         {
-            var level = limits.Rule.Classify(v, reading.Held);
+            var level = limits.Rule.Classify(v, reading.Held, reading.Nominal);
             if (level != AlertLevel.Normal)
             {
                 return new(level == AlertLevel.Critical ? BarState.Critical : BarState.Warning, topOnly && limits.Source == LimitSource.Section);

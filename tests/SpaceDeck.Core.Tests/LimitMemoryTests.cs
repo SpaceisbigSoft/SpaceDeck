@@ -43,9 +43,9 @@ public sealed class LimitMemoryTests
     public void AnotherLimit_StartsOver_AndEachTilesOwnIsKeptApart()
     {
         Assert.Equal(BarState.Warning, State(Cpu, 85));
-        Assert.Equal(BarState.Normal, State(Cpu with { Rule = new AlertRule { WarningAbove = 86 } }, 85));
         Assert.Equal(BarState.Normal, State(Cpu with { TileWarning = 85.5 }, 85));
         Assert.Equal(BarState.Warning, State(Cpu, 84));
+        Assert.Equal(BarState.Normal, State(Cpu with { Rule = new AlertRule { WarningAbove = 86 } }, 85));
         Assert.Equal(BarState.Normal, State(Cpu with { Rule = new AlertRule { WarningAbove = 85, Enabled = false } }, 84));
     }
 
@@ -53,11 +53,11 @@ public sealed class LimitMemoryTests
     public void WhatNobodyAskedFor_IsFollowedToo()
     {
         State(Cpu, 90);
-        _memory.Observe(_ => 60); // no place showed it meanwhile
+        _memory.Observe(_ => 60, 1000); // no place showed it meanwhile
         Assert.Equal(BarState.Normal, State(Cpu, 84));
 
         State(Cpu, 90);
-        _memory.Observe(_ => null);
+        _memory.Observe(_ => null, 2000);
         Assert.Equal(BarState.Warning, State(Cpu, 84));
         _memory.Forget(id => id != "cpu");
         Assert.Equal(BarState.Warning, State(Cpu, 84));
@@ -88,7 +88,7 @@ public sealed class LimitMemoryTests
     {
         var rule = new AlertRule { WarningBelow = 11.8, WarningAbove = 12.2 };
         var rail = new ReadingFacts("rail", SensorKind.Voltage, HardwareKind.SuperIo, "+12V") { Nominal = 12, Rule = rule };
-        Assert.Equal([BarState.Warning, BarState.Warning, BarState.Normal, BarState.Warning], States(rail, 11.8, 11.85, 12, 12.2));
+        Assert.Equal([BarState.Warning, BarState.Warning, BarState.Normal, BarState.Warning], States(rail, 11.8, 11.83, 11.85, 12.2));
 
         var alert = new AlertTracker("rail");
         for (var i = 0; i < 3; i++)
@@ -112,8 +112,173 @@ public sealed class LimitMemoryTests
         State(Cpu, 85);
         var facts = Cpu with { Held = _memory.LevelOf(Cpu, 84) };
         Assert.Equal(AlertLevel.Warning, LimitWatch.LevelOf(new ShownReading(facts, "cpu", 84)));
-        Assert.True(Assert.Single(new ClosestToLimit().Update([new LimitReading(facts, "cpu", 84)], 0)).IsPast);
+        Assert.Equal(BarState.Warning, Assert.Single(new ClosestToLimit().Update([new LimitReading(facts, "cpu", 84)], 0)).State);
+        Assert.False(Assert.Single(new ClosestToLimit().Update([new LimitReading(facts, "cpu", 84)], 0)).IsPast); // but the words go by the reading
         var display = PumpDisplayModel.Of(new PumpDisplayReading(facts, 84, 90), null, null, null, culture: CultureInfo.InvariantCulture)!;
         Assert.Equal((PumpDisplayState.Warning, "Warns at 85 °C"), (display.Main.State, display.Alert?.Text)); // the words with the mark
+    }
+
+    private long _nowMs;
+
+    /// <summary>One update of the app: every place asks, then the memory follows.</summary>
+    private AlertLevel Read(ReadingFacts facts, double? value, int afterSeconds = 1)
+    {
+        _memory.LevelOf(facts, value);
+        _memory.Observe(_ => value, _nowMs += afterSeconds * 1000L);
+        return _memory.LevelOf(facts, value);
+    }
+
+    [Theory]
+    [InlineData(85, 84, AlertLevel.Warning, AlertLevel.Normal)]
+    [InlineData(95, 93.5, AlertLevel.Critical, AlertLevel.Warning)]
+    public void ATouchOfALimit_MarksForTenSeconds(double touch, double after, AlertLevel marked, AlertLevel then)
+    {
+        Read(Cpu, 80);
+        Assert.Equal(marked, Read(Cpu, touch));
+        for (var i = 1; i < 10; i++)
+        {
+            Assert.Equal(marked, Read(Cpu, after));
+        }
+
+        _memory.LevelOf(Cpu, after);
+        Assert.Equal(["cpu"], _memory.Observe(_ => after, _nowMs += 1000)); // the reading is the same: the places must be told
+        Assert.Equal(then, _memory.LevelOf(Cpu, after));
+        Assert.Equal(then, Read(Cpu, after));
+    }
+
+    [Fact]
+    public void AReadingThatKeepsTouchingItsLimit_KeepsItsMark()
+    {
+        for (var i = 0; i < 60; i++)
+        {
+            Assert.Equal(AlertLevel.Warning, Read(Cpu, i % 5 == 0 ? 85 : 84.5));
+        }
+    }
+
+    [Fact]
+    public void AfterALongSilence_ItStartsOver()
+    {
+        Read(Cpu, 86);
+        Assert.Equal(AlertLevel.Normal, Read(Cpu, 84, afterSeconds: 31)); // sleep
+        Read(Cpu, 86);
+        Read(Cpu, null, 20);
+        Assert.Equal(AlertLevel.Normal, Read(Cpu, null, 11));
+        Assert.Equal(AlertLevel.Normal, Read(Cpu, 84));
+        Read(Cpu, 86);
+        Assert.Equal(AlertLevel.Warning, Read(Cpu, 86, 31)); // still past it
+    }
+
+    /// <summary>A core borrows the processor's rule: the same facts with another id.</summary>
+    [Theory]
+    [InlineData("CPU Package")]
+    [InlineData("P-Core #1")]
+    public void ARuleSwitchedOffAndOn_OrChangedAndBack_StartsOver(string name)
+    {
+        var facts = Cpu with { Id = name, Name = name };
+        Read(facts, 86);
+        Read(facts with { Rule = new AlertRule { WarningAbove = 85, CriticalAbove = 95, Enabled = false } }, 84);
+        Assert.Equal(AlertLevel.Normal, Read(facts, 84));
+
+        Read(facts, 86);
+        Read(facts with { Rule = new AlertRule { WarningAbove = 88, CriticalAbove = 95 } }, 84);
+        Assert.Equal(AlertLevel.Normal, Read(facts, 84));
+
+        Read(facts, 86);
+        Read(facts with { TileWarning = 90 }, 84); // a tile's own limit says nothing about the rule
+        Assert.Equal(AlertLevel.Warning, Read(facts, 84));
+    }
+
+    /// <summary>2 % of 11.4 V is more than a third of what lies between 12 V and the limit: 11.60 V was "past it".</summary>
+    [Fact]
+    public void ARail_IsBackAFifthOfTheWayToItsNominalValue()
+    {
+        var twelve = new ReadingFacts("+12V", SensorKind.Voltage, HardwareKind.SuperIo, "+12V") { Nominal = 12 };
+        Assert.Equal([BarState.Warning, BarState.Warning, BarState.Normal], States(twelve, 11.39, 11.51, 11.53));
+        var lowOnly = twelve with { Rule = new AlertRule { WarningBelow = 11.4 } };
+        Assert.Equal([BarState.Warning, BarState.Warning, BarState.Normal], States(lowOnly, 11.39, 11.51, 11.53));
+        var battery = twelve with { Id = "battery", Nominal = 3 };
+        Assert.Equal([BarState.Warning, BarState.Warning, BarState.Normal], States(battery, 2.8, 2.83, 2.85));
+    }
+
+    // ---- The status line beside the marks ------------------------------------------------------------------------------
+
+    private readonly LimitWatch _watch = new();
+
+    private StatusReport Look(double value)
+    {
+        Read(Cpu, value);
+        var now = new DateTime(2026, 12, 26, 21, 0, 0).AddMilliseconds(_nowMs);
+        var past = _watch.Update([new(Cpu with { Held = _memory.LevelOf(Cpu, value) }, "cpu", value)], [], now, _ => new("CPU package", SensorKind.Temperature, value));
+        return StatusPicker.Pick(new StatusInput
+        {
+            Now = now,
+            Time = t => t.ToString("HH:mm", CultureInfo.InvariantCulture),
+            Culture = CultureInfo.InvariantCulture,
+            HasReadings = true,
+            IsConnected = true,
+            Sensors = [new("cpu", "cpu", "", HardwareKind.Cpu, SensorKind.Temperature, "CPU Package", "CPU package", (float)value, false, null, true)],
+            Alerts = past,
+            HasUncountedMarks = _watch.HasUncounted,
+            HasFreshMarks = _watch.HasUncountedNow,
+        });
+    }
+
+    /// <summary>84, once 85, then 84 for good was "1 warning" for hours, and once 95 then 93.5 stayed critical.</summary>
+    [Fact]
+    public void ATouchOfALimit_IsNeverCounted()
+    {
+        Look(84);
+        Look(85);
+        for (var i = 0; i < 100; i++)
+        {
+            Assert.Null(Look(84).Badge);
+        }
+
+        Assert.Equal("All within limits", Look(84).Header.Text);
+
+        Look(95);
+        for (var i = 0; i < 100; i++)
+        {
+            Assert.NotEqual(AlertLevel.Critical, Look(93.5).Badge?.Level);
+        }
+
+        Assert.Equal("1 warning", Look(93.5).Header.Text); // that it really is
+    }
+
+    /// <summary>At its limit all the time: the mark stands, so the top counts it too, without a word that comes and goes.</summary>
+    [Fact]
+    public void AReadingHoveringAtItsLimit_IsCountedOnce_AndStays()
+    {
+        Look(80);
+        for (var i = 0; i < 6; i++)
+        {
+            Look(i % 2 == 0 ? 85 : 84.6);
+        }
+
+        for (var i = 0; i < 60; i++)
+        {
+            var report = Look(i % 2 == 0 ? 85 : 84.6);
+            Assert.Equal("1 warning", report.Header.Text);
+            Assert.StartsWith("CPU package is 85 °C, warns at 85", report.Line.Text, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void WhatIsJustBack_IsSaidToBe_AndThenNoLongerCounted()
+    {
+        for (var i = 0; i < 5; i++)
+        {
+            Look(87);
+        }
+
+        Look(84);
+        Look(84);
+        Assert.StartsWith("CPU package is back at 84 °C, warns at 85", Look(84).Line.Text, StringComparison.Ordinal);
+        for (var i = 0; i < 15; i++)
+        {
+            Look(84);
+        }
+
+        Assert.Null(Look(84).Badge);
     }
 }

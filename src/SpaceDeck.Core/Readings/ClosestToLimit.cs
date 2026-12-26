@@ -1,4 +1,5 @@
 using System.Globalization;
+using SpaceDeck.Core.Alerts;
 using SpaceDeck.Core.Formatting;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Status;
@@ -12,15 +13,15 @@ public sealed record LimitReading(ReadingFacts Facts, string HardwareId, double?
 
 /// <summary>A reading and how much of the way to its warning it has gone.</summary>
 /// <param name="Key">Its part and kind ("sticks"); stays the same while the reading that stands for it changes.</param>
-/// <param name="Share">1 = at the warning limit, more = past it.</param>
+/// <param name="Share">1 = at the warning limit, more = past it. The reading's own, also while its mark is still held.</param>
 /// <param name="PeakShare">The same for the peak; null when unknown.</param>
-/// <param name="State">The state its mark has everywhere else.</param>
-public sealed record ClosestEntry(string Key, ReadingFacts Facts, double Value, double Share, double? PeakShare, BarState State)
+/// <param name="State">The state its mark has everywhere else: it stays until the reading is clearly back.</param>
+/// <param name="IsPast">The reading itself is past its limit now, by the rule's own comparison.</param>
+public sealed record ClosestEntry(string Key, ReadingFacts Facts, double Value, double Share, double? PeakShare, BarState State, bool IsPast)
 {
     private const string PastIt = "past it";
 
-    /// <summary>By the rule's own comparison, so it never contradicts the mark.</summary>
-    public bool IsPast => State >= BarState.Warning;
+    internal bool IsMarked => State >= BarState.Warning;
 
     /// <summary>"88 %", or "past it". Never "100 %" for a reading that is still within its limit.</summary>
     public string ShareText(IFormatProvider? culture = null) => IsPast ? PastIt : Percent(Share, culture);
@@ -53,7 +54,9 @@ public sealed class ClosestToLimit
 
     /// <summary>Since when one entry has been nearer than one that stands before it.</summary>
     private readonly Dictionary<(string Nearer, string Before), long> _nearerSince = [];
-    private readonly Dictionary<string, string> _named = new(StringComparer.Ordinal);
+
+    /// <summary>The reading that stands for each group, and since when another one has been clearly nearer.</summary>
+    private readonly Dictionary<string, (string Id, long? NearerSince)> _named = new(StringComparer.Ordinal);
 
     /// <summary>Call with every reading.</summary>
     /// <param name="nowMs">Any clock that only goes forward.</param>
@@ -61,7 +64,7 @@ public sealed class ClosestToLimit
     {
         ArgumentNullException.ThrowIfNull(readings);
         var entries = readings.Select(EntryOf).OfType<ClosestEntry>()
-            .GroupBy(e => e.Key, StringComparer.Ordinal).Select(OneOf).ToDictionary(e => e.Key, StringComparer.Ordinal);
+            .GroupBy(e => e.Key, StringComparer.Ordinal).Select(g => OneOf(g, nowMs)).ToDictionary(e => e.Key, StringComparer.Ordinal);
 
         _order.RemoveAll(k => !entries.ContainsKey(k));
         foreach (var gone in _named.Keys.Where(k => !entries.ContainsKey(k)).ToList())
@@ -69,9 +72,9 @@ public sealed class ClosestToLimit
             _named.Remove(gone);
         }
 
-        foreach (var fresh in entries.Values.Where(e => !_order.Contains(e.Key)).OrderByDescending(e => e.Share).ThenBy(e => e.Key, StringComparer.Ordinal).ToList())
+        foreach (var fresh in entries.Values.Where(e => !_order.Contains(e.Key)).OrderByDescending(e => e.IsMarked).ThenByDescending(e => e.Share).ThenBy(e => e.Key, StringComparer.Ordinal).ToList())
         {
-            var at = _order.FindIndex(k => entries[k].Share < fresh.Share);
+            var at = _order.FindIndex(k => entries[k].IsMarked == fresh.IsMarked ? entries[k].Share < fresh.Share : fresh.IsMarked);
             _order.Insert(at < 0 ? _order.Count : at, fresh.Key);
         }
 
@@ -113,7 +116,7 @@ public sealed class ClosestToLimit
 
         return [.. _order.Select(k => entries[k])];
 
-        bool GoesAhead(ClosestEntry entry, ClosestEntry before) => entry.IsPast != before.IsPast ? entry.IsPast
+        bool GoesAhead(ClosestEntry entry, ClosestEntry before) => entry.IsMarked != before.IsMarked ? entry.IsMarked
             : IsNearer(entry, before) && _nearerSince.TryGetValue((entry.Key, before.Key), out var since) && nowMs - since >= (long)Hold.TotalMilliseconds;
     }
 
@@ -183,19 +186,20 @@ public sealed class ClosestToLimit
         }
 
         var state = ReadingRules.Decide(facts, reading.Value, isFullLoad: false).State;
-        if (state >= BarState.Warning)
+        var isPast = ReadingRules.Decide(facts with { Held = AlertLevel.Normal }, reading.Value, isFullLoad: false).State >= BarState.Warning;
+        if (isPast)
         {
             share = Math.Max(share, 1);
         }
 
-        if (share <= 0)
+        if (share <= 0 && state < BarState.Warning)
         {
             return null;
         }
 
         // A voltage's worst can be its lowest.
         var peaks = new[] { ShareOf(facts, reading.Highest), facts.Nominal is null ? null : ShareOf(facts, reading.Lowest) }.OfType<double>().ToList();
-        return new(KeyOf(facts, reading.HardwareId), facts, reading.Value!.Value, share, peaks.Count == 0 ? null : Math.Max(share, peaks.Max()), state);
+        return new(KeyOf(facts, reading.HardwareId), facts, reading.Value!.Value, share, peaks.Count == 0 ? null : Math.Max(share, peaks.Max()), state, isPast);
     }
 
     /// <summary>
@@ -213,8 +217,11 @@ public sealed class ClosestToLimit
         _ => facts.Id,
     };
 
-    /// <summary>The nearest of a group; the one named before stays while it is about as near.</summary>
-    private ClosestEntry OneOf(IGrouping<string, ClosestEntry> group)
+    /// <summary>
+    /// The nearest of a group; the one named before stays until another has been clearly nearer for <see cref="Hold"/>, or is past its
+    /// limit: the hottest core changes with every reading.
+    /// </summary>
+    private ClosestEntry OneOf(IGrouping<string, ClosestEntry> group, long nowMs)
     {
         // Used memory comes in GB and in percent: the percentage is what its limit is set in.
         var all = group.Where(e => e.Facts.Kind == SensorKind.Load).ToList();
@@ -226,11 +233,17 @@ public sealed class ClosestToLimit
         // One that is past its limit goes before all that are not, however near.
         var state = all.Max(e => e.State);
         var worst = state >= BarState.Warning ? all.FindAll(e => e.State == state) : all;
-        var nearest = worst.Max(e => e.Share);
-        var chosen = worst.Find(e => e.Facts.Id == _named.GetValueOrDefault(group.Key) && e.Share >= nearest - Margin)
-            ?? worst.OrderByDescending(e => e.Share).ThenBy(e => ReadingRules.IsCpuCore(e.Facts.Kind, e.Facts.Hardware, e.Facts.Name))
+        var named = _named.GetValueOrDefault(group.Key);
+        var chosen = worst.Find(e => e.Facts.Id == named.Id);
+        long? since = chosen is not null && chosen.Share < worst.Max(e => e.Share) - Margin ? named.NearerSince ?? nowMs : null;
+        if (chosen is null || nowMs - since >= (long)Hold.TotalMilliseconds)
+        {
+            since = null;
+            chosen = worst.OrderByDescending(e => e.Share).ThenBy(e => ReadingRules.IsCpuCore(e.Facts.Kind, e.Facts.Hardware, e.Facts.Name))
                 .ThenBy(e => e.Facts.Id, StringComparer.Ordinal).First();
-        _named[group.Key] = chosen.Facts.Id;
+        }
+
+        _named[group.Key] = (chosen.Facts.Id, since);
 
         // The peak of the kind, whichever of them had it.
         return chosen with { PeakShare = all.Max(e => e.PeakShare) };

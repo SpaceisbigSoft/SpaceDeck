@@ -30,7 +30,7 @@ public static class ReadingStates
     private static SensorStore? _store;
 
     /// <summary>
-    /// A sensor's full load or its words began or ended, or its bar's 100 % was learned (its id): the reading itself may have stayed the
+    /// A sensor's full load or its words began or ended, its mark ran out (<see cref="LimitMemory.Hold"/>), or its bar's 100 % was learned (its id): the reading itself may have stayed the
     /// same, so ask again.
     /// </summary>
     public static event Action<string>? FullLoadChanged;
@@ -285,8 +285,7 @@ public static class ReadingStates
 
     private static void Observe(long timestampUnixMs)
     {
-        Limits.Observe(id => _store?.SensorsById.GetValueOrDefault(id)?.Value);
-        List<string>? changed = null;
+        List<string> changed = [.. Limits.Observe(id => _store?.SensorsById.GetValueOrDefault(id)?.Value, timestampUnixMs)];
         foreach (var ((id, percent), tracker) in Trackers)
         {
             var before = (tracker.IsFull, tracker.HasWords);
@@ -297,12 +296,12 @@ public static class ReadingStates
                 sensor?.Kind == SensorKind.Fan);
             if ((tracker.IsFull, tracker.HasWords) != before)
             {
-                (changed ??= []).Add(id);
+                changed.Add(id);
             }
         }
 
         // After the loop: a listener that asks for a new threshold adds a tracker.
-        foreach (var id in changed ?? [])
+        foreach (var id in changed)
         {
             FullLoadChanged?.Invoke(id);
         }
