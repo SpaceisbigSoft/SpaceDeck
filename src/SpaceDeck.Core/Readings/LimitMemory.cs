@@ -32,9 +32,13 @@ public sealed class LimitMemory
         if (reading.TileWarning is null && reading.TileCritical is null)
         {
             // A sensor has one rule, its own or a borrowed one. Changed or switched off, what was past the old one is forgotten.
-            foreach (var old in _past.Keys.Where(k => k.Id == reading.Id && k.Source == LimitSource.AlertRule && k != key).ToList())
+            // A plain loop: hundreds ask with every update, and a query made its objects each time. Removing meanwhile is allowed.
+            foreach (var old in _past.Keys)
             {
-                _past.Remove(old);
+                if (old.Id == reading.Id && old.Source == LimitSource.AlertRule && old != key)
+                {
+                    _past.Remove(old);
+                }
             }
         }
 
