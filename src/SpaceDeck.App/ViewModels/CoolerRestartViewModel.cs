@@ -14,7 +14,7 @@ namespace SpaceDeck.App.ViewModels;
 /// "Cooler has stopped answering": the button that restarts the cooler's USB connection, its question, and how it went. All
 /// words come from <see cref="CoolerRestartText"/>; the collector decides whether it may happen and does it.
 /// </summary>
-public sealed partial class CoolerRestartViewModel : ObservableObject
+public sealed partial class CoolerRestartViewModel : ObservableObject, IDisposable
 {
     /// <summary>
     /// The confirming button stands where the asking one was: a double click, a held Enter, or a quick Tab and Enter must not
@@ -54,9 +54,12 @@ public sealed partial class CoolerRestartViewModel : ObservableObject
             _isSending = false; // the collector's answer, or news that counts more than waiting for it
             Refresh();
         };
-        SkinManager.NewLookChanged += (_, _) => Refresh(); // the new look words it as its status line does
+        SkinManager.NewLookChanged += OnNewLookChanged; // the new look words it as its status line does
         Refresh();
     }
+
+    /// <summary>Lets go of the look, which outlives it.</summary>
+    public void Dispose() => SkinManager.NewLookChanged -= OnNewLookChanged;
 
     public CoolerRestartView View => Content.View;
 
@@ -138,6 +141,8 @@ public sealed partial class CoolerRestartViewModel : ObservableObject
     internal string? DetailsText() => _store.CoolerRestart is { } message
         ? CoolerRestartText.Details(message, typeof(CoolerRestartViewModel).Assembly.GetName().Version?.ToString(3) ?? "?", _store.ServerVersion)
         : null;
+
+    private void OnNewLookChanged(object? sender, EventArgs e) => Refresh();
 
     private void OnStorePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {

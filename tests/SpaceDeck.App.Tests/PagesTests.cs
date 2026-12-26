@@ -434,6 +434,15 @@ public class PagesTests
         Assert.Equal(app.Alerts.Rows.Count, Shown().Length);
     });
 
+    [Theory]
+    [InlineData(true, "Limits are in the sensor’s unit. Blank = no limit.")]
+    [InlineData(false, "Limits are in the sensor's unit. Blank = no limit.")]
+    public void TheLimitsHint_HasTheApostropheOfItsLook(bool newLook, string hint) => WpfApp.Run(newLook, () =>
+    {
+        using var app = new TestApp();
+        Assert.Equal(hint, app.Alerts.LimitsHint);
+    });
+
     [Fact]
     public void QuietHoursAndTimeRules_FollowTheClock_AndAreSavedAsBefore() => WpfApp.Run(true, () =>
     {

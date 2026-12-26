@@ -221,6 +221,31 @@ public sealed class LimitsTilesTests
         }
     });
 
+    /// <summary>Beside its button in the smallest tile, "No readings since 9:14 PM." goes on in a second line instead of losing its time.</summary>
+    [Fact]
+    public void Warnings_InASmallTile_WrapTheirSentence() => WpfApp.Run(true, () =>
+    {
+        using var pc = new Pc();
+        using var tile = pc.Tile(WidgetType.ActiveWarnings, 3, 2);
+        const string Sentence = "No readings since Dec 17, 9:14 PM. Nothing is checked.";
+        void Fill()
+        {
+            pc.Status.Alerts.Clear();
+            pc.Status.Alerts.Add(new(new StatusAlertRow("problem:readings", AlertLevel.Critical, Sentence, "", new(StatusActionKind.StartService, "Start service"), null)));
+            tile.Warnings!.Refresh();
+        }
+
+        Fill();
+        WpfApp.Show(() => View(tile), (3 * GridLayout.ColumnPitchPx) - GridLayout.GapPx, (2 * GridLayout.RowPitchPx) - GridLayout.GapPx, shown =>
+        {
+            Fill();
+            WpfApp.Settle();
+            var text = Assert.Single(Below(shown).OfType<TextBlock>(), t => t.Text == Sentence);
+            Assert.Equal(TextWrapping.Wrap, text.TextWrapping);
+            Assert.True(text.ActualHeight > 1.5 * text.FontSize * text.FontFamily.LineSpacing, $"{text.ActualHeight}");
+        });
+    });
+
     private static ContentControl View(TileViewModel tile)
     {
         var view = new ContentControl { Focusable = false, Content = tile };

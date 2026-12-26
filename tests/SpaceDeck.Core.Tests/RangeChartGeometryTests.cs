@@ -322,8 +322,8 @@ public class RangeChartGeometryTests
     private static RangeInk Ink(params float[] values) => RangeInk.Of(
         Line(Minute, [.. values.Select((v, i) => P(i * Minute, v))]), Plot, 0, (values.Length - 1) * Minute, RangeChartGeometry.Scale(SensorKind.Load, 0, 100, culture: Us));
 
-    private static RangeTextPlacer Placer(IReadOnlyList<RangeInk> lines, double[]? limits = null, RangeBox? headLine = null, params RangeBox[] taken) =>
-        new(Plot, headLine, lines, limits ?? [], [], taken);
+    private static RangeTextPlacer Placer(IReadOnlyList<RangeInk> lines, double[]? limits = null, params RangeBox[] taken) =>
+        new(Plot, lines, limits ?? [], [], taken);
 
     [Fact]
     public void Ink_IsTheLengthOfTheLineInABox()
@@ -372,7 +372,6 @@ public class RangeChartGeometryTests
         RangeInk[] lines = [Ink(60, 60), Ink(70, 70), Ink(80, 80)]; // at 80, 65, 50
         var place = Placer(lines).PlacePeak(200, 80, 90, 14)!.Value;
         Assert.True(lines.Sum(l => l.In(place.Box)) <= RangeTextPlacer.FewUnits);
-        Assert.False(place.CoversReadings);
 
         // Steep all over from the bottom to the top: no text is better than a hidden line.
         var full = Ink([.. Enumerable.Range(0, 200).Select(i => i % 2 * 100f)]);
@@ -385,43 +384,86 @@ public class RangeChartGeometryTests
         Assert.Equal((200, 200, far.Box.Bottom), (far.Leader!.Value.FromX, far.Leader.Value.ToX, far.Leader.Value.ToY));
     }
 
-    [Fact]
-    public void PlaceLimit_GoesToTheRightEndElseWhereItIsFree()
-    {
-        Assert.Equal(new RangeBox(300, 43, 100, 16), Placer([]).PlaceLimit(60, 100, 16)?.Box);
-        Assert.Equal(new RangeBox(300, 27, 100, 16), Placer([]).PlaceLimit(25, 100, 16)?.Box);
-        Assert.Equal(4, Placer([], null, null, new RangeBox(300, 0, 100, 200)).PlaceLimit(60, 100, 16)?.Box.Left);
+    /// <summary>Tops of 16 high words at lines of these heights.</summary>
+    private static double?[] LimitTops(RangeBox plot, params double[] heights) =>
+        [.. RangeTextPlacer.PlaceLimits(plot, [.. heights.Select(y => (y, 100.0))], 16).Select(b => b?.Top)];
 
-        // Not over the other limit's line, nor right at it.
-        var box = Placer([Ink(65, 65)], [60, 72]).PlaceLimit(72, 100, 16)!.Value.Box;
-        Assert.False(box.Top < 60 && box.Bottom > 60);
+    [Fact]
+    public void PlaceLimits_StandAtTheRightEdge_UnderTheirLines() =>
+        Assert.Equal(
+            [new RangeBox(210, 28, 190, 16), new RangeBox(230, 45, 170, 16)],
+            RangeTextPlacer.PlaceLimits(Plot, [(27.5, 190), (44.5, 170)], 16));
+
+    [Fact]
+    public void PlaceLimits_StandTheSame_WithAndWithoutMarks()
+    {
+        // The strip for the marks takes 22 from the plot's top: the words keep their edge and stand as far under their lines.
+        double YOf(RangeBox plot, double value) => plot.Bottom - (value / 100 * plot.Height);
+        foreach (var plot in (RangeBox[])[new(67, 8, 960, 188), new(67, 30, 960, 166)])
+        {
+            var (critical, warning) = (YOf(plot, 95), YOf(plot, 85));
+            var boxes = RangeTextPlacer.PlaceLimits(plot, [(critical, 194), (warning, 175)], 16);
+            Assert.Equal([(1027, 0.5), (1027, 0.5)], boxes.Zip([critical, warning], (b, y) => (b!.Value.Right, Math.Round(b.Value.Top - y, 6))));
+        }
     }
 
     [Fact]
-    public void PlaceLimit_InAFullPlot_GoesAbove_ElseOverTheFewestReadings()
+    public void PlaceLimits_CloseTogether_AreStacked()
     {
-        var full = Ink([.. Enumerable.Range(0, 200).Select(i => i % 2 * 100f)]);
-        var head = new RangeBox(0, 0, 400, 19);
-        var above = Placer([full], null, head).PlaceLimit(60, 100, 16)!.Value;
-        Assert.True(head.Contains(above.Box));
-        Assert.False(above.CoversReadings);
+        Assert.Equal([40.5, 56.5, 72.5, 120.5], LimitTops(Plot, 40, 44, 50, 120));
+        Assert.Equal([40.5, 56.5], LimitTops(Plot, 40, 40));
 
-        // A limit without words is worse than words on a line, which then stays visible behind them.
-        Assert.True(Placer([full]).PlaceLimit(60, 100, 16)!.Value.CoversReadings);
+        // A little nearer moves them a little: nothing jumps.
+        for (var second = 60.0; second > 40; second -= 0.5)
+        {
+            Assert.InRange(LimitTops(Plot, 40, second)[1]!.Value - LimitTops(Plot, 40, second - 0.5)[1]!.Value, 0, 0.5);
+        }
+    }
+
+    [Fact]
+    public void PlaceLimits_NearThePlotsBottom_StandAboveTheirLine()
+    {
+        Assert.Equal([143.5], LimitTops(Plot, 160)); // the plot ends at 170
+        Assert.Equal([60.5, 143.5], LimitTops(Plot, 60, 160));
+        Assert.Equal([127.5, 143.5], LimitTops(Plot, 150, 160));
+    }
+
+    [Fact]
+    public void PlaceLimits_InASmallPlot_NeverOverlapNorLeaveIt()
+    {
+        foreach (var height in (double[])[30, 40, 60, 100])
+        {
+            var plot = new RangeBox(0, 10, 200, height);
+            var boxes = RangeTextPlacer.PlaceLimits(plot, [.. Enumerable.Range(0, 5).Select(i => (10 + (i * height / 4), 150.0))], 16).OfType<RangeBox>().ToList();
+            Assert.Equal(Math.Min(5, (int)(height / 16)), boxes.Count);
+            Assert.All(boxes, b => Assert.True(plot.Contains(b)));
+            Assert.All(boxes.Zip(boxes.Skip(1)), pair => Assert.False(pair.First.Overlaps(pair.Second)));
+        }
+
+        // Narrow: words as wide as the plot fit, wider ones are left out and take no place from the others.
+        Assert.Equal([null, new RangeBox(0, 28.5, 120, 16)], RangeTextPlacer.PlaceLimits(new RangeBox(0, 10, 120, 100), [(20, 121), (28, 120)], 16));
+    }
+
+    [Fact]
+    public void PlacePeak_GivesWayToTheLimits_WhateverIsRead()
+    {
+        // Readings that climb through the words' place, one more each time: the peak's text goes elsewhere.
+        var limits = RangeTextPlacer.PlaceLimits(Plot, [(27.5, 190), (44.5, 170)], 16).OfType<RangeBox>().ToArray();
+        for (var count = 2; count < 40; count++)
+        {
+            var values = Enumerable.Range(0, count).Select(i => 40f + (i * 1.4f)).ToArray();
+            var peak = Placer([Ink(values)], [27.5, 44.5], limits).PlacePeak(400, 170 - (values[^1] * 1.5), 90, 16);
+            Assert.DoesNotContain(limits, l => peak is { } place && place.Box.Overlaps(l));
+        }
     }
 
     [Fact]
     public void Places_StayWhileNoneIsMuchBetter()
     {
-        var place = Placer([], null, null, new RangeBox(300, 0, 100, 200)).PlaceLimit(60, 100, 16)!.Value;
-        Assert.Equal(place.Index, Placer([]).PlaceLimit(60, 100, 16, place.Index)?.Index); // also when the first is free again
+        Assert.Equal(1, Placer([]).PlacePeak(200, 100, 90, 16, 1)?.Index); // also when the first is free again
 
         // A line grows into the text: now it moves.
-        var line = Ink([.. Enumerable.Range(0, 40).Select(i => i < 12 ? 80f : 0f)]); // at 50, on the left
-        Assert.NotEqual(place.Index, Placer([line]).PlaceLimit(60, 100, 16, place.Index)?.Index);
-
-        var second = Placer([]).PlacePeak(200, 100, 90, 16, 1);
-        Assert.Equal(1, second?.Index);
+        Assert.NotEqual(1, Placer([Ink(47, 47)]).PlacePeak(200, 100, 90, 16, 1)?.Index);
     }
 
     [Fact]
@@ -437,8 +479,6 @@ public class RangeChartGeometryTests
                 placer.PlacePeak(60 * n, 35, 120, 16);
             }
 
-            placer.PlaceLimit(40, 170, 16);
-            placer.PlaceLimit(60, 170, 16);
         }
 
         Assert.True(watch.ElapsedMilliseconds < 2000, $"{watch.ElapsedMilliseconds / 20.0} ms for one drawing"); // far more than it takes, for a busy machine

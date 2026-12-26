@@ -309,7 +309,11 @@ public sealed partial class AlertsViewModel : ObservableObject
         };
         ShownRows = new ListCollectionView(Rows) { Filter = row => SensorsViewModel.MatchesSearch(((AlertRuleRow)row).Sensor, SearchText) };
         Appearance.Changed += ShowQuietTimes; // 12- or 24-hour clock
-        Themes.SkinManager.NewLookChanged += (_, _) => ShowQuietTimes();
+        Themes.SkinManager.NewLookChanged += (_, _) =>
+        {
+            ShowQuietTimes();
+            OnPropertyChanged(nameof(LimitsHint));
+        };
         RebuildRows();
     }
 
@@ -553,9 +557,9 @@ public sealed partial class AlertsViewModel : ObservableObject
     [ObservableProperty]
     private string? _quietError;
 
-    public string LimitsHint => _store.TemperatureUnit == TemperatureUnit.Fahrenheit
+    public string LimitsHint => Themes.LookWords.Of(_store.TemperatureUnit == TemperatureUnit.Fahrenheit
         ? "Limits are in the sensor's unit (temperatures in °F). Blank = no limit."
-        : "Limits are in the sensor's unit. Blank = no limit.";
+        : "Limits are in the sensor's unit. Blank = no limit.");
 
     /// <summary>Tracks errors per row, so fixing one row doesn't hide another row's problem.</summary>
     internal void SetError(AlertRuleRow row, string? message)
