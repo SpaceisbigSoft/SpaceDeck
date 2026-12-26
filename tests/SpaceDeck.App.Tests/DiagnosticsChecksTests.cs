@@ -94,6 +94,47 @@ public sealed class DiagnosticsChecksTests : IDisposable
         Assert.StartsWith("SpaceDeck works, but it gets no readings from the cooler.", Summary(page), StringComparison.Ordinal);
     });
 
+    /// <summary>The service lists the plugin's source on every PC. Only one that has, or had, such a cooler hears that it is missing.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WithoutALianLiCooler_NothingIsSaidAboutIt_AndEverythingCanBeSetUp(bool newLook) => WpfApp.Run(newLook, () =>
+    {
+        var settings = new AppSettings();
+        var store = new SensorStore(_client, settings, new SensorCustomizationService());
+        using var fans = new FanProfileService(settings);
+        var page = Make(store, settings, fans);
+        void Fill(int version, bool hasCooler)
+        {
+            store.ApplyCatalog(new SensorCatalog(version,
+                [
+                    new HardwareInfo("cpu", "AMD Ryzen 9 7950X", HardwareKind.Cpu, null, "lhm"), new HardwareInfo("chip", "Nuvoton", HardwareKind.SuperIo, null, "lhm"),
+                    .. hasCooler ? new[] { new HardwareInfo("lianli:/LianLi/0", "Lian Li GA II LCD", HardwareKind.Cooler, null, "lianli") } : [],
+                ],
+                [
+                    new SensorInfo("cpu/t", "cpu", "Core (Tctl/Tdie)", SensorKind.Temperature, "°C", "lhm", null),
+                    new SensorInfo("chip/f", "chip", "Fan #1", SensorKind.Fan, "RPM", "lhm", null),
+                    .. hasCooler ? new[] { new SensorInfo("lianli:/LianLi/0/temperature/0", "lianli:/LianLi/0", "Coolant", SensorKind.Temperature, "°C", "lianli", null) } : [],
+                ]));
+            store.SensorsById["cpu/t"].Update(50, 40, 60, 1);
+            store.SensorsById["chip/f"].Update(900, 900, 900, 1);
+            page.Refresh();
+        }
+
+        bool SaysPlugin() => page.Checks.Any(c => c.State == DiagnosticState.Warning && c.Detail.Contains("Lian Li plugin", StringComparison.Ordinal));
+        store.LastUpdate = DateTime.Now;
+        store.SourceStatuses = [new SourceStatusEntry("lhm", SourceStatus.Ok, null), new SourceStatusEntry("lianli", SourceStatus.DeviceNotFound, "FanControl's Lian Li plugin isn't connected")];
+        Fill(1, hasCooler: false);
+        Assert.False(SaysPlugin());
+        Assert.Equal("Everything is set up.", Summary(page));
+
+        Fill(2, hasCooler: true);
+        Assert.True(SaysPlugin());
+        Fill(3, hasCooler: false); // the service was restarted while FanControl is closed
+        Assert.True(SaysPlugin());
+        Assert.Equal("SpaceDeck works; a few things could be better.", Summary(page));
+    });
+
     // Without the driver or the service on the PC of the tests an earlier line is a problem: look past it.
     private static string Summary(DiagnosticsViewModel page)
     {

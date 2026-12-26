@@ -606,6 +606,13 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
             : new DiagnosticCheck("Connection", DiagnosticState.Info, $"Connected to collector {version} (app {AppVersion}).");
     }
 
+    /// <summary>FanControl's Lian Li plugin, as the collector names it; also how its sensors' ids begin.</summary>
+    private const string CoolerSourceName = "lianli";
+
+    /// <summary>The plugin's cooler is in the sensor list, or was on this PC before: the service forgets it when it restarts.</summary>
+    private bool HasHadCooler => _store.Hardware.Any(h => h.Source == CoolerSourceName)
+        || _store.Customizations.KnownSensors.Keys.Any(id => id.StartsWith(CoolerSourceName + ":", StringComparison.Ordinal));
+
     private IEnumerable<DiagnosticCheck> CheckSources()
     {
         foreach (var source in _store.SourceStatuses)
@@ -631,6 +638,11 @@ public sealed partial class DiagnosticsViewModel : ObservableObject
                 yield return new DiagnosticCheck("Collector restarts", source.Status == SourceStatus.Ok ? DiagnosticState.Ok : DiagnosticState.Error,
                     source.Message ?? source.Status.ToString());
                 continue;
+            }
+
+            if (source is { Source: CoolerSourceName, Status: SourceStatus.DeviceNotFound } && !HasHadCooler)
+            {
+                continue; // most PCs have no such cooler: a plugin they don't need is nothing to put right
             }
 
             var title = Themes.LookWords.Pick($"Sensor source: {source.Source}", SourceWords.Title(source.Source));
