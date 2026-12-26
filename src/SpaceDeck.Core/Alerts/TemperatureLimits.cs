@@ -64,8 +64,8 @@ public static class TemperatureLimits
     {
         ArgumentNullException.ThrowIfNull(name);
         return hardware != HardwareKind.Cpu ? (80, 90)
-            : Is(name, CpuTemperatures.ControllerName) ? null
-            : name.StartsWith("CCD", StringComparison.OrdinalIgnoreCase) || name.StartsWith("L3 (CCD", StringComparison.OrdinalIgnoreCase) || Is(name, CpuTemperatures.OffsetName)
+            : CpuTemperatures.RealNameFor(name) is not null ? null // not how hot it is: the real one beside it has the colour
+            : name.StartsWith("CCD", StringComparison.OrdinalIgnoreCase) || name.StartsWith("L3 (CCD", StringComparison.OrdinalIgnoreCase)
                 ? ProcessorLimits.Ryzen(hardwareName)
             : (80, 90);
     }

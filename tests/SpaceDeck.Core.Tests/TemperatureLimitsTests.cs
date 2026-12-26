@@ -118,14 +118,14 @@ public sealed class TemperatureLimitsTests
     [InlineData("CCD1 (Tdie)", "AMD Ryzen 9 7950X", 100, 105)]
     [InlineData("L3 (CCD2)", "AMD Ryzen 9 7950X", 100, 105)]
     [InlineData("CCD1 (Tdie)", "AMD Ryzen 7 7800X3D", 88, 94)]
-    [InlineData("Core (Tctl)", "AMD Ryzen 7 1800X", 100, 105)]
     [InlineData("P-Core #1", "Intel Core i9-14900K", 80, 90)]
     public void WithoutALimitOfItsOwn_APartOfARyzenIsColouredByTheRyzens(string name, string processor, double warning, double critical) =>
         Assert.Equal((warning, critical), TemperatureLimits.ColoursFor(HardwareKind.Cpu, processor, name));
 
     [Fact]
-    public void ThePowerControllersValue_IsNeverColoured()
+    public void AValueThatIsntHowHotItIs_IsNeverColoured()
     {
+        Assert.Null(TemperatureLimits.ColoursFor(HardwareKind.Cpu, "AMD Ryzen Threadripper 1950X", "Core (Tctl)")); // 102 °C at a real 75
         Assert.Null(TemperatureLimits.ColoursFor(HardwareKind.Cpu, "AMD Ryzen 9 7950X", "Package"));
         Assert.Equal((80, 90), TemperatureLimits.ColoursFor(HardwareKind.Gpu, "x", "Package"));
     }
