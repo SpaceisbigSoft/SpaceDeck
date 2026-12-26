@@ -233,7 +233,7 @@ function openStream() {
     values = frame.v; bars = frame.b || {}; latest = frame.t;
     for (const id in history) {
       const h = history[id], x = values[id];
-      if (!x) continue;
+      if (!x || x[5]) continue; // shown again because a read is late: no reading, so no point
       h.t.push(frame.t); h.v.push(x[0]);
       if (h.t.length > MAX_POINTS) { h.t.shift(); h.v.shift(); }
     }

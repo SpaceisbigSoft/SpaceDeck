@@ -178,7 +178,8 @@ internal static class RemoteSnapshot
     }
 
     /// <summary>
-    /// One frame per reading: id → [value, text, level, min text, max text]. One more without values when the readings stop.
+    /// One frame per reading: id → [value, text, level, min text, max text], and 1 at the end for a value that
+    /// is only repeated (<see cref="SensorItem.IsRepeated"/>): the page shows it and draws no point for it. One more without values when the readings stop.
     /// "rev" is the state's revision the frame belongs to, "fp" the active fan profile. In the new look also "st", the status line, and "b", per tile what its bars show (<see cref="WriteBars"/>).
     /// </summary>
     public static string Values(SensorStore store, long timestampUnixMs, IReadOnlyList<DashboardDocumentViewModel> dashboards, Core.Status.StatusLine status, bool newLook, long revision, string? profile)
@@ -208,6 +209,11 @@ internal static class RemoteSnapshot
                 w.WriteNumberValue((int)s.Level);
                 w.WriteStringValue(s.DisplayMin);
                 w.WriteStringValue(s.DisplayMax);
+                if (s.IsRepeated)
+                {
+                    w.WriteNumberValue(1);
+                }
+
                 w.WriteEndArray();
             }
 
