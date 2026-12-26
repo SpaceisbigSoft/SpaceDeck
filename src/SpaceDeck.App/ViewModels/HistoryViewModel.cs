@@ -12,6 +12,7 @@ using SpaceDeck.App.Themes;
 using SpaceDeck.Core.Calculated;
 using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Formatting;
+using SpaceDeck.Core.History;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 
@@ -281,29 +282,17 @@ public sealed partial class HistoryViewModel : ObservableObject
         {
             var to = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var from = to - (window.Seconds * 1000L);
-            var response = await _store.Client.RequestHistoryAsync(
-                new HistoryRequest(0, [.. sensors.Select(s => s.Id)], window.Seconds, from, to, LongPoints));
+            var sources = new HistorySources(HistoryLoader.SourcesOf(_store, sensors)); // calculated sensors by their inputs: the collector doesn't know them
+            var response = await _store.Client.RequestHistoryAsync(new HistoryRequest(0, sources.Ids, window.Seconds, from, to, LongPoints));
             if (version != _loadVersion)
             {
                 return; // a newer load started meanwhile
             }
 
             var series = new Dictionary<string, LongSeries>(StringComparer.Ordinal);
-            for (var i = 0; i < sensors.Count && i < response.Values.Length; i++)
+            foreach (var (sensor, points) in sensors.Zip(SeriesOf(sources, response)))
             {
-                TimeSeries Points(float?[] raw)
-                {
-                    var ts = new TimeSeries(Math.Max(2, response.TimestampsUnixMs.Length));
-                    ts.Backfill(response.TimestampsUnixMs, sensors[i].CorrectRaw(raw));
-                    return ts;
-                }
-
-                // (A correction with a negative scale swaps lowest and highest; the band between them is the same.)
-                var hasRange = i < response.Min?.Length && i < response.Max?.Length;
-                series[sensors[i].Id] = new LongSeries(
-                    Points(response.Values[i]),
-                    hasRange ? Points(response.Min![i]) : null,
-                    hasRange ? Points(response.Max![i]) : null);
+                series[sensor.Id] = points;
             }
 
             _longSeries = series;
@@ -578,6 +567,31 @@ public sealed partial class HistoryViewModel : ObservableObject
         !IsLongWindow ? new LongSeries(sensor.History, null, null)
         : _longSeries.TryGetValue(sensor.Id, out var series) ? series
         : EmptySeries;
+
+    /// <summary>One per sensor of <paramref name="sources"/>, corrected.</summary>
+    internal static IReadOnlyList<LongSeries> SeriesOf(HistorySources sources, HistoryResponse response)
+    {
+        var table = sources.Read(response);
+        var times = table.Times.ToArray();
+        TimeSeries[] Of(List<float[]> rows) =>
+        [
+            .. HistoryTable.ToColumns(rows, sources.Count).Select(column =>
+            {
+                var series = new TimeSeries(Math.Max(2, times.Length));
+                series.Backfill(times, column);
+                return series;
+            }),
+        ];
+
+        var values = Of(table.Values);
+        if (response.Min is null || response.Max is null)
+        {
+            return [.. values.Select(v => new LongSeries(v, null, null))];
+        }
+
+        var (lows, highs) = (Of(table.Min!), Of(table.Max!));
+        return [.. values.Select((v, i) => new LongSeries(v, lows[i], highs[i]))];
+    }
 
     private static readonly LongSeries EmptySeries = new(new TimeSeries(2), null, null);
 

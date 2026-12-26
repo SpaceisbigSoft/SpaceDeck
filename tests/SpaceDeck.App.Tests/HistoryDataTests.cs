@@ -114,6 +114,24 @@ public sealed class HistoryDataTests : IDisposable
         Assert.Null(store.ColumnOf(difference)); // the collector doesn't know that input
     });
 
+    /// <summary>The classic page's longer ranges: the collector doesn't know a calculated sensor by its own id.</summary>
+    [Fact]
+    public void ALongRange_HasTheCalculatedSensorsToo() => WpfApp.Run(() =>
+    {
+        var sum = new CalculatedSensor { Id = "s", Operation = CalcOperation.Sum, Inputs = ["lhm:/a", "lhm:/b"] };
+        var store = new SensorStore(_client, new AppSettings { CalculatedSensors = [sum] }, new SensorCustomizationService());
+        store.ApplyCatalog(Catalog);
+        var sources = new HistorySources(HistoryLoader.SourcesOf(store, [store.SensorsById["calc:s"], store.SensorsById["lhm:/b"]]));
+        var response = new HistoryResponse(1, [1000, 2000], sources.Ids, [[80f, 81f], [10f, null]], [[70f, 71f], [9f, null]], [[90f, 91f], [11f, null]]);
+
+        var series = HistoryViewModel.SeriesOf(sources, response);
+        Assert.Equal(2, series.Count);
+        Assert.Equal((90f, 90f), series[0].Values.Range(0));
+        Assert.Equal((10f, 10f), series[1].Values.Range(0));
+        Assert.Equal((9f, 11f), (series[1].Low!.Range(0).Min, series[1].High!.Range(0).Max));
+        Assert.Null(HistoryViewModel.SeriesOf(sources, response with { Min = null, Max = null })[0].Low);
+    });
+
     [Fact]
     public void WithoutACollector_ThereIsAReason_NotAnError() => WpfApp.Run(() =>
     {
