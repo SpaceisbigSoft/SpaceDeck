@@ -1,0 +1,87 @@
+using LibreHardwareMonitor.Hardware;
+
+namespace SpaceDeck.Sources.Lhm;
+
+/// <summary>
+/// Tells which of an AMD processor's sensors hold a reading of the last read. LibreHardwareMonitor reads the processor's
+/// temperature, watts and SVI2 voltages only while it has the PCI bus lock. Without it the first two keep their old values
+/// without a word, and the voltages come out as 1.550 V, which is what its formula makes of a register it didn't read.
+/// Without a working PawnIO driver every register reads 0 and LibreHardwareMonitor takes that for a reading: 0 °C, 0 W, 1.55 V.
+/// </summary>
+/// <remarks>Not thread-safe: the hardware thread uses it.</remarks>
+internal sealed class AmdCpuRead(IHardware cpu)
+{
+    /// <summary>What LibreHardwareMonitor makes of a voltage register that holds 0.</summary>
+    private const float NoVoltage = 1.55f;
+
+    private readonly HashSet<ISensor> _blank = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>SVI2 voltages that have read something else than <see cref="NoVoltage"/> since the hardware was opened.</summary>
+    private readonly HashSet<ISensor> _measured = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// The last read didn't write the processor's own temperature, although it has a value: that is from an earlier read, and so
+    /// are the watts. The temperatures from the power controller's table ("Package", "SoC", "IOD Hotspot") don't count: LHM reads
+    /// that table by itself and waits up to 5 s for it, so they are new also when the others are old.
+    /// </summary>
+    public bool KeptOldTemperatures { get; private set; }
+
+    /// <summary>What this sensor holds is no reading.</summary>
+    public bool IsBlank(ISensor sensor) => _blank.Contains(sensor);
+
+    /// <summary>LHM sets a sensor's lowest value again whenever it writes the sensor: the mark for a new one. SpaceDeck keeps its own lowest values.</summary>
+    public void Starting()
+    {
+        foreach (var sensor in cpu.Sensors.Where(IsOwnTemperature))
+        {
+            sensor.ResetMin();
+        }
+    }
+
+    public void Ended()
+    {
+        _blank.Clear();
+        var sensors = cpu.Sensors;
+        var known = sensors.Where(s => IsOwnTemperature(s) && s.Value is { } v && float.IsFinite(v)).ToList();
+        var written = known.Exists(s => s.Min is not null);
+        KeptOldTemperatures = known.Count > 0 && !written;
+        if (written && known.Exists(IsRegisterZero))
+        {
+            _blank.UnionWith(sensors.Where(s => s.SensorType != SensorType.Load)); // the loads come from Windows
+        }
+        else if (!written)
+        {
+            _blank.UnionWith(sensors.Where(IsSvi2)); // also at the first read, before there is any temperature
+        }
+        else
+        {
+            // Laptop and newer Threadripper processors have no such register: 1.550 V for ever. One that works passes with any
+            // value, 1.550 V too, as soon as it has read another one.
+            foreach (var voltage in sensors.Where(IsSvi2))
+            {
+                if (voltage.Value is { } v && v != NoVoltage)
+                {
+                    _measured.Add(voltage);
+                }
+                else if (!_measured.Contains(voltage))
+                {
+                    _blank.Add(voltage);
+                }
+            }
+        }
+    }
+
+    /// <summary>"Core (Tctl/Tdie)", or "Core (Tctl)" and "Core (Tdie)".</summary>
+    private static bool IsOwnTemperature(ISensor sensor) =>
+        sensor.SensorType == SensorType.Temperature && sensor.Name.StartsWith("Core (T", StringComparison.Ordinal);
+
+    /// <summary>
+    /// The temperature register read exactly 0: it wasn't read. "Core (Tdie)" is that value less a fixed offset, so it doesn't tell.
+    /// A processor cooled to exactly 0.0 °C loses one reading by this.
+    /// </summary>
+    private static bool IsRegisterZero(ISensor sensor) => sensor.Name is "Core (Tctl/Tdie)" or "Core (Tctl)" && sensor.Value == 0;
+
+    /// <summary>"Core (SVI2 TFN)" and "SoC (SVI2 TFN)".</summary>
+    private static bool IsSvi2(ISensor sensor) =>
+        sensor.SensorType == SensorType.Voltage && sensor.Name.EndsWith("(SVI2 TFN)", StringComparison.Ordinal);
+}

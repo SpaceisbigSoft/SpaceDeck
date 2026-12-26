@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Options;
 using SpaceDeck.Collector.Logging;
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 using SpaceDeck.Core.Stability;
@@ -107,6 +108,9 @@ public sealed partial class PollingService : BackgroundService
     // Load readings that can't be real (below 0 %, or a D3D engine above 100 %) are replaced by the last good one.
     private readonly LoadRangeFilter _loads = new();
 
+    // Temperatures and watts of processors and graphics cards that can't be: no reading.
+    private readonly ImpossibleReadingFilter _impossible = new();
+
     // Just after a wake: fixed voltages that still read 0, and the first power reading.
     private readonly WakeFilter _wake = new();
 
@@ -123,6 +127,9 @@ public sealed partial class PollingService : BackgroundService
     // Lowest and highest of every sensor, from the published values: a source's own would keep what the filters leave out.
     // Restarted by a client ("reset min/max").
     private readonly Dictionary<string, (float Min, float Max)> _minMax = new(StringComparer.Ordinal);
+
+    /// <summary>What each graphics card was called last: another name for an id is another card (<see cref="TiedHardware.IsAnother"/>).</summary>
+    private readonly Dictionary<string, string> _cardNames = new(StringComparer.Ordinal);
     private readonly long _startedUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     private long? _minMaxResetUnixMs;
 
@@ -434,7 +441,7 @@ public sealed partial class PollingService : BackgroundService
 
             var isRepeat = source < _sources.Count && _sources[source].IsRepeating;
             var raw = _buffer[i].Value is { } read && float.IsInfinity(read) ? null : _buffer[i].Value; // a division by zero somewhere
-            values[i] = _loads.Filter(i, _glitches.Filter(i, _wake.Filter(i, raw, sinceWake), isRepeat));
+            values[i] = _loads.Filter(i, _glitches.Filter(i, _impossible.Filter(i, _wake.Filter(i, raw, sinceWake)), isRepeat));
             min[i] = _buffer[i].Min;
             max[i] = _buffer[i].Max;
             if (tracked && _minMax.TryGetValue(_ids[i], out var range))
@@ -774,7 +781,25 @@ public sealed partial class PollingService : BackgroundService
         _names = [.. sensors.Select(s => s.Name)];
         _glitches.SetSensors(sensors);
         _loads.SetSensors(sensors);
+        _impossible.SetSensors(hardware, sensors);
         _wake.SetSensors(sensors);
+
+        foreach (var device in hardware.Where(h => h.Kind == HardwareKind.Gpu))
+        {
+            if (_cardNames.TryGetValue(device.Id, out var before) && TiedHardware.IsAnother(before, device.Name))
+            {
+                // The number is another card's now: the old one's lowest and highest aren't its own.
+                foreach (var id in _minMax.Keys.Where(id => id.StartsWith(device.Id + "/", StringComparison.Ordinal)).ToList())
+                {
+                    _minMax.Remove(id);
+                }
+            }
+
+            if (before is null || !TiedHardware.IsBareName(device.Name))
+            {
+                _cardNames[device.Id] = device.Name;
+            }
+        }
 
         // A sensor that is gone keeps its lowest and highest: after "Restart sensors" some come back a few polls later.
         if (_minMax.Count > MaxMinMax)
@@ -881,6 +906,12 @@ public sealed partial class PollingService : BackgroundService
         {
             LogLoadsDropped(_logger, DescribeDropped(loads));
         }
+
+        var impossible = _impossible.TakeDropped();
+        if (impossible.Count > 0)
+        {
+            LogImpossibleDropped(_logger, DescribeDropped(impossible));
+        }
     }
 
     /// <summary>Logs the misread speeds dropped and adds them to this hour's, which a change of the catalog doesn't interrupt.</summary>
@@ -926,6 +957,9 @@ public sealed partial class PollingService : BackgroundService
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Loads: impossible readings (below 0 %, or a D3D engine far above 100 %) left out since the last such line: {Dropped}.")]
     private static partial void LogLoadsDropped(ILogger logger, string dropped);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Processor and graphics card: impossible temperatures (below -50 or above 150 °C) and watts (above 2,000) left out since the last such line: {Dropped}.")]
+    private static partial void LogImpossibleDropped(ILogger logger, string dropped);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Poll interval set to {IntervalMs} ms.")]
     private static partial void LogIntervalChanged(ILogger logger, int intervalMs);

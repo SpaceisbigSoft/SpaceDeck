@@ -1,3 +1,4 @@
+using SpaceDeck.Core.Customization;
 using SpaceDeck.Core.Model;
 using SpaceDeck.Core.Protocol;
 
@@ -10,7 +11,8 @@ namespace SpaceDeck.Core.GpuHost;
 /// <remarks>
 /// <para>The catalog only grows: a restarted reader sends the same ids (<c>lhm:</c> + LHM's identifier), so dashboards,
 /// history and min/max carry on, and while no reader runs its sensors stay listed and read blank. The first definition
-/// of an id is kept.</para>
+/// of an id is kept, unless its number belongs to another card now: AMD's driver numbers its chips itself, and a card and
+/// the processor's own graphics can change places. Then that id gets the new card's name and sensors, and starts over.</para>
 /// <para>Two threads: the frame reader calls <see cref="ApplyCatalog"/>, <see cref="ApplyValues"/>,
 /// <see cref="ApplyStatus"/> and <see cref="EndRun"/>; the poll thread calls <see cref="StartRun"/>, <see cref="EndRun"/>,
 /// <see cref="TryRefreshCatalog"/>, <see cref="Catalog"/> and <see cref="Read"/>. Feeding builds a new immutable snapshot
@@ -44,10 +46,11 @@ public sealed class GpuHostFeed
     private int _runCatalogVersion = -1;
 
     private volatile Snapshot _snapshot = new(SensorCatalog.Empty, Run: 0, HasCatalog: false, Values: [], ValuesAt: TimeSpan.Zero, Answers: 0, Status: null,
-        RunHardware: 0, Missing: [], OnlyBuiltIn: false);
+        RunHardware: 0, Missing: [], OnlyBuiltIn: false, Order: 0);
 
     // Poll-thread side.
     private SensorCatalog _published = SensorCatalog.Empty;
+    private int _publishedOrder;
     private float?[] _min = [];
     private float?[] _max = [];
 
@@ -62,7 +65,7 @@ public sealed class GpuHostFeed
 
     /// <summary>What the poll thread sees. Values are in kept-catalog order; a shorter array means "the rest are blank".</summary>
     private sealed record Snapshot(SensorCatalog Catalog, long Run, bool HasCatalog, float?[] Values, TimeSpan ValuesAt, long Answers,
-        SourceStatusEntry? Status, int RunHardware, IReadOnlyList<string> Missing, bool OnlyBuiltIn);
+        SourceStatusEntry? Status, int RunHardware, IReadOnlyList<string> Missing, bool OnlyBuiltIn, int Order);
 
     /// <summary>The catalog the poll loop works with; changes only in <see cref="TryRefreshCatalog"/>.</summary>
     public SensorCatalog Catalog => _published;
@@ -138,8 +141,19 @@ public sealed class GpuHostFeed
             }
 
             var grew = false;
+            var order = current.Order;
             foreach (var hardware in catalog.Hardware)
             {
+                if (hardware is not null && _hardware.FindIndex(h => h.Id == hardware.Id) is >= 0 and var known
+                    && TiedHardware.IsAnother(_hardware[known].Name, hardware.Name))
+                {
+                    _hardware[known] = hardware;
+                    Forget(hardware.Id);
+                    order++;
+                    grew = true;
+                    continue;
+                }
+
                 if (hardware is not null && !_hardwareIds.Contains(hardware.Id) && _hardwareIds.Count < GpuHostProtocol.MaxHardware)
                 {
                     _hardwareIds.Add(hardware.Id);
@@ -185,9 +199,20 @@ public sealed class GpuHostFeed
             {
                 Catalog = kept, HasCatalog = true, Values = [], ValuesAt = TimeSpan.Zero, RunHardware = found.Count,
                 Missing = [.. _hardware.Where(h => !foundIds.Contains(h.Id)).Select(h => h.Name)],
-                OnlyBuiltIn = found.Count > 0 && found.TrueForAll(MissingGpuWatch.IsBuiltIn),
+                OnlyBuiltIn = found.Count > 0 && found.TrueForAll(MissingGpuWatch.IsBuiltIn), Order = order,
             };
             return true;
+        }
+    }
+
+    /// <summary>Takes out a card's sensors: its id is another card's now, whose own ones follow. Holding <see cref="_gate"/>.</summary>
+    private void Forget(string hardwareId)
+    {
+        _sensors.RemoveAll(s => s.HardwareId == hardwareId);
+        _sensorIndex.Clear();
+        for (var i = 0; i < _sensors.Count; i++)
+        {
+            _sensorIndex[_sensors[i].Id] = i;
         }
     }
 
@@ -237,17 +262,36 @@ public sealed class GpuHostFeed
     /// <summary>True when the kept catalog grew since the last call (poll thread).</summary>
     public bool TryRefreshCatalog()
     {
-        var latest = _snapshot.Catalog;
+        var snapshot = _snapshot;
+        var latest = snapshot.Catalog;
         if (latest.Version == _published.Version)
         {
             return false;
         }
 
+        if (snapshot.Order != _publishedOrder)
+        {
+            KeepExtremes(latest);
+        }
+
         _published = latest;
-        // The kept catalog only appends, so existing min/max stay with their sensors.
+        _publishedOrder = snapshot.Order;
+        // Else the kept catalog only appended, so existing min/max stay with their sensors.
         Array.Resize(ref _min, latest.Sensors.Count);
         Array.Resize(ref _max, latest.Sensors.Count);
         return true;
+    }
+
+    /// <summary>Sensors have other places in the list now: each takes its lowest and highest along, but not another card's.</summary>
+    private void KeepExtremes(SensorCatalog latest)
+    {
+        var names = _published.Hardware.ToDictionary(h => h.Id, h => h.Name, StringComparer.Ordinal);
+        var gone = latest.Hardware.Where(h => names.TryGetValue(h.Id, out var before) && TiedHardware.IsAnother(before, h.Name)).Select(h => h.Id).ToHashSet(StringComparer.Ordinal);
+        var places = _published.Sensors.Select((s, i) => (s.Id, i)).ToDictionary(p => p.Id, p => p.i, StringComparer.Ordinal);
+        float?[] Moved(float?[] old) =>
+            [.. latest.Sensors.Select(s => !gone.Contains(s.HardwareId) && places.TryGetValue(s.Id, out var i) ? old[i] : null)];
+        _min = Moved(_min);
+        _max = Moved(_max);
     }
 
     /// <summary>
@@ -269,7 +313,8 @@ public sealed class GpuHostFeed
             _timedOutAt = snapshot.Answers;
         }
 
-        var fresh = snapshot.Run != 0 && snapshot.Values.Length > 0 && now - snapshot.ValuesAt <= _staleAfter
+        // In another order than the published catalog (a card changed since): blank until the poll thread has taken that one.
+        var fresh = snapshot.Order == _publishedOrder && snapshot.Run != 0 && snapshot.Values.Length > 0 && now - snapshot.ValuesAt <= _staleAfter
             && snapshot.Answers != _timedOutAt;
         for (var i = 0; i < into.Length; i++)
         {

@@ -189,8 +189,8 @@ public class DeviceUpdaterTests
     {
         var pci = new FakeLock();
         var updater = new DeviceUpdater(type => type == HardwareType.Cpu ? pci : null);
-        var tctl = new FakeSensor(SensorType.Temperature);
-        var ccd = new FakeSensor(SensorType.Temperature);
+        var tctl = new FakeSensor(SensorType.Temperature, "Core (Tctl/Tdie)");
+        var ccd = new FakeSensor(SensorType.Temperature, "CCD1 (Tdie)");
         var cpu = new FakeHardware("Ryzen", "amdcpu", "0") { HardwareType = HardwareType.Cpu, Sensors = [tctl, ccd, new FakeSensor(SensorType.Load)] };
         var written = true;
         cpu.OnUpdate = () =>
@@ -229,6 +229,78 @@ public class DeviceUpdaterTests
         Assert.Contains("held the processor's sensors for over", updater.TakeNotice(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("Package")] // 7950X
+    [InlineData("SoC")] // 3600, 5950X
+    public void AnAmdCpusOldTemperature_IsSeen_AlsoWhenThePowerControllersIsNew(string table)
+    {
+        var tctl = new FakeSensor(SensorType.Temperature, "Core (Tctl/Tdie)");
+        var other = new FakeSensor(SensorType.Temperature, table);
+        var watts = new FakeSensor(SensorType.Power, "Package");
+        var volts = new FakeSensor(SensorType.Voltage, "Core (SVI2 TFN)");
+        var cpu = new FakeHardware("Ryzen", "amdcpu", "0") { HardwareType = HardwareType.Cpu, Sensors = [tctl, other, watts, volts] };
+        cpu.OnUpdate = () =>
+        {
+            tctl.Write(60);
+            other.Write(50);
+            watts.Write(88);
+            volts.Write(1.2f);
+        };
+        _updater.Update([cpu]);
+        Assert.False(_updater.IsBlank(cpu, tctl) || _updater.IsBlank(cpu, watts) || _updater.IsBlank(cpu, volts));
+
+        cpu.OnUpdate = () =>
+        {
+            other.Write(51);
+            volts.Write(1.55f); // the register LHM didn't read
+        };
+        _updater.Update([cpu]);
+        Assert.True(_updater.IsBlank(cpu, tctl) && _updater.IsBlank(cpu, watts) && _updater.IsBlank(cpu, volts));
+    }
+
+    [Fact]
+    public void AnAmdCpusVoltage_IsBlank_WhenTheVeryFirstReadMissedTheLock()
+    {
+        var volts = new FakeSensor(SensorType.Voltage, "SoC (SVI2 TFN)");
+        var load = new FakeSensor(SensorType.Load, "CPU Total");
+        var cpu = new FakeHardware("Ryzen", "amdcpu", "0") { HardwareType = HardwareType.Cpu, Sensors = [volts, load], OnUpdate = () => volts.Write(1.55f) };
+
+        _updater.Update([cpu]);
+
+        Assert.True(_updater.IsBlank(cpu, volts));
+        Assert.False(_updater.IsBlank(cpu, load));
+    }
+
+    [Fact]
+    public void AnAmdCpusVoltage_ThatWasNeverAnythingBut1550_IsNoReading()
+    {
+        var tctl = new FakeSensor(SensorType.Temperature, "Core (Tctl/Tdie)");
+        var core = new FakeSensor(SensorType.Voltage, "Core (SVI2 TFN)");
+        var soc = new FakeSensor(SensorType.Voltage, "SoC (SVI2 TFN)");
+        var vid = new FakeSensor(SensorType.Voltage, "Core #1 VID");
+        var cpu = new FakeHardware("Ryzen", "amdcpu", "0") { HardwareType = HardwareType.Cpu, Sensors = [tctl, core, soc, vid] };
+        void Update(float volts)
+        {
+            cpu.OnUpdate = () =>
+            {
+                tctl.Write(60);
+                core.Write(volts);
+                soc.Write((float)1.550); // as LHM works it out from a register that holds 0
+                vid.Write(1.55f);
+            };
+            _updater.Update([cpu]);
+        }
+
+        Update(1.55f);
+        Assert.True(_updater.IsBlank(cpu, core) && _updater.IsBlank(cpu, soc));
+        Update(1.1f);
+        Assert.False(_updater.IsBlank(cpu, core));
+        Update(1.55f); // the register works, so this is a voltage
+        Assert.False(_updater.IsBlank(cpu, core));
+        Assert.True(_updater.IsBlank(cpu, soc));
+        Assert.False(_updater.IsBlank(cpu, vid) || _updater.IsBlank(cpu, tctl));
+    }
+
     [Fact]
     public void AnAmdCpuWithoutTemperatures_AndAnIntelOne_AreNeverTakenForOld()
     {
@@ -264,59 +336,6 @@ public class DeviceUpdaterTests
         Assert.Equal(60f, sensor.Min);
     }
 
-    private sealed class FakeSensor(SensorType type) : ISensor
-    {
-        public void Write(float value)
-        {
-            Value = value;
-            Min = Min < value ? Min : value;
-        }
-
-        public SensorType SensorType => type;
-
-        public float? Value { get; private set; }
-
-        public float? Min { get; private set; }
-
-        public float? Max => null;
-
-        public void ResetMin() => Min = null;
-
-        public void ResetMax()
-        {
-        }
-
-        public void ClearValues()
-        {
-        }
-
-        public IControl Control => null!;
-
-        public IHardware Hardware => null!;
-
-        public Identifier Identifier => new("fake");
-
-        public int Index => 0;
-
-        public bool IsDefaultHidden => false;
-
-        public string Name { get; set; } = "";
-
-        public IReadOnlyList<IParameter> Parameters => [];
-
-        public IEnumerable<SensorValue> Values => [];
-
-        public TimeSpan ValuesTimeWindow { get; set; }
-
-        public void Accept(IVisitor visitor)
-        {
-        }
-
-        public void Traverse(IVisitor visitor)
-        {
-        }
-    }
-
     private sealed class FakeLock : IChipLock
     {
         public bool Free { get; set; } = true;
@@ -337,60 +356,6 @@ public class DeviceUpdaterTests
         public void ExitAll() => Held = 0;
 
         public void Dispose()
-        {
-        }
-    }
-
-    private sealed class FakeHardware(string name, params string[] identifier) : IHardware
-    {
-        public int Updates { get; private set; }
-
-        public Exception? Failure { get; set; }
-
-        public TimeSpan Delay { get; set; }
-
-        public Action? OnUpdate { get; set; }
-
-        public HardwareType HardwareType { get; init; } = HardwareType.Memory;
-
-        public Identifier Identifier { get; } = new(identifier);
-
-        public string Name { get; set; } = name;
-
-        public IHardware Parent => null!;
-
-        public ISensor[] Sensors { get; init; } = [];
-
-        public IHardware[] SubHardware { get; init; } = [];
-
-        public IDictionary<string, string> Properties => new Dictionary<string, string>();
-
-        public event SensorEventHandler SensorAdded { add { } remove { } }
-
-        public event SensorEventHandler SensorRemoved { add { } remove { } }
-
-        public string GetReport() => "";
-
-        public void Update()
-        {
-            Updates++;
-            OnUpdate?.Invoke();
-            if (Delay > TimeSpan.Zero)
-            {
-                Thread.Sleep(Delay);
-            }
-
-            if (Failure is not null)
-            {
-                throw Failure;
-            }
-        }
-
-        public void Accept(IVisitor visitor)
-        {
-        }
-
-        public void Traverse(IVisitor visitor)
         {
         }
     }
