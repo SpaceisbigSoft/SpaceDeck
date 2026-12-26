@@ -53,15 +53,15 @@ public sealed class AlertRule
             return AlertLevel.Normal;
         }
 
-        static bool AtOrAbove(double v, double? limit, double h) => limit is { } l && v >= l - Margin(l, h);
-        static bool AtOrBelow(double v, double? limit, double h) => limit is { } l && v <= l + Margin(l, h);
+        static bool AtOrAbove(double v, double? limit, double? low, double h) => limit is { } l && v >= l - Margin(l, low, h);
+        static bool AtOrBelow(double v, double? limit, double? high, double h) => limit is { } l && v <= l + Margin(l, high, h);
 
-        if (AtOrAbove(value, CriticalAbove, hysteresis) || AtOrBelow(value, CriticalBelow, hysteresis))
+        if (AtOrAbove(value, CriticalAbove, CriticalBelow, hysteresis) || AtOrBelow(value, CriticalBelow, CriticalAbove, hysteresis))
         {
             return AlertLevel.Critical;
         }
 
-        if (AtOrAbove(value, WarningAbove, hysteresis) || AtOrBelow(value, WarningBelow, hysteresis))
+        if (AtOrAbove(value, WarningAbove, WarningBelow, hysteresis) || AtOrBelow(value, WarningBelow, WarningAbove, hysteresis))
         {
             return AlertLevel.Warning;
         }
@@ -69,7 +69,31 @@ public sealed class AlertRule
         return AlertLevel.Normal;
     }
 
-    private static double Margin(double limit, double fraction) => Math.Max(Math.Abs(limit) * fraction, fraction > 0 ? 0.01 : 0);
+    /// <summary>
+    /// The level for a value whose level was <paramref name="held"/> until now: a higher one counts at once, a lower one only
+    /// when the value is clearly back, by the margin that also ends an alert.
+    /// </summary>
+    public AlertLevel Classify(double value, AlertLevel held)
+    {
+        var now = Classify(value);
+        if (held <= now)
+        {
+            return now;
+        }
+
+        var loose = Classify(value, AlertTracker.DefaultHysteresis); // never lower than now
+        return loose < held ? loose : held;
+    }
+
+    /// <summary>
+    /// At most a quarter of the way to the limit on the other side: with 11.8 and 12.2 V the two margins would meet, and nothing
+    /// in between would count as back.
+    /// </summary>
+    private static double Margin(double limit, double? opposite, double fraction)
+    {
+        var margin = Math.Max(Math.Abs(limit) * fraction, fraction > 0 ? 0.01 : 0);
+        return opposite is { } other ? Math.Min(margin, Math.Abs(limit - other) / 4) : margin;
+    }
 
     /// <summary>Keys a newer version wrote that this one doesn't know: kept, and written back.</summary>
     [JsonExtensionData]

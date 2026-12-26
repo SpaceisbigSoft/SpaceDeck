@@ -9,11 +9,14 @@ namespace SpaceDeck.App.Services;
 /// <summary>
 /// The new look's bar states and scales for live sensors: gathers the facts and asks <see cref="ReadingRules"/> and
 /// <see cref="ReadingScale"/>, for every place that shows a reading. Full load is timed once per sensor and threshold, so
-/// all places turn blue together. UI thread only. Costs nothing until something asks (the classic look never does).
+/// all places turn blue together, and what is past a limit is remembered once per sensor and limit. UI thread only. Costs nothing until something asks (the classic look never does).
 /// </summary>
 public static class ReadingStates
 {
     private static readonly Dictionary<(string Id, int Percent), FullLoadTracker> Trackers = [];
+
+    /// <summary>Which readings are past a limit, so a mark goes only once the reading is clearly back.</summary>
+    private static readonly LimitMemory Limits = new();
 
     /// <summary>Each processor's own temperature by hardware id: every core asks for it with every reading.</summary>
     private static readonly Dictionary<string, SensorItem?> Packages = new(StringComparer.Ordinal);
@@ -27,7 +30,7 @@ public static class ReadingStates
     private static SensorStore? _store;
 
     /// <summary>
-    /// A sensor's full load began or ended, or its bar's 100 % was learned (its id): the reading itself may have stayed the
+    /// A sensor's full load or its words began or ended, or its bar's 100 % was learned (its id): the reading itself may have stayed the
     /// same, so ask again.
     /// </summary>
     public static event Action<string>? FullLoadChanged;
@@ -50,6 +53,7 @@ public static class ReadingStates
         Packages.Clear();
         Loads.Clear();
         _listColours = new(StringComparer.Ordinal);
+        Limits.Forget();
         HighestSeenScale.Learned -= OnLearned;
         HighestSeenScale.Learned += OnLearned;
         store.ValuesApplied += Observe;
@@ -79,7 +83,7 @@ public static class ReadingStates
 
         var limitsFrom = sensor.Rule is null ? LimitsFrom(sensor) ?? sensor : sensor;
         var range = sensor.HasNominal ? null : BarPeakScale.RangeFor(sensor);
-        return new ReadingFacts(sensor.Id, sensor.Kind, sensor.HardwareKind, sensor.OriginalName, sensor.GroupName)
+        var facts = new ReadingFacts(sensor.Id, sensor.Kind, sensor.HardwareKind, sensor.OriginalName, sensor.GroupName)
         {
             Nominal = sensor.Nominal,
             Minimum = range?.Start,
@@ -98,6 +102,7 @@ public static class ReadingStates
             TileMaximum = tile?.ScaleMax,
             Colours = tile is not null ? SectionColours.Of(tile) : _listColours.GetValueOrDefault(sensor.HardwareId, SectionColours.Default),
         };
+        return facts with { Held = Limits.LevelOf(facts, sensor.Value) };
     }
 
     /// <summary>
@@ -161,22 +166,18 @@ public static class ReadingStates
 
     /// <summary>
     /// The state in words. The colour waits a few seconds before it goes, the words don't: "Full load" beside 67 % looked
-    /// wrong (owner, 2026-12-23).
+    /// wrong (owner, 2026-12-23). They come back only at the threshold (<see cref="FullLoadTracker.HasWords"/>).
     /// </summary>
     public static string WordsOf(BarState state, SensorItem sensor, ReadingFacts facts)
     {
         ArgumentNullException.ThrowIfNull(sensor);
-        return state == BarState.FullLoad && !IsStillFull(sensor, facts) ? "" : ReadingRules.TextOf(state, sensor.Kind);
+        return state == BarState.FullLoad && !HasFullLoadWords(sensor, facts) ? "" : ReadingRules.TextOf(state, sensor.Kind);
     }
 
-    /// <summary>Whether the reading itself is still high enough for full load; the state follows only after a few seconds.</summary>
-    private static bool IsStillFull(SensorItem sensor, ReadingFacts facts)
-    {
-        ArgumentNullException.ThrowIfNull(sensor);
-        return ReadingRules.FullLoadPercentOf(facts) is { } percent
-            && ReadingRules.FullLoadShareOf(facts, sensor.Value, sensor.Kind == SensorKind.Power ? LoadOf(sensor)?.Value : null) is { } share
-            && share >= FullLoadTracker.EndsBelow(percent, sensor.Kind == SensorKind.Fan);
-    }
+    private static bool HasFullLoadWords(SensorItem sensor, ReadingFacts facts) =>
+        ReadingRules.FullLoadPercentOf(facts) is { } percent
+            && TrackerFor(sensor, percent).HasWordsAt(
+                ReadingRules.FullLoadShareOf(facts, sensor.Value, sensor.Kind == SensorKind.Power ? LoadOf(sensor)?.Value : null), percent, sensor.Kind == SensorKind.Fan);
 
     /// <summary>The scale and the limit in words, in the unit the app shows.</summary>
     public static ReadingScale ScaleOf(ReadingFacts facts, DisplayOptions display)
@@ -265,27 +266,36 @@ public static class ReadingStates
         {
             Trackers.Remove(key);
         }
+
+        Limits.Forget(id => _store?.SensorsById.ContainsKey(id) != true);
     }
 
     private static void OnStoreChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(SensorStore.IsStale) or nameof(SensorStore.SourceStatuses))
         {
+            if (_store?.IsStale == true)
+            {
+                Limits.Forget(); // nobody knows what happened meanwhile
+            }
+
             LostChanged?.Invoke();
         }
     }
 
     private static void Observe(long timestampUnixMs)
     {
+        Limits.Observe(id => _store?.SensorsById.GetValueOrDefault(id)?.Value);
         List<string>? changed = null;
         foreach (var ((id, percent), tracker) in Trackers)
         {
-            var wasFull = tracker.IsFull;
+            var before = (tracker.IsFull, tracker.HasWords);
             var sensor = _store?.SensorsById.GetValueOrDefault(id);
             var share = sensor is null ? null
                 : ReadingRules.FullLoadShareOf(FactsOf(sensor), sensor.Value, sensor.Kind == SensorKind.Power ? LoadOf(sensor)?.Value : null);
-            if (tracker.Update(share, percent, timestampUnixMs, sensor is not null && ReadingRules.IsStopped(sensor.Kind, sensor.Value),
-                sensor?.Kind == SensorKind.Fan) != wasFull)
+            tracker.Update(share, percent, timestampUnixMs, sensor is not null && ReadingRules.IsStopped(sensor.Kind, sensor.Value),
+                sensor?.Kind == SensorKind.Fan);
+            if ((tracker.IsFull, tracker.HasWords) != before)
             {
                 (changed ??= []).Add(id);
             }
