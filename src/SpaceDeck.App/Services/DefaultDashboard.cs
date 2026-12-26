@@ -25,8 +25,13 @@ public static class DefaultDashboard
         var doc = new DashboardDocument { Name = name };
 
         var gpus = GpusByImportance(sensors);
+        if (as030)
+        {
+            gpus = [.. gpus.OrderByDescending(g => g.Any(s => s.Kind == SensorKind.Temperature))]; // any temperature came before all else
+        }
+
         var gpu = gpus.FirstOrDefault() ?? new List<SensorItem>();
-        var gpu2 = gpus.Skip(1).FirstOrDefault(g => g.Any(s => s.Kind == SensorKind.Temperature) && !GpuNames.IsAmdIntegrated(g[0].GroupName));
+        var gpu2 = gpus.Skip(1).FirstOrDefault(g => g.Any(s => s.Kind == SensorKind.Temperature) && (as030 || !GpuNames.IsAmdIntegrated(g[0].GroupName)));
 
         var cpuTemp = Pick(sensors, HardwareKind.Cpu, SensorKind.Temperature, CpuTemperatureNames);
         var gpuTemp = Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, GpuTemperatureNames);
@@ -38,7 +43,7 @@ public static class DefaultDashboard
         var cpuLoad = Pick(sensors, HardwareKind.Cpu, SensorKind.Load, ["CPU Total"]);
         var gpuLoad = Pick(gpu, HardwareKind.Gpu, SensorKind.Load, ["GPU Core", "D3D 3D"]);
 
-        var gpuPower = Pick(gpu, HardwareKind.Gpu, SensorKind.Power, [.. GpuNames.PowerOrCoreNames], anyFallback: false);
+        var gpuPower = Pick(gpu, HardwareKind.Gpu, SensorKind.Power, as030 ? ["GPU Package", "GPU Power", "GPU Core"] : [.. GpuNames.PowerOrCoreNames], anyFallback: as030);
         var hotSpot = Pick(gpu, HardwareKind.Gpu, SensorKind.Temperature, ["GPU Hot Spot"], anyFallback: false);
 
         // Row 0: headline numbers, 3 columns each. The new look's need three rows; the classic number would shrink in them.
@@ -75,8 +80,8 @@ public static class DefaultDashboard
                  {
                      ("CPU power", Pick(sensors, HardwareKind.Cpu, SensorKind.Power, ["CPU Package", "Package"], anyFallback: false)),
                      (gpuPower?.OriginalName == GpuNames.CorePower ? "GPU core power" : "GPU power", gpuPower),
-                     ("GPU hot spot", hotSpot == gpuTemp ? null : hotSpot),
-                     ("GPU 2", gpu2 is null ? null : Pick(gpu2, HardwareKind.Gpu, SensorKind.Temperature, GpuTemperatureNames, anyFallback: false)),
+                     ("GPU hot spot", hotSpot == gpuTemp && !as030 ? null : hotSpot),
+                     ("GPU 2", gpu2 is null ? null : Pick(gpu2, HardwareKind.Gpu, SensorKind.Temperature, GpuTemperatureNames, anyFallback: as030)),
                      ("Battery", battery),
                      ("Battery power", batteryRate),
                      (pump is not null && Themes.SkinManager.NewLook ? Core.Status.StatusNames.Pump(pump.HardwareKind) ?? "Pump" : "Pump", pump),
@@ -103,7 +108,7 @@ public static class DefaultDashboard
         var vcore = Pick(sensors, HardwareKind.SuperIo, SensorKind.Voltage, ["Vcore", "CPU Vcore", "CPU Core", "VCORE"], anyFallback: false)
             ?? sensors.FirstOrDefault(s => s is { Kind: SensorKind.Voltage, HardwareKind: HardwareKind.SuperIo }
                 && s.OriginalName.Contains("Vcore", StringComparison.OrdinalIgnoreCase) && !s.OriginalName.Contains("SoC", StringComparison.OrdinalIgnoreCase))
-            ?? Pick(sensors, HardwareKind.Cpu, SensorKind.Voltage, CpuVoltageNames, anyFallback: false);
+            ?? Pick(sensors, HardwareKind.Cpu, SensorKind.Voltage, as030 ? ["CPU Core"] : CpuVoltageNames, anyFallback: false);
         if (vcore is not null && !rails.Contains(vcore))
         {
             rails.Add(vcore);

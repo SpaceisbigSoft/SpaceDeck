@@ -1,0 +1,1197 @@
+# What SpaceDeck 0.3.0 put on the first dashboard. The '>' lines were written by 0.3.0 itself (commit 3298d26), never by the code under test.
+# pc: name / hw: id, kind, name / sensor: kind, number, name / > new|classic: title, place, sensors
+pc	owner
+hw	lhm:/lpc/nct6687d/0	SuperIo	Nuvoton NCT6687D
+sensor	Voltage	0	+12V
+sensor	Voltage	1	+5V
+sensor	Voltage	2	Vcore
+sensor	Voltage	3	Vcore SoC
+sensor	Voltage	4	AVCC3
+sensor	Voltage	5	+3.3V
+sensor	Voltage	6	VSB
+sensor	Voltage	7	AVSB
+sensor	Voltage	8	CMOS Battery
+sensor	Temperature	0	CPU
+sensor	Temperature	1	System
+sensor	Temperature	2	VRM MOS
+sensor	Temperature	3	PCH
+sensor	Temperature	4	CPU Socket
+sensor	Temperature	5	PCIe x1
+sensor	Temperature	6	M2 #1
+sensor	Fan	0	CPU Fan
+sensor	Fan	1	Pump Fan
+sensor	Fan	2	System Fan #1
+sensor	Fan	3	System Fan #2
+sensor	Fan	4	System Fan #3
+sensor	Fan	5	System Fan #4
+sensor	Fan	6	System Fan #5
+sensor	Fan	7	System Fan #6
+sensor	Control	0	CPU Fan
+sensor	Control	1	Pump Fan
+sensor	Control	2	System Fan #1
+sensor	Control	3	System Fan #2
+sensor	Control	4	System Fan #3
+sensor	Control	5	System Fan #4
+sensor	Control	6	System Fan #5
+sensor	Control	7	System Fan #6
+hw	lhm:/intelcpu/0	Cpu	Intel Core i9-14900K
+sensor	Voltage	0	CPU Core
+sensor	Power	0	CPU Package
+sensor	Power	1	CPU Cores
+sensor	Clock	0	Bus Speed
+sensor	Clock	1	P-Core #1
+sensor	Clock	9	E-Core #9
+sensor	Temperature	0	P-Core #1
+sensor	Temperature	24	P-Core #1 Distance to TjMax
+sensor	Temperature	48	CPU Package
+sensor	Temperature	49	Core Max
+sensor	Temperature	50	Core Average
+sensor	Load	0	CPU Total
+sensor	Load	1	CPU Core Max
+hw	lhm:/vram	Memory	Virtual Memory
+sensor	Load	1	Memory
+sensor	Data	2	Memory Used
+hw	lhm:/ram	Memory	Total Memory
+sensor	Load	0	Memory
+sensor	Data	0	Memory Used
+sensor	Data	1	Memory Available
+hw	lhm:/gpu-nvidia/0	Gpu	NVIDIA GeForce RTX 3060 Ti
+sensor	Power	0	GPU Package
+sensor	Clock	0	GPU Core
+sensor	Clock	4	GPU Memory
+sensor	Temperature	0	GPU Core
+sensor	Temperature	2	GPU Hot Spot
+sensor	Load	0	GPU Core
+sensor	Load	1	GPU Memory Controller
+sensor	Load	2	GPU Video Engine
+sensor	Load	3	GPU Memory
+sensor	Load	4	GPU Power
+sensor	Load	5	GPU Board Power
+sensor	Load	6	D3D 3D
+sensor	Fan	1	GPU Fan 1
+sensor	Fan	2	GPU Fan 2
+sensor	Control	1	GPU Fan 1
+sensor	Control	2	GPU Fan 2
+sensor	SmallData	0	GPU Memory Free
+sensor	SmallData	1	GPU Memory Used
+sensor	SmallData	2	GPU Memory Total
+hw	lianli:/LianLi/0	Cooler	Lian Li GA II LCD
+sensor	Temperature	0	Coolant
+sensor	Fan	0	Lian Li GA II LCD Pump RPM
+sensor	Fan	1	Lian Li GA II LCD Fan RPM
+>	new	CPU package	0 0 3 4	lhm:/intelcpu/0/temperature/48
+>	new	GPU core	3 0 3 4	lhm:/gpu-nvidia/0/temperature/0
+>	new	CPU load	6 0 3 4	lhm:/intelcpu/0/load/0
+>	new	GPU load	9 0 3 4	lhm:/gpu-nvidia/0/load/0
+>	new	CPU power	0 4 2 4	lhm:/intelcpu/0/power/0
+>	new	GPU power	2 4 2 4	lhm:/gpu-nvidia/0/power/0
+>	new	GPU hot spot	4 4 2 4	lhm:/gpu-nvidia/0/temperature/2
+>	new	Motherboard pump	6 4 2 4	lhm:/lpc/nct6687d/0/fan/1
+>	new	System	8 4 2 4	lhm:/lpc/nct6687d/0/temperature/1
+>	new	Memory used	10 4 2 4	lhm:/ram/load/0
+>	new		0 8 4 7	lhm:/lpc/nct6687d/0/voltage/0 lhm:/lpc/nct6687d/0/voltage/1 lhm:/lpc/nct6687d/0/voltage/4 lhm:/lpc/nct6687d/0/voltage/5 lhm:/lpc/nct6687d/0/voltage/6 lhm:/lpc/nct6687d/0/voltage/7 lhm:/lpc/nct6687d/0/voltage/8 lhm:/lpc/nct6687d/0/voltage/2
+>	new		4 8 4 7	lhm:/lpc/nct6687d/0/fan/0 lhm:/lpc/nct6687d/0/fan/1 lhm:/lpc/nct6687d/0/fan/2 lhm:/lpc/nct6687d/0/fan/3 lhm:/lpc/nct6687d/0/fan/4 lhm:/lpc/nct6687d/0/fan/5 lhm:/lpc/nct6687d/0/fan/6 lhm:/lpc/nct6687d/0/fan/7
+>	new	Temperatures	8 8 4 6	lhm:/intelcpu/0/temperature/48 lhm:/gpu-nvidia/0/temperature/0
+>	classic	CPU package	0 0 3 4	lhm:/intelcpu/0/temperature/48
+>	classic	GPU core	3 0 3 4	lhm:/gpu-nvidia/0/temperature/0
+>	classic	CPU load	6 0 3 4	lhm:/intelcpu/0/load/0
+>	classic	GPU load	9 0 3 4	lhm:/gpu-nvidia/0/load/0
+>	classic	CPU power	0 4 2 4	lhm:/intelcpu/0/power/0
+>	classic	GPU power	2 4 2 4	lhm:/gpu-nvidia/0/power/0
+>	classic	GPU hot spot	4 4 2 4	lhm:/gpu-nvidia/0/temperature/2
+>	classic	Pump	6 4 2 4	lhm:/lpc/nct6687d/0/fan/1
+>	classic	System	8 4 2 4	lhm:/lpc/nct6687d/0/temperature/1
+>	classic	Memory used	10 4 2 4	lhm:/ram/load/0
+>	classic		0 8 4 7	lhm:/lpc/nct6687d/0/voltage/0 lhm:/lpc/nct6687d/0/voltage/1 lhm:/lpc/nct6687d/0/voltage/4 lhm:/lpc/nct6687d/0/voltage/5 lhm:/lpc/nct6687d/0/voltage/6 lhm:/lpc/nct6687d/0/voltage/7 lhm:/lpc/nct6687d/0/voltage/8 lhm:/lpc/nct6687d/0/voltage/2
+>	classic		4 8 4 7	lhm:/lpc/nct6687d/0/fan/0 lhm:/lpc/nct6687d/0/fan/1 lhm:/lpc/nct6687d/0/fan/2 lhm:/lpc/nct6687d/0/fan/3 lhm:/lpc/nct6687d/0/fan/4 lhm:/lpc/nct6687d/0/fan/5 lhm:/lpc/nct6687d/0/fan/6 lhm:/lpc/nct6687d/0/fan/7
+>	classic	Temperatures	8 8 4 6	lhm:/intelcpu/0/temperature/48 lhm:/gpu-nvidia/0/temperature/0
+pc	owner with UHD Graphics 770
+hw	lhm:/lpc/nct6687d/0	SuperIo	Nuvoton NCT6687D
+sensor	Voltage	0	+12V
+sensor	Voltage	1	+5V
+sensor	Voltage	2	Vcore
+sensor	Voltage	3	Vcore SoC
+sensor	Voltage	4	AVCC3
+sensor	Voltage	5	+3.3V
+sensor	Voltage	6	VSB
+sensor	Voltage	7	AVSB
+sensor	Voltage	8	CMOS Battery
+sensor	Temperature	0	CPU
+sensor	Temperature	1	System
+sensor	Temperature	2	VRM MOS
+sensor	Temperature	3	PCH
+sensor	Temperature	4	CPU Socket
+sensor	Temperature	5	PCIe x1
+sensor	Temperature	6	M2 #1
+sensor	Fan	0	CPU Fan
+sensor	Fan	1	Pump Fan
+sensor	Fan	2	System Fan #1
+sensor	Fan	3	System Fan #2
+sensor	Fan	4	System Fan #3
+sensor	Fan	5	System Fan #4
+sensor	Fan	6	System Fan #5
+sensor	Fan	7	System Fan #6
+sensor	Control	0	CPU Fan
+sensor	Control	1	Pump Fan
+sensor	Control	2	System Fan #1
+sensor	Control	3	System Fan #2
+sensor	Control	4	System Fan #3
+sensor	Control	5	System Fan #4
+sensor	Control	6	System Fan #5
+sensor	Control	7	System Fan #6
+hw	lhm:/intelcpu/0	Cpu	Intel Core i9-14900K
+sensor	Voltage	0	CPU Core
+sensor	Power	0	CPU Package
+sensor	Power	1	CPU Cores
+sensor	Clock	0	Bus Speed
+sensor	Clock	1	P-Core #1
+sensor	Clock	9	E-Core #9
+sensor	Temperature	0	P-Core #1
+sensor	Temperature	24	P-Core #1 Distance to TjMax
+sensor	Temperature	48	CPU Package
+sensor	Temperature	49	Core Max
+sensor	Temperature	50	Core Average
+sensor	Load	0	CPU Total
+sensor	Load	1	CPU Core Max
+hw	lhm:/vram	Memory	Virtual Memory
+sensor	Load	1	Memory
+sensor	Data	2	Memory Used
+hw	lhm:/ram	Memory	Total Memory
+sensor	Load	0	Memory
+sensor	Data	0	Memory Used
+sensor	Data	1	Memory Available
+hw	lhm:/gpu-nvidia/0	Gpu	NVIDIA GeForce RTX 3060 Ti
+sensor	Power	0	GPU Package
+sensor	Clock	0	GPU Core
+sensor	Clock	4	GPU Memory
+sensor	Temperature	0	GPU Core
+sensor	Temperature	2	GPU Hot Spot
+sensor	Load	0	GPU Core
+sensor	Load	1	GPU Memory Controller
+sensor	Load	2	GPU Video Engine
+sensor	Load	3	GPU Memory
+sensor	Load	4	GPU Power
+sensor	Load	5	GPU Board Power
+sensor	Load	6	D3D 3D
+sensor	Fan	1	GPU Fan 1
+sensor	Fan	2	GPU Fan 2
+sensor	Control	1	GPU Fan 1
+sensor	Control	2	GPU Fan 2
+sensor	SmallData	0	GPU Memory Free
+sensor	SmallData	1	GPU Memory Used
+sensor	SmallData	2	GPU Memory Total
+hw	lianli:/LianLi/0	Cooler	Lian Li GA II LCD
+sensor	Temperature	0	Coolant
+sensor	Fan	0	Lian Li GA II LCD Pump RPM
+sensor	Fan	1	Lian Li GA II LCD Fan RPM
+hw	lhm:/gpu-intel-integrated/8086_a780	Gpu	Intel UHD Graphics 770
+sensor	Power	0	GPU Power
+sensor	Load	0	D3D 3D
+sensor	SmallData	0	D3D Dedicated Memory Used
+sensor	SmallData	1	D3D Shared Memory Used
+>	new	CPU package	0 0 3 4	lhm:/intelcpu/0/temperature/48
+>	new	GPU core	3 0 3 4	lhm:/gpu-nvidia/0/temperature/0
+>	new	CPU load	6 0 3 4	lhm:/intelcpu/0/load/0
+>	new	GPU load	9 0 3 4	lhm:/gpu-nvidia/0/load/0
+>	new	CPU power	0 4 2 4	lhm:/intelcpu/0/power/0
+>	new	GPU power	2 4 2 4	lhm:/gpu-nvidia/0/power/0
+>	new	GPU hot spot	4 4 2 4	lhm:/gpu-nvidia/0/temperature/2
+>	new	Motherboard pump	6 4 2 4	lhm:/lpc/nct6687d/0/fan/1
+>	new	System	8 4 2 4	lhm:/lpc/nct6687d/0/temperature/1
+>	new	Memory used	10 4 2 4	lhm:/ram/load/0
+>	new		0 8 4 7	lhm:/lpc/nct6687d/0/voltage/0 lhm:/lpc/nct6687d/0/voltage/1 lhm:/lpc/nct6687d/0/voltage/4 lhm:/lpc/nct6687d/0/voltage/5 lhm:/lpc/nct6687d/0/voltage/6 lhm:/lpc/nct6687d/0/voltage/7 lhm:/lpc/nct6687d/0/voltage/8 lhm:/lpc/nct6687d/0/voltage/2
+>	new		4 8 4 7	lhm:/lpc/nct6687d/0/fan/0 lhm:/lpc/nct6687d/0/fan/1 lhm:/lpc/nct6687d/0/fan/2 lhm:/lpc/nct6687d/0/fan/3 lhm:/lpc/nct6687d/0/fan/4 lhm:/lpc/nct6687d/0/fan/5 lhm:/lpc/nct6687d/0/fan/6 lhm:/lpc/nct6687d/0/fan/7
+>	new	Temperatures	8 8 4 6	lhm:/intelcpu/0/temperature/48 lhm:/gpu-nvidia/0/temperature/0
+>	classic	CPU package	0 0 3 4	lhm:/intelcpu/0/temperature/48
+>	classic	GPU core	3 0 3 4	lhm:/gpu-nvidia/0/temperature/0
+>	classic	CPU load	6 0 3 4	lhm:/intelcpu/0/load/0
+>	classic	GPU load	9 0 3 4	lhm:/gpu-nvidia/0/load/0
+>	classic	CPU power	0 4 2 4	lhm:/intelcpu/0/power/0
+>	classic	GPU power	2 4 2 4	lhm:/gpu-nvidia/0/power/0
+>	classic	GPU hot spot	4 4 2 4	lhm:/gpu-nvidia/0/temperature/2
+>	classic	Pump	6 4 2 4	lhm:/lpc/nct6687d/0/fan/1
+>	classic	System	8 4 2 4	lhm:/lpc/nct6687d/0/temperature/1
+>	classic	Memory used	10 4 2 4	lhm:/ram/load/0
+>	classic		0 8 4 7	lhm:/lpc/nct6687d/0/voltage/0 lhm:/lpc/nct6687d/0/voltage/1 lhm:/lpc/nct6687d/0/voltage/4 lhm:/lpc/nct6687d/0/voltage/5 lhm:/lpc/nct6687d/0/voltage/6 lhm:/lpc/nct6687d/0/voltage/7 lhm:/lpc/nct6687d/0/voltage/8 lhm:/lpc/nct6687d/0/voltage/2
+>	classic		4 8 4 7	lhm:/lpc/nct6687d/0/fan/0 lhm:/lpc/nct6687d/0/fan/1 lhm:/lpc/nct6687d/0/fan/2 lhm:/lpc/nct6687d/0/fan/3 lhm:/lpc/nct6687d/0/fan/4 lhm:/lpc/nct6687d/0/fan/5 lhm:/lpc/nct6687d/0/fan/6 lhm:/lpc/nct6687d/0/fan/7
+>	classic	Temperatures	8 8 4 6	lhm:/intelcpu/0/temperature/48 lhm:/gpu-nvidia/0/temperature/0
+pc	a-9800x3d-9070xt
+hw	lhm:/motherboard	Motherboard	ASUS ROG STRIX X870E-E GAMING WIFI
+hw	lhm:/lpc/nct6701d/0	SuperIo	Nuvoton NCT6701D
+sensor	Voltage	0	Vcore
+sensor	Voltage	1	+5V
+sensor	Voltage	2	AVSB
+sensor	Voltage	3	+3.3V
+sensor	Voltage	4	+12V
+sensor	Voltage	5	Voltage #6
+sensor	Voltage	6	Voltage #7
+sensor	Voltage	7	+3V Standby
+sensor	Voltage	8	CMOS Battery
+sensor	Voltage	9	CPU Termination
+sensor	Voltage	10	CPU VDDIO Memory
+sensor	Temperature	2	Motherboard
+sensor	Temperature	22	CPU
+sensor	Fan	0	Chassis Fan #1
+sensor	Fan	1	CPU Fan
+sensor	Fan	2	Chassis Fan #2
+sensor	Fan	3	Chassis Fan #3
+sensor	Fan	4	Chassis Fan #4
+sensor	Fan	5	Chassis Fan #5
+sensor	Fan	6	AIO Pump
+sensor	Control	0	Chassis Fan #1
+sensor	Control	1	CPU Fan
+sensor	Control	2	Chassis Fan #2
+sensor	Control	3	Chassis Fan #3
+sensor	Control	4	Chassis Fan #4
+sensor	Control	5	Chassis Fan #5
+sensor	Control	6	AIO Pump
+hw	lhm:/amdcpu/0	Cpu	AMD Ryzen 7 9800X3D
+sensor	Power	0	Package
+sensor	Clock	0	Bus Speed
+sensor	Clock	1	Cores (Average)
+sensor	Clock	2	Cores (Average Effective)
+sensor	Clock	3	Core #1
+sensor	Temperature	2	Core (Tctl/Tdie)
+sensor	Temperature	3	CCD1 (Tdie)
+sensor	Load	0	CPU Total
+sensor	Load	1	CPU Core Max
+sensor	Load	2	CPU Core #1 Thread #1
+sensor	Load	4	CPU Core #2 Thread #1
+sensor	Load	6	CPU Core #3 Thread #1
+sensor	Load	8	CPU Core #4 Thread #1
+sensor	Load	10	CPU Core #5 Thread #1
+sensor	Load	12	CPU Core #6 Thread #1
+sensor	Load	14	CPU Core #7 Thread #1
+sensor	Load	16	CPU Core #8 Thread #1
+hw	lhm:/vram	Memory	Virtual Memory
+sensor	Load	1	Memory
+hw	lhm:/ram	Memory	Total Memory
+sensor	Load	0	Memory
+hw	lhm:/memory/dimm/1	Memory	G Skill Intl - F5-6000J3038F16G (#1)
+sensor	Temperature	0	DIMM #1
+sensor	Temperature	1	Temperature Sensor Resolution
+sensor	Temperature	2	Thermal Sensor Low Limit
+sensor	Temperature	3	Thermal Sensor High Limit
+sensor	Temperature	4	Thermal Sensor Critical Low Limit
+sensor	Temperature	5	Thermal Sensor Critical High Limit
+hw	lhm:/memory/dimm/3	Memory	G Skill Intl - F5-6000J3038F16G (#3)
+sensor	Temperature	0	DIMM #3
+sensor	Temperature	1	Temperature Sensor Resolution
+sensor	Temperature	2	Thermal Sensor Low Limit
+sensor	Temperature	3	Thermal Sensor High Limit
+sensor	Temperature	4	Thermal Sensor Critical Low Limit
+sensor	Temperature	5	Thermal Sensor Critical High Limit
+hw	lhm:/gpu-amd/0	Gpu	AMD Radeon RX 9070 XT
+sensor	Voltage	0	GPU Core
+sensor	Power	3	GPU Package
+sensor	Clock	0	GPU Core
+sensor	Clock	2	GPU Memory
+sensor	Temperature	0	GPU Core
+sensor	Temperature	1	GPU Memory
+sensor	Temperature	7	GPU Hot Spot
+sensor	Load	0	GPU Core
+sensor	Load	1	GPU Memory
+sensor	Load	2	D3D 3D
+sensor	Load	3	D3D Compute 0
+sensor	Load	4	D3D Compute 1
+sensor	Load	5	D3D Copy #1
+sensor	Load	6	D3D Copy #2
+sensor	Load	7	D3D High Priority 3D
+sensor	Load	8	D3D High Priority Compute
+sensor	Load	9	D3D Security 1
+sensor	Load	10	D3D Timer 0
+sensor	Load	11	D3D Video Codec 0
+sensor	Fan	0	GPU Fan
+sensor	Control	0	GPU Fan
+sensor	Factor	0	Fullscreen FPS
+sensor	SmallData	0	GPU Memory Used
+sensor	SmallData	1	GPU Memory Free
+sensor	SmallData	2	GPU Memory Total
+sensor	SmallData	3	D3D Dedicated Memory Used
+sensor	SmallData	4	D3D Dedicated Memory Free
+sensor	SmallData	5	D3D Dedicated Memory Total
+sensor	SmallData	6	D3D Shared Memory Used
+sensor	SmallData	7	D3D Shared Memory Free
+sensor	SmallData	8	D3D Shared Memory Total
+hw	lhm:/gpu-amd/6	Gpu	AMD Radeon(TM) Graphics
+sensor	Voltage	0	GPU Core
+sensor	Voltage	2	GPU SoC
+sensor	Power	0	GPU Core
+sensor	Power	2	GPU SoC
+sensor	Clock	0	GPU Core
+sensor	Clock	1	GPU SoC
+sensor	Clock	2	GPU Memory
+sensor	Temperature	0	GPU Core
+sensor	Temperature	4	GPU VR SoC
+sensor	Load	0	GPU Core
+sensor	Load	1	GPU Memory
+sensor	Load	2	D3D 3D
+sensor	Load	3	D3D Compute 0
+sensor	Load	4	D3D Compute 1
+sensor	Load	5	D3D Copy #1
+sensor	Load	6	D3D Copy #2
+sensor	Load	7	D3D High Priority 3D
+sensor	Load	8	D3D High Priority Compute
+sensor	Load	9	D3D Security 1
+sensor	Load	10	D3D Timer 0
+sensor	Load	11	D3D Video Codec 0
+sensor	Factor	0	Fullscreen FPS
+sensor	SmallData	0	GPU Memory Used
+sensor	SmallData	1	GPU Memory Free
+sensor	SmallData	2	GPU Memory Total
+sensor	SmallData	3	D3D Dedicated Memory Used
+sensor	SmallData	4	D3D Dedicated Memory Free
+sensor	SmallData	5	D3D Dedicated Memory Total
+sensor	SmallData	6	D3D Shared Memory Used
+sensor	SmallData	7	D3D Shared Memory Free
+sensor	SmallData	8	D3D Shared Memory Total
+>	new	CPU	0 0 3 4	lhm:/amdcpu/0/temperature/2
+>	new	GPU core	3 0 3 4	lhm:/gpu-amd/0/temperature/0
+>	new	CPU load	6 0 3 4	lhm:/amdcpu/0/load/0
+>	new	GPU load	9 0 3 4	lhm:/gpu-amd/0/load/0
+>	new	CPU power	0 4 2 4	lhm:/amdcpu/0/power/0
+>	new	GPU power	2 4 2 4	lhm:/gpu-amd/0/power/3
+>	new	GPU hot spot	4 4 2 4	lhm:/gpu-amd/0/temperature/7
+>	new	GPU 2	6 4 2 4	lhm:/gpu-amd/6/temperature/0
+>	new	Motherboard pump	8 4 2 4	lhm:/lpc/nct6701d/0/fan/6
+>	new	System	10 4 2 4	lhm:/lpc/nct6701d/0/temperature/2
+>	new		0 8 4 5	lhm:/lpc/nct6701d/0/voltage/1 lhm:/lpc/nct6701d/0/voltage/2 lhm:/lpc/nct6701d/0/voltage/3 lhm:/lpc/nct6701d/0/voltage/4 lhm:/lpc/nct6701d/0/voltage/8 lhm:/lpc/nct6701d/0/voltage/0
+>	new		4 8 4 7	lhm:/lpc/nct6701d/0/fan/0 lhm:/lpc/nct6701d/0/fan/1 lhm:/lpc/nct6701d/0/fan/2 lhm:/lpc/nct6701d/0/fan/3 lhm:/lpc/nct6701d/0/fan/4 lhm:/lpc/nct6701d/0/fan/5 lhm:/lpc/nct6701d/0/fan/6 lhm:/gpu-amd/0/fan/0
+>	new	Temperatures	8 8 4 6	lhm:/amdcpu/0/temperature/2 lhm:/gpu-amd/0/temperature/0
+>	classic	CPU	0 0 3 4	lhm:/amdcpu/0/temperature/2
+>	classic	GPU core	3 0 3 4	lhm:/gpu-amd/0/temperature/0
+>	classic	CPU load	6 0 3 4	lhm:/amdcpu/0/load/0
+>	classic	GPU load	9 0 3 4	lhm:/gpu-amd/0/load/0
+>	classic	CPU power	0 4 2 4	lhm:/amdcpu/0/power/0
+>	classic	GPU power	2 4 2 4	lhm:/gpu-amd/0/power/3
+>	classic	GPU hot spot	4 4 2 4	lhm:/gpu-amd/0/temperature/7
+>	classic	GPU 2	6 4 2 4	lhm:/gpu-amd/6/temperature/0
+>	classic	Pump	8 4 2 4	lhm:/lpc/nct6701d/0/fan/6
+>	classic	System	10 4 2 4	lhm:/lpc/nct6701d/0/temperature/2
+>	classic		0 8 4 5	lhm:/lpc/nct6701d/0/voltage/1 lhm:/lpc/nct6701d/0/voltage/2 lhm:/lpc/nct6701d/0/voltage/3 lhm:/lpc/nct6701d/0/voltage/4 lhm:/lpc/nct6701d/0/voltage/8 lhm:/lpc/nct6701d/0/voltage/0
+>	classic		4 8 4 7	lhm:/lpc/nct6701d/0/fan/0 lhm:/lpc/nct6701d/0/fan/1 lhm:/lpc/nct6701d/0/fan/2 lhm:/lpc/nct6701d/0/fan/3 lhm:/lpc/nct6701d/0/fan/4 lhm:/lpc/nct6701d/0/fan/5 lhm:/lpc/nct6701d/0/fan/6 lhm:/gpu-amd/0/fan/0
+>	classic	Temperatures	8 8 4 6	lhm:/amdcpu/0/temperature/2 lhm:/gpu-amd/0/temperature/0
+pc	b-7950x-7900xtx
+hw	lhm:/motherboard	Motherboard	Gigabyte X670E AORUS MASTER
+hw	lhm:/lpc/it8689e/0	SuperIo	ITE IT8689E
+sensor	Voltage	0	Voltage #1
+sensor	Voltage	1	Voltage #2
+sensor	Voltage	2	Voltage #3
+sensor	Voltage	3	Voltage #4
+sensor	Voltage	4	Voltage #5
+sensor	Voltage	5	Voltage #6
+sensor	Voltage	6	Voltage #7
+sensor	Voltage	7	+3V Standby
+sensor	Voltage	8	CMOS Battery
+sensor	Temperature	0	Temperature #1
+sensor	Temperature	1	Temperature #2
+sensor	Temperature	2	Temperature #3
+sensor	Temperature	3	Temperature #4
+sensor	Temperature	4	Temperature #5
+sensor	Temperature	5	Temperature #6
+sensor	Fan	0	Fan #1
+sensor	Fan	1	Fan #2
+sensor	Fan	2	Fan #3
+sensor	Fan	3	Fan #4
+sensor	Fan	4	Fan #5
+sensor	Fan	5	Fan #6
+sensor	Control	0	Fan #1
+sensor	Control	1	Fan #2
+sensor	Control	2	Fan #3
+sensor	Control	3	Fan #4
+sensor	Control	4	Fan #5
+sensor	Control	5	Fan #6
+hw	lhm:/lpc/it87952e/0	SuperIo	ITE IT87952E
+sensor	Voltage	0	Voltage #1
+sensor	Voltage	1	Voltage #2
+sensor	Voltage	2	Voltage #3
+sensor	Voltage	3	Voltage #4
+sensor	Voltage	4	Voltage #5
+sensor	Voltage	5	Voltage #6
+sensor	Voltage	6	Voltage #7
+sensor	Voltage	7	+3V Standby
+sensor	Voltage	8	CMOS Battery
+sensor	Temperature	0	Temperature #1
+sensor	Temperature	1	Temperature #2
+sensor	Temperature	2	Temperature #3
+sensor	Fan	0	Fan #1
+sensor	Fan	1	Fan #2
+sensor	Fan	2	Fan #3
+sensor	Control	0	Fan #1
+sensor	Control	1	Fan #2
+sensor	Control	2	Fan #3
+hw	lhm:/amdcpu/0	Cpu	AMD Ryzen 9 7950X
+sensor	Voltage	2	VDDCR
+sensor	Voltage	3	VDDCR SoC
+sensor	Voltage	4	VDD Misc
+sensor	Voltage	5	LDO VDD
+sensor	Current	0	TDC
+sensor	Current	1	EDC
+sensor	Power	0	Package
+sensor	Power	1	CPU PPT
+sensor	Power	2	Core Power
+sensor	Power	3	SOC Power
+sensor	Power	4	Misc Power
+sensor	Power	5	Total Power
+sensor	Clock	0	Bus Speed
+sensor	Clock	1	Cores (Average)
+sensor	Clock	2	Cores (Average Effective)
+sensor	Clock	3	Fabric
+sensor	Clock	4	Uncore
+sensor	Clock	5	Memory
+sensor	Clock	6	Core #1
+sensor	Temperature	2	Core (Tctl/Tdie)
+sensor	Temperature	3	Package
+sensor	Temperature	4	IOD Hotspot
+sensor	Temperature	5	L3 (CCD1)
+sensor	Temperature	6	L3 (CCD2)
+sensor	Temperature	7	CCD1 (Tdie)
+sensor	Temperature	8	CCD2 (Tdie)
+sensor	Temperature	9	CCDs Max (Tdie)
+sensor	Temperature	10	CCDs Average (Tdie)
+sensor	Load	0	CPU Total
+sensor	Load	1	CPU Core Max
+sensor	Load	2	CPU Core #1 Thread #1
+sensor	Load	4	CPU Core #2 Thread #1
+sensor	Load	6	CPU Core #3 Thread #1
+sensor	Load	8	CPU Core #4 Thread #1
+sensor	Load	10	CPU Core #5 Thread #1
+sensor	Load	12	CPU Core #6 Thread #1
+sensor	Load	14	CPU Core #7 Thread #1
+sensor	Load	16	CPU Core #8 Thread #1
+sensor	Load	18	CPU Core #9 Thread #1
+sensor	Load	20	CPU Core #10 Thread #1
+sensor	Load	22	CPU Core #11 Thread #1
+sensor	Load	24	CPU Core #12 Thread #1
+sensor	Load	26	CPU Core #13 Thread #1
+sensor	Load	28	CPU Core #14 Thread #1
+sensor	Load	30	CPU Core #15 Thread #1
+sensor	Load	32	CPU Core #16 Thread #1
+hw	lhm:/vram	Memory	Virtual Memory
+sensor	Load	1	Memory
+hw	lhm:/ram	Memory	Total Memory
+sensor	Load	0	Memory
+hw	lhm:/memory/dimm/1	Memory	Kingston - KF560C36-32 (#1)
+sensor	Temperature	0	DIMM #1
+sensor	Temperature	1	Temperature Sensor Resolution
+sensor	Temperature	2	Thermal Sensor Low Limit
+sensor	Temperature	3	Thermal Sensor High Limit
+sensor	Temperature	4	Thermal Sensor Critical Low Limit
+sensor	Temperature	5	Thermal Sensor Critical High Limit
+hw	lhm:/memory/dimm/3	Memory	Kingston - KF560C36-32 (#3)
+sensor	Temperature	0	DIMM #3
+sensor	Temperature	1	Temperature Sensor Resolution
+sensor	Temperature	2	Thermal Sensor Low Limit
+sensor	Temperature	3	Thermal Sensor High Limit
+sensor	Temperature	4	Thermal Sensor Critical Low Limit
+sensor	Temperature	5	Thermal Sensor Critical High Limit
+hw	lhm:/gpu-amd/0	Gpu	AMD Radeon RX 7900 XTX
+sensor	Voltage	0	GPU Core
+sensor	Power	3	GPU Package
+sensor	Clock	0	GPU Core
+sensor	Clock	2	GPU Memory
+sensor	Temperature	0	GPU Core
+sensor	Temperature	1	GPU Memory
+sensor	Temperature	7	GPU Hot Spot
+sensor	Load	0	GPU Core
+sensor	Load	1	GPU Memory
+sensor	Load	2	D3D 3D
+sensor	Load	3	D3D Compute 0
+sensor	Load	4	D3D Compute 1
+sensor	Load	5	D3D Copy #1
+sensor	Load	6	D3D Copy #2
+sensor	Load	7	D3D High Priority 3D
+sensor	Load	8	D3D High Priority Compute
+sensor	Load	9	D3D Security 1
+sensor	Load	10	D3D Timer 0
+sensor	Load	11	D3D Video Codec 0
+sensor	Fan	0	GPU Fan
+sensor	Control	0	GPU Fan
+sensor	Factor	0	Fullscreen FPS
+sensor	SmallData	0	GPU Memory Used
+sensor	SmallData	1	GPU Memory Free
+sensor	SmallData	2	GPU Memory Total
+sensor	SmallData	3	D3D Dedicated Memory Used
+sensor	SmallData	4	D3D Dedicated Memory Free
+sensor	SmallData	5	D3D Dedicated Memory Total
+sensor	SmallData	6	D3D Shared Memory Used
+sensor	SmallData	7	D3D Shared Memory Free
+sensor	SmallData	8	D3D Shared Memory Total
+hw	lhm:/gpu-amd/5	Gpu	AMD Radeon(TM) Graphics
+sensor	Voltage	0	GPU Core
+sensor	Voltage	2	GPU SoC
+sensor	Power	0	GPU Core
+sensor	Power	2	GPU SoC
+sensor	Clock	0	GPU Core
+sensor	Clock	1	GPU SoC
+sensor	Clock	2	GPU Memory
+sensor	Temperature	0	GPU Core
+sensor	Temperature	4	GPU VR SoC
+sensor	Load	0	GPU Core
+sensor	Load	1	GPU Memory
+sensor	Load	2	D3D 3D
+sensor	Load	3	D3D Compute 0
+sensor	Load	4	D3D Compute 1
+sensor	Load	5	D3D Copy #1
+sensor	Load	6	D3D Copy #2
+sensor	Load	7	D3D High Priority 3D
+sensor	Load	8	D3D High Priority Compute
+sensor	Load	9	D3D Security 1
+sensor	Load	10	D3D Timer 0
+sensor	Load	11	D3D Video Codec 0
+sensor	Factor	0	Fullscreen FPS
+sensor	SmallData	0	GPU Memory Used
+sensor	SmallData	1	GPU Memory Free
+sensor	SmallData	2	GPU Memory Total
+sensor	SmallData	3	D3D Dedicated Memory Used
+sensor	SmallData	4	D3D Dedicated Memory Free
+sensor	SmallData	5	D3D Dedicated Memory Total
+sensor	SmallData	6	D3D Shared Memory Used
+sensor	SmallData	7	D3D Shared Memory Free
+sensor	SmallData	8	D3D Shared Memory Total
+>	new	CPU	0 0 3 4	lhm:/amdcpu/0/temperature/2
+>	new	GPU core	3 0 3 4	lhm:/gpu-amd/0/temperature/0
+>	new	CPU load	6 0 3 4	lhm:/amdcpu/0/load/0
+>	new	GPU load	9 0 3 4	lhm:/gpu-amd/0/load/0
+>	new	CPU power	0 4 2 4	lhm:/amdcpu/0/power/0
+>	new	GPU power	2 4 2 4	lhm:/gpu-amd/0/power/3
+>	new	GPU hot spot	4 4 2 4	lhm:/gpu-amd/0/temperature/7
+>	new	GPU 2	6 4 2 4	lhm:/gpu-amd/5/temperature/0
+>	new	Memory used	8 4 2 4	lhm:/ram/load/0
+>	new		0 8 4 3	lhm:/lpc/it8689e/0/voltage/8 lhm:/lpc/it87952e/0/voltage/8
+>	new		4 8 4 7	lhm:/lpc/it8689e/0/fan/0 lhm:/lpc/it8689e/0/fan/1 lhm:/lpc/it8689e/0/fan/2 lhm:/lpc/it8689e/0/fan/3 lhm:/lpc/it8689e/0/fan/4 lhm:/lpc/it8689e/0/fan/5 lhm:/lpc/it87952e/0/fan/0 lhm:/lpc/it87952e/0/fan/1
+>	new	Temperatures	8 8 4 6	lhm:/amdcpu/0/temperature/2 lhm:/gpu-amd/0/temperature/0
+>	classic	CPU	0 0 3 4	lhm:/amdcpu/0/temperature/2
+>	classic	GPU core	3 0 3 4	lhm:/gpu-amd/0/temperature/0
+>	classic	CPU load	6 0 3 4	lhm:/amdcpu/0/load/0
+>	classic	GPU load	9 0 3 4	lhm:/gpu-amd/0/load/0
+>	classic	CPU power	0 4 2 4	lhm:/amdcpu/0/power/0
+>	classic	GPU power	2 4 2 4	lhm:/gpu-amd/0/power/3
+>	classic	GPU hot spot	4 4 2 4	lhm:/gpu-amd/0/temperature/7
+>	classic	GPU 2	6 4 2 4	lhm:/gpu-amd/5/temperature/0
+>	classic	Memory used	8 4 2 4	lhm:/ram/load/0
+>	classic		0 8 4 3	lhm:/lpc/it8689e/0/voltage/8 lhm:/lpc/it87952e/0/voltage/8
+>	classic		4 8 4 7	lhm:/lpc/it8689e/0/fan/0 lhm:/lpc/it8689e/0/fan/1 lhm:/lpc/it8689e/0/fan/2 lhm:/lpc/it8689e/0/fan/3 lhm:/lpc/it8689e/0/fan/4 lhm:/lpc/it8689e/0/fan/5 lhm:/lpc/it87952e/0/fan/0 lhm:/lpc/it87952e/0/fan/1
+>	classic	Temperatures	8 8 4 6	lhm:/amdcpu/0/temperature/2 lhm:/gpu-amd/0/temperature/0
+pc	c-5600x-6700xt
+hw	lhm:/motherboard	Motherboard	MSI B550-A PRO (MS-7C56)
+hw	lhm:/lpc/nct6687d/0	SuperIo	Nuvoton NCT6687D
+sensor	Voltage	0	+12V
+sensor	Voltage	1	+5V
+sensor	Voltage	2	CPU Northbridge/SoC
+sensor	Voltage	3	DIMM
+sensor	Voltage	4	Vcore
+sensor	Voltage	5	Chipset
+sensor	Voltage	6	CPU System Agent
+sensor	Voltage	8	+3.3V
+sensor	Voltage	9	+1.8V
+sensor	Voltage	10	CPU VDDP
+sensor	Voltage	11	+3V Standby
+sensor	Voltage	12	AVSB
+sensor	Temperature	0	CPU Core
+sensor	Temperature	1	System
+sensor	Temperature	2	VRM MOS
+sensor	Temperature	3	Chipset
+sensor	Temperature	4	CPU Socket
+sensor	Temperature	5	PCIe x1
+sensor	Fan	0	CPU Fan
+sensor	Fan	1	Pump Fan
+sensor	Fan	2	System Fan #1
+sensor	Fan	3	System Fan #2
+sensor	Fan	4	System Fan #3
+sensor	Fan	5	System Fan #4
+sensor	Fan	6	System Fan #5
+sensor	Fan	7	System Fan #6
+sensor	Control	0	CPU Fan
+sensor	Control	1	Pump Fan
+sensor	Control	2	System Fan #1
+sensor	Control	3	System Fan #2
+sensor	Control	4	System Fan #3
+sensor	Control	5	System Fan #4
+sensor	Control	6	System Fan #5
+sensor	Control	7	System Fan #6
+hw	lhm:/amdcpu/0	Cpu	AMD Ryzen 5 5600X
+sensor	Voltage	0	Core (SVI2 TFN)
+sensor	Voltage	1	SoC (SVI2 TFN)
+sensor	Power	0	Package
+sensor	Clock	0	Bus Speed
+sensor	Clock	1	Cores (Average)
+sensor	Clock	2	Cores (Average Effective)
+sensor	Clock	3	Core #1
+sensor	Temperature	2	Core (Tctl/Tdie)
+sensor	Temperature	3	CCD1 (Tdie)
+sensor	Load	0	CPU Total
+sensor	Load	1	CPU Core Max
+sensor	Load	2	CPU Core #1 Thread #1
+sensor	Load	4	CPU Core #2 Thread #1
+sensor	Load	6	CPU Core #3 Thread #1
+sensor	Load	8	CPU Core #4 Thread #1
+sensor	Load	10	CPU Core #5 Thread #1
+sensor	Load	12	CPU Core #6 Thread #1
+hw	lhm:/vram	Memory	Virtual Memory
+sensor	Load	1	Memory
+hw	lhm:/ram	Memory	Total Memory
+sensor	Load	0	Memory
+hw	lhm:/memory/dimm/1	Memory	G Skill Intl - F4-3600C16-16GTZNC (#1)
+sensor	Temperature	0	DIMM #1
+sensor	Temperature	1	Temperature Sensor Resolution
+sensor	Temperature	2	Thermal Sensor Low Limit
+sensor	Temperature	3	Thermal Sensor High Limit
+sensor	Temperature	4	Thermal Sensor Critical Limit
+hw	lhm:/memory/dimm/3	Memory	G Skill Intl - F4-3600C16-16GTZNC (#3)
+sensor	Temperature	0	DIMM #3
+sensor	Temperature	1	Temperature Sensor Resolution
+sensor	Temperature	2	Thermal Sensor Low Limit
+sensor	Temperature	3	Thermal Sensor High Limit
+sensor	Temperature	4	Thermal Sensor Critical Limit
+hw	lhm:/gpu-amd/0	Gpu	AMD Radeon RX 6700 XT
+sensor	Voltage	0	GPU Core
+sensor	Voltage	1	GPU Memory
+sensor	Voltage	2	GPU SoC
+sensor	Power	3	GPU Package
+sensor	Clock	0	GPU Core
+sensor	Clock	1	GPU SoC
+sensor	Clock	2	GPU Memory
+sensor	Temperature	0	GPU Core
+sensor	Temperature	1	GPU Memory
+sensor	Temperature	2	GPU VR VDDC
+sensor	Temperature	3	GPU VR MVDD
+sensor	Temperature	4	GPU VR SoC
+sensor	Temperature	7	GPU Hot Spot
+sensor	Load	0	GPU Core
+sensor	Load	1	GPU Memory
+sensor	Load	2	D3D 3D
+sensor	Load	3	D3D Compute 0
+sensor	Load	4	D3D Compute 1
+sensor	Load	5	D3D Copy #1
+sensor	Load	6	D3D Copy #2
+sensor	Load	7	D3D High Priority 3D
+sensor	Load	8	D3D High Priority Compute
+sensor	Load	9	D3D Security 1
+sensor	Load	10	D3D Timer 0
+sensor	Load	11	D3D Video Codec 0
+sensor	Fan	0	GPU Fan
+sensor	Control	0	GPU Fan
+sensor	Factor	0	Fullscreen FPS
+sensor	SmallData	0	GPU Memory Used
+sensor	SmallData	1	GPU Memory Free
+sensor	SmallData	2	GPU Memory Total
+sensor	SmallData	3	D3D Dedicated Memory Used
+sensor	SmallData	4	D3D Dedicated Memory Free
+sensor	SmallData	5	D3D Dedicated Memory Total
+sensor	SmallData	6	D3D Shared Memory Used
+sensor	SmallData	7	D3D Shared Memory Free
+sensor	SmallData	8	D3D Shared Memory Total
+>	new	CPU	0 0 3 4	lhm:/amdcpu/0/temperature/2
+>	new	GPU core	3 0 3 4	lhm:/gpu-amd/0/temperature/0
+>	new	CPU load	6 0 3 4	lhm:/amdcpu/0/load/0
+>	new	GPU load	9 0 3 4	lhm:/gpu-amd/0/load/0
+>	new	CPU power	0 4 2 4	lhm:/amdcpu/0/power/0
+>	new	GPU power	2 4 2 4	lhm:/gpu-amd/0/power/3
+>	new	GPU hot spot	4 4 2 4	lhm:/gpu-amd/0/temperature/7
+>	new	Motherboard pump	6 4 2 4	lhm:/lpc/nct6687d/0/fan/1
+>	new	System	8 4 2 4	lhm:/lpc/nct6687d/0/temperature/1
+>	new	Memory used	10 4 2 4	lhm:/ram/load/0
+>	new		0 8 4 5	lhm:/lpc/nct6687d/0/voltage/0 lhm:/lpc/nct6687d/0/voltage/1 lhm:/lpc/nct6687d/0/voltage/8 lhm:/lpc/nct6687d/0/voltage/12 lhm:/lpc/nct6687d/0/voltage/4
+>	new		4 8 4 7	lhm:/lpc/nct6687d/0/fan/0 lhm:/lpc/nct6687d/0/fan/1 lhm:/lpc/nct6687d/0/fan/2 lhm:/lpc/nct6687d/0/fan/3 lhm:/lpc/nct6687d/0/fan/4 lhm:/lpc/nct6687d/0/fan/5 lhm:/lpc/nct6687d/0/fan/6 lhm:/lpc/nct6687d/0/fan/7
+>	new	Temperatures	8 8 4 6	lhm:/amdcpu/0/temperature/2 lhm:/gpu-amd/0/temperature/0
+>	classic	CPU	0 0 3 4	lhm:/amdcpu/0/temperature/2
+>	classic	GPU core	3 0 3 4	lhm:/gpu-amd/0/temperature/0
+>	classic	CPU load	6 0 3 4	lhm:/amdcpu/0/load/0
+>	classic	GPU load	9 0 3 4	lhm:/gpu-amd/0/load/0
+>	classic	CPU power	0 4 2 4	lhm:/amdcpu/0/power/0
+>	classic	GPU power	2 4 2 4	lhm:/gpu-amd/0/power/3
+>	classic	GPU hot spot	4 4 2 4	lhm:/gpu-amd/0/temperature/7
+>	classic	Pump	6 4 2 4	lhm:/lpc/nct6687d/0/fan/1
+>	classic	System	8 4 2 4	lhm:/lpc/nct6687d/0/temperature/1
+>	classic	Memory used	10 4 2 4	lhm:/ram/load/0
+>	classic		0 8 4 5	lhm:/lpc/nct6687d/0/voltage/0 lhm:/lpc/nct6687d/0/voltage/1 lhm:/lpc/nct6687d/0/voltage/8 lhm:/lpc/nct6687d/0/voltage/12 lhm:/lpc/nct6687d/0/voltage/4
+>	classic		4 8 4 7	lhm:/lpc/nct6687d/0/fan/0 lhm:/lpc/nct6687d/0/fan/1 lhm:/lpc/nct6687d/0/fan/2 lhm:/lpc/nct6687d/0/fan/3 lhm:/lpc/nct6687d/0/fan/4 lhm:/lpc/nct6687d/0/fan/5 lhm:/lpc/nct6687d/0/fan/6 lhm:/lpc/nct6687d/0/fan/7
+>	classic	Temperatures	8 8 4 6	lhm:/amdcpu/0/temperature/2 lhm:/gpu-amd/0/temperature/0
+pc	d-5600g
+hw	lhm:/motherboard	Motherboard	ASRock B450 Pro4
+hw	lhm:/lpc/nct6779d/0	SuperIo	Nuvoton NCT6779D
+sensor	Voltage	0	Vcore
+sensor	Voltage	2	AVCC
+sensor	Voltage	3	+3.3V
+sensor	Voltage	4	+12V
+sensor	Voltage	5	Vcore Refin
+sensor	Voltage	7	+3V Standby
+sensor	Voltage	8	CMOS Battery
+sensor	Voltage	11	Chipset 1.05V
+sensor	Voltage	12	+5V
+sensor	Voltage	14	+1.8V
+sensor	Temperature	0	CPU Core
+sensor	Temperature	1	CPU
+sensor	Temperature	2	Motherboard
+sensor	Temperature	3	Auxiliary
+sensor	Temperature	4	VRM
+sensor	Temperature	5	Auxiliary Index #2
+sensor	Fan	0	Fan #1
+sensor	Fan	1	Fan #2
+sensor	Fan	2	Fan #3
+sensor	Fan	3	Fan #4
+sensor	Fan	4	Fan #5
+sensor	Control	0	Fan #1
+sensor	Control	1	Fan #2
+sensor	Control	2	Fan #3
+sensor	Control	3	Fan #4
+sensor	Control	4	Fan #5
+hw	lhm:/amdcpu/0	Cpu	AMD Ryzen 5 5600G with Radeon Graphics
+sensor	Voltage	0	Core (SVI2 TFN)
+sensor	Voltage	1	SoC (SVI2 TFN)
+sensor	Power	0	Package
+sensor	Clock	0	Bus Speed
+sensor	Clock	1	Cores (Average)
+sensor	Clock	2	Cores (Average Effective)
+sensor	Clock	3	Core #1
+sensor	Temperature	2	Core (Tctl/Tdie)
+sensor	Load	0	CPU Total
+sensor	Load	1	CPU Core Max
+sensor	Load	2	CPU Core #1 Thread #1
+sensor	Load	4	CPU Core #2 Thread #1
+sensor	Load	6	CPU Core #3 Thread #1
+sensor	Load	8	CPU Core #4 Thread #1
+sensor	Load	10	CPU Core #5 Thread #1
+sensor	Load	12	CPU Core #6 Thread #1
+hw	lhm:/vram	Memory	Virtual Memory
+sensor	Load	1	Memory
+hw	lhm:/ram	Memory	Total Memory
+sensor	Load	0	Memory
+hw	lhm:/memory/dimm/1	Memory	Corsair - CMK16GX4M2D3600C18 (#1)
+hw	lhm:/memory/dimm/3	Memory	Corsair - CMK16GX4M2D3600C18 (#3)
+hw	lhm:/gpu-amd/0	Gpu	AMD Radeon(TM) Graphics
+sensor	Voltage	0	GPU Core
+sensor	Voltage	2	GPU SoC
+sensor	Power	3	GPU Package
+sensor	Clock	0	GPU Core
+sensor	Clock	1	GPU SoC
+sensor	Clock	2	GPU Memory
+sensor	Temperature	0	GPU Core
+sensor	Temperature	4	GPU VR SoC
+sensor	Load	0	GPU Core
+sensor	Load	1	GPU Memory
+sensor	Load	2	D3D 3D
+sensor	Load	3	D3D Compute 0
+sensor	Load	4	D3D Compute 1
+sensor	Load	5	D3D Copy #1
+sensor	Load	6	D3D Copy #2
+sensor	Load	7	D3D High Priority 3D
+sensor	Load	8	D3D High Priority Compute
+sensor	Load	9	D3D Security 1
+sensor	Load	10	D3D Timer 0
+sensor	Load	11	D3D Video Codec 0
+sensor	Factor	0	Fullscreen FPS
+sensor	SmallData	0	GPU Memory Used
+sensor	SmallData	1	GPU Memory Free
+sensor	SmallData	2	GPU Memory Total
+sensor	SmallData	3	D3D Dedicated Memory Used
+sensor	SmallData	4	D3D Dedicated Memory Free
+sensor	SmallData	5	D3D Dedicated Memory Total
+sensor	SmallData	6	D3D Shared Memory Used
+sensor	SmallData	7	D3D Shared Memory Free
+sensor	SmallData	8	D3D Shared Memory Total
+>	new	CPU	0 0 3 4	lhm:/amdcpu/0/temperature/2
+>	new	GPU core	3 0 3 4	lhm:/gpu-amd/0/temperature/0
+>	new	CPU load	6 0 3 4	lhm:/amdcpu/0/load/0
+>	new	GPU load	9 0 3 4	lhm:/gpu-amd/0/load/0
+>	new	CPU power	0 4 2 4	lhm:/amdcpu/0/power/0
+>	new	GPU power	2 4 2 4	lhm:/gpu-amd/0/power/3
+>	new	System	4 4 2 4	lhm:/lpc/nct6779d/0/temperature/2
+>	new	Memory used	6 4 2 4	lhm:/ram/load/0
+>	new		0 8 4 5	lhm:/lpc/nct6779d/0/voltage/2 lhm:/lpc/nct6779d/0/voltage/3 lhm:/lpc/nct6779d/0/voltage/4 lhm:/lpc/nct6779d/0/voltage/8 lhm:/lpc/nct6779d/0/voltage/12 lhm:/lpc/nct6779d/0/voltage/0
+>	new		4 8 4 5	lhm:/lpc/nct6779d/0/fan/0 lhm:/lpc/nct6779d/0/fan/1 lhm:/lpc/nct6779d/0/fan/2 lhm:/lpc/nct6779d/0/fan/3 lhm:/lpc/nct6779d/0/fan/4
+>	new	Temperatures	8 8 4 6	lhm:/amdcpu/0/temperature/2 lhm:/gpu-amd/0/temperature/0
+>	classic	CPU	0 0 3 4	lhm:/amdcpu/0/temperature/2
+>	classic	GPU core	3 0 3 4	lhm:/gpu-amd/0/temperature/0
+>	classic	CPU load	6 0 3 4	lhm:/amdcpu/0/load/0
+>	classic	GPU load	9 0 3 4	lhm:/gpu-amd/0/load/0
+>	classic	CPU power	0 4 2 4	lhm:/amdcpu/0/power/0
+>	classic	GPU power	2 4 2 4	lhm:/gpu-amd/0/power/3
+>	classic	System	4 4 2 4	lhm:/lpc/nct6779d/0/temperature/2
+>	classic	Memory used	6 4 2 4	lhm:/ram/load/0
+>	classic		0 8 4 5	lhm:/lpc/nct6779d/0/voltage/2 lhm:/lpc/nct6779d/0/voltage/3 lhm:/lpc/nct6779d/0/voltage/4 lhm:/lpc/nct6779d/0/voltage/8 lhm:/lpc/nct6779d/0/voltage/12 lhm:/lpc/nct6779d/0/voltage/0
+>	classic		4 8 4 5	lhm:/lpc/nct6779d/0/fan/0 lhm:/lpc/nct6779d/0/fan/1 lhm:/lpc/nct6779d/0/fan/2 lhm:/lpc/nct6779d/0/fan/3 lhm:/lpc/nct6779d/0/fan/4
+>	classic	Temperatures	8 8 4 6	lhm:/amdcpu/0/temperature/2 lhm:/gpu-amd/0/temperature/0
+pc	e-hx370-laptop
+hw	lhm:/motherboard	Motherboard	ASUS ProArt P16 H7606WP
+hw	lhm:/amdcpu/0	Cpu	AMD Ryzen AI 9 HX 370 w/ Radeon 890M
+sensor	Voltage	0	Core (SVI2 TFN)
+sensor	Voltage	1	SoC (SVI2 TFN)
+sensor	Power	0	Package
+sensor	Clock	0	Bus Speed
+sensor	Clock	1	Cores (Average)
+sensor	Clock	2	Cores (Average Effective)
+sensor	Clock	3	Core #1
+sensor	Temperature	2	Core (Tctl/Tdie)
+sensor	Load	0	CPU Total
+sensor	Load	1	CPU Core Max
+sensor	Load	2	CPU Core #1 Thread #1
+sensor	Load	4	CPU Core #2 Thread #1
+sensor	Load	6	CPU Core #3 Thread #1
+sensor	Load	8	CPU Core #4 Thread #1
+sensor	Load	10	CPU Core #5 Thread #1
+sensor	Load	12	CPU Core #6 Thread #1
+sensor	Load	14	CPU Core #7 Thread #1
+sensor	Load	16	CPU Core #8 Thread #1
+sensor	Load	18	CPU Core #9 Thread #1
+sensor	Load	20	CPU Core #10 Thread #1
+sensor	Load	22	CPU Core #11 Thread #1
+sensor	Load	24	CPU Core #12 Thread #1
+hw	lhm:/vram	Memory	Virtual Memory
+sensor	Load	1	Memory
+hw	lhm:/ram	Memory	Total Memory
+sensor	Load	0	Memory
+hw	lhm:/battery/ASUS-Battery_1	Battery	ASUS Battery
+sensor	Voltage	0	Voltage
+sensor	Current	0	Discharge Current
+sensor	Power	0	Discharge Rate
+sensor	Level	0	Charge Level
+sensor	Level	1	Degradation Level
+sensor	TimeSpan	0	Remaining Time (Estimated)
+hw	lhm:/gpu-amd/0	Gpu	AMD Radeon(TM) 890M Graphics
+sensor	Voltage	0	GPU Core
+sensor	Voltage	2	GPU SoC
+sensor	Power	0	GPU Core
+sensor	Power	2	GPU SoC
+sensor	Clock	0	GPU Core
+sensor	Clock	1	GPU SoC
+sensor	Clock	2	GPU Memory
+sensor	Temperature	0	GPU Core
+sensor	Temperature	4	GPU VR SoC
+sensor	Load	0	GPU Core
+sensor	Load	1	GPU Memory
+sensor	Load	2	D3D 3D
+sensor	Load	3	D3D Compute 0
+sensor	Load	4	D3D Compute 1
+sensor	Load	5	D3D Copy #1
+sensor	Load	6	D3D Copy #2
+sensor	Load	7	D3D High Priority 3D
+sensor	Load	8	D3D High Priority Compute
+sensor	Load	9	D3D Security 1
+sensor	Load	10	D3D Timer 0
+sensor	Load	11	D3D Video Codec 0
+sensor	Factor	0	Fullscreen FPS
+sensor	SmallData	0	GPU Memory Used
+sensor	SmallData	1	GPU Memory Free
+sensor	SmallData	2	GPU Memory Total
+sensor	SmallData	3	D3D Dedicated Memory Used
+sensor	SmallData	4	D3D Dedicated Memory Free
+sensor	SmallData	5	D3D Dedicated Memory Total
+sensor	SmallData	6	D3D Shared Memory Used
+sensor	SmallData	7	D3D Shared Memory Free
+sensor	SmallData	8	D3D Shared Memory Total
+>	new	CPU	0 0 3 4	lhm:/amdcpu/0/temperature/2
+>	new	GPU core	3 0 3 4	lhm:/gpu-amd/0/temperature/0
+>	new	CPU load	6 0 3 4	lhm:/amdcpu/0/load/0
+>	new	GPU load	9 0 3 4	lhm:/gpu-amd/0/load/0
+>	new	CPU power	0 4 2 4	lhm:/amdcpu/0/power/0
+>	new	GPU power	2 4 2 4	lhm:/gpu-amd/0/power/0
+>	new	Battery	4 4 2 4	lhm:/battery/ASUS-Battery_1/level/0
+>	new	Battery power	6 4 2 4	lhm:/battery/ASUS-Battery_1/power/0
+>	new	Memory used	8 4 2 4	lhm:/ram/load/0
+>	new	Temperatures	0 8 12 6	lhm:/amdcpu/0/temperature/2 lhm:/gpu-amd/0/temperature/0
+>	classic	CPU	0 0 3 4	lhm:/amdcpu/0/temperature/2
+>	classic	GPU core	3 0 3 4	lhm:/gpu-amd/0/temperature/0
+>	classic	CPU load	6 0 3 4	lhm:/amdcpu/0/load/0
+>	classic	GPU load	9 0 3 4	lhm:/gpu-amd/0/load/0
+>	classic	CPU power	0 4 2 4	lhm:/amdcpu/0/power/0
+>	classic	GPU power	2 4 2 4	lhm:/gpu-amd/0/power/0
+>	classic	Battery	4 4 2 4	lhm:/battery/ASUS-Battery_1/level/0
+>	classic	Battery power	6 4 2 4	lhm:/battery/ASUS-Battery_1/power/0
+>	classic	Memory used	8 4 2 4	lhm:/ram/load/0
+>	classic	Temperatures	0 8 12 6	lhm:/amdcpu/0/temperature/2 lhm:/gpu-amd/0/temperature/0
+pc	f-2700x-rx580
+hw	lhm:/motherboard	Motherboard	Gigabyte B450 AORUS PRO
+hw	lhm:/lpc/it8686e/0	SuperIo	ITE IT8686E
+sensor	Voltage	0	Vcore
+sensor	Voltage	1	+3.3V
+sensor	Voltage	2	+12V
+sensor	Voltage	3	+5V
+sensor	Voltage	4	Vcore SoC
+sensor	Voltage	5	VDDP
+sensor	Voltage	6	DIMM
+sensor	Voltage	7	+3V Standby
+sensor	Voltage	8	CMOS Battery
+sensor	Temperature	0	System
+sensor	Temperature	1	Chipset
+sensor	Temperature	2	CPU
+sensor	Temperature	3	PCIe x16
+sensor	Temperature	4	VRM MOS
+sensor	Temperature	5	VSoC MOS
+sensor	Fan	0	CPU Fan
+sensor	Fan	1	System Fan #1
+sensor	Fan	2	System Fan #2
+sensor	Fan	3	System Fan #3
+sensor	Fan	4	CPU Optional Fan
+sensor	Control	0	CPU Fan
+sensor	Control	1	System Fan #1
+sensor	Control	2	System Fan #2
+sensor	Control	3	System Fan #3
+sensor	Control	4	CPU Optional Fan
+hw	lhm:/amdcpu/0	Cpu	AMD Ryzen 7 2700X
+sensor	Voltage	0	Core (SVI2 TFN)
+sensor	Voltage	1	SoC (SVI2 TFN)
+sensor	Power	0	Package
+sensor	Clock	0	Bus Speed
+sensor	Clock	1	Cores (Average)
+sensor	Clock	2	Cores (Average Effective)
+sensor	Clock	3	Core #1
+sensor	Temperature	0	Core (Tctl)
+sensor	Temperature	1	Core (Tdie)
+sensor	Load	0	CPU Total
+sensor	Load	1	CPU Core Max
+sensor	Load	2	CPU Core #1 Thread #1
+sensor	Load	4	CPU Core #2 Thread #1
+sensor	Load	6	CPU Core #3 Thread #1
+sensor	Load	8	CPU Core #4 Thread #1
+sensor	Load	10	CPU Core #5 Thread #1
+sensor	Load	12	CPU Core #6 Thread #1
+sensor	Load	14	CPU Core #7 Thread #1
+sensor	Load	16	CPU Core #8 Thread #1
+hw	lhm:/vram	Memory	Virtual Memory
+sensor	Load	1	Memory
+hw	lhm:/ram	Memory	Total Memory
+sensor	Load	0	Memory
+hw	lhm:/memory/dimm/1	Memory	Corsair - CMK16GX4M2B3200C16 (#1)
+hw	lhm:/memory/dimm/3	Memory	Corsair - CMK16GX4M2B3200C16 (#3)
+hw	lhm:/gpu-amd/0	Gpu	Radeon RX 580 Series
+sensor	Voltage	0	GPU Core
+sensor	Power	3	GPU Package
+sensor	Clock	0	GPU Core
+sensor	Clock	2	GPU Memory
+sensor	Temperature	0	GPU Core
+sensor	Load	0	GPU Core
+sensor	Load	2	D3D 3D
+sensor	Load	3	D3D Compute 0
+sensor	Load	4	D3D Compute 1
+sensor	Load	5	D3D Copy #1
+sensor	Load	6	D3D Copy #2
+sensor	Load	7	D3D High Priority 3D
+sensor	Load	8	D3D High Priority Compute
+sensor	Load	9	D3D Timer 0
+sensor	Load	10	D3D VCE
+sensor	Load	11	D3D Video Decode
+sensor	Fan	0	GPU Fan
+sensor	Control	0	GPU Fan
+sensor	Factor	0	Fullscreen FPS
+sensor	SmallData	0	GPU Memory Used
+sensor	SmallData	1	GPU Memory Free
+sensor	SmallData	2	GPU Memory Total
+sensor	SmallData	3	D3D Dedicated Memory Used
+sensor	SmallData	4	D3D Dedicated Memory Free
+sensor	SmallData	5	D3D Dedicated Memory Total
+sensor	SmallData	6	D3D Shared Memory Used
+sensor	SmallData	7	D3D Shared Memory Free
+sensor	SmallData	8	D3D Shared Memory Total
+>	new	CPU	0 0 3 4	lhm:/amdcpu/0/temperature/1
+>	new	GPU core	3 0 3 4	lhm:/gpu-amd/0/temperature/0
+>	new	CPU load	6 0 3 4	lhm:/amdcpu/0/load/0
+>	new	GPU load	9 0 3 4	lhm:/gpu-amd/0/load/0
+>	new	CPU power	0 4 2 4	lhm:/amdcpu/0/power/0
+>	new	GPU power	2 4 2 4	lhm:/gpu-amd/0/power/3
+>	new	System	4 4 2 4	lhm:/lpc/it8686e/0/temperature/0
+>	new	Memory used	6 4 2 4	lhm:/ram/load/0
+>	new		0 8 4 5	lhm:/lpc/it8686e/0/voltage/1 lhm:/lpc/it8686e/0/voltage/2 lhm:/lpc/it8686e/0/voltage/3 lhm:/lpc/it8686e/0/voltage/8 lhm:/lpc/it8686e/0/voltage/0
+>	new		4 8 4 5	lhm:/lpc/it8686e/0/fan/0 lhm:/lpc/it8686e/0/fan/1 lhm:/lpc/it8686e/0/fan/2 lhm:/lpc/it8686e/0/fan/3 lhm:/lpc/it8686e/0/fan/4 lhm:/gpu-amd/0/fan/0
+>	new	Temperatures	8 8 4 6	lhm:/amdcpu/0/temperature/1 lhm:/gpu-amd/0/temperature/0
+>	classic	CPU	0 0 3 4	lhm:/amdcpu/0/temperature/1
+>	classic	GPU core	3 0 3 4	lhm:/gpu-amd/0/temperature/0
+>	classic	CPU load	6 0 3 4	lhm:/amdcpu/0/load/0
+>	classic	GPU load	9 0 3 4	lhm:/gpu-amd/0/load/0
+>	classic	CPU power	0 4 2 4	lhm:/amdcpu/0/power/0
+>	classic	GPU power	2 4 2 4	lhm:/gpu-amd/0/power/3
+>	classic	System	4 4 2 4	lhm:/lpc/it8686e/0/temperature/0
+>	classic	Memory used	6 4 2 4	lhm:/ram/load/0
+>	classic		0 8 4 5	lhm:/lpc/it8686e/0/voltage/1 lhm:/lpc/it8686e/0/voltage/2 lhm:/lpc/it8686e/0/voltage/3 lhm:/lpc/it8686e/0/voltage/8 lhm:/lpc/it8686e/0/voltage/0
+>	classic		4 8 4 5	lhm:/lpc/it8686e/0/fan/0 lhm:/lpc/it8686e/0/fan/1 lhm:/lpc/it8686e/0/fan/2 lhm:/lpc/it8686e/0/fan/3 lhm:/lpc/it8686e/0/fan/4 lhm:/gpu-amd/0/fan/0
+>	classic	Temperatures	8 8 4 6	lhm:/amdcpu/0/temperature/1 lhm:/gpu-amd/0/temperature/0
+pc	h-13600k-7800xt
+hw	lhm:/motherboard	Motherboard	MSI PRO Z790-P WIFI (MS-7E06)
+hw	lhm:/lpc/nct6687d/0	SuperIo	Nuvoton NCT6687D
+sensor	Voltage	0	+12V
+sensor	Voltage	1	+5V
+sensor	Voltage	2	Vcore
+sensor	Voltage	3	Voltage #1
+sensor	Voltage	4	DIMM
+sensor	Voltage	5	CPU I/O
+sensor	Voltage	6	CPU System Agent
+sensor	Voltage	7	Voltage #2
+sensor	Voltage	8	AVCC3
+sensor	Voltage	9	CPU Termination
+sensor	Voltage	10	VRef
+sensor	Voltage	11	VSB
+sensor	Voltage	12	AVSB
+sensor	Voltage	13	CMOS Battery
+sensor	Temperature	0	CPU
+sensor	Temperature	1	System
+sensor	Temperature	2	VRM MOS
+sensor	Temperature	3	PCH
+sensor	Temperature	4	CPU Socket
+sensor	Temperature	5	PCIe x1
+sensor	Temperature	6	M2 #1
+sensor	Fan	0	CPU Fan
+sensor	Fan	1	Pump Fan
+sensor	Fan	2	System Fan #1
+sensor	Fan	3	System Fan #2
+sensor	Fan	4	System Fan #3
+sensor	Fan	5	System Fan #4
+sensor	Fan	6	System Fan #5
+sensor	Fan	7	System Fan #6
+sensor	Control	0	CPU Fan
+sensor	Control	1	Pump Fan
+sensor	Control	2	System Fan #1
+sensor	Control	3	System Fan #2
+sensor	Control	4	System Fan #3
+sensor	Control	5	System Fan #4
+sensor	Control	6	System Fan #5
+sensor	Control	7	System Fan #6
+hw	lhm:/intelcpu/0	Cpu	13th Gen Intel Core i5-13600K
+sensor	Voltage	0	CPU Core
+sensor	Voltage	1	P-Core #1
+sensor	Voltage	7	E-Core #1
+sensor	Power	0	CPU Package
+sensor	Power	1	CPU Cores
+sensor	Power	4	CPU Platform
+sensor	Clock	0	Bus Speed
+sensor	Clock	1	P-Core #1
+sensor	Clock	7	E-Core #1
+sensor	Temperature	0	Core Max
+sensor	Temperature	1	Core Average
+sensor	Temperature	2	P-Core #1
+sensor	Temperature	8	E-Core #1
+sensor	Temperature	16	CPU Package
+sensor	Load	0	CPU Total
+sensor	Load	1	CPU Core Max
+sensor	Load	2	CPU Core #1 Thread #1
+sensor	Load	4	CPU Core #2 Thread #1
+sensor	Load	6	CPU Core #3 Thread #1
+sensor	Load	8	CPU Core #4 Thread #1
+sensor	Load	10	CPU Core #5 Thread #1
+sensor	Load	12	CPU Core #6 Thread #1
+hw	lhm:/vram	Memory	Virtual Memory
+sensor	Load	1	Memory
+hw	lhm:/ram	Memory	Total Memory
+sensor	Load	0	Memory
+hw	lhm:/memory/dimm/1	Memory	Corsair - CMK32GX5M2B6000C30 (#1)
+sensor	Temperature	0	DIMM #1
+sensor	Temperature	1	Temperature Sensor Resolution
+sensor	Temperature	2	Thermal Sensor Low Limit
+sensor	Temperature	3	Thermal Sensor High Limit
+sensor	Temperature	4	Thermal Sensor Critical Low Limit
+sensor	Temperature	5	Thermal Sensor Critical High Limit
+hw	lhm:/memory/dimm/3	Memory	Corsair - CMK32GX5M2B6000C30 (#3)
+sensor	Temperature	0	DIMM #3
+sensor	Temperature	1	Temperature Sensor Resolution
+sensor	Temperature	2	Thermal Sensor Low Limit
+sensor	Temperature	3	Thermal Sensor High Limit
+sensor	Temperature	4	Thermal Sensor Critical Low Limit
+sensor	Temperature	5	Thermal Sensor Critical High Limit
+hw	lhm:/gpu-amd/0	Gpu	AMD Radeon RX 7800 XT
+sensor	Voltage	0	GPU Core
+sensor	Power	3	GPU Package
+sensor	Clock	0	GPU Core
+sensor	Clock	2	GPU Memory
+sensor	Temperature	0	GPU Core
+sensor	Temperature	1	GPU Memory
+sensor	Temperature	7	GPU Hot Spot
+sensor	Load	0	GPU Core
+sensor	Load	1	GPU Memory
+sensor	Load	2	D3D 3D
+sensor	Load	3	D3D Compute 0
+sensor	Load	4	D3D Compute 1
+sensor	Load	5	D3D Copy #1
+sensor	Load	6	D3D Copy #2
+sensor	Load	7	D3D High Priority 3D
+sensor	Load	8	D3D High Priority Compute
+sensor	Load	9	D3D Security 1
+sensor	Load	10	D3D Timer 0
+sensor	Load	11	D3D Video Codec 0
+sensor	Fan	0	GPU Fan
+sensor	Control	0	GPU Fan
+sensor	Factor	0	Fullscreen FPS
+sensor	SmallData	0	GPU Memory Used
+sensor	SmallData	1	GPU Memory Free
+sensor	SmallData	2	GPU Memory Total
+sensor	SmallData	3	D3D Dedicated Memory Used
+sensor	SmallData	4	D3D Dedicated Memory Free
+sensor	SmallData	5	D3D Dedicated Memory Total
+sensor	SmallData	6	D3D Shared Memory Used
+sensor	SmallData	7	D3D Shared Memory Free
+sensor	SmallData	8	D3D Shared Memory Total
+>	new	CPU package	0 0 3 4	lhm:/intelcpu/0/temperature/16
+>	new	GPU core	3 0 3 4	lhm:/gpu-amd/0/temperature/0
+>	new	CPU load	6 0 3 4	lhm:/intelcpu/0/load/0
+>	new	GPU load	9 0 3 4	lhm:/gpu-amd/0/load/0
+>	new	CPU power	0 4 2 4	lhm:/intelcpu/0/power/0
+>	new	GPU power	2 4 2 4	lhm:/gpu-amd/0/power/3
+>	new	GPU hot spot	4 4 2 4	lhm:/gpu-amd/0/temperature/7
+>	new	Motherboard pump	6 4 2 4	lhm:/lpc/nct6687d/0/fan/1
+>	new	System	8 4 2 4	lhm:/lpc/nct6687d/0/temperature/1
+>	new	Memory used	10 4 2 4	lhm:/ram/load/0
+>	new		0 8 4 6	lhm:/lpc/nct6687d/0/voltage/0 lhm:/lpc/nct6687d/0/voltage/1 lhm:/lpc/nct6687d/0/voltage/8 lhm:/lpc/nct6687d/0/voltage/11 lhm:/lpc/nct6687d/0/voltage/12 lhm:/lpc/nct6687d/0/voltage/13 lhm:/lpc/nct6687d/0/voltage/2
+>	new		4 8 4 7	lhm:/lpc/nct6687d/0/fan/0 lhm:/lpc/nct6687d/0/fan/1 lhm:/lpc/nct6687d/0/fan/2 lhm:/lpc/nct6687d/0/fan/3 lhm:/lpc/nct6687d/0/fan/4 lhm:/lpc/nct6687d/0/fan/5 lhm:/lpc/nct6687d/0/fan/6 lhm:/lpc/nct6687d/0/fan/7
+>	new	Temperatures	8 8 4 6	lhm:/intelcpu/0/temperature/16 lhm:/gpu-amd/0/temperature/0
+>	classic	CPU package	0 0 3 4	lhm:/intelcpu/0/temperature/16
+>	classic	GPU core	3 0 3 4	lhm:/gpu-amd/0/temperature/0
+>	classic	CPU load	6 0 3 4	lhm:/intelcpu/0/load/0
+>	classic	GPU load	9 0 3 4	lhm:/gpu-amd/0/load/0
+>	classic	CPU power	0 4 2 4	lhm:/intelcpu/0/power/0
+>	classic	GPU power	2 4 2 4	lhm:/gpu-amd/0/power/3
+>	classic	GPU hot spot	4 4 2 4	lhm:/gpu-amd/0/temperature/7
+>	classic	Pump	6 4 2 4	lhm:/lpc/nct6687d/0/fan/1
+>	classic	System	8 4 2 4	lhm:/lpc/nct6687d/0/temperature/1
+>	classic	Memory used	10 4 2 4	lhm:/ram/load/0
+>	classic		0 8 4 6	lhm:/lpc/nct6687d/0/voltage/0 lhm:/lpc/nct6687d/0/voltage/1 lhm:/lpc/nct6687d/0/voltage/8 lhm:/lpc/nct6687d/0/voltage/11 lhm:/lpc/nct6687d/0/voltage/12 lhm:/lpc/nct6687d/0/voltage/13 lhm:/lpc/nct6687d/0/voltage/2
+>	classic		4 8 4 7	lhm:/lpc/nct6687d/0/fan/0 lhm:/lpc/nct6687d/0/fan/1 lhm:/lpc/nct6687d/0/fan/2 lhm:/lpc/nct6687d/0/fan/3 lhm:/lpc/nct6687d/0/fan/4 lhm:/lpc/nct6687d/0/fan/5 lhm:/lpc/nct6687d/0/fan/6 lhm:/lpc/nct6687d/0/fan/7
+>	classic	Temperatures	8 8 4 6	lhm:/intelcpu/0/temperature/16 lhm:/gpu-amd/0/temperature/0
+pc	Radeon without watts for the whole card
+hw	lhm:/amdcpu/0	Cpu	AMD Ryzen 7 8700G
+sensor	Power	0	Package
+sensor	Temperature	2	Core (Tctl/Tdie)
+sensor	Load	0	CPU Total
+hw	lhm:/gpu-amd/0	Gpu	Radeon RX 580 Series
+sensor	Power	0	GPU Core
+sensor	Power	1	GPU PPT
+sensor	Temperature	0	GPU Core
+sensor	Load	0	GPU Core
+>	new	CPU	0 0 3 4	lhm:/amdcpu/0/temperature/2
+>	new	GPU core	3 0 3 4	lhm:/gpu-amd/0/temperature/0
+>	new	CPU load	6 0 3 4	lhm:/amdcpu/0/load/0
+>	new	GPU load	9 0 3 4	lhm:/gpu-amd/0/load/0
+>	new	CPU power	0 4 2 4	lhm:/amdcpu/0/power/0
+>	new	GPU power	2 4 2 4	lhm:/gpu-amd/0/power/0
+>	new	Temperatures	0 8 12 6	lhm:/amdcpu/0/temperature/2 lhm:/gpu-amd/0/temperature/0
+>	classic	CPU	0 0 3 4	lhm:/amdcpu/0/temperature/2
+>	classic	GPU core	3 0 3 4	lhm:/gpu-amd/0/temperature/0
+>	classic	CPU load	6 0 3 4	lhm:/amdcpu/0/load/0
+>	classic	GPU load	9 0 3 4	lhm:/gpu-amd/0/load/0
+>	classic	CPU power	0 4 2 4	lhm:/amdcpu/0/power/0
+>	classic	GPU power	2 4 2 4	lhm:/gpu-amd/0/power/0
+>	classic	Temperatures	0 8 12 6	lhm:/amdcpu/0/temperature/2 lhm:/gpu-amd/0/temperature/0
+pc	card without a temperature beside the processor's graphics
+hw	lhm:/amdcpu/0	Cpu	AMD Ryzen 7 8700G
+sensor	Power	0	Package
+sensor	Temperature	2	Core (Tctl/Tdie)
+sensor	Load	0	CPU Total
+hw	lhm:/gpu-amd/0	Gpu	AMD Radeon 780M Graphics
+sensor	Power	0	GPU Core
+sensor	Temperature	0	GPU Core
+sensor	Load	0	GPU Core
+hw	lhm:/gpu-nvidia/0	Gpu	NVIDIA GeForce GT 710
+sensor	Load	0	GPU Core
+sensor	Clock	0	GPU Core
+>	new	CPU	0 0 3 4	lhm:/amdcpu/0/temperature/2
+>	new	GPU core	3 0 3 4	lhm:/gpu-amd/0/temperature/0
+>	new	CPU load	6 0 3 4	lhm:/amdcpu/0/load/0
+>	new	GPU load	9 0 3 4	lhm:/gpu-amd/0/load/0
+>	new	CPU power	0 4 2 4	lhm:/amdcpu/0/power/0
+>	new	GPU power	2 4 2 4	lhm:/gpu-amd/0/power/0
+>	new	Temperatures	0 8 12 6	lhm:/amdcpu/0/temperature/2 lhm:/gpu-amd/0/temperature/0
+>	classic	CPU	0 0 3 4	lhm:/amdcpu/0/temperature/2
+>	classic	GPU core	3 0 3 4	lhm:/gpu-amd/0/temperature/0
+>	classic	CPU load	6 0 3 4	lhm:/amdcpu/0/load/0
+>	classic	GPU load	9 0 3 4	lhm:/gpu-amd/0/load/0
+>	classic	CPU power	0 4 2 4	lhm:/amdcpu/0/power/0
+>	classic	GPU power	2 4 2 4	lhm:/gpu-amd/0/power/0
+>	classic	Temperatures	0 8 12 6	lhm:/amdcpu/0/temperature/2 lhm:/gpu-amd/0/temperature/0

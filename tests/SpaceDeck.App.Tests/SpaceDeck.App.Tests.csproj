@@ -25,6 +25,7 @@
 
   <!-- Files as SpaceDeck 0.2.3 wrote them. -->
   <ItemGroup>
+    <None Include="Data\*.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Files-0.2.3\*.json" LinkBase="Files-0.2.3" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
