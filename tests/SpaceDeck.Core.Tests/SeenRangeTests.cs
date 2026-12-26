@@ -113,6 +113,7 @@ public sealed class SeenRangeTests
 
         var together = ReadingScale.Together([Of(50, 100), Of(0, 90)], Us)!;
         Assert.Equal((0, 100, "0", "50", 0.75), (together.Minimum, together.Maximum, together.MinimumText, together.HalfText, together.Mark));
+        Assert.Equal((new RulerMark(0.75), 0.75, 0.75), (Assert.Single(together.Marks.All), together.SingleMark, together.LineMark));
     }
 
     [Fact]

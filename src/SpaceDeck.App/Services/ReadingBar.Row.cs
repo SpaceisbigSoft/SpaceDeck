@@ -31,6 +31,10 @@ public sealed partial class ReadingBar
     [ObservableProperty]
     private string _scaleText = "";
 
+    /// <summary>The same where that doesn't fit its column: "85 and 95".</summary>
+    [ObservableProperty]
+    private string _shortScaleText = "";
+
     /// <summary>Whether the bar's end is a real maximum or only the highest seen; null where that is plain (100 °C, 100 %).</summary>
     [ObservableProperty]
     private string? _scaleToolTip;
@@ -51,12 +55,14 @@ public sealed partial class ReadingBar
         DeviationText = IsDeviation ? _sensor.SpacedDeviationText : "";
 
         var isPlainScale = _sensor.Kind is SensorKind.Temperature or SensorKind.Load or SensorKind.Control or SensorKind.Level or SensorKind.Humidity;
+        // By the limits that are set, not by the marks: a learned scale may reach its limit only later.
         ScaleText = IsDeviation ? DeviationText
             : !HasRuler ? ""
-            : scale.Marks.First is not null || _sensor.Kind == SensorKind.Temperature ? scale.Words.Narrow.Replace("warns at ", "warns ", StringComparison.Ordinal) // a narrow column
+            : scale.HasLimitWords || _sensor.Kind == SensorKind.Temperature ? scale.Words.Narrow.Replace("warns at ", "warns ", StringComparison.Ordinal) // a narrow column
             : isPlainScale || isCardMemory ? ""
             : scale.IsSeenRange ? $"{scale.MinimumText}–{scale.MaximumText}"
             : "of " + scale.MaximumText;
+        ShortScaleText = HasRuler && scale.HasLimitWords ? scale.Words.Shortest.Replace("warns at ", "warns ", StringComparison.Ordinal) : ScaleText;
         ScaleToolTip = !HasRuler || isPlainScale ? null
             : scale.IsSeenRange && BarPeakScale.RangeFor(_sensor) is { } range ? RangeWords.Sentence(range)
             : $"The bar ends at {Format((float)scale.Maximum)}, {(facts.TileMaximum is not null ? "as set for this tile" : !facts.MaximumIsReal || _sensor.Kind == SensorKind.Power ? "the highest seen" : _sensor.Kind == SensorKind.Fan ? "its full speed" : "all there is")}.";

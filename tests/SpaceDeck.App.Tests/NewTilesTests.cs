@@ -110,7 +110,30 @@ public sealed class NewTilesTests : IDisposable
         var bar = tile.Reading!.Bar;
         Assert.Equal([new RulerMark(0.6, IsLow: true), new RulerMark(0.8, IsLow: true)], bar.Marks.All);
         Assert.Equal(("warns below 800, critical below 600", "below 800 and 600", "below 800 and 600"), (bar.LimitText, bar.ShortLimitText, bar.ScaleText));
+        Assert.Equal((0.8, "warns below 800"), (bar.Mark, bar.MarkText)); // a graph's line
     }
+
+    /// <summary>The highest seen passes the limit: the row's last column stays as it is.</summary>
+    [Fact]
+    public void ARowsLimit_StandsThere_BeforeALearnedScaleReachesIt() => WpfApp.Run(true, () =>
+    {
+        _store.SensorsById[Power].Rule = new AlertRule { SensorId = Power, WarningAbove = 150, CriticalAbove = 160 };
+        try
+        {
+            foreach (var (highest, marks) in new[] { (100, 0), (172, 2) })
+            {
+                PowerScale.Initialize(new AppSettings { PowerMaxWatts = { [Power] = highest } });
+                using var tile = Tile(WidgetType.Bar, 3, 3, Power);
+                var bar = tile.Reading!.Bar;
+                Assert.Equal((true, marks), (bar.HasRuler, bar.Marks.All.Count()));
+                Assert.Equal(("limits 150 and 160", "150 and 160"), (bar.ScaleText, bar.ShortScaleText));
+            }
+        }
+        finally
+        {
+            PowerScale.Initialize(new AppSettings()); // nothing learned, as before
+        }
+    });
 
     /// <summary>Between 100 px of scale texts: first a shorter form with both numbers, then one limit, which ends at its own mark.</summary>
     [Theory]
