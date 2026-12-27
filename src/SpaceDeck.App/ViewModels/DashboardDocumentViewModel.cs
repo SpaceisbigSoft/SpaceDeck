@@ -749,10 +749,6 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         GridLayout.Clamp(spec);
     }
 
-    /// <summary>The card of a device tile as it is without anybody's choice; null for other tiles and while the device isn't there.</summary>
-    private DeviceCard? CardOf(TileSpec spec) => spec.Type != WidgetType.Devices ? null
-        : DeviceCards.Build(DeviceReadings.Of(_services.Store), new TileSpec { Type = WidgetType.Devices }).FirstOrDefault(c => c.Key == spec.Hardware);
-
     [RelayCommand]
     private void EditTile(TileViewModel? tile)
     {
@@ -779,9 +775,9 @@ public sealed partial class DashboardDocumentViewModel : ObservableObject, IDisp
         {
             edited.RowSpan = FitSection(edited);
         }
-        else if (edited.Hardware != tile.Spec.Hardware && CardOf(edited) is { } card)
+        else if (edited.Hardware != tile.Spec.Hardware && RowsFor(edited) is { } rows)
         {
-            edited.RowSpan = Core.Dashboards.DeviceTiles.RowsFor(card, edited, (edited.ColSpan * GridLayout.ColumnPitchPx) - GridLayout.GapPx);
+            edited.RowSpan = rows;
         }
 
         GridLayout.Clamp(edited);

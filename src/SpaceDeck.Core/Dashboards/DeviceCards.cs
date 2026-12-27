@@ -141,7 +141,9 @@ public static partial class DeviceCards
 
         if (guests.Count == 0)
         {
-            return card;
+            // Headed by the reading, the device small beside it.
+            return spec.Only is null || card.Groups is not [{ SensorIds: [var alone] }] ? card
+                : card with { Title = card.Title == card.Name ? card.Labels[alone] : card.Title, KindText = card.Name };
         }
 
         var labels = new Dictionary<string, string>(card.Labels, StringComparer.Ordinal);
