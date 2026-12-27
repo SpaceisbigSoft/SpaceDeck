@@ -669,8 +669,11 @@ internal sealed class Job
             {
                 Show();
                 dashboards.IsEditing = true;
-            });
+            }, isWhole: true);
+
+            EditDevices(main, made);
             Guard("leaving edit mode", () => dashboards.IsEditing = false);
+            Take(main, "1356-devices-memory-on-top", 1356, 985, Show, isWhole: true); // EditDevices moved it
             TakeOwn("devices-own-window", 1356, 985, () => new DashboardWindow(new DashboardWindowState(), () => { }, made, () => dashboards.Dashboards, parts.Store));
         }
 
@@ -693,7 +696,53 @@ internal sealed class Job
 #endif
 
 #if DEVICE_CARDS
-    /// <summary>The windows that open from the Devices dashboard: rows of the biggest cards, the colors, and one reading by itself.</summary>
+/// <summary>
+    /// While editing: one device chosen, the same one being dragged, and the memory's tile put at the top. The hidden window can have neither the
+    /// keyboard nor the mouse, so what they cause is done here.
+    /// </summary>
+    private void EditDevices(Stage main, DashboardDocumentViewModel made)
+    {
+        const BindingFlags inside = BindingFlags.Instance | BindingFlags.NonPublic;
+        const int columns = -2, rows = 3;
+        DashboardCanvas Canvas() => Tree.Of<DashboardCanvas>(main.Root).First(c => c.IsVisible);
+        Grid Chrome(TileViewModel tile) => Tree.Of<Grid>(Canvas()).First(g => g.Name == "Chrome" && g.DataContext == tile && g.IsVisible);
+        var chosen = made.Tiles.FirstOrDefault(t => t.Spec.Hardware == MadeUpPc.Gpu) ?? made.Tiles[0];
+
+        void Choose(bool isChosen)
+        {
+            foreach (var part in Chrome(chosen).Children.OfType<FrameworkElement>().Where(p => p.Name is "Outline" or "Chosen" or "Tools"))
+            {
+                part.ClearValue(UIElement.VisibilityProperty);
+                if (isChosen)
+                {
+                    part.Visibility = part.Name == "Outline" ? Visibility.Collapsed : Visibility.Visible;
+                }
+            }
+        }
+
+        Take(main, "1356-devices-edit-chosen", 1356, 985, () => Choose(true));
+        Take(main, "1356-devices-edit-dragging", 1356, 985, () =>
+        {
+            var canvas = Canvas();
+            var surface = Tree.Of<Button>(Chrome(chosen)).First(b => b.Name == "Surface");
+            surface.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
+            var panel = Tree.Of<DashboardGridPanel>(canvas).First();
+            var container = (FrameworkElement)typeof(DashboardCanvas).GetField("_container", inside)!.GetValue(canvas)!;
+            container.RenderTransform = new TranslateTransform((columns * panel.ColumnPitch) + 21, (rows * DashboardGridPanel.RowPitch) - 17);
+            var cells = chosen.Cells;
+            typeof(DashboardCanvas).GetMethod("ShowGhost", inside)!.Invoke(canvas, [cells with { Col = Math.Max(0, cells.Col + columns), Row = cells.Row + rows }]);
+        });
+        Guard("ending the drag", () => typeof(DashboardCanvas).GetMethod("EndDrag", inside)!.Invoke(Canvas(), [false]));
+        Guard("choosing none", () => Choose(false));
+        Guard("the memory's tile on top", () =>
+        {
+            var memory = made.Tiles.First(t => t.Spec.Hardware == DeviceCards.MemoryKey);
+            made.CommitLayout(memory, memory.Cells with { Col = 0, Row = 0 });
+        });
+        Take(main, "1356-devices-edit-memory-on-top", 1356, 985, () => { }, isWhole: true);
+    }
+
+        /// <summary>The windows that open from the Devices dashboard: rows of the biggest cards, the colors, and one reading by itself.</summary>
     private void DeviceWindows(Parts parts)
     {
         var store = parts.Store;

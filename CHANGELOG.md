@@ -29,10 +29,11 @@ Good to know before you update:
 - Coming from 0.2.x? Read the notes of 0.3.0 too: it brought new limits and the new look.
 
 ### Added
-- **All devices on one dashboard** (new look; New dashboard → All devices): a card for every part of the PC with its
-  readings, graphs, lows and peaks, and every processor core on its own. Each kind of reading has its own color, which you
-  can change, or everything gets one color. Choose the rows of each card, move, rename or hide cards, and click a reading
-  for a larger graph. New hardware appears by itself.
+- **All devices on one dashboard** (new look; New dashboard → All devices): a tile for every part of the PC with its
+  readings, graphs, lows and peaks, and every processor core on its own. Move, resize and remove each like any other tile,
+  or put one on another dashboard with "Add tile…". Each kind of reading has its own color, which you can change, or
+  everything gets one color. Choose the rows of each tile, and click a reading for a larger graph. New hardware gets its
+  tile by itself.
 - **After a new graphics card**, replace one missing sensor or choose the new card for all tiles: SpaceDeck then lists
   everything else that used the old card and replaces it in one go, on every dashboard, in alert limits, switching rules,
   calculated sensors and History. Undo brings back the tiles only.
