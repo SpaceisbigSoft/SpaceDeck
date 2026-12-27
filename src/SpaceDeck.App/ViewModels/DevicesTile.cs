@@ -180,8 +180,8 @@ public sealed partial class DevicesTile : ObservableObject, IDisposable
         }
 
         HasDevice = Card is not null;
-        var name = spec.Labels?.GetValueOrDefault(spec.Hardware ?? "") is { Length: > 0 } own ? own : Card?.Title ?? spec.HardwareName ?? "All devices";
-        (Title, KindText) = spec.Only is not null && Entries is [{ Sensor: not null } only] ? (only.Label, name) : (name, Card?.KindText ?? "");
+        Title = Card?.Title ?? spec.Labels?.GetValueOrDefault(spec.Hardware ?? "") ?? spec.HardwareName ?? "All devices";
+        KindText = Card?.KindText ?? "";
         HiddenText = Card is null ? "" : Card.HiddenCount == 0 ? "All readings shown" : string.Create(CultureInfo.CurrentCulture, $"{Card.HiddenCount} hidden");
         StateText = Card is not null ? "" : StateOf(spec);
         Changed?.Invoke();
